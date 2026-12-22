@@ -20,6 +20,7 @@ import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 // (KeyboardSafeScrollView is the bare KAV wrapper — the composer page brings
 // its own single ScrollView so the submit footer can sit below it, inside the
 // KAV, and rise above the keyboard.)
+import { postEntityMentions } from './mentionPositions.ts';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion, TagSpan } from '../services/tagging.ts';
@@ -287,7 +288,22 @@ function PostDraft({
   const [mentionSuggestions, setMentionSuggestions] = useState<AnyMentionSuggestion[]>([]);
   const [mentionLoading, setMentionLoading] = useState(false);
   const [mentionVisible, setMentionVisible] = useState(false);
-  const [postTags, setPostTags] = useState<TagSpan[]>([]);
+  const postTags = (draft.value.entityMentions ?? []).map(m => ({
+    ...m, displayText: text.slice(m.startChar, m.endChar),
+  }));
+  const setPostTags = (tags: TagSpan[]) => {
+    const refs = tags.flatMap(({ type, id, startChar, endChar }) =>
+      type === 'event' || type === 'place' ? [{ type: type as 'event' | 'place', id, startChar, endChar }] : []);
+    field('entityMentions', refs.length ? refs.sort((a, b) => a.startChar - b.startChar) : undefined);
+  };
+  const [captionRevision, setCaptionRevision] = useState(0);
+  const replaceCaption = (next: string) => {
+    if (text === next) return;
+    setPostTags([]);
+    setText(next);
+    setCaptionRevision(previous => previous + 1);
+    setMentionVisible(false);
+  };
 
 
 
@@ -343,6 +359,7 @@ function PostDraft({
 
   const { pickMedia } = useMediaPicker();
   const stamp = useRecordingStampDraft();
+  const choicesLocked = submitting || inFlight || !!stamp.pending;
 
   // Auto-open camera on mount (native only). Fires exactly once.
   // If the user captures something, 'share_moment' is auto-selected and the
@@ -469,10 +486,7 @@ function PostDraft({
     const submitted = draft.value;
     const publicationOperation = submitted.publicationOperation ?? newClientEventId();
     let operation: string | undefined = submitted.uploadOperation;
-    if (stamp.pending) {
-      if (await stamp.finish(stamp.pending)) { onSuccess?.(); onClose(); }
-      return;
-    }
+    if (stamp.pending) return;
     // Acquire the shared submit lock before any async work.
     // The `submitting` flag from usePostActions only flips true inside create(),
     // AFTER the upload phase — so without this lock a rapid double-tap could
@@ -529,6 +543,7 @@ function PostDraft({
 
       const placePrefix = needsPlace(selectedType) && placeName.trim() ? `📍 ${placeName.trim()}\n` : '';
       const content = `${placePrefix}${text.trim()}`.trim();
+      const entityMentions = postEntityMentions(postTags, text, placePrefix);
 
       let locationFields: Record<string, unknown> = { locationSource: 'none' };
       if (selectedPlace) {
@@ -551,6 +566,7 @@ function PostDraft({
         composerUploadOperationId: operation,
         composerPublicationOperationId: publicationOperation,
         content,
+        ...(entityMentions.length ? { entityMentions } : {}),
         visibility: vis,
         mediaUrls: mediaUrl ? [mediaUrl] : [], ...(mediaThumbnailUrl ? { mediaThumbnailUrl } : {}), ...(tripId ? { tripId } : {}), // the video's poster, so the post has a still to show; the trip it was posted to (members only — the server refuses anyone else)
         ...(mediaType ? { mediaType } : {}),
@@ -566,6 +582,9 @@ function PostDraft({
         record('published', undefined, publicationOperation);
         const cleared = await draft.clear(initial, { ...submitted, publicationOperation, ...(operation ? { uploadOperation: operation, uploadCompleted: true, uploadedMedia } : {}) });
         if (cleared && submitted.media) void discardDraftAsset((submitted.media as PickedMedia & { recoveryUri?: string }).recoveryUri ?? submitted.media.uri, owner.ownerId);
+      }
+      if (res.ok && entityMentions.length && res.data?.entityMentionsSaved !== true) {
+        Alert.alert('Post saved', 'Your caption was saved, but the event or place links could not be confirmed.');
       }
       if (res.ok && res.data?.id && stamp.selected) {
         if (!(await stamp.finish({ recording: stamp.selected, type: 'post', id: res.data.id }))) return;
@@ -631,6 +650,52 @@ function PostDraft({
   };
   const dismiss = createComposerDismissHandlers(leaveComposer);
 
+  // Publishing clears the submitted draft, including its type and attachment.
+  // Keep the receipt reachable even when the composer started empty.
+  if (stamp.pending) {
+    const receipt = stamp.pending;
+    const busy = submitting || inFlight;
+    const current = () => !closed.current && owner?.ownerId === userId && owner?.isCurrent()
+      && receipt.recording.session.owner.isCurrent();
+    const done = () => {
+      if (!current()) return;
+      closed.current = true;
+      onSuccess?.();
+      onClose();
+    };
+    const retry = async () => {
+      if (busy || !current() || !submitLock.current.acquire()) return;
+      setInFlight(true);
+      try {
+        if (await stamp.finish(receipt)) done();
+      } finally {
+        submitLock.current.release();
+        setInFlight(false);
+      }
+    };
+    return (
+      <View style={uc.page}>
+        <ScrollView contentContainerStyle={[uc.scroll, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + space.lg }]}>
+          <Text accessibilityRole="header" style={uc.headTitle}>Recording stamp</Text>
+          {busy ? (
+            <ActivityIndicator accessibilityLabel="Confirming recording stamp" color={color.signal} />
+          ) : (
+            <>
+              <Text accessibilityRole="alert" style={uc.fieldLabel}>{stamp.stampError}</Text>
+              <Pressable accessibilityRole="button" style={uc.submitBtn} onPress={retry}>
+                <Text style={uc.submitText}>Retry recording stamp</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" style={uc.locBtn} onPress={done}>
+                <Text style={uc.locBtnText}>Done</Text>
+              </Pressable>
+            </>
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
+
+
   return (
     <View style={uc.page}>
       {draft.error ? <Text accessibilityRole="alert">{draft.error}</Text> : null}
@@ -639,7 +704,7 @@ function PostDraft({
           (Android hardware back pops the /create route via the router). */}
       <View style={[uc.head, { paddingTop: Math.max(insets.top + 8, 60) }]}>
         <Text style={uc.headTitle}>What are you sharing?</Text>
-        <Pressable testID="post-composer-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={8} style={uc.closeBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close post composer" testID="post-composer-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={8} style={uc.closeBtn}>
           <X size={18} color={color.ink} />
         </Pressable>
       </View>
@@ -666,6 +731,9 @@ function PostDraft({
                 return (
                   <Pressable
                     style={uc.typeChip}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Change post type, ${pt.label}`}
+                    disabled={choicesLocked}
                     onPress={() => { setSelectedType(null); setError(null); }}
                   >
                     <View style={[uc.typeChipIcon, { backgroundColor: pt.iconColor + '20' }]}>
@@ -683,6 +751,7 @@ function PostDraft({
                   <Pressable
                     key={id}
                     style={uc.typeCard}
+                    accessibilityRole="button"
                     onPress={() => handleTypeSelect(id)}
                   >
                     <View style={uc.typeIcon}>
@@ -709,7 +778,8 @@ function PostDraft({
                             clearLastCategory(AsyncStorage, selectedType);
                             setSelectedCategory(resolveDefaultCategory(selectedType));
                           }}
-                          disabled={submitting}
+                          disabled={choicesLocked}
+                          accessibilityRole="button"
                         >
                           <Text style={uc.resetLink}>Reset to default</Text>
                         </Pressable>
@@ -725,7 +795,10 @@ function PostDraft({
                             setSelectedCategory(cat);
                             saveLastCategory(AsyncStorage, selectedType, cat);
                           }}
-                          disabled={submitting}
+                          disabled={choicesLocked}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Category, ${label}`}
+                          accessibilityState={{ selected: selectedCategory === value, disabled: choicesLocked }}
                         >
                           <Text style={[uc.visChipText, selectedCategory === value && uc.visChipTextOn]}>
                             {label}
@@ -769,6 +842,7 @@ function PostDraft({
                     onSelect={(s) => mentionRef.current?.insertTag(s)}
                   />
                   <MentionInput
+                    key={JSON.stringify([userId, draft.ready, captionRevision])}
                     ref={mentionRef}
                     style={[uc.input, uc.multiline]}
                     placeholder={
@@ -785,6 +859,7 @@ function PostDraft({
                     editable={!submitting}
                     textAlignVertical="top"
                     surface="post"
+                    initialTags={postTags}
                     onTagsChange={setPostTags}
                     onSuggestionsChange={(items, isLoading, trigger) => {
                       setMentionSuggestions(items);
@@ -794,7 +869,7 @@ function PostDraft({
                   />
                   {(selectedType === 'share_postcard' || selectedType === 'share_moment' || selectedType === 'post_update') && (
                     <WritingAssistControl context="caption" fieldId={AI_WRITING_FIELD_IDS.caption}
-                      text={text} onInsert={setText} disabled={submitting || inFlight} />
+                      text={text} onInsert={replaceCaption} disabled={submitting || inFlight} />
                   )}
                 </View>
 
@@ -804,32 +879,49 @@ function PostDraft({
                     <Text style={uc.fieldLabel}>Create an AI image or video</Text>
                   </Pressable>
                   <Text style={uc.fieldLabel}>{photoLabel(selectedType)}</Text>
-                  <Pressable style={uc.mediaPicker} onPress={openPickerSheet} disabled={submitting || inFlight || !!stamp.pending}>
-                    {media ? (
-                      <View style={uc.mediaPreviewWrap}>
-                        {media.type === 'video' ? (<View style={[uc.mediaPreview, uc.videoPreview]} accessibilityLabel="Video attached"><VideoIcon size={28} color="#fff" /><Text style={uc.videoPreviewText}>{media.duration ? `Video · ${Math.round(media.duration)}s` : 'Video'}</Text></View>) : <Image source={{ uri: media.uri }} style={uc.mediaPreview} resizeMode="cover" />}{/* an <Image> cannot draw a video: the preview was blank */}
-                        <Pressable style={uc.mediaRemove} onPress={() => { if (!stamp.pending) { stamp.select(null); setMedia(null); } }} hitSlop={8}>
-                          <X size={14} color="#fff" />
-                        </Pressable>
-                      </View>
-                    ) : (
-                      <View style={uc.mediaEmpty}>
-                        <View style={uc.mediaEmptyIcons}>
-                          <Camera size={20} color={color.mute} />
-                          <ImageIcon size={20} color={color.mute} />
+                  <View style={uc.mediaPicker}>
+                    <Pressable
+                      style={uc.mediaPreviewWrap}
+                      accessibilityRole="button"
+                      accessibilityLabel={!media ? 'Add photo or video' : media.type === 'video' ? 'Replace attached video' : 'Replace attached photo'}
+                      onPress={openPickerSheet}
+                      disabled={choicesLocked}
+                    >
+                      {media ? (
+                        media.type === 'video' ? (
+                          <View style={[uc.mediaPreview, uc.videoPreview]} accessibilityLabel="Video attached">
+                            <VideoIcon size={28} color="#fff" />
+                            <Text style={uc.videoPreviewText}>{media.duration ? `Video · ${Math.round(media.duration)}s` : 'Video'}</Text>
+                          </View>
+                        ) : <Image source={{ uri: media.uri }} style={uc.mediaPreview} resizeMode="cover" />
+                      ) : (
+                        <View style={uc.mediaEmpty}>
+                          <View style={uc.mediaEmptyIcons}>
+                            <Camera size={20} color={color.mute} />
+                            <ImageIcon size={20} color={color.mute} />
+                          </View>
+                          <Text style={uc.mediaEmptyText}>
+                            {selectedType === 'share_highlight' ? 'Photo or video (up to 10s)' : 'Photo or video'}
+                          </Text>
+                          <Text style={uc.mediaEmptySub}>Camera · Library</Text>
                         </View>
-                        <Text style={uc.mediaEmptyText}>
-                          {selectedType === 'share_highlight' ? 'Photo or video (up to 10s)' : 'Photo or video'}
-                        </Text>
-                        <Text style={uc.mediaEmptySub}>Camera · Library</Text>
-                      </View>
+                      )}
+                    </Pressable>
+                    {media && (
+                      <Pressable
+                        style={uc.mediaRemove}
+                        accessibilityRole="button"
+                        accessibilityLabel={media.type === 'video' ? 'Remove video' : 'Remove photo'}
+                        disabled={choicesLocked}
+                        onPress={() => { if (!stamp.pending) { stamp.select(null); setMedia(null); } }}
+                        hitSlop={10}
+                      >
+                        <X size={14} color="#fff" />
+                      </Pressable>
                     )}
-                  </Pressable>
+                  </View>
                   {media?.type === 'video' && stamp.recording?.uri === media.uri && <RecordingStampOption selected={stamp.enabled}
                     disabled={inFlight || !!stamp.pending} onChange={stamp.setEnabled} />}
-                  {stamp.stampError ? <><Text accessibilityRole="alert">{stamp.stampError}</Text>
-                    <Pressable accessibilityRole="button" onPress={() => void handleSubmit()}><Text>Retry recording stamp</Text></Pressable>
-                    <Pressable accessibilityRole="button" onPress={() => { onSuccess?.(); onClose(); }}><Text>Done</Text></Pressable></> : null}
                 </View>
 
                 {/* add to passport toggle — for types that make sense */}
@@ -840,6 +932,8 @@ function PostDraft({
                       <Text style={uc.toggleSub}>Creates a postcard on your travel passport.</Text>
                     </View>
                     <Switch
+                      accessibilityState={{ checked: addToPassport, disabled: !media || submitting }}
+                      accessibilityLabel="Add to Passport"
                       value={addToPassport}
                       onValueChange={setAddToPassport}
                       disabled={!media || submitting}
@@ -857,6 +951,9 @@ function PostDraft({
                       <Text style={uc.locChipText} numberOfLines={1}>{locLabel}</Text>
                       <Pressable
                         onPress={() => setSelectedPlace(null)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Remove location"
+                        disabled={choicesLocked}
                         hitSlop={8}
                         style={uc.locChipRemove}
                       >
@@ -867,7 +964,8 @@ function PostDraft({
                     <Pressable
                       style={uc.locBtn}
                       onPress={() => setLocationPickerOpen(true)}
-                      disabled={submitting}
+                      accessibilityRole="button"
+                      disabled={choicesLocked}
                     >
                       <MapPin size={14} color={color.deep} />
                       <Text style={uc.locBtnText}>Add location</Text>
@@ -885,6 +983,10 @@ function PostDraft({
                           key={mode}
                           style={[uc.visChip, locationPrivacyMode === mode && uc.visChipOn]}
                           onPress={() => setLocationPrivacyMode(mode)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Location, ${label}`}
+                          accessibilityState={{ selected: locationPrivacyMode === mode, disabled: choicesLocked }}
+                          disabled={choicesLocked}
                         >
                           <Text style={[uc.visChipText, locationPrivacyMode === mode && uc.visChipTextOn]}>
                             {label}
@@ -919,6 +1021,10 @@ function PostDraft({
                         key={v}
                         style={[uc.visChip, vis === v && uc.visChipOn]}
                         onPress={() => setVis(v)}
+                        accessibilityRole="button"
+                        accessibilityLabel={v === 'public' ? 'Visibility, Public' : 'Visibility, Private'}
+                        accessibilityState={{ selected: vis === v, disabled: choicesLocked }}
+                        disabled={choicesLocked}
                       >
                         <Text style={[uc.visChipText, vis === v && uc.visChipTextOn]}>
                           {v.charAt(0).toUpperCase() + v.slice(1)}
@@ -930,7 +1036,7 @@ function PostDraft({
 
                 {error && (
                   <View style={uc.errorBox}>
-                    <Text style={uc.errorText}>{error}</Text>
+                    <Text accessibilityRole="alert" style={uc.errorText}>{error}</Text>
                   </View>
                 )}
               </View>
@@ -938,7 +1044,7 @@ function PostDraft({
 
             {!selectedType && error && (
               <View style={[uc.errorBox, { marginTop: space.md }]}>
-                <Text style={uc.errorText}>{error}</Text>
+                <Text accessibilityRole="alert" style={uc.errorText}>{error}</Text>
               </View>
             )}
           </ScrollView>
@@ -948,8 +1054,11 @@ function PostDraft({
           {selectedType && !DEDICATED_COMPOSERS[selectedType] && (
             <View style={[uc.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
               <Pressable
+                accessibilityLabel={SUBMIT_LABEL[selectedType]}
                 style={[uc.submitBtn, !canSubmit && uc.submitBtnDisabled]}
                 onPress={handleSubmit}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !canSubmit, busy: submitting || inFlight }}
                 disabled={!canSubmit}
               >
                 {(submitting || inFlight)

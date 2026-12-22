@@ -666,11 +666,12 @@ describe("F. mid-conversation block freshness", () => {
 // context, not crew; the edges come from staged `user_follows` rows through the real resolver.
 describe("D3. get_travel_compatibility — a followers window weights the score for a MUTUAL follow only (lead ruling D-103)", () => {
   type Rel = { friend?: boolean; aliceFollows?: boolean; bobFollows?: boolean };
-  function circleFixture(rel: Rel, visibility = "followers"): Db {
+  function circleFixture(rel: Rel, visibility = "followers", invitation: string | null = "accepted"): Db {
     const trip = tripFixture();
     return makeDb({
       profiles: trip.profiles,
       circle_memberships: [{ user_id: ALICE_ID, other_id: BOB_ID, status: "accepted" }],
+      circle_invites: invitation ? [{ owner_id: ALICE_ID, recipient_id: BOB_ID, status: invitation }] : [],
       // user_friendships stores the pair ordered (user_a < user_b): ALICE_ID < BOB_ID.
       user_friendships: rel.friend ? [{ user_a: ALICE_ID, user_b: BOB_ID }] : [],
       user_follows: [
@@ -688,6 +689,12 @@ describe("D3. get_travel_compatibility — a followers window weights the score 
     assert.ok(c, "circle-mates can be compared");
     assert.deepEqual(c.sharedIntents, ["Nightlife"]);
     assert.equal(c.intentBoosted, true);
+  });
+  it("a membership without an accepted invitation is no shared circle: nothing is compared", async () => {
+    for (const invitation of [null, "pending", "declined"]) {
+      const result: any = await executeCompassTool(makeClient(circleFixture({ friend: true, aliceFollows: true, bobFollows: true }, "followers", invitation)), ALICE_ID, profileFor(), "get_travel_compatibility", { handle: "bob" });
+      assert.equal(result.compatibility, null, String(invitation));
+    }
   });
   it("a non-friend mutual follow — the same", async () => {
     assert.deepEqual((await compat({ aliceFollows: true, bobFollows: true })).sharedIntents, ["Nightlife"]);

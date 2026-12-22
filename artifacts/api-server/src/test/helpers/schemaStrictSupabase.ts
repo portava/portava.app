@@ -129,6 +129,10 @@ export interface SchemaStrictClient {
 
 const PG_UNDEFINED_COLUMN = "42703";
 
+/** `column->>key`: a key inside a JSON column, as text. The column itself is checked. */
+const jsonKey = (col: string) => /^(\w+)->>(\w+)$/.exec(col)?.slice(1) as [string, string] | undefined;
+const jsonText = (r: Row, [col, key]: [string, string]) => ((r[col] as Row | null)?.[key] ?? null) as string | null;
+
 /** PostgREST's answer when `application/vnd.pgrst.object+json` sees != 1 row. */
 function pgrst116(n: number) {
   return {
@@ -299,7 +303,7 @@ export function makeSchemaStrictClient(
     const filters: Array<(r: Row) => boolean> = [];
     let dead: { column: string; where: string; table: string } | null = null;
     let limit: number | null = null;
-    let orderKey: { key: string; asc: boolean } | null = null;
+    const orderKeys: { key: string; asc: boolean }[] = [];
     let written: Row[] | null = null;
     let selected = false;
     let deleting = false;
@@ -375,11 +379,15 @@ export function makeSchemaStrictClient(
           return m !== null;
         });
       }
-      if (orderKey) {
-        const { key, asc } = orderKey;
+      if (orderKeys.length) {
+        // PostgREST appends order clauses. A tie breaker never replaces the primary sort.
         out = [...out].sort((a, b) => {
-          const av = String(a[key] ?? ""), bv = String(b[key] ?? "");
-          return asc ? av.localeCompare(bv) : bv.localeCompare(av);
+          for (const { key, asc } of orderKeys) {
+            const av = String(a[key] ?? ""), bv = String(b[key] ?? "");
+            const delta = asc ? av.localeCompare(bv) : bv.localeCompare(av);
+            if (delta) return delta;
+          }
+          return 0;
         });
       }
       if (limit !== null) out = out.slice(0, limit);
@@ -409,8 +417,8 @@ export function makeSchemaStrictClient(
         return b;
       },
       eq: (col: string, val: unknown) => {
-        note([col], `eq("${col}")`);
-        filters.push((r) => r[col] === val); return b;
+        const key = jsonKey(col); note([key ? key[0] : col], `eq("${col}")`);
+        filters.push(key ? (r) => jsonText(r, key) === val : (r) => r[col] === val); return b;
       },
       neq: (col: string, val: unknown) => {
         note([col], `neq("${col}")`);
@@ -419,6 +427,19 @@ export function makeSchemaStrictClient(
       in: (col: string, vals: unknown[]) => {
         note([col], `in("${col}")`);
         filters.push((r) => vals.includes(r[col] as never)); return b;
+      },
+      // Layover's canonical location lookup uses text[] containment. Refuse
+      // other operators (e.g. JSON object containment) outside this fixture.
+      contains: (col: string, values: unknown) => {
+        note([col], `contains("${col}")`);
+        if (!Array.isArray(values) || !values.every(value => typeof value === "string")) {
+          throw new TypeError("The schema fixture only supports text[] containment");
+        }
+        filters.push(row => {
+          const entries = row[col];
+          return Array.isArray(entries) && values.every(value => entries.includes(value));
+        });
+        return b;
       },
       gt:  (col: string, v: any) => { note([col], `gt("${col}")`);  filters.push((r) => String(r[col]) >  String(v)); return b; },
       gte: (col: string, v: any) => { note([col], `gte("${col}")`); filters.push((r) => String(r[col]) >= String(v)); return b; },
@@ -433,10 +454,15 @@ export function makeSchemaStrictClient(
         filters.push((r) => (v === null ? r[col] != null : r[col] !== v)); return b;
       },
       like:  (col: string) => { note([col], `like("${col}")`);  return b; },
-      ilike: (col: string) => { note([col], `ilike("${col}")`); return b; },
+      ilike: (col: string, val?: unknown) => {
+        const key = jsonKey(col); note([key ? key[0] : col], `ilike("${col}")`);
+        // Inside JSON the whole text without wildcards is compared; on a plain column it still only checks the name.
+        if (key) { if (/[%_*]/.test(String(val))) throw new TypeError("The schema fixture only supports ilike without wildcards on a JSON key"); filters.push((r) => jsonText(r, key)?.toLowerCase() === String(val).toLowerCase()); }
+        return b;
+      },
       order: (col: string, o?: { ascending?: boolean }) => {
         note([col], `order("${col}")`);
-        orderKey = { key: col, asc: o?.ascending !== false }; return b;
+        orderKeys.push({ key: col, asc: o?.ascending !== false }); return b;
       },
       limit: (n: number) => { limit = n; return b; },
       insert: (rows: Row | Row[]) => {

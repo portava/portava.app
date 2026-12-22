@@ -941,7 +941,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": true
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -966,7 +968,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": false
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -991,7 +995,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": false
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -1020,7 +1026,8 @@
         "user_privacy_settings",
         "hidden_gems",
         "profiles",
-        "feature_flags"
+        "feature_flags",
+        "hidden_gem_saves"
       ],
       "selects": [
         {
@@ -1042,6 +1049,10 @@
         {
           "table": "profiles",
           "cols": "id"
+        },
+        {
+          "table": "hidden_gem_saves",
+          "cols": "user_id,gem_id"
         }
       ],
       "ors": [
@@ -1309,7 +1320,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -1333,7 +1344,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-gus",
+          "destinationRoute": "/u/c3000000-0000-4000-a000-000000000003",
           "metadata": {
             "ownerId": "c3000000-0000-4000-a000-000000000003"
           },
@@ -1357,7 +1368,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-hal",
+          "destinationRoute": "/u/c4000000-0000-4000-a000-000000000004",
           "metadata": {
             "ownerId": "c4000000-0000-4000-a000-000000000004"
           },
@@ -1918,7 +1929,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/place/place-venue",
+          "destinationRoute": "/gems/place-venue",
           "metadata": {
             "savedKind": "place",
             "category": "food",
@@ -1946,7 +1957,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/place/place-alice",
+          "destinationRoute": "/place/place-alice?savedPlaceId=place-alice",
           "metadata": {
             "savedKind": "place",
             "lat": 38.72,
@@ -2463,7 +2474,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": true
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -2542,7 +2555,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -2741,7 +2754,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": false
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -2866,7 +2881,8 @@
         "user_friendships",
         "feature_flags",
         "feature_flags",
-        "feature_flags"
+        "feature_flags",
+        "hidden_gem_saves"
       ],
       "selects": [
         {
@@ -3044,6 +3060,10 @@
         {
           "table": "user_friendships",
           "cols": "user_a"
+        },
+        {
+          "table": "hidden_gem_saves",
+          "cols": "user_id,gem_id"
         }
       ],
       "ors": [
@@ -4038,7 +4058,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": true
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -4117,7 +4139,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -4289,7 +4311,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": false
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -4368,7 +4392,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-gus",
+          "destinationRoute": "/u/c3000000-0000-4000-a000-000000000003",
           "metadata": {
             "ownerId": "c3000000-0000-4000-a000-000000000003"
           },
@@ -4461,7 +4485,8 @@
         "feature_flags",
         "feature_flags",
         "feature_flags",
-        "feature_flags"
+        "feature_flags",
+        "hidden_gem_saves"
       ],
       "selects": [
         {
@@ -4619,6 +4644,10 @@
         {
           "table": "user_friendships",
           "cols": "user_a"
+        },
+        {
+          "table": "hidden_gem_saves",
+          "cols": "user_id,gem_id"
         }
       ],
       "ors": [
@@ -4867,7 +4896,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": true
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -4946,7 +4977,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -5143,7 +5174,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": false
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -5268,7 +5301,8 @@
         "user_friendships",
         "feature_flags",
         "feature_flags",
-        "feature_flags"
+        "feature_flags",
+        "hidden_gem_saves"
       ],
       "selects": [
         {
@@ -5446,6 +5480,10 @@
         {
           "table": "user_friendships",
           "cols": "user_a"
+        },
+        {
+          "table": "hidden_gem_saves",
+          "cols": "user_id,gem_id"
         }
       ],
       "ors": [
@@ -5742,7 +5780,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": true
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -5799,7 +5839,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -5998,7 +6038,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": false
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -6055,7 +6097,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-gus",
+          "destinationRoute": "/u/c3000000-0000-4000-a000-000000000003",
           "metadata": {
             "ownerId": "c3000000-0000-4000-a000-000000000003"
           },
@@ -6151,7 +6193,8 @@
         "user_friendships",
         "feature_flags",
         "feature_flags",
-        "feature_flags"
+        "feature_flags",
+        "hidden_gem_saves"
       ],
       "selects": [
         {
@@ -6329,6 +6372,10 @@
         {
           "table": "user_friendships",
           "cols": "user_a"
+        },
+        {
+          "table": "hidden_gem_saves",
+          "cols": "user_id,gem_id"
         }
       ],
       "ors": [
@@ -6577,7 +6624,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": true
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -6634,7 +6683,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-alice",
+          "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
           "metadata": {
             "ownerId": "c1000000-0000-4000-a000-000000000001"
           },
@@ -6833,7 +6882,9 @@
           "fallbackInitials": "ZG",
           "locationPreview": "Lisbon, PT",
           "matchedReason": null,
-          "actionState": null,
+          "actionState": {
+            "isSaved": false
+          },
           "privacyState": null,
           "accessState": {
             "canAccess": true
@@ -6890,7 +6941,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/circle/circle-gus",
+          "destinationRoute": "/u/c3000000-0000-4000-a000-000000000003",
           "metadata": {
             "ownerId": "c3000000-0000-4000-a000-000000000003"
           },
@@ -6995,7 +7046,8 @@
         "user_friendships",
         "feature_flags",
         "feature_flags",
-        "feature_flags"
+        "feature_flags",
+        "hidden_gem_saves"
       ],
       "selects": [
         {
@@ -7173,6 +7225,10 @@
         {
           "table": "user_friendships",
           "cols": "user_a"
+        },
+        {
+          "table": "hidden_gem_saves",
+          "cols": "user_id,gem_id"
         }
       ],
       "ors": [
@@ -7270,7 +7326,7 @@
           "accessState": {
             "canAccess": true
           },
-          "destinationRoute": "/place/place-venue",
+          "destinationRoute": "/gems/place-venue",
           "metadata": {
             "savedKind": "place",
             "category": "food",
@@ -7864,7 +7920,7 @@
               "accessState": {
                 "canAccess": true
               },
-              "destinationRoute": "/circle/circle-alice",
+              "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
               "metadata": {
                 "ownerId": "c1000000-0000-4000-a000-000000000001"
               },
@@ -8695,7 +8751,7 @@
               "accessState": {
                 "canAccess": true
               },
-              "destinationRoute": "/circle/circle-alice",
+              "destinationRoute": "/u/c1000000-0000-4000-a000-000000000001",
               "metadata": {
                 "ownerId": "c1000000-0000-4000-a000-000000000001"
               },

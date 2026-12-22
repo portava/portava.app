@@ -1,3 +1,5 @@
+import { dayBound } from "../../../domain/trips/invariants/TripRecurrence.js";
+import { localDayString } from "../../../services/airport/AirportTime.js";
 /**
  * Trips spec §19.2 — the internal API's read surface, as projections.
  *
@@ -78,7 +80,7 @@ import { planRescue, RESCUE_PROBLEMS, type RescueProblem } from "../../../domain
 import { getCrewMap, CrewMapUnavailableError } from "../../../domain/trips/services/TripCrewLocationService.js";
 import { executeTripCommand } from "../../../domain/trips/commands/tripKernel.js";
 import { incrementTripMetric } from "../../../domain/trips/services/tripMetrics.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { recordNotificationActed } from "../../../domain/trips/policies/tripPush.js";
 import { verifyTripReplay } from "../../../domain/trips/replay/tripReplayVerify.js";
 import { tripOperationalProjectionsGate, describeOperationalGate } from "../../../domain/trips/policies/tripOperationalProjections.js";
@@ -385,7 +387,7 @@ router.get("/trips/:tripId/bored", asyncHandler(async (req, res) => {
     }
   }
   res.json({
-    tripId, now: now.toISOString(),
+    tripId, now: now.toISOString(), timezone: freedom.projection.tripBounds?.timezone ?? null,
     window: window ? { id: window.id, beginsAt: window.beginsAt, endsAt: window.endsAt, durationMinutes: window.durationMinutes, minutesLeft: Math.max(0, Math.round((Date.parse(window.endsAt) - nowMs) / 60_000)), position: window.position, requiredDestination: window.requiredDestination, certified: window.certified, confidence: window.confidence } : null,
     nextWindow: next ? { id: next.id, beginsAt: next.beginsAt, endsAt: next.endsAt, durationMinutes: next.durationMinutes } : null,
     candidates,
@@ -448,7 +450,7 @@ router.post("/trips/:tripId/opportunities/:experienceId/accept", asyncHandler(as
     if (known) { res.status(409).json({ ok: false, error: "not_executable", reason: known.verdict, reasonCodes: known.reasonCodes, detail: known.explanation.join("; ") }); return; }
     sendError(res, "not_found", "No such opportunity in the current portfolio"); return;
   }
-  const dayDate = experience.arriveAt ? experience.arriveAt.slice(0, 10) : null;
+  const dayDate = experience.arriveAt ? localDayString(built.tripTimezone, new Date(experience.arriveAt)) : null;
   const result = await executeTripCommand(sc, {
     commandId: randomUUID(), tripId, actorUserId: user.id, actorRole: "user",
     idempotencyKey: `opportunity:accept:${experienceId}`, type: "ADD_PLAN",
@@ -519,7 +521,14 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
   const ctx = await memberContext(req, res); if (!ctx) return;
   const body = (req.body ?? {}) as any; if (body.createProposals === true && await refuseTripActionIfRestricted(res, ctx.sc, ctx.tripId, ctx.userId, "create_proposal")) return; // census-trips §84 / TRV2-08 (lane C reading): refused before anything is computed or recorded
   const now = new Date();
+  const validDate=(value:unknown)=>typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10)===value;
+  if((body.day!==undefined && !validDate(body.day)) || (body.alternate!==undefined &&
+    (!validDate(body.alternate?.day) || typeof body.alternate?.planId!=='string' || !body.alternate.planId))){
+    sendError(res,"invalid_payload","Choose a valid trip date and plan.");return;
+  }
   const constraints: ReplanConstraints = {
+    alternate:body.alternate?{planId:body.alternate.planId,day:body.alternate.day}:undefined,
     lockedPlanIds: Array.isArray(body.lockedPlanIds) ? body.lockedPlanIds.filter((x: unknown) => typeof x === "string") : [],
     dropPlanIds: Array.isArray(body.dropPlanIds) ? body.dropPlanIds.filter((x: unknown) => typeof x === "string") : [],
     maxMoves: Number.isInteger(body.maxMoves) && body.maxMoves >= 0 ? body.maxMoves : undefined,
@@ -528,19 +537,23 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
   const r = await computeReplan(ctx.sc, ctx.tripId, ctx.userId, { day: typeof body.day === "string" ? body.day : null, constraints, now });
   if (!r.ok) { refuseBuild(res, r as any); return; }
   const { day, diff } = r;
+  const reviewToken=createHash("sha256").update(JSON.stringify([ctx.tripId,ctx.userId,day,r.timezone,r.sourceTripVersion,r.unread,diff.proposals])).digest("hex");
 
   const created: { entryIndex: number; proposalId: string | null; duplicate: boolean; reason: string | null }[] = [];
   let proposalsSkipped: string | null = null;
   if (body.createProposals === true) {
     if (!(await isFlagEnabled(ctx.sc, "trip_kernel_enabled"))) proposalsSkipped = "trip_kernel_enabled is false";
-    else {
+    else if (body.reviewToken!==reviewToken || r.unread.length) {
+      sendError(res,"conflict","Review the current trip and its booking impacts before proposing changes."); return;
+    } else {
+      let expectedVersion=r.sourceTripVersion;
       for (const e of diff.proposals) {
         const idx = diff.entries.indexOf(e);
         const cmd = await executeTripCommand(ctx.sc, {
           commandId: randomUUID(), tripId: ctx.tripId, actorUserId: ctx.userId, actorRole: "user",
-          idempotencyKey: `replan:${day}:${e.op}:${e.planId ?? e.experienceId ?? idx}:${e.to?.startsAt ?? ""}`, type: "CREATE_PROPOSAL",
+          expectedTripVersion:expectedVersion, idempotencyKey: `replan:${day}:${e.op}:${e.planId ?? e.experienceId ?? idx}:${reviewToken}`, type: "CREATE_PROPOSAL",
           payload: {
-            proposal_type: `replan_${e.op}`, decision_rule: e.impact?.governance.suggestedDecisionRule ?? "host", expires_at: `${day}T23:59:59.000Z`,
+            proposal_type: `${e.op}_plan`, decision_rule: "unanimous", affected_version:r.sourceTripVersion, expires_at: dayBound(day,"end",r.timezone)!.toISOString(),
             // §9.3's three payload-borne contract fields, under the keys
             // TripProposalContract defines (census-trips TR153). The replan
             // already computes all three and was throwing two of them away:
@@ -549,13 +562,15 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
             // the affected object. Writing them means a crew member can see
             // why a machine proposed this and what it costs before voting.
             payload_json: proposalContractPayload(
-              { op: e.op, planId: e.planId, title: e.title, from: e.from, to: e.to, reason: e.reason, detail: e.detail, experienceId: e.experienceId, bookingSideEffects: e.impact?.bookingSideEffects ?? null, source: "replan" },
+              { ...(e.op==="add" ? {replacement_for:e.replacementFor,travelers:e.travelers,plan:{title:e.title,starts_at:e.to?.startsAt,ends_at:e.to?.endsAt}}
+                : {plan_id:e.planId,...(e.op==="move"?{starts_at:e.to?.startsAt,ends_at:e.to?.endsAt,day_date:e.to?.startsAt ? localDayString(r.timezone,new Date(e.to.startsAt)) : null}:{})}),
+                reviewToken,op: e.op, planId: e.planId, title: e.title, from: e.from, to: e.to, reason: e.reason, detail: e.detail, experienceId: e.experienceId, bookingSideEffects: e.impact?.bookingSideEffects ?? null, source: "replan" },
               {
                 // §9.4's affected objects, not just the plan: a crew voting on
                 // a move needs to see the booking and the ride that move with
                 // it. The plan is first because it is the subject.
                 affectedObjects: [
-                  ...(e.planId ? [e.planId] : []),
+                  ...(e.planId ? [e.planId] : e.replacementFor ? [e.replacementFor] : []),
                   ...(e.impact?.affectedReservations ?? []).map((r) => r.id),
                   ...(e.impact?.affectedTransport ?? []).map((t) => t.id),
                 ],
@@ -569,11 +584,12 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
           },
           clientObservedAt: now.toISOString(),
         });
+        if(cmd.ok) expectedVersion=cmd.version;
         created.push({ entryIndex: idx, proposalId: cmd.ok ? String((cmd.result as any)?.id ?? cmd.eventId) : null, duplicate: cmd.ok ? cmd.duplicate : false, reason: cmd.ok ? null : cmd.reason });
       }
     }
   }
-  res.json({ tripId: ctx.tripId, sourceTripVersion: r.sourceTripVersion, unread: r.unread, diff, proposals: { created, skipped: proposalsSkipped } });
+  res.json({ tripId: ctx.tripId, timezone: r.timezone, sourceTripVersion: r.sourceTripVersion, reviewToken, unread: r.unread, diff, proposals: { created, skipped: proposalsSkipped } });
 }));
 
 // §14.3: the smart meeting point. Positions come through the crew map (every §10 rule first); candidates are the crew's saved ideas and the day's plans with a public point.

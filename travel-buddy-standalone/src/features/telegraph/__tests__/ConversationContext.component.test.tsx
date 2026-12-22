@@ -1,9 +1,15 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { ConversationContext, currentSharedObjectLink } from '../sharedContext/ConversationContext.tsx';
+import { ConversationContext, currentSharedObjectLink, GroupSharedContext } from '../sharedContext/ConversationContext.tsx';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { resolveShareProjections } from '../sharing/shareApi.ts';
 
+import { router } from 'expo-router';
+let mockRail: any;
+jest.mock('../sharedContext/SharedContextRail.tsx', () => ({
+  ...jest.requireActual('../sharedContext/SharedContextRail.tsx'),
+  SharedContextRail: (props: any) => { mockRail = props; return null; },
+}));
 let mockUser = 'viewer';
 // NOTE: synthetic authentication and HTTP boundaries keep this fixture off the network.
 jest.mock('../../../services/ownedApiRequest.ts', () => ({ fetchOwnedApi: jest.fn() }));
@@ -15,7 +21,7 @@ jest.mock('../../../services/messagingOwnerRequest.ts', () => ({ captureMessagin
 // NOTE: source projection responses are controlled separately from the context read.
 jest.mock('../sharing/shareApi.ts', () => ({ resolveShareProjections: jest.fn() }));
 // NOTE: focus is mounted by the synthetic renderer, with no real navigation container.
-jest.mock('expo-router', () => ({ useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]) }));
+jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router:{push:jest.fn()}, useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]) }));
 
 const object = { objectType: 'PLAN' as const, objectId: 'plan', title: 'Dinner plan', orderBand: 'UPCOMING' as const, startsAt: '2099-11-05T10:00:00Z', availableActions: [], relationship: 'BOTH_PARTICIPANTS' as const, status: 'active' };
 const answer = () => ({ conversationId: 'thread', capabilities: { canCreatePlan: true, canSendMessage: false }, offeredActions: [{ action: 'CREATE_PLAN', capability: 'canCreatePlan' }, { action: 'SHARE_LOCATION', capability: 'canSendMessage' }], degraded: false, inputs: {
@@ -77,7 +83,7 @@ it('cancels an old account read and cannot display its delayed context', async (
   expect(old.signal?.aborted).toBe(true);
 });
 it('rechecks source access before opening and rejects a withdrawn or external destination', async () => {
-  const result = (available: boolean, link = '/plan/plan') => ({ ok: true as const, data: { threadId: 'thread', unsupported: [], projections: [{ available, objectType: 'PLAN', objectId: 'plan', deepLink: link }] } } as any);
+  const result = (available: boolean, link = '/plan/plan') => ({ ok: true as const, data: { threadId: 'thread', unsupported: [], projections: [{ available, objectType: 'PLAN', objectId: 'plan', actions: [], projection: object, deepLink: link }] } } as any);
   jest.mocked(resolveShareProjections).mockResolvedValueOnce(result(true)).mockResolvedValueOnce(result(false)).mockResolvedValueOnce(result(true, 'https://elsewhere.test'));
   expect(await currentSharedObjectLink('thread', object)).toBe('/plan/plan');
   await expect(currentSharedObjectLink('thread', object)).rejects.toThrow('no longer available');
@@ -89,4 +95,24 @@ it('does not navigate after the account changes during the source recheck', asyn
   const link = currentSharedObjectLink('thread', object);
   mockUser = 'other'; finish({ ok: true, data: { projections: [{ available: true, objectType: 'PLAN', objectId: 'plan', deepLink: '/plan/plan' }] } });
   expect(await link).toBeNull();
+});
+
+it('opens group context on demand and discards an old thread’s source reply', async () => {
+  const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+  const answerLink = {ok:true, data:{threadId:'thread', projections:[{...object,available:true,actions:[],projection:object,deepLink:'/plan/plan'}]}} as any;
+  const view = await render(<GroupSharedContext threadId="thread" />);
+  expect(fetchOwnedApi).not.toHaveBeenCalled();
+  await act(async () => mockRail.onSeeAll());
+  expect(await screen.findByText('Dinner plan')).toBeTruthy();
+  jest.mocked(resolveShareProjections).mockResolvedValueOnce(answerLink);
+  await act(async () => mockRail.onOpenObject(object));
+  expect(push).toHaveBeenCalledWith('/plan/plan');
+  let finish!: () => void;
+  jest.mocked(resolveShareProjections).mockImplementationOnce(() => new Promise(resolve => {finish = () => resolve(answerLink);}));
+  void mockRail.onOpenObject(object);
+  await view.rerender(<GroupSharedContext threadId="elsewhere" />);
+  await act(async () => { finish(); });
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('Dinner plan')).toBeNull();
+  push.mockRestore();
 });

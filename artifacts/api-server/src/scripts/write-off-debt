@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// Show what a Buddy owes and which charges left it, give up what one charge left, or take back write-offs whose debt is gone.
+import { UUID, command } from "./financeCall.mjs";
+
+const { positional: [party, currency, ...rest], options, usage, ask } = command(
+  "write-off-debt <party-uuid> <CURRENCY> [--payment <payment-uuid> --amount <minor units> --seen <debt shown> --reason <why> | --take-back <unused write-off shown> --reason <why>]",
+  { reason: "reason", payment: "uuid", amount: "minor", seen: "minor", "take-back": "minor" });
+const given = Object.keys(options).sort().join();
+if (!UUID.test(party ?? "") || !/^[A-Z]{3}$/.test(currency ?? "") || rest.length || !["", "amount,payment,reason,seen", "reason,take-back"].includes(given)) usage();
+
+const path = "/admin/rent-a-buddy/debts/" + party + "/" + currency;
+const r = given === "" ? await ask(path)
+  : await ask(path + "/write-off", "amount" in options ? { paymentId: options.payment, amountMinor: options.amount, seenMinor: options.seen, reason: options.reason } : { takeBack: true, seenMinor: options["take-back"], reason: options.reason });
+const { partyId, debtMinor, journalDebtMinor, writtenOffMinor, unusedWriteOffMinor, charges, decisionId, writtenOffNowMinor, takenBackMinor } = r;
+// An answer about somebody else, or one that does not say what was asked for, confirms nothing.
+if (partyId !== party.toLowerCase() || r.currency !== currency || !Number.isSafeInteger(debtMinor) || ("amount" in options && (!decisionId || writtenOffNowMinor !== options.amount)) ||
+    ("take-back" in options && takenBackMinor !== options["take-back"])) { console.error("No confirmation. Run this again without options to find out."); process.exit(1); }
+console.log(JSON.stringify({ partyId, currency, debtMinor, journalDebtMinor, writtenOffMinor, unusedWriteOffMinor, charges, decisionId, writtenOffNowMinor, takenBackMinor }));

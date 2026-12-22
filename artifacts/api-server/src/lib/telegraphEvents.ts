@@ -85,7 +85,7 @@ export type TelegraphEventType =
   | "message.seen"
   | "request.created"
   | "request.accepted"
-  | "request.declined"
+  | "request.declined" | "request.cancelled"
   | "user.blocked"
   /**
    * Telegraph §13.2 `safety.reported`. census-telegraph T194: "Not in the

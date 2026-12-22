@@ -62,7 +62,6 @@ function makeItem(): MediaFeedItem {
     saveCount: 0,
     likedByMe: false,
     savedByMe: false,
-    // @ts-expect-error — stamp fields may not be in the strict type yet
     stampCount: 0,
     isStampedByViewer: false,
   } as MediaFeedItem;

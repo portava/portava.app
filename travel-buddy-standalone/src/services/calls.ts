@@ -3,8 +3,7 @@
  * Mirrors the availability.ts service pattern. All authorization happens
  * server-side; these wrappers just carry the session token.
  */
-import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 
 export type CallType = 'voice' | 'video' | 'group_voice';
 export type CallContextType = 'telegraph_dm' | 'rent_a_buddy' | 'trip_crew' | 'event';
@@ -25,6 +24,8 @@ export interface CallSessionDto {
 
 export interface CallJoinGrant {
   session: CallSessionDto;
+  /** Group connection only. Never use a prior connection to leave a new one. */
+  joinId?: string;
   /** LiveKit connection details — short-TTL, single-purpose. */
   livekitUrl: string;
   token: string;
@@ -41,26 +42,21 @@ export interface CallResult<T = null> {
   error?: string;
 }
 
-function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
-
-async function api<T>(path: string, method: 'GET' | 'POST', body?: unknown): Promise<CallResult<T>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, error: 'Backend not configured' };
-  const token = await freshApiToken();
-  if (!token) return { ok: false, data: null, error: 'Not authenticated' };
+async function api<T>(path: string, method: 'GET' | 'POST', body?: object): Promise<CallResult<T>> {
   try {
-    const res = await fetch(`${apiBase()}${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, data: null, error: (json as any)?.reason ?? (json as any)?.message ?? `API ${res.status}` };
-    return { ok: true, data: json as T };
-  } catch (e) {
-    return { ok: false, data: null, error: e instanceof Error ? e.message : 'Network error' };
+    const response = await fetchOwnedApi(path, { method, body });
+    const data = await response.json();
+    if (!response.ok) {
+      const reason = data?.error === 'call_denied' && typeof data.reason === 'string' && /^[a-z_]{1,64}$/.test(data.reason)
+        ? data.reason : 'unavailable';
+      const partial = response.status === 503 && data?.error === 'media_unconfirmed' &&
+        (path.endsWith('/mute') || (path.endsWith('/remove') && data.removed === true) ||
+         (path.endsWith('/role') && data.role === 'listener' && (body as { role?: string })?.role === 'listener'));
+      return { ok: false, data: null, error: partial ? 'media_unconfirmed' : reason };
+    }
+    return { ok: true, data: data as T };
+  } catch {
+    return { ok: false, data: null, error: 'unavailable' };
   }
 }
 
@@ -79,7 +75,7 @@ export async function startGroupCall(input: {
   contextType: Extract<CallContextType, 'trip_crew' | 'event'>;
   contextId: string;
 }): Promise<CallResult<CallJoinGrant>> {
-  return api('/api/calls', 'POST', { ...input, callType: 'group_voice' });
+  return api('/api/calls', 'POST', { ...input, callType: 'group_voice', joinVersion: 1 });
 }
 
 export async function acceptCall(callId: string, opts?: { asVideo?: boolean }): Promise<CallResult<CallJoinGrant>> {
@@ -95,11 +91,11 @@ export async function endCall(callId: string): Promise<CallResult<{ status: Call
 }
 
 export async function joinCall(callId: string): Promise<CallResult<CallJoinGrant>> {
-  return api(`/api/calls/${encodeURIComponent(callId)}/join`, 'POST');
+  return api(`/api/calls/${encodeURIComponent(callId)}/join`, 'POST', { joinVersion: 1 });
 }
 
-export async function leaveCall(callId: string): Promise<CallResult<{ status: CallStatus }>> {
-  return api(`/api/calls/${encodeURIComponent(callId)}/leave`, 'POST');
+export async function leaveCall(callId: string, joinId?: string): Promise<CallResult<{ status: CallStatus }>> {
+  return api(`/api/calls/${encodeURIComponent(callId)}/leave`, 'POST', joinId === undefined ? undefined : { joinId });
 }
 
 /** Participant row + privacy-safe identity for the in-room list. */
@@ -122,26 +118,47 @@ export async function getCall(callId: string): Promise<CallResult<{ session: Cal
 }
 
 /** The live crew room for a trip, if any (members only). */
-export async function getCrewCall(tripId: string): Promise<CallResult<{ session: CallSessionDto | null; participantCount: number }>> {
-  return api(`/api/calls/group/trip_crew/${encodeURIComponent(tripId)}`, 'GET');
+export function getCrewCall(tripId: string, context: OwnedApiContext) {
+  return readGroupPresence('trip_crew', tripId, context);
 }
 
 /** The live voice room for an event, if any (event-eligible users only). */
-export async function getEventRoom(eventId: string): Promise<CallResult<{
-  session: CallSessionDto | null; participantCount: number; canStart?: boolean;
+export function getEventRoom(eventId: string, context: OwnedApiContext) {
+  return readGroupPresence('event', eventId, context);
+}
+
+async function readGroupPresence(kind: 'event' | 'trip_crew', id: string, context: OwnedApiContext): Promise<CallResult<{
+  session: CallSessionDto | null; participantCount: number; canStart: boolean;
 }>> {
-  return api(`/api/calls/group/event/${encodeURIComponent(eventId)}`, 'GET');
+  const unavailable = { ok: false, data: null, error: 'Room status unavailable' };
+  if (!context.owner?.isCurrent()) return unavailable;
+  try {
+    const res = await fetchOwnedApi(`/api/calls/group/${kind}/${encodeURIComponent(id)}`, context);
+    if (!res.ok) return unavailable;
+    const data = await res.json();
+    const room = data?.session;
+    if (!Number.isSafeInteger(data?.participantCount) || data.participantCount < 0 || (kind === 'event' && typeof data.canStart !== 'boolean'))
+      return unavailable;
+    if (room === null ? data.participantCount !== 0 :
+      !room || typeof room.id !== 'string' || !room.id || room.contextType !== kind ||
+      room.contextId !== id || room.callType !== 'group_voice' || room.endedAt != null ||
+      !['ringing', 'active'].includes(room.status)) return unavailable;
+    // A successful crew read establishes membership. Event starts additionally require staff permission.
+    return { ok: true, data: { session: room, participantCount: data.participantCount, canStart: kind === 'trip_crew' || data.canStart } };
+  } catch {
+    return unavailable;
+  }
 }
 
 /** Raise or lower a hand in an event voice room. */
-export async function setHandRaised(callId: string, raised: boolean): Promise<CallResult<{ ok: boolean }>> {
+export async function setHandRaised(callId: string, raised: boolean): Promise<CallResult<{ ok: boolean; handRaised: boolean }>> {
   return api(`/api/calls/${encodeURIComponent(callId)}/hand`, 'POST', { raised });
 }
 
 /** Moderation (event room hosts/co-hosts only — server authorizes). */
 export async function setParticipantRole(
   callId: string, userId: string, role: 'speaker' | 'listener',
-): Promise<CallResult<{ ok: boolean }>> {
+): Promise<CallResult<{ ok: boolean; role: string }>> {
   return api(`/api/calls/${encodeURIComponent(callId)}/participants/${encodeURIComponent(userId)}/role`, 'POST', { role });
 }
 

@@ -49,10 +49,15 @@ before(async () => {
   await h.serveLegacy("", SP.COLD_FETCH_LEGACY_RANK, ["node/1", "node/2", "node/3", "node/4"]);
   await h.serveLegacy(ALICE, SP.FEED, []);
 
-  // Outcomes through the real route.
+  // Outcomes through the real route. A save or trip add earns credit only when it
+  // names its exposure and that exposure was on screen first.
+  assert.equal(await h.outcome("alice-token", "db/b", "save", ids.b), 409, "served but never seen: no credit");
+  assert.equal(await h.seen("alice-token", "db/b", ids.b!), 204);
+  assert.equal(await h.seen("alice-token", "db/d", ids.d!), 204);
+  assert.equal(await h.outcome("alice-token", "db/b", "save"), 409, "seen, but the save names no exposure: no credit");
   assert.equal(await h.outcome("alice-token", "db/a", "tap", ids.a), 200);        // claimed id
-  assert.equal(await h.outcome("alice-token", "db/b", "save"), 200);              // item lookup
-  assert.equal(await h.outcome("alice-token", "node/c", "dismiss", ids.c), 200);
+  assert.equal(await h.outcome("alice-token", "db/b", "save", ids.b), 200);
+  assert.equal(await h.outcome("alice-token", "node/c", "dismiss"), 200);         // item lookup: a negative outcome needs no claimed id
   assert.equal(await h.outcome("alice-token", "db/d", "trip_add", ids.d), 200);   // no analytics event: trip_add has none
   assert.equal(await h.outcome("bob-token", "db/g", "tap", ids.g), 200);
   // Attention through the real route (flag on in this harness).
@@ -104,7 +109,7 @@ describe("DSV2-12 — trace coverage over a controlled corpus", () => {
     const l1 = group(report, SP.CACHE_A_L1);
     assert.deepEqual(l1.outcomes.onExposure, { tap: 1, save: 1, dismiss: 1 });
     assert.deepEqual(l1.outcomes.boundEvents, { ranking_item_opened: 1, ranking_item_saved: 1, ranking_item_hidden: 1 },
-      "the claimed-id tap AND the item-lookup save both bind: the route stamps the exposure's id either way");
+      "the claimed-id tap AND the item-lookup dismiss both bind: the route stamps the exposure's id either way");
     const pde = group(report, SP.CACHE_A_L2_FRESH);
     assert.deepEqual(pde.outcomes.onExposure, { trip_add: 1 });
     assert.deepEqual(pde.outcomes.boundEvents, {}, "trip_add writes no analytics event — the on-row outcome is the record");

@@ -143,6 +143,8 @@ export interface ForYouCursor {
 }
 
 export interface RankForYouOptions {
+  /** Rank the complete authorized input when the caller persists the ordered snapshot. */
+  fullSlate?: boolean;
   limit: number;
   /** Continuation cursor from a prior page (same session), or null to start. */
   cursor?: ForYouCursor | null;
@@ -308,7 +310,7 @@ export async function rankForYou(
   viewer: WallRankViewer,
   opts: RankForYouOptions,
 ): Promise<RankForYouResult> {
-  const limit = Math.max(1, Math.min(opts.limit, 50));
+  const limit = opts.fullSlate ? projections.length : Math.max(1, Math.min(opts.limit, 50));
   const sess =
     opts.cursor && opts.cursor.version === WALL_RANK_VERSION
       ? { session: opts.cursor.session, version: opts.cursor.version, snapshotAt: opts.cursor.snapshotAt }
@@ -351,6 +353,7 @@ export async function rankForYou(
       opts.rankOverrides ?? {},
       {
         nowMs: evaluatedAtMs,
+        batchScoredAnalytics: opts.fullSlate,
         // …and the persisted label, which the database constrains separately.
         // Without this the rows are written on the profile name and rejected.
         analyticsSurface: FOR_YOU_ANALYTICS_SURFACE,

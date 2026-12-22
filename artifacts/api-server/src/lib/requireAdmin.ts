@@ -37,11 +37,11 @@
  * isAdmin(sc, userId)         → boolean. Sends nothing. For call sites that
  *                               already own their response.
  *
- * Both fail closed on a query error, a missing profile, or a non-matching role.
+ * Both fail closed on a query error (503: isAdmin throws), a missing profile, or a non-matching role.
  */
 
 import { requireUser } from "./http";
-import { getServiceClient } from "./supabase";
+import { getServiceClient, isPostgrestBackedClient } from "./supabase";
 
 export type AdminRole = "admin" | "owner";
 
@@ -97,8 +97,8 @@ export async function requireAdmin(
   const { client, user } = auth;
 
   const columns = opts.withDisplayName
-    ? "role, display_name, username, handle"
-    : "role";
+    ? "role, account_status, display_name, username, handle"
+    : "role, account_status";
 
   // Read the role through the caller's own client, not the service client:
   // the profile row is the caller's own, so RLS is not an obstacle, and using
@@ -141,6 +141,18 @@ export async function requireAdmin(
     res.status(403).json({ error: "forbidden", message: "Admin role required" });
     return null;
   }
+  const standing = accountStanding(data, client);
+  if (standing === "unknown") {
+    (req.log?.error ?? console.error).call(
+      req.log ?? console, { userId: user.id }, "requireAdmin: the role was read without the account's state — denying",
+    );
+    res.status(503).json({ error: "db_error", message: "Could not verify admin role" });
+    return null;
+  }
+  if (standing === "closed") {
+    res.status(403).json({ error: "forbidden", message: "This administrator account is not active" });
+    return null;
+  }
 
   // Prefer the real service client in production; fall back to the user client
   // so routes stay fully testable without service credentials.
@@ -158,7 +170,7 @@ export async function requireAdmin(
  * response. For call sites that have already begun composing their own reply
  * and must not have a 403 written underneath them (hiddenGems.ts).
  *
- * Fails closed: any error, missing row, or unmatched role returns false.
+ * Fails closed: a missing row, an unmatched role or an account that is not active returns false. A read that failed is no answer about the role: it THROWS, and the request ends with 503 instead of telling an administrator that they are none.
  */
 export async function isAdmin(
   sc: any,
@@ -167,10 +179,43 @@ export async function isAdmin(
 ): Promise<boolean> {
   const { data, error } = await sc
     .from("profiles")
-    .select("role")
+    .select("role, account_status")
     .eq("id", userId)
     .maybeSingle();
 
-  if (error || !data) return false;
-  return roles.includes((data as any).role);
+  if (error) throw new RoleUnreadableError(error);
+  return !!data && roles.includes((data as any).role) && standsActive(accountStanding(data, sc));
+}
+
+/**
+ * Whether an administrator's account may act. `profiles.role` stays 'admin' when
+ * an account is deactivated, waits for its deletion or is deleted, and requireUser
+ * serves all three to their owner. So both forms above read `account_status` in the
+ * SAME read and accept only 'active'. Banned and suspended accounts never get here
+ * (requireUser). A restricted account (user_account_states) is not refused: the
+ * owner decides. A route that asks for the role itself uses `isAdmin`, never a read
+ * of its own (adminAccountState.test.ts finds one).
+ *
+ * `account_status` is NOT NULL with a
+ * CHECK (active, deactivated, pending_deletion, deleted), so every other answer of
+ * the database is not this column's: "unknown", and the door stays closed. Only an
+ * injected test double that models the role alone reads as active, by the rule of
+ * the gate in lib/accountStateGate.ts (readGateInputs).
+ */
+function accountStanding(row: any, client: unknown): "active" | "closed" | "unknown" {
+  const status = row?.account_status;
+  if (status === "active") return "active";
+  if (typeof status === "string") return "closed";
+  return isPostgrestBackedClient(client) ? "unknown" : "active";
+}
+
+/** Whether the caller is an administrator could not be read. The error handler answers it as requireAdmin does: 503, "Could not verify admin role" (lib/errorEnvelope.ts). */
+export class RoleUnreadableError extends Error {
+  readonly status = 503;
+  readonly code = "db_error";
+  constructor(readonly cause: unknown) { super("Could not verify admin role"); }
+}
+function standsActive(standing: ReturnType<typeof accountStanding>): boolean {
+  if (standing === "unknown") throw new RoleUnreadableError("the role was read without the account's state");
+  return standing === "active";
 }

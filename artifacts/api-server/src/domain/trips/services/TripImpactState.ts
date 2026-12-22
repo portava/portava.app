@@ -8,7 +8,7 @@
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
 import { operationalState, type SafetySessionRow } from "../projections/TripSafetyProjection.js";
 import type { ImpactState, StatePlan, StateReservation, StateTransport, StateCommitment } from "./TripImpactPreview.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
+import { withholdPrivatePlanItems, planScopeAdmitsCrew, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
 
 export type ImpactStateResult =
@@ -29,19 +29,38 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
     if (error) { unread.push(table); return []; }
     return (data ?? []) as any[];
   };
-  const members = await read("trip_members", sc.from("trip_members").select("user_id, status").eq("trip_id", tripId));
-  const crewIds = [...new Set([String((trip as any).owner_id ?? ""), ...members.filter((m) => m.status == null || m.status === "accepted").map((m) => String(m.user_id))])].filter(Boolean);
-  const planRows = withholdPrivatePlanItems(await read("trip_plan_items", sc.from("trip_plan_items").select("id, title, status, starts_at, ends_at, day_date, plan_scope, lat, lng, location_is_private, place_id, location_name, creator_id, privacy_scope").eq("trip_id", tripId).is("removed_at", null)), opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("")); // census-trips §81
+  const members = await read("trip_members", sc.from("trip_members").select("user_id, status, permissions").eq("trip_id", tripId));
+  const ownerId = String(trip.owner_id ?? "");
+  const accepted = members.filter(m => (m.status == null || m.status === "accepted") && m.permissions?.access !== "retained_record_only");
+  const implicitOwner = ownerId && !members.some(m => m.user_id === ownerId) ? [ownerId] : [];
+  const crewIds = [...new Set([...implicitOwner, ...accepted.map(m => String(m.user_id))])];
+  const planRows = withholdPrivatePlanItems(await read("trip_plan_items", sc.from("trip_plan_items").select("id, title, status, starts_at, ends_at, day_date, plan_scope, subgroup_id, lat, lng, location_is_private, place_id, location_name, creator_id, privacy_scope").eq("trip_id", tripId).is("removed_at", null)), opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("")); // census-trips §81
   const attendance = await read("trip_plan_participants", sc.from("trip_plan_participants").select("plan_id, user_id, attendance_state").in("plan_id", planRows.map((p) => String(p.id))));
   const going = new Map<string, string[]>();
   for (const a of attendance) {
-    if (["going", "GOING", "maybe", "MAYBE", "interested", "INTERESTED"].includes(String(a.attendance_state))) {
+    if (!going.has(String(a.plan_id))) going.set(String(a.plan_id), []);
+    if (crewIds.includes(String(a.user_id)) && ["going", "GOING", "maybe", "MAYBE", "interested", "INTERESTED"].includes(String(a.attendance_state))) {
       const l = going.get(String(a.plan_id)) ?? []; l.push(String(a.user_id)); going.set(String(a.plan_id), l);
     }
   }
+  const groups = [...new Set(planRows.filter(p => p.plan_scope?.toLowerCase() === "subgroup" && p.subgroup_id).map(p => p.subgroup_id))];
+  const activeGroups = groups.length ? await read("trip_subgroups", sc.from("trip_subgroups").select("id").eq("trip_id",tripId).eq("state","active").in("id",groups)) : [];
+  const groupMembers = activeGroups.length ? await read("trip_subgroup_members", sc.from("trip_subgroup_members").select("subgroup_id,user_id")
+    .in("subgroup_id",activeGroups.map(g=>g.id)).is("left_at",null)) : [];
+  function planTravelers(p: typeof planRows[number]): string[] {
+    const scope = String(p.plan_scope ?? "all_crew").toLowerCase();
+    const named = going.get(String(p.id));
+    if (scope === "subgroup") {
+      const members = groupMembers.filter(m => m.subgroup_id === p.subgroup_id && crewIds.includes(m.user_id)).map(m => String(m.user_id));
+      return named ? named.filter(id => members.includes(id)) : members;
+    }
+    if (scope === "solo") return p.creator_id && crewIds.includes(p.creator_id) && (!named || named.includes(p.creator_id)) ? [p.creator_id] : [];
+    return named ?? (scope === "all_crew" ? crewIds : []);
+  }
   const plans: StatePlan[] = planRows.map((p) => ({
     id: String(p.id), title: p.title ?? null, status: p.status ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, dayDate: p.day_date ?? null,
-    participantIds: going.get(String(p.id)) ?? (String(p.plan_scope ?? "ALL_CREW").toUpperCase() === "SOLO" ? [] : crewIds),
+    participantIds: planTravelers(p),
+    crewVisible: planScopeAdmitsCrew(p) && p.location_is_private === false,
     planScope: p.plan_scope ?? null, confirmed: p.status === "confirmed" || p.status === "in_progress",
   }));
   const reservationRows = await read("trip_reservations", sc.from("trip_reservations").select("id, title, type, status, starts_at, ends_at, cancellation_deadline_at, user_id").eq("trip_id", tripId));

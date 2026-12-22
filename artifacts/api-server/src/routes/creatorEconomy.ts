@@ -5,9 +5,7 @@
  *   GET /creator-economy/me/attributions  `11` §6 "attributed conversions"
  *   GET /creator-economy/me/earnings      `11` §6 "provisional earnings"
  *
- * `11` §6's fourth read, "payout eligibility", is NOT served: `07` §4's
- * progression and its six eligibility inputs are the owner's rule, and a route
- * answering it would have to invent one (census §52).
+ * The fourth read reports the owner's current payout eligibility decision.
  *
  * ── "NO CLIENT-SIDE EARNING CALCULATION" ────────────────────────────────────
  * Every figure below is computed on the server by
@@ -33,8 +31,10 @@ import { getServiceClient } from "../lib/supabase.js";
 import { readMyCreatorLedger } from "../services/creators/CreatorLedgerReader.js";
 import type { CreatorServiceRefusal } from "../services/creators/CreatorAttributionService.js";
 
-const router = Router();
-
+const router = Router().use("/creator-economy/me", (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
 /** Map a service refusal to `11` §9's distinguishable error semantics. */
 export function sendCreatorRefusal(res: any, reason: CreatorServiceRefusal, detail?: string): void {
   switch (reason) {

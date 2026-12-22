@@ -1,0 +1,1 @@
+../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql

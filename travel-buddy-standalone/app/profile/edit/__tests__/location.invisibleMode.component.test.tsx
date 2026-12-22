@@ -210,3 +210,14 @@ describe('T29 / P-T1 — the device rule is the server rule', () => {
     expect(engagesInvisibleMode({ locationMode: 'nearby', sharingPaused: false, discoveryVisibility: 'city_only' })).toBe(false);
   });
 });
+
+it('allows independent cancellation of the discovery visibility options', async () => {
+  mockGetPrivacy.mockResolvedValue(prefs());
+  await openScreen();
+  expect(screen.getByRole('switch',{name:'Pause sharing'}).props.value).toBe(false);
+  await fireEvent.press(screen.getByRole('button',{name:'Discovery'}));
+  expect(screen.getAllByRole('radio').length).toBeGreaterThan(1);
+  await fireEvent.press(screen.getByRole('button',{name:'Close'}));
+  expect(screen.queryByRole('button',{name:'Close'})).toBeNull();
+  expect(updateMyLocationPrivacy).not.toHaveBeenCalled();
+});

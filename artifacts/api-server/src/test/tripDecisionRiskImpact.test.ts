@@ -111,6 +111,20 @@ describe("§9.4 previewImpact and §15.3 booking side effects", () => {
     assert.deepEqual(p.safetyImplications.length, 1); assert.match(p.safetyImplications[0], /bo has an active Safe Return/);
     assert.deepEqual(p.governance, { sharedMutation: true, affectsOthers: true, suggestedDecisionRule: "unanimous" });
   });
+  it("keeps each booking and transport currency separate when reviewing a change", () => {
+    const trip = state();
+    trip.transport[0].currency = "JPY";
+    const change = { kind: "cancel_plan" as const, targetId: "dinner", proposedBy: "me" };
+    const first = previewImpact(change, trip, NOW);
+    assert.equal(first.bookingSideEffects.potentialCostMinor, 12000);
+    assert.deepEqual(first.cancellationCosts, { knownMinor: null, currency: null, unknownCount: 0,
+      costsByCurrency: [{currency:"EUR",minor:"12000"},{currency:"JPY",minor:"1500"}] });
+    trip.reservations.push({...trip.reservations[0],id:"second",currency:"JPY",costMinor:900});
+    const second = previewImpact(change, trip, NOW);
+    assert.equal(second.bookingSideEffects.potentialCostMinor,null);
+    assert.equal(second.bookingSideEffects.currency,null);
+    assert.deepEqual(second.bookingSideEffects.costsByCurrency,[{currency:"EUR",minor:"12000"},{currency:"JPY",minor:"900"}]);
+  });
   it("moving the dinner into the last train's approach window is a commitment conflict; a cost the reservation does not carry is null, not zero; a passed deadline is said", () => {
     const s = state(); s.reservations[0].costMinor = null; s.reservations[0].currency = null; s.reservations[0].cancellationDeadlineAt = T("11:00");
     const p = previewImpact({ kind: "move_plan", targetId: "dinner", startsAt: T("22:30"), endsAt: T("23:15"), proposedBy: "me" }, s, NOW);

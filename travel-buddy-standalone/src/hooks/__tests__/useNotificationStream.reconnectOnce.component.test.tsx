@@ -6,6 +6,20 @@
  * 5 → 10 → 20 s (independent verification of the 2026-10-22 reconnect fix). The real policy runs; only the XHR is a
  * double.
  */
+// NOTE: intentionally exhaustive — initialize an actual observed SDK session for these private hooks.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me-1');
+  seedObservedOwnerSession('me-1', 'test-session');
+});
+afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
 import React from 'react';
 import { AppState } from 'react-native';
 import { act, render } from '@testing-library/react-native';
@@ -23,7 +37,7 @@ jest.mock('../notificationStreamUtils.ts', () => ({
   },
 }));
 // NOTE: intentionally exhaustive — token minting is not under test.
-jest.mock('../../services/apiToken.ts', () => ({ freshToken: jest.fn(async () => 'tok') }));
+jest.mock('../../services/apiToken.ts', () => ({ freshToken: jest.fn(async () => require('../../services/__tests__/observedOwnerSessionFixture.ts').observedOwnerAccessToken('me-1', 'test-session')) }));
 // NOTE: intentionally exhaustive — the toast is not under test.
 jest.mock('../../components/NotificationToast.tsx', () => ({ showNotificationToast: jest.fn() }));
 
@@ -39,11 +53,17 @@ function failOnNetwork(xhr: FakeXhr) {
 }
 
 beforeEach(() => {
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   opened.length = 0;
   jest.useFakeTimers();
   Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
 });
-afterEach(() => { jest.useRealTimers(); });
+const originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
+afterEach(() => {
+  jest.useRealTimers();
+  if (originalBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL = originalBase;
+});
 
 it('a failure that fires both events reconnects once, and the waits are 5 s then 10 s', async () => {
   await render(<Harness />);

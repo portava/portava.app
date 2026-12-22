@@ -122,7 +122,7 @@ describe("§14.3 premise — the add-participant operation exists ONLY as group 
     const mig = readFileSync(join(PKG_ROOT, "src/migrations/3660_telegraph_dm_group_formation.sql"), "utf8");
     assert.match(mig, /ARRAY\['direct'::text, 'trip'::text, 'circle'::text, 'group'::text\]/);
     assert.match(mig, /\(thread_type = 'group'::text\) AND \(trip_id IS NULL\) AND \(circle_owner_id IS NULL\)/);
-    assert.deepEqual([...CONVERSATION_TYPES], ["direct", "trip", "circle", "group"]);
+    assert.deepEqual([...CONVERSATION_TYPES], ["direct", "trip", "circle", "group", "rent_buddy_booking"]); // the last one is migration 4405's
   });
 
   it("the recorded blockers are cleared, and the list says so by being empty", () => {

@@ -114,13 +114,13 @@ describe('LanguagesScreen — dirty/save/guard', () => {
   it('save button is disabled before any chip is toggled', async () => {
     mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile() });
 
-    await act(async () => { render(<LanguagesScreen />); });
+    await render(<LanguagesScreen />);
 
     // Wait for chips to appear.
     await waitFor(() => expect(screen.getByText('French')).toBeTruthy());
 
     // Pressing save with no change must not reach updateMyProfile.
-    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    await fireEvent.press(screen.getByText('Save changes'));
 
     expect(mockUpdateMyProfile).not.toHaveBeenCalled();
   });
@@ -132,15 +132,15 @@ describe('LanguagesScreen — dirty/save/guard', () => {
       data: makeProfile({ spokenLanguages: ['English', 'French'] }),
     });
 
-    await act(async () => { render(<LanguagesScreen />); });
+    await render(<LanguagesScreen />);
 
     await waitFor(() => expect(screen.getByText('French')).toBeTruthy());
 
     // Toggle French — form is now dirty.
-    await act(async () => { fireEvent.press(screen.getByText('French')); });
+    await fireEvent.press(screen.getByText('French'));
 
     // Press save.
-    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    await fireEvent.press(screen.getByText('Save changes'));
 
     await waitFor(() => expect(mockUpdateMyProfile).toHaveBeenCalledTimes(1));
     expect(mockUpdateMyProfile).toHaveBeenCalledWith(
@@ -156,18 +156,18 @@ describe('LanguagesScreen — dirty/save/guard', () => {
 
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
-    await act(async () => { render(<LanguagesScreen />); });
+    await render(<LanguagesScreen />);
 
     await waitFor(() => expect(screen.getByText('French')).toBeTruthy());
 
     // Toggle French — form becomes dirty.
-    await act(async () => { fireEvent.press(screen.getByText('French')); });
+    await fireEvent.press(screen.getByText('French'));
 
     // The guard handler must have been registered.
     expect(capturedBeforeRemoveHandler).not.toBeNull();
 
     // Simulate a back-navigation attempt with unsaved changes.
-    act(() => {
+    await act(async () => {
       capturedBeforeRemoveHandler!({ preventDefault: jest.fn(), data: { action: {} } });
     });
 

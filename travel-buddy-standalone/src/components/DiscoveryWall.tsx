@@ -1,3 +1,5 @@
+import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
+import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, Alert } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
@@ -22,6 +24,7 @@ import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { saveCommunityPlace, reportCommunityPlace, getPlaceLiveStatusCached } from '../services/discovery.ts';
 import { placeLiveAnchorOf } from '../features/discovery/placeLiveAnchor.ts';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
 import { removeSaved } from '../services/discoveryBookmarks.ts';
 import type { PlaceReportReason, PlaceLiveStatus } from '../services/discovery.ts';
 import { PlaceQuickActions } from './PlaceQuickActions.tsx';
@@ -87,6 +90,23 @@ const savedPlaceIds = new Set<string>();
 // already-mounted cards can re-check their id and re-render if needed.
 type SavedListener = () => void;
 const savedListeners = new Set<SavedListener>();
+const pendingSaves = new Set<string>();
+let savedViewer = currentDiscoveryScope().viewer;
+let savedGeneration = 0;
+
+function notifyBookmarks() {
+  for (const fn of savedListeners) fn();
+}
+
+onDiscoveryScopeChange(() => {
+  const next = currentDiscoveryScope().viewer;
+  if (savedViewer === next) return; // A mute invalidates a feed, not the traveler's save set.
+  savedViewer = next;
+  savedGeneration++;
+  savedPlaceIds.clear();
+  pendingSaves.clear();
+  notifyBookmarks();
+});
 
 function subscribeToSavedIds(fn: SavedListener): () => void {
   savedListeners.add(fn);
@@ -104,7 +124,7 @@ export function prefillSavedPlaceIds(ids: string[]): void {
   for (const id of ids) {
     if (!savedPlaceIds.has(id)) { savedPlaceIds.add(id); changed = true; }
   }
-  if (changed) { for (const fn of savedListeners) fn(); }
+  if (changed) notifyBookmarks();
 }
 
 const REPORT_REASONS: { label: string; value: PlaceReportReason }[] = [
@@ -322,10 +342,8 @@ function DiscoveryUserAvatar({ userId, avatarUrl, size, handle }: { userId?: str
 export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAddToRoute?: (draft: RouteStopDraft) => void }) {
   const planPicker = usePlanPicker();
   const [shareVisible, setShareVisible] = useState(false);
-  const [saved, setSaved] = useState(() => savedPlaceIds.has(gem.id));
-  const [saving, setSaving] = useState(false);
+  const { saved, saving, save, displayCount } = useCommunityBookmark(gem.id, gem.savedCount);
   const [reported, setReported] = useState(false);
-  const [displayCount, setDisplayCount] = useState(gem.savedCount ?? 0);
   const [imgFailed, setImgFailed] = useState(false);
   const liveOpenNow = useLiveOpenNow(gem.name, gem.lat, gem.lng);
 
@@ -335,10 +353,6 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
     entityType: 'hidden_gem',
     category: gem.category ?? undefined,
   });
-  // Re-sync when prefillSavedPlaceIds() fires after this card has already mounted.
-  useEffect(() => subscribeToSavedIds(() => {
-    if (!saved) setSaved(savedPlaceIds.has(gem.id));
-  }), [gem.id, saved]);
   const sharePayload: DiscoverySharePayload = {
     sourceId: gem.id,
     sourceType: 'hidden_gem',
@@ -363,14 +377,11 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
           <Pressable
             style={g.saveIcon}
             hitSlop={layout.hitSlop}
-            disabled={saving}
-            onPress={async () => {
-              if (saved || saving) return;
-              setSaving(true);
-              const result = await saveCommunityPlace(gem.id);
-              if (result.ok) { savedPlaceIds.add(gem.id); setSaved(true); setDisplayCount(c => c + 1); }
-              setSaving(false);
-            }}
+            accessibilityRole="button"
+            accessibilityLabel={saved ? `Saved ${gem.name}` : `Save ${gem.name}`}
+            accessibilityState={{ busy: saving, selected: saved, disabled: saving || saved }}
+            disabled={saving || saved}
+            onPress={save}
           >
             <Bookmark size={15} color={color.onInk} fill={saved ? color.onInk : 'none'} />
           </Pressable>
@@ -405,7 +416,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
           {gem.submittedBy ? (
             <View style={g.byRow}>
               <DiscoveryUserAvatar userId={gem.submittedBy.id} avatarUrl={gem.submittedBy.avatarUrl} size={18} handle={gem.submittedBy.handle} />
-              <Pressable
+              <Pressable accessibilityRole={gem.submittedBy.handle ? "button" : "text"} disabled={!gem.submittedBy.handle}
                 hitSlop={layout.hitSlop}
                 onPress={gem.submittedBy.handle ? () => router.push(`/u/${encodeURIComponent(gem.submittedBy!.handle!)}` as any) : undefined}
               >
@@ -419,7 +430,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
           <View style={g.btnRow}>
             <PlaceQuickActions
               place={{ id: gem.id, name: gem.name, city: gem.city ?? null }}
-              sourceId={gem.id}
+              sourceId={gem.id} recommendationId={gem.recommendationId}
               variant="light"
             />
             {onAddToRoute ? (
@@ -432,14 +443,14 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
                 <Text style={g.routeText}>Route</Text>
               </Pressable>
             ) : null}
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel={`Share ${gem.name}`}
               style={({ pressed }) => [g.shareBtn, pressed && { opacity: layout.pressedOpacity }]}
               hitSlop={layout.hitSlop}
               onPress={() => setShareVisible(true)}
             >
               <TelegraphSendIcon size={13} color={color.mute} />
             </Pressable>
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel={reported ? 'Gem reported' : 'Report gem'}
               style={({ pressed }) => [g.reportBtn, pressed && { opacity: layout.pressedOpacity }]}
               hitSlop={layout.hitSlop}
               disabled={reported}
@@ -466,9 +477,9 @@ export function HiddenGemsSection({ gems, onAddToRoute }: { gems: DiscoveryItem[
       {gems.length === 0 ? (
         <TravelEmptyState title="No hidden gems yet" sub="Be the first to share a spot travelers should know about." />
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={g.strip}>
-          {gems.slice(0, 5).map((gem) => <HiddenGemCard key={gem.id} gem={gem} onAddToRoute={onAddToRoute} />)}
-        </ScrollView>
+        <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={g.strip}>
+          {gems.slice(0, 5).map((gem) => <VisibleRecommendation key={gem.id} item={gem.id} token={gem.recommendationId}><HiddenGemCard gem={gem} onAddToRoute={onAddToRoute} /></VisibleRecommendation>)}
+        </EventMenuScrollView>
       )}
     </View>
   );
@@ -502,21 +513,15 @@ export function NeighborhoodsSection({ items }: { items: NeighborhoodVibe[] }) {
 /* ── Traveler Picks ── */
 export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; onAddToRoute?: (draft: RouteStopDraft) => void }) {
   const planPicker = usePlanPicker();
-  const [saved, setSaved] = useState(() => savedPlaceIds.has(pick.id));
-  const [saving, setSaving] = useState(false);
+  const { saved, saving, save, displayCount } = useCommunityBookmark(pick.id, pick.savedCount);
   const [reported, setReported] = useState(false);
-  const [displayCount, setDisplayCount] = useState(pick.savedCount ?? 0);
   const liveOpenNow = useLiveOpenNow(pick.place, pick.lat, pick.lng);
-  // Re-sync when prefillSavedPlaceIds() fires after this card has already mounted.
-  useEffect(() => subscribeToSavedIds(() => {
-    if (!saved) setSaved(savedPlaceIds.has(pick.id));
-  }), [pick.id, saved]);
   return (
     <View style={tpk.card}>
       <View style={tpk.head}>
         <DiscoveryUserAvatar userId={pick.user.id} avatarUrl={pick.user.avatarUrl} size={32} handle={pick.user.handle} />
         <View style={{ flex: 1 }}>
-          <Pressable
+          <Pressable accessibilityRole={pick.user.handle ? "button" : "text"} disabled={!pick.user.handle}
             hitSlop={layout.hitSlop}
             onPress={pick.user.handle ? () => router.push(`/u/${encodeURIComponent(pick.user.handle!)}` as any) : undefined}
           >
@@ -545,14 +550,11 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
         <Pressable
           style={({ pressed }) => [tpk.saveBtn, pressed && { opacity: layout.pressedOpacity }]}
           hitSlop={layout.hitSlop}
-          disabled={saving}
-          onPress={async () => {
-            if (saved || saving) return;
-            setSaving(true);
-            const result = await saveCommunityPlace(pick.id);
-            if (result.ok) { savedPlaceIds.add(pick.id); setSaved(true); setDisplayCount(c => c + 1); }
-            setSaving(false);
-          }}
+          accessibilityRole="button"
+          accessibilityLabel={saved ? `Saved ${pick.place}` : `Save ${pick.place}`}
+          accessibilityState={{ busy: saving, selected: saved, disabled: saving || saved }}
+          disabled={saving || saved}
+          onPress={save}
         >
           <Bookmark size={14} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
           <Text style={[tpk.saveText, saved && { color: color.signal }]}>{saved ? 'Saved' : 'Save'}</Text>
@@ -567,10 +569,10 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
           </Pressable>
         ) : null}
         <Pressable style={({ pressed }) => [tpk.addBtn, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={() => planPicker.open({ id: pick.id, type: 'place', title: pick.place, city: pick.city, category: pick.tag })}>
+          onPress={() => planPicker.open({ id: pick.id, type: 'place', title: pick.place, city: pick.city, category: pick.tag, rankSurface: pick.recommendationId ? 'discovery' : null, rankRecommendationId: pick.recommendationId })}>
           <Text style={tpk.addText}>Add to Plan</Text>
         </Pressable>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel={reported ? 'Pick reported' : 'Report pick'}
           style={({ pressed }) => [tpk.reportBtn, pressed && { opacity: layout.pressedOpacity }]}
           hitSlop={layout.hitSlop}
           disabled={reported}
@@ -591,7 +593,7 @@ export function TravelerPicksSection({ picks, onAddToRoute }: { picks: TravelerP
         <TravelEmptyState title="No traveler picks yet" sub="Recommendations from travelers will show up here." />
       ) : (
         <View style={tpk.strip}>
-          {picks.slice(0, 3).map((p) => <TravelerPickCard key={p.id} pick={p} onAddToRoute={onAddToRoute} />)}
+          {picks.slice(0, 3).map((p) => <VisibleRecommendation key={p.id} item={p.id} token={p.recommendationId}><TravelerPickCard pick={p} onAddToRoute={onAddToRoute} /></VisibleRecommendation>)}
         </View>
       )}
     </View>
@@ -835,3 +837,30 @@ const ac = StyleSheet.create({
   prompt: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.md },
   promptText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
 });
+
+function useCommunityBookmark(id: string, count?: number | null) {
+  // A stable snapshot avoids re-rendering unrelated cards on each save.
+  const snapshot = () => `${savedGeneration}/${savedPlaceIds.has(id)}/${pendingSaves.has(id)}`;
+  React.useSyncExternalStore(subscribeToSavedIds, snapshot, snapshot);
+  const generation = savedGeneration;
+  const [added, setAdded] = useState<{ id: string; generation: number } | null>(null);
+  const save = async () => {
+    if (generation !== savedGeneration || savedPlaceIds.has(id) || pendingSaves.has(id)) return;
+    pendingSaves.add(id);
+    notifyBookmarks();
+    try {
+      const result = await saveCommunityPlace(id);
+      if (result.ok && generation === savedGeneration) {
+        savedPlaceIds.add(id);
+        setAdded({ id, generation });
+      }
+    } finally {
+      if (generation === savedGeneration) {
+        pendingSaves.delete(id);
+        notifyBookmarks();
+      }
+    }
+  };
+  const increment = added?.id === id && added.generation === generation ? 1 : 0;
+  return { saved: savedPlaceIds.has(id), saving: pendingSaves.has(id), save, displayCount: (count ?? 0) + increment };
+}

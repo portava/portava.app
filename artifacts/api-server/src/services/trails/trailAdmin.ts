@@ -57,7 +57,16 @@ async function callAdmin(sc: any, fn: string, args: Record<string, unknown>): Pr
   const outcome = String(out.outcome ?? "");
   if (outcome === "refused") return { ok: false, reason: String(out.reason ?? "refused"), detail: out };
   if (outcome === "conflict") return { ok: false, reason: "idempotency_key_reused", detail: out };
-  if (outcome === "replayed") return { ok: true, replayed: true, value: out };
+  if (outcome === "replayed") return { ok: true, replayed: true, value: args.p_subject_kind === "place" ? out : { outcome } };
+  if (outcome === "merged") {
+    // Counts describe the completed merge. The stored procedure also builds
+    // the audit envelope internally; the HTTP response must not echo it.
+    const detail: Record<string, number> = {};
+    for (const field of ["members_moved", "members_dropped_as_duplicates", "follows_moved", "edges_rehomed", "children_reparented", "open_reports_moved", "trail_reports_resolved_merged"]) {
+      if (Number.isSafeInteger(out.detail?.[field])) detail[field] = out.detail[field];
+    }
+    return { ok: true, replayed: false, value: { outcome, detail } };
+  }
   if (!outcome) return { ok: false, reason: "db_error" };
   return { ok: true, replayed: false, value: out };
 }
@@ -125,15 +134,20 @@ export function recordTrendIntegrityReview(
  * the verdict in force. `11` §4 permits raw numbers "for admin diagnostics";
  * this is the only place they leave the server, and only to an admin.
  */
-export async function trailTrendEvidence(sc: any, trailId: string, nowMs = Date.now()): Promise<TrailAdminOutcome> {
-  if (!sc) return { ok: false, reason: "unavailable" };
+export async function trailTrendEvidence(sc: any, staffId: string, trailId: string, nowMs = Date.now()): Promise<TrailAdminOutcome> {
+  const access = await trailAuditAssignment(sc, staffId, trailId);
+  if (access !== "allowed" && access !== "legacy") return { ok: false, reason: access };
   const reading = await trailTrending(sc, trailId, nowMs, { viewerId: null, ignoreTrendReview: true });
   if (reading.refusal === "unknown_trail") return { ok: false, reason: "unknown_trail" };
   if (reading.refusal) return { ok: false, reason: reading.refusal === "trails_unavailable" ? "unavailable" : "db_error" };
   const { data, error } = await sc.from("trend_integrity_reviews")
-    .select("id, verdict, reason, reviewed_by, evidence, created_at")
+    .select("verdict, reason, reviewed_by, created_at")
     .eq("subject_kind", "trail").eq("subject_id", trailId).order("created_at", { ascending: false }).limit(20);
-  if (error && !["42P01", "PGRST205"].includes(String(error.code))) return { ok: false, reason: "db_error" };
+  if (error) return { ok: false, reason: ["42P01", "PGRST205"].includes(String(error.code)) ? "unavailable" : "db_error" };
+  // The assignment can expire during the trend and review queries.
+  const current = await trailAuditAssignment(sc, staffId, trailId);
+  if (current !== access) return { ok: false, reason: current === "forbidden" ? "forbidden" : "unavailable" };
+  if (!Array.isArray(data)) return { ok: false, reason: "unavailable" };
   return {
     ok: true, replayed: false,
     value: {
@@ -142,17 +156,80 @@ export async function trailTrendEvidence(sc: any, trailId: string, nowMs = Date.
       momentumUnread: reading.momentumUnread === true, ...(reading.momentumWithheld ? { momentumWithheld: reading.momentumWithheld } : {}), // 2026-10-17 (wave 4): why no reading — the protected-zone rule, not an outage
       items: reading.items,
       readingProvenance: reading.momentumProvenance,
-      reviews: (data ?? []) as unknown[],
+      reviews: (data ?? []).map((r: any) => ({ verdict: r.verdict, reason: r.reason, reviewed_by: r.reviewed_by, created_at: r.created_at })),
     },
   };
 }
 
-/** The audit trail of one subject, newest first (`11` §8 alongside §52's ledger audit). */
-export async function readTrailAdminAudit(sc: any, subjectId: string): Promise<TrailAdminOutcome> {
-  if (!sc) return { ok: false, reason: "unavailable" };
-  const { data, error } = await sc.from("discovery_admin_audit_events")
-    .select("id, action, subject_kind, subject_id, related_id, actor_user_id, reason, detail, created_at")
-    .eq("subject_id", subjectId).order("created_at", { ascending: false }).limit(200);
-  if (error) return { ok: false, reason: ["42P01", "PGRST205"].includes(String(error.code)) ? "unavailable" : "db_error" };
-  return { ok: true, replayed: false, value: { subjectId, events: data ?? [] } };
+// Only a verified pre-retention deployment may use the original requireAdmin
+// contract. A schema-cache miss alone cannot establish which policy applies.
+function absentRpc(error: any, name: string): boolean {
+  return error?.code === "PGRST202" && typeof error.message === "string"
+    && error.message.includes("public." + name + "(");
+}
+
+async function originalAuditSchema(sc: any): Promise<boolean> {
+  const original = "3486_trail_moderation_audit.sql";
+  const { data, error } = await sc.from("schema_migration_ledger").select("filename,checksum")
+    .in("filename", [original, "4048_discovery_history_retention.sql", "4053_trail_audit_minimization.sql", "4066_trail_retention_boundaries.sql"])
+    .order("filename", { ascending: false });
+  return !error && Array.isArray(data) && data.length === 1 && data[0]?.filename === original
+    && data[0].checksum === "87981591335f49ed4cb6e72c285bf2de98e009f4f06bcc3b450493c1a91eb8ce";
+}
+
+async function trailAuditAssignment(sc: any, staffId: string, trailId: string): Promise<"allowed" | "legacy" | "forbidden" | "unavailable"> {
+  try {
+    const args = { p_staff: staffId, p_trail: trailId };
+    const { data, error } = await sc.rpc("trail_admin_audit_assigned", args);
+    if (absentRpc(error, "trail_admin_audit_assigned") && await originalAuditSchema(sc)) {
+      const probe = await sc.rpc("read_trail_admin_audit", args);
+      if (absentRpc(probe.error, "read_trail_admin_audit")) return "legacy";
+    }
+    if (error || typeof data !== "boolean") return "unavailable";
+    return data ? "allowed" : "forbidden";
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** The scoped RPC checks the authenticated administrator and returns only
+ * this Trail's audit events in one database snapshot. */
+export async function readTrailAdminAudit(sc: any, staffId: string, subjectId: string): Promise<TrailAdminOutcome> {
+  const unavailable = { ok: false, reason: "unavailable" } as const;
+  try {
+    const args = { p_staff: staffId, p_trail: subjectId };
+    const { data, error } = await sc.rpc("read_trail_admin_audit", args);
+    let rows: unknown[];
+    if (absentRpc(error, "read_trail_admin_audit") && await originalAuditSchema(sc)) {
+      const probe = await sc.rpc("trail_admin_audit_assigned", args);
+      if (!absentRpc(probe.error, "trail_admin_audit_assigned")) return unavailable;
+      // Never load the original request, evidence, or caller-supplied replay key.
+      const legacy = await sc.from("discovery_admin_audit_events")
+        .select("action,subject_kind,subject_id,related_id,actor_user_id,reason,created_at")
+        .eq("subject_id", subjectId).in("subject_kind", ["trail", "trail_edge"])
+        .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(200);
+      if (legacy.error || !Array.isArray(legacy.data) || !await originalAuditSchema(sc)) return unavailable;
+      rows = legacy.data.map((row: any) => ({ ...row, outcome: "recorded" }));
+    } else {
+      if (error || !data) return unavailable;
+      if (data.outcome === "forbidden") return { ok: false, reason: "forbidden" };
+      if (data.outcome !== "read" || !Array.isArray(data.events)) return unavailable;
+      rows = data.events;
+    }
+    if (rows.length > 200) return unavailable;
+    const events = rows.map((row: any) => {
+      if (row?.subject_id !== subjectId || !["trail", "trail_edge"].includes(row.subject_kind)
+          || !["action","created_at","reason","outcome"].every(key => typeof row[key] === "string")
+          || (row.actor_user_id != null && typeof row.actor_user_id !== "string")
+          || (row.related_id != null && typeof row.related_id !== "string")) throw new Error("Invalid Trail audit event");
+      return {
+        actor_user_id: row.actor_user_id ?? null, action: row.action, subject_kind: row.subject_kind,
+        subject_id: row.subject_id, ...(row.related_id ? { related_id: row.related_id } : {}),
+        created_at: row.created_at, reason: row.reason, outcome: row.outcome,
+      };
+    });
+    return { ok: true, replayed: false, value: { subjectId, events } };
+  } catch {
+    return unavailable;
+  }
 }

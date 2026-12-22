@@ -102,7 +102,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
           <View style={sh.handle} />
           <View style={sh.header}>
             <Text style={sh.headerTitle}>Add to Plan</Text>
-            <Pressable onPress={handleClose} hitSlop={8}><X size={20} color={color.mute} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close Add to Plan" onPress={handleClose} hitSlop={8}><X size={20} color={color.mute} /></Pressable>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={sh.body} keyboardShouldPersistTaps="handled">
@@ -125,6 +125,8 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
               <View style={sh.catList}>
                 {CATEGORIES.map((c) => (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(c.value === category) }}
                     key={c.value}
                     style={[sh.catOption, c.value === category && sh.catOptionActive]}
                     onPress={() => { setCategory(c.value); setCatPickerOpen(false); }}

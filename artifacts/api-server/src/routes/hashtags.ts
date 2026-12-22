@@ -1,4 +1,4 @@
-import { enrichSpans } from '../lib/enrichSpans';
+import { enrichPostSpans } from './postEntityMentions.js';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
 
@@ -24,6 +24,7 @@ import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
  */
 import { Router } from 'express';
 import { z } from 'zod';
+import { isUuid } from '../lib/followDecisions.js';
 import { requireUser, sendError } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { nameVisibilitySet } from '../lib/publicIdentity.js';
@@ -32,6 +33,13 @@ import { requireAdmin } from "../lib/requireAdmin.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from '../lib/exclusionSet.js';
 
 const router = Router();
+type HashtagParams = { slug: string; hashtagId?: string };
+
+// A saved reference must resolve to the same visible row, even after a rename or merge.
+// A distinct path prevents older servers from falling back to create-on-read.
+function matchesSavedTag(tag: { id: string; is_blocked: boolean }, expectedId?: string) {
+  return expectedId === undefined || (tag.id === expectedId && tag.is_blocked === false);
+}
 
 // ─── GET /api/hashtags/suggestions ───────────────────────────────────────────
 
@@ -322,7 +330,7 @@ router.get('/hashtags/trending', async (req, res) => {
  * Returns hashtag metadata. Auto-creates the record on first read (upsert-on-read),
  * so callers can request a slug without knowing if it exists yet.
  */
-router.get('/hashtags/:slug', async (req, res) => {
+router.get<HashtagParams>(['/hashtags/:slug', '/hashtags/:slug/by-id/:hashtagId'], async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -333,25 +341,24 @@ router.get('/hashtags/:slug', async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
-  // Upsert-on-read: create if first use, return if exists
-  const { data: ht, error } = await sc
-    .from('hashtags')
-    .upsert(
-      { slug, name: slug, updated_at: new Date(nowMs).toISOString() },
-      { onConflict: 'slug' },
-    )
-    .select('id, slug, name, usage_count, is_blocked, created_at')
-    .single();
+  // Reject the legacy Saved client's UUID fallback before the ordinary first-use write.
+  if (isUuid(slug)) { sendError(res, 'not_found', 'Hashtag not found'); return; }
+  const fields = 'id, slug, name, usage_count, is_blocked, created_at';
+  const { data: htRow, error } = req.params.hashtagId !== undefined
+    ? await sc.from('hashtags').select(fields).eq('slug', slug).maybeSingle()
+    : await sc.from('hashtags')
+        .upsert({ slug, name: slug, updated_at: new Date(nowMs).toISOString() }, { onConflict: 'slug' })
+        .select(fields).single();
 
-  if (error || !ht) {
-    req.log.error({ err: error }, 'hashtags/:slug upsert-on-read failed');
-    sendError(res, 'db_error', error?.message ?? 'Failed to resolve hashtag');
+  if (error) {
+    req.log.error({ err: error }, 'hashtags/:slug lookup failed');
+    sendError(res, 'db_error', 'Failed to resolve hashtag');
     return;
   }
-
-  const htRow = ht as any;
-  // Blocked hashtags are invisible to regular users
-  if (htRow.is_blocked) { sendError(res, 'not_found', 'Hashtag not found'); return; }
+  if (!htRow || htRow.is_blocked || !matchesSavedTag(htRow, req.params.hashtagId)) {
+    sendError(res, 'not_found', 'Hashtag not found');
+    return;
+  }
 
   const [followRes, cityRes] = await Promise.all([
     sc
@@ -369,6 +376,11 @@ router.get('/hashtags/:slug', async (req, res) => {
       .gte('created_at', new Date(nowMs - 30 * 24 * 60 * 60 * 1000).toISOString())
       .limit(200),
   ]);
+
+  if (followRes.error) {
+    sendError(res, 'degraded_unavailable', 'Could not check whether you follow this hashtag.');
+    return;
+  }
 
   // Tally city counts and pick the winner
   let topCity: string | null = null;
@@ -394,7 +406,7 @@ router.get('/hashtags/:slug', async (req, res) => {
 
 // ─── POST /api/hashtags/:slug/follow ─────────────────────────────────────────
 
-router.post('/hashtags/:slug/follow', async (req, res) => {
+router.post<HashtagParams>(['/hashtags/:slug/follow', '/hashtags/:slug/by-id/:hashtagId/follow'], async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -404,13 +416,14 @@ router.post('/hashtags/:slug/follow', async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
-  const { data: ht } = await sc
+  const { data: ht, error: lookupError } = await sc
     .from('hashtags')
     .select('id, is_blocked')
     .eq('slug', slug)
     .maybeSingle();
 
-  if (!ht || (ht as any).is_blocked) { sendError(res, 'not_found', 'Hashtag not found'); return; }
+  if (lookupError) { sendError(res, 'degraded_unavailable', 'Could not check this hashtag.'); return; }
+  if (!ht || ht.is_blocked || !matchesSavedTag(ht, req.params.hashtagId)) { sendError(res, 'not_found', 'Hashtag not found'); return; }
 
   const { error } = await sc
     .from('user_hashtag_follows')
@@ -427,7 +440,7 @@ router.post('/hashtags/:slug/follow', async (req, res) => {
 
 // ─── DELETE /api/hashtags/:slug/follow ───────────────────────────────────────
 
-router.delete('/hashtags/:slug/follow', async (req, res) => {
+router.delete<HashtagParams>(['/hashtags/:slug/follow', '/hashtags/:slug/by-id/:hashtagId/follow'], async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -437,13 +450,14 @@ router.delete('/hashtags/:slug/follow', async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
-  const { data: ht } = await sc
+  const { data: ht, error: lookupError } = await sc
     .from('hashtags')
-    .select('id')
+    .select('id, is_blocked')
     .eq('slug', slug)
     .maybeSingle();
 
-  if (!ht) { sendError(res, 'not_found', 'Hashtag not found'); return; }
+  if (lookupError) { sendError(res, 'degraded_unavailable', 'Could not check this hashtag.'); return; }
+  if (!ht || !matchesSavedTag(ht, req.params.hashtagId)) { sendError(res, 'not_found', 'Hashtag not found'); return; }
 
   const { error } = await sc
     .from('user_hashtag_follows')
@@ -472,7 +486,7 @@ router.delete('/hashtags/:slug/follow', async (req, res) => {
  *   limit  (max 50)
  *   before (ISO datetime cursor for pagination)
  */
-router.get('/hashtags/:slug/feed', async (req, res) => {
+router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hashtagId/feed'], async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -489,17 +503,22 @@ router.get('/hashtags/:slug/feed', async (req, res) => {
   const scope = rawScope === 'city' ? 'city' : rawScope === 'nearby' ? 'nearby' : 'global';
   const city  = typeof req.query.city === 'string' ? req.query.city.trim() : null;
   const before = typeof req.query.before === 'string' ? req.query.before : null;
+  if (scope !== 'global' && !city) {
+    sendError(res, 'invalid_payload', 'Choose a city or switch to Global.');
+    return;
+  }
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
-  const { data: ht } = await sc
+  const { data: ht, error: lookupError } = await sc
     .from('hashtags')
     .select('id, is_blocked')
     .eq('slug', slug)
     .maybeSingle();
 
-  if (!ht || (ht as any).is_blocked) { sendError(res, 'not_found', 'Hashtag not found'); return; }
+  if (lookupError) { sendError(res, 'degraded_unavailable', 'Could not check this hashtag.'); return; }
+  if (!ht || ht.is_blocked || !matchesSavedTag(ht, req.params.hashtagId)) { sendError(res, 'not_found', 'Hashtag not found'); return; }
 
   const htId = (ht as any).id;
 
@@ -568,10 +587,10 @@ router.get('/hashtags/:slug/feed', async (req, res) => {
     // Posts: public-only + exclude blocked authors (RLS-equivalent visibility guard)
     let postsQ = sc
       .from('posts')
-      .select('id, author_id, content, media_urls, created_at, like_count, comment_count')
+      .select('id, author_id, content, media_urls, created_at, like_count, comment_count, location_privacy_mode, post_status, published_at')
       .in('id', sourceIds)
       .eq('visibility', 'public')
-      .neq('status', 'deleted');
+      .eq('status', 'active').eq('post_status', 'published');
     postsQ = tab === 'top'
       ? postsQ.order('like_count', { ascending: false })
       : postsQ.order('created_at', { ascending: false });
@@ -590,9 +609,9 @@ router.get('/hashtags/:slug/feed', async (req, res) => {
       for (const p of (profiles ?? []) as any[]) profileMap[p.id] = p;
     }
 
-    const spansMap = await enrichSpans(
-      sc, 'post',
-      visiblePosts.map((p: any) => ({ id: p.id as string, content: (p.content ?? '') as string })),
+    const spansMap = await enrichPostSpans(
+      sc, req,
+      visiblePosts,
       user.id,
     );
 
@@ -755,7 +774,7 @@ const ReportSchema = z.object({
   reason: z.enum(['spam', 'misleading', 'abusive']),
 });
 
-router.post('/hashtags/:slug/report', async (req, res) => {
+router.post<HashtagParams>(['/hashtags/:slug/report', '/hashtags/:slug/by-id/:hashtagId/report'], async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -770,8 +789,9 @@ router.post('/hashtags/:slug/report', async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
-  const { data: ht } = await sc.from('hashtags').select('id').eq('slug', slug).maybeSingle();
-  if (!ht) { sendError(res, 'not_found', 'Hashtag not found'); return; }
+  const { data: ht, error: lookupError } = await sc.from('hashtags').select('id, is_blocked').eq('slug', slug).maybeSingle();
+  if (lookupError) { sendError(res, 'degraded_unavailable', 'Could not check this hashtag.'); return; }
+  if (!ht || !matchesSavedTag(ht, req.params.hashtagId)) { sendError(res, 'not_found', 'Hashtag not found'); return; }
 
   const { error } = await sc.from('hashtag_reports').insert({
     hashtag_id: (ht as any).id,

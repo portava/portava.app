@@ -25,24 +25,35 @@
 const mockOpen = jest.fn();
 const mockSend = jest.fn();
 
-// NOTE: exhaustive-by-design — lib/supabase's real module starts an auth
-// refresh timer and the native SecureStore chain; nothing here reads it.
-jest.mock('../../lib/supabase.ts', () => ({
-  isSupabaseConfigured: true,
-  supabase: {},
-  authedClient: () => ({}),
-}));
-// NOTE: intentionally exhaustive — apiToken reaches the Supabase auth session.
+import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from './observedOwnerSessionFixture.ts';
+jest.mock('../../lib/supabase.ts', () => require('./observedAuthStub.ts'));
 jest.mock('../apiToken.ts', () => ({
-  freshToken: async () => 'test-token',
+  ...jest.requireActual('../apiToken.ts'), freshToken: async () => mockToken,
 }));
+let mockToken = '';
+const VIEWER = 'fixture-viewer';
+function signIn(id: string, session: string) {
+  mockToken = observedOwnerAccessToken(id, session);
+  setDiscoveryViewerFromSession(id);
+  seedObservedOwnerSession(id, session);
+}
+const originalOrigin = process.env.EXPO_PUBLIC_API_BASE_URL;
+const originalFetch = global.fetch;
+beforeEach(() => signIn(VIEWER, 'fixture-session'));
+afterEach(() => { disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); });
+afterAll(() => {
+  global.fetch = originalFetch;
+  if (originalOrigin === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL = originalOrigin;
+});
 jest.mock('../messaging.ts', () => ({
   ...jest.requireActual('../messaging.ts'),
   openDirectThread: (...a: unknown[]) => mockOpen(...a),
   sendMessage: (...a: unknown[]) => mockSend(...a),
 }));
 
-import { saveToHighlight, reactToStory } from '../stories.ts';
+import { saveToHighlight, reactToStory, getViewers } from '../stories.ts';
 import { sendStoryReply } from '../storyReply.ts';
 
 const STORY = '77777777-7777-4777-8777-777777777777';
@@ -53,7 +64,7 @@ let calls: Call[] = [];
 let responses: Array<{ status: number; json: unknown } | 'throw'> = [];
 
 beforeAll(() => {
-  process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   (globalThis as { fetch: unknown }).fetch = jest.fn((url: string, opts: RequestInit = {}) => {
     calls.push({ url: String(url), method: String(opts.method ?? 'GET'), body: opts.body ? JSON.parse(String(opts.body)) : null });
     const next = responses.shift();
@@ -67,7 +78,7 @@ describe('saveToHighlight', () => {
   it('answers the Highlight the server created', async () => {
     responses.push({ status: 201, json: { highlightId: 'h1', linked: true } });
     const r = await saveToHighlight(STORY);
-    expect(calls[0]).toMatchObject({ url: `http://api.test/api/stories/${STORY}/save-to-highlight`, method: 'POST' });
+    expect(calls[0]).toMatchObject({ url: `https://api.test/api/stories/${STORY}/save-to-highlight`, method: 'POST' });
     expect(r).toEqual({ ok: true, highlightId: 'h1' });
   });
 
@@ -88,18 +99,18 @@ describe('reactToStory', () => {
   it('POSTs the emoji', async () => {
     responses.push({ status: 200, json: { ok: true } });
     const r = await reactToStory(STORY, '🔥');
-    expect(calls[0]).toEqual({ url: `http://api.test/api/stories/${STORY}/react`, method: 'POST', body: { emoji: '🔥' } });
+    expect(calls[0]).toEqual({ url: `https://api.test/api/stories/${STORY}/react`, method: 'POST', body: { emoji: '🔥' } });
     expect(r.ok).toBe(true);
   });
 });
 
 describe('sendStoryReply', () => {
   it('gates on the story, then delivers into the direct thread', async () => {
-    responses.push({ status: 201, json: { id: 'rep1' } });
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'Looks amazing' } });
     mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
     mockSend.mockResolvedValue({ ok: true, data: { id: 'm1' } });
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'Looks amazing' });
-    expect(calls[0]).toEqual({ url: `http://api.test/api/stories/${STORY}/reply`, method: 'POST', body: { message: 'Looks amazing' } });
+    expect(calls[0]).toEqual({ url: `https://api.test/api/stories/${STORY}/reply`, method: 'POST', body: { message: 'Looks amazing' } });
     expect(mockOpen).toHaveBeenCalledWith(OWNER);
     expect(mockSend).toHaveBeenCalledTimes(1);
     expect(mockSend.mock.calls[0][0]).toBe('t1');
@@ -117,7 +128,7 @@ describe('sendStoryReply', () => {
   });
 
   it('an E2EE thread refuses plaintext; the reply is resent encrypted', async () => {
-    responses.push({ status: 201, json: { id: 'rep1' } });
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } });
     mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
     mockSend
       .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'invalid_payload', message: 'E2EE thread requires ciphertext; plaintext body not accepted' })
@@ -129,7 +140,7 @@ describe('sendStoryReply', () => {
   });
 
   it('an encryption that cannot happen is reported, never downgraded', async () => {
-    responses.push({ status: 201, json: { id: 'rep1' } });
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } });
     mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
     mockSend
       .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'invalid_payload', message: 'E2EE thread requires ciphertext; plaintext body not accepted' })
@@ -139,7 +150,7 @@ describe('sendStoryReply', () => {
   });
 
   it('a chat that cannot be opened is reported, not "sent"', async () => {
-    responses.push({ status: 201, json: { id: 'rep1' } });
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } });
     mockOpen.mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', message: 'This person is not accepting messages' });
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
     expect(r).toEqual({ ok: false, message: 'This person is not accepting messages' });
@@ -150,5 +161,73 @@ describe('sendStoryReply', () => {
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: '   ' });
     expect(r.ok).toBe(false);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('Story owner continuity', () => {
+  const send = () => sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'Private reply' });
+  const accepted = { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'Private reply' };
+  it.each([{story_id:'other'}, {user_id:'other'}, {id:''}, {message:'unrelated'}])(
+    'stops before chat for a mismatched story reply receipt %j', async patch => {
+      responses.push({ status:201, json:{...accepted,...patch} });
+      mockOpen.mockResolvedValue({ok:true,data:{threadId:'t1'}});
+      mockSend.mockResolvedValue({ok:true,data:{id:'m1'}});
+      expect((await send()).ok).toBe(false);
+      expect(mockOpen).not.toHaveBeenCalled();
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+  it('abandons chat delivery when the same viewer signs in again while the thread opens', async () => {
+    responses.push({status:201,json:accepted});
+    mockOpen.mockImplementation(async () => {
+      signIn(VIEWER, 'replacement-session');
+      return {ok:true,data:{threadId:'t1'}};
+    });
+    mockSend.mockResolvedValue({ok:true, data:{id:'m1'}});
+    expect((await send()).ok).toBe(false);
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('does not retry with another account after a thread refuses plaintext', async () => {
+    responses.push({status:201,json:accepted});
+    mockOpen.mockResolvedValue({ok:true,data:{threadId:'t1'}});
+    mockSend.mockImplementationOnce(async () => {
+      signIn('other','other-session');
+      return {ok:false,errorKind:'invalid_payload'};
+    }).mockResolvedValueOnce({ok:true,data:{id:'m1'}});
+    expect((await send()).ok).toBe(false);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not accept an unrelated successful response as a reaction', async () => {
+    responses.push({status:200,json:{ok:false}});
+    expect((await reactToStory(STORY,'🔥')).ok).toBe(false);
+  });
+
+  it('withholds names on a hidden list and rejects malformed visible lists', async () => {
+    responses.push({status:200,json:{hidden:true,viewers:[{userId:'other',name:'Private'}]}},
+      {status:200,json:{hidden:false,viewers:[{name:'Missing identity'}]}});
+    expect(await getViewers(STORY)).toEqual({ok:true,hidden:true,viewers:[],total:0});
+    expect((await getViewers(STORY)).ok).toBe(false);
+  });
+
+  it('does not send any interactions after logout', async () => {
+    disposeObservedOwnerSession();
+    setDiscoveryViewerFromSession(null);
+    await Promise.all([getViewers(STORY), reactToStory(STORY,'🔥'), saveToHighlight(STORY), send()]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('reuses the highlight operation for a lost answer, distinguishes a different story and keeps the link result', async () => {
+    responses.push('throw', {status:201, json:{highlightId:'h1', linked:false}}, {status:200, json:{highlightId:'h2'}});
+    expect((await saveToHighlight(STORY)).ok).toBe(false);
+    expect(await saveToHighlight(STORY)).toMatchObject({ ok:true, highlightId:'h1', linked:false });
+    await saveToHighlight('other-story');
+    const keys = jest.mocked(global.fetch).mock.calls.slice(-3).map(([,opts]) =>
+      (opts!.headers as Record<string,string>)['Idempotency-Key']);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 });

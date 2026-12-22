@@ -46,7 +46,7 @@ function makeClient() {
   function builder(table: string): any {
     const b: any = {
       select: () => b,
-      eq: () => b,
+      eq: () => b, neq: () => b,
       order: () => b,
       limit: () => b,
       maybeSingle: () => {
@@ -84,7 +84,7 @@ function makeClient() {
           ? { data: null, error: DB_ERROR }
           : { data: null, error: null };
         const chain: any = Object.assign(Promise.resolve(settled), {
-          eq: () => chain,
+          eq: () => chain, neq: () => chain,
           select: () => Object.assign(Promise.resolve(settled), { single: () => Promise.resolve(settled) }),
         });
         return chain;
@@ -201,4 +201,35 @@ describe("the happy path is unchanged", () => {
     assert.ok(ev !== -1 && flag !== -1);
     assert.ok(ev < flag, `expected the safety event first, got ${JSON.stringify(attempted)}`);
   });
+});
+
+it("an unconfirmed off-app case returns by its deadline and leaves a late insert to recovery", { timeout: 4000 }, async () => {
+  const { alertOffAppCase, offAppCaseId } = await import("../services/notifications/offAppCaseNotifier.js");
+  const { _setAlertLimits } = await import("../services/notifications/buddySafetyAlertNotifier.js");
+  const calls: string[] = [], errors: string[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const cases = {
+    select() { return this; }, eq() { return this; }, order() { return this; },
+    limit: async () => ({ data: [], error: null }),
+    async insert(row: { id: string }) {
+      calls.push(row.id);
+      await pending;
+      return { error: null };
+    },
+  };
+  const client = { from(table: string) { calls.push(table); return cases; } };
+  _setAlertLimits({ attemptMs: 30 });
+  try {
+    await alertOffAppCase(client as any, { error: (fields, message) => errors.push(JSON.stringify([fields, message])) },
+      { buddyUserId: BUDDY, bookingId: BOOKING, messageId: ME, excerpt: "private message", offenceCount: 3 });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!, /NOT CONFIRMED/);
+    assert.doesNotMatch(errors[0]!, /private message/);
+  } finally {
+    _setAlertLimits();
+    release();
+  }
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["rent_buddy_policy_flags", "rent_buddy_policy_flags", offAppCaseId(BUDDY)]);
 });

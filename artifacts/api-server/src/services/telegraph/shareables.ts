@@ -1,3 +1,4 @@
+import { mayShowCollectedStamps } from "../passport/PassportPrivacyGuard.js";
 import { readSharedPostSource } from "../sharedPostSource.js";
 import { postMediaStorageRef } from "../../lib/media/postMediaModerationHold.js";
 import { decodeObjectReference } from "./objectReference.js";
@@ -47,6 +48,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.js";
 import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
 import { canReadMemory } from "../memory/memoryReadPolicy.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../../lib/memoryLocationPrecision.js"; // §10 on the Memory card (lane R, 2026-10-07); on this line so no cited line moves
+import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from "./sequenceState.js";
 import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js";
 import { decideHighlightViewAccess } from "../../routes/highlights.js";
 import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js";
@@ -241,6 +243,8 @@ export function shareActionsFor(objectType: TelegraphObjectType): TelegraphActio
 type Row = Record<string, any>;
 
 interface Loaded {
+  /** Internal only. Never include the Gem's canonical location in a card. */
+  linkedPlaceId?: string;
   state: TelegraphObjectState;
   projection: TelegraphShareProjection | null;
 }
@@ -541,7 +545,7 @@ const loadPlace: Loader = async (client, id) => withPlaceLiveIntelligence(client
 const loadHiddenGem: Loader = async (client, id) => {
   const { data, error } = await client
     .from("hidden_gems")
-    .select("id, name, city, neighborhood, category, status, sensitivity_level, merged_into, updated_at")
+    .select("id, name, city, neighborhood, category, status, sensitivity_level, merged_into, canonical_place_id, updated_at")
     .eq("id", id)
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
@@ -576,7 +580,10 @@ const loadHiddenGem: Loader = async (client, id) => {
         null)) {
     return { state: UNAVAILABLE("unauthorized"), projection: null };
   }
+  if (r.canonical_place_id != null && typeof r.canonical_place_id !== "string")
+    return { state: UNAVAILABLE("unknown"), projection: null };
   return {
+    linkedPlaceId: r.canonical_place_id ?? undefined,
     state: AVAILABLE(String(r.status)),
     projection: proj(
       "HIDDEN_GEM",
@@ -887,7 +894,7 @@ const loadStamp: Loader = async (client, id, viewerId) => {
   }
   if (r.is_revoked === true) return { state: UNAVAILABLE("deleted"), projection: null };
   const mine = r.user_id === viewerId;
-  if (!mine && (r.visibility !== "public" || r.display_on_passport === false)) {
+  if (!mine && (r.visibility !== "public" || r.display_on_passport === false || !await mayShowCollectedStamps(client, r.user_id))) {
     return { state: UNAVAILABLE("private"), projection: null };
   } const presence = await readStampPresenceView(client, [r as StampPresenceRow]); { const v = presence.verdict(r as StampPresenceRow); if (v === "unverifiable") return { state: UNAVAILABLE("unknown"), projection: null }; if (!presence.presenceClaimHolds(r as StampPresenceRow)) return { state: UNAVAILABLE("not_found"), projection: null }; } const place = presence.place(r as StampPresenceRow & { city?: unknown; country?: unknown }); // census-highlights-memories H4 (wave 5): a presence stamp — its name claims an occurrence — reaches a conversation only with its own source's evidence, and a place only then; unreadable evidence is `unknown`, never shown
   // A block, EITHER way, refuses (read first, above) — `GET /stamps/:stampId` answers not_found on
@@ -1153,7 +1160,7 @@ const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  * read takes the same bound through the same helpers
  * (services/groupChatHistoryBound.ts), so a member admitted after the owner's
  * share — who cannot read that message — does not resolve the card by id.
- * Flag off: no membership read, and the query is what it was.
+ * Trip return windows still apply when general history bounds are off.
  */
 async function ownerSharedIntoThread(
   client: SupabaseClient,
@@ -1164,24 +1171,24 @@ async function ownerSharedIntoThread(
   objectId: string,
 ): Promise<"shared" | "not_shared" | "unreadable"> {
   if (!conversationId || typeof ownerId !== "string" || !UUID_SHAPE.test(objectId)) return "not_shared";
-  const boundOn = await historyBoundEnabled(client);
-  let visibleFrom: string | null = null;
-  if (boundOn) {
-    const { data: membership, error: mErr } = await client
-      .from("message_thread_members")
-      // A literal, not membershipSelect(...): check:write-path-columns resolves only
-      // literals and same-file consts, and this branch runs only with the bound on.
-      .select("thread_id, user_id, visible_from_at")
-      .eq("thread_id", conversationId)
-      .eq("user_id", viewerId)
-      .maybeSingle();
-    if (mErr) return "unreadable";
-    if (!membership) return "not_shared";
-    visibleFrom = visibleFromOf(membership as { visible_from_at?: string | null }, boundOn);
-  }
+  const [boundOn, sequenceOn] = await Promise.all([historyBoundEnabled(client), sequenceStateEnabled(client)]);
+  const members = client.from("message_thread_members");
+  const member = sequenceOn
+    ? members.select(boundOn
+      ? "thread_id, user_id, visible_from_at, visible_from_sequence, visible_until_sequence"
+      : "thread_id, user_id, trip_return_from_at, visible_from_sequence, visible_until_sequence")
+    : members.select(boundOn ? "thread_id, user_id, visible_from_at" : "thread_id, user_id, trip_return_from_at");
+  const { data: membership, error: mErr } = await member
+    .eq("thread_id", conversationId)
+    .eq("user_id", viewerId)
+    .is("left_at", null)
+    .maybeSingle();
+  if (mErr) return "unreadable";
+  if (!membership) return "not_shared";
+  const visibleFrom = visibleFromOf(membership, boundOn);
   const query = client
     .from("messages")
-    .select("id, body, content_ref")
+    .select(sequenceOn ? "id, body, content_ref, sequence" : "id, body, content_ref")
     .eq("thread_id", conversationId)
     .eq("sender_id", ownerId)
     .eq("msg_type", msgTypeOf("PORTAVA_OBJECT"))
@@ -1191,11 +1198,13 @@ async function ownerSharedIntoThread(
   // Newest first (verifier minor 8): the 20 read are the owner's latest shares of
   // this kind in this thread, so older decoys cannot crowd out a recent share.
   // Still fail-closed: a share older than 20 such messages is "not shared".
-  const { data, error } = await applyHistoryWindow(query, visibleFrom, viewerId)
+  const windowed = sequenceOn ? applySequenceWindow(query, membership as any, viewerId) : query;
+  const { data, error } = await applyHistoryWindow(windowed, visibleFrom, viewerId)
     .order("created_at", { ascending: false })
     .limit(20);
   if (error) return "unreadable";
   for (const m of (data ?? []) as Row[]) {
+    if (sequenceOn && !withinSequenceWindow({ sender_id: ownerId, sequence: m.sequence }, membership as any, viewerId)) continue;
     const body = parsePortavaObjectRow(m);
     if (body && body.objectType === objectType && body.objectId === objectId) return "shared";
   }
@@ -1356,22 +1365,40 @@ export function shareableFor(
   conversationActions: TelegraphAction[] = shareActionsFor(objectType),
   ctx: ShareLoadContext = {},
 ): TelegraphShareable | null {
+  return shareableForRead(client, objectType, objectId, conversationActions, ctx, null);
+}
+
+// Only a single projection assembled below may share its source read across
+// state, preview and actions. Public references can be retained across reads,
+// grant changes and viewers, so they always obtain a fresh source decision.
+function shareableForRead(
+  client: SupabaseClient,
+  objectType: TelegraphObjectType,
+  objectId: string,
+  conversationActions: TelegraphAction[],
+  ctx: ShareLoadContext,
+  projectionViewer: string | null,
+): TelegraphShareable | null {
   const loader = LOADERS[objectType];
   if (!loader) return null;
   let cache: Promise<Loaded> | null = null;
   const load = (viewerId: string) => {
-    if (!cache) cache = loader(client, objectId, viewerId, ctx);
-    return cache;
+    if (projectionViewer === null || projectionViewer !== viewerId)
+      return loader(client, objectId, viewerId, ctx);
+    return cache ??= loader(client, objectId, viewerId, ctx);
   };
   // A shareable can outlive its initial read. A cached place preview is never
   // an authorization answer; moderation is checked again on each capability.
   const current = async (viewerId: string): Promise<Loaded> => {
-    if (["PLACE", "MAP_PIN", "MEETUP_POINT"].includes(objectType)) {
-      const visibility = await readCanonicalPlaceVisibility(client, [objectId]);
+    const gem = objectType === "HIDDEN_GEM" ? await load(viewerId) : null;
+    const placeId = ["PLACE", "MAP_PIN", "MEETUP_POINT"].includes(objectType)
+      ? objectId : gem?.linkedPlaceId;
+    if (placeId !== undefined) {
+      const visibility = await readCanonicalPlaceVisibility(client, [placeId]);
       if (!visibility.ok) return { state: UNAVAILABLE("unknown"), projection: null };
-      if (!visibility.visibleIds.has(objectId)) return { state: UNAVAILABLE("not_found"), projection: null };
+      if (!visibility.visibleIds.has(placeId)) return { state: UNAVAILABLE("not_found"), projection: null };
     }
-    return load(viewerId);
+    return gem ?? load(viewerId);
   };
   return {
     async getSharePreview(viewerId) {
@@ -1454,7 +1481,8 @@ export async function resolveShareProjections(
   const out: ResolvedShare[] = [];
   for (const ref of refs) {
     const deepLink = deepLinkFor(ref.objectType, ref.objectId);
-    const shareable = shareableFor(client, ref.objectType, ref.objectId, undefined, { log, conversationId });
+    const shareable = shareableForRead(client, ref.objectType, ref.objectId,
+      shareActionsFor(ref.objectType), { log, conversationId }, viewerId);
     if (!shareable) {
       out.push({
         objectType: ref.objectType,

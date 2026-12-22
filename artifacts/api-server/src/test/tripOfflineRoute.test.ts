@@ -24,7 +24,7 @@ import type { Server } from "node:http";
 import app from "../app.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import { verifyOfflineBundle } from "../domain/trips/services/TripOfflineBundle.js";
+import { signOfflineBundle, verifyOfflineBundle } from "../domain/trips/services/TripOfflineBundle.js";
 
 const OWNER_ID = "11111111-1111-4111-8111-111111111111";
 const MEMBER_ID = "22222222-2222-4222-8222-222222222222";
@@ -266,6 +266,17 @@ describe("§18 offline — the server's half", () => {
     assert.equal(behind.body.bundle.verified, true);
     assert.equal(behind.body.bundle.stale, true); assert.equal(behind.body.bundle.because, "version_behind"); assert.equal(behind.body.bundle.reasonCode, "TRIP_OFFLINE_BUNDLE_STALE");
     assert.match(behind.body.bundle.detail, /version 7 and the trip is at 9/);
+    assert.equal(issued.bundle.viewerId,MEMBER_ID);
+    for (const [traveler,copy] of [
+      ["owner-token",issued.bundle],
+      ["member-token",{...issued.bundle,tripId:PLAN_ID}],
+      ["member-token",Object.fromEntries(Object.entries(issued.bundle).filter(([k])=>k!=="viewerId"))],
+    ] as const) {
+      const receipt=signOfflineBundle(copy as typeof issued.bundle,SECRET);
+      const replay=await call("POST",`/trips/${TRIP_ID}/operations`,traveler,{operations:[join(4)],bundle:{bundle:copy,signature:receipt.signature}});
+      assert.equal(replay.body.bundle.verified,false);
+      assert.match(replay.body.bundle.detail,/Refresh the offline copy/);
+    }
     const edited = { ...issued.bundle, contents: { ...issued.bundle.contents, criticalAddresses: [] } };
     const forged = await call("POST", `/trips/${TRIP_ID}/operations`, "member-token", { operations: [join(2)], bundle: { bundle: edited, signature: issued.signature } });
     assert.equal(forged.body.bundle.verified, false); assert.match(forged.body.bundle.detail, /does not verify/);

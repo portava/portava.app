@@ -1,0 +1,268 @@
+table,definition changed only by,what it changes (kind: files),the other side's migrations that name it,what the other side's server writes to it
+public.activity_events,release,grant-relation: 4399,,insert
+public.age_limit_audit_log,release,grant-relation: 4399,,insert
+public.airport_fact_observations,release,grant-relation: 4399,,insert
+public.airport_profiles,release,grant-relation: 4399,,delete update upsert
+public.availability_nudges,release,grant-relation: 4399,,upsert
+public.availability_windows,release,grant-relation: 4399,,delete insert update
+public.buddy_availability_exceptions,release,grant-relation: 4399,,delete insert update upsert
+public.buddy_booking_change_requests,release,grant-relation: 4399,,insert update
+public.buddy_services,release,grant-column: 4399; grant-relation: 4399,,insert update
+public.call_participants,release,column: 4339; column-order: 4339; grant-relation: 4399,,insert update upsert
+public.call_preferences,release,grant-relation: 4399,,upsert
+public.call_sessions,release,grant-relation: 4399,,delete insert update
+public.canonical_events,release,grant-relation: 4399,,insert
+public.circle_age_settings,release,grant-relation: 4399,,upsert
+public.circle_audit_events,release,grant-relation: 4399,,insert
+public.circle_checkins,release,grant-relation: 4399,,insert
+public.circle_context_settings,release,grant-relation: 4399,,upsert
+public.circle_meeting_points,release,grant-relation: 4399,,insert update
+public.circle_memberships,release,grant-relation: 4399,,delete upsert
+public.circle_presence,release,grant-relation: 4399,,delete update upsert
+public.circle_visibility_settings,release,grant-relation: 4399,,upsert
+public.close_friends,release,grant-relation: 4399,,delete upsert
+public.collection_items,release,grant-relation: 4399,,delete upsert
+public.collections,release,grant-relation: 4399,,delete insert update
+public.compass_active_user_scores,release,grant-relation: 4399,,upsert
+public.compass_analytics_events,release,grant-relation: 4399,,insert
+public.compass_conversation_messages,release,grant-relation: 4399,,insert
+public.compass_conversations,release,grant-relation: 4399,,delete insert update
+public.compass_feed_cache,release,grant-relation: 4399,,delete
+public.compass_feedback,release,grant-relation: 4399,,insert
+public.compass_recent_context,release,grant-relation: 4399,,delete upsert
+public.compass_served_recommendations,release,column: 4302; column-order: 4302; grant-relation: 4399,,upsert
+public.compass_settings,release,trigger: 4261; trigger-enabled: 4261; grant-relation: 4399,,upsert
+public.compass_user_preferences,release,grant-relation: 4399,,delete update upsert
+public.content_stamps,release,grant-relation: 4399,,delete upsert
+public.creator_activity_scores,release,grant-relation: 4399,,upsert
+public.daily_briefs,release,grant-relation: 4399,,delete upsert
+public.delayed_post_location_events,release,grant-relation: 4399,,insert
+public.devices,release,trigger: 4212; trigger-enabled: 4212,,delete insert update
+public.discovery_place_reports,release,grant-relation: 4399,,upsert
+public.discovery_place_saves,release,trigger: 4355; trigger-enabled: 4355; grant-relation: 4399,4086,delete upsert
+public.discovery_places,release,grant-relation: 4399,4048 4064 4065 4084 4086,insert update upsert
+public.discovery_shadow_serves,PR 827,column: 4075; column-order: 4075; grant-relation: 4075; trigger: 4075; trigger-enabled: 4075,,insert
+public.entry_requirements,release,grant-relation: 4399,,delete upsert
+public.event_activity_log,release,grant-relation: 4399,,delete insert
+public.event_agenda_items,release,grant-relation: 4399,,insert
+public.event_attendee_states,release,trigger: 4337 4358; trigger-enabled: 4337 4358; grant-relation: 4399,,update upsert
+public.event_attendees,release,grant-relation: 4399,,delete upsert
+public.event_cohosts,release,trigger: 4358; trigger-enabled: 4358; grant-relation: 4399,,delete update upsert
+public.event_drafts,release,grant-relation: 4399,,delete insert update
+public.event_invites,release,grant-relation: 4399,,update upsert
+public.event_join_requests,release,trigger: 4358; trigger-enabled: 4358; grant-relation: 4399,,delete update upsert
+public.event_media,release,grant-relation: 4399,,insert
+public.event_passport_shares,release,grant-relation: 4399,,delete insert update
+public.event_posts,release,grant-relation: 4399,,insert
+public.event_reminders,release,grant-relation: 4399,,delete insert update
+public.event_reports,release,grant-relation: 4399,,insert
+public.event_reviews,release,grant-relation: 4399,,delete upsert
+public.event_roles,release,trigger: 4356; trigger-enabled: 4356; grant-relation: 4399,4052 4061 4064 4065,delete insert upsert
+public.event_rsvps,release,trigger: 4337 4356; trigger-enabled: 4337 4356; grant-relation: 4399,,delete update upsert
+public.event_saves,release,grant-relation: 4399,,delete upsert
+public.event_share_links,release,grant-relation: 4399,,delete insert update
+public.event_updates,release,grant-relation: 4399,,insert
+public.event_waitlist,release,trigger: 4337 4356; trigger-enabled: 4337 4356; grant-relation: 4399,,delete insert update
+public.events,release,trigger: 4359; trigger-enabled: 4359; grant-relation: 4399,4052 4053 4061 4064 4065 4066 4084,insert update
+public.external_place_references,release,grant-relation: 4399,,update upsert
+public.fx_rates,release,grant-relation: 4399,,upsert
+public.generated_visuals,release,grant-relation: 4399,,delete insert update
+public.geo_zones,release,grant-relation: 4399,,delete insert update
+public.geofence_admin_settings,release,grant-relation: 4399,,update
+public.hashtag_reports,release,grant-relation: 4399,,insert
+public.hashtag_usage,release,grant-relation: 4399,,delete update
+public.hashtags,release,grant-relation: 4399,,delete update upsert
+public.hidden_gem_contributions,release,grant-relation: 4399,,upsert
+public.hidden_gem_reports,release,grant-relation: 4399,,insert update
+public.hidden_gem_saves,release,grant-relation: 4399,,delete insert upsert
+public.hidden_gem_verifications,release,grant-relation: 4399,,insert
+public.hidden_gem_visits,release,grant-column: 4399; grant-relation: 4399,,delete insert
+public.hidden_gems,release,grant-column: 4399; grant-relation: 4399,4073 4080 4085 4091,delete insert update
+public.highlight_likes,release,grant-relation: 4399,,delete upsert
+public.highlight_replies,release,grant-relation: 4399,,insert
+public.highlight_reports,release,grant-relation: 4399,,upsert
+public.highlight_views,release,grant-relation: 4399,,upsert
+public.highlights,release,grant-relation: 4399,,insert update
+public.identity_verifications,release,trigger: 4205; trigger-enabled: 4205; grant-relation: 4399,4073 4080 4085 4091,delete insert update
+public.intel_confirmations,release,grant-relation: 4399,4069,insert
+public.intel_contribution_consent,release,grant-relation: 4399,4069,delete upsert
+public.intel_observations,release,grant-relation: 4399,4069,insert
+public.intel_presence_verifications,release,grant-relation: 4399,4069,insert
+public.layover_certified_computations,release,grant-relation: 4399,,delete insert
+public.layover_events,release,grant-relation: 4399,,delete insert update
+public.layover_plan_stops,release,grant-relation: 4399,,delete insert update
+public.layover_recommendations,release,grant-relation: 4399,,delete insert update upsert
+public.layover_sessions,release,grant-relation: 4399,,delete insert update
+public.local_guide_contributions,release,grant-relation: 4399,,insert
+public.local_guide_profiles,release,grant-column: 4399; grant-relation: 4399,,insert update
+public.location_preferences,release,grant-relation: 4399,4049 4063 4072 4077,upsert
+public.location_sessions,release,grant-relation: 4399,,insert update
+public.location_snapshots,release,grant-relation: 4399,,delete insert
+public.location_trust_events,release,grant-relation: 4399,,insert update
+public.map_personal_protected_places,release,grant-relation: 4399,,delete
+public.media_asset_lifecycle_events,release,grant-relation: 4399,,insert
+public.media_assets,release,grant-relation: 4399,,delete update upsert
+public.media_attachments,release,grant-relation: 4399,,upsert
+public.media_intent_signals,release,grant-relation: 4399,,delete upsert
+public.media_processing_attempts,release,grant-relation: 4399,,update upsert
+public.media_ranking_snapshots,release,grant-relation: 4399,,upsert
+public.meetup_invites,release,grant-relation: 4399,,insert update upsert
+public.meetup_time_options,release,grant-relation: 4399,,insert update
+public.meetup_time_votes,release,grant-relation: 4399,,upsert
+public.meetups,release,grant-relation: 4399,,insert update
+public.memory_tags,PR 827,trigger: 4067 4070; trigger-enabled: 4067 4070,,delete insert update
+public.message_requests,release,trigger: 4352; trigger-enabled: 4352; grant-relation: 4399,,insert update
+public.message_thread_members,release,column: 4329; column-order: 4329; constraint: 4329; trigger: 4329 4352; trigger-enabled: 4329 4352; grant-column: 4399; grant-relation: 4399,4050,delete insert update upsert
+public.message_threads,release,grant-relation: 4399; constraint: 4405; trigger: 4405; trigger-enabled: 4405,4050,delete insert update
+public.message_translations,release,grant-relation: 4399,,update upsert
+public.messages,release,policy: 4324 4329; grant-relation: 4399,4050,delete insert update
+public.moderation_actions,release,grant-relation: 4399,,insert
+public.moderation_reports,release,grant-column: 4399; grant-relation: 4399,,insert update
+public.neighborhood_areas,release,grant-relation: 4399,,upsert
+public.notification_category_preferences,release,grant-relation: 4399,,upsert
+public.notification_devices,release,grant-relation: 4399,,delete update upsert
+public.notification_preferences,release,grant-relation: 4399,,upsert
+public.passport_contribution_events,release,grant-relation: 4399,,insert
+public.passport_memories,release,grant-column: 4399; grant-relation: 4399,,insert update
+public.passport_postcards,release,grant-column: 4399,,insert update
+public.passport_stamps,release,grant-column: 4399; grant-relation: 4399,,insert update
+public.passport_stamps_gps,release,grant-relation: 4399,,upsert
+public.passport_travel_dna_prefs,release,grant-relation: 4399,,delete upsert
+public.passport_visibility_preferences,release,grant-relation: 4399,,upsert
+public.payment_ledger_entries,PR 827,trigger: 4079; trigger-enabled: 4079,4317 4347 4393,
+public.place_days,release,grant-relation: 4399,,update upsert
+public.place_image_reports,release,grant-relation: 4399,,insert update
+public.place_votes,release,grant-relation: 4399,,delete upsert
+public.places,release,grant-relation: 4399,4048 4064 4065 4086,insert update
+public.plan_attendance_events,release,grant-relation: 4399,,insert
+public.plan_checkins,release,grant-relation: 4399,,upsert
+public.plan_editors,release,grant-relation: 4399,,delete insert
+public.plan_geofences,release,grant-relation: 4399,,insert update
+public.post_hides,release,grant-relation: 4399,,upsert
+public.post_saves,release,grant-relation: 4399,,delete upsert
+public.posts,release,trigger: 4375; trigger-enabled: 4375; grant-column: 4399,4052 4061 4064 4065,delete insert update
+public.posts_comments,release,grant-relation: 4399,,delete insert update
+public.posts_likes,release,grant-relation: 4399,,delete
+public.price_baselines,release,grant-relation: 4399,,delete insert update
+public.profile_emergency_contacts,release,grant-relation: 4399,,delete insert update
+public.profile_views,release,grant-relation: 4399,,insert
+public.pulse_geo_tags,release,grant-column: 4399,,insert
+public.push_retry_queue,release,column: 4387; column-order: 4387; trigger: 4387; trigger-enabled: 4387; constraint: 4400,,insert update
+public.ranking_config,release,grant-relation: 4399,,upsert
+public.recommendations,PR 827,grant-relation: 4059; trigger: 4059; trigger-enabled: 4059,4341,
+public.rent_buddy_addons,release,grant-column: 4399; grant-relation: 4399,,delete insert update
+public.rent_buddy_admin_access_logs,release,grant-relation: 4399,,insert
+public.rent_buddy_admin_actions,release,grant-relation: 4399,4090,insert
+public.rent_buddy_applications,release,grant-relation: 4399,,update upsert
+public.rent_buddy_availability,release,grant-relation: 4399,,upsert
+public.rent_buddy_beta_access,release,grant-relation: 4399,,update upsert
+public.rent_buddy_booking_addons,release,grant-relation: 4399,,insert
+public.rent_buddy_city_restrictions,release,grant-relation: 4399,,upsert
+public.rent_buddy_city_rollouts,release,grant-relation: 4399,,insert update
+public.rent_buddy_disputes,release,grant-relation: 4399,,delete insert update
+public.rent_buddy_earnings_entries,release,trigger: 4204; trigger-enabled: 4204,,upsert
+public.rent_buddy_earnings_ledger,release,trigger: 4204; trigger-enabled: 4204,,update upsert
+public.rent_buddy_emergency_contacts_snapshot,release,grant-relation: 4399,,insert
+public.rent_buddy_fee_rules,release,grant-column: 4399; policy: 4399; grant-relation: 4399,,upsert
+public.rent_buddy_global_controls,release,grant-relation: 4399,,update
+public.rent_buddy_launch_audit_logs,release,grant-relation: 4399,,insert
+public.rent_buddy_launch_checklists,release,grant-relation: 4399,,update upsert
+public.rent_buddy_launch_controls,release,grant-relation: 4399,,insert update
+public.rent_buddy_marketplace_analytics_events,release,grant-relation: 4399,,insert
+public.rent_buddy_match_preferences,release,grant-relation: 4399,,upsert
+public.rent_buddy_match_scores,release,grant-relation: 4399,,upsert
+public.rent_buddy_offers,release,column: 4220 4224; column-order: 4220 4224; trigger: 4220 4221 4224; trigger-enabled: 4220 4221 4224; grant-relation: 4399,,insert update
+public.rent_buddy_packages,release,trigger: 4202 4222; trigger-enabled: 4202 4222; column: 4225; column-order: 4225; grant-column: 4399; policy: 4399; grant-relation: 4399,4044 4045 4046 4072 4077 4087 4089,delete insert update
+public.rent_buddy_payment_recipients,PR 827,column: 4051; column-order: 4051; constraint: 4051; trigger: 4051; trigger-enabled: 4051,,upsert
+public.rent_buddy_payment_refunds,release,column: 4392 4393; column-order: 4392 4393; trigger: 4392 4393; trigger-enabled: 4392 4393; constraint: 4393,,insert update
+public.rent_buddy_policy_flags,release,grant-relation: 4399,,insert update
+public.rent_buddy_profiles,release,column: 4202; column-order: 4202; constraint: 4202; trigger: 4202 4316; trigger-enabled: 4202 4316; grant-column: 4399; grant-relation: 4399,4045 4046 4072 4077 4081 4087 4089,update upsert
+public.rent_buddy_requests,release,column: 4220; column-order: 4220; trigger: 4220 4221; trigger-enabled: 4220 4221; policy: 4223; grant-relation: 4399,,insert update
+public.rent_buddy_review_notes,release,grant-relation: 4399,,insert
+public.rent_buddy_reviews,release,column: 4210; column-order: 4210; constraint: 4210; trigger: 4210; trigger-enabled: 4210; policy: 4310; grant-relation: 4399,,insert update
+public.rent_buddy_route_change_requests,release,column: 4271; column-order: 4271; grant-relation: 4399,,insert update
+public.rent_buddy_route_stops,release,grant-relation: 4399,,delete insert
+public.rent_buddy_safety_checkins,release,grant-relation: 4399,,insert
+public.rent_buddy_safety_events,release,grant-relation: 4399,,insert update
+public.rent_buddy_saved,release,grant-relation: 4399,,delete upsert
+public.rent_buddy_search_events,release,grant-relation: 4399,,insert
+public.rent_buddy_support_reports,release,grant-relation: 4399,,insert update
+public.rent_buddy_tag_consents,release,grant-relation: 4399,,insert update
+public.rent_buddy_training_checklist,release,grant-relation: 4399,,upsert
+public.rent_buddy_user_limits,release,grant-relation: 4399,,update upsert
+public.rent_buddy_waitlist,release,grant-relation: 4399,,delete update upsert
+public.report_evidence,release,grant-relation: 4399,,insert
+public.reports,release,grant-relation: 4399,,insert update
+public.reviews,release,grant-relation: 4399,,delete insert update
+public.route_legs,release,grant-relation: 4399,,insert
+public.route_plan_members,release,grant-relation: 4399,,delete upsert
+public.route_plans,release,grant-relation: 4399,4052 4061 4064 4065,delete insert update
+public.route_stops,release,grant-relation: 4399,,insert update
+public.safe_return_contacts,release,grant-relation: 4399,,insert update
+public.safe_return_events,release,trigger: 4360; trigger-enabled: 4360; grant-relation: 4399,,insert
+public.safe_return_live_shares,release,grant-relation: 4399,,insert update
+public.safe_return_sessions,release,trigger: 4360; trigger-enabled: 4360; grant-relation: 4399,,insert update
+public.saved_messages,release,grant-relation: 4399,,delete insert upsert
+public.saved_places,release,grant-relation: 4399,,delete
+public.shared_moment_audit_events,release,grant-relation: 4399,,insert
+public.shared_moment_contributions,release,grant-relation: 4399,,update upsert
+public.shared_moment_memberships,release,grant-relation: 4399,,insert update upsert
+public.shared_moment_suggestions,release,grant-relation: 4399,,update
+public.shared_moments,release,grant-relation: 4399,,insert update
+public.stamp_admin_audit_log,release,grant-relation: 4399,,insert
+public.stamp_admires,release,grant-relation: 4399,,delete insert
+public.stamp_artwork_versions,release,grant-relation: 4399,,insert update
+public.stamp_award_events,release,grant-relation: 4399,,insert
+public.stamp_campaigns,release,grant-relation: 4399,,insert update
+public.stamp_definitions,release,trigger: 4381; trigger-enabled: 4381; grant-relation: 4399,,insert update
+public.stamp_generation_queue,release,grant-relation: 4399,,delete insert update
+public.stamp_progress,release,grant-relation: 4399,,upsert
+public.stamp_reconciliation_log,release,grant-relation: 4399,,insert
+public.stories,release,grant-relation: 4399,,delete insert update
+public.story_reactions,release,grant-relation: 4399,,delete upsert
+public.story_replies,release,grant-relation: 4399,,delete insert
+public.story_views,release,grant-relation: 4399,,delete upsert
+public.telegraph_chat_suggestions,release,grant-relation: 4399,,insert update
+public.trail_edges,release,grant-relation: 4399,4095,insert
+public.trail_follows,release,grant-relation: 4399,,delete insert
+public.trails,release,grant-relation: 4399,4052 4055 4060 4061 4064 4065 4072 4073 4077 4080 4084 4085 4091,update
+public.traveler_passports,release,grant-relation: 4399,,delete insert update
+public.trip_activity_log,release,grant-relation: 4399,,insert
+public.trip_area_preferences,release,grant-relation: 4399,,upsert
+public.trip_autopilot_proposals,release,grant-relation: 4399,,update
+public.trip_availability,release,grant-relation: 4399,,upsert
+public.trip_budget,release,grant-relation: 4399,,upsert
+public.trip_checklist_items,release,grant-relation: 4399,,delete insert update
+public.trip_checklists,release,grant-relation: 4399,,delete insert update
+public.trip_crew_location_events,release,grant-relation: 4399,,insert
+public.trip_destinations,release,grant-relation: 4399,,delete insert update
+public.trip_documents,release,grant-relation: 4399,,delete insert update
+public.trip_invite_links,release,grant-relation: 4396; policy: 4396,,insert update
+public.trip_members,release,trigger: 4267 4269 4319 4329 4343; trigger-enabled: 4267 4269 4319 4329 4343; policy: 4328 4399; grant-column: 4399; grant-relation: 4399,4046,delete insert update upsert
+public.trip_notes,release,grant-relation: 4399,,delete insert update
+public.trip_plan_items,release,grant-relation: 4399,,insert update
+public.trip_readiness_snapshots,release,grant-relation: 4399,,delete upsert
+public.trip_reminders,release,grant-relation: 4399,,delete insert
+public.trip_reservations,release,trigger: 4304 4307; trigger-enabled: 4304 4307; grant-relation: 4399,,delete insert update
+public.trip_saved_places,release,grant-relation: 4399,,delete insert
+public.trip_transport_policies,release,grant-relation: 4399,,upsert
+public.trip_traveler_passports,release,grant-relation: 4399,,delete upsert
+public.trust_events,release,trigger: 4380; trigger-enabled: 4380,,insert update
+public.trust_restrictions,release,trigger: 4205; trigger-enabled: 4205,4073 4080 4085 4091,insert update
+public.universal_stamp_catalog,release,grant-relation: 4399,,delete insert update
+public.user_account_states,release,grant-relation: 4399,4073 4080 4085 4091,update upsert
+public.user_follows,release,grant-column: 4399; policy: 4399; grant-relation: 4399,4050 4067,delete upsert
+public.user_friendships,release,grant-relation: 4399,,delete upsert
+public.user_hashtag_follows,release,grant-relation: 4399,,delete upsert
+public.user_interaction_cooldowns,release,grant-relation: 4399,,upsert
+public.user_location_state,release,grant-relation: 4399,,upsert
+public.user_message_settings,release,grant-relation: 4399,,upsert
+public.user_mutes,release,trigger: 4355; trigger-enabled: 4355; grant-relation: 4399,,delete upsert
+public.user_preference_events,release,grant-relation: 4399,,delete insert
+public.user_preference_profiles,release,grant-relation: 4399,,insert update
+public.user_recent_places,release,grant-relation: 4399,,delete insert
+public.user_restrictions,release,grant-relation: 4399,,delete upsert
+public.user_saves,release,grant-relation: 4399,,delete upsert
+public.user_stamp_showcase,release,grant-relation: 4399,,delete insert
+public.user_stamps,release,trigger: 4381; trigger-enabled: 4381; grant-column: 4399,,insert update
+public.viewer_creator_fatigue,release,grant-relation: 4399,,delete

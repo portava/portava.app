@@ -52,9 +52,10 @@ function makeFakeClient(initialRows: Row[] = [], opts: { dbError?: string } = {}
     let _upsert: Row | null = null;
     let _ascending = true;
     let _orderCol: string | null = null;
+    let onlyKind = false;
 
     const obj: any = {
-      select()     { return obj; },
+      select(fields: string) { onlyKind = fields === "source_kind:place_data->>type"; return obj; },
       insert(d: Row) { return obj; },
       upsert(d: Row, _opts?: any) {
         _upsert = d;
@@ -105,6 +106,7 @@ function makeFakeClient(initialRows: Row[] = [], opts: { dbError?: string } = {}
             return _ascending ? (av < bv ? -1 : 1) : (av < bv ? 1 : -1);
           });
         }
+        if (onlyKind) return resolve({ data: filtered.map(row => ({ source_kind: row.place_data?.type ?? null })), error: null });
         return resolve({ data: filtered, error: null });
       },
     };
@@ -177,6 +179,30 @@ describe("GET /api/wishlist", () => {
     assert.ok(Array.isArray(body.places));
     assert.equal(body.places.length, 2);
     assert.ok(body.places.every((p: any) => p.id !== "p3"));
+  });
+
+  it("returns only a routing hint for this owner's exact legacy reminder, never private fields", async () => {
+    const id = "01234567-89ab-4cde-89ab-0123456789ab";
+    const path = "/api/wishlist?reminderTarget=" + id;
+    const saved = { place_id: id, place_data: { type: "hidden_gem", name: "Private" }, user_id: USER_ID, list_id: "global" };
+    _setTestClient(makeFakeClient([
+      saved, { ...saved, user_id: OTHER_ID, place_data: {} }, { ...saved, place_id: "unrelated", place_data: {} },
+      { ...saved, list_id: "__portava_collection_place_ref_v1__", place_data: {} },
+    ]), true);
+    const get = () => req(server, "GET", path, { token: "valid-token" });
+    assert.deepEqual((await get()).body, { targetId: id, kind: "hidden_gem" });
+    assert.equal((await req(server, "GET", path)).status, 401);
+    _setTestClient(makeFakeClient([saved, { ...saved, list_id: "trip", place_data: {} }]), true);
+    assert.deepEqual((await get()).body, { targetId: id, kind: "ambiguous" });
+    _setTestClient(makeFakeClient(Array.from({ length: 33 }, (_, i) => ({ ...saved, list_id: String(i) }))), true);
+    assert.deepEqual((await get()).body, { targetId: id, kind: "ambiguous" });
+    _setTestClient(makeFakeClient([{ ...saved, user_id: OTHER_ID }]), true);
+    assert.deepEqual((await get()).body, { targetId: id, kind: null });
+    _setTestClient(makeFakeClient([{ ...saved, place_data: { type: "cafe" } }]), true);
+    assert.deepEqual((await get()).body, { targetId: id, kind: "place" });
+    assert.equal((await req(server, "GET", "/api/wishlist?reminderTarget=bad", { token: "valid-token" })).status, 400);
+    _setTestClient(makeFakeClient([], { dbError: "failed" }), true);
+    assert.equal((await get()).status, 503);
   });
 
   it("includes savedAt derived from saved_at column", async () => {

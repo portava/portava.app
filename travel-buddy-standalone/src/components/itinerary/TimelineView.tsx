@@ -143,7 +143,7 @@ function PlanItemCard({
 
         <Pressable
           style={[ic.card, hasWarnings && ic.cardWarn, { flex: 1 }]}
-          onPress={() => onPress(item)}
+          accessibilityRole="button" onPress={() => onPress(item)}
         >
           <View style={ic.top}>
             <View style={[ic.catBadge, { backgroundColor: cat.bg }]}>
@@ -166,11 +166,7 @@ function PlanItemCard({
             <View style={[ic.statusBadge, { backgroundColor: statusStyle.bg }]}>
               <Text style={[ic.statusText, { color: statusStyle.fg }]}>{item.status}</Text>
             </View>
-            {canAct && (
-              <Pressable hitSlop={8} onPress={() => setMenuOpen(true)} style={ic.moreBtn}>
-                <MoreHorizontal size={16} color={color.mute} />
-              </Pressable>
-            )}
+            {canAct && <View style={{width:20}} />}
           </View>
 
           <Text style={[ic.title, item.status === 'done' && ic.titleDone]} numberOfLines={2}>
@@ -201,53 +197,59 @@ function PlanItemCard({
             </View>
           )}
         </Pressable>
+        {canAct && (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Options for ${item.title}`}
+            hitSlop={4} onPress={() => setMenuOpen(true)} style={ic.moreBtn}>
+            <MoreHorizontal size={16} color={color.mute} />
+          </Pressable>
+        )}
       </View>
 
-      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
-        <Pressable style={ic.menuOverlay} onPress={() => setMenuOpen(false)}>
+      <Modal visible={menuOpen && canAct} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+        <Pressable accessible={false} style={ic.menuOverlay} onPress={() => setMenuOpen(false)}>
           <View style={ic.menuSheet}>
             <Text style={ic.menuTitle} numberOfLines={1}>{item.title}</Text>
 
-            <Pressable style={ic.menuItem} onPress={() => { setMenuOpen(false); onPress(item); }}>
+            <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onPress(item); }}>
               <Tag size={16} color={color.deep} />
               <Text style={ic.menuItemText}>View details</Text>
             </Pressable>
 
             {canAct && (
               <>
-                <Pressable style={ic.menuItem} onPress={() => { setMenuOpen(false); onEditPress(item); }}>
+                <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEditPress(item); }}>
                   <Pencil size={16} color={color.deep} />
                   <Text style={ic.menuItemText}>Edit / Reschedule</Text>
                 </Pressable>
 
                 {item.dayDate && (
-                  <Pressable style={ic.menuItem} onPress={() => { setMenuOpen(false); onMoveToUnscheduled(item.id); }}>
+                  <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMoveToUnscheduled(item.id); }}>
                     <Clock size={16} color={color.mute} />
                     <Text style={ic.menuItemText}>Move to unscheduled</Text>
                   </Pressable>
                 )}
 
                 {item.status !== 'done' && (
-                  <Pressable style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkDone(item.id); }}>
+                  <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkDone(item.id); }}>
                     <CheckCircle2 size={16} color={color.success} />
                     <Text style={ic.menuItemText}>Mark as done</Text>
                   </Pressable>
                 )}
                 {item.status !== 'tentative' && (
-                  <Pressable style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkTentative(item.id); }}>
+                  <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkTentative(item.id); }}>
                     <Clock size={16} color={color.mute} />
                     <Text style={ic.menuItemText}>Mark as tentative</Text>
                   </Pressable>
                 )}
 
-                <Pressable style={ic.menuItem} onPress={() => { setMenuOpen(false); onRemove(item.id); }}>
+                <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onRemove(item.id); }}>
                   <Trash2 size={16} color={color.signal} />
                   <Text style={[ic.menuItemText, { color: color.signal }]}>Remove from plan</Text>
                 </Pressable>
               </>
             )}
 
-            <Pressable style={ic.menuCancel} onPress={() => setMenuOpen(false)}>
+            <Pressable accessibilityRole="button" style={ic.menuCancel} onPress={() => setMenuOpen(false)}>
               <Text style={ic.menuCancelText}>Cancel</Text>
             </Pressable>
           </View>
@@ -489,6 +491,7 @@ function DraggableItemList({
         const pr = panResponders[slotIdx];
         const card = (
           <PlanItemCard
+            key={JSON.stringify([tripId, currentUserId, item.id, item.creatorId, isOwner, canEdit])}
             item={item}
             currentUserId={currentUserId}
             isOwner={isOwner}
@@ -710,7 +713,7 @@ const ic = StyleSheet.create({
   sourceText:  { fontSize: 10, color: color.mute, fontWeight: '600' },
   statusBadge: { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 },
   statusText:  { fontSize: 10, fontWeight: '700' },
-  moreBtn:     { padding: 2 },
+  moreBtn:     { position: 'absolute', right: 4, top: 4, height: 36, width: 36, justifyContent: 'center', alignItems: 'center' },
   title:       { ...t.body, color: color.ink, fontWeight: '600', lineHeight: 20 },
   titleDone:   { textDecorationLine: 'line-through', color: color.mute },
   metaRow:     { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 2 },

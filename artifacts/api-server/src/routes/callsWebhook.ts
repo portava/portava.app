@@ -44,7 +44,7 @@ export const callsWebhookHandler: RequestHandler = async (req, res) => {
   if (!deps) return res.status(503).json({ error: "call_service_unavailable" });
 
   const raw = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : typeof req.body === "string" ? req.body : "";
-  let evt: { event: string; room?: { name?: string }; participant?: { identity?: string } };
+  let evt: { event: string; room?: { name?: string }; participant?: { identity?: string; attributes?: Record<string,string> } };
   try {
     evt = await deps.verifier.receive(raw, req.get("Authorization"));
   } catch {
@@ -56,6 +56,12 @@ export const callsWebhookHandler: RequestHandler = async (req, res) => {
     if (!store) return res.status(503).json({ error: "service_unavailable" });
     await reconcileWebhookEvent(store, deps.admin(), evt, new Date().toISOString());
   } catch (err) {
+    if (evt?.event === "participant_joined" || evt?.event === "participant_left") {
+      // The sweep cannot confirm one participant's removal. Do not acknowledge
+      // a failed lookup or an interrupted remote kick as completed.
+      logger.warn({ event: evt.event }, "call participant reconciliation unconfirmed");
+      return res.status(503).json({ error: "participant_unconfirmed" });
+    }
     logger.error({ err, event: evt?.event }, "call webhook reconciliation failed");
     // 200 anyway: LiveKit retries are not useful for a processing bug and the
     // periodic sweep self-heals state.

@@ -214,7 +214,7 @@ async function startServer(app: Express): Promise<{ url: string; close: () => Pr
       const port = (srv.address() as any).port;
       resolve({
         url: `http://127.0.0.1:${port}`,
-        close: () => new Promise((r) => srv.close(r)),
+        close: () => new Promise<void>((resolve, reject) => srv.close(err => err ? reject(err) : resolve())),
       });
     });
   });
@@ -891,20 +891,17 @@ describe("Age restriction blocks event and circle invites", () => {
 // =============================================================================
 
 describe("Admin moderation action audited", () => {
+  const states: Array<Record<string, any>> = [];
   let url: string;
   let close: () => Promise<void>;
 
   before(async () => {
     const { default: router } = await import("../routes/interactionContext.js");
     const client = makeClient(baseState({
-      moderation_actions: [
-        {
-          id: "mod-1",
-          target_user_id: BOB_ID,
-          action_type: "content_removal",
-          created_at: new Date().toISOString(),
-        },
-      ],
+      // What the log holds about a report that was dismissed, and a measure that has ended.
+      moderation_actions: ["report_dismissed", "account_restored", "warn"].map((action_type, n) => (
+        { id: `mod-${n}`, target_user_id: BOB_ID, action_type, created_at: new Date().toISOString() })),
+      user_account_states: states,
     }));
     _setTestClient(client, true);
     const srv = await startServer(makeApp(router));
@@ -912,16 +909,16 @@ describe("Admin moderation action audited", () => {
   });
   after(() => close());
 
-  it("22. admin moderation action audited — safetyWarnings contains target_under_moderation", async () => {
-    const res = await fetch(`${url}/api/users/${BOB_ID}/interaction-context`, {
-      headers: bearer("alice-tok"),
-    });
-    assert.equal(res.status, 200);
-    const body = await res.json() as any;
-    assert.ok(
-      body.safetyWarnings.includes("target_under_moderation"),
-      "safetyWarnings must include target_under_moderation when moderation_actions row exists",
-    );
+  it("22. target_under_moderation means a measure in force, never that there was a report", async () => {
+    const warned = async (...rows: Array<{ state: string; expires_at?: string | null }>) => {
+      states.splice(0, states.length, ...rows.map((r) => ({ user_id: BOB_ID, expires_at: null, ...r })));
+      const res = await fetch(`${url}/api/users/${BOB_ID}/interaction-context`, { headers: bearer("alice-tok") });
+      assert.equal(res.status, 200);
+      return (await res.json() as any).safetyWarnings.includes("target_under_moderation");
+    };
+    const past = new Date(Date.now() - 60_000).toISOString(), future = new Date(Date.now() + 60_000).toISOString();
+    assert.deepEqual([await warned(), await warned({ state: "restricted" }), await warned({ state: "suspended", expires_at: future }), await warned({ state: "suspended", expires_at: past })],
+      [false, true, true, false]);
   });
 });
 

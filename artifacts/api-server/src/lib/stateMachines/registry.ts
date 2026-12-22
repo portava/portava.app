@@ -1312,13 +1312,15 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
         classification: "HOLD",
         writer: {
           file: "routes/rentABuddyMarketplace.ts",
-          evidence: ['.from("rent_buddy_bookings")', 'status: "pending",\n      offer_id: offerId,'],
+          evidence: [
+            'router.post("/rent-a-buddy/packages/:packageId/book"',
+            '.from("rent_buddy_bookings")\n    .insert({\n      buddy_id: buddy.id,\n      traveler_id: user.id,\n      package_id: p.id,',
+            'expires_at: expiresAt.toISOString(),\n      status: "pending",',
+          ],
         },
         reason:
-          "POST /rent-a-buddy/offers/:offerId/accept creates the booking from an accepted offer. It takes " +
-          "the master switch through checkRentBuddyAccess step 1 rather than requireRentBuddyEnabled " +
-          "directly, which is the same gate on the same flag — the comment at rentABuddyMarketplace.ts:" +
-          "1184-1191 records that this path previously had NO gates at all.",
+          "Package checkout creates pending bookings behind checkRentBuddyAccess. The offer accept route " +
+          "only returns terms for appointment review. It no longer inserts a pending booking.",
       },
       {
         from: ["requested", "pending"],
@@ -1326,11 +1328,13 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
         classification: "HOLD",
         writer: {
           file: "routes/rentABuddy.ts",
-          evidence: ['.update({ status: "scheduled", confirmed_at: now, updated_at: now })'],
+          evidence: ['serviceClient.rpc("rab_answer_open_request", {', 'p_action: "accept"'],
+          via: "rab_answer_open_request",
+          sqlFile: "src/migrations/4374_rab_outer_write_deadline.sql",
         },
         reason:
           "The buddy's accept, behind requireRentBuddyEnabled. Refuses anything but requested/pending and " +
-          "refuses a request past its 48-hour expires_at, so it cannot resurrect an expired one.",
+          "rechecks the answer deadline and service limit under the booking lock in PostgreSQL.",
       },
       {
         from: ["requested", "pending"],
@@ -1338,7 +1342,9 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
         classification: "HOLD",
         writer: {
           file: "routes/rentABuddy.ts",
-          evidence: ['.update({ status: "declined", decline_reason: decline_reason ?? null, updated_at: now })'],
+          evidence: ['serviceClient.rpc("rab_answer_open_request", {', 'p_action: "decline"'],
+          via: "rab_answer_open_request",
+          sqlFile: "src/migrations/4374_rab_outer_write_deadline.sql",
         },
         reason:
           "The buddy's refusal, behind requireRentBuddyEnabled, from requested/pending only. Also records " +
@@ -1492,7 +1498,7 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
           file: "routes/rentABuddySpec.ts",
           evidence: [
             'const newBookingStatus = favorTraveler === true ? "cancelled" : "completed";',
-            ".update({ status: newBookingStatus, updated_at: new Date().toISOString() })",
+            ".update({ status: newBookingStatus, updated_at: new Date().toISOString(), ...(newBookingStatus === \"cancelled\" ? { cancelled_at: new Date().toISOString() } : {}) })",
           ],
         },
         reason:
@@ -1509,7 +1515,7 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
           file: "routes/rentABuddySpec.ts",
           evidence: [
             'const newBookingStatus = favorTraveler === true ? "cancelled" : "completed";',
-            ".update({ status: newBookingStatus, updated_at: new Date().toISOString() })",
+            ".update({ status: newBookingStatus, updated_at: new Date().toISOString(), ...(newBookingStatus === \"cancelled\" ? { cancelled_at: new Date().toISOString() } : {}) })",
           ],
         },
         reason:

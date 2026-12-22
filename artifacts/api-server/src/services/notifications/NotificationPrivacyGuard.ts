@@ -86,7 +86,7 @@ export class NotificationPrivacyGuard {
     if (ctx.senderId && LOCATION_CATEGORIES.has(ctx.category)) {
       const isGhost = await this.isUserInGhostMode(ctx.senderId);
       if (isGhost) {
-        logger.info({ senderId: ctx.senderId, category: ctx.category }, 'PrivacyGuard: blocked — sender in Ghost Mode');
+        logger.info('PrivacyGuard: blocked — sender in Ghost Mode');
         return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'ghost_mode', privacyLevel: 'ghost_hidden' };
       }
     }
@@ -95,7 +95,7 @@ export class NotificationPrivacyGuard {
     if (ctx.tripId && (ctx.category === 'trips' || ctx.category === 'plans')) {
       const isRemoved = await this.isTripMemberRemoved(ctx.recipientId, ctx.tripId);
       if (isRemoved) {
-        logger.info({ recipientId: ctx.recipientId, tripId: ctx.tripId }, 'PrivacyGuard: blocked — recipient removed from trip');
+        logger.info('PrivacyGuard: blocked — recipient removed from trip');
         return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'removed_from_trip', privacyLevel: 'standard' };
       }
     }
@@ -104,7 +104,7 @@ export class NotificationPrivacyGuard {
     if (ctx.tripId && ctx.category === 'plans' && ctx.eventType === 'plan.item_added') {
       const isPending = await this.isTripMemberPending(ctx.recipientId, ctx.tripId);
       if (isPending) {
-        logger.info({ recipientId: ctx.recipientId, tripId: ctx.tripId }, 'PrivacyGuard: blocked — recipient is pending trip member');
+        logger.info('PrivacyGuard: blocked — recipient is pending trip member');
         return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'pending_member', privacyLevel: 'sensitive' };
       }
     }
@@ -134,12 +134,12 @@ export class NotificationPrivacyGuard {
         .eq('user_id', userId)
         .maybeSingle();
       if (error) {
-        logger.error({ err: error, userId }, 'PrivacyGuard: ghost-mode read failed; treating as GHOST and suppressing');
+        logger.error('PrivacyGuard: ghost-mode read failed; treating as GHOST and suppressing');
         return true;
       }
       return (data as any)?.location_mode === 'ghost';
     } catch (err) {
-      logger.error({ err, userId }, 'PrivacyGuard: ghost-mode read threw; treating as GHOST and suppressing');
+      logger.error('PrivacyGuard: ghost-mode read threw; treating as GHOST and suppressing');
       return true;
     }
   }
@@ -160,7 +160,7 @@ export class NotificationPrivacyGuard {
       // trip updates to someone who may have been removed from the trip. The
       // resolved-error path above already yields true via `if (!data)`; this
       // makes the thrown path agree with it instead of contradicting it.
-      logger.error({ err, userId, tripId }, 'PrivacyGuard: trip-member read threw; treating as REMOVED and suppressing');
+      logger.error('PrivacyGuard: trip-member read threw; treating as REMOVED and suppressing');
       return true;
     }
   }
@@ -174,12 +174,12 @@ export class NotificationPrivacyGuard {
         .eq('trip_id', tripId)
         .maybeSingle();
       if (error) {
-        logger.error({ err: error, userId, tripId }, 'PrivacyGuard: pending-member read failed; treating as PENDING and suppressing');
+        logger.error('PrivacyGuard: pending-member read failed; treating as PENDING and suppressing');
         return true;
       }
       return (data as any)?.role === 'invited';
     } catch (err) {
-      logger.error({ err, userId, tripId }, 'PrivacyGuard: pending-member read threw; treating as PENDING and suppressing');
+      logger.error('PrivacyGuard: pending-member read threw; treating as PENDING and suppressing');
       return true;
     }
   }

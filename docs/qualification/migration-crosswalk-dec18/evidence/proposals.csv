@@ -1,0 +1,118 @@
+order,proposal,what it changes,"before, or the object",after
+release,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+pr827-first,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+pr827-first,b-restore-release-access.sql,applies,"applies, and applies again",
+pr827-first,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
+pr827-first,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
+pr827-first,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
+pr827-first,d-erase-mention-author.sql,applies,"applies, and applies again",
+pr827-first,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
+pr827-first,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
+pr827-first,e-refuse-held-payout.sql,applies,"applies, and applies again",
+pr827-first,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
+pr827-first,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
+pr827-first,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
+pr827-first,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+pr827-first,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+pr827-first,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+pr827-first,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+pr827-first,f-one-payout-clock.sql,applies,"applies, and applies again",
+pr827-first,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,changed_concurrently
+pr827-first,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
+pr827-first,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
+pr827-first,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+pr827-first,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+shared-ci,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+shared-ci,b-restore-release-access.sql,applies,"applies, and applies again",
+shared-ci,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
+shared-ci,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
+shared-ci,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
+shared-ci,d-erase-mention-author.sql,applies,"applies, and applies again",
+shared-ci,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
+shared-ci,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
+shared-ci,e-refuse-held-payout.sql,applies,"applies, and applies again",
+shared-ci,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
+shared-ci,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
+shared-ci,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
+shared-ci,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+shared-ci,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+shared-ci,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+shared-ci,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+shared-ci,f-one-payout-clock.sql,applies,"applies, and applies again",
+shared-ci,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,changed_concurrently
+shared-ci,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
+shared-ci,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
+shared-ci,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+shared-ci,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+release-first,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+release-first,b-restore-release-access.sql,applies,"applies, and applies again",
+release-first,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
+release-first,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
+release-first,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
+release-first,d-erase-mention-author.sql,applies,"applies, and applies again",
+release-first,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
+release-first,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
+release-first,e-refuse-held-payout.sql,applies,"applies, and applies again",
+release-first,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
+release-first,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
+release-first,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
+release-first,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+release-first,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+release-first,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+release-first,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+release-first,f-one-payout-clock.sql,applies,"applies, and applies again",
+release-first,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,changed_concurrently
+release-first,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
+release-first,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
+release-first,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+release-first,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+merged,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+merged,b-restore-release-access.sql,applies,"applies, and applies again",
+merged,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
+merged,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
+merged,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
+merged,d-erase-mention-author.sql,applies,"applies, and applies again",
+merged,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
+merged,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
+merged,e-refuse-held-payout.sql,applies,"applies, and applies again",
+merged,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
+merged,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
+merged,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
+merged,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+merged,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+merged,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+merged,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+merged,f-one-payout-clock.sql,applies,"applies, and applies again",
+merged,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,changed_concurrently
+merged,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
+merged,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
+merged,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+merged,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+shared-ci-4383,a-keep-pr827-boundaries.sql,applies,"applies, and applies again",
+shared-ci-4383,a-keep-pr827-boundaries.sql,"check: the four privileges 4383 grants (audit select, recommendations select, shadow select, rate insert)",t|t|t|t,f|f|f|f
+shared-ci-4383,a-keep-pr827-boundaries.sql,check: a direct read of Trail audit history as the service role (the release admin console before 59b39c6f3),"{""outcome"": ""archived""}",error 42501: permission denied for table discovery_admin_audit_events
+shared-ci-4383,a-keep-pr827-boundaries.sql,change grant-relation,public.creator_rule_versions TO service_role,
+shared-ci-4383,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_admin_audit_events TO service_role,
+shared-ci-4383,a-keep-pr827-boundaries.sql,change grant-relation,public.discovery_shadow_serves TO service_role,
+shared-ci-4383,a-keep-pr827-boundaries.sql,change grant-relation,public.recommendations TO service_role,
+shared-ci-4383,b-restore-release-access.sql,applies,"applies, and applies again",
+shared-ci-4383,b-restore-release-access.sql,"check: service role access to ranking_debug_samples (select, insert) and its purge flag",f|f|f,t|t|t
+shared-ci-4383,b-restore-release-access.sql,add grant-relation,public.ranking_debug_samples TO service_role,
+shared-ci-4383,c-withheld-notice-outcome.sql,applies,"applies, and applies again",
+shared-ci-4383,d-erase-mention-author.sql,applies,"applies, and applies again",
+shared-ci-4383,d-erase-mention-author.sql,"check: a mention notice keeps a deleted author's id (id kept, still shown)",t|f,f|f
+shared-ci-4383,d-erase-mention-author.sql,change function,public.check_stored_mention_notice(),
+shared-ci-4383,e-refuse-held-payout.sql,applies,"applies, and applies again",
+shared-ci-4383,e-refuse-held-payout.sql,check: a payout is linked to a booking under Finance settlement hold,linked,error 23514: segment_settlement_review
+shared-ci-4383,e-refuse-held-payout.sql,add function,public.rab_refuse_held_payout(),
+shared-ci-4383,e-refuse-held-payout.sql,add grant-function,public.rab_refuse_held_payout() TO postgres,
+shared-ci-4383,e-refuse-held-payout.sql,add trigger,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+shared-ci-4383,e-refuse-held-payout.sql,add trigger,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+shared-ci-4383,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_booking_payments.rab_refuse_held_payout,
+shared-ci-4383,e-refuse-held-payout.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_refuse_held_payout,
+shared-ci-4383,f-one-payout-clock.sql,applies,"applies, and applies again",
+shared-ci-4383,f-one-payout-clock.sql,check: PR 827 claims a payout the release worker already marked as sent without an answer,first,changed_concurrently
+shared-ci-4383,f-one-payout-clock.sql,add function,authz.rab_one_payout_clock(),
+shared-ci-4383,f-one-payout-clock.sql,add grant-function,authz.rab_one_payout_clock() TO postgres,
+shared-ci-4383,f-one-payout-clock.sql,add trigger,public.rent_buddy_monthly_payouts.rab_one_payout_clock,
+shared-ci-4383,f-one-payout-clock.sql,add trigger-enabled,public.rent_buddy_monthly_payouts.rab_one_payout_clock,

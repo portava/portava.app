@@ -476,7 +476,7 @@ export default function MeetupScreen() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-          <Pressable onPress={() => router.back()} hitSlop={8}><ArrowLeft size={20} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}><ArrowLeft size={20} color={color.ink} /></Pressable>
           <Text style={s.headerTitle}>Meetup</Text>
         </View>
         <View style={s.center}>
@@ -493,12 +493,15 @@ export default function MeetupScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => { if (editing) { setEditing(false); } else { router.back(); } }} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={editing ? 'Cancel editing' : 'Back'} onPress={() => { if (editing) { setEditing(false); } else { router.back(); } }} hitSlop={8}>
           {editing ? <X size={20} color={color.ink} /> : <ArrowLeft size={20} color={color.ink} />}
         </Pressable>
         <Text style={s.headerTitle} numberOfLines={1}>{editing ? 'Edit Meetup' : meetup.title}</Text>
         {editing ? (
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Save"
+            accessibilityState={{ busy: Boolean(actioning === 'edit') }}
             style={[s.editSaveBtn, actioning === 'edit' && { opacity: 0.6 }]}
             onPress={handleSaveEdit}
             disabled={actioning === 'edit'}
@@ -580,6 +583,8 @@ export default function MeetupScreen() {
                   const active = !editExactTime && editTimeBlock === opt.key;
                   return (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(active) }}
                       key={opt.key}
                       style={[s.blockBtn, active && s.blockBtnActive]}
                       onPress={() => { if (!editExactTime) setEditTimeBlock(active ? null : opt.key); }}
@@ -605,6 +610,7 @@ export default function MeetupScreen() {
               <View style={s.ageLimitRow}>
                 <Text style={s.editLabel}>Age limit</Text>
                 <Switch
+                  accessibilityLabel="Age limit"
                   value={editAgeLimitEnabled}
                   onValueChange={setEditAgeLimitEnabled}
                   trackColor={{ true: color.signal }}
@@ -770,6 +776,9 @@ export default function MeetupScreen() {
                 const isLoading = actioning === `rsvp_${opt.key}`;
                 return (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(isSelected) }}
+                    accessibilityLabel={opt.label}
                     key={opt.key}
                     style={[s.rsvpBtn, isSelected && s.rsvpBtnActive]}
                     onPress={() => handleRsvp(opt.key)}
@@ -842,6 +851,9 @@ export default function MeetupScreen() {
                       const bgMap: Record<VoteValue, string> = { yes: '#DCFCE7', maybe: color.haze, no: '#FEE2E2' };
                       return (
                         <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Vote ${v} for ${relDate(opt.proposedDate)}, ${timeOptionPill(opt)}`}
+                          accessibilityState={{ busy: Boolean(actioning === `vote_${opt.id}_${v}`), selected: isActive }}
                           key={v}
                           style={[s.voteBtn, { backgroundColor: isActive ? color.signal : bgMap[v] }]}
                           onPress={() => handleVote(opt.id, v)}

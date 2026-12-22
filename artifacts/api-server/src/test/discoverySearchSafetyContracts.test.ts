@@ -564,3 +564,12 @@ describe("retry after a transient policy failure", () => {
     });
   }
 });
+
+it("public Circle results open the eligible owner's profile and keep the circle identity", async () => {
+  fresh();
+  const { status, body } = await searchIds("circles");
+  assert.equal(status, 200);
+  const circle = body.results.find((row: { id: string }) => row.id === "circle-alice");
+  assert.ok(circle);
+  assert.equal(circle.destinationRoute, `/u/${ALICE}`);
+});

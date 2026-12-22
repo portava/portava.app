@@ -40,7 +40,7 @@ jest.mock('react-native', () => {
 jest.mock('../../services/tripIntel', () => ({
   ...jest.requireActual('../../services/tripIntel'),
   fetchCostEstimate:  jest.fn(),
-  fetchManualBudget:  jest.fn(),
+  readManualBudget:  jest.fn(),
   updateManualBudget: jest.fn(),
   runBudgetSandbox:   jest.fn(),
 }));
@@ -93,18 +93,18 @@ async function mount(props?: Partial<React.ComponentProps<typeof TripBudgetSecti
 
 describe('TripBudgetSection', () => {
   let fetchCostEstimate: jest.Mock;
-  let fetchManualBudget: jest.Mock;
+  let readManualBudget: jest.Mock;
   let updateManualBudget: jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
     const m = require('../../services/tripIntel.ts');
     fetchCostEstimate  = m.fetchCostEstimate;
-    fetchManualBudget  = m.fetchManualBudget;
+    readManualBudget  = m.readManualBudget;
     updateManualBudget = m.updateManualBudget;
 
     fetchCostEstimate.mockResolvedValue(AVAILABLE_ESTIMATE);
-    fetchManualBudget.mockResolvedValue(MANUAL_BUDGET);
+    readManualBudget.mockResolvedValue({ state: 'ok', budget: MANUAL_BUDGET });
     updateManualBudget.mockResolvedValue(MANUAL_BUDGET);
   });
 
@@ -188,14 +188,14 @@ describe('TripBudgetSection', () => {
   // We use rerender() to switch between owner and non-owner views.
 
   it('shows formatted budget for owner, saves on blur, and hides for non-owner', async () => {
-    fetchManualBudget.mockResolvedValue(MANUAL_BUDGET);
+    readManualBudget.mockResolvedValue({ state: 'ok', budget: MANUAL_BUDGET });
     updateManualBudget.mockResolvedValue({ ...MANUAL_BUDGET, totalBudget: 2000 });
 
     const view = await mount({ isOwnerOrCohost: true, isOwner: true });
 
     // Owner sees formatted amount
     await view.findByText(/\$1,500/);
-    expect(fetchManualBudget).toHaveBeenCalledWith(TRIP_ID);
+    expect(readManualBudget).toHaveBeenCalledWith(TRIP_ID);
 
     // Tap to enter edit mode
     fireEvent.press(await view.findByText(/\$1,500/));

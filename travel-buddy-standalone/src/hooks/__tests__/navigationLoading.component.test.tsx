@@ -4,9 +4,22 @@ import { useMyTrips } from '../useBackend.ts';
 import { getPulseData } from '../../services/pulse.ts';
 import { listMyTrips } from '../../services/trips.ts';
 
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useFocusEffect(callback: () => () => void) {
+    require('react').useEffect(callback, [callback]);
+  },
+}));
+
 const mockBlockedIds = new Set<string>();
 // NOTE: this hook consumes only the block set; native provider work is unrelated.
 jest.mock('../../context/BlockedIdsContext.tsx', () => ({ useBlockedIds: () => ({ blockedIds: mockBlockedIds }) }));
+// NOTE: deterministic owner for request scheduling without the native observer.
+jest.mock('../usePrivateSurfaceKey.ts', () => ({ ...jest.requireActual('../usePrivateSurfaceKey.ts'), usePrivateSurfaceKey: () => 'fixture' }));
+jest.mock('../../services/messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../../services/messagingOwnerRequest.ts'),
+  captureMessagingOwnerRequest: () => ({ ownerId: 'fixture', sessionId: 'one', isCurrent: () => true }),
+}));
 // NOTE: no native auth client is needed for these network scheduling tests.
 jest.mock('../../lib/supabase.ts', () => ({ supabase: {}, isSupabaseConfigured: true }));
 jest.mock('../../services/pulse.ts', () => ({ ...jest.requireActual('../../services/pulse.ts'), getPulseData: jest.fn() }));

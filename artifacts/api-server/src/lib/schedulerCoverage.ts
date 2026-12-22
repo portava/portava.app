@@ -1,5 +1,5 @@
 /**
- * Current registry: 73 schedulers; 26 reported, 13 durable, 45 with no trace.
+ * Current registry: 78 schedulers; 28 reported, 13 durable, 48 with no trace (the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
  * Which background schedulers this process starts, and how anyone could tell
  * whether each one is still running.
  *
@@ -84,7 +84,7 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startDiscoveryCacheCleanup" },
   { start: "startDiscoveryCacheWarmer" },
   { start: "startDiscoveryServeLogRetentionScheduler", reportedAs: ["discoveryServeLogRetention"], persists: ["discoveryServeLogRetention"] },
-  { start: "startDiscoveryTrendRebuildScheduler" },
+  { start: "startDiscoveryTrendRebuildScheduler" }, { start: "startEndingNoticeScheduler", reportedAs: ["rentBuddyEndingNotices"] }, // 4406; line-neutral
   { start: "startEventLifecycleScheduler" },
   { start: "startEventWaitlistSweeper", reportedAs: ["eventWaitlistSweeper"] },
   { start: "startFxRefreshLoop" },
@@ -98,7 +98,7 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startIntelPromotionScheduler" },
   { start: "startMapNavigationRetentionScheduler" },
   { start: "startTripNearbyRetentionScheduler", reportedAs: ["tripNearbyRetention"] },
-  { start: "startForwardMediaSweep", reportedAs: ["telegraphForwardMediaSweep"] },
+  { start: "startForwardMediaSweep", reportedAs: ["telegraphForwardMediaSweep"] }, { start: "startTrailFareReleaseSweep", reportedAs: ["trailFareRelease"] },
   { start: "startOutcomeRetention", reportedAs: ["telegraphOutcomeRetention"] },
   { start: "startIntelRetentionScheduler" },
   { start: "startIntelRewardScheduler" },
@@ -121,6 +121,9 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startPushRetryWorker" },
   { start: "startRankingDebugSamplePurgeScheduler", reportedAs: ["rankingDebugSamplePurge"], persists: ["rankingDebugSamplePurge"] }, // census-discovery §133 (DV-52): reports and writes job_health, so the 45 holds and 68 are started
   { start: "startRankingFatigueSweeper" },
+  { start: "startRoamCoordinator" },
+  { start: "startRoamDeliveryWorker" },
+  { start: "startRoamSlateRetention" },
   { start: "startSafeReturnScheduler" }, { start: "startSafetySignalRedriveScheduler", reportedAs: ["safetySignalRedrive"], persists: ["safetySignalRedrive"] }, { start: "startSchedulerHeartbeat", reportedAs: ["schedulerHeartbeat"], persists: ["scheduler_heartbeat"] }, // Fable pass 3 §1.1: reports and writes job_health, so the 45 holds; lib/schedulerHeartbeat.ts: one beat a minute for the whole process, so a stop of all 69 at once is measured (45 holds); line-neutral
   { start: "startSensingPublicationScheduler" },
   { start: "startSensingRetentionScheduler" },

@@ -22,6 +22,7 @@ import {
   fetchCompassBuddyMatches,
   type CompassBuddyResult,
 } from '../../services/compass.ts';
+import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { resolveCompassTitle } from '../../utils/compassFormat.ts';
 
 interface Props {
@@ -126,7 +127,11 @@ function BuddyCard({ item }: { item: CompassBuddyResult }) {
   );
 }
 
-export function CompassBuddyRow({ city, headerSuffix }: Props) {
+export function CompassBuddyRow(props: Props) {
+  const epoch=useInputAccountEpoch();
+  return <ViewerBuddyRow key={epoch} {...props}/>;
+}
+function ViewerBuddyRow({city,headerSuffix}: Props) {
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<CompassBuddyResult[]>([]);
 
@@ -134,9 +139,11 @@ export function CompassBuddyRow({ city, headerSuffix }: Props) {
     let cancelled = false;
     (async () => {
       setLoading(true);
+      setItems([]);
       // Settings gate — skip buddy API call if setting is off
       const settingsRes = await fetchCompassSettings();
-      if (!cancelled && settingsRes.ok && settingsRes.data?.show_buddy_recommendations === false) {
+      if (cancelled) return;
+      if (!settingsRes.ok || settingsRes.data?.show_buddy_recommendations !== true) {
         setLoading(false);
         return;
       }
@@ -146,7 +153,7 @@ export function CompassBuddyRow({ city, headerSuffix }: Props) {
         setItems((res.ok && !res.disabled) ? (res.data ?? []) : []);
         setLoading(false);
       }
-    })();
+    })().catch(() => { if (!cancelled) { setItems([]); setLoading(false); } });
     return () => { cancelled = true; };
   }, [city]);
 

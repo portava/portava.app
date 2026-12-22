@@ -14,17 +14,14 @@
  * deleted and both tombstones were attempted. Under the old code the throw on
  * A aborts the loop, so B, C and D are never reached.
  *
- * The posts step is one of the cascade's non-fatal steps (out.ok reflects only
- * profile/auth/mark-completed), so the observable failure here is the step's own
- * `ok:false` plus the "posts may remain" warning. Fully preventing a request
- * from being marked completed while tombstone-branch posts survive is the domain
- * of applying migration 2141 to prod (audit H1 schema half), not this code half.
+ * The remaining rows keep the request open. Permanent Auth dispatch is
+ * withheld until all post writes are confirmed.
  *
  * Run: node --import tsx/esm --test src/test/accountDeletionRpcFailure.test.ts
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 import { executeAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js";
 
 const USER_ID = "11111111-1111-1111-1111-111111111111";
@@ -54,6 +51,7 @@ function makeStub() {
       insert() { q._op = "insert"; return q; },
       upsert() { q._op = "upsert"; return q; },
       eq(c: string, v: any) { q._filters.push(["eq", c, v]); return q; },
+      is(c: string, v: any) { q._filters.push(["is", c, v]); return q; },
       neq(c: string, v: any) { q._filters.push(["neq", c, v]); return q; },
       not() { return q; },
       in() { return q; },
@@ -98,7 +96,8 @@ function makeStub() {
     _tombstoneAttempts: tombstoneAttempts,
     _authDeleted: authDeleted,
     from: (t: string) => builder(t),
-    rpc: async (fn: string, args: Record<string, unknown>) => {
+    async rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === 'erase_account_post') return accountPostFixture(this, rows, args);
       const receipt = authorize(fn, args);
       if (receipt) return receipt;
       if (fn === "tombstone_post") {
@@ -139,5 +138,7 @@ describe("executeAccountDeletion — tombstone_post RPC failure", () => {
     // delete-branch posts are counted.
     assert.equal(out.tombstonedCounts.posts ?? 0, 0);
     assert.equal(out.deletedCounts.posts, 2);
+    assert.equal(out.ok, false);
+    assert.deepEqual(c._authDeleted, []);
   });
 });

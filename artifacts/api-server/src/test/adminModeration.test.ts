@@ -112,7 +112,7 @@ function makeFakeClient(opts: {
       not:         () => b,
       in:          (col: string, vals: any[]) => { _inFilter = { col, vals }; return b; },
       or:          () => b,
-      gt:          () => b,
+      gt:          () => b, gte:         () => b,
       order:       () => b,
       limit:       () => b,
       range:       () => b,

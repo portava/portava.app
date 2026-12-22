@@ -16,6 +16,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../../src/theme/tokens.ts';
+import { MemoryCollection } from '../../../src/features/memories/social/MemoryCollection.tsx';
+import type { MemoryDetailAccess } from '../../../src/services/memoryOwnerRequest.ts';
 import { getTripMemoryRecap, type TripRecapRow } from '../../../src/services/memorySocial.ts';
 
 type State =
@@ -30,19 +32,27 @@ function when(iso: string): string {
 }
 
 export default function TripRecapRoute() {
-  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id: string }>();
-  const tripId = firstParam(params.id);
+  const tripId = firstParam(params.id) ?? '';
+  return <MemoryCollection key={tripId}>{access => <TripRecap tripId={tripId} access={access} />}</MemoryCollection>;
+}
+
+function TripRecap({ tripId, access }: { tripId:string; access:MemoryDetailAccess }) {
+  const insets = useSafeAreaInsets();
+  const generation = React.useRef(0);
   const [state, setState] = useState<State>({ kind: 'loading' });
 
   const load = useCallback(async () => {
     if (!tripId) { setState({ kind: 'unavailable' }); return; }
+    if (!access.isCurrent()) return;
+    const request = ++generation.current;
     setState({ kind: 'loading' });
-    const res = await getTripMemoryRecap(tripId);
+    const res = await getTripMemoryRecap(tripId, access);
+    if (!access.isCurrent() || request !== generation.current) return;
     if (res.ok) setState({ kind: 'ready', rows: res.rows });
     else if (res.kind === 'not_found') setState({ kind: 'unavailable' });
     else setState({ kind: 'error', message: res.message });
-  }, [tripId]);
+  }, [tripId, access]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -83,7 +93,7 @@ export default function TripRecapRoute() {
             const place = [item.location_city, item.location_country].filter(Boolean).join(', ');
             const meta = [when(item.occurred_at), photos ? `${photos} photo${photos === 1 ? '' : 's'}` : null, people ? `with ${people} ${people === 1 ? 'person' : 'people'}` : null].filter(Boolean).join(' · ');
             return (
-              <Pressable style={s.card} onPress={() => router.push(`/memory/${item.memory_id}` as never)} accessibilityRole="button" testID={`trip-recap-row-${item.memory_id}`}>
+              <Pressable style={s.card} onPress={() => { if (access.isCurrent()) router.push(`/memory/${item.memory_id}` as never); }} accessibilityRole="button" testID={`trip-recap-row-${item.memory_id}`}>
                 <Text style={s.strong} numberOfLines={1}>{item.title || 'Untitled memory'}</Text>
                 {place ? <Text style={s.body} numberOfLines={1}>{place}</Text> : null}
                 {meta ? <Text style={s.caption}>{meta}</Text> : null}

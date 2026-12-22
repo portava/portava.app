@@ -139,6 +139,60 @@ describe('Collection management', () => {
     expect(screen.getByText('No collections yet')).toBeTruthy();
   });
 
+  it('uses current destinations and never opens an unavailable place, gem or event by an old collection ID', async () => {
+    const ref = 'dddddddd-1111-4444-8888-000000000001';
+    const canon = 'eeeeeeee-1111-4444-8888-000000000002';
+    const place = { ...item('p'), entityType: 'place', entityId: ref };
+    mockRead.mockResolvedValue({ ok: true, data: [COL] });
+    mockItems.mockResolvedValue({ ok: true, hasMore: false, nextCursor: null, items: [
+      { ...place, placeId: 'node/71', placeKey: canon, title: 'Market' },
+      { ...place, id: 'provider', placeId: 'legacy-favourite', placeKey: 'legacy-favourite', title: 'Private viewpoint' },
+      { ...place, id: 'map', placeId: 'node/72', title: 'Map save' },
+      { ...place, id: 'hidden', title: null, placeId: null, coverUrl: 'https://cdn.test/stale.jpg' },
+      { ...place, id: 'event', entityType: 'event', title: 'Dinner' },
+      { ...place, id: 'lost', entityType: 'event', title: null },
+      { ...place, id: 'gem', entityType: 'gem', title: 'Lantern steps' },
+      { ...place, id: 'blocked', entityType: 'gem', title: null },
+    ] });
+    await render(<SavedScreen />);
+    await fireEvent.press(await screen.findByText('Food'));
+    for (const label of ['Place unavailable', 'Event unavailable', 'Gem unavailable']) {
+      await fireEvent.press(await screen.findByText(label));
+    }
+    expect(screen.queryByText('dddddddd')).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(screen.getAllByLabelText('Add item to collection')).toHaveLength(3);
+    for (const title of ['Market', 'Private viewpoint', 'Map save', 'Dinner', 'Lantern steps']) {
+      await fireEvent.press(screen.getByRole('link', { name: title }));
+    }
+    expect(jest.mocked(router.push).mock.calls.map(call => call[0])).toEqual([
+      '/place/' + canon, '/place/legacy-favourite?savedPlaceId=legacy-favourite',
+      '/place/node%2F72?savedPlaceId=node%2F72', '/event/' + ref, '/gems/' + ref,
+    ]);
+  });
+
+  it('routes only a current hashtag projection and never turns a missing preview into a slug', async () => {
+    mockRead.mockResolvedValue({ ok: true, data: [COL] });
+    const entityId = 'dddddddd-1111-4444-8888-000000000001';
+    const tag = { ...item('tag'), entityType: 'hashtag', entityId, title: '#stale' };
+    mockItems.mockResolvedValue({ ok: true, hasMore: false, nextCursor: null, items: [
+      { ...tag, hashtagSlug: 'foodwalk' },
+      { ...tag, id: 'withheld', hashtagSlug: null },
+      { ...tag, id: 'legacy', title: null },
+      { ...tag, id: 'bad', hashtagSlug: 'wrong/path' },
+    ] });
+    await render(<SavedScreen />);
+    await fireEvent.press(await screen.findByText('Food'));
+    const unavailable = await screen.findAllByText('Hashtag unavailable');
+    expect(unavailable).toHaveLength(3);
+    expect(screen.queryByText('#stale')).toBeNull();
+    for (const label of unavailable) await fireEvent.press(label);
+    expect(router.push).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('#foodwalk'));
+    expect(router.push).toHaveBeenCalledWith(`/hashtag/foodwalk?savedHashtagId=${entityId}`);
+    expect(screen.getAllByLabelText('Add item to collection')).toHaveLength(3);
+  });
+
   it('locks the pagination cursor and merges overlapping pages without duplicate rows', async () => {
     mockRead.mockResolvedValue({ ok: true, data: [COL] });
     const more = deferred<Page>();

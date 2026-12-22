@@ -81,11 +81,11 @@ async function canSeeMessage(
   userId: string,
 ): Promise<boolean | null> {
   const boundOn = await historyBoundEnabled(sc);
-  // Two literal column lists rather than `membershipSelect(...)`: check:write-path-columns resolves
-  // literals only, and `visible_from_at` must not be named on a database without 2400 (flag OFF).
+  // Literal projections keep both the general window and the required
+  // 4329 return floor visible to check:write-path-columns.
   const members = boundOn
     ? sc.from("message_thread_members").select("user_id, left_at, visible_from_at")
-    : sc.from("message_thread_members").select("user_id, left_at");
+    : sc.from("message_thread_members").select("user_id, left_at, trip_return_from_at");
   const { data, error } = await members
     .eq("thread_id", source.thread_id)
     .eq("user_id", userId)

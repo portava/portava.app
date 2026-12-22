@@ -51,6 +51,19 @@ describe('§21 archived highlights are explicitly requestable', () => {
     expect(entry?.ownerOnly).toBe(true);
   });
 
+  it.each(['edit-profile', 'preview-public'])('dismisses before opening %s', async key => {
+    const onClose = jest.fn();
+    const open = jest.fn();
+    await render(
+      <PassportOwnerMenuSheet visible onClose={onClose} username="me" onEditProfile={open} onViewAsPublic={open} />,
+    );
+    await fireEvent.press(screen.getByTestId(`owner-menu-${key}`));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(320);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   it('the owner menu offers it and navigates there', async () => {
     const onClose = jest.fn();
     await render(
@@ -58,12 +71,12 @@ describe('§21 archived highlights are explicitly requestable', () => {
     );
 
     const item = await screen.findByTestId('owner-menu-archived-highlights');
-    fireEvent.press(item);
+    await fireEvent.press(item);
 
     // The sheet closes first and the navigation is deferred past the close
     // animation (closeThenNavigate); without draining the timer nothing pushes.
     expect(onClose).toHaveBeenCalled();
-    await act(async () => { jest.runOnlyPendingTimers(); });
+    await act(async () => { await jest.runOnlyPendingTimersAsync(); });
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/highlights/archived'));
   });
 });

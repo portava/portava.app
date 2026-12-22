@@ -20,7 +20,7 @@ interface Props {
 
 export function threadPickerLabel(thread: ThreadSummary): { name: string; kind: string } {
   const other = thread.otherMembers?.[0];
-  const isDirect = thread.threadType === 'direct';
+  const isDirect = thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking';
   const name = thread.title ?? (isDirect && other ? other.name : 'Chat');
   const kind = thread.threadType === 'trip' ? 'Trip chat'
     : thread.threadType === 'circle' ? 'Circle chat'
@@ -51,8 +51,8 @@ export function ThreadPickerSheet({ visible, title, onCancel, onPick }: Props) {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <Pressable style={s.backdrop} onPress={onCancel} accessibilityLabel="Close">
-        <Pressable style={s.sheet} onPress={() => {}}>
+      <Pressable accessible={false} style={s.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} style={s.sheet} onPress={() => {}}>
           <View style={s.head}>
             <Text style={s.title}>{title}</Text>
             <Pressable onPress={onCancel} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel">

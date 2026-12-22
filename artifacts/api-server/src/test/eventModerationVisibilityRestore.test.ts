@@ -26,8 +26,7 @@
  *
  * DOUBLES: helpers/adminModerationDouble.ts (schemaStrictSupabase + the stated
  * additions: paging, a row cap, read overrides, increasing insert ids). The
- * double's `.order()` keeps only the last key (id): seeded rows have ids that
- * sort as their times do, and every inserted row sorts above them.
+ * double sorts by created_at and id. New activity follows seeded rows.
  *
  * Each case says whether it was RED or GREEN on the code before this change
  * (6f0eea215). The new exports are imported as a namespace, so on the old code

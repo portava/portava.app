@@ -98,11 +98,13 @@ export function PostCard({
   const authorLine = authorHandle ? `@${authorHandle}` : authorName ?? null;
 
   return (
+    // The card keeps its whole-card touch, but is not one accessibility stop:
+    // the text opens the post, and the buttons inside (engagement, the
+    // caller's actions and More options) are reached on their own.
     <Pressable
       style={({ pressed }) => [styles.card, cardStyle, pressed && { opacity: layout.pressedOpacity }]}
       onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={displayText ?? 'Post'}
+      accessible={false}
     >
       {/* Cover image */}
       {imageUrl && !imgFailed ? (
@@ -140,10 +142,25 @@ export function PostCard({
           </View>
         ) : null)}
 
-        {/* Post text — captionNode takes priority for rich-text rendering */}
-        {captionNode ?? (displayText ? (
-          <Text style={styles.text} numberOfLines={4}>{displayText}</Text>
-        ) : null)}
+        {/* Post text — captionNode takes priority for rich-text rendering. It is
+            the stop that opens the post, named as the whole card was. (A card
+            with no text at all has nothing to wrap, and the body gap would
+            show an empty row, so it gets no wrapper.) */}
+        {captionNode || displayText ? (
+          <View>
+            {/* A sibling stop leaves links and translation controls reachable. */}
+            <View
+              style={StyleSheet.absoluteFill}
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={displayText ?? 'Post'}
+              accessibilityActions={[{ name: 'activate' }]}
+              onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') onPress(); }}
+              testID="post-card-open"
+            />
+            {captionNode ?? <Text accessible={false} style={styles.text} numberOfLines={4}>{displayText}</Text>}
+          </View>
+        ) : null}
 
         {/* Translation toggle — rendered by caller when content language differs from viewer's */}
         {translationToggleNode ?? null}
@@ -163,20 +180,23 @@ export function PostCard({
         {(onLike || onComment || onSave) ? (
           <View style={styles.engagementBar}>
             {onLike ? (
-              <Pressable style={styles.engagementBtn} onPress={(e) => { e.stopPropagation?.(); onLike(); }} hitSlop={POST_ACTION_TOUCH_PAD}>
+              <Pressable style={styles.engagementBtn} onPress={(e) => { e.stopPropagation?.(); onLike(); }} hitSlop={POST_ACTION_TOUCH_PAD}
+                accessibilityRole="button" accessibilityLabel="Stamp" accessibilityState={{ selected: !!likedByMe }}>
                 <ActionStampIcon active={likedByMe} />
                 {likeCount != null ? <Text style={styles.engagementCount}>{likeCount}</Text> : null}
               </Pressable>
             ) : null}
             {onComment ? (
-              <Pressable style={styles.engagementBtn} onPress={(e) => { e.stopPropagation?.(); onComment(); }} hitSlop={POST_ACTION_TOUCH_PAD}>
+              <Pressable style={styles.engagementBtn} onPress={(e) => { e.stopPropagation?.(); onComment(); }} hitSlop={POST_ACTION_TOUCH_PAD}
+                accessibilityRole="button" accessibilityLabel="Comment">
                 <MessageCircle size={POST_ACTION_ICON_SIZE} color={color.mute} />
                 {commentCount != null ? <Text style={styles.engagementCount}>{commentCount}</Text> : null}
               </Pressable>
             ) : null}
             <View style={{ flex: 1 }} />
             {onSave ? (
-              <Pressable style={styles.engagementBtn} onPress={(e) => { e.stopPropagation?.(); onSave(); }} hitSlop={POST_ACTION_TOUCH_PAD}>
+              <Pressable style={styles.engagementBtn} onPress={(e) => { e.stopPropagation?.(); onSave(); }} hitSlop={POST_ACTION_TOUCH_PAD}
+                accessibilityRole="button" accessibilityLabel={savedByMe ? 'Saved' : 'Save'} accessibilityState={{ selected: !!savedByMe }}>
                 <Bookmark size={POST_ACTION_ICON_SIZE} color={savedByMe ? color.signal : color.mute} fill={savedByMe ? color.signal : 'none'} />
               </Pressable>
             ) : null}

@@ -39,7 +39,7 @@ interface State {
   users: Record<string, { id: string } | null>;
   trips:              Array<{ id: string; title: string; destination_city: string; owner_id: string }>;
   trip_members:       Array<{ trip_id: string; user_id: string; role: string }>;
-  message_threads:    Array<{ id: string; thread_type: string; trip_id?: string; circle_owner_id?: string; title?: string; status?: string; last_message_at?: string; created_at: string; updated_at: string }>;
+  message_threads:    Array<{ id: string; thread_type: string; trip_id?: string; circle_owner_id?: string; title?: string; status?: string; last_message_at?: string | null; created_at: string; updated_at: string }>;
   message_thread_members: Array<{ thread_id: string; user_id: string; joined_at: string; left_at: string | null; role: string }>;
   messages:           Array<{ id: string; thread_id: string; sender_id: string; body: string | null; deleted_at: string | null; created_at: string; edited_at: string | null; original_language: string | null }>;
   message_translations: any[];
@@ -69,7 +69,8 @@ function baseState(): State {
     messages:           [],
     message_translations: [],
     circle_memberships: [{ user_id: ALICE_ID, other_id: BOB_ID, created_at: '2026-01-01T00:00:00Z' }],
-    circle_invites:     [{ id: '00000000-0000-0000-0000-000000000001', owner_id: ALICE_ID, recipient_id: CAROL_ID, status: 'pending' }],
+    circle_invites:     [{ id: '00000000-0000-0000-0000-000000000001', owner_id: ALICE_ID, recipient_id: CAROL_ID, status: 'pending' },
+                         { id: '00000000-0000-0000-0000-000000000002', owner_id: ALICE_ID, recipient_id: BOB_ID, status: 'accepted' }],
     profiles: [
       { id: ALICE_ID, handle: 'alice', name: 'Alice', avatar_url: null },
       { id: BOB_ID,   handle: 'bob',   name: 'Bob',   avatar_url: null },
@@ -468,6 +469,16 @@ describe('GET /api/circles/:circleId/chat — access control', () => {
     const bobInThread   = members.some(m => m.user_id === BOB_ID   && m.left_at === null);
     assert.ok(ownerInThread, 'owner must be in thread');
     assert.ok(bobInThread,   'circle member must be in thread');
+  });
+
+  it('19b. a member who never accepted an invitation gets no seat in the circle thread', async () => {
+    for (const invites of [[], [{ id: '00000000-0000-0000-0000-000000000002', owner_id: ALICE_ID, recipient_id: BOB_ID, status: 'pending' }]]) {
+      const s = { ...baseState(), circle_invites: invites };
+      const { app } = makeApp(s);
+      const r = await req(app, 'GET', `/api/circles/${ALICE_ID}/chat`, 'alice-tok');
+      assert.equal(r.status, 200);
+      assert.deepEqual(s.message_thread_members.filter(m => m.thread_id === r.body.thread.id).map(m => m.user_id), [ALICE_ID]);
+    }
   });
 
   it('20. circle thread creation is idempotent (no duplicate)', async () => {

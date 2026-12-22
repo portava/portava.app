@@ -9,15 +9,15 @@
  *
  * Supports: mark-all-read, pull-to-refresh, infinite scroll pagination.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, FlatList, ActivityIndicator,
-  RefreshControl, ScrollView, Alert, Linking,
+  RefreshControl, ScrollView, Alert, Linking, AccessibilityInfo, findNodeHandle,
 } from 'react-native';
 import { UserAvatarButton } from '../src/components/interaction/UserAvatarButton';
 import { UserNameButton } from '../src/components/interaction/UserNameButton';
 import { secondaryIdentityText } from '../src/lib/displayIdentity';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { normalizeNotificationRoute } from '../src/lib/notificationRoute.ts';
 import { FEED_FOCUS_TTL_MS } from '../src/hooks/usePosts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,9 +27,15 @@ import { useNotifications } from '../src/hooks/useNotifications';
 import { broadcastUnreadCounts } from '../src/hooks/useMessaging';
 import { markNotificationsRead } from '../src/services/messaging';
 import type { AppNotification, NotificationCategory } from '../src/services/notifications';
-import { freshToken } from '../src/services/apiToken';
+import { markNotificationRead, dismissNotification } from '../src/services/notifications.ts';
+import { notifyInboxChange } from '../src/services/notificationEvents.ts';
+import { useNotificationScope, useNotificationState } from '../src/hooks/useNotificationScope.ts';
+import {
+  answerFeaturedPermission, featuredRequestOf, findFeaturedRequest,
+  type FeaturedLookup, type FeaturedTarget,
+} from '../src/services/featuredPermission.ts';
 import { useRequests } from '../src/hooks/useRequests';
-import { acceptRequest, declineRequest } from '../src/services/requests'; import { ageRefusalPresentation } from '../src/lib/ageRefusal'; // one line: this file is cited by line
+import { acceptRequest, declineRequest, cancelRequest } from '../src/services/requests'; import { ageRefusalPresentation } from '../src/lib/ageRefusal'; // one line: this file is cited by line
 import type { InboxItem } from '../src/services/requests';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
@@ -84,46 +90,6 @@ function isFeaturedPermissionRequest(notification: AppNotification): boolean {
   return (notification as any).eventType === 'featured.permission_request';
 }
 
-function getPostIdFromActionUrl(actionUrl?: string | null): string | null {
-  if (!actionUrl) return null;
-  const match = actionUrl.match(/\/post\/([^/?]+)/);
-  return match?.[1] ?? null;
-}
-
-async function respondToFeaturedPermission(
-  postId: string,
-  action: 'accept' | 'decline',
-  disambiguator?: { featuredId?: string; category?: string },
-): Promise<{ ok: boolean; message?: string }> {
-  try {
-    const token = await freshToken();
-    const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-    // Pass featuredId (preferred) or category in the body so the server can
-    // disambiguate when the same post has multiple pending_permission rows.
-    const body: Record<string, string> = {};
-    if (disambiguator?.featuredId) body.featuredId = disambiguator.featuredId;
-    else if (disambiguator?.category) body.category = disambiguator.category;
-    const res = await fetch(
-      `${apiBase}/api/admin/featured/${action === 'accept' ? 'accept-permission' : 'decline-permission'}/${postId}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(body),
-      },
-    );
-    if (!res.ok) {
-      const resBody = await res.json().catch(() => ({}));
-      return { ok: false, message: (resBody as any)?.message ?? `API ${res.status}` };
-    }
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
-  }
-}
-
 const PRIORITY_BADGE: Record<string, { bg: string; text: string; label: string } | null> = {
   urgent:    { bg: '#FEE2E2', text: '#DC2626', label: 'Urgent' },
   important: { bg: '#FEF3C7', text: '#92400E', label: 'Important' },
@@ -148,17 +114,30 @@ function relativeTime(iso: string): string {
 function ActivityCard({
   notification,
   onMarkRead,
+  isCurrent,
   onDismiss,
+  onRefresh,
+  decisionElsewhere,
 }: {
   notification: AppNotification;
+  isCurrent: (notification: AppNotification) => boolean;
   onMarkRead: (id: string) => void;
   onDismiss: (id: string) => void;
+  onRefresh?: () => void;
+  /** The Featured entry panel above is answering this exact request; one decision surface at a time. */
+  decisionElsewhere?: boolean;
 }) {
   const isFeaturedReq = isFeaturedPermissionRequest(notification);
+  // The exact Featured record the server created. Without it nothing is offered.
+  const featured = isFeaturedReq ? featuredRequestOf(notification, notification.userId) : null;
   const [permBusy, setPermBusy] = useState<'accept' | 'decline' | null>(null);
-  const [permDone, setPermDone] = useState<'accepted' | 'declined' | null>(null);
+  const [permDone, setPermDone] = useState<'accepted' | 'declined' | 'closed' | null>(null);
+  const [permNote, setPermNote] = useState<string | null>(null);
+  // State updates after a press, so a second press in the same frame needs a ref.
+  const sending = useRef(false);
 
   const handlePress = useCallback(() => {
+    if (!isCurrent(notification)) return;
     if (!notification.readAt) onMarkRead(notification.id);
     const target = normalizeNotificationRoute(notification.actionUrl);
     if (target && !isFeaturedReq) {
@@ -168,29 +147,32 @@ function ActivityCard({
         Alert.alert('Content unavailable', 'This content is no longer available.', [{ text: 'OK' }]);
       }
     }
-  }, [notification, onMarkRead, isFeaturedReq]);
+  }, [notification, onMarkRead, isFeaturedReq, isCurrent]);
 
   const handleFeaturedPermission = useCallback(async (action: 'accept' | 'decline') => {
-    const postId = getPostIdFromActionUrl(notification.actionUrl);
-    if (!postId) { Alert.alert('Error', 'Could not find post ID for this request.'); return; }
-    const meta = (notification as any).metadata as Record<string, unknown> | undefined;
-    const disambiguator = {
-      featuredId: (meta?.featuredId as string | undefined) || undefined,
-      category:   (meta?.category   as string | undefined) || undefined,
-    };
+    if (sending.current || !featured || !isCurrent(notification)) return;
+    sending.current = true;
     setPermBusy(action);
-    const result = await respondToFeaturedPermission(postId, action, disambiguator);
+    setPermNote(null);
+    const answer = await answerFeaturedPermission(featured, action, () => isCurrent(notification));
+    sending.current = false;
     setPermBusy(null);
-    if (result.ok) {
+    // A changed viewer, session or permission retires this result entirely.
+    if (answer === 'stale' || !isCurrent(notification)) return;
+    if (answer === 'confirmed') {
       setPermDone(action === 'accept' ? 'accepted' : 'declined');
       onMarkRead(notification.id);
+    } else if (answer === 'not_pending') {
+      setPermDone('closed');
+      setPermNote('This request is no longer pending, so nothing was changed.');
+      onRefresh?.();
     } else {
-      Alert.alert(
-        action === 'accept' ? 'Could not accept' : 'Could not decline',
-        result.message ?? 'Please try again.',
-      );
+      // Lost or unverified reply: show it plainly and re-read. Never replay.
+      setPermNote('Change not confirmed. Refresh and check the request.');
+      onRefresh?.();
+      Alert.alert(action === 'accept' ? 'Could not accept' : 'Could not decline', 'Change not confirmed. Refresh and check the request.');
     }
-  }, [notification.actionUrl, notification.id, onMarkRead]);
+  }, [notification, onMarkRead, isCurrent, featured, onRefresh]);
 
   // Featured permission requests get inline Accept/Decline buttons below the card
   const actionLabel = isFeaturedReq ? undefined : (notification.actionUrl ? 'View' : undefined);
@@ -205,39 +187,150 @@ function ActivityCard({
         onAction={onAction}
       />
       {/* Featured permission inline actions */}
-      {isFeaturedReq && !permDone && (
+      {isFeaturedReq && decisionElsewhere && (
+        <Text style={styles.permDoneText}>Answer this request in the Featured request above.</Text>
+      )}
+      {isFeaturedReq && !featured && !decisionElsewhere && (
+        <Text accessibilityRole="alert" style={styles.permDoneText}>
+          This request can't be confirmed, so it can't be answered here.
+        </Text>
+      )}
+      {isFeaturedReq && featured && !permDone && !decisionElsewhere && (
         <View style={styles.permActionsRow}>
           <Pressable
             style={[styles.permBtn, styles.permBtnDecline]}
             onPress={() => handleFeaturedPermission('decline')}
             disabled={permBusy !== null}
+            accessibilityRole="button"
+            accessibilityLabel="Decline Featured permission"
+            accessibilityState={{ disabled: permBusy !== null, busy: permBusy === 'decline' }}
             hitSlop={4}
           >
-            <Text style={styles.permBtnDeclineText}>{permBusy === 'decline' ? '…' : 'Decline'}</Text>
+            <Text style={styles.permBtnDeclineText}>{permBusy === 'decline' ? 'Sending…' : 'Decline'}</Text>
           </Pressable>
           <Pressable
             style={[styles.permBtn, styles.permBtnAccept]}
             onPress={() => handleFeaturedPermission('accept')}
             disabled={permBusy !== null}
+            accessibilityRole="button"
+            accessibilityLabel="Accept Featured permission"
+            accessibilityState={{ disabled: permBusy !== null, busy: permBusy === 'accept' }}
             hitSlop={4}
           >
-            <Text style={styles.permBtnAcceptText}>{permBusy === 'accept' ? '…' : 'Accept'}</Text>
+            <Text style={styles.permBtnAcceptText}>{permBusy === 'accept' ? 'Sending…' : 'Accept'}</Text>
           </Pressable>
         </View>
       )}
-      {isFeaturedReq && permDone && (
+      {isFeaturedReq && permDone && permDone !== 'closed' && (
         <Text style={styles.permDoneText}>
           {permDone === 'accepted' ? '✓ Accepted' : 'Declined'}
         </Text>
       )}
+      {isFeaturedReq && !!permNote && (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.permDoneText}>{permNote}</Text>
+      )}
       {/* Dismiss button */}
-      <Pressable
+      <Pressable accessibilityRole="button" accessibilityLabel={`Dismiss notification: ${notification.title}`}
         style={styles.dismissOverlay}
-        onPress={() => onDismiss(notification.id)}
+        onPress={() => { if (isCurrent(notification)) onDismiss(notification.id); }}
         hitSlop={8}
       >
         <X size={14} color={color.faint} />
       </Pressable>
+    </View>
+  );
+}
+
+// ── Featured entry: the exact request a toast or push tap named ───────────────
+
+type EntryState = { phase: 'loading' } | { phase: 'found'; row: AppNotification } | { phase: 'none'; reason: Extract<FeaturedLookup, { status: 'unavailable' }>['reason'] };
+const ENTRY_LOADING: EntryState = { phase: 'loading' };
+const ENTRY_MESSAGE: Record<string, string> = {
+  not_found: "This Featured request isn't available any more. It may have been answered, dismissed or expired.",
+  conflict: "This request's details don't match, so it can't be answered here.",
+  ambiguous: 'More than one Featured request matches this post. Open Admin updates and choose the one you mean.',
+  failed: "We couldn't confirm this request. Check your connection and try again.",
+  stale: "We couldn't confirm this request. Try again.",
+};
+
+function useFeaturedEntry(target: FeaturedTarget | null) {
+  const scope = useNotificationScope();
+  const [state, update] = useNotificationState<EntryState>(scope, ENTRY_LOADING);
+  const key = target ? JSON.stringify(target) : '';
+  const seq = useRef(0);
+  const live = useRef<AppNotification | null>(null);
+  live.current = state.phase === 'found' ? state.row : null;
+  const run = useCallback(async () => {
+    if (!target || !scope.isCurrent()) return;
+    const ticket = ++seq.current;
+    update(() => ENTRY_LOADING);
+    const res = await findFeaturedRequest(target, () => scope.isCurrent() && ticket === seq.current);
+    if (ticket !== seq.current || !scope.isCurrent()) return;
+    update(() => res.status === 'found' ? { phase: 'found', row: res.row } : { phase: 'none', reason: res.reason });
+  }, [scope, key, update]);
+  useEffect(() => { void run(); return () => { seq.current++; }; }, [run]);
+  const isCurrent = useCallback((n: AppNotification) => scope.isCurrent() && live.current === n, [scope]);
+  const markRead = useCallback(async (id: string) => {
+    const ok = await markNotificationRead(id, scope.isCurrent).catch(() => false);
+    notifyInboxChange(ok ? { kind: 'read', id } : { kind: 'refresh' });
+  }, [scope]);
+  const dismiss = useCallback(async (id: string) => {
+    const ok = await dismissNotification(id, scope.isCurrent).catch(() => false);
+    notifyInboxChange(ok ? { kind: 'dismiss', id } : { kind: 'refresh' });
+    if (ok && scope.isCurrent()) update(() => ({ phase: 'none', reason: 'not_found' }));
+  }, [scope, update]);
+  return { state, run, isCurrent, markRead, dismiss };
+}
+
+function FeaturedEntryPanel({ entry, onShowAdmin, onClose }: {
+  entry: ReturnType<typeof useFeaturedEntry>; onShowAdmin: () => void; onClose: () => void;
+}) {
+  const ref = useRef<View>(null);
+  const { state } = entry;
+  // Move screen-reader focus to the result once it is known.
+  useEffect(() => {
+    if (state.phase === 'loading') return;
+    const handle = findNodeHandle(ref.current);
+    if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
+  }, [state.phase]);
+  return (
+    <View ref={ref} testID="featured-entry-panel" accessible={state.phase !== 'found'} accessibilityLiveRegion="polite" style={styles.entryPanel}>
+      <View style={styles.entryHeader}>
+        <Text accessibilityRole="header" style={styles.entryTitle}>Featured request</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close Featured request" hitSlop={8} onPress={onClose}>
+          <X size={16} color={color.mute} />
+        </Pressable>
+      </View>
+      {state.phase === 'loading' && (
+        <View style={styles.entryRow}>
+          <ActivityIndicator accessibilityLabel="Checking this request" />
+          <Text style={styles.entryText}>Checking this request…</Text>
+        </View>
+      )}
+      {state.phase === 'found' && (
+        <ActivityCard
+          notification={state.row}
+          isCurrent={entry.isCurrent}
+          onMarkRead={entry.markRead}
+          onDismiss={entry.dismiss}
+          onRefresh={entry.run}
+        />
+      )}
+      {state.phase === 'none' && (
+        <View>
+          <Text accessibilityRole="alert" style={styles.entryText}>{ENTRY_MESSAGE[state.reason]}</Text>
+          <View style={styles.entryRow}>
+            {(state.reason === 'failed' || state.reason === 'stale') && (
+              <Pressable accessibilityRole="button" hitSlop={8} onPress={entry.run}>
+                <Text style={styles.markAllBtnText}>Try again</Text>
+              </Pressable>
+            )}
+            <Pressable accessibilityRole="button" hitSlop={8} onPress={onShowAdmin}>
+              <Text style={styles.markAllBtnText}>Open Admin updates</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -251,39 +344,49 @@ export default function ActivityCenter() {
   const tabScrollRef = useRef<ScrollView>(null);
   const lastMarkedReadAt = useRef<Record<string, number>>({});
 
+  const params = useLocalSearchParams<{ featuredRequest?: string | string[]; featuredPost?: string | string[] }>();
+  const one = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v) || null;
+  const requestParam = one(params.featuredRequest);
+  const postParam = one(params.featuredPost);
+  const entryTarget = useMemo<FeaturedTarget | null>(
+    () => requestParam ? { notificationId: requestParam } : postParam ? { postId: postParam } : null,
+    [requestParam, postParam]);
+  const entry = useFeaturedEntry(entryTarget);
+  const closeEntry = useCallback(() => router.setParams({ featuredRequest: undefined, featuredPost: undefined } as never), []);
+
   const activeTabDef = TABS.find((t) => t.key === activeTab) ?? TABS[0];
-  const { notifications, loading, loadingMore, unreadCount, reload, loadMore, markRead, markAllRead, dismiss } =
+  const { notifications, loading, loadingMore, moreFailed, unreadCount, reload, loadMore, markRead, markAllRead, dismiss, pending, error, isCurrent } =
     useNotifications(activeTabDef.category ? { category: activeTabDef.category } : {});
-  const { incoming: incomingRequests, loading: reqLoading, reload: reloadRequests } = useRequests();
+  const { incoming: incomingRequests, outgoing: sentRequests = [], loading: reqLoading, reload: reloadRequests, error: reqError, isCurrent: requestsCurrent, scope } = useRequests();
 
   // Stamp the notifications inbox as viewed once per focus. The tab badge is
   // driven by profiles.notifications_inbox_viewed_at (via useUnreadCounts),
   // which only this endpoint advances — without it the badge never clears.
-  // Fire-and-forget: optimistically zero the badge in every mounted
-  // useUnreadCounts instance immediately, then refetch after the server ack
-  // so the other counts stay honest. Empty dep list = one call per focus.
+  // Refresh on both outcomes. An unacknowledged stamp must not erase a measured badge.
+  const badgeOwner = useRef(scope);
   useFocusEffect(useCallback(() => {
-    broadcastUnreadCounts({ notifications: 0 });
-    markNotificationsRead()
-      .then(() => broadcastUnreadCounts(null))
-      .catch(() => {});
-  }, []));
+    if (!scope?.isCurrent()) return;
+    const owner = scope.owner!;
+    if (!badgeOwner.current?.isCurrent()) lastMarkedReadAt.current = {};
+    badgeOwner.current = scope;
+    void markNotificationsRead(owner).catch(() => null).then(() => {
+      if (owner.isCurrent()) broadcastUnreadCounts(null);
+    });
+  }, [scope]));
 
-  // Mark all read on focus when Activity Center is opened, gated by a per-tab
-  // TTL so navigating back from a detail view doesn't fire an unnecessary API call.
   useFocusEffect(useCallback(() => {
-    const now = Date.now();
-    if (now - (lastMarkedReadAt.current[activeTab] ?? 0) < FEED_FOCUS_TTL_MS) return;
-    // Slight delay so the user sees the unread state briefly
+    if (activeTab === 'requests' || !unreadCount || loading || error || pending) return;
+    if (Date.now() - (lastMarkedReadAt.current[activeTab] ?? 0) < FEED_FOCUS_TTL_MS) return;
     const timer = setTimeout(() => {
-      if (unreadCount > 0) {
-        markAllRead(activeTabDef.category);
-        lastMarkedReadAt.current[activeTab] = Date.now();
-      }
+      if (!isCurrent()) return;
+      lastMarkedReadAt.current[activeTab] = Date.now();
+      void markAllRead(activeTabDef.category);
     }, 800);
     return () => clearTimeout(timer);
-  }, [activeTab]));
+  }, [activeTab, unreadCount, loading, error, pending, markAllRead, isCurrent, activeTabDef.category]));
 
+  const retryPage = activeTab !== 'requests' && moreFailed && !loadingMore && !!error;
+  const problem = activeTab === 'requests' ? reqError : moreFailed ? null : error;
   const handleTabPress = useCallback((tabKey: string) => {
     setActiveTab(tabKey);
   }, []);
@@ -293,8 +396,10 @@ export default function ActivityCenter() {
       <View style={[styles.header, { paddingTop: insets.top + space.md }]}>
         <Text style={styles.headerTitle}>Activity Center</Text>
         <View style={{ flex: 1 }} />
-        {unreadCount > 0 && (
+        {!!pending && <ActivityIndicator accessibilityLabel="Updating notifications" />}
+        {activeTab !== 'requests' && unreadCount > 0 && (
           <Pressable
+            disabled={!!pending}
             style={styles.markAllBtn}
             onPress={() => markAllRead(activeTabDef.category)}
             hitSlop={8}
@@ -303,7 +408,7 @@ export default function ActivityCenter() {
             <Text style={styles.markAllBtnText}>Mark all read</Text>
           </Pressable>
         )}
-        <Pressable onPress={() => router.back()} hitSlop={8} style={{ marginLeft: space.md }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close notifications" onPress={() => router.back()} hitSlop={8} style={{ marginLeft: space.md }}>
           <X size={24} color={color.ink} />
         </Pressable>
       </View>
@@ -318,6 +423,8 @@ export default function ActivityCenter() {
           const isActive = activeTab === tab.key;
           return (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(isActive) }}
               key={tab.key}
               style={[styles.tab, isActive && styles.tabActive]}
               onPress={() => handleTabPress(tab.key)}
@@ -329,6 +436,21 @@ export default function ActivityCenter() {
           );
         })}
       </ScrollView>
+      {entryTarget && (
+        <FeaturedEntryPanel
+          entry={entry}
+          onClose={closeEntry}
+          onShowAdmin={() => { setActiveTab('admin'); closeEntry(); }}
+        />
+      )}
+      {!!problem && (
+        <View style={styles.header}>
+          <Text accessibilityRole="alert" style={{flex: 1}}>{problem}</Text>
+          <Pressable accessibilityRole="button" hitSlop={8} onPress={activeTab === 'requests' ? reloadRequests : reload}>
+            <Text style={styles.markAllBtnText}>Retry</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 
@@ -337,9 +459,12 @@ export default function ActivityCenter() {
       {/* Content */}
       {activeTab === 'requests' ? (
         <SocialRequestsPane
-          items={incomingRequests}
+          items={[...incomingRequests, ...sentRequests.filter(item =>
+            item.type === 'trip_invite' && item.direction === 'outgoing' && item.status === 'invited')]}
           loading={reqLoading}
           onReload={reloadRequests}
+          isCurrent={requestsCurrent}
+          failed={!!reqError}
           headerComponent={sharedHeader}
         />
       ) : loading && notifications.length === 0 ? (
@@ -358,7 +483,10 @@ export default function ActivityCenter() {
             <ActivityCard
               notification={item}
               onMarkRead={markRead}
+              isCurrent={isCurrent}
               onDismiss={dismiss}
+              onRefresh={reload}
+              decisionElsewhere={entry.state.phase === 'found' && entry.state.row.id === item.id}
             />
           )}
           ItemSeparatorComponent={() => <View style={styles.sep} />}
@@ -373,7 +501,7 @@ export default function ActivityCenter() {
               tintColor={color.signal}
             />
           }
-          onEndReached={loadMore}
+          onEndReached={moreFailed ? undefined : loadMore}
           onEndReachedThreshold={0.3}
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
@@ -384,10 +512,18 @@ export default function ActivityCenter() {
                   <ActivityIndicator size="small" color={color.mute} />
                 </View>
               )}
+              {retryPage && (
+                <View style={styles.footer}>
+                  <Text accessibilityRole="alert">{error}</Text>
+                  <Pressable accessibilityRole="button" hitSlop={8} onPress={loadMore}>
+                    <Text style={styles.markAllBtnText}>Retry loading more</Text>
+                  </Pressable>
+                </View>
+              )}
               <NavBarFiller />
             </>
           }
-          ListEmptyComponent={
+          ListEmptyComponent={error ? null :
             <EmptyState
               icon={Bell}
               title="All caught up"
@@ -416,22 +552,44 @@ function SocialRequestsPane({
   items,
   loading,
   onReload,
+  isCurrent, failed,
   headerComponent,
 }: {
   items: InboxItem[];
   loading: boolean;
   onReload: () => void;
+  isCurrent: () => boolean;
+  failed: boolean;
   headerComponent?: React.ReactNode;
 }) {
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{item:InboxItem; action:'accept'|'decline'|'cancel'} | null>(null);
+  const submitting = useRef(false);
   const navBarScrollHandler = useNavBarScrollHandler();
 
-  async function handleAccept(item: InboxItem) {
-    setBusy(item.id);
-    const res = await acceptRequest(item.type, item.id);
+  async function respond(item: InboxItem, action: 'accept'|'decline'|'cancel') {
+    if (!isCurrent() || submitting.current) return;
+    if (item.type === 'trip_invite' && !item.invitationRevision) {
+      Alert.alert('Refresh invitations', 'Reopen the invitation before responding.');
+      onReload();
+      return;
+    }
+    submitting.current = true;
+    setBusy({item,action});
+    const send = action === 'accept' ? acceptRequest : action === 'decline' ? declineRequest : cancelRequest;
+    const res = item.type === 'trip_invite'
+      ? await send(item.type,item.id,{invitationRevision:item.invitationRevision,isCurrent,
+          ...(action === 'cancel' ? {inviteeId:item.actor?.id} : {})})
+      : await send(item.type,item.id);
+    submitting.current = false;
     setBusy(null);
+    if (!isCurrent()) return;
     if (res.ok) {
       onReload();
+      return;
+    }
+    if (action !== 'accept') {
+      Alert.alert(action === 'cancel' ? 'Cancellation not confirmed' : 'Decline not confirmed',
+        res.message ?? 'Refresh or try again.');
       return;
     }
     // census-trust §31 (TV-5b). The age branch used to test
@@ -448,20 +606,13 @@ function SocialRequestsPane({
         action
           ? [
               { text: 'Not now', style: 'cancel' },
-              { text: action.label, onPress: () => router.push(action.route as any) },
+              { text: action.label, onPress: () => { if (isCurrent()) router.push(action.route as any); } },
             ]
           : undefined,
       );
       return;
     }
     Alert.alert('Error', res.message ?? 'Could not accept request.');
-  }
-
-  async function handleDecline(item: InboxItem) {
-    setBusy(item.id);
-    await declineRequest(item.type, item.id);
-    setBusy(null);
-    onReload();
   }
 
   if (loading) {
@@ -475,6 +626,7 @@ function SocialRequestsPane({
     );
   }
 
+  if (failed) return <View>{headerComponent}</View>;
   if (items.length === 0) {
     return (
       <View style={{ flex: 1 }}>
@@ -501,7 +653,8 @@ function SocialRequestsPane({
         <RefreshControl refreshing={loading} onRefresh={onReload} tintColor={color.signal} />
       }
       renderItem={({ item }) => {
-        const isBusy = busy === item.id;
+        const isBusy = busy?.item === item;
+        const sent = item.type === 'trip_invite' && item.direction === 'outgoing';
         return (
           <View style={srStyles.card}>
             <View style={srStyles.headerRow}>
@@ -526,7 +679,7 @@ function SocialRequestsPane({
               </View>
               <View style={srStyles.typeChip}>
                 <Text style={srStyles.typeChipText}>
-                  {REQUEST_TYPE_LABEL[item.type] ?? item.type}
+                  {sent ? 'Trip invite sent' : REQUEST_TYPE_LABEL[item.type] ?? item.type}
                 </Text>
               </View>
             </View>
@@ -534,25 +687,41 @@ function SocialRequestsPane({
               <Text style={srStyles.targetName}>{item.targetName}</Text>
             ) : null}
             <View style={srStyles.actions}>
+              {sent ? (
+                <Pressable
+                  accessibilityRole="button"
+                  style={[srStyles.btnDecline, isBusy && { opacity: 0.55 }]}
+                  onPress={() => respond(item,'cancel')}
+                  disabled={busy !== null}
+                >
+                  {isBusy && <ActivityIndicator size="small" color={color.mute} />}
+                  <Text style={srStyles.btnDeclineText}>Cancel invitation</Text>
+                </Pressable>
+              ) : <>
               <Pressable
+                accessibilityRole="button"
                 style={[srStyles.btnAccept, isBusy && { opacity: 0.55 }]}
-                onPress={() => handleAccept(item)}
-                disabled={isBusy}
+                onPress={() => respond(item,'accept')}
+                disabled={busy !== null}
               >
-                {isBusy
+                {isBusy && busy?.action === 'accept'
                   ? <ActivityIndicator size="small" color={color.onInk} style={{ marginRight: 4 }} />
                   : <UserCheck size={14} color={color.onInk} />
                 }
                 <Text style={srStyles.btnAcceptText}>Accept</Text>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
                 style={[srStyles.btnDecline, isBusy && { opacity: 0.55 }]}
-                onPress={() => handleDecline(item)}
-                disabled={isBusy}
+                onPress={() => respond(item,'decline')}
+                disabled={busy !== null}
               >
-                <UserMinus size={14} color={color.mute} />
+                {isBusy && busy?.action === 'decline'
+                  ? <ActivityIndicator size="small" color={color.mute} />
+                  : <UserMinus size={14} color={color.mute} />}
                 <Text style={srStyles.btnDeclineText}>Decline</Text>
               </Pressable>
+              </>}
             </View>
           </View>
         );
@@ -678,6 +847,14 @@ const styles = StyleSheet.create({
     padding: space.xs,
     zIndex: 1,
   },
+  entryPanel: {
+    marginHorizontal: space.lg, marginBottom: space.md, padding: space.md, gap: space.sm,
+    borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
+  },
+  entryHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  entryTitle: { ...t.small, fontWeight: '700', color: color.ink },
+  entryRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  entryText: { ...t.small, color: color.mute },
   permActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',

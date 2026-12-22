@@ -254,6 +254,175 @@ describe("verified-token cache — a hit skips the network", () => {
     assert.equal(w.gateReads, 1, "one account-state read for three requests");
   });
 
+  it("protected commands recheck device revocation and restriction after an ordinary warm read", async () => {
+    const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+    for (const change of ["device","restriction"] as const) {
+      const { w } = setup();
+      assert.equal((await callRequireUser(token)).ok,true);
+      if (change==="device") w.user.app_metadata = { [REVOKED_SESSIONS_METADATA_KEY]: [SESSION] };
+      else w.states=[{user_id:USER,state:"suspended",expires_at:null}];
+      const s=sink();
+      const result=await requireUser({...reqWith(token),method:"POST"},s.res,"current");
+      assert.equal(result,null,change);
+      assert.equal(s.out.status,change==="device"?401:403);
+      assert.equal(w.authCalls,2);
+      if(change==="restriction") assert.equal(w.gateReads,2);
+      assert.equal((await callRequireUser(token)).ok,false,"the refusal also retires the cached grant");
+    }
+  });
+
+  async function withNotificationServer(run: (base: string) => Promise<void>) {
+    const { default: notifications } = await import("../routes/notifications.js");
+    const app = express();
+    app.use((req: any, _res, next) => { req.log = SILENT_LOG; next(); });
+    app.use(notifications);
+    const server = http.createServer(app);
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const address = server.address();
+      assert.ok(address && typeof address === "object");
+      const base = "http://127.0.0.1:" + address.port;
+      await run(base);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  }
+
+  it("personal notification routes use current admission even with a warm account and verification", async () => {
+    await withNotificationServer(async base => {
+      const routes = [
+        ["GET", "/me/notifications?limit=0"], ["GET", "/me/notifications/unread-count"],
+        ["POST", "/me/notifications/read-all"], ["POST", "/me/notifications/example/read"],
+        ["POST", "/me/notifications/example/dismiss"], ["GET", "/me/notification-preferences"],
+        ["PUT", "/me/notification-preferences"], ["POST", "/me/devices"],
+        ["DELETE", "/me/devices/example"], ["GET", "/me/notifications/stream"],
+      ] as const;
+      for (const [method, path] of routes) {
+        for (const change of ["signed out", "suspended"] as const) {
+          const { w } = setup();
+          const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+          assert.ok((await callRequireUser(token)).ok);
+          if (change === "signed out") w.auth = "invalid";
+          else w.states = [{ user_id: USER, state: "suspended", expires_at: null }];
+          const reply = await fetch(base + path, {
+            method, headers: reqWith(token).headers, signal: AbortSignal.timeout(5000),
+          });
+          await reply.body?.cancel();
+          const label = method + " " + path + " while " + change;
+          assert.equal(reply.status, change === "signed out" ? 401 : 403, label);
+          assert.equal(w.authCalls, 2, label);
+          assert.equal(w.gateReads, change === "signed out" ? 1 : 2, label);
+          assert.deepEqual(_hotPathCacheContentsForTest().accountUserIds, [], label);
+          assert.equal((await callRequireUser(token)).ok, false, label);
+        }
+      }
+    });
+  });
+
+  it("an open notification stream checks current access before each ordered batch", async () => {
+    const { activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+    const emit = (id: string, userId = USER) =>
+      activityBus.emit({ type: "notification.read", userId, payload: { id } });
+    const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+    await withNotificationServer(async base => {
+      for (const change of ["signout", "suspended", "device", "unavailable", "unreadable", "overflow"] as const) {
+        const { w } = setup();
+        const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+        const reply = await fetch(base + "/me/notifications/stream", {
+          headers: reqWith(token).headers, signal: AbortSignal.timeout(5000),
+        });
+        assert.equal(reply.status, 200);
+        const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();
+        emit("unrelated", "other");
+        await tick();
+        assert.equal(w.authCalls, 1);
+        let release!: () => void;
+        w.authGate = new Promise<void>(resolve => { release = resolve; });
+        emit("first");
+        emit("second");
+        await tick();
+        try {
+          assert.equal(w.authCalls, 2, "one check for the synchronous burst");
+          emit("later");
+          await tick();
+          assert.equal(w.authCalls, 2, "no overlapping checks");
+        } finally { release(); }
+        let text = "";
+        while (!text.includes('"later"')) {
+          const row = await reader.read();
+          assert.ok(!row.done);
+          text += row.value;
+        }
+        assert.deepEqual([...text.matchAll(/"id":"([^"]+)"/g)].map(m => m[1]), ["first", "second", "later"]);
+        assert.equal(w.authCalls, 3, "a later event needs its own decision");
+        if (change === "signout") w.auth = "invalid";
+        if (change === "suspended") w.states = [{ user_id: USER, state: "suspended", expires_at: null }];
+        if (change === "device") w.user.app_metadata = { [REVOKED_SESSIONS_METADATA_KEY]: [SESSION] };
+        if (change === "unavailable") w.auth = "throws";
+        if (change === "unreadable") w.profileError = { message: "unavailable" };
+        emit("withheld" + (change === "overflow" ? "x".repeat(65536) : ""));
+        let tail = "";
+        for (;;) {
+          const row = await reader.read();
+          if (row.done) break;
+          tail += row.value;
+        }
+        assert.doesNotMatch(tail, /withheld/);
+        if (["unavailable", "unreadable", "overflow"].includes(change)) assert.equal(tail, "");
+        else assert.match(tail, /event: access\.revoked/);
+        const calls = w.authCalls;
+        emit("after-close");
+        await tick();
+        assert.equal(w.authCalls, calls);
+      }
+    });
+  });
+
+  it("the mounted group, Trail, consent and private-session owners reject a revoked warm session before processing input", async () => {
+    const { tripGroupReviews } = await import("../lib/masterRanking/groupReview.js");
+    const { wholeTrailReviews, publishTrailLayout } = await import("../lib/masterRanking/wholeTrail.js");
+    const { publishSession, readSessionEditor, publishSurfaceConsent, readSurfaceConsent, requestRouteQuote } =
+      await import("../lib/masterRanking/publish.js");
+    const { recordCardAction } = await import("../lib/masterRanking/legacyEvidence.js");
+    const app = express();
+    app.use(express.json());
+    app.use((req: any, _res, next) => { req.log = SILENT_LOG; next(); });
+    app.use("/group", tripGroupReviews);
+    app.use("/trail", wholeTrailReviews);
+    app.post("/layout", publishTrailLayout);
+    app.post("/session", publishSession("pulse"));
+    app.get("/editor", readSessionEditor("pulse"));
+    app.post("/quote", requestRouteQuote);
+    app.post("/consent", publishSurfaceConsent);
+    app.get("/settings", readSurfaceConsent);
+    app.post("/hide", recordCardAction);
+    const server = app.listen(0, "127.0.0.1");
+    try {
+      await new Promise<void>((resolve,reject) => server.once("listening",resolve).once("error",reject));
+      const address = server.address();
+      assert.ok(address && typeof address === "object");
+      const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+      const failures: string[] = [];
+      for (const path of ["group/decision","trail/review/responses","trail/review/fare-payments",
+        "trail/review/service-recovery","layout","session","editor","quote","consent","settings","hide"]) {
+        const {w} = setup();
+        assert.equal((await callRequireUser(token)).ok,true);
+        w.user.app_metadata = { [REVOKED_SESSIONS_METADATA_KEY]: [SESSION] };
+        const get=path==="editor" || path==="settings";
+        const reply=await fetch("http://127.0.0.1:"+address.port+"/"+path, {
+          method:get?"GET":"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},
+          ...(get?{}:{body:JSON.stringify({kind:"hide"})})
+        });
+        await reply.text();
+        if (reply.status!==401 || w.authCalls!==2) failures.push(path);
+      }
+      assert.deepEqual(failures,[]);
+    } finally {
+      await new Promise<void>(resolve=>server.close(()=>resolve()));
+    }
+  });
+
   it("the raw token is never a key: the one key held is its sha256", async () => {
     setup();
     const token = jwt({ exp: inSeconds(3600) });

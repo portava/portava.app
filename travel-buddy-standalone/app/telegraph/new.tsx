@@ -27,7 +27,7 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Search, X, Users, Zap } from 'lucide-react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { AppHeader } from '../../src/components/ui/AppHeader';
@@ -42,12 +42,21 @@ import { fallbackInitials } from '../../src/utils/identity';
 import { color, space, radius, type as t, avatar } from '../../src/theme/tokens';
 
 export default function NewTelegraphScreen() {
-  const [query, setQuery] = useState('');
+  const { recipientId, recipientHandle } = useLocalSearchParams<{ recipientId?: string; recipientHandle?: string }>();
+  const initialHandle = typeof recipientHandle === 'string' && typeof recipientId === 'string' && recipientId
+    ? recipientHandle.trim().replace(/^@/, '') : '';
+  const [query, setQuery] = useState(initialHandle);
   const [openingId, setOpeningId] = useState<string | null>(null);
 
-  const { recipients, loading, unavailable, recordPick } = useTelegraphRecipients(query, {
+  const { recipients: suggestions, loading, unavailable, recordPick } = useTelegraphRecipients(query, {
     surface: 'telegraph_new',
   });
+
+  // Keep the intended traveler selected only while the original query is intact.
+  // A URL alone can never open a thread or add someone to the eligible results.
+  const recipients = initialHandle && query === initialHandle
+    ? suggestions.filter(row => row.userId === recipientId)
+    : suggestions;
 
   const goToDiscover = useCallback(() => {
     // The pre-existing behavior: find people via Discover. Used as the graceful
@@ -111,7 +120,7 @@ export default function NewTelegraphScreen() {
             testID="new-telegraph-search"
           />
           {query.length > 0 && (
-            <Pressable onPress={() => setQuery('')} style={styles.clearBtn} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear recipient search" onPress={() => setQuery('')} style={styles.clearBtn} hitSlop={8}>
               <X size={15} color={color.mute} />
             </Pressable>
           )}

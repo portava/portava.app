@@ -3,7 +3,11 @@
  * supabase.auth directly, so the implementation can be swapped or mocked.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { duringLogin } from '../lib/signInPersistence.ts';
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
+import { captureMessagingOwnerRequest, messagingOwnerToken, messagingSessionIdentity, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts';
+import { diagnosticError, diagnosticUserId } from '../lib/sentryPrivacy.ts';
 import { getSentry } from '../lib/sentry.ts';
 import { timeoutSignal } from '../lib/timeoutSignal.ts';
 
@@ -13,12 +17,16 @@ import { timeoutSignal } from '../lib/timeoutSignal.ts';
  * same convention as crashReporter.ts.
  */
 export function reportEnsureProfileFailure(stage: string, userId: string, e: unknown): void {
-  const sentry = getSentry();
-  sentry?.withScope(scope => {
-    scope.setUser({ id: userId });
-    scope.setTag('ensureProfile_stage', stage);
-    sentry.captureException(e);
-  });
+  try {
+    const sentry = getSentry();
+    sentry?.withScope(scope => {
+      if (diagnosticUserId(userId)) scope.setUser({ id: userId });
+      scope.setTag('ensureProfile_stage', stage);
+      const status = e instanceof Error && /^ensureProfile: API returned ([1-5]\d\d)\b/.exec(e.message);
+      if (status) scope.setTag('ensureProfile_status', status[1]);
+      sentry.captureException(diagnosticError(e));
+    });
+  } catch { /* A diagnostic outage cannot interrupt sign-in. */ }
 }
 
 /** Test seam — set to a fake token to bypass supabase.auth.getSession in ensureProfile. */
@@ -39,11 +47,18 @@ export interface AuthResult {
   error: string | null;
 }
 
-/** Classify a caught error into a user-readable message. */
+// The auth SDK can return a failure or throw it. Status zero is a
+// transport failure, while a retryable server response reached the host.
+function authMessage(error: { message: string }): string {
+  return isAuthRetryableFetchError(error) ? networkMessage(error) : error.message;
+}
+
 function networkMessage(e: unknown): string {
+  const retryable = isAuthRetryableFetchError(e);
+  if (retryable && e.status) return 'The server is temporarily unavailable. Please try again.';
   const msg = e instanceof Error ? e.message : String(e);
   if (
-    msg.includes('Network request failed') ||
+    retryable || msg.includes('Network request failed') ||
     msg.includes('Failed to fetch') ||
     msg.includes('ERR_NAME_NOT_RESOLVED') ||
     msg.includes('ENOTFOUND')
@@ -121,9 +136,10 @@ export async function signUp(email: string, password: string, meta?: { name?: st
   } catch (e) {
     return { userId: null, error: networkMessage(e) };
   }
-  if (error) return { userId: null, error: error.message };
-  const userId = data.user?.id ?? null;
-  if (userId && data.session) {
+  if (error) return { userId: null, error: authMessage(error) };
+  // With email confirmation enabled, Auth can return a user ID without signing anyone in.
+  const userId = data.session ? data.session.user?.id ?? null : null;
+  if (userId) {
     try {
       await ensureProfile(userId, email, meta);
     } catch (e) {
@@ -146,7 +162,12 @@ export async function signUp(email: string, password: string, meta?: { name?: st
  * The direct Supabase upsert fallback has been intentionally removed — PostgREST cannot
  * verify P-256 JWTs so auth.uid() returns NULL under RLS and direct inserts fail for new users.
  */
-export async function ensureProfile(userId: string, email: string, meta?: { name?: string; handle?: string }): Promise<void> {
+export async function ensureProfile(
+  userId: string,
+  email: string,
+  meta?: { name?: string; handle?: string },
+  reason: 'interactive' | 'recovery' = 'interactive',
+): Promise<void> {
   // When a test session token is injected, bypass the isSupabaseConfigured guard
   // (same pattern as _setTestAuthToken in profile.ts).
   if (!isSupabaseConfigured && !_testSessionToken) return;
@@ -156,11 +177,53 @@ export async function ensureProfile(userId: string, email: string, meta?: { name
     throw new Error('ensureProfile: EXPO_PUBLIC_API_BASE_URL is not configured');
   }
 
+  const owner = _testSessionToken ? null : captureMessagingOwnerRequest();
+  if (owner && owner.ownerId !== userId) throw new Error('ensureProfile: session changed');
+
+  // A provider remount can race the explicit sign-in and the first recovery.
+  // Only a defensive retry can join. Always forward explicit signup/SSO details.
+  const previous = profileBootstrap;
+  if (reason === 'recovery' && owner && previous?.owner.isCurrent()
+    && previous.owner.sessionId === owner.sessionId && previous.owner.ownerId === userId) {
+    const acknowledged = await previous.result.catch(() => null);
+    if (!owner.isCurrent()) throw new Error('ensureProfile: session changed');
+    if (acknowledged !== null) {
+      const age = Date.now() - acknowledged;
+      if (age >= 0 && age < 5000) return;
+    }
+  }
+  const result = writeProfile(owner, userId, apiBase, email, meta);
+  const entry = owner ? { owner, result } : undefined;
+  profileBootstrap = entry;
+  try {
+    await result;
+  } catch (error) {
+    if (profileBootstrap === entry) profileBootstrap = undefined;
+    throw error;
+  }
+}
+
+// One in-process acknowledgement, with no email, profile, token or response body.
+let profileBootstrap: { owner: MessagingOwnerRequest; result: Promise<number | null> } | undefined;
+
+async function writeProfile(
+  owner: MessagingOwnerRequest | null,
+  userId: string,
+  apiBase: string,
+  email: string,
+  meta?: { name?: string; handle?: string },
+): Promise<number | null> {
   let token: string | undefined;
   if (_testSessionToken && (__DEV__ || process.env.NODE_ENV === 'test')) {
     token = _testSessionToken;
+  } else if (owner) {
+    token = (await messagingOwnerToken(owner)) ?? undefined;
+    if (!owner.isCurrent()) throw new Error('ensureProfile: session changed');
   } else {
+    // During startup the viewer observer may not have published a scope yet.
+    // Verify the current account without sharing work across unknown sessions.
     token = (await freshApiToken()) ?? undefined;
+    if (token && !await isCurrentSessionToken(userId, token)) throw new Error('ensureProfile: session changed');
   }
   if (!token) {
     throw new Error('ensureProfile: no session token available');
@@ -181,18 +244,20 @@ export async function ensureProfile(userId: string, email: string, meta?: { name
       `ensureProfile: API returned ${res.status} — ${(body as any)?.message ?? 'unknown error'}`,
     );
   }
+  const receipt = await res.json().catch(() => null);
+  return receipt?.ok === true ? Date.now() : null;
 }
 
-export async function signIn(email: string, password: string): Promise<AuthResult> {
+export async function signIn(email: string, password: string, rememberMe = true): Promise<AuthResult> {
   if (!isSupabaseConfigured) return { userId: null, error: 'Supabase not configured' };
   if (__DEV__) console.log('[Auth] signIn');
   let data: any, error: any;
   try {
-    ({ data, error } = await supabase.auth.signInWithPassword({ email, password }));
+    ({ data, error } = await duringLogin(rememberMe, () => supabase.auth.signInWithPassword({ email, password })));
   } catch (e) {
     return { userId: null, error: networkMessage(e) };
   }
-  if (error) return { userId: null, error: error.message };
+  if (error) return { userId: null, error: authMessage(error) };
   const userId = data.user?.id ?? null;
   if (userId) {
     try {
@@ -219,9 +284,9 @@ export async function getSessionUserId(): Promise<string | null> {
 }
 
 /** Subscribe to auth changes. Returns an unsubscribe function. */
-export function onAuthChange(cb: (userId: string | null) => void): () => void {
+export function onAuthChange(cb: (userId: string | null, sessionId?: string) => void): () => void {
   if (!isSupabaseConfigured) { cb(null); return () => {}; }
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => cb(session?.user?.id ?? null));
+  const { data } = supabase.auth.onAuthStateChange((_event, session) => cb(session?.user?.id ?? null, messagingSessionIdentity(session)?.sessionId));
   return () => data.subscription.unsubscribe();
 }
 
@@ -239,7 +304,7 @@ export async function requestPasswordReset(email: string): Promise<{ error?: str
   } catch (e) {
     return { error: networkMessage(e) };
   }
-  if (error) return { error: error.message };
+  if (error) return { error: authMessage(error) };
   return {};
 }
 
@@ -247,16 +312,19 @@ export async function requestPasswordReset(email: string): Promise<{ error?: str
  * Change the authenticated user's password via Supabase Auth.
  * Requires an active session (the user must be signed in).
  */
-export async function changePassword(newPassword: string): Promise<{ error?: string }> {
+export async function changePassword(
+  newPassword: string,
+  auth: Pick<typeof supabase.auth, 'updateUser'> = supabase.auth,
+): Promise<{ error?: string; userId?: string }> {
   if (!isSupabaseConfigured) return { error: 'Backend not configured.' };
-  let error: any;
   try {
-    ({ error } = await supabase.auth.updateUser({ password: newPassword }));
+    const { data, error } = await auth.updateUser({ password: newPassword });
+    if (error) return { error: authMessage(error) };
+    if (!data?.user?.id) return { error: 'The password update was not confirmed.' };
+    return { userId: data.user.id };
   } catch (e) {
     return { error: networkMessage(e) };
   }
-  if (error) return { error: error.message };
-  return {};
 }
 
 /** Ask the API server to look up the @handle associated with an email address. */

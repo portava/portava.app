@@ -198,7 +198,7 @@ export function currentWorldReading(
 ): CurrentWorldReading {
   if (!CURRENT_WORLD_SOURCE_CLASSES.includes(sourceClass)) {
     log.warn(
-      { sourceClass, statement: statement.slice(0, 120) },
+      { sourceClass, statementLength: statement.length },
       "historicalTruth: refused a current-world claim built from a non-current source class (§14: never derive 'open tonight' from 'visited in 2026')",
     );
     return currentWorldUnknown(

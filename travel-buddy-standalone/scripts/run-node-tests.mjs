@@ -5,7 +5,7 @@
 // Discovery: src/**/*.test.ts and server/**/*.test.ts
 // Exclusions:
 //   - *.component.test.* files (run under jest via `pnpm test:component`)
-//   - src/test/** (special runners, e.g. `pnpm test:stamps`)
+//   - src/test/** (special runners)
 //   - KNOWN_BROKEN below (documented failures; this script fails loudly if
 //     an entry no longer exists so the list can't go stale)
 

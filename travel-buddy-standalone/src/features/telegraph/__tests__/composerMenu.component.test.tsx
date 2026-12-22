@@ -66,6 +66,20 @@ describe('§6.1 — the menu is §6.1s eight, with honest availability', () => {
     expect(composerEntry('VOICE').kind).toBe('VOICE');
   });
 
+  it('keeps all entries separate from the close action',async()=>{
+    const close=jest.fn(),select=jest.fn();
+    await render(<ComposerPlusMenu visible onClose={close} onSelect={select} />);
+    for(const entry of COMPOSER_ENTRIES) {
+      const button=screen.getByRole('button',{name:entry.label});
+      for(let parent=button.parent;parent;parent=parent.parent) {
+        expect(parent.props.accessible).not.toBe(true);
+      }
+    }
+    await fireEvent.press(screen.getByRole('button',{name:'Close menu'}));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(select).not.toHaveBeenCalled();
+  });
+
   it('renders every entry, and an unavailable one states its reason INLINE', async () => {
     const onSelect = jest.fn();
     const onUnavailable = jest.fn();

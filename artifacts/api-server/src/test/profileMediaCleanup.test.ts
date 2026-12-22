@@ -291,10 +291,15 @@ const afterCleanup = () => new Promise<void>((r) => setImmediate(() => setImmedi
 describe("Profile media cleanup — replacing an avatar deletes the old object", () => {
   let server2: http.Server;
   let base2: string;
+  const errorFields: unknown[] = [];
 
   before(async () => {
     const app = express();
     app.use(express.json());
+    app.use((request, _res, next) => {
+      Object.assign(request, {log:{error:(fields: unknown) => errorFields.push(fields)}});
+      next();
+    });
     app.use("/api", profileRouter);
     server2 = app.listen(0, "127.0.0.1");
     await new Promise<void>((r) => server2.once("listening", r));
@@ -331,6 +336,14 @@ describe("Profile media cleanup — replacing an avatar deletes the old object",
     });
     await afterCleanup();
   }
+
+  it("records the affected field without logging a broken reference or deleting an unknown object", async () => {
+    errorFields.length = 0;
+    await patchAvatar("broken/PRIVATE_STORED_VALUE?token=secret");
+    assert.match(JSON.stringify(errorFields), /avatar/);
+    assert.doesNotMatch(JSON.stringify(errorFields), /PRIVATE_STORED_VALUE|token=secret/);
+    assert.equal(removedPaths.length, 0);
+  });
 
   it("removes the old object when the stored value is a BUCKET-QUALIFIED path", async () => {
     // The format the upload endpoints actually return. Fails against the old

@@ -19,6 +19,7 @@ export type DiscoverySource = 'seed' | 'traveler' | 'compass';
 export type DiscoveryStatus = 'provisional' | 'sourced' | 'verified';
 
 export interface DiscoveryItem {
+  recommendationId?: string;
   id: string;
   name: string;
   category: Interest | 'hidden_gem' | 'experience';
@@ -114,6 +115,7 @@ export const neighborhoods: NeighborhoodVibe[] = [
 ];
 
 export interface TravelerPick {
+  recommendationId?: string;
   id: string;
   user: { name: string; avatarUrl: string; id?: string; handle?: string | null };
   place: string;

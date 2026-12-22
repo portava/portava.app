@@ -142,6 +142,7 @@ export function MapFilterSheet({
                   </Text>
                 </View>
                 <Switch
+                  accessibilityLabel={cfg.label}
                   value={enabled}
                   onValueChange={() => toggle(layer)}
                   trackColor={{ false: color.haze, true: cfg.color + 'AA' }}

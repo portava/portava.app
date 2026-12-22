@@ -15,23 +15,12 @@
  *   GET /me/unread-counts
  *   GET /me/saved-messages
  *
- * GATED. Nothing changes until feature flag `telegraph_history_bound_enabled`
- * is TRUE. It is seeded FALSE by 2400. While OFF:
- *   - `historyBoundEnabled` is false;
- *   - `membershipSelect` returns the caller's ORIGINAL column list, so the
- *     membership query is byte-identical to today's and does not name a column
- *     a database that has not run 2400 would reject with 42703;
- *   - `visibleFromOf` returns null;
- *   - `withinWindow` is always true.
- * So a build carrying this code is safe against a database without the
- * migration, and the flag can only exist (and therefore only be ON) in a
- * database that has run it.
- *
- * The flag is read through isFlagEnabled, which is FALSE ON ERROR. That is the
- * deliberate polarity for this gate: an unreadable flag leaves history exactly
- * as unbounded as it is today, rather than silently hiding messages from every
- * member. It is the same choice migration 2339 made for the highlights feed cap
- * and for the same reason.
+ * The general 2400 window is optional. A reviewed trip return (4329)
+ * always requires its own floor. The database constrains that floor to
+ * equal visible_from_at on returned memberships. When the general gate is
+ * unavailable or disabled, select just trip_return_from_at instead. It is
+ * NULL on ordinary memberships. Never retry a failed projection unbounded.
+ * Deploy 4329 before these readers and retain the floor on rollback.
  *
  * NULL visible_from_at = UNBOUNDED, even when the flag is ON. Rows that predate
  * 2400 keep NULL (2400 backfills nothing — see its header for why joined_at
@@ -74,25 +63,16 @@ export async function historyBoundEnabled(sc: any): Promise<boolean> {
   return isFlagEnabled(sc, HISTORY_BOUND_FLAG);
 }
 
-/**
- * The column list for a membership read. Appends visible_from_at ONLY when the
- * bound is enabled, so a disabled build never names a column the live schema
- * may not have.
- */
+// Use one timestamp per row. The general window includes all mandatory floors.
 export function membershipSelect(baseColumns: string, enabled: boolean): string {
-  return enabled ? `${baseColumns}, ${VISIBLE_FROM_COLUMN}` : baseColumns;
+  return `${baseColumns}, ${enabled ? VISIBLE_FROM_COLUMN : 'trip_return_from_at'}`;
 }
 
-/**
- * The caller's bound for one membership row: an ISO timestamp, or null when
- * the bound is disabled, the row is absent, or the row is unbounded (NULL).
- */
 export function visibleFromOf(
-  membership: { visible_from_at?: string | null } | null | undefined,
+  membership: { visible_from_at?: string | null; trip_return_from_at?: string | null } | null | undefined,
   enabled: boolean,
 ): string | null {
-  if (!enabled || !membership) return null;
-  const v = membership.visible_from_at;
+  const v = enabled ? membership?.visible_from_at : membership?.trip_return_from_at;
   return typeof v === 'string' && v.length > 0 ? v : null;
 }
 

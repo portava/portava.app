@@ -40,7 +40,10 @@ function client(options: {
       original_language: options.originalLanguage ?? null,
       language_detection_source: options.detectionSource ?? null,
     }],
-    message_thread_members: [{ thread_id: THREAD_ID, user_id: RECIPIENT_ID, left_at: null }],
+    // Use the history boundary available in the captured schema. The missing
+    // 4329 column and returning members are covered by messageTranslationInitialLifecycle.
+    feature_flags: [{ flag: 'telegraph_history_bound_enabled', enabled: true }],
+    message_thread_members: [{ thread_id: THREAD_ID, user_id: RECIPIENT_ID, left_at: null, visible_from_at: null }],
     message_threads: [{ id: THREAD_ID, is_e2ee: false }],
     profiles: [{
       id: RECIPIENT_ID,

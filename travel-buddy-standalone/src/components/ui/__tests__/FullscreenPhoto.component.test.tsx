@@ -60,3 +60,26 @@ it('removes the open image when the source changes', async () => {
   await ui.rerender(subject(SECOND));
   expect(screen.queryByTestId('fullscreen-photo-canvas')).toBeNull();
 });
+
+it('offers bounded directional actions while zoomed and clears offsets on reset', async () => {
+  await render(subject());
+  await fireEvent.press(screen.getByLabelText('View photo full screen'));
+  await fireEvent(screen.getByTestId('fullscreen-photo-canvas'), 'layout', {
+    nativeEvent: { layout: { width: 320, height: 400 } },
+  });
+  const control = () => screen.getByLabelText('Reset photo zoom');
+  const move = (actionName: string) => fireEvent(control(), 'accessibilityAction', { nativeEvent: { actionName } });
+  expect(control().props.accessibilityActions).toEqual([]);
+  await fireEvent.press(screen.getByLabelText('Zoom in'));
+  expect(control().props.accessibilityActions).toHaveLength(4);
+  await move('right');
+  await move('right');
+  await move('up');
+  expect(control().props.accessibilityValue.text).toBe('150%, photo offset 80 horizontal, -100 vertical');
+  await move('left');
+  await move('down');
+  expect(control().props.accessibilityValue.text).toBe('150%, photo offset 0 horizontal, 0 vertical');
+  await move('activate');
+  expect(control().props.accessibilityValue.text).toBe('100%');
+  expect(control().props.accessibilityActions).toEqual([]);
+});

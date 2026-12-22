@@ -268,7 +268,7 @@ features.servePoint       1..6   which of the six paths answered
 features.rankedInRequest  bool   whether a ranker ran during THIS request
 ```
 
-and the pre-existing cold path at `routes/discovery.ts:1433` now carries the
+and the pre-existing cold path at `routes/discovery.ts:1412` now carries the
 same two keys (`servePoint: 6, rankedInRequest: true`) alongside its real
 feature vector. So the mixture is separable by a `WHERE` clause, and the gap
 does not stop being visible — it becomes **measurable for the first time**,
@@ -293,7 +293,7 @@ Every read of `rank_events` in the tree was checked against the new rows:
 | Reader | Filter | Sees Stage 0 rows? |
 |---|---|---|
 | `compass/CompassGraphEngine.ts:579` | `.neq("outcome","impression")` | **No** — excluded by construction |
-| `routes/mediaFeed.ts:1156`, `:1256` | `.eq("surface","watch_feed")` | **No** |
+| `routes/mediaFeed.ts:1140`, `:1240` | `.eq("surface","watch_feed")` | **No** |
 | `services/ranking/MediaFeedRankingService.ts:945` | `.in("event_type",[watch_*])` | **No** — Stage 0 rows set no `event_type` |
 | Place-affinity boost (`lib/portavaRank.ts:95`, `compass/CompassScoringEngine.ts:518`) | `event_type='place_view'` | **No** — same reason |
 | `routes/rankEvents.ts:132` (outcome finder) | `surface` + `outcome='impression'` | **Yes — intended.** This is what makes engagement measurable on cache-served traffic |

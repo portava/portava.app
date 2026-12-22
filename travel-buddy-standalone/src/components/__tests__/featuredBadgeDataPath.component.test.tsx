@@ -31,7 +31,7 @@ jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 
 import { mapServerFeedItem } from '../../services/mediaFeed.ts';
 import { pulsePostToFeedItem } from '../../services/pulse.ts';
-import type { PulsePost } from '../../types/pulse.ts';
+import type { PulsePost } from '../../services/pulse.ts';
 
 // ── Minimal server MediaFeedItem fixture ──────────────────────────────────────
 

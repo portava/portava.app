@@ -1,3 +1,6 @@
+import { fetchOwnedApi, ownedApiEndpoint } from './ownedApiRequest.ts';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 /**
  * Profile service — wraps the API server's profile endpoints.
  * All mutations route through the API server (service-role pattern, matching
@@ -140,20 +143,40 @@ export interface UpdateProfileInput {
   onboardingComplete?: boolean;
 }
 
-export async function updateMyProfile(patch: UpdateProfileInput): Promise<ProfileResult<OwnProfile>> {
+// The section editors submit a complete layout. Missing keys cannot acknowledge
+// a reset: null is the wire value for the classic order or no hidden sections.
+function layoutMatches(data: OwnProfile, patch: UpdateProfileInput): boolean {
+  const order = data.passportSectionOrder;
+  const hidden = data.passportHiddenSections;
+  const requestedOrder = patch.passportSectionOrder;
+  const requestedHidden = patch.passportHiddenSections;
+  return (requestedOrder === undefined || (requestedOrder === null ? order === null
+    : Array.isArray(order) && order.length === requestedOrder.length && order.every((key, i) => key === requestedOrder[i])))
+    && (requestedHidden === undefined || (requestedHidden === null ? hidden === null
+      : Array.isArray(hidden) && hidden.length === requestedHidden.length && requestedHidden.every(key => hidden.includes(key))));
+}
+
+export async function updateMyProfile(patch: UpdateProfileInput, layoutOwnerId?: string): Promise<ProfileResult<OwnProfile>> {
   profileReadGeneration += 1;
   if (!_testAuthToken && (!isSupabaseConfigured || !apiBase())) {
     return { ok: false, data: null, errorKind: 'config_error' };
   }
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const layout = patch.passportSectionOrder !== undefined || patch.passportHiddenSections !== undefined;
+  const owner = layout ? captureMessagingOwnerRequest() : null;
+  if (layout && (!owner || owner.ownerId !== layoutOwnerId || !owner.isCurrent())) {
+    return { ok: false, data: null, errorKind: 'unauthenticated', message: 'Reopen your passport to edit this layout.' };
+  }
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/profile`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(patch),
-    });
+    const token = owner ? null : await freshToken();
+    if (!owner && !token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    const res = owner
+      ? await fetchOwnedApi('/api/me/profile', { owner, method: 'PATCH', body: patch })
+      : await fetch(`${apiBase()}/api/me/profile`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(patch),
+      });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
@@ -171,6 +194,9 @@ export async function updateMyProfile(patch: UpdateProfileInput): Promise<Profil
         message: data.warning ?? `Some fields could not be saved: ${data.unsavedFields.join(', ')}`,
         unsavedFields: data.unsavedFields,
       };
+    }
+    if (owner && (!owner.isCurrent() || data.id !== owner.ownerId || !layoutMatches(data, patch))) {
+      return { ok: false, data: null, errorKind: 'unconfirmed', message: 'Could not confirm the saved layout. Please try again.' };
     }
     return { ok: true, data };
   } catch (e) {
@@ -363,18 +389,8 @@ export async function getPublicPassport(username: string): Promise<ProfileResult
     return { ok: false, data: null, errorKind: 'config_error' };
   }
 
-  // Auth is optional server-side (unauthenticated callers get a fully-anonymous
-  // viewer), but WHEN a session exists we must attach it — otherwise the server
-  // can never resolve viewerId and every relationship flag (is_friend,
-  // friend_request_pending) silently comes back false even when a real pending
-  // request exists. Unlike getMyProfile(), a missing token here is not fatal.
-  const token = await freshToken();
-
   try {
-    const res = await fetch(
-      `${apiBase()}/api/users/${encodeURIComponent(username)}/passport`,
-      token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
-    );
+    const res = await readPassportPage(`/api/users/${encodeURIComponent(username)}/passport`);
     if (res.status === 404) return { ok: false, data: null, errorKind: 'not_found', message: 'User not found' };
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -418,20 +434,10 @@ export type PublicPostcardsResult =
   | { ok: false; data: null; errorKind?: string; message?: string };
 
 export async function getPublicPostcards(username: string): Promise<PublicPostcardsResult> {
-  if (!apiBase()) return { ok: true, data: [] };
-
-  // Auth is optional server-side, but WHEN a session exists it must be sent, as
-  // getPublicPassport does: the route decides follower access, blocks and
-  // "is this me" from the viewer. Sent without it, a follower of a
-  // followers-only passport was told the wall is private, and a viewer someone
-  // had blocked was not recognised as that viewer.
-  const token = await freshToken();
+  if (!apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
 
   try {
-    const res = await fetch(
-      `${apiBase()}/api/users/${encodeURIComponent(username)}/passport/postcards`,
-      token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
-    );
+    const res = await readPassportPage(`/api/users/${encodeURIComponent(username)}/passport/postcards`);
     // A failed read is not an empty wall: say so, so the screen can too.
     if (res.status === 404) return { ok: false, data: null, errorKind: 'not_found', message: 'User not found' };
     if (!res.ok) return { ok: false, data: null, errorKind: 'db_error', message: `API ${res.status}` };
@@ -669,21 +675,21 @@ export async function getAccountStatus(): Promise<ProfileResult<AccountStatusRes
 
 // ── Account controls ──────────────────────────────────────────────────────────
 
-export async function deactivateAccount(): Promise<ProfileResult<{ deactivated: boolean; reactivateUntil: string }>> {
+export async function deactivateAccount(owner?: MessagingOwnerRequest): Promise<ProfileResult<{ deactivated: boolean; reactivateUntil: string }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/deactivate`, {
+    const res = await fetchOwnedApi('/api/me/deactivate', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      owner,
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
-    return { ok: true, data: await res.json() };
+    const data = await res.json();
+    if (data?.deactivated !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
@@ -722,42 +728,42 @@ export async function getProfileAnalytics(): Promise<ProfileResult<ProfileAnalyt
   }
 }
 
-export async function reactivateAccount(): Promise<ProfileResult<{ reactivated: boolean }>> {
+export async function reactivateAccount(owner?: MessagingOwnerRequest): Promise<ProfileResult<{ reactivated: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/reactivate`, {
+    const res = await fetchOwnedApi('/api/me/reactivate', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      owner,
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
-    return { ok: true, data: await res.json() };
+    const data = await res.json();
+    if (data?.reactivated !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
 
-export async function requestAccountDeletion(): Promise<ProfileResult<{ deletionScheduled: boolean; scheduledAt: string | null; selfRecoverableUntil: string | null }>> {
+export async function requestAccountDeletion(owner?: MessagingOwnerRequest): Promise<ProfileResult<{ deletionScheduled: boolean; scheduledAt: string | null; selfRecoverableUntil: string | null }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/delete-request`, {
+    const res = await fetchOwnedApi('/api/me/delete-request', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      owner,
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
-    return { ok: true, data: await res.json() };
+    const data = await res.json();
+    if (data?.deletionScheduled !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
@@ -771,14 +777,12 @@ export interface DeletionRequestState {
 }
 
 /** Whether this account has a pending deletion request, and when it runs. */
-export async function getAccountDeletionRequest(): Promise<ProfileResult<DeletionRequestState>> {
+export async function getAccountDeletionRequest(owner?: MessagingOwnerRequest): Promise<ProfileResult<DeletionRequestState>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/delete-request`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const res = await fetchOwnedApi('/api/me/delete-request', {
+      owner,
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -796,23 +800,45 @@ export async function getAccountDeletionRequest(): Promise<ProfileResult<Deletio
 }
 
 /** Cancels a pending deletion request; the server makes the account active again. */
-export async function cancelAccountDeletion(): Promise<ProfileResult<{ cancelled: boolean; accountStatus: 'active' | 'deactivated' }>> {
+export async function cancelAccountDeletion(owner?: MessagingOwnerRequest): Promise<ProfileResult<{ cancelled: boolean; accountStatus: 'active' | 'deactivated' }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/delete-request`, {
+    const res = await fetchOwnedApi('/api/me/delete-request', {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
+      owner,
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
-    return { ok: true, data: await res.json() };
+    const data = await res.json();
+    if (data?.cancelled !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
+}
+
+// Public links also work without a session. An authenticated read must never
+// fall back to the anonymous branch while an account switch is in progress.
+async function readPassportPage(path: string) {
+  const owner = captureMessagingOwnerRequest();
+  if (owner) return fetchOwnedApi(path, { owner });
+  const scope = currentDiscoveryScope();
+  const current = () => scope.viewer === ANONYMOUS_VIEWER && isCurrentDiscoveryScope(scope);
+  if (!current() || await freshToken() || !current()) throw new Error('Viewer changed');
+  const response = await fetch(ownedApiEndpoint(path).href, {
+    redirect: 'error', credentials: 'omit', cache: 'no-store',
+  });
+  if (!current()) throw new Error('Viewer changed');
+  return {
+    ok: response.ok, status: response.status,
+    json: async () => {
+      const data = await response.json();
+      if (!current()) throw new Error('Viewer changed');
+      return data;
+    },
+  };
 }

@@ -95,6 +95,10 @@ interface State {
   feature_flags: Row[];
   profiles: Row[];
   errorTables: Set<string>;
+  user_follows?: Row[];
+  trips?: Row[];
+  trip_members?: Row[];
+  reads?: string[];
 }
 
 function baseState(over: Partial<State> = {}): State {
@@ -115,8 +119,7 @@ function baseState(over: Partial<State> = {}): State {
 function makeClient(state: State) {
   function from(table: string) {
     const filters: Array<(r: Row) => boolean> = [];
-    let orderCol: string | null = null;
-    let orderAsc = true;
+    const order: { key: string; asc: boolean }[] = [];
     let limitN: number | null = null;
     let countMode = false;
 
@@ -145,7 +148,7 @@ function makeClient(state: State) {
         }
         return builder;
       },
-      order(c: string, o?: any) { orderCol = c; orderAsc = o?.ascending !== false; return builder; },
+      order(c: string, o?: any) { order.push({ key: c, asc: o?.ascending !== false }); return builder; },
       limit(n: number) { limitN = n; return builder; },
       maybeSingle() { return resolve(true); },
       single() { return resolve(true); },
@@ -154,16 +157,19 @@ function makeClient(state: State) {
 
     function matched(): Row[] {
       let out = ((state as any)[table] ?? []).filter((r: Row) => filters.every((f) => f(r)));
-      if (orderCol) {
-        const c = orderCol;
-        out = [...out].sort((a, b) => (a[c] < b[c] ? -1 : a[c] > b[c] ? 1 : 0));
-        if (!orderAsc) out.reverse();
-      }
+      if (order.length) out.sort((a: Row, b: Row) => {
+        for (const { key, asc } of order) {
+          const cmp = a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0;
+          if (cmp) return asc ? cmp : -cmp;
+        }
+        return 0;
+      });
       if (limitN != null) out = out.slice(0, limitN);
       return out;
     }
 
     async function resolve(single: boolean) {
+      state.reads?.push(table);
       if (state.errorTables.has(table)) {
         return { data: null, error: { message: `${table} lookup failed` }, count: null };
       }
@@ -216,7 +222,15 @@ async function get(base: string, path: string, tok?: string) {
   const hdrs: Record<string, string> = { connection: "close" };
   if (tok) hdrs["Authorization"] = `Bearer ${tok}`;
   const res = await fetch(`${base}${path}`, { headers: hdrs });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  const body: unknown = await res.json();
+  assert.ok(body && typeof body === "object");
+  if (res.ok) {
+    assert.ok("memories" in body && Array.isArray(body.memories));
+    if ("nextCursor" in body) assert.ok(body.nextCursor === null || typeof body.nextCursor === "string");
+  } else {
+    assert.ok(!("memories" in body) && !("nextCursor" in body));
+  }
+  return { status: res.status, headers: res.headers, body: body as { memories: Row[]; nextCursor?: string | null } };
 }
 
 const firstOf = (b: any): any => (b?.memories ?? [])[0] ?? null;
@@ -295,6 +309,152 @@ describe("GET /users/:userId/memories — the Hidden-Gem ceiling three sibling r
       assert.ok(m);
       assert.equal(m.locationLat, EXACT_LAT, "no gem, flag off ⇒ no constraint ⇒ unchanged");
       assert.equal(m.locationLng, EXACT_LNG);
+    } finally { await app.close(); }
+  });
+});
+
+describe("Memory profile paging and visibility", () => {
+  const id = (i: number) => "22222222-2222-4222-8222-" + String(i).padStart(12, "0");
+  const tied = (i: number, extra: Row = {}) => memory({ id: id(i), created_at: "2026-01-01T00:00:00.123456+00:00", ...extra });
+  const path = (limit: number, cursor?: string) =>
+    `/api/users/${OWNER}/memories?limit=${limit}` + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
+  const friends = () => [
+    { follower_id: OWNER, following_id: VIEWER },
+    { follower_id: VIEWER, following_id: OWNER },
+  ];
+
+  it("forbids storing an authenticated page or reusing it for another viewer", async () => {
+    const app = await startApp(baseState());
+    try {
+      for (const token of ["owner-tok", "viewer-tok", undefined]) {
+        const page = await get(app.baseUrl, path(5), token);
+        assert.equal(page.status, token ? 200 : 401);
+        assert.equal(page.headers.get("Cache-Control"), "private, no-store");
+        assert.match(page.headers.get("Vary") ?? "", /\bAuthorization\b/i);
+      }
+    } finally { await app.close(); }
+  });
+
+  it("serves every authorized tied row once and never puts an excluded row in the cursor", async () => {
+    const memories = Array.from({ length: 73 }, (_, i) => tied(i, i % 5 === 0
+      ? { hidden_user_ids: [VIEWER] } : i % 5 === 1 ? { visibility: "custom", allowed_user_ids: [] } : {}));
+    const app = await startApp(baseState({ memories }));
+    try {
+      const visible = memories.filter((_, i) => i % 5 > 1).map(r => r.id).sort().reverse();
+      const received: string[] = [];
+      let cursor: string | undefined;
+      for (let step = 0; step < 10; step++) {
+        const page = await get(app.baseUrl, path(9, cursor), "viewer-tok");
+        assert.equal(page.status, 200);
+        assert.ok(page.body.memories.length <= 9);
+        for (const entry of page.body.memories) {
+          assert.notEqual(entry.locationLat, EXACT_LAT);
+          assert.equal(entry.allowedUserIds, undefined);
+          received.push(entry.id);
+        }
+        cursor = page.body.nextCursor ?? undefined;
+        if (!cursor) break;
+        for (const excluded of memories.filter((_, i) => i % 5 < 2)) assert.ok(!cursor.includes(excluded.id));
+      }
+      assert.deepEqual(received, visible);
+    } finally { await app.close(); }
+  });
+
+  it("reaches older public rows beyond a full first batch of ineligible rows", async () => {
+    const memories = Array.from({ length: 65 }, (_, i) => tied(i, i >= 3
+      ? { visibility: "custom", allowed_user_ids: [] } : {})).reverse();
+    const app = await startApp(baseState({ memories }));
+    try {
+      const page = await get(app.baseUrl, path(5), "viewer-tok");
+      assert.equal(page.status, 200);
+      assert.deepEqual(page.body.memories.map((row: Row) => row.id), [id(2), id(1), id(0)]);
+      assert.equal(page.body.nextCursor, null);
+    } finally { await app.close(); }
+  });
+
+  it("reads each follow direction once per page, checks every hide and rereads after withdrawal", async () => {
+    const state = baseState({ reads: [], user_follows: friends(), memories: Array.from({ length: 42 }, (_, i) =>
+      tied(i, { visibility: "friends_only", hidden_user_ids: i === 35 ? [VIEWER] : [] })) });
+    const app = await startApp(state);
+    try {
+      const first = await get(app.baseUrl, path(30), "viewer-tok");
+      assert.equal(first.status, 200);
+      const follows = state.reads!.filter(t => t === "user_follows").length;
+      console.log("Memory profile, 30 friends-only albums, follow reads", follows);
+      assert.equal(follows, 2);
+      assert.equal(first.body.memories.length, 30);
+      assert.ok(!first.body.memories.some((m: Row) => m.id === id(35)));
+      assert.ok(first.body.nextCursor);
+      state.user_follows = [];
+      const changed = await get(app.baseUrl, path(30, first.body.nextCursor), "viewer-tok");
+      assert.equal(changed.status, 409);
+      const fresh = await get(app.baseUrl, path(30), "viewer-tok");
+      assert.deepEqual(fresh.body.memories, []);
+    } finally { await app.close(); }
+  });
+
+  it("keeps trip audiences separate even when the same owner shares multiple albums", async () => {
+    const crew = (i: number, trip: number) => tied(i, { visibility: "trip_crew", trip_id: id(trip) });
+    const state = baseState({ memories: [crew(9, 1), crew(8, 2), crew(7, 1), crew(6, 2)],
+      reads: [], trips: [1, 2].map(n => ({ id: id(n), owner_id: OWNER })),
+      trip_members: [1, 2].map(n => ({ trip_id: id(n), user_id: VIEWER, role: "member", status: n === 1 ? "accepted" : "removed" })) });
+    const app = await startApp(state);
+    try {
+      const page = await get(app.baseUrl, path(5), "viewer-tok");
+      assert.equal(page.status, 200);
+      assert.deepEqual(page.body.memories.map((m: Row) => m.id), [id(9), id(7)]);
+      assert.equal(state.reads!.filter(t => t === "trip_members").length, 2);
+    } finally { await app.close(); }
+  });
+
+  it("allows the owner to page private drafts and rejects a deleted boundary", async () => {
+    const state = baseState({ memories: [1, 2, 3].map(i => tied(i, { state: "draft", visibility: "only_me" })) });
+    const app = await startApp(state);
+    try {
+      const page = await get(app.baseUrl, path(1), "owner-tok");
+      assert.equal(page.status, 200);
+      assert.equal(firstOf(page.body).id, id(3));
+      const second = await get(app.baseUrl, path(1, page.body.nextCursor ?? undefined), "owner-tok");
+      assert.equal(firstOf(second.body).id, id(2));
+      state.memories[2]!.state = "deleted";
+      const stale = await get(app.baseUrl, path(1, page.body.nextCursor ?? undefined), "owner-tok");
+      assert.equal(stale.status, 409);
+      assert.equal(stale.body.memories, undefined);
+    } finally { await app.close(); }
+  });
+
+  it("withholds friends-only rows when the follow read fails without hiding public rows", async () => {
+    const state = baseState({ memories: [tied(1), tied(2, { visibility: "friends_only" })],
+      user_follows: friends(), errorTables: new Set(["user_follows"]) });
+    const app = await startApp(state);
+    try {
+      const page = await get(app.baseUrl, path(10), "viewer-tok");
+      assert.equal(page.status, 200);
+      assert.deepEqual(page.body.memories.map((m: Row) => m.id), [id(1)]);
+    } finally { await app.close(); }
+  });
+
+  it("stops at the scan budget without leaking the last denied cursor or claiming completion", async () => {
+    const state = baseState({ reads: [], memories: Array.from({ length: 501 }, (_, i) =>
+      tied(i, { hidden_user_ids: i === 0 ? [] : [VIEWER] })) });
+    const app = await startApp(state);
+    try {
+      const page = await get(app.baseUrl, path(5), "viewer-tok");
+      assert.equal(page.status, 503);
+      assert.equal(page.body.nextCursor, undefined);
+      assert.equal(page.body.memories, undefined);
+      assert.ok(!JSON.stringify(page.body).includes(id(1)));
+      assert.equal(state.reads!.filter(t => t === "memories").length, 17);
+    } finally { await app.close(); }
+  });
+
+  it("accepts a legacy timestamp and refuses a malformed composite continuation", async () => {
+    const app = await startApp(baseState({ memories: [tied(1), tied(2, {created_at: "2025-01-01T00:00:00.000Z"})] }));
+    try {
+      const result = await get(app.baseUrl, path(1, "2025-12-01T00:00:00.000Z"), "viewer-tok");
+      assert.equal(result.status, 200);
+      assert.equal(firstOf(result.body).id, id(2));
+      assert.equal((await get(app.baseUrl, path(1, "profile:invalid|not-a-uuid"), "viewer-tok")).status, 400);
     } finally { await app.close(); }
   });
 });

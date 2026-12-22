@@ -60,7 +60,7 @@
  * Exit 0 → every writerless read is on the ratchet with a stated reason.
  * Exit 1 → a new one appeared, or a ratcheted one was fixed and not struck off.
  */
-import { resolve, dirname, relative } from "node:path";
+import { resolve, dirname, relative } from "node:path"; import { createHash } from "node:crypto"; import { readFileSync } from "node:fs"; // one line so cited lines hold
 import { fileURLToPath } from "node:url";
 import {
   extractTableAccess,
@@ -154,10 +154,8 @@ export const KNOWN_WRITERLESS_READS: Record<
     readers: 1,
     classification: "dead-lane",
     note:
-      "Writerless AND the single read filters on `viewed_at`, a column the table does not have. " +
-      "Two independent reasons it can never return a row. This is also why " +
-      "CreatorActivityScoreService could not source a reach denominator, and why its " +
-      "positiveResponse component had to become a count rather than a rate.",
+      "Profile analytics reads existing impressions by created_at. No application writer records new " +
+      "impressions here, so this table still cannot supply a reliable reach denominator.",
   },
   // shared_moment_suggestions: struck off 2026-09-29 (testing-mode WP-07). The
   // recipient can now DISMISS a suggestion (routes/sharedMoments.ts, an UPDATE),
@@ -185,6 +183,17 @@ export const KNOWN_WRITERLESS_READS: Record<
       "a policy decision with a named owner, not a schema decision, and the list of rows is " +
       "itself a map of exactly what it protects.' service_role only. Emptiness is the correct " +
       "fail-closed default. THREE readers since 2026-10-24 (census-map §55: routes/mapProjectionTemporal.ts dropped its private copy and reads through lib/protectedZoneStore.ts; lib/locateFriendsSession.ts keeps an uncached read for live location; pinned by src/test/protectedZoneSingleReader.test.ts). lib/discoveryTrendProducerPrivacy.ts asks only whether ANY active row exists, and fails closed both ways — an unreadable list blocks the unfiltered trend build (protected_zone_policy_unreadable), and any active zone blocks it until a per-row filter exists (protected_zone_filter_required); only a readable, empty list lets it run.",
+  },
+  rab_pilot_markets: {
+    readers: 1,
+    classification: "human-allowlist",
+    note:
+      "Operator-curated pilot configuration (migration 4227): which market and service run the " +
+      "RAB Trips-gap pilot, and for which interval. service_role SELECT only, no client or server " +
+      "writer by design. Per docs/qualification/rab/da-nang-release-gates.md, Operations records " +
+      "the Da Nang row and its activation time when the pilot gates pass. The one reader, " +
+      "GET /gaps in routes/rentBuddyProducts.ts, returns no windows while no market is active, so " +
+      "emptiness is the correct fail-closed default. The 4227-4230 SQL functions join it as well.",
   },
   // intel_live_promoted_scopes — STRUCK OFF 2026-09-07. Migration 2430 gave it a
   // writer (system_promote/withdraw/expire_intel_live_scope, called only by
@@ -341,6 +350,30 @@ export function partition(
   return { fresh, known, stale, miscounted };
 }
 
+/**
+ * Views that exist only where PR 827 is installed (shared CI), so no migration
+ * in this tree declares them. Read from the exact copy of its file, pinned by
+ * digest, so nobody can excuse a real table by adding a CREATE VIEW there.
+ * discovery_shadow_serves_visible selects from discovery_shadow_serves, which
+ * lib/discoveryShadow.ts writes. discovery_shadow_retention_policy computes one
+ * row from the retention flag. The reader falls back to the base table when
+ * both are missing and the retention receipt is absent.
+ */
+export const REHEARSAL_VIEW_FILES: Readonly<Record<string, string>> = {
+  "src/test/db/proposals/pr827_4075_discovery_shadow_event_retention.sql":
+    "07b668988e727b9e26f1c9cffd08e3f8e2add0e1907735af002ec6739e2e67f3",
+};
+
+export function rehearsalViews(files = REHEARSAL_VIEW_FILES, root = API_ROOT): Set<string> {
+  return extractViewNames(Object.entries(files).map(([file, digest]) => {
+    const path = resolve(root, file);
+    if (createHash("sha256").update(readFileSync(path)).digest("hex") !== digest) {
+      throw new Error(`${file} differs from the pinned PR 827 copy`);
+    }
+    return path;
+  }));
+}
+
 async function main(): Promise<void> {
   const verbose = process.argv.includes("--verbose");
 
@@ -349,7 +382,7 @@ async function main(): Promise<void> {
   const sqlFiles = listSqlFiles(SQL_DIRS);
   const sqlWritten = extractSqlWrittenTables(sqlFiles);
   // A VIEW is never written directly; reading one with no writer is not a defect.
-  const views = extractViewNames(sqlFiles);
+  const views = new Set([...extractViewNames(sqlFiles), ...rehearsalViews()]);
 
   const writtenAnywhere = new Set<string>([
     ...server.writes.keys(),

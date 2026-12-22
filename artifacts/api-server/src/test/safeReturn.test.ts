@@ -89,6 +89,7 @@ interface FakeState {
   subgroupMembers?: Record<string, any>[];
   follows?: Record<string, any>[];
   locationState?: Record<string, any>[];
+  beforeTimerUpdate?: () => void;
 }
 
 function makeFakeClient(state: FakeState = {}) {
@@ -157,6 +158,7 @@ function makeFakeClient(state: FakeState = {}) {
         return { data: row, error: null };
       }
       if (pendingUpdate) {
+        if (table === "safe_return_sessions" && pendingUpdate.timer_end_at) state.beforeTimerUpdate?.();
         const matched = rows.filter((r) => filters.every((f) => f(r)));
         const row = matched[0] ? { ...matched[0], ...pendingUpdate } : null;
         updated[table].push({ ...row });
@@ -412,6 +414,41 @@ describe("Session lifecycle", () => {
     const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/extend`, { minutes: 30 });
     assert.equal(r.status, 200);
     assert.ok(r.body.ok);
+  });
+
+  it("Pulse decisions compare the reviewed timer, owner and status before writing", async () => {
+    const end = new Date(Date.now()+600000).toISOString();
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "active", timer_end_at: end };
+    const reviewedTimer = { status: "active", endsAt: end };
+    for (const op of ["confirm","extend"]) {
+      const path = `/api/me/safe-return/sessions/${SESSION_ID}/${op}`;
+      const payload = { minutes: 15, reviewedTimer };
+      const stale = new Date(Date.parse(end)+900000).toISOString();
+      for (const change of [{timer_end_at:stale}, {user_id:OTHER_USER_ID}, {status:"missed"}, {status:"pending"}]) {
+        setClients(makeFakeClient(enabledState({sessions:[{...row,...change}]})));
+        assert.equal((await req("POST",path,payload)).status,404,JSON.stringify({op,change}));
+      }
+      setClients(makeFakeClient(enabledState({sessions:[row]})));
+      assert.equal((await req("POST",path,{...payload,reviewedTimer:{...reviewedTimer,endsAt:"bad"}})).status,400);
+      const reply = await req("POST",path,payload);
+      assert.equal(reply.status,200,JSON.stringify(reply.body));
+      assert.equal(reply.body.session.id,SESSION_ID);
+      assert.equal(reply.body.session.status,op==="confirm" ? "safe" : "active");
+      if(op==="extend") assert.equal(reply.body.session.timerEndAt,stale);
+      setClients(makeFakeClient(enabledState({sessions:[{...row,status:reply.body.session.status,timer_end_at:reply.body.session.timerEndAt}]})));
+      assert.equal((await req("POST",path,payload)).status,404,"same review cannot be applied twice");
+      const expired = new Date(Date.now()-60000).toISOString();
+      setClients(makeFakeClient(enabledState({sessions:[{...row,timer_end_at:expired}]})));
+      assert.equal((await req("POST",path,{...payload,reviewedTimer:{...reviewedTimer,endsAt:expired}})).status,404);
+    }
+  });
+
+  it("an extension cannot revive a closed session or overwrite a concurrent deadline", async () => {
+    for(const change of [{status:"safe"}, {status:"cancelled"}, {timer_end_at:new Date(Date.now()+990000).toISOString()}]) {
+      const row={id:SESSION_ID,user_id:USER_ID,status:"active",timer_end_at:new Date(Date.now()+60000).toISOString()};
+      setClients(makeFakeClient(enabledState({sessions:[row],beforeTimerUpdate:()=>Object.assign(row,change)})));
+      assert.equal((await req("POST",`/api/me/safe-return/sessions/${SESSION_ID}/extend`,{minutes:15})).status,404);
+    }
   });
 
   it("4d. cancel prevents further escalation (status → cancelled)", async () => {
@@ -722,14 +759,20 @@ describe("Safety history", () => {
 
     setClients(makeFakeClient({
       featureFlags: { safe_return_enabled: true },
-      sessions: [mySession, otherSession],
+      sessions: [otherSession, mySession],
+      events: [
+        { session_id: SESSION_ID, event_type: "host_notified" },
+        { session_id: otherSession.id, event_type: "check_in_missed" },
+      ],
     }));
     const r = await req("GET", "/api/me/safe-return/history");
     assert.equal(r.status, 200);
     assert.ok(Array.isArray(r.body.sessions));
-    // All returned sessions must belong to the caller
+    // The public projection omits the user ID. Check both inclusion and exclusion.
+    assert.deepEqual(r.body.sessions.map((s: { id: string }) => s.id), [SESSION_ID]);
+    assert.equal(r.body.sessions[0].events.alertsSent, 1);
+    assert.equal(r.body.sessions[0].events.missedCount, 0);
     for (const s of r.body.sessions) {
-      // userId is stripped from public shape — just verify no OTHER_USER_ID fields
       assert.ok(!("userId" in s), "userId should be stripped from public shape");
     }
   });
@@ -954,11 +997,49 @@ describe("§17.4 Safe Return attached to a subgroup (2794, TR329)", () => {
   });
 
   it("the crew alert goes to the subgroup's CURRENT members only; without a subgroup, to the whole crew", async () => {
-    const client = makeFakeClient({ featureFlags: { safe_return_enabled: true, safe_return_trusted_circle_alerts_enabled: true }, tripMembers: crew, subgroupMembers });
+    const client = makeFakeClient({ featureFlags: { safe_return_enabled: true, safe_return_trusted_circle_alerts_enabled: true }, tripMembers: crew, subgroups: [{ id: G, trip_id: TRIP_UUID, state: "active" }], subgroupMembers });
     const scoped = await notifyTripCrew(client as any, session({ subgroupId: G }) as any);
     assert.equal(scoped.attempted, 1, "bob: alice is the traveller, carol left the subgroup, the owner and dave are not in it");
     const whole = await notifyTripCrew(client as any, session({ subgroupId: null }) as any);
     assert.equal(whole.attempted, 4, "the whole crew minus the traveller");
+  });
+
+  // Who was told, and what about the place. `down` makes one table answer an error.
+  const told = async (over: { group?: Record<string, any>; down?: string }) => {
+    const client = makeFakeClient({ tripMembers: crew, subgroups: [over.group ?? { id: G, trip_id: TRIP_UUID, state: "active" }],
+      subgroupMembers: [...subgroupMembers, { subgroup_id: G, user_id: "user-of-another-trip", left_at: null }], locationState: [{ user_id: USER_ID, city: "Porto", country: null }] });
+    const from = client.from.bind(client);
+    const answers = (value: { data: unknown; error: unknown; count?: number }): any => { // every chain ends in this answer
+      const chain: any = new Proxy({}, { get: (_t, p) => p === "then" ? (ok: any, no: any) => Promise.resolve(value).then(ok, no) : p === "maybeSingle" || p === "single" ? async () => value : () => chain });
+      return chain;
+    };
+    (client as any).from = (table: string) => table === over.down ? answers({ data: null, error: { message: "down" } })
+      : table === "blocks" ? answers({ data: [], error: null, count: 0 }) : from(table);
+    const outcome = await notifyTripCrew(client as any, session({ subgroupId: G }) as any);
+    const notices = (client.__inserted["notifications"] ?? []) as any[];
+    return { outcome, who: notices.map((n) => n.user_id).sort(), place: notices.filter((n) => JSON.stringify(n).includes("Porto")).length,
+      events: ((client.__inserted["safe_return_events"] ?? []) as any[]).map((e) => e.event_type) };
+  };
+  const WHOLE_CREW = [BOB, CAROL, DAVE, OTHER_USER_ID].sort();
+
+  it("a subgroup of another trip is ignored: the trip's own crew is told, nobody from there is", async () => {
+    const r = await told({ group: { id: G, trip_id: "aaaaaaaa-0000-4000-8000-0000000000a2", state: "active" } });
+    assert.deepEqual(r.who, WHOLE_CREW);
+    assert.equal(r.place, 4, "this is the crew's ordinary alert, place and all");
+    assert.equal(r.outcome.incomplete, false);
+    assert.deepEqual(r.events, ["crew_notified"]);
+  });
+
+  it("a subgroup that cannot be read does not silence the alert: the trip's crew is told, without the place", async () => {
+    for (const down of ["trip_subgroups", "trip_subgroup_members"]) {
+      const r = await told({ down });
+      assert.deepEqual(r.who, WHOLE_CREW, down);
+      assert.equal(r.place, 0, `${down}: whether they were meant to know the place was not read`);
+      assert.equal(r.outcome.incomplete, true, "the record says that the group could not be read");
+      assert.deepEqual(r.events, ["crew_notified", "crew_alert_incomplete"]);
+    }
+    const r = await told({ down: "trip_members" });
+    assert.deepEqual(r.who, [BOB, "user-of-another-trip"], "CONTROL: a readable group needs no crew list");
   });
 
   it("POST create with subgroupId: needs the operational gate; a non-member is refused; a member's session carries subgroup_id", async () => {

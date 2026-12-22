@@ -11,7 +11,7 @@
  * name, and Teach My Compass can optionally target a circle the user belongs
  * to.
  */
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Brain, GraduationCap, Pencil, Trash2, Check, X, Users } from 'lucide-react-native';
 import type { CompassMemory, CompassMemoryScope } from '../../services/compass.ts';
@@ -31,11 +31,11 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 /** Scope filter tabs. `null` = all scopes. */
-const SCOPE_FILTERS: Array<{ key: CompassMemoryScope | null; label: string }> = [
-  { key: null,        label: 'All' },
-  { key: 'long_term', label: 'Long-term' },
-  { key: 'trip',      label: 'This trip' },
-  { key: 'circle',    label: 'Circles' },
+const SCOPE_FILTERS: Array<{ key: CompassMemoryScope | null; label: string; a11yLabel: string }> = [
+  { key: null,        label: 'All',       a11yLabel: 'Show all memories' },
+  { key: 'long_term', label: 'Long-term', a11yLabel: 'Show long-term memories' },
+  { key: 'trip',      label: 'This trip', a11yLabel: "Show this trip's memories" },
+  { key: 'circle',    label: 'Circles',   a11yLabel: 'Show memories from circles' },
 ];
 
 /** A circle the user can target when teaching. */
@@ -49,6 +49,11 @@ export interface CompassRemembersProps {
   memories:  CompassMemory[];
   loading?:  boolean;
   teaching?: boolean;
+  writing?: { id: string; action: 'edit' | 'forget' } | null;
+  circleError?: boolean;
+  onRetryCircles?: () => void;
+  reviewRequired?: boolean;
+  onReview?: () => void;
   /** Active scope filter (null = all). When provided with onScopeChange, filter tabs render. */
   scope?:         CompassMemoryScope | null;
   onScopeChange?: (scope: CompassMemoryScope | null) => void;
@@ -59,28 +64,59 @@ export interface CompassRemembersProps {
   /** The list could not be read. Said as such, with a retry, never as "Nothing remembered". */
   loadError?: boolean;
   onRetry?: () => void;
-  onTeach:   (statement: string, circleOwnerId?: string) => void;
-  onEdit:    (memoryId: string, content: string) => void;
+  onTeach:   (statement: string, circleOwnerId?: string) => void | Promise<boolean>;
+  onEdit:    (memoryId: string, content: string) => void | Promise<boolean>;
   onForget:  (memoryId: string) => void;
 }
 
 export function CompassRemembers({
-  memories, loading, teaching, scope, onScopeChange, circles, teachConfirmation, loadError, onRetry, onTeach, onEdit, onForget,
+  memories, loading, teaching, writing, scope, onScopeChange, circles, circleError, onRetryCircles,
+  reviewRequired, onReview, teachConfirmation, loadError, onRetry, onTeach, onEdit, onForget,
 }: CompassRemembersProps) {
   const [teachText, setTeachTextState] = useState('');
   // Ref mirror so the submit handler always sees the latest draft even if a
   // stale closure fires (also required by the RNTL React-19 renderer budget).
   const teachDraft = useRef('');
   const setTeachText = (v: string) => { teachDraft.current = v; setTeachTextState(v); };
-  const [editingId, setEditingId]   = useState<string | null>(null);
+  const [editing, setEditing] = useState<CompassMemory | null>(null);
+  const editingId = editing && memories.some(m => m.id === editing.id && m.updatedAt === editing.updatedAt
+    && m.userId === editing.userId && m.scope === editing.scope && m.circleOwnerId === editing.circleOwnerId)
+    ? editing.id : null;
+  useLayoutEffect(() => {
+    if (editing && !loading && !loadError && !editingId) {
+      setEditing(null);
+      setEditText('');
+    }
+  }, [editing, editingId, loading, loadError]);
   const [editText, setEditText]     = useState('');
   // Teach target: null = just me; otherwise the circle owner id.
   const [teachCircleId, setTeachCircleIdState] = useState<string | null>(null);
   const teachCircleRef = useRef<string | null>(null);
-  const setTeachCircleId = (v: string | null) => { teachCircleRef.current = v; setTeachCircleIdState(v); };
+  const [needsTarget, setNeedsTarget] = useState(false);
+  const setTeachCircleId = (v: string | null) => {
+    teachCircleRef.current = v;
+    setTeachCircleIdState(v);
+    setNeedsTarget(false);
+  };
 
   const circleNameByOwner: Record<string, string> = {};
   for (const c of circles ?? []) circleNameByOwner[c.ownerId] = c.name;
+  // A new, blank statement defaults to personal. Never silently convert a
+  // draft for a vanished circle into a personal memory, even if it returns.
+  const offeredCircles = useRef(circles);
+  useLayoutEffect(() => {
+    offeredCircles.current = circles;
+    // A circle that returns later requires a new explicit selection.
+    if (teachCircleRef.current && !circles?.some(c => c.ownerId === teachCircleRef.current)) {
+      setTeachCircleId(null);
+      if (teachDraft.current.trim()) setNeedsTarget(true);
+    }
+  }, [circles]);
+  const offered = (ownerId: string | null) =>
+    ownerId !== null && (offeredCircles.current ?? []).some((c) => c.ownerId === ownerId);
+  const teachTarget = needsTarget ? undefined : circles?.some(c => c.ownerId === teachCircleId) ? teachCircleId : null;
+  const locked = !!teaching || !!writing || !!reviewRequired;
+  const blocked = locked || needsTarget || !teachText.trim();
 
   function scopeMetaLabel(m: CompassMemory): string {
     if (m.scope === 'circle') {
@@ -92,23 +128,28 @@ export function CompassRemembers({
 
   function submitTeach() {
     const statement = teachDraft.current.trim();
-    if (!statement || teaching) return;
-    setTeachText('');
-    // Only pass the second arg when a circle is targeted, so existing
-    // single-arg call expectations stay valid.
-    if (teachCircleRef.current) onTeach(statement, teachCircleRef.current);
-    else onTeach(statement);
+    if (!statement || locked || needsTarget) return;
+    const target = teachCircleRef.current;
+    if (target && !offered(target)) return;
+    const result = target ? onTeach(statement, target) : onTeach(statement);
+    const clear = () => {
+      if (teachDraft.current.trim() === statement) setTeachText('');
+    };
+    if (!result) clear();
+    else void result.then(saved => { if (saved) clear(); });
   }
 
   function startEdit(m: CompassMemory) {
-    setEditingId(m.id);
+    setEditing(m);
     setEditText(m.content);
   }
 
   function submitEdit() {
     const content = editText.trim();
-    if (editingId && content) onEdit(editingId, content);
-    setEditingId(null);
+    if (!editingId || !content || locked) return;
+    const result = onEdit(editingId, content);
+    if (!result) setEditing(null);
+    else void result.then(saved => { if (saved) setEditing(current => current === editing ? null : current); });
   }
 
   return (
@@ -126,6 +167,7 @@ export function CompassRemembers({
           <TextInput
             style={styles.teachInput}
             testID="teach-input"
+            accessibilityLabel="Preference to remember"
             placeholder='e.g. "I\u2019m vegetarian" or "I prefer quiet places"'
             placeholderTextColor={color.faint}
             value={teachText}
@@ -135,10 +177,13 @@ export function CompassRemembers({
             returnKeyType="done"
           />
           <Pressable
-            style={[styles.teachBtn, (teaching || !teachText.trim()) && styles.btnDisabled]}
+            style={[styles.teachBtn, blocked && styles.btnDisabled]}
             testID="teach-submit"
-            disabled={!!teaching}
+            disabled={blocked}
             onPress={submitTeach}
+            accessibilityRole="button"
+            accessibilityLabel="Remember"
+            accessibilityState={{ busy: !!teaching, disabled: blocked }}
           >
             {teaching ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.teachBtnText}>Remember</Text>}
           </Pressable>
@@ -149,25 +194,43 @@ export function CompassRemembers({
             <Text style={styles.confirmText}>{teachConfirmation}</Text>
           </View>
         ) : null}
-        {circles && circles.length > 0 ? (
-          <View style={styles.targetRow} testID="teach-target-row">
+        {circleError ? (
+          <View>
+            <Text accessibilityRole="alert" style={styles.teachHint}>Your circles could not be loaded.</Text>
+            <Pressable onPress={onRetryCircles} accessibilityRole="button" accessibilityLabel="Try loading circles again">
+              <Text style={styles.retry}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {needsTarget ? <Text accessibilityRole="alert" style={styles.teachHint}>Choose who this draft is for before saving.</Text> : null}
+        {needsTarget || circles?.length ? (
+          // One choice: who a new memory is for. Not a list filter.
+          <View style={styles.targetRow} testID="teach-target-row" accessibilityRole="radiogroup">
             <Text style={styles.targetLabel}>Remember for:</Text>
             <Pressable
-              style={[styles.targetChip, teachCircleId === null && styles.targetChipActive]}
+              style={[styles.targetChip, teachTarget === null && styles.targetChipActive]}
               testID="teach-target-me"
               onPress={() => setTeachCircleId(null)}
+              accessibilityRole="radio"
+              accessibilityLabel="Remember for just me"
+              disabled={!!teaching}
+              accessibilityState={{ selected: teachTarget === null, disabled: !!teaching }}
             >
-              <Text style={[styles.targetChipText, teachCircleId === null && styles.targetChipTextActive]}>Just me</Text>
+              <Text style={[styles.targetChipText, teachTarget === null && styles.targetChipTextActive]}>Just me</Text>
             </Pressable>
-            {circles.map((c) => (
+            {circles?.map((c) => (
               <Pressable
                 key={c.ownerId}
-                style={[styles.targetChip, teachCircleId === c.ownerId && styles.targetChipActive]}
+                style={[styles.targetChip, teachTarget === c.ownerId && styles.targetChipActive]}
                 testID={`teach-target-${c.ownerId}`}
                 onPress={() => setTeachCircleId(c.ownerId)}
+                accessibilityRole="radio"
+                accessibilityLabel={`Remember for ${c.name}`}
+                disabled={!!teaching}
+                accessibilityState={{ selected: teachTarget === c.ownerId, disabled: !!teaching }}
               >
-                <Users size={12} color={teachCircleId === c.ownerId ? color.onInk : color.mute} />
-                <Text style={[styles.targetChipText, teachCircleId === c.ownerId && styles.targetChipTextActive]}>{c.name}</Text>
+                <Users size={12} color={teachTarget === c.ownerId ? color.onInk : color.mute} />
+                <Text style={[styles.targetChipText, teachTarget === c.ownerId && styles.targetChipTextActive]}>{c.name}</Text>
               </Pressable>
             ))}
           </View>
@@ -181,7 +244,8 @@ export function CompassRemembers({
       </View>
 
       {onScopeChange ? (
-        <View style={styles.filterRow} testID="scope-filter-row">
+        // Filters which memories are listed. Never chooses who a new memory is for.
+        <View style={styles.filterRow} testID="scope-filter-row" accessibilityRole="tablist">
           {SCOPE_FILTERS.map((f) => {
             const active = (scope ?? null) === f.key;
             return (
@@ -190,6 +254,9 @@ export function CompassRemembers({
                 style={[styles.filterChip, active && styles.filterChipActive]}
                 testID={`scope-filter-${f.key ?? 'all'}`}
                 onPress={() => onScopeChange(f.key)}
+                accessibilityRole="tab"
+                accessibilityLabel={f.a11yLabel}
+                accessibilityState={{ selected: active }}
               >
                 <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>{f.label}</Text>
               </Pressable>
@@ -198,11 +265,19 @@ export function CompassRemembers({
         </View>
       ) : null}
 
+      {reviewRequired ? (
+        <View>
+          <Text accessibilityRole="alert" style={styles.teachHint}>Check your saved memories before trying again.</Text>
+          <Pressable onPress={onReview} disabled={loading} accessibilityRole="button" accessibilityLabel="Check saved memories">
+            <Text style={styles.retry}>Check saved memories</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {loading ? (
         <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.lg }} />
       ) : loadError ? (
         <View testID="memories-error" accessibilityRole="alert" style={{ gap: space.sm }}>
-          <Text style={styles.empty}>Your Compass memories could not be loaded. They are still saved.</Text>
+          <Text style={styles.empty}>Your Compass memories could not be loaded.</Text>
           {onRetry ? (
             <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Try loading memories again" hitSlop={8}>
               <Text style={styles.retry}>Try again</Text>
@@ -216,40 +291,85 @@ export function CompassRemembers({
             : 'Nothing remembered yet. Teach Compass above, or just chat — durable preferences are distilled automatically.'}
         </Text>
       ) : (
-        memories.map((m) => (
+        memories.map((m, i) => (
           <View key={m.id} style={styles.memCard} testID={`memory-${m.id}`}>
             <Text style={styles.memMeta}>
               {scopeMetaLabel(m).toUpperCase()}
               {m.category && m.category !== 'general' ? ` · ${m.category.toUpperCase()}` : ''}
             </Text>
             {editingId === m.id ? (
-              <View style={styles.editRow}>
-                <TextInput
-                  style={styles.editInput}
-                  testID={`edit-input-${m.id}`}
-                  value={editText}
-                  onChangeText={setEditText}
-                  autoFocus
-                  multiline
-                />
-                <Pressable style={styles.iconBtn} testID={`edit-save-${m.id}`} onPress={submitEdit}>
-                  <Check size={16} color={color.signal} />
-                </Pressable>
-                <Pressable style={styles.iconBtn} testID={`edit-cancel-${m.id}`} onPress={() => setEditingId(null)}>
-                  <X size={16} color={color.mute} />
-                </Pressable>
+              <View style={{ gap: space.sm }}>
+                <Text style={styles.memContent}>{m.content}</Text>
+                <View style={styles.editRow}>
+                  <TextInput
+                    style={styles.editInput}
+                    testID={`edit-input-${m.id}`}
+                    value={editText}
+                    onChangeText={setEditText}
+                    editable={!writing}
+                    autoFocus
+                    multiline
+                    accessibilityLabel="Memory text"
+                  />
+                  {/* Names carry no memory text or id. The slop stays inside half the
+                      gap to the neighbouring control, so no tap lands on the wrong one;
+                      Save is 8 points wider than the icon button to reach 44. */}
+                  <Pressable
+                    style={styles.saveBtn}
+                    testID={`edit-save-${m.id}`}
+                    onPress={submitEdit}
+                    hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Save changes"
+                    disabled={locked || !editText.trim()}
+                    accessibilityState={{ disabled: locked || !editText.trim(), busy: writing?.action === 'edit' && writing.id === m.id }}
+                  >
+                    <Check size={16} color={color.signal} />
+                  </Pressable>
+                  <Pressable
+                    style={styles.iconBtn}
+                    testID={`edit-cancel-${m.id}`}
+                    onPress={() => setEditing(null)}
+                    disabled={!!writing}
+                    hitSlop={{ top: 8, bottom: 8, left: 4, right: 12 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel editing"
+                  >
+                    <X size={16} color={color.mute} />
+                  </Pressable>
+                </View>
               </View>
             ) : (
               <Text style={styles.memContent}>{m.content}</Text>
             )}
             <View style={styles.memFoot}>
-              <Text style={styles.memSource}>{SOURCE_LABELS[m.source] ?? m.source}</Text>
+              <Text style={styles.memSource}>{writing?.id === m.id
+                ? writing.action === 'edit' ? 'Saving changes…' : 'Forgetting…'
+                : SOURCE_LABELS[m.source] ?? m.source}</Text>
               {editingId !== m.id ? (
                 <View style={{ flexDirection: 'row', gap: space.sm }}>
-                  <Pressable style={styles.iconBtn} testID={`memory-edit-${m.id}`} onPress={() => startEdit(m)}>
+                  <Pressable
+                    style={styles.iconBtn}
+                    testID={`memory-edit-${m.id}`}
+                    onPress={() => startEdit(m)}
+                    disabled={locked}
+                    accessibilityState={{ disabled: locked }}
+                    hitSlop={{ top: 9, bottom: 9, left: 13, right: 4 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit memory ${i + 1} of ${memories.length}`}
+                  >
                     <Pencil size={15} color={color.mute} />
                   </Pressable>
-                  <Pressable style={styles.iconBtn} testID={`memory-forget-${m.id}`} onPress={() => onForget(m.id)}>
+                  <Pressable
+                    style={styles.iconBtn}
+                    testID={`memory-forget-${m.id}`}
+                    onPress={() => onForget(m.id)}
+                    disabled={locked}
+                    accessibilityState={{ disabled: locked, busy: writing?.action === 'forget' && writing.id === m.id }}
+                    hitSlop={{ top: 9, bottom: 9, left: 4, right: 13 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Forget memory ${i + 1} of ${memories.length}`}
+                  >
                     <Trash2 size={15} color={color.mute} />
                   </Pressable>
                 </View>
@@ -295,4 +415,5 @@ const styles = StyleSheet.create({
   editRow:      { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   editInput:    { flex: 1, ...t.body, color: color.ink, backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm },
   iconBtn:      { padding: 6 },
+  saveBtn:      { paddingVertical: 6, paddingHorizontal: 10 },
 });

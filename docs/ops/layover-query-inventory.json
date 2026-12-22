@@ -2920,7 +2920,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 389,
+      "line": 388,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -2929,7 +2929,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 389,
+      "line": 388,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -2938,7 +2938,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 389,
+      "line": 388,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -2947,7 +2947,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 389,
+      "line": 388,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -2956,7 +2956,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 581,
+      "line": 580,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -2965,7 +2965,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 581,
+      "line": 580,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -2974,7 +2974,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 581,
+      "line": 580,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -2983,7 +2983,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 581,
+      "line": 580,
       "via": null,
       "kind": "embed",
       "method": "select",
@@ -2992,7 +2992,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 581,
+      "line": 580,
       "via": null,
       "kind": "table",
       "method": "select",
@@ -3001,7 +3001,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 581,
+      "line": 580,
       "via": null,
       "kind": "embed",
       "method": "select",
@@ -8266,7 +8266,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 581,
+      "line": 582,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -8275,7 +8275,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 581,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8284,7 +8284,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 581,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8293,7 +8293,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 581,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8302,196 +8302,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 581,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "input_hash"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 581,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "computed_at"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 581,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "inputs"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 604,
-      "via": null,
-      "kind": "table",
-      "method": "from",
-      "table": "layover_certified_computations",
-      "name": "layover_certified_computations"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 604,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "session_id"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 604,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "snapshot_id"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 604,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "engine_version"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 604,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "input_hash"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 604,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "computed_at"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 604,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "inputs"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 704,
-      "via": null,
-      "kind": "table",
-      "method": "from",
-      "table": "layover_certified_computations",
-      "name": "layover_certified_computations"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 704,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "session_id"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 704,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "snapshot_id"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 704,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "engine_version"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 704,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "input_hash"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 704,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "computed_at"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 704,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "inputs"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
-      "via": null,
-      "kind": "table",
-      "method": "from",
-      "table": "layover_certified_computations",
-      "name": "layover_certified_computations"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "session_id"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "snapshot_id"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "layover_certified_computations",
-      "name": "engine_version"
-    },
-    {
-      "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8500,7 +8311,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8509,7 +8320,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8518,7 +8329,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8527,7 +8338,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8536,7 +8347,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8545,7 +8356,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8554,7 +8365,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8563,7 +8374,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8572,7 +8383,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8581,7 +8392,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8590,7 +8401,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8599,7 +8410,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -8608,7 +8419,313 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 582,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "inputs"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 606,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_certified_computations",
+      "name": "layover_certified_computations"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 606,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "session_id"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 606,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "snapshot_id"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 606,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "engine_version"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 606,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "feasibility_version"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 606,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "input_hash"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 606,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "computed_at"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 606,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "inputs"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 706,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_certified_computations",
+      "name": "layover_certified_computations"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 706,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "session_id"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 706,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "snapshot_id"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 706,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "engine_version"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 706,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "feasibility_version"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 706,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "input_hash"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 706,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "computed_at"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 706,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "inputs"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_certified_computations",
+      "name": "layover_certified_computations"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "session_id"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "snapshot_id"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "engine_version"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "feasibility_version"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "input_hash"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "computed_at"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "verdict"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "confidence"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "buffer_percentile"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "cutoff_at"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "hard_return_time"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "total_buffer_min"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "usable_minutes"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "breakdown"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "reason_codes"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "rules_applied"
+    },
+    {
+      "file": "src/services/layover/LayoverDecisionStore.ts",
+      "line": 814,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -10117,6 +10234,204 @@
       "method": "select",
       "table": "layover_external_events",
       "name": "event_id"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_certified_computations",
+      "name": "layover_certified_computations"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "snapshot_id"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "session_id"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "engine_version"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "feasibility_version"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "input_hash"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "computed_at"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "verdict"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "confidence"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "buffer_percentile"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "cutoff_at"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "hard_return_time"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "total_buffer_min"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "usable_minutes"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "breakdown"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "reason_codes"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "rules_applied"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "inputs"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_certified_computations",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 294,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 294,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "id"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 294,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "user_id"
     },
     {
       "file": "src/lib/layoverAuditRetentionScheduler.ts",
@@ -13513,7 +13828,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 389,
+      "line": 388,
       "via": null,
       "kind": "filter",
       "method": "in",
@@ -13522,7 +13837,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 581,
+      "line": 580,
       "via": null,
       "kind": "filter",
       "method": "in",
@@ -17824,7 +18139,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 581,
+      "line": 582,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -17833,7 +18148,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 604,
+      "line": 606,
       "via": null,
       "kind": "filter",
       "method": "order",
@@ -17842,7 +18157,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 604,
+      "line": 606,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -17851,7 +18166,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 704,
+      "line": 706,
       "via": null,
       "kind": "filter",
       "method": "order",
@@ -17860,7 +18175,7 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 814,
       "via": null,
       "kind": "filter",
       "method": "order",
@@ -19324,6 +19639,42 @@
       "method": "update",
       "table": "layover_external_events",
       "name": "processed_at"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "kind": "filter",
+      "method": "lt",
+      "table": "layover_certified_computations",
+      "name": "computed_at"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 194,
+      "via": null,
+      "kind": "table",
+      "method": "in",
+      "table": "layover_certified_computations",
+      "name": "layover_certified_computations"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 194,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "layover_certified_computations",
+      "name": "session_id"
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 294,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "layover_sessions",
+      "name": "id"
     }
   ],
   "selects": [
@@ -20157,7 +20508,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 389,
+      "line": 388,
       "via": null,
       "table": "location_preferences",
       "variants": [
@@ -20166,7 +20517,7 @@
     },
     {
       "file": "src/services/airport/LayoverPrivacyGuard.ts",
-      "line": 581,
+      "line": 580,
       "via": null,
       "table": "profiles",
       "variants": [
@@ -20994,34 +21345,34 @@
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 581,
+      "line": 582,
       "via": null,
       "table": "layover_certified_computations",
       "variants": [
-        "session_id,snapshot_id,engine_version,input_hash,computed_at,inputs"
+        "session_id,snapshot_id,engine_version,feasibility_version,input_hash,computed_at,verdict,confidence,buffer_percentile,cutoff_at,hard_return_time,total_buffer_min,usable_minutes,breakdown,reason_codes,rules_applied,inputs"
       ]
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 604,
+      "line": 606,
       "via": null,
       "table": "layover_certified_computations",
       "variants": [
-        "session_id,snapshot_id,engine_version,input_hash,computed_at,inputs"
+        "session_id,snapshot_id,engine_version,feasibility_version,input_hash,computed_at,inputs"
       ]
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 704,
+      "line": 706,
       "via": null,
       "table": "layover_certified_computations",
       "variants": [
-        "session_id,snapshot_id,engine_version,input_hash,computed_at,inputs"
+        "session_id,snapshot_id,engine_version,feasibility_version,input_hash,computed_at,inputs"
       ]
     },
     {
       "file": "src/services/layover/LayoverDecisionStore.ts",
-      "line": 809,
+      "line": 814,
       "via": null,
       "table": "layover_certified_computations",
       "variants": [
@@ -21269,6 +21620,25 @@
       "table": "layover_external_events",
       "variants": [
         "event_id"
+      ]
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 190,
+      "via": null,
+      "table": "layover_certified_computations",
+      "variants": [
+        "snapshot_id",
+        "session_id,snapshot_id,engine_version,feasibility_version,input_hash,computed_at,verdict,confidence,buffer_percentile,cutoff_at,hard_return_time,total_buffer_min,usable_minutes,breakdown,reason_codes,rules_applied,inputs,user_id"
+      ]
+    },
+    {
+      "file": "src/services/layover/replay/layoverStoredCohort.ts",
+      "line": 294,
+      "via": null,
+      "table": "layover_sessions",
+      "variants": [
+        "id,user_id"
       ]
     }
   ],

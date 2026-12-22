@@ -56,9 +56,8 @@ const CATEGORY_GROUPS: { title: string; categories: NotificationCategory[] }[] =
 // ── QuietTimePicker (preserved from legacy) ─────────────────────────────────
 
 function QuietTimePicker({
-  visible, label, value, onClose, onSave,
+  label, value, onClose, onSave,
 }: {
-  visible: boolean;
   label: string;
   value: string;
   onClose: () => void;
@@ -75,14 +74,15 @@ function QuietTimePicker({
   }, [hh, mm, onSave, onClose]);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardSafeScrollView>
-        <Pressable style={pk.overlay} onPress={onClose}>
-          <Pressable style={pk.sheet} onPress={() => {}}>
-            <Text style={pk.label}>{label}</Text>
+        <Pressable accessible={false} style={pk.overlay} onPress={onClose}>
+          <Pressable accessible={false} accessibilityViewIsModal style={pk.sheet} onPress={() => {}}>
+            <Text accessibilityRole="header" style={pk.label}>{label}</Text>
             <View style={pk.inputs}>
               <TextInput
                 style={pk.input}
+                accessibilityLabel={`${label}, hours`}
                 value={hh}
                 onChangeText={setHh}
                 keyboardType="number-pad"
@@ -93,6 +93,7 @@ function QuietTimePicker({
               <Text style={pk.colon}>:</Text>
               <TextInput
                 style={pk.input}
+                accessibilityLabel={`${label}, minutes`}
                 value={mm}
                 onChangeText={setMm}
                 keyboardType="number-pad"
@@ -102,10 +103,10 @@ function QuietTimePicker({
               />
             </View>
             <View style={pk.actions}>
-              <Pressable onPress={onClose} style={pk.cancelBtn}>
+              <Pressable accessibilityRole="button" onPress={onClose} style={pk.cancelBtn}>
                 <Text style={pk.cancelText}>Cancel</Text>
               </Pressable>
-              <Pressable onPress={handleSave} style={pk.saveBtn}>
+              <Pressable accessibilityRole="button" onPress={handleSave} style={pk.saveBtn}>
                 <Text style={pk.saveText}>Save</Text>
               </Pressable>
             </View>
@@ -137,7 +138,7 @@ const pk = StyleSheet.create({
 // ── CategoryRow (expandable per-category channel toggles) ───────────────────
 
 function CategoryRow({
-  cat, catPref, expanded, onToggleExpand, onChannelToggle, pushEnabled, digestsEnabled,
+  cat, catPref, expanded, onToggleExpand, onChannelToggle, pushEnabled, digestsEnabled, saving,
 }: {
   cat: NotificationCategory;
   catPref?: { inAppEnabled: boolean; pushEnabled: boolean; digestEnabled: boolean };
@@ -146,6 +147,7 @@ function CategoryRow({
   onChannelToggle: (key: string, value: boolean) => void;
   pushEnabled: boolean;
   digestsEnabled: boolean;
+  saving: boolean;
 }) {
   const info = CATEGORY_LABELS[cat];
   return (
@@ -154,6 +156,7 @@ function CategoryRow({
         title={info.label}
         subtitle={info.description}
         onPress={onToggleExpand}
+        accessibilityState={{ expanded }}
         right={<Text style={st.chev}>{expanded ? '▲' : '▼'}</Text>}
       />
       {expanded && (
@@ -161,6 +164,9 @@ function CategoryRow({
           <View style={st.channelRow}>
             <Text style={st.channelLabel}>In-app</Text>
             <Switch
+              accessibilityState={{ checked: catPref?.inAppEnabled ?? true, disabled: saving }}
+              accessibilityLabel={`${info.label}, in-app`}
+              disabled={saving}
               value={catPref?.inAppEnabled ?? true}
               onValueChange={(v) => onChannelToggle('inAppEnabled', v)}
               trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
@@ -170,21 +176,25 @@ function CategoryRow({
           <View style={st.channelRow}>
             <Text style={st.channelLabel}>Push</Text>
             <Switch
+              accessibilityState={{ checked: catPref?.pushEnabled ?? true, disabled: saving || !pushEnabled }}
+              accessibilityLabel={`${info.label}, push`}
               value={catPref?.pushEnabled ?? true}
               onValueChange={(v) => onChannelToggle('pushEnabled', v)}
               trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
               thumbColor="#FFFFFF"
-              disabled={!pushEnabled}
+              disabled={saving || !pushEnabled}
             />
           </View>
           <View style={st.channelRow}>
             <Text style={st.channelLabel}>Digest</Text>
             <Switch
+              accessibilityState={{ checked: catPref?.digestEnabled ?? false, disabled: saving || !digestsEnabled }}
+              accessibilityLabel={`${info.label}, digest`}
               value={catPref?.digestEnabled ?? false}
               onValueChange={(v) => onChannelToggle('digestEnabled', v)}
               trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
               thumbColor="#FFFFFF"
-              disabled={!digestsEnabled}
+              disabled={saving || !digestsEnabled}
             />
           </View>
         </View>
@@ -196,7 +206,13 @@ function CategoryRow({
 // ── Main screen ─────────────────────────────────────────────────────────────
 
 export default function NotificationsScreen() {
-  const { preferences, categoryPreferences, loading, saving, save } = useNotificationPreferences();
+  const settings = useNotificationPreferences();
+  // The hook retires preferences on scope loss. Retire private form state with them.
+  return <NotificationSettings key={settings.preferences?.userId} settings={settings} />;
+}
+
+function NotificationSettings({ settings }: { settings: ReturnType<typeof useNotificationPreferences> }) {
+  const { preferences, categoryPreferences, loading, saving, save, error, reload } = settings;
   const [expandedCategory, setExpandedCategory] = useState<NotificationCategory | null>(null);
   const [editingTime, setEditingTime] = useState<'start' | 'end' | null>(null);
 
@@ -240,16 +256,24 @@ export default function NotificationsScreen() {
   }
 
   const prefs = preferences;
-  if (!prefs) return <SettingsScreen title="Notifications"><View /></SettingsScreen>;
+  const feedback = error ? (
+    <View style={st.center}>
+      <Text accessibilityRole="alert">{error}</Text>
+      <Pressable accessibilityRole="button" onPress={reload} hitSlop={8}><Text>Retry</Text></Pressable>
+    </View>
+  ) : null;
+  if (!prefs) return <SettingsScreen title="Notifications">{feedback}</SettingsScreen>;
 
   return (
     <SettingsScreen
       title="Notifications"
-      right={saving ? <ActivityIndicator size="small" color={PP.inkLight} /> : undefined}
+      right={saving ? <ActivityIndicator accessibilityLabel="Saving notification settings" size="small" color={PP.inkLight} /> : undefined}
     >
+      {feedback}
       {/* Delivery */}
       <SettingsSection title="Delivery" subtitle="Where notifications reach you.">
         <ToggleRow
+          disabled={saving}
           title="Push notifications"
           subtitle="Receive alerts on your device"
           value={prefs.pushEnabled}
@@ -257,6 +281,7 @@ export default function NotificationsScreen() {
         />
         <SettingsDivider />
         <ToggleRow
+          disabled={saving}
           title="Email notifications"
           subtitle="Receive alerts via email"
           value={prefs.emailEnabled}
@@ -264,6 +289,7 @@ export default function NotificationsScreen() {
         />
         <SettingsDivider />
         <ToggleRow
+          disabled={saving}
           title="In-app notifications"
           subtitle="Show in the Activity Center"
           value={prefs.inAppEnabled}
@@ -271,6 +297,7 @@ export default function NotificationsScreen() {
         />
         <SettingsDivider />
         <ToggleRow
+          disabled={saving}
           title="Daily digests"
           subtitle="A once-daily summary instead of individual alerts"
           value={prefs.digestsEnabled}
@@ -284,6 +311,7 @@ export default function NotificationsScreen() {
         subtitle="Urgent notifications — like Safe Return alerts and account notices — are always delivered, even when push is off. This keeps you reachable in situations that matter."
       >
         <ToggleRow
+          disabled={saving}
           title="Safety override enabled"
           value={prefs.safetyOverride}
           onValueChange={(v) => handleGlobalToggle('safetyOverride', v)}
@@ -299,6 +327,7 @@ export default function NotificationsScreen() {
         </View>
         <SettingsDivider />
         <ToggleRow
+          disabled={saving}
           title="Enable quiet hours"
           subtitle="Suppress push during your quiet window"
           value={prefs.quietHoursEnabled}
@@ -309,6 +338,7 @@ export default function NotificationsScreen() {
             <SettingsDivider />
             <SettingsRow
               title="Start"
+              disabled={saving}
               onPress={() => setEditingTime('start')}
               right={
                 <View style={st.timeBtn}>
@@ -320,6 +350,7 @@ export default function NotificationsScreen() {
             <SettingsDivider />
             <SettingsRow
               title="End"
+              disabled={saving}
               onPress={() => setEditingTime('end')}
               right={
                 <View style={st.timeBtn}>
@@ -335,6 +366,7 @@ export default function NotificationsScreen() {
       {/* Previews */}
       <SettingsSection title="Previews" subtitle="What shows inside notification banners.">
         <ToggleRow
+          disabled={saving}
           title="Message previews"
           subtitle="Show sender name and preview text in push"
           value={prefs.messagePreviews}
@@ -342,6 +374,7 @@ export default function NotificationsScreen() {
         />
         <SettingsDivider />
         <ToggleRow
+          disabled={saving}
           title="Location-sensitive previews"
           subtitle="Include location context in notifications"
           value={prefs.locationPreviews}
@@ -363,27 +396,23 @@ export default function NotificationsScreen() {
                 onChannelToggle={(key, value) => handleCategoryToggle(cat, key, value)}
                 pushEnabled={prefs.pushEnabled}
                 digestsEnabled={prefs.digestsEnabled}
+                saving={saving}
               />
             </React.Fragment>
           ))}
         </SettingsSection>
       ))}
 
-      {/* Quiet-hours time pickers */}
-      <QuietTimePicker
-        visible={editingTime === 'start'}
-        label="Quiet hours start"
-        value={prefs.quietStart}
-        onClose={() => setEditingTime(null)}
-        onSave={(tm) => handleQuietTimeSave('start', tm)}
-      />
-      <QuietTimePicker
-        visible={editingTime === 'end'}
-        label="Quiet hours end"
-        value={prefs.quietEnd}
-        onClose={() => setEditingTime(null)}
-        onSave={(tm) => handleQuietTimeSave('end', tm)}
-      />
+      {/* Each edit starts with the last confirmed value, never a cancelled draft. */}
+      {editingTime && prefs.quietHoursEnabled && (
+        <QuietTimePicker
+          key={editingTime}
+          label={editingTime === 'start' ? 'Quiet hours start' : 'Quiet hours end'}
+          value={editingTime === 'start' ? prefs.quietStart : prefs.quietEnd}
+          onClose={() => setEditingTime(null)}
+          onSave={(tm) => handleQuietTimeSave(editingTime, tm)}
+        />
+      )}
     </SettingsScreen>
   );
 }

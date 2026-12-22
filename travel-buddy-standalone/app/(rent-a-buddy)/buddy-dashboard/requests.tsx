@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, Pressable, Alert,
-  TextInput, Modal, RefreshControl, ScrollView,
+  TextInput, Modal, RefreshControl, ScrollView, AppState,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Star, X, Check, Edit2, AlertCircle } from 'lucide-react-native';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
@@ -292,7 +292,7 @@ function RequestCard({
           { label: 'Date', value: dateStr },
           { label: 'Duration', value: `${booking.durationH}h` },
           { label: 'Group size', value: `${booking.groupSize} ${booking.groupSize === 1 ? 'person' : 'people'}` },
-          { label: 'Location', value: booking.city },
+          { label: 'Location', value: booking.meetingPlace ?? booking.city },
           ...(booking.startTime ? [{ label: 'Start time', value: booking.startTime }] : []),
         ].map(({ label, value }) => (
           <View key={label} style={rc.detailRow}>
@@ -340,13 +340,13 @@ function RequestCard({
           onPress={() => onDecline(booking.id)}
           full
         />
-        <TravelButton
+        {!booking.quoteVersion && <TravelButton
           label="Suggest changes"
           variant="ghost"
           onPress={() => onSuggest(booking)}
           full
           icon={<Edit2 size={13} color={color.ink} />}
-        />
+        />}
         <TravelButton
           label="Accept"
           variant="primary"
@@ -359,10 +359,29 @@ function RequestCard({
   );
 }
 
+// ── Which requests may still be answered ──────────────────────────────────────
+
+/**
+ * Still waiting for this Buddy's answer at `nowMs`. `answerBy` is the server's
+ * own close (api-server lib/rentBuddyAnswerWindow.ts: the earlier of the answer
+ * deadline and the service date). The dashboard reader already withholds a
+ * closed request; this repeats the check for a request already on screen,
+ * because the screen can outlive the window it was loaded in.
+ */
+function awaitingAnswer(r: BuddyBooking, nowMs: number): boolean {
+  return (r.status === 'requested' || r.status === 'pending') && !r.buddyAccepted && !r.quoteRetired
+    && (r.answerBy == null || Date.parse(r.answerBy) > nowMs);
+}
+
+/** Server refusals meaning the request is no longer waiting, not that the answer failed. */
+const NO_LONGER_WAITING = new Set(['request_expired', 'stale_appointment_quote', 'invalid_transition', 'not_found']);
+const NO_LONGER_WAITING_COPY = 'This request is no longer waiting for your answer.';
+
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function BuddyRequests() {
   const insets = useSafeAreaInsets();
+  const { decline } = useLocalSearchParams<{ decline?: string }>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [requests, setRequests] = useState<BuddyBooking[]>([]);
@@ -378,13 +397,40 @@ export default function BuddyRequests() {
     const res = await rentABuddy.getDashboardRequests();
     if (!silent) setLoading(false);
     if (res.ok) {
-      setRequests(res.data.requests.filter((r) => r.status === 'requested'));
+      setRequests(res.data.requests.filter((r) => awaitingAnswer(r, Date.now()))); // both waiting statuses (rebook writes pending), still inside their answer window
     } else {
       setError(res.error);
     }
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Resume: a request shown before the app went to the background may have
+  // closed meanwhile (deadline or service date passed, a newer quote replaced
+  // it, the traveller cancelled). Re-read the list when the app is active again.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'active') void load(true); });
+    return () => sub.remove();
+  }, [load]);
+
+  // A request that closed while it was on screen: take it off, say so, re-read.
+  const dropClosed = useCallback((id: string) => {
+    setRequests((prev) => prev.filter((r) => r.id !== id));
+    Alert.alert('Request closed', NO_LONGER_WAITING_COPY);
+    void load(true);
+  }, [load]);
+
+  // `decline=<booking id>` (Live Pulse's "Decline") opens that request's own
+  // Decline sheet, with its reason, once the list has loaded. A request that
+  // is no longer waiting for an answer is not in the list, so say so.
+  const declineArrival = useRef(typeof decline === 'string' && decline ? decline : null);
+  useEffect(() => {
+    const target = declineArrival.current;
+    if (!target || loading || error) return;
+    declineArrival.current = null;
+    if (requests.some((r) => r.id === target)) setDeclineId(target);
+    else Alert.alert('Request not found', 'This request is no longer waiting for your answer.');
+  }, [loading, error, requests]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -397,18 +443,23 @@ export default function BuddyRequests() {
     actingLockRef.current = true;
     setActing(id);
     try {
-      const res = await rentABuddy.acceptBooking(id);
+      const booking = requests.find(row => row.id === id);
+      // Confirmation recheck: never send an answer for a request that has closed on screen.
+      if (!booking || !awaitingAnswer(booking, Date.now())) { dropClosed(id); return; }
+      const res = booking.quoteVersion ? await rentABuddy.appointmentAction(booking, 'accept') : await rentABuddy.acceptBooking(id);
       if (!res.ok) {
+        if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         Alert.alert('Error', bookingErrorCopy(res.error, 'Could not accept booking.'));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.id !== id));
-      Alert.alert('Booking accepted!', 'The traveller has been notified. Check upcoming bookings in your dashboard.');
+      if (booking?.quoteVersion) Alert.alert('Offer accepted', 'The traveler can now confirm this appointment.');
+      else Alert.alert('Booking accepted!', 'The traveller has been notified. Check upcoming bookings in your dashboard.');
     } finally {
       actingLockRef.current = false;
       setActing(null);
     }
-  }, []);
+  }, [requests, dropClosed]);
 
   const handleDecline = useCallback(async (reason: string) => {
     if (!declineId) return;
@@ -418,8 +469,11 @@ export default function BuddyRequests() {
     setDeclineId(null);
     setActing(id);
     try {
-      const res = await rentABuddy.declineBooking(id, reason || undefined);
+      const booking = requests.find(row=>row.id===id);
+      if (!booking || !awaitingAnswer(booking, Date.now())) { dropClosed(id); return; }
+      const res = booking.quoteVersion ? await rentABuddy.appointmentAction(booking,'withdraw') : await rentABuddy.declineBooking(id, reason || undefined);
       if (!res.ok) {
+        if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         Alert.alert('Error', bookingErrorCopy(res.error, 'Could not decline booking.'));
         return;
       }
@@ -428,7 +482,7 @@ export default function BuddyRequests() {
       actingLockRef.current = false;
       setActing(null);
     }
-  }, [declineId]);
+  }, [declineId, requests, dropClosed]);
 
   const handleSuggest = useCallback(async (payload: {
     proposedDate?: string;
@@ -444,8 +498,12 @@ export default function BuddyRequests() {
     setSuggestBooking(null);
     setActing(id);
     try {
+      // A suggestion answers the request too: the same recheck as Accept and Decline.
+      const booking = requests.find(row => row.id === id);
+      if (!booking || !awaitingAnswer(booking, Date.now())) { dropClosed(id); return; }
       const res = await rentABuddy.suggestChanges(id, payload);
       if (!res.ok) {
+        if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         Alert.alert('Error', bookingErrorCopy(res.error, 'Could not send suggestion.'));
         return;
       }
@@ -455,7 +513,7 @@ export default function BuddyRequests() {
       actingLockRef.current = false;
       setActing(null);
     }
-  }, [suggestBooking]);
+  }, [suggestBooking, requests, dropClosed]);
 
   return (
     <View style={s.wrap}>

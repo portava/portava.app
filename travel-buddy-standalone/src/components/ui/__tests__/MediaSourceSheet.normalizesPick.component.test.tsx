@@ -10,7 +10,7 @@
  *       services/__tests__/media.acceptsCameraMov.test.ts).
  */
 import React from 'react';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { render, fireEvent, act, waitFor } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { MediaSourceSheet } from '../MediaSourceSheet.tsx';
@@ -89,4 +89,21 @@ describe('MediaSourceSheet — picks are normalized before they leave', () => {
     // That validateMedia accepts it: services/__tests__/media.acceptsCameraMov.test.ts (node — importing the service
     // here would start its Supabase client's timers inside jest).
   });
+});
+
+it.each(['camera', 'library'])('a denied %s row opens settings once without reopening the picker', async source => {
+  const permission = source === 'camera' ? ImagePicker.requestCameraPermissionsAsync : ImagePicker.requestMediaLibraryPermissionsAsync;
+  (permission as jest.Mock).mockResolvedValueOnce({ granted: false, status: 'denied' });
+  const settings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+  try {
+    const view = await sheet(jest.fn());
+    await fireEvent.press(view.getByLabelText(source === 'camera' ? /^Take .* with camera$/ : /^Choose .* from library$/));
+    await fireEvent.press(await view.findByRole('button', { name: `Open ${source} settings` }));
+    expect(settings).toHaveBeenCalledTimes(1);
+    expect(permission).toHaveBeenCalledTimes(1);
+    expect(mockLaunchCamera).not.toHaveBeenCalled();
+    expect(mockLaunchLibrary).not.toHaveBeenCalled();
+  } finally {
+    settings.mockRestore();
+  }
 });

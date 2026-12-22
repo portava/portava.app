@@ -189,7 +189,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
           <Calendar size={18} color={color.signal} />
           <Text style={s.title}>Add to Event</Text>
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onClose} hitSlop={layout.hitSlop} style={s.xBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close Add to Event" onPress={onClose} hitSlop={layout.hitSlop} style={s.xBtn}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>

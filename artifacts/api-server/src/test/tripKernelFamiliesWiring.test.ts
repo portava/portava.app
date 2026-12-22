@@ -254,6 +254,34 @@ describe("§15.4 / §18.3 reservation routes over 2784", () => {
     const again = await call("DELETE", `/${RES_ID}`);
     assert.equal(again.status, 200); assert.equal(again.body.idempotent, true);
   });
+  it("cancels a plan only with the original reservation, actor and both reviewed versions", async () => {
+    const plan = { id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", trip_id: TRIP_ID,
+      source_type: "manual", source_id: RES_ID, version: 7, status: "confirmed" };
+    const t = { ...tables(true), trip_plan_items: [plan] };
+    const cancelled = { id: RES_ID, trip_id: TRIP_ID, status: "cancelled", cancelled_at: "2026-12-17T01:00:00Z" };
+    const f = install(t, { rpc: () => ({ data: { reservation: cancelled, tripVersion: 4 }, error: null }) });
+    const stale = await call("DELETE", `/${RES_ID}`, undefined, { "If-Match": "1" });
+    assert.equal(stale.status, 409);
+    assert.equal(f.rpcCalls.length, 0);
+    const done = await call("DELETE", `/${RES_ID}`);
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.deepEqual(done.body.reservation, cancelled);
+    assert.deepEqual(f.rpcCalls, [{ name: "trip_cancel_reviewed_reservation", args: {
+      actor: OWNER_ID, target: TRIP_ID, item: RES_ID, expected_version: 2, plan_id: plan.id, expected_plan_version: 7,
+    } }]);
+    for (const [data, expected] of [
+      [{ error: "conflict" }, 409], [{ error: "forbidden" }, 403], [null, 503],
+      [{ reservation: { ...cancelled, id: plan.id } }, 503], [{ reservation: { ...cancelled, status: "confirmed" } }, 503],
+    ] as const) {
+      const failed = install(t, { rpc: () => ({ data, error: data ? null : { message: "lost reply" } }) });
+      assert.equal((await call("DELETE", `/${RES_ID}`)).status, expected);
+      assert.equal(failed.tables.trip_reservations[0]!.status, "confirmed");
+    }
+    const failed = install(t, { errorOn: ["trip_plan_items"] });
+    assert.equal((await call("DELETE", `/${RES_ID}`)).status, 503);
+    assert.equal(failed.rpcCalls.length, 0);
+    assert.equal(failed.tables.trip_reservations[0]!.status, "confirmed");
+  });
   it("GET history lists the append-only events; POST compensation records through the SQL function and maps its refusals", async () => {
     const f = install(tables(true), { rpc: (name, args) => ({ data: name === "trip_reservation_record_compensation" ? (args.p_reservation_id === RES_ID ? { ok: true, event_id: 9, version: 2 } : { ok: false, reason: "TRIP_BOOKING_NOT_FOUND" }) : null, error: null }) });
     const h = await call("GET", `/${RES_ID}/history`);

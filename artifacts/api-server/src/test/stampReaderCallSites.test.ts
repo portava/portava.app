@@ -61,6 +61,13 @@ interface ReadSite {
 const GATED = ["user_id", "source_type", "source_id", "slug"] as const;
 
 const REGISTRY: readonly ReadSite[] = [
+  {
+    file: "lib/rentBuddyEndingNotices.ts",
+    select: /^"user_id, stamp_definitions\(slug\)"$/,
+    verdict: "no_place",
+    guard: /\.eq\("source_type", "rent_buddy"\)\.eq\("source_id", booking\.id\)\.eq\("is_revoked", false\)/,
+    why: "Delayed booking notices select only user IDs and stamp slugs, then filter each recipient's own stamps.",
+  },
   // ── Passport (services/passport) ─────────────────────────────────────────
   {
     file: "services/passport/PassportMapService.ts",
@@ -285,6 +292,7 @@ const REGISTRY: readonly ReadSite[] = [
 
 /** Files whose code names `user_stamps` as a literal, and how many times — catches a dynamic `.from(table)`. */
 const LITERALS: Readonly<Record<string, number>> = {
+  "lib/rentBuddyEndingNotices.ts": 1,
   "compass/CompassGraphEngine.ts": 2,
   "compass/CompassStructuredContext.ts": 1,
   "compass/PassportRemembersService.ts": 2,
@@ -306,7 +314,7 @@ const LITERALS: Readonly<Record<string, number>> = {
   "routes/stamps.ts": 12,
   "routes/wellKnownShare.ts": 1,
   "scripts/fix-demo-stamps.ts": 1,
-  "scripts/rlsDispositions.ts": 1,
+  "scripts/lib/postconditionAmendments.ts": 2, "scripts/rlsDispositions.ts": 1,
   "scripts/seed-demo-profile.ts": 1,
   "services/passport/PassportJourneyService.ts": 1,
   "services/passport/PassportMapService.ts": 2,
@@ -324,7 +332,7 @@ const LITERAL_ONLY_WHY: Readonly<Record<string, string>> = {
   "lib/locationPurposes.ts": "location-purpose registry", "lib/personalDataExport.ts": "the person's own data export (GET /api/me/export): their stored rows, revoked and unevidenced ones included, returned only to them and labelled as stored records; a copy of the record like admin_raw, not a display that places anybody",
   "lib/stamps/xxCatalogRepair.ts": "XX-country catalog repair: updates catalog_id/country on ownership rows (operator)",
   "scripts/fix-demo-stamps.ts": "one-time demo data patch (operator script)",
-  "scripts/rlsDispositions.ts": "RLS disposition registry",
+  "scripts/lib/postconditionAmendments.ts": "migration register: which postconditions 4399 supersedes", "scripts/rlsDispositions.ts": "RLS disposition registry",
   "scripts/seed-demo-profile.ts": "demo seed writer (operator script)",
 };
 
@@ -490,6 +498,6 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
   it("the verdict tally (the report's per-reader table is this registry)", () => {
     const tally: Record<string, number> = {};
     for (const s of REGISTRY) tally[s.verdict] = (tally[s.verdict] ?? 0) + (s.count ?? 1);
-    assert.deepEqual(tally, { gated: 23, writer: 7, count_only: 3, no_place: 6, admin_raw: 3, maintenance: 6 });
+    assert.deepEqual(tally, { gated: 23, writer: 7, count_only: 3, no_place: 7, admin_raw: 3, maintenance: 6 });
   });
 });

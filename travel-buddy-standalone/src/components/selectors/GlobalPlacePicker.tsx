@@ -622,7 +622,7 @@ export function GlobalPlacePicker({
           {/* Header */}
           <View style={s.header}>
             <Text style={s.title}>{title ?? (cityMode ? 'Choose a City' : 'Choose Location')}</Text>
-            <Pressable style={s.closeBtn} onPress={dismiss} hitSlop={12}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close place picker" style={s.closeBtn} onPress={dismiss} hitSlop={12}>
               <X size={18} color={color.mute} />
             </Pressable>
           </View>
@@ -642,7 +642,7 @@ export function GlobalPlacePicker({
             />
             {(searching || googleLoading || assistLoading) && <ActivityIndicator size="small" color={color.signal} />}
             {query.length > 0 && !searching && (
-              <Pressable onPress={() => setQuery('')} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear place search" onPress={() => setQuery('')} hitSlop={8}>
                 <X size={14} color={color.mute} />
               </Pressable>
             )}
@@ -805,7 +805,7 @@ export function GlobalPlacePicker({
               const { place, icon } = item;
               const resolving = resolvingId === place.id;
               return (
-                <Pressable style={s.row} onPress={() => select(place)} disabled={resolvingId != null}>
+                <Pressable style={s.row} accessibilityRole="button" accessibilityState={{ busy: resolving, disabled: resolvingId != null }} onPress={() => select(place)} disabled={resolvingId != null}>
                   <View style={icon === 'near' ? [s.iconCircle, { backgroundColor: `${color.signal}15` }] : s.iconCircle}>
                     {icon === 'clock' && <Clock size={15} color={color.mute} />}
                     {icon === 'near' && <Navigation size={15} color={color.signal} />}

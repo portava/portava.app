@@ -29,7 +29,7 @@ export function PerspectiveTile({ media, perspectiveLabel, height = 180, onOpen 
   const accent = OBSERVATION_COLOR[media.observationClass];
   const age = media.freshnessLabel ?? relativeAgeLabel(media.ageMinutes);
   return (
-    <Pressable
+    <Pressable disabled={!onOpen}
       style={({ pressed }) => [styles.tile, { height }, pressed && styles.pressed]}
       onPress={onOpen ? () => onOpen(media) : undefined}
       accessibilityRole="button"

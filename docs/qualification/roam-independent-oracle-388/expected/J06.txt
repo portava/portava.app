@@ -1,0 +1,32 @@
+J06  An intent is bound to its party and its occurrence
+scoring: scored   tags: retry, receipt, party-ownership   requirements: R-11
+
+   1. t=10  A request @O1 party=2 checkpoint=1 [intent a1]
+      -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      O2 upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+   2. t=11  A request @O1 party=3 checkpoint=1 [intent a1]
+      -> rejected:key_conflict
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      O2 upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+   3. t=13  A request @O1 party=2 checkpoint=1 [intent a1]
+      -> replayed | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      O2 upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+   4. t=14  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 2
+      O1 upcoming/open rev 1 seats 2/4 free 2 | pending [] waitlist [] | A:2:approved(2 seats)
+      O2 upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+      calendar A@O1:confirmed
+   5. t=15  host approve @O1 target="A" [intent h1]
+      -> replayed | approved for 2
+      O1 upcoming/open rev 1 seats 2/4 free 2 | pending [] waitlist [] | A:2:approved(2 seats)
+      O2 upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+      calendar A@O1:confirmed
+      note: A repeated host approval does not seat the party twice.
+   6. t=16  A request @O2 party=2 checkpoint=1 [intent a1]  (UNSCORED AMB-23)
+      -> rejected:key_conflict
+      O1 upcoming/open rev 1 seats 2/4 free 2 | pending [] waitlist [] | A:2:approved(2 seats)
+      O2 upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+      calendar A@O1:confirmed
+      note: The same intent sent for another outing: refused, or a separate intent namespace per outing?

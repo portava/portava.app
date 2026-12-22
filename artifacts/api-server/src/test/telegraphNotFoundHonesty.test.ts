@@ -246,7 +246,7 @@ const SITES: Site[] = [
   { what: "POST /messages/:id/translate/retry — an unreadable `messages` is not 'Message not found'",
     harness: () => messagingHarness, method: "POST",
     path: `/messages/${MSG}/translate/retry`, absentPath: `/messages/${ABSENT}/translate/retry`,
-    actor: A, table: "messages", sel: "id, thread_id, sender_id, body, deleted_at, original_language" },
+    actor: A, table: "messages", sel: "id, thread_id, sender_id, body, deleted_at, original_language, created_at" },
 
   { what: "PATCH /threads/:t/messages/:m — the same, on edit",
     harness: () => messagingHarness, method: "PATCH",

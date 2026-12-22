@@ -426,7 +426,12 @@ describe("U. awardStamp — log.warn emitted for specified skip reasons", () => 
 
     const warnings: Array<{ obj: Record<string, unknown>; msg: string }> = [];
     const spyLog = {
-      warn(obj: Record<string, unknown>, msg: string) { warnings.push({ obj, msg }); },
+      warn(...args: unknown[]) {
+        const [obj, msg] = args;
+        assert.ok(obj && typeof obj === "object" && !Array.isArray(obj));
+        assert.ok(typeof msg === "string");
+        warnings.push({ obj: { ...obj }, msg });
+      },
     };
 
     await awardStamp(sc, makeInput(), spyLog);
@@ -451,7 +456,12 @@ describe("U. awardStamp — log.warn emitted for specified skip reasons", () => 
 
     const warnings: Array<{ obj: Record<string, unknown>; msg: string }> = [];
     const spyLog = {
-      warn(obj: Record<string, unknown>, msg: string) { warnings.push({ obj, msg }); },
+      warn(...args: unknown[]) {
+        const [obj, msg] = args;
+        assert.ok(obj && typeof obj === "object" && !Array.isArray(obj));
+        assert.ok(typeof msg === "string");
+        warnings.push({ obj: { ...obj }, msg });
+      },
     };
 
     await awardStamp(sc, makeInput(), spyLog);

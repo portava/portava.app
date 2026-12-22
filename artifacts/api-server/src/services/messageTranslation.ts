@@ -25,6 +25,7 @@ import {
 } from '../lib/translation';
 import { publishToUsers } from '../lib/telegraphEvents';
 import { isBlockedBetween } from '../lib/blockGuard.js';
+import { sequenceStateEnabled, withinSequenceWindow } from './telegraph/sequenceState.js';
 import { messageKernelEnabled, applyLifecycleExclusion } from './telegraphMessageKernel.js';
 // The envelope version literal only — NOT the kind registry. See
 // `isStructuredEnvelopeBody` for why the guard is invariant-based rather than
@@ -224,6 +225,8 @@ async function translateWithRetry(
 // ── Main pipeline ─────────────────────────────────────────────────────────────
 
 export interface TranslationPipelineInput {
+  /** Only a recipient retry supplies this. Sends and edits still visit the full roster. */
+  retryRecipientId?: string;
   messageId: string;
   body: string;
   senderId: string;
@@ -340,8 +343,9 @@ export async function translateMessageForThread(
       || expectedSource.body !== body || typeof expectedSource.createdAt !== 'string'
       || (expectedSource.editedAt !== null && typeof expectedSource.editedAt !== 'string')) return;
 
-    const { data: members, error: membersError } = await sc.from('message_thread_members')
-      .select('user_id').eq('thread_id', threadId).neq('user_id', senderId);
+    const roster = sc.from('message_thread_members').select('user_id').eq('thread_id', threadId).neq('user_id', senderId);
+    const { data: members, error: membersError } = await (input.retryRecipientId === undefined
+      ? roster : roster.eq('user_id', input.retryRecipientId));
     if (membersError || !Array.isArray(members)
       || members.some(member => !member || typeof member.user_id !== 'string' || !member.user_id)) {
       logger?.error({ messageId, threadId, err: 'translation_roster_unreadable' },
@@ -383,7 +387,11 @@ export async function translateMessageForThread(
     let sourceLanguage = senderPreferredLanguage || DEFAULT_SOURCE_LANGUAGE;
     let detectionSource: LanguageDetectionSource = senderPreferredLanguage ? 'sender_preference'
       : senderPreferenceUnreadable ? 'sender_preference_unreadable' : 'default';
-    if (recipients.some(recipient => recipient.preference.state === 'enabled')) {
+    if (input.retryRecipientId !== undefined && expectedSource.originalLanguage && expectedSource.detectionSource) {
+      // A single recipient cannot change the detected language for the rest of the thread.
+      sourceLanguage = expectedSource.originalLanguage;
+      detectionSource = expectedSource.detectionSource;
+    } else if (recipients.some(recipient => recipient.preference.state === 'enabled')) {
       try {
         sourceLanguage = await detectWithRetry(body, 1, () => anyCurrent(true));
         detectionSource = 'provider';
@@ -488,6 +496,8 @@ interface RetranslationSource {
   readonly originalLanguage: string | null;
   readonly detectionSource: LanguageDetectionSource | null;
   readonly kernel: boolean;
+  readonly sequenceOn: boolean;
+  readonly sequence?: string | number | null;
 }
 
 type RecipientTranslationPreference =
@@ -497,7 +507,8 @@ type RecipientTranslationPreference =
 function sameTranslationSource(current: RetranslationSource, expected: RetranslationSource): boolean {
   return current.threadId === expected.threadId && current.senderId === expected.senderId
     && current.body === expected.body && current.createdAt === expected.createdAt && current.editedAt === expected.editedAt
-    && current.originalLanguage === expected.originalLanguage && current.detectionSource === expected.detectionSource;
+    && current.originalLanguage === expected.originalLanguage && current.detectionSource === expected.detectionSource
+    && current.sequenceOn === expected.sequenceOn && current.sequence === expected.sequence;
 }
 
 function sameTranslationPreference(current: RecipientTranslationPreference, expected: RecipientTranslationPreference): boolean {
@@ -506,9 +517,12 @@ function sameTranslationPreference(current: RecipientTranslationPreference, expe
 }
 
 async function readTranslationSource(sc: SupabaseClient, messageId: string): Promise<RetranslationSource | null> {
-  const kernel = await messageKernelEnabled(sc);
+  const [kernel, sequenceOn] = await Promise.all([messageKernelEnabled(sc), sequenceStateEnabled(sc)]);
   const { data: rawMessage, error } = await applyLifecycleExclusion(sc.from('messages')
-    .select(kernel
+    .select(sequenceOn ? (kernel
+      ? 'id, thread_id, sender_id, body, created_at, edited_at, deleted_at, ciphertext, original_language, language_detection_source, sequence, unsent_at'
+      : 'id, thread_id, sender_id, body, created_at, edited_at, deleted_at, ciphertext, original_language, language_detection_source, sequence')
+      : kernel
       ? 'id, thread_id, sender_id, body, created_at, edited_at, deleted_at, ciphertext, original_language, language_detection_source, unsent_at'
       : 'id, thread_id, sender_id, body, created_at, edited_at, deleted_at, ciphertext, original_language, language_detection_source')
     .eq('id', messageId).is('deleted_at', null), kernel).maybeSingle();
@@ -516,7 +530,7 @@ async function readTranslationSource(sc: SupabaseClient, messageId: string): Pro
   const message = rawMessage as unknown as {
     id: string; thread_id: string; sender_id: string | null; body: string | null;
     created_at?: string | null; edited_at?: string | null; deleted_at: string | null;
-    ciphertext: string | null; unsent_at?: string | null;
+    ciphertext: string | null; unsent_at?: string | null; sequence?: string | number | null;
     original_language?: string | null; language_detection_source?: string | null;
   } | null;
   if (!message || message.id !== messageId || typeof message.thread_id !== 'string' || !message.thread_id
@@ -536,7 +550,7 @@ async function readTranslationSource(sc: SupabaseClient, messageId: string): Pro
     editedAt: message.edited_at ?? null,
     originalLanguage: message.original_language ?? null,
     detectionSource: (message.language_detection_source ?? null) as LanguageDetectionSource | null,
-    kernel,
+    kernel, sequenceOn, sequence: sequenceOn ? message.sequence : undefined,
   });
 }
 
@@ -548,19 +562,22 @@ async function readTranslationRecipient(
   const source = await readTranslationSource(sc, messageId);
   if (!source) return null;
   const boundOn = await historyBoundEnabled(sc);
-  const membershipQuery = boundOn
-    ? sc.from('message_thread_members').select('thread_id, user_id, left_at, visible_from_at')
-    : sc.from('message_thread_members').select('thread_id, user_id, left_at');
+  const members = sc.from('message_thread_members');
+  const membershipQuery = source.sequenceOn
+    ? members.select(boundOn
+      ? 'thread_id, user_id, left_at, visible_from_at, visible_from_sequence, visible_until_sequence'
+      : 'thread_id, user_id, left_at, trip_return_from_at, visible_from_sequence, visible_until_sequence')
+    : members.select(boundOn ? 'thread_id, user_id, left_at, visible_from_at' : 'thread_id, user_id, left_at, trip_return_from_at');
   const { data: membership, error: membershipError } = await membershipQuery
     .eq('thread_id', source.threadId).eq('user_id', userId).maybeSingle();
   if (membershipError) throw new Error('retranslate_membership_fetch_failed');
   if (!membership || membership.thread_id !== source.threadId || membership.user_id !== userId
     || membership.left_at !== null) return null;
-  const visibleFrom = 'visible_from_at' in membership ? membership.visible_from_at : undefined;
-  if (boundOn && visibleFrom !== null && (typeof visibleFrom !== 'string' || !visibleFrom)) return null;
-  if (!withinWindow(source.createdAt, visibleFromOf({
-    visible_from_at: typeof visibleFrom === 'string' ? visibleFrom : null,
-  }, boundOn), { senderId: source.senderId, viewerId: userId })) return null;
+  const visibleFrom = 'visible_from_at' in membership ? membership.visible_from_at : membership.trip_return_from_at;
+  if ((boundOn || visibleFrom !== undefined) && visibleFrom !== null && (typeof visibleFrom !== 'string' || !visibleFrom)) return null;
+  if (source.sequenceOn && !withinSequenceWindow({ sender_id: source.senderId, sequence: source.sequence }, membership as any, userId)) return null;
+  if (!withinWindow(source.createdAt, visibleFromOf(membership, boundOn),
+    { senderId: source.senderId, viewerId: userId })) return null;
 
   const { data: thread, error: threadError } = await sc.from('message_threads')
     .select('id, is_e2ee').eq('id', source.threadId).maybeSingle();
@@ -641,9 +658,7 @@ export async function retranslateForUser(
 
       const sourceStillAuthorized = async (): Promise<boolean> => {
         const current = await readRetranslationSource(sc, userId, messageId, newTargetLanguage);
-        return current !== null && current.threadId === msg.threadId && current.senderId === msg.senderId
-          && current.body === msg.body && current.createdAt === msg.createdAt && current.editedAt === msg.editedAt
-          && current.originalLanguage === msg.originalLanguage && current.detectionSource === msg.detectionSource;
+        return current !== null && sameTranslationSource(current, msg);
       };
       const writeIfAuthorized = async (row: Parameters<typeof upsertTranslation>[1]): Promise<void> => {
         await upsertTranslation(sc, row, logger, sourceStillAuthorized);

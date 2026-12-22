@@ -1,3 +1,4 @@
+import { clearPostAuthRedirect } from '../lib/postAuthRedirect.ts';
 import { telegraphRealtime } from '../services/telegraphRealtimeService.ts';
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { AppState } from 'react-native';
@@ -11,18 +12,18 @@ import { fetchMySavedPostIds } from '../services/postEngagement.ts';
 import { clearCachedFeed } from '../services/compass.ts';
 import { SECURE_KEYS, deleteSecure } from '../lib/secureStore.ts';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
-import { setDiscoveryViewerFromSession } from '../services/discoveryViewerScope.ts';
+import { clearScopedRemindersForLogout, reconcileReminderNotifications } from '../services/reminders.ts';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope, setDiscoveryViewerFromSession } from '../services/discoveryViewerScope.ts';
 import { clearMediaBrowserSession } from '../services/mediaBrowserSession.ts';
 import { notifyMediaCredentialsChanged } from '../hooks/useMediaScopeKey.ts';
 import { clearTelegraphOutboxForOwner } from '../features/telegraph/outbox/runtime.ts';
-// Prefixes of the per-account scoped keys introduced for reminders,
+// Prefixes of the per-account scoped keys introduced for
 // discoveryBookmarks, and the checkpoint-arrival queue (see each service's
 // scoped*Key() helper). Telegraph's suggestion cache is per-(thread,account)
 // and is swept by suffix instead, since thread ids aren't enumerable here.
 // Only relevant while isAccountScopedStorageEnabled() is true — no such keys
 // are ever created while the flag is off, so this sweep is a no-op then.
 const SCOPED_KEY_PREFIXES = [
-  '@travel_buddy/reminders_scoped_v1:',
   'discovery_bookmarks_scoped_v1:',
   '@travel_buddy/pending_checkpoint_arrivals_scoped_v1:',
 ] as const;
@@ -31,7 +32,8 @@ const TELEGRAPH_SCOPED_PREFIX = 'telegraph_suggestions_scoped_v1_';
 /**
  * Removes every account-scoped storage key belonging to the outgoing user, so
  * a different account signing in later on this device never inherits its
- * reminders, bookmarks, checkpoint queue, or Telegraph suggestion cache.
+ * bookmarks, checkpoint queue, or Telegraph suggestion cache. Personal
+ * reminders require confirmed notification cancellation before removal.
  * Only does anything while the flag is on (matches the pattern of
  * PRIVATE_ASYNC_KEYS below, extended to the newer per-account key shapes).
  */
@@ -81,6 +83,8 @@ const OFFLINE_STATUS_RETRY_MS = 15_000;
  * back to its previous (mock) behavior.
  */
 interface SessionContextValue {
+  /** Changes on a replacement sign-in, including the same account. */
+  sessionRevision: number;
   userId: string | null;
   isAuthed: boolean;
   loading: boolean;
@@ -109,27 +113,58 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [reactivateUntil, setReactivateUntil] = useState<string | null>(null);
   const [selfRecoverableUntil, setSelfRecoverableUntil] = useState<string | null>(null);
 
+  // Invalidate outgoing work on the SDK event, before the replacement
+  // account is published. A refresh of the same session keeps its epoch.
+  const sessionEpoch = useRef(0);
+  const [publishedEpoch, setPublishedEpoch] = useState(0);
+  const statusRequest = useRef(0);
+  // Allow offline startup only until this session has a response. A later
+  // transport failure must preserve a restriction, its date or a retry wall.
+  const receivedStatus = useRef(false);
   useEffect(() => {
+    let lastSessionId: string | undefined;
+    let cleanup: Promise<unknown> | undefined;
     let active = true; let lastUid: string | null | undefined; let authEpoch = 0;
     getSessionUserId().then((uid) => { if (active && authEpoch === 0) { lastUid = uid; setDiscoveryViewerFromSession(uid); telegraphRealtime.setViewer(uid); setUserId(uid); setLoading(false); } });
     // The Discovery device caches follow the auth event itself, BEFORE any screen
     // re-renders: a synchronous cache read at mount must never paint the previous
     // account's page (services/discoveryViewerScope.ts).
-    const unsub = onAuthChange((uid) => {
+    const unsub = onAuthChange((uid, sessionId) => {
       const epoch = ++authEpoch;
       const outgoingUserId = lastUid;
       const changed = outgoingUserId !== undefined && uid !== outgoingUserId;
+      const replaced = changed || (!!sessionId && !!lastSessionId && sessionId !== lastSessionId);
+      if (changed || sessionId) lastSessionId = sessionId;
+      if (replaced) {
+        sessionEpoch.current += 1;
+        receivedStatus.current = false;
+        setRole(null);
+        setRoleLoaded(false);
+        setAccountStatus(null);
+        setAccountStatusLoaded(false);
+        setDeletionScheduledAt(null); setReactivateUntil(null); setSelfRecoverableUntil(null);
+        if (outgoingUserId) clearPostAuthRedirect();
+      }
       if (changed) { telegraphRealtime.setViewer(null); clearThreadCursors(); }
       lastUid = uid;
       setDiscoveryViewerFromSession(uid);
       if (uid && uid === outgoingUserId) notifyMediaCredentialsChanged();
-      const publish = () => { if (active && epoch === authEpoch) { telegraphRealtime.setViewer(uid); setUserId(uid); setLoading(false); } };
+      const publish = () => {
+        if (!active || epoch !== authEpoch) return;
+        cleanup = undefined;
+        telegraphRealtime.setViewer(uid);
+        setUserId(uid);
+        setPublishedEpoch(sessionEpoch.current);
+        setLoading(false);
+      };
       if (changed) {
         // Invalidate pending writes immediately; await storage erasure before
         // mounting the replacement account. A cleanup failure cannot prevent logout.
         const outbox = outgoingUserId ? clearTelegraphOutboxForOwner(outgoingUserId) : Promise.resolve();
-        void Promise.allSettled([clearLayoverOfflineStorage(), outbox]).then(publish);
-      } else publish();
+        cleanup = Promise.allSettled([cleanup, clearLayoverOfflineStorage(), outbox]);
+      }
+      if (cleanup) void cleanup.then(publish);
+      else publish();
     });
     return () => { active = false; unsub(); telegraphRealtime.setViewer(null); };
   }, []);
@@ -140,13 +175,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setRoleLoaded(true);
       return;
     }
+    let active = true;
+    const current = () => active && publishedEpoch === sessionEpoch.current;
     setRoleLoaded(false);
     supabase.from('profiles').select('role').eq('id', userId).maybeSingle()
       .then(
-        ({ data }) => { setRole((data as any)?.role ?? null); setRoleLoaded(true); },
-        () => { setRole(null); setRoleLoaded(true); }
+        ({ data }) => { if (current()) { setRole((data as any)?.role ?? null); setRoleLoaded(true); } },
+        () => { if (current()) { setRole(null); setRoleLoaded(true); } }
       );
-  }, [userId]);
+    return () => { active = false; };
+  }, [userId, publishedEpoch]);
 
   // Tracks the current userId so async completions can detect a sign-out or
   // account switch that happened while their request was in flight.
@@ -165,6 +203,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const fetchAccountStatus = useCallback(async (uid: string | null, opts?: { background?: boolean }) => {
+    if (sessionEpoch.current !== publishedEpoch || userIdRef.current !== uid) return;
+    const request = ++statusRequest.current;
     clearStatusRetry();
     if (!uid) {
       // NOT LOADED — "we have not asked", not "we asked and failed".
@@ -196,8 +236,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // Fence: if the signed-in user changed while the request was in flight,
     // discard the result — the effect keyed on userId re-fetches for the new
     // user (or clears state on sign-out).
-    if (userIdRef.current !== uid) return;
+    if (userIdRef.current !== uid || publishedEpoch !== sessionEpoch.current || statusRequest.current !== request) return;
     if (result.ok && result.data) {
+      receivedStatus.current = true;
       setAccountStatus(result.data.accountStatus);
       setDeletionScheduledAt(result.data.deletionScheduledAt);
       setReactivateUntil(result.data.reactivateUntil ?? null);
@@ -214,18 +255,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       //                         user is signed out, and userId is non-null at
       //                         this call site, so the session is live.
       //
-      // In neither case has anything examined the account, so blocking the app
-      // behind "Couldn't verify your account" asserts a check that never ran.
-      // Assume active and keep retrying in the background until a real answer
-      // lands.
+      // Only a cold start with no earlier response may assume active.
+      // An offline status check cannot undo a previous server decision.
       //
       // 'unauthenticated' is deliberately NOT here. That is the server's 401 on
       // a token it received, and failing open on it would render the app for a
       // genuinely invalid, expired or revoked token. Real API responses
       // (unauthenticated / forbidden / deactivated / server errors) all still
       // fail closed below.
-      setAccountStatus('active');
-      setDeletionScheduledAt(null); setReactivateUntil(null); setSelfRecoverableUntil(null);
+      if (!receivedStatus.current) {
+        setAccountStatus('active');
+        setDeletionScheduledAt(null); setReactivateUntil(null); setSelfRecoverableUntil(null);
+      }
       statusRetryTimerRef.current = setTimeout(() => {
         statusRetryTimerRef.current = null;
         // Same generation fence: only retry while this user is still signed in.
@@ -234,6 +275,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         }
       }, OFFLINE_STATUS_RETRY_MS);
     } else {
+      receivedStatus.current = true;
       // Fail-closed: a real API/server response we cannot interpret as active.
       // Keep accountStatus = null (unknown) so AccountStatusGate blocks the
       // app and shows a retry screen until the status is confirmed.
@@ -241,7 +283,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setDeletionScheduledAt(null); setReactivateUntil(null); setSelfRecoverableUntil(null);
     }
     setAccountStatusLoaded(true);
-  }, [clearStatusRetry]);
+  }, [clearStatusRetry, publishedEpoch]);
 
   // Self-reference for the scheduled background retry (avoids a useCallback
   // self-dependency).
@@ -269,13 +311,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       try {
         const { data: sessionData } = await supabase.auth.getSession();
         const session = sessionData.session;
-        if (!session) {
+        if (sessionEpoch.current !== publishedEpoch) return;
+        if (!session || session.user.id !== userId) {
           lastRecoveredUserId.current = null;
           return;
         }
         const email = session.user?.email ?? '';
         const name = session.user?.user_metadata?.name ?? undefined;
-        await ensureProfile(session.user.id, email, { name });
+        await ensureProfile(session.user.id, email, { name }, 'recovery');
       } catch (e) {
         // Transient failure — reset the guard so the next sign-in attempt
         // can trigger another recovery attempt. Still fire-and-forget: this
@@ -286,20 +329,32 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
 
     recover();
-  }, [userId]);
+  }, [userId, publishedEpoch]);
 
   const refreshAccountStatus = useCallback(async () => {
     await fetchAccountStatus(userId);
   }, [userId, fetchAccountStatus]);
+
+  // Local alerts can survive process death and account changes. Reconcile
+  // off the sign-in path, without prompting or holding up session publication.
+  useEffect(() => {
+    if (loading) return;
+    const check = () => {
+      if (publishedEpoch === sessionEpoch.current) void reconcileReminderNotifications(userId).catch(() => {});
+    };
+    check();
+    const foreground = AppState.addEventListener('change', state => { if (state === 'active') check(); });
+    return () => foreground.remove();
+  }, [userId, loading, publishedEpoch]);
 
   // Pre-warm the saved-posts cache as soon as we have a userId so bookmark
   // indicators are correct from the first feed paint. Fire-and-forget.
   useEffect(() => {
     if (!userId) return;
     fetchMySavedPostIds().then((postIds) => {
-      if (postIds.length > 0) primeSaved(userId, postIds);
+      if (publishedEpoch === sessionEpoch.current && postIds.length > 0) primeSaved(userId, postIds);
     }).catch(() => {});
-  }, [userId]);
+  }, [userId, publishedEpoch]);
 
   // Pause Circle presence when the app goes to background / is suspended so
   // other members don't see a stale "active" badge after the user closes the
@@ -316,17 +371,22 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [userId]);
 
   const signOut = useCallback(async () => {
+    const stillOutgoing = () => sessionEpoch.current === publishedEpoch && userIdRef.current === userId;
+    if (!stillOutgoing()) return;
+    clearPostAuthRedirect();
     // Clear per-user caches before wiping the userId so we can still
     // reference the outgoing user's id inside the clear calls.
     if (userId) {
+      await import('../services/rabMeetingCard').then(m=>m.forgetMeetingCard(userId)).catch(()=>{});
       await clearTelegraphOutboxForOwner(userId).catch(() => {
         console.warn('Telegraph local cleanup could not finish; pending messages remain account-bound.');
       });
+      if (!stillOutgoing()) return;
       clearSavedForUser(userId);
       // Remove the personalised Compass feed cache so it doesn't persist
       // private recommendation data (event addresses, place details) to disk.
       void clearCachedFeed(userId).catch(() => {});
-      // Remove this account's scoped reminders/bookmarks/checkpoint-queue/
+      // Remove this account's scoped bookmarks/checkpoint-queue/
       // Telegraph-cache keys (no-op while the flag is off — see helper doc).
       void clearScopedStorageForUser(userId).catch(() => {}); void clearRailSeenForUser(userId).catch(() => {}); clearThreadCursors(); // T264; §71: no conversation cursor outlives the account on this device. T264: what this account last saw in each conversation's rail
     }
@@ -346,6 +406,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Non-fatal — native module absent (e.g. web / test environment).
     }
+    if (!stillOutgoing()) return;
     // Wipe E2EE key material from SecureStore so a different account signing
     // in later on this device cannot use the outgoing user's identity.
     // Sign-out must never fail on cleanup, so failures are swallowed.
@@ -354,15 +415,23 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Non-fatal — proceed with sign-out regardless.
     }
-    await unregisterPushDeviceOnSignOut().catch(() => 'failed'); await svcSignOut(); // TM-social PLAT-F20: DELETE /me/devices/:id needs the OUTGOING token, so it runs before the session is torn down (bounded; never blocks sign-out)
+    if (!stillOutgoing()) return;
+    await unregisterPushDeviceOnSignOut().catch(() => 'failed');
+    if (!stillOutgoing()) return;
+    await svcSignOut(); // TM-social PLAT-F20: DELETE /me/devices/:id needs the OUTGOING token, so it runs before the session is torn down (bounded; never blocks sign-out)
+    if (userId && isAccountScopedStorageEnabled() && currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) {
+      void clearScopedRemindersForLogout(userId).catch(() => {});
+    }
+    if (!stillOutgoing()) return;
     setUserId(null);
     setAccountStatus(null);
     setDeletionScheduledAt(null); setReactivateUntil(null); setSelfRecoverableUntil(null);
     setAccountStatusLoaded(false);
-  }, [userId]);
+  }, [userId, publishedEpoch]);
 
   return (
     <SessionContext.Provider value={{
+      sessionRevision: publishedEpoch,
       userId,
       isAuthed: Boolean(userId),
       loading,
@@ -385,6 +454,7 @@ export function useSession(): SessionContextValue {
   if (!ctx) {
     return {
       userId: null,
+      sessionRevision: 0,
       isAuthed: false,
       loading: false,
       configured: isSupabaseConfigured,

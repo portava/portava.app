@@ -16,9 +16,8 @@
  * scheme. expo-av cannot report a useful error for a URI it cannot even parse,
  * so this surface rendered a truly blank box — the worst of the four.
  *
- * Both `uri` and `poster` go through useHydratedMedia. A null resolve is
- * treated exactly like a playback error: the "Video unavailable" state, never
- * an empty frame.
+ * The video and poster resolve through useHydratedMedia in their respective
+ * owners. A refused video enters the existing "Video unavailable" state.
  */
 import React, { useRef, useCallback, useState, useEffect } from 'react';
 import {
@@ -134,7 +133,7 @@ function SharedVideoSession({
   // Private-bucket references resolve to signed URLs here, and NO player is mounted until one is loadable
   // (2026-10-24: a bare ref handed to <Video> failed at once and latched "Video unavailable", so the signed URL
   // that arrived a moment later was never played). services/playbackUri.ts playbackUriState decides.
-  const { resolved: hydrated } = useHydratedMedia([uri, poster ?? null]);
+  const { resolved: hydrated } = useHydratedMedia([uri]);
   const sourceState = playbackUriState(uri, hydrated);
   const playbackUri = sourceState.state === 'ready' ? sourceState.uri : '';
   const playback = useAdaptivePlayback(captionSource ?? uri, playbackUri);
@@ -144,9 +143,8 @@ function SharedVideoSession({
   const playbackVersion = currentPlayback.current.version;
   const isCurrentPlayback = useCallback(() => mounted.current && layer.isCurrent() && activity.isCurrent() && currentPlayback.current.version === playbackVersion, [playbackVersion, activity.isCurrent, layer.isCurrent]);
   const hasError = errorSource !== null && errorSource === playbackKey;
-  const posterUri = poster
-    ? (typeof hydrated[poster] === 'string' ? (hydrated[poster] as string) : poster)
-    : undefined;
+  // The image owner needs the original ref to retain private cache and access rules.
+  const showPoster = !!poster && !isPlaying && position.current === 0;
   // Server said no: unreadable, same user-visible outcome as a decode failure.
   const unresolvable = sourceState.state === 'unavailable';
   const dubbing = useMediaDubbingSession({ source: captionSource ?? uri, active: layer.allowed && activity.active && !hasError && !unresolvable,
@@ -306,7 +304,7 @@ function SharedVideoSession({
         setContainerSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })
       }
     >
-      {needsLetterbox ? <VideoBlurBackdrop uri={posterUri} /> : null}
+      {needsLetterbox && !showPoster ? <VideoBlurBackdrop uri={poster} /> : null}
       {sourceState.state === 'ready' && activity.active && layer.allowed ? (<Video key={playbackKey}
         ref={captureVideo}
         source={playback.source}
@@ -327,11 +325,11 @@ function SharedVideoSession({
       {/* Poster shown while paused and poster uri is provided. DisplayMediaImage
           rather than a bare <Image>: the poster is a post-media object too, and
           a failed one must show the designed fallback, not an empty frame. */}
-      {!isPlaying && posterUri && position.current === 0 ? (
+      {showPoster ? (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <DisplayMediaImage
             testID="poster-image"
-            uri={posterUri}
+            uri={poster}
             width={containerSize.w}
             height={containerSize.h}
             resizeMode="cover"

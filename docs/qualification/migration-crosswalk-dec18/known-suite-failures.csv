@@ -1,0 +1,11 @@
+suites,order,file,test,finding,error
+pr827,shared-ci,creatorBookingRates.db.test.ts,two designated signers publish effective rates; admitted bookings retain their edition,N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,shared-ci,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,pr827-first,creatorBookingRates.db.test.ts,two designated signers publish effective rates; admitted bookings retain their edition,N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,pr827-first,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,shared-ci+cdef,verifiedTourUse.db.test.ts,"counts the revision selected by the booked traveler once, separately from service receipts and earnings",N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+pr827,shared-ci+cdef,creatorBookingRates.db.test.ts,two designated signers publish effective rates; admitted bookings retain their edition,N6,"conflicting key value violates exclusion constraint ""rab_active_booking_no_overlap"""
+release,shared-ci-4383,discoveryRlsExplicitPolicies.db.test.ts,"R6. the server's path (service_role) performs every operation its privileges allow, on every table",N7,4075 forbids even column-level raw service reads
+release,shared-ci-4383,serviceGrantRepair.db.test.ts,"the server role holds all four privileges on the release history, and none beside PR 827's limits",N7,Expected values to be strictly deep-equal
+release,shared-ci-4383,serviceGrantRepair.db.test.ts,4383 repairs the CI grant gaps and leaves the existing ACLs intact on replay,N7,missing grants mask 0
+release,shared-ci+cdef,rabAppointmentBridge.db.test.ts,projects a real RAB receipt through the Trips kernel and reuses its plan item on recovery,F28,segment_settlement_review

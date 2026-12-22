@@ -272,7 +272,7 @@ export function rankBuddies(scored: ScoredBuddy[], buddyData: Map<string, BuddyS
     const newB = db.completedBookings === 0 ? 1 : 0;
     if (newA !== newB) return newA - newB; // put new at end by default (ranked after established)
 
-    return 0;
+    return a.buddyProfileId < b.buddyProfileId ? -1 : a.buddyProfileId > b.buddyProfileId ? 1 : 0;
   });
 
   return eligible;

@@ -22,38 +22,30 @@ Do **not** set this global to `false`/`undefined` in a test, and don't rely
 on per-file module-level assignments — the shared setup file already covers
 every file.
 
-## 2. Never wrap an Alert button's `onPress` in `act()`
+## 2. Await each state change triggered by an Alert button
 
-When testing a flow that goes through `Alert.alert` (spy on it, grab the
-buttons array, invoke a button's handler), call the handler **bare** — no
-`act()` / `await act(async () => ...)` wrapper:
+A captured Alert callback runs outside the renderer’s event helpers.
+If the handler sets state immediately, invoke it inside an awaited
+`act` scope. Keep the request pending when the test needs to inspect
+the busy state.
 
 ```ts
-const buttons = alertSpy.mock.calls.at(-1)![2];
-buttons.find((b) => b.text === 'Confirm')!.onPress?.();   // ✅ bare call
-await waitFor(() => /* assert the resulting state */);
+const buttons = alertSpy.mock.calls.at(-1)![2]!;
+const confirm = buttons.find((b) => b.text === 'Confirm')!;
+await act(async () => { confirm.onPress!(); });
+// Assert the pending state here. Resolve the controlled request separately.
+await act(async () => { held.resolve(response); });
 ```
 
-Why: RNTL's `act(callback)` always wraps the callback as
-`async () => await callback()`. An async function always returns a thenable,
-so RNTL always takes the async path and defers restoring
-`IS_REACT_ACT_ENVIRONMENT` to a floating thenable. When the button handler is
-itself async, its continuations race against that restore and against RNTL's
-`flushMicroTasks` in the next `afterEach`, producing "overlapping act()"
-errors that poison every later test in the file.
+See `cancelRequestButton.component.test.tsx` for a mounted example.
+When the callback returns a promise and the test can wait for its
+completion, await that promise inside the scope. Await every `act`
+before starting another. A later `waitFor` can check the final UI but
+cannot cover an earlier synchronous update.
 
-The bare call is safe because the global setup (rule 1) keeps
-`IS_REACT_ACT_ENVIRONMENT = true`: synchronous state updates go to the act
-queue, and the `await waitFor(...)` that follows drains that queue inside its
-own well-scoped act().
-
-**Always finish the test by `waitFor`-ing until every state update from the
-handler's async continuation has committed** (e.g. wait for the row to
-disappear or a button to re-enable). Otherwise the uncommitted update fires
-outside act() during cleanup and corrupts the next test.
-
-Reference implementation: `pressAlertButton` in
-`FailedJobsScreen.component.test.tsx`.
+`FailedJobsScreen.component.test.tsx` covers both immediate and deferred
+replies. Await render, button presses and cleanup so state changes
+finish within the test that started them.
 
 ## 3. Always use `makePassportMock` when mocking `usePassport`
 

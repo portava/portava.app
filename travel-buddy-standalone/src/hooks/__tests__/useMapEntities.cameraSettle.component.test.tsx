@@ -62,6 +62,7 @@ jest.mock('../../features/map/cache/mapCache.ts', () => ({
     read: jest.fn().mockResolvedValue(null),
     write: jest.fn(),
     purgeSupersededVersions: jest.fn().mockResolvedValue(0),
+    remove: jest.fn(async () => {}),
   },
 }));
 
@@ -137,7 +138,7 @@ beforeEach(() => {
   fetchMapProjection.mockResolvedValue(envelope([eventObject('e1', BANGKOK.lat, BANGKOK.lng)]));
 });
 
-afterEach(async () => {
+async function settleCamera() {
   // A settle fires a fetch whose resolution updates state a beat after this
   // test's own waitFor is satisfied. Drain that (and any pending debounce)
   // inside act so a late update lands in THIS test's act scope rather than
@@ -146,7 +147,9 @@ afterEach(async () => {
   await act(async () => {
     await new Promise((r) => setTimeout(r, 60));
   });
-});
+}
+
+afterEach(settleCamera);
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -162,7 +165,8 @@ describe('useMapEntities — §34 camera settle', () => {
 
     // The camera settles on Tokyo. After the settle debounce the gateway is
     // asked again — for Tokyo's viewport, not Bangkok's.
-    rerender({ camera: TOKYO });
+    await rerender({ camera: TOKYO });
+    await settleCamera();
     await waitFor(() => {
       const last = centers()[centers().length - 1];
       expect(near(last, TOKYO)).toBe(true);
@@ -187,6 +191,7 @@ describe('useMapEntities — §34 camera settle', () => {
     await rerender({ camera: TOKYO });
     await rerender({ camera: MANILA });
     await rerender({ camera: CHIANG_MAI });
+    await settleCamera();
 
     await waitFor(() => {
       const last = centers()[centers().length - 1];
@@ -218,11 +223,13 @@ describe('useMapEntities — §34 camera settle', () => {
     await waitFor(() => expect(deferred.length).toBe(1));
 
     // Settle on Tokyo → fetch index 1 (the one that will be superseded).
-    rerender({ camera: TOKYO });
+    await rerender({ camera: TOKYO });
+    await settleCamera();
     await waitFor(() => expect(deferred.length).toBe(2));
 
     // Settle on Chiang Mai before Tokyo's answer arrives → fetch index 2.
-    rerender({ camera: CHIANG_MAI });
+    await rerender({ camera: CHIANG_MAI });
+    await settleCamera();
     await waitFor(() => expect(deferred.length).toBe(3));
 
     // The superseding fetch (Chiang Mai) resolves FIRST with its object.

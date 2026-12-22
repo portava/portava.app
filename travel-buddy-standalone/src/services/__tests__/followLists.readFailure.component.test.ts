@@ -18,6 +18,8 @@ process.env.EXPO_PUBLIC_SUPABASE_URL ??= 'https://test.supabase.co';
 process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ??= 'test-anon-key';
 process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
 
+// NOTE: the token fixture below supplies the session. Starting the real SDK would schedule unrelated refreshes.
+jest.mock('../../lib/supabase.ts',()=>({supabase:null,isSupabaseConfigured:true}));
 const follows = require('../follows.ts') as typeof import('../follows.ts');
 const { _setTestSupabase, _resetTestSupabase } = require('../apiToken.ts') as typeof import('../apiToken.ts');
 
@@ -60,6 +62,16 @@ describe('follow lists — failures are not empty lists', () => {
     const r = await read();
     assert.equal(r.ok, false);
     assert.equal(r.errorKind, 'network_unreachable');
+  });
+
+  it.each(READS)('%s reports missing configuration and malformed response data',async(_name,read)=>{
+    const original=process.env.EXPO_PUBLIC_API_BASE_URL;
+    try {
+      delete process.env.EXPO_PUBLIC_API_BASE_URL;
+      assert.equal((await read()).errorKind,'config_error');
+    } finally {process.env.EXPO_PUBLIC_API_BASE_URL=original;}
+    respond(200,{});
+    assert.equal((await read()).errorKind,'invalid_response');
   });
 
   it.each(READS)('F3: %s still answers a real empty list as ok:true', async (_name, read) => {

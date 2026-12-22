@@ -22,6 +22,7 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { color, space, type as t } from '../../src/theme/tokens';
+import { MemoryCollection } from '../../src/features/memories/social/MemoryCollection.tsx';
 import { MemorySearchScreen } from '../../src/features/memories/MemorySearchScreen';
 
 export default function MemorySearchRoute() {
@@ -38,10 +39,13 @@ export default function MemorySearchRoute() {
         <View style={s.spacer} />
       </View>
 
-      <MemorySearchScreen
-        intent={{ kind: 'mine' }}
-        onOpenMemory={(memoryId) => router.push(`/memory/${memoryId}` as never)}
-      />
+      <MemoryCollection>{access => (
+        <MemorySearchScreen
+          access={access}
+          intent={{ kind: 'mine' }}
+          onOpenMemory={(memoryId) => router.push(`/memory/${memoryId}` as never)}
+        />
+      )}</MemoryCollection>
     </View>
   );
 }

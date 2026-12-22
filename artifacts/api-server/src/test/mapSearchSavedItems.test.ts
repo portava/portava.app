@@ -188,7 +188,7 @@ describe("§27 Saved items reaches the client at all", () => {
     // stated on the wire now, so a saved Trip or Area can arrive later without
     // a second wire type.
     assert.equal(cafe.metadata?.savedKind, "place");
-    assert.equal(cafe.destinationRoute, `/place/${V_CAFE}`);
+    assert.equal(cafe.destinationRoute, `/gems/${V_CAFE}`);
   });
 });
 
@@ -268,6 +268,7 @@ describe("a wishlist save that reaches no discovery_places row", () => {
     assert.equal(results[0]!.title, "Lumina Rooftop");
     assert.equal(results[0]!.metadata?.lat, 11.94);
     assert.equal(results[0]!.metadata?.fromSnapshot, true);
+    assert.equal(results[0]!.destinationRoute, "/place/node%2F99887766?savedPlaceId=node%2F99887766");
   });
 
   it("is dropped when the snapshot does not match the query — not passed through unfiltered", async () => {

@@ -10,7 +10,9 @@
  *   empty   — only when the read succeeded with zero rows.
  * A truncated projection says so rather than implying the list is complete.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import { MemoryCollection } from './MemoryCollection.tsx';
+import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,7 +26,7 @@ export interface MemoryRowView {
   meta: string | null;
 }
 
-export type MemoryRowsLoad = () => Promise<
+export type MemoryRowsLoad = (access: MemoryDetailAccess) => Promise<
   { ok: true; rows: MemoryRowView[]; truncated?: boolean } | { ok: false; message: string }
 >;
 
@@ -45,24 +47,41 @@ export function placeLine(city: string | null | undefined, country: string | nul
   return s || null;
 }
 
-export function MemoryRowsScreen({
-  title, intro, load, emptyTitle, emptyBody, testID, header,
-}: {
+type Props = {
   title: string;
-  intro?: string | null; /** Rendered above the list in every state (the §7 candidate inbox on the timeline). */ header?: React.ReactNode;
+  intro?: string | null; /** Rendered above the list in every state (the §7 candidate inbox on the timeline). */ header?: (access: MemoryDetailAccess) => React.ReactNode;
   load: MemoryRowsLoad;
   emptyTitle: string;
   emptyBody: string;
   testID?: string;
-}) {
+};
+
+export function MemoryRowsScreen(props: Props) {
+  return <MemoryCollection>{access => <Rows {...props} access={access} />}</MemoryCollection>;
+}
+
+function Rows({ title, intro, load, emptyTitle, emptyBody, testID, header, access }: Props & { access: MemoryDetailAccess }) {
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<State>({ kind: 'loading' });
 
+  const pending = useRef(false);
   const run = useCallback(async () => {
+    if (pending.current || !access.isCurrent()) return;
+    pending.current = true;
     setState({ kind: 'loading' });
-    const res = await load();
-    setState(res.ok ? { kind: 'ready', rows: res.rows, truncated: res.truncated === true } : { kind: 'error', message: res.message });
-  }, [load]);
+    try {
+      const res = await load(access);
+      if (!access.isCurrent()) return;
+      if (res.ok && new Set(res.rows.map(row => row.memoryId)).size !== res.rows.length) {
+        throw new Error('Repeated Memory');
+      }
+      setState(res.ok ? { kind: 'ready', rows: res.rows, truncated: res.truncated === true } : { kind: 'error', message: res.message });
+    } catch {
+      if (access.isCurrent()) setState({ kind: 'error', message: 'Could not verify this list. Try again.' });
+    } finally {
+      pending.current = false;
+    }
+  }, [load, access]);
 
   useEffect(() => { void run(); }, [run]);
 
@@ -72,13 +91,13 @@ export function MemoryRowsScreen({
         <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.title} numberOfLines={1}>{title}</Text>
+        <Text style={s.title} numberOfLines={1}>{state.kind === 'ready' ? title : 'Memories'}</Text>
         <View style={s.spacer} />
       </View>
-      {header ?? null}{state.kind === 'loading' ? (
+      {header?.(access) ?? null}{state.kind === 'loading' ? (
         <View style={s.center}><ActivityIndicator color={color.signal} /></View>
       ) : state.kind === 'error' ? (
-        <View style={s.center} testID="memory-rows-error">
+        <View style={s.center} testID="memory-rows-error" accessibilityRole="alert">
           <Text style={s.emptyTitle}>Could not load this</Text>
           <Text style={s.body}>{state.message}</Text>
           <Pressable onPress={run} style={s.retry} accessibilityRole="button" testID="memory-rows-retry">
@@ -100,7 +119,7 @@ export function MemoryRowsScreen({
           renderItem={({ item }) => (
             <Pressable
               style={s.card}
-              onPress={() => router.push(`/memory/${item.memoryId}` as never)}
+              onPress={() => access.isCurrent() && router.push(`/memory/${item.memoryId}` as never)}
               accessibilityRole="button"
               testID={`memory-row-${item.memoryId}`}
             >

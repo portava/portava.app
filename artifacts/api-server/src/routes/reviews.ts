@@ -26,7 +26,7 @@ import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { fetchBloc
 import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCache.js";
 import { evictOsmPlaceFromL1Cache } from "./discovery.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { isAdmin, requireAdmin } from "../lib/requireAdmin.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
 
 const router = Router();
@@ -674,21 +674,21 @@ router.delete("/reviews/:id", asyncHandler(async (req, res) => {
   if (fetchError || !review) { sendError(res, "not_found", "Review not found"); return; }
 
   // Check admin role
-  const { data: profile } = await auth.client
-    .from("profiles")
-    .select("role")
-    .eq("id", auth.user.id)
-    .maybeSingle();
+  // The role and the state of the account, read together by the shared
+  // predicate (lib/requireAdmin.ts): a deleted, deactivated or pending-deletion
+  // administrator may only hide a review of their own, and so may one whose
+  // account cannot be read (for the review of somebody else that is a 503).
+  // Nothing is remembered: both are read for every request.
 
-  const isAdmin = (profile as any)?.role === "admin";
   const isAuthor = (review as any).reviewer_id === auth.user.id;
+  const callerIsAdmin = await isAdmin(auth.client, auth.user.id).catch((err) => { if (isAuthor) return false; throw err; });
 
-  if (!isAdmin && !isAuthor) {
+  if (!callerIsAdmin && !isAuthor) {
     res.status(403).json({ error: "forbidden", message: "Not your review" });
     return;
   }
 
-  const newState = isAdmin ? "removed" : "hidden";
+  const newState = callerIsAdmin ? "removed" : "hidden";
 
   const { error } = await sc
     .from("reviews")

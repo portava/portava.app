@@ -2,7 +2,8 @@
  * Safety History screen — private, shows the user's own Safe Return sessions.
  * Accessible from Settings → Safety → Safe Return history.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, ScrollView, StyleSheet, Pressable,
   ActivityIndicator, RefreshControl,
@@ -113,9 +114,8 @@ function SessionRow({ session }: { session: SafeReturnSession }) {
         {duration ? <Text style={styles.duration}>{duration}</Text> : null}
       </View>
 
-      {session.events && (
-        <EventBadges events={session.events} />
-      )}
+      {session.events ? <EventBadges events={session.events} /> :
+        <Text style={styles.detailLine}>Event counts unavailable</Text>}
 
       {expanded && (
         <View style={styles.detail}>
@@ -155,8 +155,23 @@ function SessionRow({ session }: { session: SafeReturnSession }) {
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function SafetyHistoryScreen() {
+  const { isAuthed, configured, userId } = useSession();
+  const scope = usePrivateSurfaceKey();
+  if (!configured || !isAuthed || !userId) {
+    return (
+      <View style={styles.root}>
+        <AppHeader variant="detail" title="Safe Return History" onBack={router.back} />
+        <View style={styles.center}>
+          <Text style={styles.emptyTitle}>Sign in to view your Safe Return history</Text>
+        </View>
+      </View>
+    );
+  }
+  return <PrivateHistory key={JSON.stringify([scope, userId])} userId={userId} />;
+}
+
+function PrivateHistory({ userId }: { userId: string }) {
   const navBarScrollHandler = useNavBarScrollHandler();
-  const { isAuthed, configured } = useSession();
   const [sessions, setSessions] = useState<SafeReturnSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -166,24 +181,47 @@ export default function SafetyHistoryScreen() {
   // told "No Safe Return history yet" — a claim about their record that a failed read cannot make.
   const [loadFailed, setLoadFailed] = useState(false);
 
-  const load = useCallback(async () => {
-    const result = await getHistory(50);
-    if (result.unavailable) { setLoadFailed(true); return; }
+  const request = useRef<AbortController | null>(null);
+  const focused = useRef(false);
+  const load = useCallback(async (refresh = false) => {
+    if (!focused.current) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    if (refresh) setRefreshing(true);
+    else setLoading(true);
+    const result = await getHistory(50, userId, controller.signal);
+    if (controller.signal.aborted || !focused.current) return;
+    setRefreshing(false);
+    setLoading(false);
+    if (result.unavailable) {
+      if (result.discard) {
+        setSessions([]);
+        setSetupVisible(false);
+      }
+      setLoadFailed(true);
+      return;
+    }
     setLoadFailed(false);
     setSessions(result.sessions);
-    if (result.featureEnabled === false) setFeatureEnabled(false);
-  }, []);
+    setFeatureEnabled(result.featureEnabled !== false);
+    if (result.featureEnabled === false) setSetupVisible(false);
+  }, [userId]);
 
-  useEffect(() => {
-    if (!(configured && isAuthed)) { setLoading(false); return; }
-    load().then(() => setLoading(false));
-  }, [configured, isAuthed, load]);
+  usePrivateFocusEffect(useCallback(() => {
+    focused.current = true;
+    void load();
+    return () => {
+      focused.current = false;
+      request.current?.abort();
+      setLoading(true);
+      setSetupVisible(false);
+      setSessions([]);
+      setFeatureEnabled(true);
+    };
+  }, [load]));
 
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }, [load]);
+  const onRefresh = useCallback(() => load(true), [load]);
 
   const handleSetupClose = useCallback(() => setSetupVisible(false), []);
   const handleSetupStarted = useCallback(() => { setSetupVisible(false); load(); }, [load]);
@@ -210,9 +248,9 @@ export default function SafetyHistoryScreen() {
           <AlertCircle size={36} color={color.mute} />
           <Text style={styles.emptyTitle}>Couldn't load your Safe Return history</Text>
           <Text style={styles.emptyBody}>
-            Your sessions are not lost — we could not reach them just now. Please try again.
+            Please try again when you have a connection.
           </Text>
-          <Pressable style={styles.startBtn} onPress={() => { setLoading(true); load().then(() => setLoading(false)); }}>
+          <Pressable style={styles.startBtn} accessibilityRole="button" onPress={() => { void load(); }}>
             <Text style={styles.startBtnText}>Try again</Text>
           </Pressable>
         </View>
@@ -230,6 +268,7 @@ export default function SafetyHistoryScreen() {
         </View>
       ) : (
         <ScrollView
+          testID="safety-history-list"
           contentContainerStyle={styles.list}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={color.deep} />}
           showsVerticalScrollIndicator={false}
@@ -263,7 +302,7 @@ export default function SafetyHistoryScreen() {
       )}
 
       <SafeReturnSetupSheet
-        visible={setupVisible}
+        visible={setupVisible && !loading}
         onClose={handleSetupClose}
         onStarted={handleSetupStarted}
       />

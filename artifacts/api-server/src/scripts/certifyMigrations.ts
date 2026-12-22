@@ -44,7 +44,9 @@
  *                    client role (anon / authenticated / PUBLIC) holds a write
  *                    privilege that no certified migration granted; and no
  *                    policy in the database has either of the two shapes that
- *                    have already shipped here as production defects.
+ *                    have already shipped here as production defects. The four
+ *                    server privileges of owner decision D1 are closed wherever
+ *                    the migration that removes them is recorded.
  *   4. postconditions — the migrations' own POST-apply assertions, re-run AFTER
  *                    the commit, which is the only place they can observe what
  *                    persisted. `$pre$` blocks are held back and counted, not
@@ -104,12 +106,13 @@ import {
   isPreconditionDoBlock,
   maskForKeywordScan,
   maskNonCode,
-  planPostconditionAmendments, planPostconditionRerun, postconditionBlocks,
+  needsOwnerHistory, planPostconditionAmendments, planPostconditionRerun, postconditionBlocks,
   supersededPostconditionFiles,
   topLevelStatements,
   type AmendmentPlan, type PostconditionRerunPlan,
 } from "./lib/migrationSqlBlocks.js";
 import { POSTCONDITION_AMENDMENTS } from "./lib/postconditionAmendments.js";
+import { OPEN_LIMITS_SQL, limitsVerdict, type OpenLimit } from "./lib/serverPrivilegeLimits.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(__dir, "../..");
@@ -539,6 +542,13 @@ async function main(): Promise<never> {
   if (!record(STAGES[2] + " (policy shape)", stagePolicyShape())) {
     return finish(results, failedStage);
   }
+  // Asked of the database as it is, whatever this run applied.
+  const limits = await query<OpenLimit>(OPEN_LIMITS_SQL).then(limitsVerdict, (err: Error) => ({
+    ok: false, detail: [`could not read the server privileges of owner decision D1: ${err.message}`],
+  }));
+  if (!record(STAGES[2] + " (server limits)", limits)) {
+    return finish(results, failedStage);
+  }
 
   // ── STAGE 4 ───────────────────────────────────────────────────────────────
   console.log("");
@@ -926,7 +936,7 @@ async function planStage4(
   }
   const inScope = new Set(scopeFiles);
   const headerNamesScope = [...declarations.values()].some((named) => named.some((n) => inScope.has(n)));
-  const amendmentNamesScope = POSTCONDITION_AMENDMENTS.some((a) => inScope.has(a.file));
+  const amendmentNamesScope = scopeFiles.some(needsOwnerHistory) || POSTCONDITION_AMENDMENTS.some((a) => inScope.has(a.file));
   const sqlOf = (f: string) => (onDisk.has(f) ? readFileSync(join(MIGRATIONS_DIR, f), "utf8") : null);
   if (!headerNamesScope && !amendmentNamesScope) {
     // No declaration names a scoped file: exactly the plan this stage always had.

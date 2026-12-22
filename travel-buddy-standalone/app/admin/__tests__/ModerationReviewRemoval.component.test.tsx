@@ -44,7 +44,7 @@ jest.mock('../../../src/lib/supabase', () => {
 });
 jest.mock('../../../src/context/SessionContext', () => ({
   ...jest.requireActual('../../../src/context/SessionContext'),
-  useSession: () => ({ userId: mockUserId, isAuthed: true, loading: false }),
+  useSession: () => ({ userId: mockUserId, isAuthed: true, loading: false, role: 'admin', roleLoaded: true }),
 }));
 jest.mock('../../../src/hooks/useRequireAdmin', () => ({
   ...jest.requireActual('../../../src/hooks/useRequireAdmin'), useRequireAdmin: jest.fn(),
@@ -126,7 +126,7 @@ function pressHandler(testId: string): () => void {
 }
 
 beforeEach(() => {
-  process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   mockFocused = true;
   jest.mocked(router.push).mockClear();
   mockUserId = adminId;
@@ -143,7 +143,7 @@ beforeEach(() => {
   respond = normal;
   globalThis.fetch = jest.fn(async (input, init) => {
     const url = new URL(String(input));
-    if (url.origin !== 'http://api.test') throw new Error('External network forbidden');
+    if (url.origin !== 'https://api.test') throw new Error('External network forbidden');
     const call = { url, init };
     calls.push(call);
     const reply = await respond(call);
@@ -422,7 +422,10 @@ test('an actual sign-out after token failure disposes the uncertain operation ev
   await act(async () => { emit('SIGNED_OUT', null); emit('SIGNED_IN', adminId); });
   expect(screen.queryByTestId('review-removal-recover')).toBeNull();
   expect(screen.queryByTestId('review-removal-retry')).toBeNull();
-  await fireEvent.press(screen.getByTestId(`modq-review-removal-context-${reportId}`));
+  expect(screen.queryByTestId(`modq-review-removal-context-${reportId}`)).toBeNull();
+  await cleanup();
+  await render(<ModerationReportsScreen />);
+  await fireEvent.press(await screen.findByTestId(`modq-review-removal-context-${reportId}`));
   await screen.findByTestId('review-removal-preview');
   expect(writes()).toHaveLength(1);
 });
@@ -489,8 +492,10 @@ test('already-sent removal survives blur as uncertain and recovers the same inte
   const oldRetry = pressHandler('review-removal-retry');
   await act(async () => { mockSetFocused(false); mockSetFocused(true); oldRetry(); });
   expect(writes()).toHaveLength(1);
+  const afterRefocus = calls.filter(call => call.url.pathname === '/api/admin/moderation/reports').length;
+  expect(afterRefocus).toBe(queueCount + 2); // Exactly one fresh authorization check per return.
   await act(async () => { pending.resolve(normal(original)); });
-  expect(calls.filter(call => call.url.pathname === '/api/admin/moderation/reports')).toHaveLength(queueCount);
+  expect(calls.filter(call => call.url.pathname === '/api/admin/moderation/reports')).toHaveLength(afterRefocus);
   respond = normal;
   await fireEvent.press(await screen.findByTestId('review-removal-recover'));
   await fireEvent.press(await screen.findByTestId('review-removal-retry'));
@@ -575,3 +580,30 @@ for (const stage of ['token', 'fetch', 'body']) {
     await screen.findByTestId('review-removal-preview');
   });
 }
+
+test('recovery waits for fresh queue access and preserves the operation across a refused read', async () => {
+  respond = call => {
+    if (call.init?.method === 'POST') throw new Error('Lost acknowledgement');
+    return normal(call);
+  };
+  await open();
+  await confirm();
+  await screen.findByTestId('review-removal-retry');
+  const original = writes()[0];
+  await fireEvent.press(screen.getByTestId('review-removal-close'));
+  const oldRecover = pressHandler('review-removal-recover');
+  respond = () => ({status:403,body:{}});
+  await act(async () => { mockSetFocused(false); mockSetFocused(true); });
+  await screen.findByTestId('modq-error');
+  await act(async () => { oldRecover(); });
+  expect(screen.queryByTestId('review-removal-recover')).toBeNull();
+  expect(screen.queryByTestId('review-removal-retry')).toBeNull();
+  expect(writes()).toHaveLength(1);
+  respond = normal;
+  await fireEvent.press(screen.getByTestId('modq-retry'));
+  await fireEvent.press(await screen.findByTestId('review-removal-recover'));
+  await fireEvent.press(screen.getByTestId('review-removal-retry'));
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(writes()[1].init?.body).toBe(original.init?.body);
+  expect(writes()[1].init?.headers).toEqual(original.init?.headers);
+});

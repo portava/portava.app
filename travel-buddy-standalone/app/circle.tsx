@@ -5,8 +5,8 @@ import { MessageCircle, CalendarClock, ChevronDown, ChevronUp, Compass, Shield, 
 import { localDateKey } from '../src/utils/localDate';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { getMyFollowing, getMyFollowers, type FollowUser } from '../src/services/follows';
-import { sendTripInvite } from '../src/services/friends';
-import { getTrip } from '../src/services/trips';
+import { useNotificationScope, type NotificationScope } from '../src/hooks/useNotificationScope.ts';
+import { useTripGuestList } from '../src/features/trips/shared/useTripGuestList.ts';
 import { openCircleChat } from '../src/services/messaging';
 import {
   getMyCircleAgeSettings, updateCircleAgeSettings,
@@ -23,44 +23,33 @@ import { HighlightViewer } from '../src/components/HighlightViewer';
 import { useHighlightRingState } from '../src/hooks/useHighlightRingState';
 import { UserAvatarButton } from '../src/components/interaction/UserAvatarButton';
 import { UserNameButton } from '../src/components/interaction/UserNameButton';
-import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu';
+import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu'; import { MenuFocusScope } from '../src/components/interaction/MenuFocusScope.tsx';
 import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel';
 
 
 function CircleUserRow({
-  u, reason, tripId,
-}: { u: FollowUser; reason?: string; tripId?: string }) {
+  u, reason, tripId, guests,
+}: { u: FollowUser; reason?: string; tripId?: string; guests: ReturnType<typeof useTripGuestList> }) {
   const ringState = useHighlightRingState(u.id);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
-  const [inviteState, setInviteState] = useState<'idle' | 'loading' | 'done'>('idle');
-  const invitingRef = useRef(false);
   const { blockedIds, blockerIds } = useBlockedIds();
-
-  if (hidden || blockedIds.has(u.id) || blockerIds.has(u.id)) return null;
+  const blocked = hidden || blockedIds.has(u.id) || blockerIds.has(u.id);
+  const listed = useRef(false);
+  React.useLayoutEffect(() => {
+    listed.current = !blocked;
+    return () => { listed.current = false; };
+  }, [blocked, u.id, tripId]);
+  if (blocked) return null;
 
   const displayName = u.name ?? u.handle ?? 'Traveler';
-
-  async function handleInvite() {
-    if (invitingRef.current || inviteState !== 'idle' || !tripId) return;
-    invitingRef.current = true;
-    setInviteState('loading');
-    try {
-      const res = await sendTripInvite(tripId, u.id);
-      if (res.ok) {
-        setInviteState('done');
-      } else {
-        setInviteState('idle');
-        Alert.alert('Could not send invite', res.message ?? 'Please try again.');
-      }
-    } catch {
-      setInviteState('idle');
-      Alert.alert('Could not send invite', 'Network error. Please try again.');
-    } finally {
-      invitingRef.current = false;
-    }
+  const status = guests.sent.includes(u.id) ? 'Invited ✓'
+    : guests.invited.some(m => m.id === u.id) ? 'Pending'
+    : guests.members.some(m => m.id === u.id) ? 'On trip' : null;
+  function handleInvite() {
+    void guests.invite({ ...u, name: u.name ?? '', handle: u.handle ?? '' }, () => listed.current);
   }
 
   return (
@@ -82,23 +71,25 @@ function CircleUserRow({
           {reason ? <Text style={styles.reason}>{reason}</Text> : null}
         </View>
         {tripId ? (
-          <Pressable
-            style={[styles.inviteBtn, inviteState !== 'idle' && styles.inviteBtnDone]}
-            onPress={handleInvite}
-            disabled={inviteState !== 'idle'}
-            hitSlop={8}
-          >
-            {inviteState === 'loading' ? (
-              <ActivityIndicator size="small" color={color.onInk} />
-            ) : inviteState === 'done' ? (
-              <Text style={styles.inviteBtnText}>Invited ✓</Text>
-            ) : (
-              <>
-                <UserPlus size={13} color={color.onInk} />
-                <Text style={styles.inviteBtnText}>Invite</Text>
-              </>
-            )}
-          </Pressable>
+          status ? <Text style={styles.reason}>{status}</Text> : guests.canSelect(u.id) ? (
+            <Pressable
+              style={[styles.inviteBtn, !!guests.sending && styles.inviteBtnDone]}
+              onPress={handleInvite}
+              accessibilityRole="button"
+              accessibilityLabel={`Invite ${displayName}`}
+              disabled={!!guests.sending}
+              hitSlop={8}
+            >
+              {guests.sending === u.id ? (
+                <ActivityIndicator size="small" color={color.onInk} />
+              ) : (
+                <>
+                  <UserPlus size={13} color={color.onInk} />
+                  <Text style={styles.inviteBtnText}>Invite</Text>
+                </>
+              )}
+            </Pressable>
+          ) : null
         ) : (
           <UserOverflowMenu
             userId={u.id}
@@ -136,11 +127,21 @@ function next14Days(): string[] {
 // If a circle bio/description is added in the future, render it with:
 //   <RichText content={circle.description} tags={circle.descriptionTags} hashtagUsages={circle.descriptionHashtags} />
 export default function Circle() {
+  const { userId, isAuthed, configured } = useSession();
+  const { tripId } = useLocalSearchParams<{ tripId?: string }>();
+  const scope = useNotificationScope(JSON.stringify([userId, tripId, isAuthed, configured]));
+  if (!scope.isCurrent() || scope.owner?.ownerId !== userId || !configured || !isAuthed) {
+    return <AppHeader variant="detail" title="Circle" onBack={router.back} />;
+  }
+  return <CircleContent key={scope.key} scope={scope} tripId={tripId} />;
+}
+
+function CircleContent({scope, tripId}: {scope: NotificationScope; tripId?: string}) {
   const navBarScrollHandler = useNavBarScrollHandler();
   const bottomInset = usePlainBottomInset();
   const { userId, isAuthed, configured } = useSession();
-  const { tripId } = useLocalSearchParams<{ tripId?: string }>();
-  const [tripTitle, setTripTitle] = useState<string | null>(null);
+  const guests = useTripGuestList(tripId, scope);
+  const sequence = useRef(0); const selectedTab = useRef<View>(null);
   const [tab, setTab]               = useState<'circle' | 'followers'>('circle');
   const [following, setFollowing]   = useState<FollowUser[]>([]);
   const [followers, setFollowers]   = useState<FollowUser[]>([]);
@@ -165,13 +166,18 @@ export default function Circle() {
   const circleDays = useMemo(() => next14Days(), []);
 
   const load = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true); else setLoading(true);
-    const [fwRes, frRes] = await Promise.all([getMyFollowing(), getMyFollowers()]);
+    if (!scope.isCurrent()) return;
+    const ticket = ++sequence.current;
+    const context = { isCurrent: () => scope.isCurrent() && ticket === sequence.current };
+    if (isRefresh) { setRefreshing(true); void guests.reload(); } else setLoading(true);
+    const [fwRes, frRes] = await Promise.all([getMyFollowing(context), getMyFollowers(context)]);
+    if (!context.isCurrent()) return;
     setFollowing(fwRes.data ?? []);
     setFollowers(frRes.data ?? []);
     setListFailed({ circle: !fwRes.ok, followers: !frRes.ok });
-    if (isRefresh) setRefreshing(false); else setLoading(false);
-  }, []);
+    setRefreshing(false);
+    setLoading(false);
+  }, [scope, guests.reload]);
 
   useEffect(() => {
     if (live && userId) {
@@ -182,16 +188,6 @@ export default function Circle() {
   }, [live, userId]);
 
   useEffect(() => { load(); }, [load]);
-
-  useEffect(() => {
-    setTripTitle(null);
-    if (!tripId) return;
-    let active = true;
-    getTrip(tripId).then((t) => {
-      if (active) setTripTitle(t?.title ?? null);
-    }).catch(() => { /* the title is a label only; getTrip throws on a failed read (§79) */ });
-    return () => { active = false; };
-  }, [tripId]);
 
   useEffect(() => {
     if (!live) return;
@@ -206,7 +202,7 @@ export default function Circle() {
   }, [live]);
 
   async function handleSaveAgeSettings() {
-    if (ageSaving) return;
+    if (!scope.isCurrent() || ageSaving) return;
     setAgeSaving(true);
     const minAge = ageEnabled && minAgeStr ? parseInt(minAgeStr) : null;
     const maxAge = ageEnabled && maxAgeStr ? parseInt(maxAgeStr) : null;
@@ -215,6 +211,7 @@ export default function Circle() {
       minAge,
       maxAge,
     });
+    if (!scope.isCurrent()) return;
     setAgeSaving(false);
     if (res.ok && res.data) {
       setAgeSettings(res.data);
@@ -234,9 +231,10 @@ export default function Circle() {
   const list = tab === 'circle' ? following : followers;
 
   async function handleOpenCircleChat() {
-    if (!userId || chatLoading) return;
+    if (!scope.isCurrent() || !userId || chatLoading) return;
     setChatLoading(true);
     const res = await openCircleChat(userId);
+    if (!scope.isCurrent()) return;
     setChatLoading(false);
     if (res.ok && res.data) {
       const { threadId, title } = res.data;
@@ -287,8 +285,16 @@ export default function Circle() {
           <View style={styles.tripInviteBanner}>
             <UserPlus size={14} color={color.signal} />
             <Text style={styles.tripInviteBannerText}>
-              {tripTitle ? `Select someone to invite to ${tripTitle}` : 'Select someone to invite to your trip'}
+              {guests.loading ? 'Checking guest list…' : guests.failed ? 'Could not load the guest list.'
+                : guests.uncertain ? 'Invitation not confirmed.'
+                : guests.canInvite ? `Select someone to invite to ${guests.trip?.title || 'your trip'}`
+                : 'Invitations unavailable for this trip.'}
             </Text>
+            {!guests.loading && (guests.uncertain || guests.failed) && (
+              <Pressable onPress={guests.reload} accessibilityRole="button" hitSlop={8}>
+                <Text style={styles.retry}>{guests.failed ? 'Try again' : 'Check guest list'}</Text>
+              </Pressable>
+            )}
           </View>
         ) : null}
 
@@ -307,12 +313,12 @@ export default function Circle() {
         ) : null}
 
         <View style={styles.tabBar}>
-          <Pressable style={[styles.tab, tab === 'circle' && styles.tabActive]} onPress={() => setTab('circle')}>
+          <Pressable ref={tab === 'circle' ? selectedTab : undefined} testID="circle-tab-circle" style={[styles.tab, tab === 'circle' && styles.tabActive]} onPress={() => setTab('circle')}>
             <Text style={[styles.tabText, tab === 'circle' && styles.tabTextActive]}>
               Following{following.length > 0 ? ` ${following.length}` : ''}
             </Text>
           </Pressable>
-          <Pressable style={[styles.tab, tab === 'followers' && styles.tabActive]} onPress={() => setTab('followers')}>
+          <Pressable ref={tab === 'followers' ? selectedTab : undefined} testID="circle-tab-followers" style={[styles.tab, tab === 'followers' && styles.tabActive]} onPress={() => setTab('followers')}>
             <Text style={[styles.tabText, tab === 'followers' && styles.tabTextActive]}>
               Followers{followers.length > 0 ? ` ${followers.length}` : ''}
             </Text>
@@ -474,9 +480,9 @@ export default function Circle() {
             )}
 
             {/* ── Following / Followers list ── */}
-            {list.map((u) => (
-              <CircleUserRow key={u.id} u={u} reason={circleReason(u, tab)} tripId={tripId} />
-            ))}
+            <MenuFocusScope order={list.map(u => u.id)} fallback={selectedTab}>{list.map((u) => (
+              <CircleUserRow key={u.id} u={u} reason={circleReason(u, tab)} tripId={tripId} guests={guests} />
+            ))}</MenuFocusScope>
             {list.length === 0 && listFailed[tab] && (
               <View style={styles.emptyBox} testID="circle-list-error">
                 <Text style={styles.emptyTitle}>

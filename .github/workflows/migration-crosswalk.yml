@@ -1,0 +1,226 @@
+# Replays the PR 827 and release-branch migration histories in different orders,
+# each on its own throwaway PostgreSQL cluster, and compares the results.
+# No secrets, no Supabase project, no shared database.
+# Evidence and method: docs/qualification/migration-crosswalk-dec18/README.md
+# Started by hand it also runs every database suite, so one command repeats everything:
+#   gh workflow run migration-crosswalk.yml --ref <branch that holds the final migrations>
+name: Migration crosswalk
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/rc-migration-crosswalk', 'rumazi/master-v2-upgrade']
+    paths:
+      - '.github/workflows/migration-crosswalk.yml'
+      # The planner, the shared history and the list of replaced checks: everything the replay itself
+      # reads. The comparison also reads the server code for indirect-tables.csv. That is left out on
+      # purpose, or every server push would start a replay.
+      - 'scripts/src/apply-migrations.ts'
+      # The planner's guard on its target. The planner's own command starts with it.
+      - '.github/scripts/assert-nonprod-supabase.sh'
+      - 'artifacts/api-server/src/lib/ciSupabaseGuard.mjs'
+      - 'artifacts/api-server/src/lib/supabaseTargetPolicy.mjs'
+      - 'artifacts/api-server/baseline/**'
+      - 'artifacts/api-server/scripts/local-db/**'
+      - 'artifacts/api-server/src/scripts/lib/migrationSqlBlocks.ts'
+      - 'artifacts/api-server/src/scripts/lib/postconditionAmendments.ts'
+      - 'artifacts/api-server/src/scripts/lib/serverPrivilegeLimits.ts'
+      - 'artifacts/api-server/src/migrations/**'
+      - 'db/rollback/**'
+      - 'docs/qualification/migration-crosswalk-dec18/**'
+
+permissions:
+  contents: read
+
+# Keep active evidence runs. Only automatic release pushes share a pending
+# slot. Manual replays and other branches remain independent.
+concurrency:
+  group: migration-crosswalk-${{ github.event_name == 'push' && github.ref == 'refs/heads/rumazi/master-v2-upgrade' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  PR827_SHA: 6417cb3cceb2af4a8c5bdc19c330153d2cf5c524
+  CROSSWALK: docs/qualification/migration-crosswalk-dec18
+
+jobs:
+  replay:
+    name: replay and compare on PostgreSQL ${{ matrix.pg }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ['16', '17']
+    env:
+      OUT: ${{ github.workspace }}/crosswalk-out
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            scripts/src
+            scripts/package.json
+            artifacts/api-server/baseline
+            artifacts/api-server/scripts/local-db
+            artifacts/api-server/src
+            !artifacts/api-server/src/test
+            db/rollback
+            docs/qualification/migration-crosswalk-dec18
+            docs/qualification/ci-ledger-dec18.md
+            docs/qualification/rab-finance-reconciliation
+            docs/qualification/rc-capture-withdrawal
+            docs/qualification/rc-notification-cutover
+            artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.PR827_SHA }}
+          path: pr827
+          sparse-checkout: |
+            artifacts/api-server/src/migrations
+            artifacts/api-server/src/routes
+            artifacts/api-server/src/services
+            artifacts/api-server/src/lib
+            artifacts/api-server/src/scripts/lib
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check verifier and suite evidence handling
+        run: node --test "$CROSSWALK"/*.test.mjs
+      - name: Install PostgreSQL ${{ matrix.pg }} and the pinned schema differ
+        shell: bash
+        env:
+          PG: ${{ matrix.pg }}
+        run: |
+          set -euo pipefail
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq "postgresql-$PG" "postgresql-$PG-postgis-3" "postgresql-$PG-cron" >/dev/null &
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/stripe/pg-schema-diff/cmd/pg-schema-diff@v1.0.10
+          wait $!
+          echo "/usr/lib/postgresql/$PG/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # Linux also gives these ports to outgoing connections. One that is still closing stops a server from starting.
+      - name: Keep the ports of the disposable servers free
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54330-54399
+      # Seven clusters, each from its own initdb. No arm copies another's database.
+      - name: Replay all seven orders, each on its own new cluster
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p "$OUT/logs"
+          pids=()
+          bash "$CROSSWALK/run-arm.sh" release 54331 > "$OUT/logs/release.log" 2>&1 & pids+=($!)
+          bash "$CROSSWALK/run-arm.sh" pr827 54332 > "$OUT/logs/pr827.log" 2>&1 & pids+=($!)
+          bash "$CROSSWALK/run-arm.sh" pr827-first 54333 > "$OUT/logs/pr827-first.log" 2>&1 & pids+=($!)
+          bash "$CROSSWALK/run-arm.sh" shared-ci 54334 > "$OUT/logs/shared-ci.log" 2>&1 & pids+=($!)
+          bash "$CROSSWALK/run-arm.sh" release-first 54335 > "$OUT/logs/release-first.log" 2>&1 & pids+=($!)
+          bash "$CROSSWALK/run-arm.sh" merged 54336 > "$OUT/logs/merged.log" 2>&1 & pids+=($!)
+          bash "$CROSSWALK/run-arm.sh" shared-ci-4383 54337 > "$OUT/logs/shared-ci-4383.log" 2>&1 & pids+=($!)
+          rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
+          tail -n 12 "$OUT"/logs/*.log
+          exit $rc
+      # Each step below runs even when an earlier one failed, so one run shows every problem.
+      - name: Run every migration's own final check again on all seven databases
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0; port=54331
+          for arm in release pr827 pr827-first shared-ci release-first merged shared-ci-4383; do
+            LOCAL_DB_URL="postgresql://postgres@127.0.0.1:$port/crosswalk" node "$CROSSWALK/recheck-postconditions.mjs" --arm "$arm" --pr827 pr827 --out "$OUT" || rc=1
+            port=$((port + 1))
+          done
+          exit $rc
+      # Decision D1 keeps four privileges away from the server role. This runs what the server does
+      # with those tables, and lists the database code that would need them.
+      - name: Check what the server needs of the privileges that PR 827 takes away
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0; port=54331
+          for arm in release pr827 pr827-first shared-ci release-first merged shared-ci-4383; do
+            LOCAL_DB_URL="postgresql://postgres@127.0.0.1:$port/crosswalk" node "$CROSSWALK/check-service-boundary.mjs" --arm "$arm" --out "$OUT" || rc=1
+            port=$((port + 1))
+          done
+          exit $rc
+      - name: Verify retired switches and private booking sequences on the disposable mixed database
+        run: LOCAL_DB_URL=postgresql://postgres@127.0.0.1:54333/crosswalk node "$CROSSWALK/check-successors.mjs" pr827
+      - name: Compare the results with each other and with the committed evidence
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: node "$CROSSWALK/compare.mjs" --in "$OUT" --out "$OUT/comparison" --release . --pr827 pr827 --recorded "$CROSSWALK/evidence"
+      - name: Regenerate the target verifier and compare it with the committed copy
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          node "$CROSSWALK/make-verifier.mjs" --pr827 pr827/artifacts/api-server/src/migrations --replays "$OUT" > "$OUT/comparison/verify-target.sql"
+          diff "$OUT/comparison/verify-target.sql" "$CROSSWALK/verify-target.sql" || { echo "::error::verify-target.sql is out of date; commit the copy in this run's summary artifact and run again"; exit 1; }
+      - name: Ask the planner about a tree that holds both histories
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: node "$CROSSWALK/plan-merged-tree.mjs" --pr827 pr827/artifacts/api-server/src/migrations --replays "$OUT" --out "$OUT/comparison/merged-tree-plan.json"
+      # The plan copies and a backup start below. Runs 50277011546 and 50278635491 could not start all of
+      # them beside seven servers on PostgreSQL 17, so stop the three that nothing reads again.
+      - name: Stop the databases that no later step reads
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          rc=0
+          for arm in pr827 merged shared-ci-4383; do pg_ctl -D "$(echo "$RUNNER_TEMP/crosswalk-$arm."*/data)" -m fast -w stop || rc=1; done
+          df -h "$RUNNER_TEMP"; free -m
+          exit $rc
+      # The orders above call the planner's functions. This starts its program on an eighth cluster, from
+      # a tree with both histories, and has to end where the merged order ended.
+      - name: Run the planner's own command on the merged tree
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0
+          bash "$CROSSWALK/run-arm.sh" planner-command 54338 2>&1 | tee "$OUT/logs/planner-command.log" | tail -n 20 || rc=1
+          pg_ctl -D "$(echo "$RUNNER_TEMP/crosswalk-planner-command."*/data)" -m fast -w stop || rc=1
+          node "$CROSSWALK/compare-command.mjs" --in "$OUT" || rc=1
+          exit $rc
+      # What a schema differ would do to make each mixed database look like a clean
+      # release. Plan only: the output is evidence, and nothing here runs it.
+      - name: Plan-only schema diff
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash "$CROSSWALK/plan-diffs.sh"
+      - name: Rehearse the existing rollback files, then the restore, on the disposable shared-CI replay
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          LOCAL_DB_URL: postgresql://postgres@127.0.0.1:54334/crosswalk
+        run: node "$CROSSWALK/rehearse-rollback.mjs" --out "$OUT" --recorded "$CROSSWALK/evidence"
+      # The small results, so a reader need not download every full catalog.
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: crosswalk-summary-pg${{ matrix.pg }}
+          path: |
+            crosswalk-out/comparison
+            crosswalk-out/pg-schema-diff
+            crosswalk-out/logs
+            crosswalk-out/*/verify-*.txt
+            crosswalk-out/*/scenarios.json
+            crosswalk-out/*/proposals.json
+            crosswalk-out/*/service-boundary.json
+            crosswalk-out/*/result.json
+            crosswalk-out/shared-ci/verifier-tamper.json
+            crosswalk-out/shared-ci/verifier-rows-*.json
+            crosswalk-out/shared-ci/rollback-rehearsal.json
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: crosswalk-pg${{ matrix.pg }}
+          path: crosswalk-out
+          if-no-files-found: error
+          retention-days: 30
+
+  suites:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    uses: ./.github/workflows/migration-crosswalk-suites.yml

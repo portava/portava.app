@@ -48,6 +48,8 @@ function makeFakeClient() {
           return obj;
         },
         eq()                      { return obj; },
+        order()                   { return obj; },
+        limit()                   { return obj; },
         maybeSingle: async () => ({ data: null, error: null }),
         single: async () => ({
           data: { id: REPORT_ID },
@@ -107,7 +109,7 @@ describe("POST /api/moderation/report — imageUrl field", () => {
   });
 
   afterEach(async () => {
-    _setTestClient(null as any);
+    _setTestClient(null, false);
     await closeServer(server);
   });
 

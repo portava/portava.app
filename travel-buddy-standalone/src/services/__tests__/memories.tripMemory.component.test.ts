@@ -12,14 +12,26 @@
  * Run with: pnpm test:component
  */
 
-// NOTE: intentionally exhaustive — apiToken reaches the Supabase auth session,
-// which this suite does not exercise.
+import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
+import { emitObservedAuthEvent, observedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession, disposeObservedOwnerSession } from './observedOwnerSessionFixture.ts';
+// NOTE: intentionally exhaustive — simulate the SDK only, keep the real owner observer.
+jest.mock('../../lib/supabase.ts', () => require('./observedAuthStub.ts'));
 jest.mock('../apiToken.ts', () => ({
-  freshToken: async () => 'test-token',
+  ...jest.requireActual('../apiToken.ts'), freshToken: async () => mockToken,
 }));
 
 import { createTripMemory, getTripMemory, _resetMemoryOperationIds } from '../memories.ts';
 
+const viewer = '11111111-1111-4111-8111-111111111111';
+const mid = '22222222-2222-4222-8222-222222222222';
+let mockToken: string;
+const access = () => ({ viewerId:viewer, signal:new AbortController().signal, isCurrent:()=>true });
+beforeEach(() => {
+  setDiscoveryViewerFromSession(viewer);
+  seedObservedOwnerSession(viewer,'initial');
+  mockToken = observedOwnerAccessToken(viewer,'initial');
+});
+afterEach(disposeObservedOwnerSession);
 const TRIP = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
 function captureFetch(reply: { ok: boolean; status: number; body: unknown } | Error) {
@@ -52,10 +64,10 @@ describe('trip Memory client', () => {
   });
 
   it('a create the server answers with the existing Memory says so', async () => {
-    captureFetch({ ok: true, status: 200, body: { memory: { id: 'mem-1' }, taggedCount: 0, existing: true } });
+    captureFetch({ ok: true, status: 200, body: { memory: { id: mid, ownerId:viewer, tripId:TRIP, state:'draft' }, taggedCount: 0, existing: true } });
     const r = await createTripMemory(TRIP);
     expect(r.ok).toBe(true);
-    expect(r.ok && r.memory.id).toBe('mem-1');
+    expect(r.ok && r.memory.id).toBe(mid);
     expect(r.ok && r.existing).toBe(true);
   });
 
@@ -80,5 +92,65 @@ describe('trip Memory client', () => {
     captureFetch(new TypeError('Network request failed'));
     const offline = await getTripMemory(TRIP);
     expect(offline.ok === false && offline.kind).toBe('network_unreachable');
+  });
+});
+
+describe('Trip Memory read and create scope', () => {
+  const originalFetch = global.fetch;
+  const base = process.env.EXPO_PUBLIC_API_BASE_URL;
+  beforeEach(() => { process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test'; _resetMemoryOperationIds(); });
+  afterEach(() => {
+    global.fetch=originalFetch;
+    if(base === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+    else process.env.EXPO_PUBLIC_API_BASE_URL=base;
+  });
+  const item={id:mid, tripId:TRIP,ownerId:viewer,state:'draft'};
+  it('cannot follow a wrong trip, retired record, bad ID or unverified owner', async () => {
+    for(const changed of [{tripId:viewer},{id:'../new'},{state:'removed'},{ownerId:mid},{owner:{id:mid}},{state:'deleted'}]) {
+      captureFetch({ok:true,status:200,body:{memory:{...item,...changed}}});
+      expect((await getTripMemory(TRIP,access())).ok).toBe(false);
+      expect((await createTripMemory(TRIP,undefined,access())).ok).toBe(false);
+    }
+  });
+  it('accepts published crew material only for the expected trip and author', async () => {
+    const memory={...item,state:'published',ownerId:mid};
+    captureFetch({ok:true,status:200,body:{memory}});
+    expect((await getTripMemory(TRIP,access(),mid)).ok).toBe(true);
+    expect((await getTripMemory(TRIP,access(),viewer)).ok).toBe(false);
+    expect((await createTripMemory(TRIP,undefined,access())).ok).toBe(false);
+  });
+  it('does not send on a retired visit or a different credential', async()=>{
+    const calls=captureFetch({ok:true,status:200,body:{memory:item}});
+    const closed={...access(),isCurrent:()=>false};
+    expect((await getTripMemory(TRIP,closed)).ok).toBe(false);
+    expect((await createTripMemory(TRIP,null,closed)).ok).toBe(false);
+    mockToken=observedOwnerAccessToken(viewer,'next');
+    expect((await createTripMemory(TRIP,null,access())).ok).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+  it('reuses the operation for one viewer, never after another login', async()=>{
+    const calls=captureFetch({ok:false,status:503,body:{error:'degraded_unavailable'}});
+    await createTripMemory(TRIP,null,access()); await createTripMemory(TRIP,null,access());
+    emitObservedAuthEvent('SIGNED_IN',observedOwnerSession(viewer,'next'));
+    mockToken=observedOwnerAccessToken(viewer,'next');
+    await createTripMemory(TRIP,null,access());
+    expect(calls).toHaveLength(3);
+    expect(keyOf(calls[0]!)).toBe(keyOf(calls[1]!));
+    expect(keyOf(calls[1]!)).not.toBe(keyOf(calls[2]!));
+    expect(calls[0]!.init.cache).toBe('no-store');
+  });
+  it('requires the current owner response for a creation offer after a transfer', async()=>{
+    const masked = {error:'not_found', message:'No memory for this trip'};
+    captureFetch({ok:false,status:404,body:masked});
+    expect(await getTripMemory(TRIP,access(),viewer)).toMatchObject({ok:false,kind:'db_error'});
+    captureFetch({ok:false,status:404,body:{...masked,reason:'trip_memory_absent'}});
+    expect(await getTripMemory(TRIP,access(),viewer)).toMatchObject({ok:false,kind:'not_found'});
+  });
+  it('does not turn an unrelated or malformed 404 into a create prompt', async()=>{
+    for (const body of [{}, {error:'not_found',message:'Trip not found'}, {error:'forbidden'}]) {
+      captureFetch({ok:false,status:404,body});
+      const result=await getTripMemory(TRIP,access());
+      expect(!result.ok && result.kind).not.toBe('not_found');
+    }
   });
 });

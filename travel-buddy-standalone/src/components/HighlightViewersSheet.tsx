@@ -50,13 +50,13 @@ export function HighlightViewersSheet({ visible, highlightId, onClose }: Props) 
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable style={s.backdrop} onPress={onClose} accessible={false} importantForAccessibility="no" />
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View style={s.grab} />
         <View style={s.head}>
           <Text style={s.title}>{failed ? '👁 Viewers' : `👁 ${viewers.length} viewer${viewers.length !== 1 ? 's' : ''}`}</Text>
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn}>
+          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close viewers">
             <X size={18} color={color.ink} />
           </Pressable>
         </View>

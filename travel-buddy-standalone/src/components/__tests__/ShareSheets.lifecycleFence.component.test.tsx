@@ -9,6 +9,7 @@ import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useI
 const mockGetSession = jest.fn();
 const mockThreads = jest.fn();
 const mockOpenThread = jest.fn();
+const mockCanShare = jest.fn(async () => true);
 const mockSend = jest.fn();
 const mockPost = jest.fn();
 const mockClose = jest.fn();
@@ -54,6 +55,7 @@ jest.mock('../../services/messaging.ts', () => { return {
   sendMessage: (...args: unknown[]) => mockSend(...args),
 }; });
 jest.mock('../../services/posts.ts', () => { return {
+  capturePostShare: () => ({ check: mockCanShare, isCurrent: () => true }),
   getPostById: (...args: unknown[]) => mockPost(...args),
 }; });
 jest.mock('../../features/telegraph/sharing/shareApi.ts', () => { return {
@@ -384,4 +386,24 @@ it('ShareSheet does not use an old post preview after the source changes', async
   await fireEvent.press(ui.getByText('Current thread')); await fireEvent.press(ui.getByText('Send'));
   expect(JSON.parse(mockSend.mock.calls[0][1])).toEqual({ postId: 'new-source' });
   expect(mockPost).not.toHaveBeenCalled();
+});
+
+it('does not open a new direct chat for a post that can no longer be shared', async () => {
+  await open('ShareSheet'); await search('alice');
+  await act(async () => { searches[0].resolve(response([user('Alice')])); });
+  mockCanShare.mockResolvedValueOnce(false);
+  await fireEvent.press(ui.getByText('Alice'));
+  expect(mockOpenThread).not.toHaveBeenCalled();
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(mockClose).not.toHaveBeenCalled();
+});
+
+it('checks the source again if it was withdrawn while the direct chat opened', async () => {
+  await open('ShareSheet'); await search('alice');
+  await act(async () => { searches[0].resolve(response([user('Alice')])); });
+  mockCanShare.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  await fireEvent.press(ui.getByText('Alice'));
+  expect(mockOpenThread).toHaveBeenCalledWith('Alice');
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(mockClose).not.toHaveBeenCalled();
 });

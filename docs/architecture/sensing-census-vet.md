@@ -63,7 +63,7 @@ S17 *"TLS in transit and encrypted storage at rest"*:
 
 - **Deployment half — genuinely unverifiable from the tree**, as the census says: TLS termination and
   Supabase at-rest encryption are platform facts.
-- **Code half — answerable, and BUILT.** `app.ts:26` `app.use(helmet())` sets
+- **Code half — answerable, and BUILT.** `app.ts:27` `app.use(helmet())` sets
   `Strict-Transport-Security` by default (helmet's HSTS is on unless disabled). And the World
   Intelligence store's own at-rest control is application-level: `contributor_token` and `group_token`
   are HMACs under a server pepper (`lib/sensingAnonStore.ts`), the device secret is never stored, and
@@ -231,7 +231,7 @@ contract and its tests, so a future feature pipeline meets a guarded engine.
 | S51 | NB | **BC** (inputs unproduced) | `vibeInference.ts` |
 | S52 | NB | **BC** | `vibeInference.ts` |
 | S26, S112, S125, S49 | BW | BW, improved | anonymous halves closed; canonical FK / Map coverage remain |
-| S17 | CV | CV (code half BC) | `app.ts:26`, peppered tokens |
+| S17 | CV | CV (code half BC) | `app.ts:27`, peppered tokens |
 | S43, S53, S59, S64 | NB/BW | would become BC | **Map sibling, uncommitted** — not counted below |
 
 **Recomputed over 127:** BUILT-AND-CORRECT **78** (was 65) → **CORRECT 61.4 %**; CONSTRUCTED

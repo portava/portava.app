@@ -75,7 +75,7 @@ function ReviewCard({ review, currentUserId, onReport }: {
           <Text style={s.reviewDate}>{new Date(review.createdAt).toLocaleDateString()}</Text>
         </View>
         {!review.anonymous && review.reviewer ? (
-          <UserIdentityLink
+          <UserIdentityLink groupIdentityText
             userId={review.reviewer.id}
             handle={review.reviewer.handle}
             currentUserId={currentUserId}

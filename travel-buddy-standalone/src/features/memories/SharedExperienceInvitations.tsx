@@ -18,6 +18,8 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
+import { useSharedDecision } from './useSharedDecision.ts';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { useSession } from '../../context/SessionContext.tsx';
 import { getUserMemories, type Memory } from '../../services/memories.ts';
@@ -31,23 +33,28 @@ type State = { s: 'loading' } | { s: 'hidden' } | { s: 'error'; message: string 
 type Picker = { s: 'closed' } | { s: 'loading'; invitationId: string } | { s: 'error'; invitationId: string } | { s: 'open'; invitationId: string; memories: Memory[] };
 
 /** The signed-in person's pending invitations; nothing when signed out. */
-export function SharedExperienceInvitations() {
+export function SharedExperienceInvitations({ access }: { access: MemoryDetailAccess }) {
   const { userId } = useSession();
-  return userId ? <InvitationsList viewerId={userId} /> : null;
+  return userId === access.viewerId && access.isCurrent() ? <InvitationsList access={access} /> : null;
 }
 
-function InvitationsList({ viewerId }: { viewerId: string }) {
+function InvitationsList({ access }: { access: MemoryDetailAccess }) {
+  const { viewerId } = access;
   const [state, setState] = useState<State>({ s: 'loading' });
   const [picker, setPicker] = useState<Picker>({ s: 'closed' });
-  const [notice, setNotice] = useState<string | null>(null);
-  const inFlight = useRef(false);
+  const pickerRead = useRef(0);
 
   const load = useCallback(async () => {
+    if (!access.isCurrent()) return;
+    pickerRead.current++;
+    setPicker({ s: 'closed' });
     setState({ s: 'loading' });
-    const r = await listSharedInvitations();
+    const r = await listSharedInvitations(access);
+    if (!access.isCurrent()) return;
     if (!r.ok && r.kind === 'feature_disabled') {
       // Switched off: the ways in are gone, the ways out are not (H53).
-      const x = await listMySharedExits();
+      const x = await listMySharedExits(access);
+      if (!access.isCurrent()) return;
       if (!x.ok) { setState(x.kind === 'feature_disabled' ? { s: 'hidden' } : { s: 'error', message: x.message }); return; }
       const e = x.exits;
       setState(e.invitations.length + e.memberships.length + e.hosting.length === 0 ? { s: 'hidden' } : { s: 'exits', exits: e });
@@ -55,33 +62,33 @@ function InvitationsList({ viewerId }: { viewerId: string }) {
     }
     if (!r.ok) { setState({ s: 'error', message: r.message }); return; }
     setState(r.invitations.length === 0 ? { s: 'hidden' } : { s: 'ok', invitations: r.invitations });
-  }, []);
+  }, [access]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const answer = useCallback(async (invitationId: string, accept: boolean, memoryId: string | null) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setNotice(null);
-    try {
-      const r = accept ? await acceptSharedInvitation(invitationId, memoryId) : await declineSharedInvitation(invitationId);
-      setNotice(r.ok ? (accept ? 'You are remembering this together. Your own Memory stays yours.' : 'Declined. You will not be asked again for this Memory.') : r.message);
-      setPicker({ s: 'closed' });
-      await load();
-    } finally {
-      inFlight.current = false;
-    }
-  }, [load]);
+  const decision = useSharedDecision(access, load);
+  const { pending, notice, run } = decision;
+  const answer = (invitationId: string, accept: boolean, memoryId: string | null) => {
+    if (!access.isCurrent() || pending) return;
+    pickerRead.current++;
+    setPicker({ s: 'closed' });
+    return accept
+      ? run(() => acceptSharedInvitation(invitationId, memoryId, access), 'You are remembering this together. Your own Memory stays yours.')
+      : run(() => declineSharedInvitation(invitationId, access), 'Declined. You will not be asked again for this Memory.');
+  };
 
   const openPicker = useCallback(async (invitationId: string) => {
+    if (!access.isCurrent() || pending) return;
+    const read = ++pickerRead.current;
     setPicker({ s: 'loading', invitationId });
-    const mine = await getUserMemories(viewerId);
+    const mine = await getUserMemories(viewerId, null, access);
+    if (!access.isCurrent() || read !== pickerRead.current) return;
     if (!mine.ok) { setPicker({ s: 'error', invitationId }); return; }
     setPicker({ s: 'open', invitationId, memories: mine.memories.filter((m) => m.ownerId === viewerId).slice(0, 20) });
-  }, [viewerId]);
+  }, [viewerId, access, pending]);
 
-  if (state.s === 'hidden') return null;
-  if (state.s === 'exits') return <SharedExitsList exits={state.exits} reload={load} />;
+  if (state.s === 'hidden') return notice ? <Text style={s.notice} accessibilityLiveRegion="polite">{notice}</Text> : null;
+  if (state.s === 'exits') return <SharedExitsList exits={state.exits} decision={decision} access={access} />;
   if (state.s === 'loading') return <View style={s.box} testID="shared-invitations-loading"><ActivityIndicator color={color.deep} /></View>;
   if (state.s === 'error') {
     return (
@@ -96,6 +103,7 @@ function InvitationsList({ viewerId }: { viewerId: string }) {
 
   return (
     <View style={s.box} testID="shared-invitations">
+      {pending ? <ActivityIndicator accessibilityLabel="Saving decision" testID="shared-invitations-pending" /> : null}
       <Text style={s.title}>Remember together</Text>
       {state.invitations.map((inv) => (
         <View key={inv.invitationId} style={s.item} testID={`shared-invitation-${inv.invitationId}`}>
@@ -103,15 +111,15 @@ function InvitationsList({ viewerId }: { viewerId: string }) {
             ? `${personLabel(inv.host)} invited you to remember “${inv.memoryTitle}” together.`
             : `${personLabel(inv.host)} invited you to remember a Memory together.`}</Text>
           <View style={s.actions}>
-            <Pressable testID={`shared-invitation-accept-${inv.invitationId}`} style={s.button} accessibilityRole="button"
+            <Pressable disabled={pending} testID={`shared-invitation-accept-${inv.invitationId}`} style={s.button} accessibilityRole="button"
               onPress={() => void answer(inv.invitationId, true, null)}>
               <Text style={s.buttonText}>Accept</Text>
             </Pressable>
-            <Pressable testID={`shared-invitation-link-${inv.invitationId}`} style={s.secondary} accessibilityRole="button"
+            <Pressable disabled={pending} testID={`shared-invitation-link-${inv.invitationId}`} style={s.secondary} accessibilityRole="button"
               onPress={() => void openPicker(inv.invitationId)}>
               <Text style={s.link}>Accept and link my Memory</Text>
             </Pressable>
-            <Pressable testID={`shared-invitation-decline-${inv.invitationId}`} style={s.secondary} accessibilityRole="button"
+            <Pressable disabled={pending} testID={`shared-invitation-decline-${inv.invitationId}`} style={s.secondary} accessibilityRole="button"
               onPress={() => void answer(inv.invitationId, false, null)}>
               <Text style={s.link}>Decline</Text>
             </Pressable>
@@ -123,7 +131,7 @@ function InvitationsList({ viewerId }: { viewerId: string }) {
                   : (
                     <View testID={`shared-invitation-picker-${inv.invitationId}`}>
                       {picker.memories.map((m) => (
-                        <Pressable key={m.id} testID={`shared-invitation-pick-${m.id}`} style={s.secondary} accessibilityRole="button"
+                        <Pressable disabled={pending} key={m.id} testID={`shared-invitation-pick-${m.id}`} style={s.secondary} accessibilityRole="button"
                           onPress={() => void answer(inv.invitationId, true, m.id)}>
                           <Text style={s.link}>{m.title?.trim() || 'Untitled memory'}</Text>
                         </Pressable>
@@ -144,33 +152,23 @@ function InvitationsList({ viewerId }: { viewerId: string }) {
  * Leave and End confirm first, as on the Memory screen; Decline is final for
  * that Memory, as it always is.
  */
-function SharedExitsList({ exits, reload }: { exits: SharedExits; reload: () => Promise<void> }) {
-  const [notice, setNotice] = useState<string | null>(null);
-  const inFlight = useRef(false);
-  const run = useCallback(async (work: () => Promise<{ ok: boolean; message?: string }>, done: string) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setNotice(null);
-    try {
-      const r = await work();
-      setNotice(r.ok ? done : (r.message ?? 'That did not work. Please try again.'));
-      if (r.ok) await reload();
-    } finally {
-      inFlight.current = false;
-    }
-  }, [reload]);
+function SharedExitsList({ exits, decision, access }: {
+  exits: SharedExits; decision: ReturnType<typeof useSharedDecision>; access: MemoryDetailAccess;
+}) {
+  const { pending, notice, run } = decision;
   const confirmThen = (title: string, message: string, action: string, work: () => void) =>
     Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: action, style: 'destructive', onPress: work }]);
 
   return (
     <View style={s.box} testID="shared-exits">
+      {pending ? <ActivityIndicator accessibilityLabel="Saving decision" testID="shared-exits-pending" /> : null}
       <Text style={s.title}>Remember together</Text>
       <Text style={s.body}>Remembering together is switched off right now. You can still step out of anything you are part of.</Text>
       {exits.invitations.map((i) => (
         <View key={i.invitationId} style={s.item}>
           <Text style={s.body}>An invitation to remember a Memory together is waiting for your answer.</Text>
-          <Pressable testID={`shared-exit-decline-${i.invitationId}`} style={s.secondary} accessibilityRole="button"
-            onPress={() => void run(() => declineSharedInvitation(i.invitationId), 'Declined. You will not be asked again for this Memory.')}>
+          <Pressable disabled={pending} testID={`shared-exit-decline-${i.invitationId}`} style={s.secondary} accessibilityRole="button"
+            onPress={() => void run(() => declineSharedInvitation(i.invitationId, access), 'Declined. You will not be asked again for this Memory.')}>
             <Text style={s.link}>Decline</Text>
           </Pressable>
         </View>
@@ -178,9 +176,9 @@ function SharedExitsList({ exits, reload }: { exits: SharedExits; reload: () => 
       {exits.memberships.map((m) => (
         <View key={m.experienceId} style={s.item}>
           <Text style={s.body}>You are remembering a Memory together with others.</Text>
-          <Pressable testID={`shared-exit-leave-${m.experienceId}`} style={s.secondary} accessibilityRole="button"
+          <Pressable disabled={pending} testID={`shared-exit-leave-${m.experienceId}`} style={s.secondary} accessibilityRole="button"
             onPress={() => confirmThen('Leave this shared memory?', 'Your own Memory stays yours. You will no longer be part of it.', 'Leave',
-              () => void run(() => leaveSharedExperience(m.experienceId), 'You left. Your own Memory stays yours.'))}>
+              () => void run(() => leaveSharedExperience(m.experienceId, access), 'You left. Your own Memory stays yours.'))}>
             <Text style={s.link}>Leave</Text>
           </Pressable>
         </View>
@@ -188,9 +186,9 @@ function SharedExitsList({ exits, reload }: { exits: SharedExits; reload: () => 
       {exits.hosting.map((h) => (
         <View key={h.hostMemoryId} style={s.item}>
           <Text style={s.body}>One of your Memories is being remembered together, or has an invitation waiting.</Text>
-          <Pressable testID={`shared-exit-end-${h.hostMemoryId}`} style={s.secondary} accessibilityRole="button"
+          <Pressable disabled={pending} testID={`shared-exit-end-${h.hostMemoryId}`} style={s.secondary} accessibilityRole="button"
             onPress={() => confirmThen('End this for everyone?', 'Everyone keeps their own Memory. The shared link and any waiting invitations are removed.', 'End',
-              () => void run(() => endSharedExperience(h.hostMemoryId), 'Ended. Everyone keeps their own Memory.'))}>
+              () => void run(() => endSharedExperience(h.hostMemoryId, access), 'Ended. Everyone keeps their own Memory.'))}>
             <Text style={s.link}>End for everyone</Text>
           </Pressable>
         </View>

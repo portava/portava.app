@@ -1,6 +1,8 @@
 import React from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
+import { holdAnnouncements } from './menuAnnouncements.ts';
 
 interface Props {
   visible: boolean;
@@ -8,22 +10,33 @@ interface Props {
   isMuted: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  onDismiss?: () => void;
   loading?: boolean;
+  failed?: boolean;
 }
 
-export function MuteUserSheet({ visible, displayName, isMuted, onConfirm, onCancel, loading }: Props) {
+export function MuteUserSheet({ visible, displayName, isMuted, onConfirm, onCancel, onDismiss, loading, failed }: Props) {
+  const sheet = useSheetFocus(holdAnnouncements);
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Text style={styles.title}>{isMuted ? 'Unmute' : 'Mute'} {displayName}?</Text>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} onShow={sheet.onShow} onDismiss={onDismiss}>
+      <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+          <Text ref={sheet.title} accessibilityRole="header" style={styles.title}>{isMuted ? 'Unmute' : 'Mute'} {displayName}?</Text>
           <Text style={styles.body}>
             {isMuted
               ? "You'll start seeing their posts and activity again."
               : "Their posts and activity won't appear in your feeds. They won't know."}
           </Text>
+          {failed && !loading ? (
+            <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.body}>
+              Could not confirm the change. Check your settings or try again.
+            </Text>
+          ) : null}
           <Pressable
             style={[styles.btn, styles.action, loading && styles.btnDisabled]}
+            accessibilityRole="button"
+            accessibilityLabel={isMuted ? 'Unmute' : 'Mute'}
+            accessibilityState={{ busy: !!loading, disabled: !!loading }}
             onPress={onConfirm}
             disabled={loading}
           >
@@ -31,8 +44,8 @@ export function MuteUserSheet({ visible, displayName, isMuted, onConfirm, onCanc
               {loading ? (isMuted ? 'Unmuting…' : 'Muting…') : (isMuted ? 'Unmute' : 'Mute')}
             </Text>
           </Pressable>
-          <Pressable style={styles.btn} onPress={onCancel}>
-            <Text style={styles.cancelText}>Cancel</Text>
+          <Pressable accessibilityRole="button" style={styles.btn} onPress={onCancel}>
+            <Text style={styles.cancelText}>{loading ? 'Close' : 'Cancel'}</Text>
           </Pressable>
         </Pressable>
       </Pressable>

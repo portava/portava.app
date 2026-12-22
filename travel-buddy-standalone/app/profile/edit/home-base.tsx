@@ -189,7 +189,11 @@ export default function HomeBaseScreen() {
             </Text>
           </Pressable>
           <View style={st.locationActions}>
-            <Pressable style={st.locationBtn} onPress={fillHomeFromGps} disabled={gpsLoadingHome}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Use my current location"
+              accessibilityState={{ busy: Boolean(gpsLoadingHome) }}
+              style={st.locationBtn} onPress={fillHomeFromGps} disabled={gpsLoadingHome}>
               {gpsLoadingHome
                 ? <ActivityIndicator size="small" color={PP.ink} />
                 : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}
@@ -222,7 +226,11 @@ export default function HomeBaseScreen() {
             returnKeyType="done"
           />
           <View style={st.locationActions}>
-            <Pressable style={st.locationBtn} onPress={fillCurrentFromGps} disabled={gpsLoadingCurrent}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Use my current location"
+              accessibilityState={{ busy: Boolean(gpsLoadingCurrent) }}
+              style={st.locationBtn} onPress={fillCurrentFromGps} disabled={gpsLoadingCurrent}>
               {gpsLoadingCurrent
                 ? <ActivityIndicator size="small" color={PP.ink} />
                 : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}

@@ -73,7 +73,7 @@ export default function EventInvitesScreen() {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Event Invites</Text>
@@ -143,6 +143,9 @@ export default function EventInvitesScreen() {
                 )}
                 <View style={styles.actions}>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Accept"
+                    accessibilityState={{ busy: Boolean(busy) }}
                     style={[styles.acceptBtn, busy && { opacity: 0.6 }]}
                     onPress={() => handleAccept(invite)}
                     disabled={busy}

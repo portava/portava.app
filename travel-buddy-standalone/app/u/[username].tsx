@@ -4,7 +4,7 @@ import {
   Alert, Modal, TextInput, Platform, Animated, RefreshControl,
 } from 'react-native';
 import PassportDocumentScreen from '../passport/[username]';
-import { useLocalSearchParams, useFocusEffect, router } from 'expo-router';
+import { Redirect, useLocalSearchParams, useFocusEffect, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, Users, UserCheck, UserPlus, UserMinus, Clock,
@@ -36,6 +36,7 @@ import { blockUser, getBlockStatus, unblockUser } from '../../src/services/block
 import { muteUser, unmuteUser, getMuteStatus } from '../../src/services/mutes';
 import { saveProfile, unsaveProfile, getSaveStatus } from '../../src/services/saves';
 import { submitReport, type ReportReason } from '../../src/services/reports';
+import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { ReportSheet } from '../../src/components/ReportSheet';
 import { HostReviewsSummary } from '../../src/components/profile/HostReviewsSummary';
 import { getPublicShowcase, type ShowcaseStamp } from '../../src/services/stampShowcase';
@@ -49,7 +50,7 @@ import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 import { useMilestoneCelebration } from '../../src/hooks/useMilestoneCelebration';
 import { TenKStampsBadge } from '../../src/components/TenKStampsBadge';
 import { errorCopy } from '../../src/lib/errorCopy';
-
+import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 type Tab = 'postcards' | 'activity' | 'stamps' | 'map' | 'about';
 const TABS: { key: Tab; label: string; Icon: LucideIcon }[] = [
   { key: 'postcards', label: 'Postcards', Icon: ImageIcon },
@@ -166,7 +167,7 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 // ── Message button ───────────────────────────────────────────────────────────
 
 function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
-  const { verdict, loading, send } = useMessagePermission(isOwn ? null : userId);
+  const { verdict, loading, send, isCurrent, error, reload } = useMessagePermission(isOwn ? null : userId);
   const [showComposer, setShowComposer] = useState(false);
   const [previewText, setPreviewText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -175,6 +176,9 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 
   if (isOwn || !userId) return null;
   if (loading) return null;
+  if (error) return <Pressable accessibilityRole="button" style={st.actionBtn} onPress={reload}>
+    <Text style={st.btnText}>Retry message access</Text>
+  </Pressable>;
 
   if (verdict === 'denied') {
     return (
@@ -191,8 +195,10 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
         style={[st.actionBtn, st.msgBtnStyle, opening && { opacity: 0.65 }]}
         disabled={opening}
         onPress={async () => {
+          if (!isCurrent()) return;
           setOpening(true);
           const res = await openDirectThread(userId);
+          if (!isCurrent()) return;
           setOpening(false);
           if (res.ok && res.data?.threadId) {
             router.push(`/messages/${res.data.threadId}?threadType=direct&otherUserId=${encodeURIComponent(userId)}` as any);
@@ -232,7 +238,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
             <View style={st.modalCard}>
               <View style={st.modalHeader}>
                 <Text style={st.modalTitle}>Send a message request</Text>
-                <Pressable onPress={() => setShowComposer(false)} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close message request" onPress={() => setShowComposer(false)} hitSlop={8}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -252,6 +258,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
                 onPress={async () => {
                   setBusy(true);
                   const res = await send(previewText.trim() || undefined);
+                  if (!isCurrent()) return;
                   setBusy(false);
                   if (res.ok) {
                     setSent(true);
@@ -292,6 +299,8 @@ function KebabMenu({
   userId, name, handle, onBlocked,
 }: { userId: string; name: string | null; handle: string | null; onBlocked: () => void }) {
   const [open, setOpen] = useState(false);
+  const menuFocus = useMenuFocusReturn(open);
+  const dismissMenu = () => { menuFocus.request(); setOpen(false); };
   const [blocking, setBlocking] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
@@ -372,18 +381,22 @@ function KebabMenu({
 
   return (
     <>
-      <Pressable hitSlop={12} onPress={() => setOpen(true)} style={{ padding: 4 }} disabled={blocking}>
+      <Pressable ref={menuFocus.opener} accessibilityRole="button" accessibilityLabel="More options"
+        accessibilityState={{ expanded: open, busy: blocking }}
+        hitSlop={12} onPress={() => setOpen(true)} style={{ padding: 4 }} disabled={blocking}>
         {blocking
           ? <ActivityIndicator size="small" color={color.mute} />
           : <MoreVertical size={20} color={color.mute} />}
       </Pressable>
 
       {/* Dropdown menu */}
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={st.menuOverlay} onPress={() => setOpen(false)}>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={dismissMenu} onDismiss={menuFocus.onDismiss}>
+        <View style={st.menuOverlay} accessibilityViewIsModal onAccessibilityEscape={dismissMenu}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Close profile menu" onPress={dismissMenu} />
           <View style={st.menuCard}>
             <Pressable
               style={st.menuItem}
+              accessibilityRole="button" accessibilityState={{ selected: isSaved, busy: statusLoading || busy === 'save' }}
               onPress={handleSaveToggle}
               disabled={statusLoading || busy === 'save'}
             >
@@ -396,6 +409,7 @@ function KebabMenu({
             </Pressable>
             <Pressable
               style={[st.menuItem, st.menuItemBorder]}
+              accessibilityRole="button" accessibilityState={{ selected: isMuted, busy: statusLoading || busy === 'mute' }}
               onPress={handleMuteToggle}
               disabled={statusLoading || busy === 'mute'}
             >
@@ -404,16 +418,16 @@ function KebabMenu({
                 : <BellOff size={16} color={color.mute} />}
               <Text style={st.menuItemText}>{isMuted ? 'Unmute' : 'Mute'}</Text>
             </Pressable>
-            <Pressable style={[st.menuItem, st.menuItemBorder]} onPress={handleReport}>
+            <Pressable style={[st.menuItem, st.menuItemBorder]} accessibilityRole="button" onPress={handleReport}>
               <Flag size={16} color={color.warn} />
               <Text style={[st.menuItemText, { color: color.warn }]}>Report</Text>
             </Pressable>
-            <Pressable style={[st.menuItem, st.menuItemBorder]} onPress={handleBlock}>
+            <Pressable style={[st.menuItem, st.menuItemBorder]} accessibilityRole="button" onPress={handleBlock}>
               <ShieldAlert size={16} color={color.signal} />
               <Text style={[st.menuItemText, { color: color.signal }]}>Block user</Text>
             </Pressable>
           </View>
-        </Pressable>
+        </View>
       </Modal>
 
       <ReportSheet
@@ -529,7 +543,10 @@ const buddyCardStyles = StyleSheet.create({
  * document tab bar. Native in-app profile viewing keeps the full social screen.
  */
 export default function PublicPassportScreen() {
-  const { username } = useLocalSearchParams<{ username: string }>();
+  const { username, stamp } = useLocalSearchParams<{ username: string; stamp?: string }>();
+  if (typeof stamp === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(stamp)) {
+    return <Redirect href={{pathname: '/stamp/[stampId]', params: {stampId: stamp}}} />;
+  }
   // BETA: some producers still link /u/<uuid> (saved profile collections,
   // discovery rows for handle-less accounts, older push payloads). Resolve the
   // id to the canonical handle and replace the route before rendering either
@@ -546,7 +563,7 @@ export default function PublicPassportScreen() {
 
 function PublicPassportScreenNative() {
   const { username } = useLocalSearchParams<{ username: string }>();
-  const { userId: currentUserId } = useSession();
+  const { userId: currentUserId, sessionRevision } = useSession();
 
   const { profile, postcards, loading, error, isPrivate, previewProfile, isFriend, friendRequestPending, privateProfileId, notFound, isBlocked, blockedTargetId, postcardSentinel, reload: reloadPassport } = usePublicPassport(username ?? '');
   const [refreshing, setRefreshing] = useState(false);
@@ -768,10 +785,10 @@ function PublicPassportScreenNative() {
     const title = encodeURIComponent(displayName || displayHandle || '');
     router.push(`/${list}?userId=${profile.id}&title=${title}` as any);
   };
-
+  const exitAfterBlock = useExitAfterBlock(username);
   const navHeader = (
     <View style={styles.header}>
-      <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
+      <Pressable onPress={returnFromProfile} accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} hitSlop={8}>
         <ArrowLeft size={22} color={color.ink} />
       </Pressable>
       <Text style={styles.headerTitle} numberOfLines={1}>
@@ -787,10 +804,11 @@ function PublicPassportScreenNative() {
             iconSize={18}
           />
           <KebabMenu
+            key={profile.id}
             userId={profile.id}
             name={social.name}
             handle={social.handle}
-            onBlocked={() => router.back()}
+            onBlocked={exitAfterBlock}
           />
         </View>
       ) : (
@@ -937,7 +955,7 @@ function PublicPassportScreenNative() {
       );
     }
 
-    if (!profile) return null;
+    if (!profile) return <View style={{ flex: 1 }}>{navHeader}</View>;
 
     const countries = new Set([
       ...postcards.map((c) => c.locationCountry).filter(Boolean),
@@ -959,7 +977,7 @@ function PublicPassportScreenNative() {
       : undefined;
 
     return (
-      <ScrollView
+      <PassportScrollView
         style={{ flex: 1, backgroundColor: color.paper }}
         contentContainerStyle={{ paddingTop: 0, paddingBottom: space.xxxl }}
         showsVerticalScrollIndicator={false}
@@ -1050,7 +1068,7 @@ function PublicPassportScreenNative() {
                     : 'Keep exploring!'}
                 </Text>
               </View>
-              <Pressable onPress={onMilestoneDismiss} hitSlop={12}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Dismiss milestone" onPress={onMilestoneDismiss} hitSlop={12}>
                 <X size={16} color="#92400E" />
               </Pressable>
             </Animated.View>
@@ -1096,7 +1114,7 @@ function PublicPassportScreenNative() {
         {!isOwn && profile.id && (
           <View style={styles.actions}>
             <FriendButton userId={profile.id} isOwn={isOwn} />
-            <MessageButton userId={profile.id} isOwn={isOwn} />
+            <MessageButton key={JSON.stringify([currentUserId, sessionRevision, profile.id])} userId={profile.id} isOwn={isOwn} />
           </View>
         )}
 
@@ -1201,7 +1219,7 @@ function PublicPassportScreenNative() {
           )}
         </View>
         <NavBarFiller />
-      </ScrollView>
+      </PassportScrollView>
     );
   };
 
@@ -1392,3 +1410,23 @@ const styles = StyleSheet.create({
 
 // Alias so st.* works in sub-components above
 const st = styles;
+
+// At the tail so no cited line above moves.
+
+/** A profile opened from a shared link is the only screen in the stack. */
+function returnFromProfile() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/(tabs)/');
+}
+
+/**
+ * Leaves the profile once an acknowledged block finds it in front. The answer
+ * can arrive after the person went back or opened another screen; navigating
+ * then would close a screen they did not ask to leave.
+ */
+function useExitAfterBlock(username: string | undefined) {
+  const [blockedName, setBlockedName] = useState<string>();
+  const due = blockedName !== undefined && blockedName === username;
+  useFocusEffect(useCallback(() => { if (due) returnFromProfile(); }, [due]));
+  return () => setBlockedName(username);
+}

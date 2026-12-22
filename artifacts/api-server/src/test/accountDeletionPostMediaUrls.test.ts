@@ -28,7 +28,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 import {
   executeAccountDeletion,
   uploadSiblings,
@@ -75,6 +75,7 @@ function makeClient(opts: {
       upsert(v: any) { q._op = "upsert"; q._values = v; return q; },
       insert(v: any) { q._op = "insert"; q._values = v; return q; },
       eq(c: string, v: any) { q._filters.push(["eq", c, v]); return q; },
+      is(c: string, v: any) { q._filters.push(["is", c, v]); return q; },
       neq(c: string, v: any) { q._filters.push(["neq", c, v]); return q; },
       not(c: string, op: string, v: any) { q._filters.push(["not", c, op, v]); return q; },
       lte(c: string, v: any) { q._filters.push(["lte", c, v]); return q; },
@@ -110,7 +111,8 @@ function makeClient(opts: {
     _storageRemoved: storageRemoved,
     _authDeleted: authDeleted,
     from: (t: string) => builder(t),
-    rpc: async (fn: string, args: Record<string, unknown>) => {
+    async rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === 'erase_account_post') return accountPostFixture(this, rows, args);
       const receipt = authorize(fn, args);
       if (receipt) return receipt;
       ops.push({ table: `rpc:${fn}`, op: "rpc", values: args });
@@ -265,7 +267,7 @@ describe("account deletion — posts.media_urls uploads (no post_media row: main
     ].sort());
   });
 
-  it("an unreadable posts read FAILS the step and warns; the rest of the deletion still runs", async () => {
+  it("an unreadable posts list warns and withholds Auth while posts may remain", async () => {
     const c = makeClient({
       rows: { posts: [{ id: "p1", media_urls: [`${POST_MEDIA_BUCKET}/${IMG}`] }] },
       fail: { "posts.select": "connection reset" },
@@ -276,7 +278,9 @@ describe("account deletion — posts.media_urls uploads (no post_media row: main
     assert.equal(s.ok, false);
     assert.ok(out.warnings.some((w: string) => w.startsWith("post upload objects may remain in storage")),
       JSON.stringify(out.warnings));
-    assert.deepEqual(c._authDeleted, [USER_ID]);
+    assert.equal(stepOf(out, 'tombstone_or_delete_posts').ok, false);
+    assert.equal(out.ok, false);
+    assert.deepEqual(c._authDeleted, []);
   });
 });
 
@@ -317,5 +321,109 @@ describe("account deletion — post_media rows (the shape after #795)", () => {
     const all = removedIn(c, POST_MEDIA_BUCKET);
     assert.deepEqual([...all].sort(), [IMG, `${USER_ID}/1729700000000.feed.jpg`, `${USER_ID}/1729700000000.thumb.jpg`].sort());
     assert.equal(stepOf(out, `delete_storage:${POST_MEDIA_BUCKET}`)?.count, 3);
+  });
+});
+
+describe("account deletion — whose file a name leads to", () => {
+  const THEIRS = `${OTHER_ID}/1729700000000.jpg`;
+  const run = async (rows: Record<string, any[]>) => {
+    const c = makeClient({ rows });
+    return { c, out: await executeAccountDeletion(c, USER_ID, PERMANENT_DELETION_TEST_OPTIONS) };
+  };
+
+  it("keeps a file of somebody else that one of their post_media rows names, and says so", async () => {
+    for (const row of [{ storage_path: THEIRS }, { storage_path: IMG, thumbnail_storage_path: `${OTHER_ID}/1729700000000.thumb.jpg` }, { storage_path: IMG, feed_storage_path: `${OTHER_ID}/1729700000000.feed.jpg` }]) {
+      const { c, out } = await run({ post_media: [{ storage_bucket: POST_MEDIA_BUCKET, ...row }] });
+      assert.equal(out.ok, true, JSON.stringify(out.steps));
+      assert.deepEqual(removedPaths(c).filter((p: string) => p.includes(OTHER_ID)), []);
+      assert.ok(out.warnings.includes("1 post media name(s) lead to a file of somebody else. Those files were kept"), JSON.stringify(out.warnings));
+      assert.equal(stepOf(out, "collect_unclear_paths"), undefined, "nothing of theirs is left behind");
+    }
+  });
+
+  it("does not remove a file that names nobody, and marks the outcome", async () => {
+    for (const path of ["p/1.jpg", `${USER_ID}/../${THEIRS}`]) {
+      const { c, out } = await run({ post_media: [{ storage_bucket: POST_MEDIA_BUCKET, storage_path: path }] });
+      assert.deepEqual(removedPaths(c), [], path);
+      assert.equal(stepOf(out, "collect_unclear_paths").ok, false);
+      assert.ok(out.warnings.some((w: string) => /objects may remain in storage/.test(w)));
+    }
+  });
+
+  const RECORD = "33333333-3333-4333-8333-333333333333", restored = `_recovered/${RECORD}/44444444-4444-4444-8444-444444444444/original.jpg`;
+  const naming = (path: string) => ({ post_media: [{ storage_bucket: POST_MEDIA_BUCKET, storage_path: path }] });
+  it("says nothing about a restored file that went with its media record", async () => {
+    const { c, out } = await run(naming(restored));
+    assert.deepEqual([removedPaths(c), out.warnings, stepOf(out, "check_restored_files").ok], [[], [], true]);
+  });
+
+  it("marks a path that only looks restored", async () => {
+    for (const path of ["_recovered/a/b/original.jpg", `_recovered/${RECORD}/../../${THEIRS}`]) {
+      const { c, out } = await run(naming(path));
+      assert.deepEqual([removedPaths(c), stepOf(out, "collect_unclear_paths").ok], [[], false], path);
+    }
+  });
+
+  it("follows every way our own links are written, and never to another person's file", async () => {
+    const spellings = (path: string) => [
+      `https://x.supabase.co/storage/v1/render/image/public/${POST_MEDIA_BUCKET}/${path}?width=400`,
+      `/storage/v1/render/image/authenticated/${POST_MEDIA_BUCKET}/${path}`,
+      `https://api.example.test/api/media/file/${POST_MEDIA_BUCKET}/${path}?v=1`,
+      `/api/media/file/${POST_MEDIA_BUCKET}/${path}`,
+      `/${POST_MEDIA_BUCKET}/${path}`,
+    ];
+    for (const value of spellings(IMG)) {
+      const { c, out } = await run({ posts: [{ id: "p1", media_urls: [value] }] });
+      assert.ok(removedIn(c, POST_MEDIA_BUCKET).includes(IMG), value);
+      assert.equal(removedIn(c, POST_MEDIA_BUCKET).length, 3, "and its two copies");
+      assert.deepEqual(out.warnings, [], value);
+    }
+    for (const value of spellings(THEIRS)) {
+      const { c, out } = await run({ posts: [{ id: "p1", media_urls: [value] }] });
+      assert.deepEqual([removedPaths(c), out.warnings], [[], []], value);
+    }
+  });
+
+  it("removes both readings of an encoded name", async () => {
+    const { c } = await run({ posts: [{ id: "p1", media_urls: [publicUrl(POST_MEDIA_BUCKET, `memories/${USER_ID}/my%20photo.jpg`)] }] });
+    assert.deepEqual(removedPaths(c).sort(), [`memories/${USER_ID}/my%20photo.jpg`, `memories/${USER_ID}/my photo.jpg`].sort());
+    const escape = await run({ posts: [{ id: "p1", media_urls: [publicUrl(POST_MEDIA_BUCKET, `${USER_ID}/%2E%2E/${THEIRS}`)] }] });
+    assert.ok(removedPaths(escape.c).every((p: string) => !p.includes("..")), "a name that climbs out once decoded is not followed");
+  });
+
+  it("warns about a name that looks like theirs and leads nowhere, and only then", async () => {
+    for (const value of [IMG, `/${IMG}`, `https://x.supabase.co/storage/v1/s3/${POST_MEDIA_BUCKET}/${IMG}`, `${POST_MEDIA_BUCKET}/${USER_ID}%2F1.jpg`]) {
+      const { c, out } = await run({ posts: [{ id: "p1", media_urls: [value] }] });
+      assert.deepEqual(removedPaths(c), [], value);
+      assert.equal(stepOf(out, "collect_unclear_paths")?.error, "1 stored file name(s) lead to no object", value);
+    }
+    for (const value of ["https://images.example/photo.jpg", `https://social.example/u/${USER_ID}`, `${POST_MEDIA_BUCKET}/generated-visuals/event/1/hero.webp`]) {
+      const { out } = await run({ posts: [{ id: "p1", media_urls: [value] }] });
+      assert.equal(stepOf(out, "collect_unclear_paths"), undefined, value);
+    }
+  });
+
+  it("finds the original of an upload that is named only by a copy", async () => {
+    for (const copy of ["1729700000000.feed.jpg", "1729700000000.thumb.jpg"]) {
+      const { c } = await run({ posts: [{ id: "p1", media_urls: [`${POST_MEDIA_BUCKET}/${USER_ID}/${copy}`] }] }), removed = removedIn(c, POST_MEDIA_BUCKET);
+      for (const ending of ["jpg", "png", "webp", "heic", "mp4", "mov", "webm", "thumb.jpg", "feed.jpg", "mov.poster.jpg"]) assert.ok(removed.includes(`${USER_ID}/1729700000000.${ending}`), `${copy} leads to .${ending}`);
+    }
+    const { c } = await run({ posts: [{ id: "p1", media_thumbnail_url: `${POST_MEDIA_BUCKET}/${VID}.poster.jpg` }] });
+    assert.deepEqual(removedIn(c, POST_MEDIA_BUCKET).sort(), [VID, `${VID}.poster.jpg`, `${USER_ID}/1729700000001.feed.jpg`, `${USER_ID}/1729700000001.thumb.jpg`].sort());
+  });
+
+  it("tries every group of a hundred when one is refused", async () => {
+    const paths = Array.from({ length: 250 }, (_, i) => `${USER_ID}/post-x/${i}.jpg`);
+    for (const refused of [0, 1, 2]) {
+      const c = makeClient({ rows: { post_media: paths.map((storage_path) => ({ storage_bucket: POST_MEDIA_BUCKET, storage_path })) } }), from = c.storage.from;
+      let group = 0;
+      (c.storage as any).from = (bucket: string) => ({ remove: async (names: string[]) => {
+        const reply = await from(bucket).remove(names);
+        return group++ === refused ? { data: null, error: { message: "refused" } } : reply;
+      } });
+      const out = await executeAccountDeletion(c, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
+      assert.deepEqual(removedPaths(c).sort(), [...paths].sort(), "all three groups were sent");
+      assert.deepEqual([stepOf(out, `delete_storage:${POST_MEDIA_BUCKET}`).ok, out.warnings.includes("storage objects in post-media may remain")], [false, true]);
+    }
   });
 });

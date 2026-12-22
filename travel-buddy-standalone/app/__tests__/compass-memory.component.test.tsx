@@ -33,9 +33,9 @@ jest.mock('../../src/services/compass', () => ({
 }));
 
 // NOTE: intentional stub — the bottom-inset filler reads safe-area insets, which
-// have no provider under jest; zeroed insets are all this screen needs.
+// have no provider under Jest. Give the header asymmetric device insets.
 jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => ({ top: 37, bottom: 22, left: 9, right: 16 }),
 }));
 
 import CompassMemoryScreen from '../compass-memory.tsx';
@@ -58,6 +58,9 @@ describe('CompassMemoryScreen', () => {
     render(<CompassMemoryScreen />);
     await waitFor(() => expect(screen.getByTestId('memory-p1')).toBeTruthy());
 
+    const root = screen.getByTestId('compass-memory-screen');
+    expect(root).toHaveStyle({ paddingTop: 37, paddingLeft: 9, paddingRight: 16 });
+    expect(root).not.toHaveStyle({ paddingBottom: 22 }); // The scroll filler owns the lower inset.
     expect(screen.getByText('You favour quiet cafes')).toBeTruthy();
     expect(screen.getByText('You know Marta in Lisbon')).toBeTruthy();
     // All five feedback affordances present on a card

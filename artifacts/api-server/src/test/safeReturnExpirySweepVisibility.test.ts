@@ -32,7 +32,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { processExpiredLiveShares } from "../lib/safeReturnScheduler.js";
+import { processExpiredLiveShares, publishSafeReturnStarts } from "../lib/safeReturnScheduler.js";
 
 /** One fake client: the stale-share read, then N update()s with a stated fate. */
 function clientWith(staleIds: string[], updateFate: "ok" | "fail"): any {
@@ -100,4 +100,25 @@ describe("the expiry sweep reports a share it could not expire", () => {
   // argument" from "explicitly nothing" — contorting production so a test can
   // enter a branch. The branch is two lines and returns a constant; it does not
   // earn that.
+});
+
+describe("recovering committed Safe Return start events", () => {
+  it("reports only publication counts and distinguishes failure from an empty batch", async () => {
+    const client = (data: unknown, error?: unknown) => ({
+      async rpc(name: string) {
+        assert.equal(name, "publish_safe_return_starts");
+        return { data, error };
+      },
+    }) as any;
+    for (const batch of [{ published: 0, failed: 0 }, { published: 49, failed: 1 }]) {
+      assert.deepEqual(await publishSafeReturnStarts(client({ ...batch, unexpected: "ignored" })), batch);
+    }
+    for (const reply of [null, {}, { published: -1, failed: 1 }, { published: 50, failed: 1 },
+      { published: "2", failed: 0 }, { published: 1, failed: 0.5 }]) {
+      assert.equal(await publishSafeReturnStarts(client(reply)), null);
+    }
+    assert.equal(await publishSafeReturnStarts(client({ published: 0, failed: 0 }, { code: "57014" })), null);
+    const lost = { rpc: async () => { throw new Error("response lost"); } };
+    assert.equal(await publishSafeReturnStarts(lost as any), null);
+  });
 });

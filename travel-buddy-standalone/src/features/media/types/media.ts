@@ -82,6 +82,8 @@ export interface MediaProjection {
   height?: number | null;
   durationMs?: number | null;
   capturedAt?: string | null;
+  observedAt?: string | null;
+  publishedAt?: string | null;
   observationClass: ObservationClass;
   freshness: FreshnessClass;
   /** Minutes since capture/update when the server computes it (for freshness copy). */
@@ -117,6 +119,8 @@ export interface ProjectionErr {
   ok: false;
   data: null;
   errorKind: ProjectionErrorKind;
+  /** The endpoint explicitly refused access. A missing local token is inconclusive. */
+  accessDenied?: true;
   message: string;
 }
 export type ProjectionResult<T> = ProjectionOk<T> | ProjectionErr;

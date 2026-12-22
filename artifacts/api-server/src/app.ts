@@ -8,7 +8,8 @@ import { fileURLToPath } from "url";
 import { createRequire } from "module";
 import * as Sentry from "@sentry/node";
 import router from "./routes";
-import { logger } from "./lib/logger";
+import { createDiscoveryMenuShadow } from "./lib/masterRanking/reader.js";
+import { logger, requestLogPath } from "./lib/logger";
 import { globalErrorHandler } from "./lib/errorEnvelope";
 import { specAliasRewrite } from "./lib/specAliasRewrite";
 import { BOOT_HRTIME } from "./lib/bootTime";
@@ -23,6 +24,14 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app: Express = express();
+if (process.env.EVENT_MENU_RANKING_MODE === "shadow") {
+  app.locals.masterRankingShadow = createDiscoveryMenuShadow((comparison, diagnostic) => {
+    const summary = comparison.status === "ranked"
+      ? { status: "ranked", selected: comparison.menu.result.items.length, rejections: comparison.menu.rejections }
+      : { status: comparison.status, reason: comparison.reason };
+    logger.info({ ...summary, ...diagnostic }, "Event menu ranking shadow");
+  });
+}
 
 // ── Security headers ──────────────────────────────────────────────────────────
 // Helmet must be the very first middleware so headers are set on every response.
@@ -108,7 +117,7 @@ app.use(
         return {
           id: req.id,
           method: req.method,
-          url: req.url?.split("?")[0],
+          url: requestLogPath(req.url),
         };
       },
       res(res) {

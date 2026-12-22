@@ -54,7 +54,7 @@
 > On its strength I told the owner that Sensing cannot reach 100 % because S17
 > (TLS in transit / at rest) is a deployment fact no code can close. The
 > conclusion holds; the reason was wrong and it was the least important cap.
-> S17 is HALF code-answerable — `app.ts:26` `helmet()` sets HSTS, and the
+> S17 is HALF code-answerable — `app.ts:27` `helmet()` sets HSTS, and the
 > store's at-rest control is application-level (peppered HMAC tokens, the
 > device secret never stored). What actually caps Sensing is
 > **`intel_observations.actor_id NOT NULL REFERENCES profiles(id)`**
@@ -406,7 +406,7 @@ Legend: **BC** BUILT-AND-CORRECT · **BW** BUILT-BUT-WRONG · **NB** NOT-BUILT �
 
 | id | Requirement | V | Evidence / divergence |
 |---|---|---|---|
-| S17 | TLS in transit and encrypted storage at rest | **CV** | `src/app.ts:25` `app.use(helmet())` sets headers, but TLS termination, HSTS enforcement and Supabase at-rest encryption are deployment facts not present in the tree. |
+| S17 | TLS in transit and encrypted storage at rest | **CV** | `src/app.ts:26` `app.use(helmet())` sets headers, but TLS termination, HSTS enforcement and Supabase at-rest encryption are deployment facts not present in the tree. |
 | S18 | Short-lived rotating contribution identifiers; no stable anonymous tracking id | **NB** | Every contribution carries `actor_id`. `presence/domain/transport.ts:35` declares a `subjectEphemeralId` — *"Rotating ephemeral id … never a persistent user id"* — but the module is interface-only with no implementation. |
 | S19 | World-intelligence contribution records carry no permanent `profiles.id` / user FK | **BW** | **The spec's named prohibition, violated by the only contribution table.** `2130_intel_storage.sql:142` — `actor_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE`; same on `intel_evidence:236` and `intel_confirmations:265`. |
 | S20 | Separate contribution eligibility from ingest; ingest receives an opaque short-lived credential | **NB** | `routes/intel.ts` capture authenticates with the ordinary session (`requireUser`) and the actor id *is* the storage key. No credential concept exists. |
@@ -428,7 +428,7 @@ Legend: **BC** BUILT-AND-CORRECT · **BW** BUILT-BUT-WRONG · **NB** NOT-BUILT �
 | S31 | Search for and extend existing consent/session/device-authorization structures rather than duplicating | **BC** | This was actually done, and documented: `2130:15-26` declines four duplicate tables; `intelConsent.ts:4-8` routes through `locationPurposes`' `intel_claim` purpose; `privacyGate.ts:4-14` is deliberately generic *"because building the spec's threshold as a new intel-only module would leave that path publishing at k=1 forever"*. |
 | S32 | Signal Ingest API with schema validation | **BW** | `routes/intel.ts` + `services/intel/IntelCaptureService.ts` + `intelClaimValidators` is a validated capture API — but it ingests **human claims under session identity**, not privacy-reduced device signal features. There is no signal ingest. |
 | S33 | Replay/idempotency protection and rate limiting per credential/device boundary | **BW** | Both exist, both keyed on the account: unique `(actor_id, idempotency_key)` (`2130:196-197`) and `src/lib/intelThrottle.ts`. Per-credential/device is impossible without S18/S20. |
-| S34 | Ingest fails explicitly; never returns a plausible empty world | **BC** | Refusal taxonomies rather than empty returns: `crowdFlowProducer.ts:1067` (`ReadCrowdFlowSignalsResult.refusal` + per-family `familyRefusals`, and *"a caller can tell 'we looked and found nothing' from 'we declined to look'"*), `intelRetentionScheduler.ts:49-58` (`reason: disabled\|no_client\|error`). |
+| S34 | Ingest fails explicitly; never returns a plausible empty world | **BC** | Refusal taxonomies rather than empty returns: `crowdFlowProducer.ts:1067` (`ReadCrowdFlowSignalsResult.refusal` + per-family `familyRefusals`, and *"a caller can tell 'we looked and found nothing' from 'we declined to look'"*), `intelRetentionScheduler.ts:50-59` (`reason: disabled\|no_client\|error`). |
 | S35 | Reject impossible timestamps, malformed precision, invalid purpose scopes, stale credentials | **BW** | Timestamps: `intelContracts.clampObservedAt` plus the DB backstop `CHECK (observed_at <= received_at + interval '60 seconds')` (`2130:186-190`). Malformed values: `intelClaimValidators`. Purpose scopes and credentials: **do not exist**, so two of the four rejections are unimplementable. |
 | S36 | No precise GPS in canonical event payloads | **BC** | `2130:159-163` (attestation, not a coordinate pointer); `2130:230-233` on `intel_evidence.reference` — *"Never raw coordinates: EXIF is stripped upstream and this table must not become a second location store"*; `dataRights.ts:144` marks `distinct_actors` restricted. |
 | S37 | A crew / tour group / bus / duplicated devices are not independent confirmations | **BC** | `intelIndependence.ts:15-46` — units, not actors; three merge detectors; `SYNC_WINDOW_SECONDS = 30` (`:55`). `crowdFlowProducer.ts:41-49`: `maxGroupShare` uses the **union** denominator so *"an actor in several crews cannot dilute the dominant group's share"*. |
@@ -461,7 +461,7 @@ Legend: **BC** BUILT-AND-CORRECT · **BW** BUILT-BUT-WRONG · **NB** NOT-BUILT �
 |---|---|---|---|
 | S55 | Context Kernel assembling canonical entities + world/experience state + user/trip/social + safety/policy, with the nine §18.1 contexts | **BW** | `src/compass/CompassContextEngine.ts:1-19` is an 11-state context machine (safety/booking/arrival/trip/night/private/creator/budget/planning/exploring/normal). It is Compass-local, is not consumed by Map, Wall or Discovery, and has no World, Experience or Attention context. |
 | S56 | Opportunity Engine downstream of the kernel, feeding feature-specific projections | **NB** | No such stage; each surface builds candidates directly. |
-| S57 | Feature clients and React components must not independently calculate crowd, vibe, safety, opportunity, experience value or world-change state | **BC** | The client mirrors the server vocabulary as **data** and computes none of it: `travel-buddy-standalone/src/types/mapObjects.ts` re-declares the kind/priority/source-class tables; per the input-intelligence certification, `components/freshnessDisplay.ts` *"never synthesizes a label the server did not send (mutation-proofed)"*. The only client-side derivation found is `hooks/useActiveLocation.ts:113#function computeFreshness`, which is the viewer's own location, not world state. |
+| S57 | Feature clients and React components must not independently calculate crowd, vibe, safety, opportunity, experience value or world-change state | **BC** | The client mirrors the server vocabulary as **data** and computes none of it: `travel-buddy-standalone/src/types/mapObjects.ts` re-declares the kind/priority/source-class tables; per the input-intelligence certification, `components/freshnessDisplay.ts` *"never synthesizes a label the server did not send (mutation-proofed)"*. The only client-side derivation found is `hooks/useActiveLocation.ts:116#function computeFreshness`, which is the viewer's own location, not world state. |
 
 ### §7 Required tweaks: Map
 
@@ -503,7 +503,7 @@ Legend: **BC** BUILT-AND-CORRECT · **BW** BUILT-BUT-WRONG · **NB** NOT-BUILT �
 | id | Requirement | V | Evidence / divergence |
 |---|---|---|---|
 | S78 | Compass emits a decision: GO NOW · GO SOON · WAIT · STAY · SWITCH · SKIP · RETURN | **NB** | `grep -riE "GO_NOW\|go_now\|goNow\|switch_experience"` → nothing. Compass returns ranked items and nudges, not decisions. |
-| S79 | Compass must ground natural-language claims in structured truth (low-confidence dance_likelihood cannot become "everyone is dancing") | **BW** | The *input* is structured and privacy-guarded (`compass/CompassStructuredContext.ts:1-20` — no coordinates, UGC delimiters, blocked users filtered) and `makeConfidence('ai_inference')` labels model output honestly (`routes/telegraph.ts:55-56`). But **nothing constrains the generated language to the confidence band of its inputs** — there is no grounding check on the model's claims, only a shape sanitizer (`routes/telegraph.ts:43-57`). |
+| S79 | Compass must ground natural-language claims in structured truth (low-confidence dance_likelihood cannot become "everyone is dancing") | **BW** | The *input* is structured and privacy-guarded (`compass/CompassStructuredContext.ts:1-20` — no coordinates, UGC delimiters, blocked users filtered) and `makeConfidence('ai_inference')` labels model output honestly (`routes/telegraph.ts:56-57`). But **nothing constrains the generated language to the confidence band of its inputs** — there is no grounding check on the model's claims, only a shape sanitizer (`routes/telegraph.ts:44-58`). |
 | S80 | Current Experience value introduces switching cost | **NB** | `grep -riE "switchingCost\|switching_cost\|currentExperience"` → nothing. |
 | S81 | Home consumes a server-assembled `UserNowProjection` / equivalent rather than the client querying many domains | **BC** | `routes/compassHome.ts:1-20` — one endpoint assembling bestNextMove, circleActivity, startingSoon, tonightVibe and weatherWindow server-side, with *"every section is backed by real data or omitted (null) — no template cards, no fabricated content"*. The client makes one call. |
 | S82 | Home answers "what matters right now"; Compass answers "what should I do about it" | **BC** | Two distinct surfaces: `routes/compassHome.ts` versus `/compass/ask` (`routes/compass.ts`) with its own pipeline. |
@@ -521,7 +521,7 @@ Legend: **BC** BUILT-AND-CORRECT · **BW** BUILT-BUT-WRONG · **NB** NOT-BUILT �
 
 | id | Requirement | V | Evidence / divergence |
 |---|---|---|---|
-| S87 | Share canonical references to ExperienceState / Opportunity / WorldMoment / SafetyNotice rather than copying stale prose | **NB** | The one Telegraph surface is `POST /telegraph/recommend` (`routes/telegraph.ts:63`), which returns **model-generated prose** — title, reason, locationContext as free strings, with no canonical entity id (`sanitizeRec`, `:43-57`). This is the copied-prose shape the spec forbids. |
+| S87 | Share canonical references to ExperienceState / Opportunity / WorldMoment / SafetyNotice rather than copying stale prose | **NB** | The one Telegraph surface is `POST /telegraph/recommend` (`routes/telegraph.ts:64`), which returns **model-generated prose** — title, reason, locationContext as free strings, with no canonical entity id (`sanitizeRec`, `:44-58`). This is the copied-prose shape the spec forbids. |
 | S88 | Shared live objects may indicate that state changed since sharing | **NB** | No shared-object record exists, so nothing can carry a change indicator. |
 | S89 `⌀` | Telegraph coordination may consume live intelligence but must not expose anonymous contributors | **BC** | Structurally impossible via the only read path: live envelopes carry *"decision-exposure fields only (no coordinates, contributor ids, or exact cohort counts)"* (`LiveForYouService.ts:18-20`), and `dataRights.ts:144` marks `intel_state_snapshots.distinct_actors` `restricted_no_redistribution`. Vacuous in the sense that Telegraph consumes no live intelligence today. |
 | S90 `⌀` | Nearby & Available remains separate from anonymous contribution sensing | **BC** | Separate table family and separate code path: `2260_availability_windows.sql` and `services/rentBuddy/`, which read no intel table (`grep -rn "intel_observations\|liveClaimRead" services/rentBuddy/` → nothing). Vacuous in that anonymous contribution sensing does not exist. |
@@ -588,7 +588,7 @@ Legend: **BC** BUILT-AND-CORRECT · **BW** BUILT-BUT-WRONG · **NB** NOT-BUILT �
 
 | id | Requirement | V | Evidence / divergence |
 |---|---|---|---|
-| S114 | Schema/permission/infrastructure failure ≠ no activity | **BC** | Refusals are typed and distinguishable everywhere: `crowdFlowProducer.ts:1067` (`SignalReadRefusal` + `familyRefusals`), `intelRetentionScheduler.ts:49-58` (*"an error and a disabled flag both used to return `{purged:0, skipped:true}`, which made a persistently failing sweep indistinguishable from one nobody had switched on"*), `discoveryServePointReport.ts`. |
+| S114 | Schema/permission/infrastructure failure ≠ no activity | **BC** | Refusals are typed and distinguishable everywhere: `crowdFlowProducer.ts:1067` (`SignalReadRefusal` + `familyRefusals`), `intelRetentionScheduler.ts:50-59` (*"an error and a disabled flag both used to return `{purged:0, skipped:true}`, which made a persistently failing sweep indistinguishable from one nobody had switched on"*), `discoveryServePointReport.ts`. |
 | S115 | Expired/stale state ≠ current | **BC** | `intel_state_snapshots.expires_at NOT NULL` (`2130:300`) with the reader filtering on it; `MIN_BAND_FOR_LIVE_STATE` (`intelContracts.ts:444`); `FRESHNESS_THRESHOLDS_SECONDS` (`mapObjects.ts:138`); `mayRenderAsLive` (`:126`). |
 | S116 | Inference confidence may only decrease through conflict unless new evidence supports an increase | **BC** | `mapAggregation.ts:438-455` takes the **weakest** contributing band and treats a missing band as the weakest — *"silence must not be read as agreement"*; `mapProjection.ts:665-670` — *"a claim can only ever ADD … never overwrite a value the source already asserted with a weaker one"*; conflict caps via `intelConflict.capForConflict` / `MATERIAL_CONFLICT_BAND_CEILING`. (Liveness caveat: the `conflict_state` column comes from 2275, not in production.) |
 | S117 | No product surface may fabricate world state to make UI look complete | **BC** | `liveSuggestions.ts:12-19` (no manufactured labels), `LiveForYouService.ts:14-18` (no stale labels, `[]` when not servable), `routes/compassHome.ts:12-14` (*"every section is backed by real data or omitted (null)"*), `worldPulseProducer.ts:47-52` (a sub-k cell and an empty cell serialize byte-identically). |
@@ -704,7 +704,7 @@ Only **one** requirement is CANNOT-VERIFY as a requirement:
 
 | id | Requirement | Why it cannot be settled from the tree |
 |---|---|---|
-| **S17** | TLS in transit and encrypted storage at rest | `app.ts:25` sets security headers via `helmet()`, but TLS termination, HSTS enforcement and Supabase's at-rest encryption are properties of the deployment and the managed platform. Nothing in the repository can prove or disprove them. Settling it needs the hosting configuration and the Supabase project settings, not a file. |
+| **S17** | TLS in transit and encrypted storage at rest | `app.ts:26` sets security headers via `helmet()`, but TLS termination, HSTS enforcement and Supabase's at-rest encryption are properties of the deployment and the managed platform. Nothing in the repository can prove or disprove them. Settling it needs the hosting configuration and the Supabase project settings, not a file. |
 
 Beyond that single requirement, **eleven verdicts are code-correct but carry an unresolved
 production-data or production-schema caveat**. These are *not* folded into CANNOT-VERIFY — the
@@ -964,7 +964,7 @@ flag (`lib/mapProjection.ts:785#experienceState`;
 **S59** (ExperienceState on the place object, not separate pins, W → **C**):
 the same fold, onto the same object, and no new kind. **S64** (truth /
 freshness / coverage metadata; predicted visibly distinct, W → **C**): the
-object carries `truthClass` and `coverage` (`lib/mapObjects.ts:454#truthClass?:`;
+object carries `truthClass` and `coverage` (`lib/mapObjects.ts:456#truthClass?:`;
 `lib/mapProjection.ts:804#truthClass:`) and every forecast object on the
 temporal route is stamped `predicted`
 (`routes/mapProjectionTemporal.ts:660#predicted`;
@@ -989,7 +989,7 @@ intent reorders within a tier, safety notices are never budgeted, and every
 drop is counted by kind (`routes/mapProjection.ts:1325#resolveDisplay(ranked,`;
 `test/mapSensingProjectionGates.test.ts:195#map_display_resolver_enabled`).
 **S38** (coverage tracked separately from activity, W → **C**): the Map
-object now carries `coverage` beside `activity` (`lib/mapObjects.ts:455#coverage?:`),
+object now carries `coverage` beside `activity` (`lib/mapObjects.ts:457#coverage?:`),
 folded from the read path's own cohort bucket
 (`lib/mapExperienceState.ts:164#foldCoverage(`), the Wall carries it beside
 its state, and the sensing presence state carries it beside an ordinal.
@@ -1077,7 +1077,7 @@ the undecided decision. **S21**, **S28**, **S29** and **S32** stay as they
 are: on-device reduction, the nine device features, acoustic capture and the
 signal ingest are decisions #1, #2 and #6, and this lane does not take them.
 **S26** stays W: the anonymous half is closed (72 h structural, the sweep
-registered at `src/index.ts:161#startSensingRetentionScheduler();`) and the
+registered at `src/index.ts:164#startSensingRetentionScheduler();`) and the
 intel raw purge is behind `intel_contribution_retention_enabled`, FALSE in
 production, at 180 days. **S3** and **S106** stay W: `src/presence/domain/`
 is unchanged since Phase 0 — types and a transport interface, no store, no
@@ -1189,7 +1189,7 @@ before its commit; the mutations are listed in §2.3.
   reads the candidate and the current experience through
   `readLiveClaimEnvelopes`, and answers the decision with its reasons,
   grounding, interception and switching-cost report; it writes nothing and
-  computes no truth of its own. Registered at the tail of `routes/index.ts:376#compassDecisionRouter`, so no line the other censuses cite in that file moved.
+  computes no truth of its own. Registered at the tail of `routes/index.ts:378#compassDecisionRouter`, so no line the other censuses cite in that file moved.
   2800 seeds the flag FALSE and refuses to commit a TRUE row
   (`migrations/2800_compass_decision_flag.sql:34#INSERT`;
   `migrations/2800_compass_decision_flag.sql:47#reads`); the rollback refuses
@@ -1399,7 +1399,7 @@ in §3.3.
   treated as the budget spent. It answers newest change first with a report
   per subject that tells "no moments" from "could not look" and "no versions
   to compare". It writes nothing and sends nothing. Registered at the tail
-  of `routes/index.ts:381#wallMomentsRouter`. 2801 seeds the flag FALSE and
+  of `routes/index.ts:383#wallMomentsRouter`. 2801 seeds the flag FALSE and
   refuses to commit a TRUE row (`migrations/2801_wall_moments_flag.sql:41#INSERT`;
   `migrations/2801_wall_moments_flag.sql:54#reads`); the rollback refuses
   over a TRUE row (`db/rollback/2026-09-12-2801-wall-moments-flag-rollback.sql:23#DELETE`)
@@ -1493,7 +1493,7 @@ the reason it is the service client's is a fact read off the object, not
 the sentence: `public.messages` carries `msg_insert … WITH CHECK (false)`
 (`baseline/20260819_baseline_structure.sql:29369#msg_insert`; the same row
 on the lane's replica of the 2026-09-08 snapshot, pinned in
-`test/db/telegraphLiveReferences.db.test.ts:108#msg_insert`), so an
+`test/db/telegraphLiveReferences.db.test.ts:109#msg_insert`), so an
 authenticated member cannot INSERT a message through PostgREST at all.
 Telegraph's own route files are untouched; the new router sits beside them.
 Every rule went red under a mutation before its commit; the mutations are
@@ -1516,7 +1516,7 @@ listed in §4.3.
   was at share time as if it were current — the test walks every claim's
   value and asserts it is absent from the line
   (`test/liveReference.test.ts:136#text must not carry`;
-  `test/telegraphLiveReferencesRoute.test.ts:271#includes`). A sender's own
+  `test/telegraphLiveReferencesRoute.test.ts:272#includes`). A sender's own
   note is bounded and never the state's words (`lib/liveReference.ts:197#NOTE_MAX`).
   The kinds are exactly the three objects the tree has a canonical producer
   for — `experience_state` (lib/mapExperienceState, S53), `world_moment`
@@ -1560,54 +1560,54 @@ listed in §4.3.
   refusal on it — never false, which would read as "still true"
   (`lib/liveReference.ts:331#refusedComparison(`; `test/liveReference.test.ts:278#null`).
 
-- **the routes** — `routes/telegraphLiveReferences.ts:104#router.post(` is
+- **the routes** — `routes/telegraphLiveReferences.ts:105#router.post(` is
   `POST /api/telegraph/threads/:threadId/live-references`: requireUser, the
-  flag read fail-closed (`routes/telegraphLiveReferences.ts:114#isFlagEnabled`),
+  flag read fail-closed (`routes/telegraphLiveReferences.ts:116#isFlagEnabled`),
   membership by the predicate `authz.is_active_thread_member` uses — a
   present member row with `left_at IS NULL`
-  (`lib/liveReferenceMessages.ts:35#isActiveThreadMember(`;
-  `lib/liveReferenceMessages.ts:46#left_at`;
-  `routes/telegraphLiveReferences.ts:134#forbidden`) — an ACTIVE, unmerged
-  place (`routes/telegraphLiveReferences.ts:77#readReferenceablePlace(`), then
+  (`lib/liveReferenceMessages.ts:40#isActiveThreadMember(`;
+  `lib/liveReferenceMessages.ts:52#left_at`;
+  `routes/telegraphLiveReferences.ts:136#forbidden`) — an ACTIVE, unmerged
+  place (`routes/telegraphLiveReferences.ts:78#readReferenceablePlace(`), then
   `liveLabelsServable` and `readLiveClaimEnvelopes` — the one gated read
   path, with live intelligence not servable a refusal and not a card
-  (`routes/telegraphLiveReferences.ts:145#liveLabelsServable`;
-  `routes/telegraphLiveReferences.ts:150#readLiveClaimEnvelopes`;
-  `test/telegraphLiveReferencesRoute.test.ts:330#live_intelligence_unavailable`).
+  (`routes/telegraphLiveReferences.ts:147#liveLabelsServable`;
+  `routes/telegraphLiveReferences.ts:152#readLiveClaimEnvelopes`;
+  `test/telegraphLiveReferencesRoute.test.ts:331#live_intelligence_unavailable`).
   A world moment takes the newest transition lib/wallMoments detects against
-  the previous readings (`routes/telegraphLiveReferences.ts:98#readPreviousReadings`;
-  `routes/telegraphLiveReferences.ts:96#detectTransitions`). The newest
+  the previous readings (`routes/telegraphLiveReferences.ts:99#readPreviousReadings`;
+  `routes/telegraphLiveReferences.ts:97#detectTransitions`). The newest
   privacy-eligible version per claim type is read to pin to, newest-first
   asserted in code as well as asked of the query
-  (`lib/liveReferenceMessages.ts:66#readLatestVersions(`;
-  `lib/liveReferenceMessages.ts:83#sort`), and an unreadable record is a pin
-  withheld, not a share refused (`routes/telegraphLiveReferences.ts:167#versions`;
-  `routes/telegraphLiveReferences.ts:186#versionsPinned`). The card is
+  (`lib/liveReferenceMessages.ts:78#readLatestVersions(`;
+  `lib/liveReferenceMessages.ts:95#sort`), and an unreadable record is a pin
+  withheld, not a share refused (`routes/telegraphLiveReferences.ts:169#versions`;
+  `routes/telegraphLiveReferences.ts:195#versionsPinned`). The card is
   written as the service client — `card` / `live_reference`, the body the
   reference — after membership is established, for the reason in the
   module header (`lib/liveReferenceMessages.ts:7#WHY THE WRITE`;
-  `lib/liveReferenceMessages.ts:106#insert(`; `lib/liveReferenceMessages.ts:110#msg_type`;
-  `test/telegraphLiveReferencesRoute.test.ts:254#rows.length`;
-  `test/telegraphLiveReferencesRoute.test.ts:267#ver-now`). Nothing to
+  `lib/liveReferenceMessages.ts:118#insert(`; `lib/liveReferenceMessages.ts:122#msg_type`;
+  `test/telegraphLiveReferencesRoute.test.ts:255#rows.length`;
+  `test/telegraphLiveReferencesRoute.test.ts:268#ver-now`). Nothing to
   reference is the same named refusal on the wire and no card
-  (`routes/telegraphLiveReferences.ts:173#refusal`;
-  `test/telegraphLiveReferencesRoute.test.ts:295#nothing_to_reference`).
-  `routes/telegraphLiveReferences.ts:192#router.get(` is
+  (`routes/telegraphLiveReferences.ts:175#refusal`;
+  `test/telegraphLiveReferencesRoute.test.ts:296#nothing_to_reference`).
+  `routes/telegraphLiveReferences.ts:201#router.get(` is
   `GET /api/telegraph/live-references/:messageId`: the card by id — absent,
   deleted or another subtype reads as not found
-  (`lib/liveReferenceMessages.ts:148#subtype`) — membership on ITS thread,
+  (`lib/liveReferenceMessages.ts:167#subtype`) — membership on ITS thread,
   a non-member answered exactly as an absent card so membership is not
-  disclosed (`routes/telegraphLiveReferences.ts:224#not_found`;
-  `test/telegraphLiveReferencesRoute.test.ts:404#absent`), the stored body
+  disclosed (`routes/telegraphLiveReferences.ts:223#not_found`;
+  `test/telegraphLiveReferencesRoute.test.ts:474#absent`), the stored body
   parsed, then the current envelopes through the same gate and the
   comparison (`routes/telegraphLiveReferences.ts:246#compareLiveReference`;
   `routes/telegraphLiveReferences.ts:247#current`), or the refused
   comparison when live intelligence is not servable
   (`routes/telegraphLiveReferences.ts:243#refusedComparison`;
-  `test/telegraphLiveReferencesRoute.test.ts:399#null`). The wire carries
+  `test/telegraphLiveReferencesRoute.test.ts:469#null`). The wire carries
   the current claims only through that gate; nothing person-shaped is on it
-  (`test/telegraphLiveReferencesRoute.test.ts:282#forbidden`). Registered at
-  the tail of `routes/index.ts:386#telegraphLiveReferencesRouter`.
+  (`test/telegraphLiveReferencesRoute.test.ts:283#forbidden`). Registered at
+  the tail of `routes/index.ts:388#telegraphLiveReferencesRouter`.
 
 - **2802 and its rollback** — `migrations/2802_telegraph_live_references_flag.sql:47#INSERT`
   seeds `telegraph_live_references_enabled` FALSE, one row, `ON CONFLICT DO
@@ -1623,21 +1623,30 @@ listed in §4.3.
   (FALSE); then the row set TRUE by hand, and BOTH files refused (exit 3
   each), then FALSE restored (DB-5).
 
-- **executed on a database** — `test/db/telegraphLiveReferences.db.test.ts:63#real database`
+- **executed on a database** — `test/db/telegraphLiveReferences.db.test.ts:64#real database`
   runs against the replica as the roles the policies name: the
   `msg_insert` policy reads `false` in `pg_policies` and an authenticated
   active member's INSERT is refused with 42501
-  (`test/db/telegraphLiveReferences.db.test.ts:109#msg_insert`;
-  `test/db/telegraphLiveReferences.db.test.ts:121#42501`); the service role
+  (`test/db/telegraphLiveReferences.db.test.ts:110#msg_insert`;
+  `test/db/telegraphLiveReferences.db.test.ts:122#42501`); the service role
   writes the card and the body the database holds parses back as the
-  reference (`test/db/telegraphLiveReferences.db.test.ts:125#service role`);
-  `msg_select` — as re-created by
-  `migrations/2402_telegraph_membership_rls_recursion.sql:176#msg_select`, the
-  definition in force — serves it to the active member and to neither the
-  stranger nor the member who left (`test/db/telegraphLiveReferences.db.test.ts:144#stranger`;
-  `test/db/telegraphLiveReferences.db.test.ts:145#leaver`); and the
-  module's membership predicate agrees with `authz.is_active_thread_member`
-  for all three (`test/db/telegraphLiveReferences.db.test.ts:154#is_active_thread_member`).
+  reference (`test/db/telegraphLiveReferences.db.test.ts:126#service role`);
+  The ordinary message rule from
+  `migrations/2402_telegraph_membership_rls_recursion.sql:176#msg_select`
+  still grants access to the active member alone
+  (`test/db/telegraphLiveReferences.db.test.ts:142#msg_select`).
+  Migration 4324 adds a restrictive read policy for the stored live reference
+  (`migrations/4324_telegraph_live_reference_visibility.sql:15#messages_live_reference_service_read`).
+  Even an active member must use the service for these claims. A retained
+  reference prevents removing that protection during rollback
+  (`test/db/telegraphLiveReferences.db.test.ts:152#authorized service reader`,
+  `test/db/telegraphLiveReferences.db.test.ts:161#rollback`).
+  The membership predicate agrees with the database for all three roles
+  (`test/db/telegraphLiveReferences.db.test.ts:178#is_active_thread_member`).
+  The service also applies the conversation's time and sequence bounds and
+  checks blocks in both directions (`lib/liveReferenceMessages.ts:57#withinSequenceWindow`,
+  `lib/liveReferenceMessages.ts:185#readPairExclusion`). It checks again after
+  resolving the claims (`routes/telegraphLiveReferences.ts:251#currentMessage`).
 
 - **what is NOT here** — no Opportunity kind (S56 has no object); no
   dispatcher, no push, no unread count; no change to `routes/telegraph.ts`,
@@ -1645,7 +1654,7 @@ listed in §4.3.
   `intel_observations`, `distinct_actors` or `source_count` — the reference
   carries a coarse source class and a band, and the S89 pin walks the
   stored body for every count- or person-shaped key
-  (`test/telegraphLiveReferencesRoute.test.ts:282#forbidden`). A ceiling the
+  (`test/telegraphLiveReferencesRoute.test.ts:283#forbidden`). A ceiling the
   header states outright (`lib/liveReference.ts:35#SAME GATE`): a safety
   reference resolves through lib/liveClaimRead, which applies the per-scope
   pilot allowlist that the map's `readSafetyNotices` deliberately skips, so
@@ -1709,9 +1718,9 @@ members' message, which is a heavier decision than the read-only surfaces of
 §2 and §3. In production every intel table holds zero rows and
 `intel_live_promoted_scopes` is empty, so a share there answers
 `live_intelligence_unavailable` or `nothing_to_reference` for every place
-and writes nothing. No client renders a `live_reference` card; until one
-does, a recipient sees whatever their client shows for an unknown card
-subtype. The Opportunity kind does not exist because the Opportunity object
+and writes nothing. Generic previews now show a neutral sentence.
+The dedicated card reader is available through the API. A dedicated client
+renderer remains unverified. The Opportunity kind does not exist because the Opportunity object
 does not (S56). The safety ceiling in §4.1 stands. And the comparison is
 stateless by design — the reference carries its own baseline — so nothing
 here records that a recipient ever resolved it; "changed since sharing" is
@@ -1730,7 +1739,7 @@ so nothing ever entered the pipeline. This section builds the first two
 and feeds the third rather than replacing it: a candidate is FILED into the
 review queue the platform already has, `moderation_reports`, as a
 system-originated `place` / `safety_concern` row — the queue
-`routes/admin.ts:2122#/admin/moderation/reports` already serves — and
+`routes/admin.ts:2128#/admin/moderation/reports` already serves — and
 asserts nothing. One migration, 2803, seeds a flag FALSE; no table, no
 column. Every rule went red under a mutation before its commit; the
 mutations are listed in §5.3.
@@ -1789,7 +1798,7 @@ mutations are listed in §5.3.
   (`lib/safetyCandidate.ts:256#reporter_id`; `lib/safetyCandidate.ts:260#category`;
   `lib/safetyCandidate.ts:72#SAFETY_CANDIDATE_DETAILS_PREFIX`;
   `test/safetyCandidate.test.ts:141#no reporter`). That is the queue
-  `routes/admin.ts:2122#/admin/moderation/reports` serves to reviewers
+  `routes/admin.ts:2128#/admin/moderation/reports` serves to reviewers
   today, with its `place` filter; the row shape is one the table already
   admits, verified on the object rather than assumed — 2803's preconditions
   read the table's own CHECK constraints and the column's nullability and
@@ -1843,7 +1852,7 @@ mutations are listed in §5.3.
   `test/adminSafetyCandidatesRoute.test.ts:341#not a person`). A non-admin
   is refused before the flag is read
   (`test/adminSafetyCandidatesRoute.test.ts:205#non-admin`). Registered at
-  the tail of `routes/index.ts:391#adminSafetyCandidatesRouter`;
+  the tail of `routes/index.ts:393#adminSafetyCandidatesRouter`;
   `routes/admin.ts` and `routes/moderation.ts` are untouched.
 
 - **2803 and its rollback** — `migrations/2803_intel_safety_candidates_flag.sql:70#INSERT`
@@ -2569,7 +2578,7 @@ makes (`:130#withDiscoveryLiveRank`), which with the flag off returns the very
 array it was handed (`:142`) having read no claim. It is wired into the REAL
 feed at both serve points, and **before the page slice** so it decides what page
 one contains rather than shuffling what page one already held:
-`routes/discovery.ts:1853#withDiscoveryLiveRank` (the cache-A path) and
+`routes/discovery.ts:1859#withDiscoveryLiveRank` (the cache-A path) and
 `:2194#withDiscoveryLiveRank` (the cold path). Migration 2850 seeds
 `discovery_live_rank_enabled` FALSE
 (`src/migrations/2850_discovery_live_rank_flag.sql:39`) and its postcondition
@@ -2650,7 +2659,7 @@ observation to a place 8 km away would attribute it to somewhere the contributor
 never was"* — the module knows the hazard and bounds it. But a 3 km bound on a
 mis-attribution is a smaller mis-attribution, not an absent one, and §14's
 sentence has no radius in it. The path is reachable: the router is mounted
-(`src/routes/index.ts:325#mapObservationsRouter`) behind
+(`src/routes/index.ts:327#mapObservationsRouter`) behind
 `map_contributions_enabled` (`routes/mapObservations.ts:741`).
 
 Why this lane does not fix it: the only two fixes are to refuse §22's zone
@@ -2712,7 +2721,7 @@ not the only resolver in the tree, and the row is about the tree.
 - **THE ROUTE-MOUNTING CHECK, applied to §2–§5's C rows rather than assumed.**
   A surface graded BUILT that no router mounts is not built, and this census
   has four new routes from the earlier batches. All four are mounted:
-  `src/routes/index.ts:376#compassDecisionRouter` (S78, S79, S80, S86),
+  `src/routes/index.ts:378#compassDecisionRouter` (S78, S79, S80, S86),
   `:339#wallMomentsRouter` (S73, S74, S76, S102),
   `:344#telegraphLiveReferencesRouter` (S87, S88, S89) and
   `:349#adminSafetyCandidatesRouter` (S103). Nothing moves; the check is
@@ -2722,12 +2731,12 @@ not the only resolver in the tree, and the row is about the tree.
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| S68 Rank using live ExperienceState, forecast, travel time, friction, compatibility, freshness, safety and Opportunity value | N | **C** | All eight inputs are axes of one pure engine (`lib/discoveryLiveRank.ts:371#gradeLiveRow`) over the one gated live read, reusing Compass's own `summariseLiveState` / `experienceValue` rather than restating them; wired into the REAL `GET /discovery` at both serve points and before the page slice (`routes/discovery.ts:1853#withDiscoveryLiveRank`, `:2264#withDiscoveryLiveRank`) behind 2850's FALSE flag; influence bounded in positions, absence never scored, "could not look" distinguishable from "saw nothing". Mutations B7-M1 to B7-M10 and B7-R1 to B7-R5 each red. |
+| S68 Rank using live ExperienceState, forecast, travel time, friction, compatibility, freshness, safety and Opportunity value | N | **C** | All eight inputs are axes of one pure engine (`lib/discoveryLiveRank.ts:371#gradeLiveRow`) over the one gated live read, reusing Compass's own `summariseLiveState` / `experienceValue` rather than restating them; wired into the REAL `GET /discovery` at both serve points and before the page slice (`routes/discovery.ts:1859#withDiscoveryLiveRank`, `:2281#withDiscoveryLiveRank`) behind 2850's FALSE flag; influence bounded in positions, absence never scored, "could not look" distinguishable from "saw nothing". Mutations B7-M1 to B7-M10 and B7-R1 to B7-R5 each red. |
 | S66 Safety constraints outrank opportunity/vibe; a dangerous place is never simultaneously promoted as "best move now" | W | **W** | **Built on three more surfaces and still W, deliberately.** The gap the row named is closed in CODE: Discovery's ranker reads safety state now — a Live-qualified `unsafe_density` demotes behind every other row before any score is compared (`lib/discoveryLiveRank.ts:462`), asserted over all eight modes and from first position — and on the layover surface the same reading removes the card (`lib/layoverLiveIntersection.ts:179`). It does not move because of **this census's own stricter rule for prohibitions** (see *"The rule for prohibitions"*): a "must never" is C when an artifact makes the violation unrepresentable or refuses it, and on a DEFAULT deployment nothing refuses it. Discovery's demotion is behind 2850, seeded FALSE; the layover drop is behind 2851, seeded FALSE; Compass's exclusion is behind an env constant whose own comment reads *"Default OFF"* (`src/compass/CompassLiveConstraints.ts:79#liveConstraintsEnabled`). Only the Map's unconditional priority sort (`lib/mapObjects.ts:335#safety`) holds everywhere, and §1's promotion-stripping addition to it is itself behind 2350. Four surfaces can refuse; one does. B7-M1 and B7-L3 red. |
 | S70 Server-built DiscoveryCandidate with why-now, why-for-user, confidence, freshness and truth class | W | **C** | The one field the row is named for has a producer: `whyNow` carries grounded reasons in the claims' own vocabulary (`lib/discoveryCandidate.ts:431#whyNowOf`) and is null — never `[]` — when no grade was computed or no reading was found (`:325#whyNowOf`); route-tested with the candidate projection on, both arms. The other four fields were already carried. B7-R5 red. |
 | S72 Intent modes — Right Now, Tonight, Explore, Quiet, Social, High Energy, Nearby, Trip — on the same shared intelligence | W | **C** | The spec's eight, verbatim and in order (`lib/discoveryLiveRank.ts:103#DISCOVERY_INTENT_MODES`), each a weight vector over the SAME axes of the SAME engine (`:154#INTENT_MODE_PROFILES`) — the suite asserts no mode has an axis of its own — and the crowd preference they declare is Compass's `experienceValue`, so "the same shared intelligence" is literal. Reachable as `GET /discovery?intentMode=…`; an unknown string is not honoured as a mode (B7-R4 red). |
 | S85 Layover Temporal Freedom Engine intersects feasibility with live Experience value, forecast, friction and safe-return | W | **C** | The row's finding was `grep -rn liveClaimRead services/airport/` → nothing. It reads it now, and intersects rather than competing: a live queue becomes minutes the EXISTING `LayoverSafetyEngine` rates against the certified deadline (`services/airport/LayoverRecommendationService.ts:496`, `lib/layoverLiveIntersection.ts:195`), a live `unsafe_density` or refused walk-in removes the card, a decaying window demotes and never drops, and a card with no reading is untouched. Driven through the real `generateRecommendations` (90 → 180 minutes under a 90-minute queue). B7-L1 to B7-L4 red. |
-| S97 Temporary activity must not be forced onto the nearest place ID when ownership is unknown; never assign to the nearest place merely to satisfy a foreign key | C | **W** | **The C rested on a grep that is now false.** `resolveZoneAnchorSubject` (**deleted 2026-09-25**; the file now records its own removal at `routes/mapObservations.ts:42#WHAT`) resolved a §22 zone contribution by finding the **nearest** active place in the zone and storing the observation against it; **that resolver, its haversine, its bbox pre-filter and its 3 km ceiling were all DELETED on 2026-09-25**, and what stores the subject now is `:802#subjectKind` reading lib/sensingSubjectReconciliation, which answers `unknown` unless there is an ownership signal. The sentences below are kept as the record of what this row measured on the day it was written; its own header gives the motive as the FK — *"`intel_observations.subject_id` FKs `public.places`, and a zone is not a place"*. Mounted (`src/routes/index.ts:325#mapObservationsRouter`) behind `map_contributions_enabled` (`routes/mapObservations.ts:741`). The 3 km ceiling and the recorded `zone_id` bound the mis-attribution; they do not make it absent, and §14's sentence carries no radius. Not fixable in this lane: the alternatives are deleting a §22 Map feature or removing `subject_id NOT NULL REFERENCES places(id)` (`src/migrations/2130_intel_storage.sql:142`), both owner decisions. |
+| S97 Temporary activity must not be forced onto the nearest place ID when ownership is unknown; never assign to the nearest place merely to satisfy a foreign key | C | **W** | **The C rested on a grep that is now false.** `resolveZoneAnchorSubject` (**deleted 2026-09-25**; the file now records its own removal at `routes/mapObservations.ts:42#WHAT`) resolved a §22 zone contribution by finding the **nearest** active place in the zone and storing the observation against it; **that resolver, its haversine, its bbox pre-filter and its 3 km ceiling were all DELETED on 2026-09-25**, and what stores the subject now is `:802#subjectKind` reading lib/sensingSubjectReconciliation, which answers `unknown` unless there is an ownership signal. The sentences below are kept as the record of what this row measured on the day it was written; its own header gives the motive as the FK — *"`intel_observations.subject_id` FKs `public.places`, and a zone is not a place"*. Mounted (`src/routes/index.ts:327#mapObservationsRouter`) behind `map_contributions_enabled` (`routes/mapObservations.ts:741`). The 3 km ceiling and the recorded `zone_id` bound the mis-attribution; they do not make it absent, and §14's sentence carries no radius. Not fixable in this lane: the alternatives are deleting a §22 Map feature or removing `subject_id NOT NULL REFERENCES places(id)` (`src/migrations/2130_intel_storage.sql:142`), both owner decisions. |
 
 **Held, with the reason.** **S3** and **S106** stay W, unchanged from §1: the
 single presence architecture would have to be a store and a fusion layer that
@@ -2923,7 +2932,7 @@ four. `MapObject` carries `freshness`, `confidence`, `sourceClass` and
   (`` `artifacts/api-server/src/lib/truthClass.ts:1#/**` ``).
 - **`MapObject` carries both fields.** `truthClass` and `coverage` are declared
   on the envelope
-  (`` `artifacts/api-server/src/lib/mapObjects.ts:454#truthClass?:` ``),
+  (`` `artifacts/api-server/src/lib/mapObjects.ts:456#truthClass?:` ``),
   the vocabulary is pinned mutually-assignable with the Wall's so the two cannot
   drift
   (`` `artifacts/api-server/src/lib/mapObjects.ts:278#const _truthClassPin: MutuallyAssignable<TruthClass, WallTruthClass> = true;` ``),
@@ -3962,7 +3971,7 @@ this environment:
 |---|---|
 | TLS to the database | **Measured on production**: `ssl = on`, `ssl_min_protocol_version = TLSv1.2`. |
 | At rest | **Provider statement**: Supabase's own documentation — *"Supabase projects are encrypted at rest by default which likely is sufficient for your compliance needs e.g. SOC2 & HIPAA"*. A vendor default, not a signed attestation naming this project. |
-| HSTS, as the server sets it | `helmet()` at `artifacts/api-server/src/app.ts:28`, whose default includes `Strict-Transport-Security`. |
+| HSTS, as the server sets it | `helmet()` at `artifacts/api-server/src/app.ts:29`, whose default includes `Strict-Transport-Security`. |
 | HSTS, as the origin SERVES it | **NOT OBTAINED.** The environment's network policy refuses `portava.app:443` (the agent proxy answers 403 on CONNECT). This is the operator's artifact and only the operator can produce it. |
 
 **S17 stays X.** Three of four is not four, and the row asks for the served
@@ -4832,7 +4841,7 @@ S92 reads: *"the bridge is a graph-edge projection and `grep` over
 exists (+243) and its own first line calls itself *"S92's arrow, built from the
 session's OUTCOME"*. It is imported at
 `artifacts/api-server/src/lib/memoryProjectionScheduler.ts:52#}`, and the
-scheduler is started from `artifacts/api-server/src/index.ts:63#startMemoryProjectionScheduler` (its import) and called at `:192#startMemoryProjectionScheduler();` (corrected 2026-09-27; was `:58#import`, right when written, until dbf804b9f added a line above it on 2026-09-26; line 58 is now `registerScopedTrustApplier`'s import, which the one-word anchor still passed. The new anchor names the import rather than the word `import` because a snapshot copy under files/ ends in the same path, so this citation is checked on its first word only).
+scheduler is started from `artifacts/api-server/src/index.ts:63#startMemoryProjectionScheduler` (its import) and called at `:195#startMemoryProjectionScheduler();` (corrected 2026-09-27; was `:58#import`, right when written, until dbf804b9f added a line above it on 2026-09-26; line 58 is now `registerScopedTrustApplier`'s import, which the one-word anchor still passed. The new anchor names the import rather than the word `import` because a snapshot copy under files/ ends in the same path, so this citation is checked on its first word only).
 
 The row's RED WHEN — *S54 exists AND memory eligibility is computed from a
 session's OUTCOME rather than from a graph edge* — has **fired on the code**.
@@ -4976,7 +4985,7 @@ today, and what it could not:
   proxy refuses the host outright (`CONNECT tunnel failed, 403`). **This is a
   new fact and it bears on every "deployed" claim in this corpus, not only on
   S17.**
-* **HSTS is configured, not observed.** `` `artifacts/api-server/src/app.ts:29#app.use(helmet());` ``
+* **HSTS is configured, not observed.** `` `artifacts/api-server/src/app.ts:38#app.use(helmet());` ``
   with no options; helmet 8.3.0 applies its default
   `Strict-Transport-Security`. What the origin actually sends cannot be read
   from here, and a configured header on an origin whose last publish failed is
@@ -5045,12 +5054,12 @@ pass verified it, in the order the RED WHEN demands — claims into the context
 FIRST, checker over that context SECOND, *"because a checker over an empty
 context is vacuous"*:
 
-* The context half. `` `artifacts/api-server/src/routes/compass.ts:1953#liveClaimEvidence = live.evidence;` ``
+* The context half. `` `artifacts/api-server/src/routes/compass.ts:2068#liveClaimEvidence = live.evidence;` ``
   — `buildLiveClaimContext` pushes its lines onto the prompt and keeps the
   per-subject band it derived, on the request path, before any answer exists.
 * The checker half, on BOTH branches so streamed and non-streamed answers
-  cannot drift: `` `artifacts/api-server/src/routes/compass.ts:2131#groundCompassAnswer(venue.message, toolLog, liveClaimEvidence)` ``
-  and `` `artifacts/api-server/src/routes/compass.ts:2210#groundCompassAnswer(venue.message, toolLog, liveClaimEvidence)` ``.
+  cannot drift: `` `artifacts/api-server/src/routes/compass.ts:2246#groundCompassAnswer(venue.message, toolLog, liveClaimEvidence)` ``
+  and `` `artifacts/api-server/src/routes/compass.ts:2325#groundCompassAnswer(venue.message, toolLog, liveClaimEvidence)` ``.
   `groundCompassAnswer` merges the tool-log evidence with the context band
   and hands the union to `enforceCompassGroundingEnvelope`.
 * The proof is a REGISTERED suite, not a reading: `` `artifacts/api-server/src/test/compassGroundingLiveClaims.test.ts:99#describe("S79 part 1` ``
@@ -5087,7 +5096,7 @@ no world state, no opportunities, no disruptions, no sessions"*. Re-derived:
   `ExperienceSession` and the crew on the trip itself.
 * It is on the request path, handed the same kernel and the same admitted
   opportunities the prompt gets, so the trip world cannot show a different
-  world from the ranker: `` `artifacts/api-server/src/routes/compass.ts:2035#const tripWorld = await buildTripWorldContext(sc, user.id, {` ``.
+  world from the ranker: `` `artifacts/api-server/src/routes/compass.ts:2150#const tripWorld = await buildTripWorldContext(sc, user.id, {` ``.
 * The suite: `` `artifacts/api-server/src/test/sensingConsumersTripWorld.test.ts:88#describe("S83 — the projection carries all five named parts"` ``
   — builds all five from a stub client that FILTERS per table, asserts a
   closed session is not an open one, that the disruption claim types are the
@@ -5189,7 +5198,7 @@ canonical intel evidence — account deletion, through `erase_intel_for_actor`
 — and the anonymous path's `purge_sensing_contributions_for_token()` has no
 route and no caller. So the reach runs inside the deletion, BEFORE the erase
 removes the observations the question is keyed on:
-`` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1242#{ name: "sensing_revocation_reach", subject: "sensing lineage reach — sessions resting on the erased evidence" },` ``,
+`` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1302#{ name: "sensing_revocation_reach", subject: "sensing lineage reach — sessions resting on the erased evidence" },` ``,
 through the service's one pager, calling
 `` `artifacts/api-server/src/services/accountDeletion/sensingRevocationReach.ts:141#export async function enumerateSensingRevocationReach(` ``,
 which is now `sessionRevocationReach`'s first non-test importer.
@@ -5405,7 +5414,7 @@ revoke is not a ban). The production points:
 | a member pauses one Circle context / pauses all / the session-end pause | `revokeCirclePresence` / `revokeAllCirclePresence` — helpers on the shaper, one line per handler. | `` `artifacts/api-server/src/routes/circle.ts:1345#revokeCirclePresence(user.id, type, id);` ``; `` `artifacts/api-server/src/lib/circleResponseShaper.ts:65#export function revokeCirclePresence(` `` |
 | the sweep deletes an expired row, or a trip or event ends | per row / `revokeCircleContext` per ended context | `` `artifacts/api-server/src/routes/circle.ts:2275#for (const tid of endedTripIds) revokeCircleContext("trip", tid);` `` |
 | an admin disables a context, or engages the kill switch | `revokeCircleContext` / `revokeEveryCirclePresence` | `` `artifacts/api-server/src/routes/circle.ts:2186#if (enabled) revokeEveryCirclePresence();` `` |
-| an account is deleted | `revokeSubject(user)` — every source, every scope; logged, deliberately NOT a receipt count (one process's cache is not a durable deletion). | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1381#{ userId, revokedPresenceEstimates: presenceFusion.revokeSubject(userId) },` `` |
+| an account is deleted | `revokeSubject(user)` — every source, every scope; logged, deliberately NOT a receipt count (one process's cache is not a durable deletion). | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1441#{ revokedPresenceEstimates: presenceFusion.revokeSubject(userId) },` `` |
 
 **Mutation results, measured on the suite of 45** (each mutation applied,
 run, and reverted; the file was diffed clean afterwards):
@@ -5571,7 +5580,7 @@ refuses any `%observation%` column on `sensing_anon_contributions`.
 | Without 3311 (production today) the writer retries WITHOUT the column and logs it once — provenance degrades to "unrecorded", projection does not stop | `` `artifacts/api-server/src/lib/intelProjection.ts:520#async function writeWithProvenanceFallback<T extends Record<string, unknown>>(` ``; `` `artifacts/api-server/src/lib/intelProjection.ts:531#      { event: "intel.projection.provenance_unavailable", what, err: firstError },` `` |
 | The reach finds EXACTLY the snapshots resting on the erased ids, and reports which granularity it used | `` `artifacts/api-server/src/services/accountDeletion/sensingRevocationReach.ts:218#            .overlaps("input_observation_ids", part)` ``; `` `artifacts/api-server/src/services/accountDeletion/sensingRevocationReach.ts:106#  provenance: "exact" | "subject";` `` |
 | After the erase, every affected (subject, zone) is RE-PROJECTED from the evidence that remains, through the real aggregator and writer; any row that still names an erased id is RETRACTED in place and a retraction version is appended saying why | `` `artifacts/api-server/src/services/accountDeletion/sensingErasureRecompute.ts:118#export async function recomputeSnapshotsAfterErasure(` ``; `` `artifacts/api-server/src/services/accountDeletion/sensingErasureRecompute.ts:189#      .update({ privacy_eligible: false, expires_at: nowIso, input_observation_ids: [] })` ``; `` `artifacts/api-server/src/services/accountDeletion/sensingErasureRecompute.ts:210#      privacy_reason: "input_erased",` `` |
-| The deletion runs it as its own step, after the erase, and warns if any retraction failed | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1324#    const recomputeOk = await step(steps, "recompute_intel_snapshots_after_erase", async () => {` `` |
+| The deletion runs it as its own step, after the erase, and warns if any retraction failed | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1384#    const recomputeOk = await step(steps, "recompute_intel_snapshots_after_erase", async () => {` `` |
 
 **The effect, verified end to end rather than counted.** The last describe of
 `` `artifacts/api-server/src/test/sensingErasureRecompute.test.ts:216#describe("END TO END — the real aggregator and writer, a real erasure, a verified effect", () => {` ``
@@ -5635,7 +5644,7 @@ sensor health — and empties the raw buffers the moment the window closes.
 `` `travel-buddy-standalone/src/services/sensing/__tests__/sensingCapture.test.ts:247#  test('no sentinel coordinate or accelerometer axis reaches `submit`', async () => {` ``
 pins that no coordinate and no axis reaches the transport; the nine features
 are pinned at `` `travel-buddy-standalone/src/services/sensing/__tests__/sensingCapture.test.ts:164#  test('a window of real samples is submitted as the nine named features', async () => {` ``.
-The loop is mounted for the app in `` `travel-buddy-standalone/app/_layout.tsx:273#    const handle = installSensingCapture();` ``,
+The loop is mounted for the app in `` `travel-buddy-standalone/app/_layout.tsx:253#    const handle = installSensingCapture();` ``,
 which starts nothing without an API base and valid consent and re-checks
 consent on every foreground.
 
@@ -5728,8 +5737,8 @@ owner's and is not.
 
 | # | §21.4 blocker | Now |
 |---|---|---|
-| 2 | *"Nothing publishes. `publishThroughDifferencingGate` has no caller outside tests."* | `lib/sensingPublicationScheduler` is that caller: on its own clock, per live cohort of the current and previous privacy bucket, `readSensingCohort` → `aggregateSensingCohort` → `` `artifacts/api-server/src/lib/sensingPublicationScheduler.ts:226#    const decision = await publishThroughDifferencingGate(` ``. A cohort the k-gate withholds never reaches the gate or the store (`` `artifacts/api-server/src/lib/sensingPublicationScheduler.ts:220#    if (aggregate.publishable !== true) {` ``). Started at boot: `` `artifacts/api-server/src/index.ts:169#  startSensingPublicationScheduler();` ``. |
-| 3 | *"A Compass turn carries a city, not a sensing `zone_id`."* | The turn now carries the device's OWN coarse zone — the spatial bucket its capture stamps on its contributions, present only while capture runs (`` `travel-buddy-standalone/src/services/sensing/sensingCapture.ts:104#  currentZone(): string | null;` ``, registered by `` `travel-buddy-standalone/src/services/sensing/installSensingCapture.ts:167#    registerSensingZoneSource(() => running.currentZone());` ``, sent on both ask paths per `` `travel-buddy-standalone/src/services/__tests__/compass.sensingZone.test.ts:68#describe('the wiring, by source: both ask paths apply the rule to the body they send', () => {` ``). The route accepts it (`` `artifacts/api-server/src/routes/compass.ts:1142#  sensingZoneIds:      z.array(z.string().min(1).max(64)).max(5).optional(),` ``), turns it into the cohort refs of the current and previous bucket (`` `artifacts/api-server/src/compass/CompassSensingPresenceProducer.ts:254#export function sensingCohortRefsForZones(` ``, pure, bounded by the zone cap on the READS) and hands them to the producer (`` `artifacts/api-server/src/routes/compass.ts:1975#        sensingCohortRefsForZones(sensingZoneIds, turnNowMs),` ``). |
+| 2 | *"Nothing publishes. `publishThroughDifferencingGate` has no caller outside tests."* | `lib/sensingPublicationScheduler` is that caller: on its own clock, per live cohort of the current and previous privacy bucket, `readSensingCohort` → `aggregateSensingCohort` → `` `artifacts/api-server/src/lib/sensingPublicationScheduler.ts:226#    const decision = await publishThroughDifferencingGate(` ``. A cohort the k-gate withholds never reaches the gate or the store (`` `artifacts/api-server/src/lib/sensingPublicationScheduler.ts:220#    if (aggregate.publishable !== true) {` ``). Started at boot: `` `artifacts/api-server/src/index.ts:172#  startSensingPublicationScheduler();` ``. |
+| 3 | *"A Compass turn carries a city, not a sensing `zone_id`."* | The turn now carries the device's OWN coarse zone — the spatial bucket its capture stamps on its contributions, present only while capture runs (`` `travel-buddy-standalone/src/services/sensing/sensingCapture.ts:104#  currentZone(): string | null;` ``, registered by `` `travel-buddy-standalone/src/services/sensing/installSensingCapture.ts:167#    registerSensingZoneSource(() => running.currentZone());` ``, sent on both ask paths per `` `travel-buddy-standalone/src/services/__tests__/compass.sensingZone.test.ts:68#describe('the wiring, by source: both ask paths apply the rule to the body they send', () => {` ``). The route accepts it (`` `artifacts/api-server/src/routes/compass.ts:1257#  sensingZoneIds:      z.array(z.string().min(1).max(64)).max(5).optional(),` ``), turns it into the cohort refs of the current and previous bucket (`` `artifacts/api-server/src/compass/CompassSensingPresenceProducer.ts:254#export function sensingCohortRefsForZones(` ``, pure, bounded by the zone cap on the READS) and hands them to the producer (`` `artifacts/api-server/src/routes/compass.ts:2090#        sensingCohortRefsForZones(sensingZoneIds, turnNowMs),` ``). |
 | 1 | *"`surface` is not in `SENSING_ANON_GRANTED_SCOPES`"* | **Unchanged, deliberately.** Both the publisher and the producer test the scope BEFORE reading their flag and before any read: `` `artifacts/api-server/src/lib/sensingPublicationScheduler.ts:153#  if (!sensingPublicationScopeGranted(opts.policy ?? SENSING_ANON_POLICY_V1)) {` `` precedes `` `artifacts/api-server/src/lib/sensingPublicationScheduler.ts:161#  if (!(await isFlagEnabled(db, SENSING_PUBLICATION_FLAG))) return SKIPPED("capability_off");` ``. The frozen constant was not edited. |
 
 **Proven with the scope INJECTED through the seam, never granted.**
@@ -5900,7 +5909,7 @@ session: closing it.
 | The column, NOT NULL, GIN-indexed; and the projector's watermark no longer retracts a session memory it never wrote | `` `artifacts/api-server/src/migrations/3314_memory_projection_claim_refs.sql:113#      AND subject_type IS DISTINCT FROM 'experience_session'` `` |
 | The deletion reach enumerates other people's memories resting on the account's evidence, by overlap, and says when the column is absent | `` `artifacts/api-server/src/services/accountDeletion/sensingRevocationReach.ts:283#            .overlaps("claim_refs", part)` ``; `` `artifacts/api-server/src/services/accountDeletion/sensingRevocationReach.ts:128#  memoryStore: "persisted" | "column_absent";` `` |
 | After the snapshot recompute, each reached memory is RETAINED and its refs to withdrawn snapshots are removed, with the change recorded in its provenance | `` `artifacts/api-server/src/services/accountDeletion/sensingErasureRecompute.ts:261#export async function pruneMemoryLineageAfterErasure(` `` |
-| The deletion runs it as its own step, after the recompute, and fails the step on any failure | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1337#    const lineageOk = await step(steps, "prune_memory_lineage_after_erase", async () => {` `` |
+| The deletion runs it as its own step, after the recompute, and fails the step on any failure | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1397#    const lineageOk = await step(steps, "prune_memory_lineage_after_erase", async () => {` `` |
 
 **The effect, verified rather than counted.**
 `` `artifacts/api-server/src/test/accountDeletionSensingRevocationReach.test.ts:381#  it("AFTER the recompute, the reached memory is RETAINED and its references to WITHDRAWN snapshots are removed — its reference to a standing one is kept", async () => {` ``
@@ -5975,7 +5984,7 @@ environment, pepper or no pepper.
 
 **Built:** `POST /v1/sensing/session`
 (sensingSession.ts line 98 at `76432df12a` (“const covered = sensingScopesForConsent(consent.state, SENSING_ANON_POLICY_V1);” — replaced in §33 by the split grants),
-mounted at `` `artifacts/api-server/src/routes/index.ts:432#router.use(sensingSessionRouter);` ``).
+mounted at `` `artifacts/api-server/src/routes/index.ts:434#router.use(sensingSessionRouter);` ``).
 It checks, in order: the pepper, the auth posture, the account, eligibility,
 a per-profile daily budget held nowhere durable, and consent. It then writes
 a row holding the credential's HMAC and the scopes, and no identity. Fourteen
@@ -6081,9 +6090,9 @@ or written to any database.
 
 SEN-F06's admin half ("admin promotes the test city scope … withdraw the scope and the label
 disappears") had routes and a runbook (`docs/architecture/intel-live-scope-promotion-runbook.md`)
-but no screen: `artifacts/api-server/src/routes/admin.ts:3447#router.get("/admin/intel/live-scopes"`,
-`artifacts/api-server/src/routes/admin.ts:3501#router.post("/admin/intel/live-scopes/promote"` and
-`artifacts/api-server/src/routes/admin.ts:3546#router.post("/admin/intel/live-scopes/withdraw"`.
+but no screen: `artifacts/api-server/src/routes/admin.ts:3476#router.get("/admin/intel/live-scopes"`,
+`artifacts/api-server/src/routes/admin.ts:3530#router.post("/admin/intel/live-scopes/promote"` and
+`artifacts/api-server/src/routes/admin.ts:3575#router.post("/admin/intel/live-scopes/withdraw"`.
 They are unchanged by this lane: admin-only (`requireAdmin`), gated on
 `intel_live_scope_admin_surface_enabled` and, for writes, `intel_live_scope_promotion_enabled`, and
 each write is logged with the admin's id and name.
@@ -6095,13 +6104,13 @@ lists the scopes in force (or every row, withdrawn and expired included), promot
 (zone, claim type) with a review horizon of 1–90 days and the provenance the route requires — the
 density-gate assessment as JSON and the promoter's reasoning — and withdraws a scope with a reason.
 The form is checked before any request by
-`travel-buddy-standalone/src/services/adminConsole.ts:146#export function buildPromoteBody(`, which
+`travel-buddy-standalone/src/services/adminConsole.ts:147#export function buildPromoteBody(`, which
 also sends an empty zone as `null` (the route requires the zone-less scope to be SAID, not
 defaulted). A closed surface or writer flag is shown as the server's own message, never as "no scopes".
 
 ### 28.3 Tests and mutations
 
-`travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:147#describe('Live-label scopes (SEN-F06)'`
+`travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:170#describe('Live-label scopes (SEN-F06)'`
 (4 cases) and the `buildPromoteBody` cases in
 `travel-buddy-standalone/src/services/__tests__/adminConsole.services.component.test.ts`. Mutations,
 each restored by sha256: a closed surface rendered as empty (1 red); the zone-less scope sent as `""`

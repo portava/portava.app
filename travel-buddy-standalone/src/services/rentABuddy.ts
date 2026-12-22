@@ -7,6 +7,7 @@
  */
 import { freshToken } from './adminApi.ts';
 import { cityCoordSpread } from '../lib/cityCoords.ts';
+import type { BuddyCancelledPayment, BuddyMoneyBack } from '../lib/buddyCancelledPayment.ts';
 
 // Booking-refusal classification + copy. Defined in their own import-free module
 // so they are unit-testable without pulling in react-native, and re-exported
@@ -17,6 +18,7 @@ export {
   bookingErrorCopy,
   bookingRefusalAction,
   classifyBookingRefusal,
+  noReply,
 } from './rentABuddyBookingErrors.ts';
 export type { BookingRefusalAction, BookingRefusal } from './rentABuddyBookingErrors.ts';
 
@@ -81,6 +83,7 @@ export interface BuddyProfile {
 }
 
 export interface BuddyPackage {
+  studioEdition?:number;studioContent?:Record<string,unknown>;
   id: string;
   buddyId: string;
   title: string;
@@ -117,7 +120,39 @@ export interface BuddyAvailability {
   notes: string | null;
 }
 
+export interface ReviewedSettlement {
+  currency: 'USD';
+  buddyId: string;
+  serviceMinor: number;
+  tipMinor: number;
+  milestones: { id: string; label: string; amountMinor: number }[];
+}
+
 export interface BuddyBooking {
+  settlementTerms?: ReviewedSettlement;
+  paymentMode?: string;
+  depositUsd?: number;
+  meetingCardViewerId?:string;
+  pilotFeedbackEligible?:boolean;experienceReceipt?:{edition:number;content:Record<string,unknown>};gapReceipt?:Record<string,unknown>;
+  settlementHold?: boolean;
+  /** For the payer of every cancelled booking. */
+  cancelledPayment?: BuddyCancelledPayment;
+  /** Only when the Buddy cancelled and money that was taken is still here. */
+  moneyBack?: BuddyMoneyBack;
+  cashBalanceUsd?: number;
+  cashBalanceConfirmedByBuddy?: boolean;
+  cashBalanceConfirmedByTraveler?: boolean;
+  quoteVersion?: number;
+  generation?: number;
+  buddyAccepted?: boolean;
+  viewerIsTraveler?: boolean;
+  quoteRetired?: boolean;
+  quoteExpiresAt?:string; answerBy?: string | null; // server: when an answer stops being possible (deadline or service date); waiting requests only
+  requestId?: string;
+  meetingPlace?: string;
+  timeZone?: string;
+  startsAt?: string;
+  totalMinor?: number;
   id: string;
   buddyId: string;
   travelerId: string;
@@ -228,7 +263,7 @@ export interface BuddyDashboardSummary {
   profile: BuddyProfile | null;
   upcomingBookings: number;
   pendingRequests: number;
-  totalEarningsUsd: number;
+  totalEarningsUsd: number | null; // after commission, refunds and disputes; null when it could not be totalled
   averageRating: number | null;
   reviewCount: number;
 }
@@ -237,7 +272,7 @@ export interface BuddyEarnings {
   totalUsd: number;
   thisMonthUsd: number;
   completedBookings: number;
-  breakdown: Array<{ month: string; totalUsd: number; bookingCount: number }>;
+  breakdown: Array<{ month: string; totalUsd: number; bookingCount: number }>; bookings?: Array<{ bookingId: string; netUsd: number }>; // what the Buddy keeps from each
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -252,24 +287,27 @@ async function authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; /** The server's `gate` field: which gate refused (see rentABuddyGates.ts). */ gate?: string };
+type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; transportFailed?:boolean; httpStatus?:number; /** The server's `gate` field: which gate refused (see rentABuddyGates.ts). */ gate?: string; /** Safety exit only: is the person's own report stored? */ reportStored?: boolean };
 
 async function apiFetch<T>(
   path: string,
   opts: RequestInit = {},
+  includeTransportStatus=false,
 ): Promise<ApiResult<T>> {
   try {
     const headers = await authHeaders();
-    const res = await fetch(`${apiBase()}${path}`, {
+    const url = `${apiBase()}${path}`;
+    let res: Response;
+    try { res = await fetch(url, {
       ...opts,
       headers: { ...headers, ...(opts.headers as Record<string, string> | undefined) },
-    });
+    }); } catch (error) { return {ok:false,error:error instanceof Error?error.message:"network_error",...(includeTransportStatus?{transportFailed:true}:{})}; }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any)?.error ?? `HTTP ${res.status}`, ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}) };
+      return { ok: false, ...(includeTransportStatus?{httpStatus:res.status}:{}), error: (body as any)?.error ?? `HTTP ${res.status}`, ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}), ...(typeof (body as any)?.reportStored === 'boolean' ? { reportStored: (body as any).reportStored as boolean } : {}) };
     }
-    const data = await res.json() as T;
-    return { ok: true, data };
+    try { return { ok: true, data: await res.json() as T }; }
+    catch { return { ok: false, error: 'network_error', ...(includeTransportStatus?{transportFailed:true}:{}) }; } // accepted, but the reply was cut short
   } catch (err: any) {
     return { ok: false, error: err?.message ?? 'network_error' };
   }
@@ -339,9 +377,122 @@ export async function getBuddyReviews(
 
 // ── Bookings ──────────────────────────────────────────────────────────────────
 
+export interface ExactAppointment {
+  market: string;
+  service: string;
+  place_id: string;
+  start: number;
+  end: number;
+  party: number;
+  radius_m: number;
+  currency: string;
+  required: Record<string, number>;
+  preferred: Record<string, number>;
+  budget_minor: number | null;
+  require_eta: boolean;
+}
+export interface PublishedAppointment {
+  termsDigest: string;
+  appointment: ExactAppointment;
+  sourceVersion: number;
+}
+export type AppointmentSort = 'compatibility' | 'price_asc' | 'price_desc' | 'priority';
+export interface ExactBuddyMatch {
+  buddyId: string;
+  displayName: string | null;
+  scoreBp: number;
+  quoteMinor: number | null;
+  currency: string | null;
+  timeZone: string;
+  meetingPlace: string;
+  arrivalKnown: boolean;
+  features: Record<string, number>;
+}
+export function getPublishedAppointments(market: string, after = '') {
+  return apiFetch<{ appointments: PublishedAppointment[]; next: string | null }>(
+    `/api/rent-a-buddy/appointments?market=${encodeURIComponent(market)}${after ? '&after=' + after : ''}`,
+  );
+}
+export function findExactBuddies(
+  request: PublishedAppointment,
+  sort: AppointmentSort,
+  priorityKey?: string,
+  offset = 0,
+  snapshot?: string,
+) {
+  return apiFetch<{ results: ExactBuddyMatch[]; total: number; snapshot: string }>(
+    '/api/rent-a-buddy/match',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        appointment: request.appointment,
+        sourceVersion: request.sourceVersion,
+        sort,
+        priorityKey,
+        offset,
+        snapshot,
+      }),
+    },
+  );
+}
+export interface LaterBuddyTime {
+  request: PublishedAppointment;
+  match: ExactBuddyMatch;
+  validUntil: number;
+}
+export function getLaterBuddyTimes(buddyId: string, original: PublishedAppointment, after?: string) {
+  return apiFetch<{ options: LaterBuddyTime[]; next: string | null }>('/api/rent-a-buddy/appointments/later-times', {
+    method: 'POST', body: JSON.stringify({ buddyId, original: original.termsDigest, sourceVersion: original.sourceVersion, after }),
+  });
+}
+
+export interface AppointmentOption {
+  startsAt: string;
+  termsDigest: string;
+  sourceVersion: number;
+  placeId: string;
+  meetingPlace: string;
+  required: Record<string, number>;
+  preferred: Record<string, number>;
+  budgetMinor: number | null;
+  radiusM: number;
+  requireEta: boolean;
+}
+export function checkoutAppointmentOptions(intent: {
+  buddyId: string;
+  market: string;
+  service: string;
+  meetingPlace: string;
+  totalMinor: number;
+  bookingDate: string;
+  startTime: string;
+  timeZone: string;
+  fold?: 0 | 1;
+  durationH: number;
+  party: number;
+}) {
+  return apiFetch<{ options: AppointmentOption[] }>('/api/rent-a-buddy/appointment-options', {
+    method: 'POST',
+    body: JSON.stringify(intent),
+  });
+}
+
 export async function createBooking(payload: {
   buddyId: string;
   packageId?: string;
+  reviewedTotalMinor?: number;
+  settlementTerms?: ReviewedSettlement;
+  marketOffer?:{id:string;version:string};
+  paymentMode?:string;
+  lateRescue?: { offerId:string; revision:number };
+  replaces?: { offerId:string; quoteVersion:number; generation:number };
+  openKey?:string;
+  appointmentProtocol?: 1;
+  timeZone?: string;
+  fold?: 0 | 1;
+  termsDigest?: string;
+  sourceVersion?: number;
+  placeId?: string;
   tripId?: string;
   bookingDate: string;
   startTime?: string;
@@ -358,7 +509,7 @@ export async function createBooking(payload: {
   return apiFetch('/api/rent-a-buddy/bookings', {
     method: 'POST',
     body: JSON.stringify(payload),
-  });
+  }, true);
 }
 
 export async function listMyBookings(): Promise<ApiResult<{ bookings: BuddyBooking[] }>> {
@@ -366,17 +517,17 @@ export async function listMyBookings(): Promise<ApiResult<{ bookings: BuddyBooki
 }
 
 export async function getBooking(bookingId: string): Promise<ApiResult<{ booking: BuddyBooking | null }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}`);
+  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}`,{},true);
 }
 
 export async function cancelBooking(
   bookingId: string,
   reason?: string,
-): Promise<ApiResult<{ ok: boolean }>> {
+): Promise<ApiResult<{ ok: boolean; payment?: BuddyCancelledPayment }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/cancel`, {
     method: 'POST',
     body: JSON.stringify({ reason }),
-  });
+  }, true);
 }
 
 // ── Reviews ───────────────────────────────────────────────────────────────────
@@ -600,6 +751,196 @@ export async function getDashboardEarnings(): Promise<ApiResult<BuddyEarnings>> 
 
 // ── Booking lifecycle — Buddy side ────────────────────────────────────────────
 
+export interface RecoveryOption { buddyId:string; name:string; totalMinor:number; scoreBp:number }
+export interface RecoveryOptions {
+  currentOfferId: string;
+  termsDigest?: string;
+  quoteVersion?: number;
+  generation?: number;
+  mode?: 'preview' | 'review';
+  options: RecoveryOption[];
+}
+export interface ServiceOccurrence {
+  settlementTerms?: ReviewedSettlement;
+  origin?:string; teamRole?:string; essential?:boolean; roleAccepted?:boolean;
+  zone?: string;
+  replaces?: string | null;
+  id: string;
+  role: 'date' | 'outgoing' | 'incoming';
+  buddyId: string;
+  buddy: string | null;
+  service: string;
+  date: string;
+  start: string;
+  end: string;
+  place: string;
+  price: number;
+  status: string;
+  quote: number;
+  generation: number;
+  ready: boolean;
+  failed: boolean;
+  mine: boolean;
+  reason?: string;
+  servedFrom: string | null;
+  servedUntil: string | null;
+  agreedMinor: number | null;
+  financeHold: boolean;
+}
+export interface ServicePlan {
+  id: string;
+  kind: 'series' | 'handoff' | 'team';
+  state: 'review' | 'reserved' | 'applied' | 'void';
+  traveler: boolean;
+  token: string;
+  occurrences: ServiceOccurrence[];
+  originalMinor?: number | null;
+  outgoingMinor: number | null;
+  outgoingAgreed: boolean;
+  transferredAt: string | null;
+  history?: { selected: string[]; totalMinor: number; recordedAt: string }[] | null;
+  decision: { selected: string[]; totalMinor: number; currency: string; pendingSettlement?: string[] } | null;
+}
+export const bookingServicePlans = (id: string) =>
+  apiFetch<ServicePlan[]>(`/api/rent-a-buddy/bookings/${id}/service-plans`);
+export const createServicePlan = (
+  kind: ServicePlan['kind'],
+  anchor: string,
+  others: string[],
+  retainedMinor: number | null,
+  roles?:Record<string,{name:string;essential:boolean}>,
+) =>
+  apiFetch<string>('/api/rent-a-buddy/service-plans', {
+    method: 'POST',
+    body: JSON.stringify({ kind, anchor, others, retainedMinor,roles }),
+  });
+export const decideServicePlan = (
+  plan: ServicePlan,
+  action: 'agreeOutgoing' | 'acceptRemainder' | 'confirm' | 'discard' | 'acceptTeamRole',
+  keep?: string[],
+  totalMinor?: number,
+  partialConsent?:boolean, bookingId?:string,
+) =>
+  apiFetch<unknown>(`/api/rent-a-buddy/service-plans/${plan.id}/decisions`, {
+    method: 'POST',
+    body: JSON.stringify({ action, token: plan.token, keep, totalMinor,partialConsent,bookingId }),
+  });
+
+export interface LateRescue {
+  pilot?: boolean;
+  delayEta?: string | null;
+  trigger?: string | null;
+  arrivalBy?: string | null;
+  outcome: 'unreported' | 'waiting' | 'closing' | 'closed' | 'replaced' | 'met';
+  meetup?: {
+    available: boolean;
+    seconds?: number | null;
+    totalMinor: number;
+    expiresAt?: string | null;
+    verifiedAt?: string | null;
+  };
+  withdrawn?: boolean;
+  reason?: string;
+  revision: number;
+  generation: number;
+  reportedAt?: string;
+  openedAt?: string | null;
+  eta?: string | null;
+  cutoff?: string;
+  finish?: string;
+  originalDurationH?: number;
+  successor?: string | null;
+  cashReported?: boolean;
+  financeState?:
+    | 'released'
+    | 'refunded'
+    | 'reconcile'
+    | 'requested'
+    | 'cash_review'
+    | 'payment_review'
+    | null;
+  options: Array<
+    RecoveryOption & {
+      start: number;
+      end: number;
+      reviewBy: number;
+      termsDigest: string;
+      meetingPlace: string;
+      timeZone: string;
+    }
+  >;
+}
+export type CashRescueAlert = {offer:string;proof:string;service:string;market:string;meeting:string;party:number;start:string;end:string;expires:string;price:number;responded:boolean};
+export function cashRescueAlerts(response?:{offer:string;proof:string;accept:boolean}) {
+  return apiFetch<{alerts:CashRescueAlert[]}>('/api/rent-a-buddy/rescue-alerts',response?{method:'POST',body:JSON.stringify(response)}:undefined);
+}
+export function setCashRescueWait(id:string,generation:number,revision:number,minutes:number) {
+  return apiFetch<{ok:true}>('/api/rent-a-buddy/bookings/'+id+'/late-rescue',{method:'POST',body:JSON.stringify({action:'wait',generation,revision,minutes})});
+}
+export function getLateRescue(id: string) {
+  return apiFetch<LateRescue>(`/api/rent-a-buddy/bookings/${id}/late-rescue`);
+}
+export function changeLateRescue(
+  id: string,
+  action: 'report' | 'close' | 'withdraw' | 'shorten' | 'elect',
+  generation: number,
+  revision: number,
+  instant?: string | null,
+) {
+  return apiFetch<{ ok: true }>(`/api/rent-a-buddy/bookings/${id}/late-rescue`, {
+    method: 'POST',
+    body: JSON.stringify({
+      action,
+      generation,
+      revision,
+      ...(action === 'shorten' ? { returnBy: instant } : { eta: instant }),
+    }),
+  });
+}
+
+async function rabDeviceRequest<T>(path:string,body:unknown):Promise<ApiResult<T>> {
+  try {
+    const {rabDeviceHeaders}=await import('./rabDevice.ts');
+    return await apiFetch<T>(path,{method:'POST',headers:await rabDeviceHeaders(),body:JSON.stringify(body)});
+  } catch {return {ok:false,error:'registered_device_required'};}
+}
+export function verifyRescueMeetup(id:string,generation:number,revision:number,seconds:number,totalMinor:number,code:string|null,prepare=false){
+  return rabDeviceRequest<{code?:string;expiresAt?:string;verifiedAt?:string;error?:string;prepared?:boolean}>(
+    `/api/rent-a-buddy/bookings/${id}/rescue-meetup`,{generation,revision,seconds,totalMinor,code,prepare});
+}
+export interface ApproachGrant {
+  state:'off'|'closed'|'offered'|'current'|'stale'|'awaiting_position'|'new_device'|'stopped';
+  grant?:string; expiresAt?:string; validUntil?:string; measuredAt?:string; latitude?:number|null; longitude?:number|null; accuracy?:number|null; eta?:string|null;
+}
+export function approachAction(id:string,action:'offer'|'accept'|'publish'|'read'|'stop',data:Record<string,unknown>={}){
+  const path=`/api/rent-a-buddy/bookings/${id}/approach`;
+  return action==='stop'?apiFetch<ApproachGrant>(path,{method:'POST',body:JSON.stringify({action,data})}):rabDeviceRequest<ApproachGrant>(path,{action,data});
+}
+export function getRecoveryOptions(offerId:string) {
+  return apiFetch<RecoveryOptions>(`/api/rent-a-buddy/bookings/${offerId}/recovery`);
+}
+
+export function appointmentAction(
+  booking: BuddyBooking,
+  action: 'accept' | 'confirm' | 'withdraw' | 'release',
+) {
+  // One logical decision on one generation reuses its identity across retries and restarts.
+  const actionKey = [booking.id, booking.buddyId, booking.quoteVersion, booking.generation, action].join('/');
+  return apiFetch<{ receipt: { action: string; generation: number }; replayed: boolean }>(
+    `/api/rent-a-buddy/bookings/${booking.id}/appointment-actions`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action,
+        actionKey,
+        buddyId: booking.buddyId,
+        quoteVersion: booking.quoteVersion,
+        generation: booking.generation,
+      }),
+    },
+  );
+}
+
 export async function acceptBooking(bookingId: string): Promise<ApiResult<{ ok: boolean }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/accept`, { method: 'POST' });
 }
@@ -647,7 +988,7 @@ export async function addExtraTime(bookingId: string, hours: number): Promise<Ap
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/add-time`, {
     method: 'POST',
     body: JSON.stringify({ hours }),
-  });
+  }, true);
 }
 
 export async function confirmCashBalance(
@@ -746,10 +1087,10 @@ export async function feelUnsafe(bookingId: string, details?: string): Promise<A
 }
 
 export async function endBookingEarly(bookingId: string, reason?: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/end-early`, {
-    method: 'POST',
-    body: JSON.stringify({ reason }),
-  });
+  const press = () => apiFetch<{ ok: boolean }>(`/api/rent-a-buddy/bookings/${bookingId}/safety/end-early`, { method: 'POST', body: JSON.stringify({ reason }) });
+  let r = await press(); // "report_not_stored" or `reportStored: false`: the session is over, but the report is not with the safety team
+  if (!r.ok && (r.error === 'report_not_stored' || r.reportStored === false)) { await new Promise((ok) => setTimeout(ok, 1500)); r = await press(); }
+  return r.ok || r.reportStored === undefined ? r : r.reportStored ? { ok: true, data: { ok: true } } : { ok: false, error: 'report_not_stored' };
 }
 
 export type EmergencyPhraseOption = {
@@ -840,6 +1181,7 @@ export interface MatchPreferences {
 }
 
 export interface BuddyOffer {
+  gapPlan?:Record<string,unknown>;
   id: string;
   requestId: string;
   buddyProfileId: string;
@@ -862,6 +1204,7 @@ export interface BuddyOffer {
 }
 
 export interface BuddyRequest {
+  gap?:{shared:Record<string,any>;opens_at:string;return_by:string};
   id: string;
   travelerId: string;
   city: string;
@@ -916,14 +1259,14 @@ export interface EarningsSummary {
     /** What the completed bookings say WOULD be charged in app. */
     depositScheduled: number;
     /**
-     * Collected in app. Always 0 — `pay-deposit` / `pay-full` are 503s, so no
-     * charge ever executes, and `rent_buddy_earnings_ledger` records 0 for the
-     * same bookings. These two fields used to carry the deposit SUM, which told
-     * a buddy a full_in_app booking's entire value had been taken.
+     * Credited to the Buddy for bookings paid in app, after commission, refunds
+     * and lost disputes, from the payment journal. 0 until a booking is paid in app.
      */
     depositCollected: number;
     cashBalanceDue: number; cashBalanceConfirmed: number; inAppAmountCollected: number;
   };
+  /** Credited and not yet paid out. Negative when a lost dispute took back more. */
+  awaitingPayoutUsd?: number;
   tips: { total: number; count: number };
   estimatedPlatformFeeUsd: number;
   estimatedBuddyEarningsUsd: number;
@@ -957,7 +1300,9 @@ export interface LedgerEntry {
   inAppAmountCollected: number;
   cashBalanceDue: number;
   cashBalanceConfirmed: boolean;
+  /** false once the booking was paid in app: the amount is then the credited one. */
   isEstimated: boolean;
+  warning?: string;
   createdAt: string;
 }
 
@@ -1079,13 +1424,13 @@ export async function getMatchingRequests(): Promise<ApiResult<{ requests: Buddy
   return apiFetch('/api/rent-a-buddy/me/matching-requests');
 }
 
-export async function getRequestOffers(requestId: string): Promise<ApiResult<{ offers: BuddyOffer[] }>> {
+export async function getRequestOffers(requestId: string): Promise<ApiResult<{ offers: BuddyOffer[]; unavailable?: boolean }>> {
   return apiFetch(`/api/rent-a-buddy/requests/${requestId}/offers`);
 }
 
 export async function submitOffer(requestId: string, payload: {
   proposedPriceUsd: number; depositAmountUsd?: number; cashBalanceDue?: number;
-  proposedStart?: string; proposedEnd?: string; meetupLocation?: string; message?: string;
+  gapPlan?:Record<string,unknown>;proposedStart?: string; proposedEnd?: string; meetupLocation?: string; message?: string;
   includedServices?: string[]; addonsOffered?: unknown[]; paymentMode?: string; expiresInHours?: number;
 }): Promise<ApiResult<{ offer: BuddyOffer }>> {
   return apiFetch(`/api/rent-a-buddy/requests/${requestId}/offers`, { method: 'POST', body: JSON.stringify(payload) });
@@ -1095,8 +1440,15 @@ export async function getMyOffers(): Promise<ApiResult<{ offers: BuddyOffer[] }>
   return apiFetch('/api/rent-a-buddy/me/offers');
 }
 
-export async function acceptOffer(offerId: string): Promise<ApiResult<{ bookingId: string }>> {
-  return apiFetch(`/api/rent-a-buddy/offers/${offerId}/accept`, { method: 'POST' });
+export interface MarketCheckout {
+ previousOuting?:Record<string,unknown>;
+  version:string; zone:string|null;
+  terms:{offer:string;buddy:string;city:string;category:string;totalMinor:number;party:number|null;
+    desiredDate:string|null;desiredTime:string|null;durationMinutes:number|null;startsAt:string|null;endsAt:string|null;
+    gap?:{tripId:string;returnBy:string;brief:Record<string,unknown>;plan:Record<string,unknown>};meetingPlace:string|null;includedServices:string[];addonsOffered:unknown[];message:string|null;paymentMode:string};
+}
+export async function acceptOffer(offerId: string): Promise<ApiResult<MarketCheckout>> {
+  return apiFetch(`/api/rent-a-buddy/offers/${offerId}/accept`, { method: 'POST',body:JSON.stringify({appointmentProtocol:1}) });
 }
 
 export async function declineOffer(offerId: string): Promise<ApiResult<{ ok: boolean }>> {
@@ -1391,7 +1743,7 @@ export interface EarningsBreakdownSummary {
     month: string;
     totalUsd: number;
     bookingCount: number;
-    /** Collected in app that month. Always 0. */
+    /** Credited that month for bookings paid in app. */
     inApp: number;
     inAppScheduled: number;
     cash: number;
@@ -1692,7 +2044,7 @@ export async function openDispute(
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/dispute`, {
     method: 'POST',
     body: JSON.stringify({ reason }),
-  });
+  }, true);
 }
 
 export async function reportNoShow(
@@ -1757,7 +2109,7 @@ export async function rebookBooking(
   return apiFetch(`/api/buddy-bookings/${originalBookingId}/rebook`, {
     method: 'POST',
     body: JSON.stringify(payload),
-  });
+  }, true);
 }
 
 // ── Testing-mode wiring (lane tm-rab, WP-01) ──────────────────────────────────
@@ -1860,4 +2212,128 @@ export async function listMyBuddySessions(): Promise<ApiResult<BuddyBooking[]>> 
   out.sort((a, b) =>
     `${a.bookingDate} ${a.startTime ?? ''}`.localeCompare(`${b.bookingDate} ${b.startTime ?? ''}`));
   return { ok: true, data: out };
+}
+
+export function appointmentCriteria() {
+  return apiFetch<{criteria:Array<{key:string;label:string}>}>('/api/rent-a-buddy/appointment-criteria');
+}
+export function requestAppointmentInventory(intent:{
+  appointment:Omit<ExactAppointment,'start'|'end'>; bookingDate:string; startTime:string;
+  timeZone:string; fold?:0|1; durationSeconds:number; meetingPlace:string; flexible?:{minutes:number;stepMinutes:number};
+}) {
+  return apiFetch<{termsDigest:string; occurrences?:string[]}>('/api/rent-a-buddy/appointment-requests',{method:'POST',body:JSON.stringify(intent)});
+}
+
+export interface ServiceReviewReceipt {
+  id:string; authored:boolean; rating:number; body:string|null; appeal_state:'pending'|'removed'|'upheld'|null;
+}
+export const getReviewRight=(id:string)=>apiFetch<{eligible:boolean;reviews:ServiceReviewReceipt[]}>(`/api/rent-a-buddy/bookings/${id}/review-right`);
+export const appealServiceReview=(id:string,reason:string)=>apiFetch<{id:string}>(`/api/rent-a-buddy/reviews/${id}/appeal`,{method:'POST',body:JSON.stringify({reason})});
+
+export interface SegmentStatement {nextUpdate?:string|null;confirmedCorrectionCount?:number;currentCardNetMinor?:number;currentPaymentState?:string;state:string; currency:string; originalMinor:number; dueMinor:number|null; cardNetMinor:number; cashNetMinor:number; refundDueMinor:number|null}
+export interface CashReport {revision:number;amountMinor:number;currency:string;direction:'to_buddy'|'to_traveler'}
+export interface CashTransfer {transferId:string;mine:CashReport|null}
+export const readSegmentSettlement=(id:string)=>apiFetch<{statement:SegmentStatement|null;transfers:CashTransfer[]}>(`/api/rent-a-buddy/bookings/${id}/segment-settlement`);
+export const reportSegmentCash=(booking:string,transferId:string,report:CashReport)=>apiFetch<null>(`/api/rent-a-buddy/bookings/${booking}/cash-reports`,{method:'POST',body:JSON.stringify({...report,transferId})});
+export interface ReviewAppealCase {id:string; review_id:string; reason:string; hold_basis?:string|null; opened_at:string}
+export interface SegmentCase {id:string; /** Neither person of the booking knows of this hold. */ internal_hold?:boolean; booking_date:string; reviewed_total_minor:number; rab_served_segments:{agreed_minor:number|null;currency:string;began_at:string;ended_at:string}}
+export const listServiceAppeals=()=>apiFetch<ReviewAppealCase[]>('/api/rent-a-buddy/admin/review-appeals');
+export const decideServiceAppeal=(id:string,uphold:boolean,reason:string)=>apiFetch<null>(`/api/rent-a-buddy/admin/review-appeals/${id}`,{method:'POST',body:JSON.stringify({uphold,reason})});
+export const listSegmentCases=()=>apiFetch<SegmentCase[]>('/api/rent-a-buddy/admin/segment-settlements'); /** Can anybody else decide the cases that are never listed for this administrator, those of their own bookings? */ export const readSegmentCaseReaders=()=>apiFetch<{otherAdministrator:boolean}>('/api/rent-a-buddy/admin/segment-settlements/readers');
+export type SegmentCorrection = { paymentId:string; deliveredMilestones:string[]; taxCreditMinor:number; taxReference:string|null };
+export const decideSegmentCase=(id:string,dueMinor:number,reference:string,correction?:SegmentCorrection)=>apiFetch<SegmentStatement>(`/api/rent-a-buddy/admin/segment-settlements/${id}`,{method:'POST',body:JSON.stringify({dueMinor,reference,correction})});
+
+export type PayoutDisposition = 'unresolved' | 'platform_funded' | 'provider_responsibility';
+export type PayoutDecision = { paymentId: string; payoutId: string; revision: number; disposition: PayoutDisposition; reference: string };
+export const recordPayoutDecision = (bookingId: string, decision: PayoutDecision) =>
+  apiFetch<number>(`/api/rent-a-buddy/admin/segment-settlements/${bookingId}/payout-responsibility`, {method: 'POST', body: JSON.stringify(decision)});
+export interface PaymentCaseEvidence {
+  acceptedTerms?: ReviewedSettlement | null;
+  reviewedCorrection?: (SegmentCorrection & {dueMinor:number; reference:string}) | null;
+  taxReceipts?: {paymentId:string; taxMinor:number; references:string[]}[];
+  payoutDecisions?: PayoutDecision[];
+  allocation?: {state: 'finance_review'; reason: string} | {state: 'calculated'; currency: string; basis: string;
+    deliveredServiceMinor: number; undeliveredServiceMinor: number; commissionMinor: number; serviceEarningsMinor: number;
+    tipDesignatedMinor: number; tipRecipient: string; commissionCreditMinor?: number; taxCreditMinor?: number};
+  followup?:{owner:string;nextUpdate:string};corrections?:string[];
+  payments:Array<{paymentId:string;attempt:number;state:string;currency:string;capturedMinor:number;refundedMinor:number;payoutId:string|null;payoutState:string|null;refunds:Array<{id:string;state:string;amountMinor:number}>}>;
+  ledger:Array<{id:string;kind:string;amountMinor:number;currency:string}>;
+}
+export const getPaymentCaseEvidence=(id:string)=>apiFetch<PaymentCaseEvidence>(`/api/rent-a-buddy/admin/segment-settlements/${id}/evidence`);
+
+export function rabProduct<T>(path:string,body?:unknown):Promise<ApiResult<{data:T}>>{
+  return apiFetch('/api/rent-a-buddy/products/'+path,body===undefined?undefined:{method:'POST',body:JSON.stringify(body)});
+}
+
+export const updateFinanceFollowup=(id:string,body:{nextUpdate:string}|{transactionId:string})=>apiFetch('/api/rent-a-buddy/admin/segment-settlements/'+id+'/followup',{method:'POST',body:JSON.stringify(body)});
+
+export type AgendaStop = { name: string; notes?: string; eta?: string };
+export interface SessionAgenda {
+  revision: number;
+  generation: number;
+  stops: AgendaStop[];
+  canApprove: boolean;
+  proposals: Array<{ id: string; stops: AgendaStop[] }>;
+}
+type AgendaCommand =
+  | { action: 'read' }
+  | { action: 'propose'; revision: number; generation: number; stops: AgendaStop[] }
+  | { action: 'approve' | 'decline'; revision: number; generation: number; changeId: string };
+export function sessionAgenda(id: string, command: AgendaCommand) {
+  return apiFetch<SessionAgenda>(`/api/rent-a-buddy/bookings/${id}/agenda`, {
+    method: 'POST',
+    body: JSON.stringify(command),
+  });
+}
+
+export interface SlotWatch {
+  id: string;
+  buddy_id: string;
+  digest: string;
+  starts_at: string;
+  notified_at: string | null;
+}
+export function listSlotAlerts(after?: string) {
+  return apiFetch<{ watches: SlotWatch[]; next: string | null }>(
+    '/api/rent-a-buddy/appointments/slot-alerts' + (after ? '?after=' + encodeURIComponent(after) : ''),
+  );
+}
+export function changeSlotAlert(
+  action: 'watch' | 'cancel' | 'status',
+  buddyId: string,
+  digest: string,
+  sourceVersion?: number,
+) {
+  return apiFetch<{ watchId: string | null }>('/api/rent-a-buddy/appointments/slot-alert', {
+    method: 'POST',
+    body: JSON.stringify({ action, buddyId, digest, sourceVersion }),
+  });
+}
+export function openSlotAlert(id: string) {
+  return apiFetch<LaterBuddyTime>('/api/rent-a-buddy/appointments/slot-alert/' + encodeURIComponent(id));
+}
+
+// ── Refund requests ──────────────────────────────────────────────────────────
+
+export type RefundReason = 'cancelled' | 'no_show' | 'not_as_agreed' | 'wrong_charge' | 'other';
+/** What the server knows about a booking's payment and about the traveller's last refund request on it. */
+export interface RefundRequestView {
+  payment: BuddyCancelledPayment;
+  /** Only when the Buddy cancelled and money that was taken is still here. */
+  moneyBack?: BuddyMoneyBack;
+  bookingCancelled: boolean;
+  /** `waiting` for the payment provider, with `support`, or `finished`. */
+  request: { id: string; createdAt: string; details: string | null; progress: 'waiting' | 'support' | 'finished' } | null;
+  mayAsk: boolean;
+  windowHours: number;
+  /** In the answer to a request that was sent: whether what was written is in the request that is shown. */
+  received?: boolean;
+}
+const refundRequestPath = (bookingId: string) => `/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/refund-request`;
+export function getRefundRequest(bookingId: string) {
+  return apiFetch<RefundRequestView>(refundRequestPath(bookingId), {}, true);
+}
+/** `after` is the finished request on the screen, or null. Sending the same thing again is the same request. */
+export function submitRefundRequest(bookingId: string, body: { reason: RefundReason; details: string; after: string | null }) {
+  return apiFetch<RefundRequestView>(refundRequestPath(bookingId), { method: 'POST', body: JSON.stringify(body) }, true);
 }

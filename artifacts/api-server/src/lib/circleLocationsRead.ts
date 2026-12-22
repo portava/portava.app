@@ -136,7 +136,7 @@ export async function readCircleLocations(
     return { ok: false, stage: "circle", message: memberErr.message };
   }
 
-  const memberIdsRaw: string[] = (memberRows ?? []).map((r: any) => r.other_id as string);
+  const consent = await confirmedCircleMembers(sc, viewerId, (memberRows ?? []).map((r: any) => r.other_id as string)); if (!consent.ok) return { ok: false, stage: "circle", message: consent.message }; const memberIdsRaw: string[] = [...consent.ids];
 
   // 3. Bidirectional block filter, fail-closed.
   const blockedSet =
@@ -342,3 +342,5 @@ export async function readCircleLocations(
 
   return { ok: true, locations };
 }
+
+import { confirmedCircleMembers } from "./circleConsent.js";

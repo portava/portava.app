@@ -110,13 +110,19 @@ function DayChipBar({
   if (buckets.length <= 1) return null;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={dc.strip} style={dc.scroll}>
-      <Pressable style={[dc.chip, activeDay === 'all' && dc.chipActive]} onPress={() => onPick('all')}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected: Boolean(activeDay === 'all') }}
+        style={[dc.chip, activeDay === 'all' && dc.chipActive]} onPress={() => onPick('all')}>
         <Text style={[dc.chipText, activeDay === 'all' && dc.chipTextActive]}>All</Text>
       </Pressable>
       {buckets.map((b) => {
         const on = activeDay === b.key;
         return (
-          <Pressable key={b.key} style={[dc.chip, on && dc.chipActive]} onPress={() => onPick(b.key)}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(on) }}
+            key={b.key} style={[dc.chip, on && dc.chipActive]} onPress={() => onPick(b.key)}>
             <Text style={[dc.chipText, on && dc.chipTextActive]}>{dayChipLabel(b.key, tripStartDate)}</Text>
             {b.items.length > 0 && <View style={[dc.dot, on && dc.dotActive]} />}
           </Pressable>
@@ -139,7 +145,10 @@ function CategoryChipBar({
       {CAT_CHIPS.map((c) => {
         const on = activeCat === c.key;
         return (
-          <Pressable key={c.key} style={[cc.chip, on && cc.chipActive]} onPress={() => onPick(c.key)}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(on) }}
+            key={c.key} style={[cc.chip, on && cc.chipActive]} onPress={() => onPick(c.key)}>
             <Text style={[cc.chipText, on && cc.chipTextActive]}>{c.label}</Text>
           </Pressable>
         );
@@ -179,11 +188,17 @@ type ViewMode = 'timeline' | 'map';
 function ViewToggle({ mode, onChange }: { mode: ViewMode; onChange: (m: ViewMode) => void }) {
   return (
     <View style={vt.wrap}>
-      <Pressable style={[vt.btn, mode === 'timeline' && vt.btnActive]} onPress={() => onChange('timeline')}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected: Boolean(mode === 'timeline') }}
+        style={[vt.btn, mode === 'timeline' && vt.btnActive]} onPress={() => onChange('timeline')}>
         <List size={14} color={mode === 'timeline' ? '#fff' : color.mute} />
         <Text style={[vt.btnText, mode === 'timeline' && vt.btnTextActive]}>Timeline</Text>
       </Pressable>
-      <Pressable style={[vt.btn, mode === 'map' && vt.btnActive]} onPress={() => onChange('map')}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected: Boolean(mode === 'map') }}
+        style={[vt.btn, mode === 'map' && vt.btnActive]} onPress={() => onChange('map')}>
         <MapIcon size={14} color={mode === 'map' ? '#fff' : color.mute} />
         <Text style={[vt.btnText, mode === 'map' && vt.btnTextActive]}>Map</Text>
       </Pressable>
@@ -512,11 +527,11 @@ export function TripPlanSection({
         )}
         {!accessDenied && (
           <>
-            <Pressable style={ps.refreshBtn} onPress={load} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Refresh trip plan" style={ps.refreshBtn} onPress={load} hitSlop={8}>
               <RotateCcw size={15} color={color.mute} />
             </Pressable>
             {isOwner && (
-              <Pressable style={ps.settingsBtn} onPress={() => setSettingsOpen(true)} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Trip plan settings" style={ps.settingsBtn} onPress={() => setSettingsOpen(true)} hitSlop={8}>
                 <Settings2 size={15} color={color.mute} />
               </Pressable>
             )}

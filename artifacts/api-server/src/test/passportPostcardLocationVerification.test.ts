@@ -127,12 +127,10 @@ describe("passport_postcards location-verification boundary", { skip: !CREDS_AVA
     assert.equal(c?.location_verified, false);
     assert.equal(c?.caption, "before", "content change must not apply either");
   });
-  it("owner CAN edit postcard content (caption, note, visibility)", async () => {
+  it("owner cannot edit postcard content directly either: the API does (4399)", async () => {
     const { error } = await userClient(ownerToken).from(TABLE).update({ caption: "mine", note: "n", visibility: "public" }).eq("id", cardId);
-    assert.ifError(error);
-    const c = await readCard(cardId);
-    assert.equal(c?.caption, "mine");
-    assert.equal(c?.note, "n");
+    assertDenied(error, "update-content");
+    assert.notEqual((await readCard(cardId))?.caption, "mine");
   });
   it("owner cannot mutate a stranger's postcard", async () => {
     const otherPost = await makePost(strangerId);

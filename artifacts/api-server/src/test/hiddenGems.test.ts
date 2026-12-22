@@ -229,7 +229,7 @@ function makeFakeClient(state: FakeState, userId: string) {
       },
     },
     from,
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (fn?: string) => (fn === "notification_insert_unless_duplicate" ? { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } } : { data: null, error: null }),
     _inserted: inserted,
     _updated:  updated,
   };
@@ -243,8 +243,8 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", hiddenGemsRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as any;
   base = `http://127.0.0.1:${addr.port}`;

@@ -12,6 +12,7 @@
  * (thin spinner in the "Search for" row signals activity). Taps navigate
  * via the same resolveRoute used by full search results.
  */
+import {VisibleRecommendation} from '../discovery/VisibleRecommendation.tsx';
 import React from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
@@ -44,7 +45,7 @@ interface Props {
    *  server's behalf that there is nothing to find. A `partial` refusal is not
    *  this: it carries real groups and renders as the result it is. */
   refused?: boolean; /** census-discovery §80 (DV-83): a PARTIAL answer — the groups are real, some sources were not read. */ incomplete?: boolean;
-  /** @deprecated Panel no longer owns a ScrollView; scroll is handled by the outer FlatList. */
+  /** @deprecated Panel no longer owns a ScrollView; scroll is handled by the search screen. */
   onScroll?: never;
 }
 
@@ -94,7 +95,7 @@ export function SearchSuggestionsPanel({
   const hasAny = groups.some((g) => g.items.length > 0);
 
   return (
-    // Intentionally a plain View — scroll is owned by the outer FlatList.
+    // Intentionally a plain View — scroll is owned by the search screen.
     // A nested ScrollView here would create a scroll-capture conflict.
     <View>
       {/* Always-first: run the full search */}
@@ -143,8 +144,8 @@ export function SearchSuggestionsPanel({
             <Text style={styles.groupLabel}>{group.label}</Text>
           </View>
           {group.items.map((item) => (
+            <VisibleRecommendation key={`${item.type}:${item.id}`} item={item.id} token={item.recommendationId}>
             <Pressable
-              key={`${item.type}:${item.id}`}
               style={styles.row}
               onPress={() => onPickResult(item)}
             >
@@ -158,7 +159,7 @@ export function SearchSuggestionsPanel({
                 )}
               </View>
               <TypeIcon type={item.type} size={13} tint={color.faint} />
-            </Pressable>
+            </Pressable></VisibleRecommendation>
           ))}
         </View>
       ))}

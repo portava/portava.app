@@ -75,8 +75,23 @@ function VerificationMark({ verification }: { verification: StampVerification })
 
 function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => void }) {
   const accent = kindAccent(stamp.kind);
-  const [artFailed, setArtFailed] = useState(false);
-  const showArt = !!stamp.universalArtworkUrl && !artFailed;
+  // Load state belongs to ONE artwork source. Each source change starts a new
+  // attempt (`attempt`), so a failure of old artwork (including one delivered
+  // late) can never hide newer artwork, and a changed source is tried afresh
+  // while an unchanged failed one is not retried on every render.
+  const full = stamp.universalArtworkUrl || undefined;
+  const thumb = stamp.chipArtwork && stamp.chipArtwork.full === full
+    ? stamp.chipArtwork.thumb : undefined;
+  const [art, setArt] = useState({ full, thumb, attempt: 0, failures: 0 });
+  if (art.full !== full || art.thumb !== thumb) {
+    setArt({ full, thumb, attempt: art.attempt + 1, failures: 0 });
+  }
+  const artUri = thumb && art.failures === 0 ? thumb : full;
+  const attempt = art.attempt;
+  const onArtError = () =>
+    setArt((cur) => (cur.attempt === attempt
+      ? { ...cur, attempt: attempt + 1, failures: cur.failures + 1 } : cur));
+  const showArt = !!artUri && art.failures < (thumb ? 2 : 1);
   const verification = stampVerification(stamp);
   const handlePress = () => {
     // §32 stamp_viewed — ids/enums only, never the stamp label text.
@@ -93,10 +108,11 @@ function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => v
       {showArt ? (
         <View style={[ch.artArea, { backgroundColor: accent, padding: 0 }]}>
           <Image
-            source={{ uri: stamp.universalArtworkUrl }}
+            key={attempt}
+            source={{ uri: artUri }}
             style={ch.artImage}
             resizeMode="cover"
-            onError={() => setArtFailed(true)}
+            onError={onArtError}
             accessibilityIgnoresInvertColors
           />
         </View>
@@ -184,6 +200,8 @@ export function PassportStampCollection({ stamps, isOwner, onViewAll, onStampPre
       >
         {FILTERS.map((f) => (
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(filter === f.key) }}
             key={f.key}
             style={[s.pill, filter === f.key && s.pillActive]}
             onPress={() => setFilter(f.key)}

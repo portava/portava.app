@@ -250,7 +250,7 @@ function offerRow(id: string, buddyUserId: string) {
     included_services: [],
     addons_offered: [],
     payment_mode: "full_in_app",
-    expires_at: "2026-09-01T00:00:00.000Z",
+    expires_at: "2099-09-01T00:00:00.000Z",
     status: "pending",
     accepted_booking_id: null,
     created_at: "2026-08-01T00:00:00.000Z",
@@ -306,7 +306,11 @@ function buildQuery(spec: TableSpec) {
     select() { return q; },
     insert() { return q; },
     upsert() { return q; },
-    order() { return q; },
+    order(column: string, options: { ascending?: boolean } = {}) {
+      if (column === "id") rows.sort((a, b) => a.id.localeCompare(b.id) * (options.ascending === false ? -1 : 1));
+      return q;
+    },
+    gt(column: string, value: string) { rows = rows.filter(row => row[column] > value); return q; },
     not() { return q; },
     limit(n: number) { rows = rows.slice(0, n); return q; },
     eq(col: string, val: any) { rows = rows.filter((r) => r[col] === val); return q; },
@@ -697,6 +701,17 @@ describe("blocked people are not served by any of these endpoints", () => {
 // ── The deliberate non-narrowing on POST /match ──────────────────────────────
 
 describe("POST /rent-a-buddy/match keeps reading the columns its ranker gates on", () => {
+  it("ranks an eligible Buddy beyond the old 200-profile cutoff", async () => {
+    const profiles = Array.from({ length: 205 }, (_, index) => {
+      const id = String(index).padStart(3, "0");
+      return buddyRow(id, `user-${id}`, { risk_hold: index < 204 });
+    });
+    const { res, ids } = await run("match", state({ rent_buddy_profiles: profiles }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(ids, ["204"]);
+    assert.equal(res.body.total, 1);
+  });
+
   it("still excludes a risk-held buddy", async () => {
     // risk_hold and admin_status are NOT in BUDDY_PUBLIC_COLUMNS — they are on
     // stripBuddyPrivateFields' own list. CompatibilityScoreService excludes a

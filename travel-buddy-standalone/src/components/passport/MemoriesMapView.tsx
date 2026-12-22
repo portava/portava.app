@@ -68,6 +68,7 @@ export function MemoriesMapView({ memories, trips = [] }: MemoriesMapViewProps) 
           {pins.map((pin) => (
             <Marker key={pin.key} lngLat={[pin.lng, pin.lat]}>
               <Pressable
+                accessibilityState={{ selected: Boolean(pin.key === selectedKey) }}
                 onPress={() => setSelectedKey(pin.key === selectedKey ? null : pin.key)}
                 hitSlop={8}
                 testID={`memories-map-pin-${pin.key}`}

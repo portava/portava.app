@@ -33,7 +33,7 @@ export type TelegraphEventType =
   | 'message.delivered'
   | 'request.created'
   | 'request.accepted'
-  | 'request.declined'
+  | 'request.declined' | 'request.cancelled'
   | 'user.blocked'
   | 'call.incoming'
   | 'call.accepted'

@@ -42,7 +42,7 @@ export interface StatItem { n: number | string; label: string; onPress?: () => v
 interface Props {
   profile: AnyProfile;
   isOwner: boolean;
-  onMenuPress?: () => void;
+  onMenuPress?: () => void; /** The menu button, so a dismissed menu can return focus to it. */ menuButtonRef?: React.Ref<View>;
   onAvatarPress?: () => void;
   /** Owner: change profile photo */
   onChangeCover?: () => void;
@@ -314,7 +314,7 @@ export function PassportStatsRow({ profile, isOwner, overrideStats, onStatPress,
 
 export function PassportIdentityCard({
   profile, isOwner,
-  onMenuPress, onAvatarPress, onChangeCover, coverUploading,
+  onMenuPress, menuButtonRef, onAvatarPress, onChangeCover, coverUploading,
   hasHighlights, allHighlightsViewed, onHighlightRingPress, onNewHighlightPress,
   trustScore, trustLabel, onTrustInfo,
   isFollowing, followLoading, onFollowPress, onMessagePress,
@@ -378,9 +378,9 @@ export function PassportIdentityCard({
           {/* ── ⋯ menu — top-right, always visible ── */}
           {onMenuPress ? (
             <Pressable
-              style={s.menuBtn}
+              ref={menuButtonRef} style={s.menuBtn}
               onPress={onMenuPress}
-              hitSlop={10}
+              hitSlop={10} accessibilityRole="button"
               accessibilityLabel={isOwner ? 'Passport menu' : 'More options'}
             >
               <MoreHorizontal size={20} color={INK} strokeWidth={2} />
@@ -402,7 +402,7 @@ export function PassportIdentityCard({
                     gap={2}
                     onPress={onHighlightRingPress}
                   >
-                    <Pressable
+                    <Pressable accessibilityRole={onAvatarPress ? "button" : "image"} accessibilityLabel="Profile photo"
                       style={s.avatarPressable}
                       onPress={onAvatarPress}
                       disabled={!onAvatarPress}
@@ -441,7 +441,7 @@ export function PassportIdentityCard({
 
               {/* Name row — verified stamp replaces CheckCircle2.
                   Mixed case per the approved identity design. */}
-              <UserIdentityLink
+              <UserIdentityLink groupIdentityText
                 userId={profile.id}
                 handle={username}
                 currentUserId={isOwner ? profile.id : undefined}
@@ -511,6 +511,9 @@ export function PassportIdentityCard({
                 <View style={s.publicActions}>
                   {onFollowPress !== undefined ? (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={isFollowing ? 'Following' : 'Follow'}
+                      accessibilityState={{ busy: Boolean(followLoading) }}
                       style={[s.followPill, isFollowing && s.followPillActive]}
                       onPress={onFollowPress}
                       disabled={followLoading}

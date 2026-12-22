@@ -111,13 +111,15 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSucce
     : `${displayName}, ${status.label}`;
 
   return (
-    <View style={s.card} accessible accessibilityLabel={a11y} testID={`crew-member-card-${member.userId ?? 'unknown'}`}>
+    <View style={s.card} accessible={false} testID={`crew-member-card-${member.userId ?? 'unknown'}`}>
       {/* Avatar + Name — tappable identity area.
           style preserves the card's horizontal row layout (Pressable defaults
           to column, which would stack avatar on top of name). */}
       <UserIdentityLink
         userId={member.userId ?? ''}
         handle={member.handle ?? null}
+        disabled={isBlockedByViewer}
+        accessibilityLabel={a11y}
         style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 12 }}
         testID={`crew-member-identity-${member.userId ?? 'unknown'}`}
       >
@@ -162,7 +164,7 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSucce
       {/* Status badge */}
       <View style={[s.badge, { borderColor: status.color + '33', backgroundColor: status.color + '11' }]}>
         {status.icon}
-        <Text style={[s.badgeText, { color: status.color }]}>{status.label}</Text>
+        <Text accessible={false} style={[s.badgeText, { color: status.color }]}>{status.label}</Text>
       </View>
 
       {/* Overflow menu — hidden when already blocked */}

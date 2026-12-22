@@ -208,6 +208,23 @@ describe("GET /trips/:tripId/invitable-users: no picker out of a read that faile
     });
   });
 
+  it("does not offer an existing invitation, removed, declined or retained-only membership", async () => {
+    const s = baseState();
+    const guest = s.trip_members.find(m => m.user_id === CARL && m.trip_id === TRIP)!;
+    await withServer(s, new Set(), async port => {
+      for (const [role,status,permissions] of [
+        ["member","removed",null], ["viewer","declined",null], ["invited","invited",null],
+        ["invited","accepted",null], ["co_host","left",{access:"retained_record_only"}],
+      ] as const) {
+        Object.assign(guest,{role,status,permissions});
+        const reply = await call(port,"GET",`/api/trips/${TRIP}/invitable-users`,"alice");
+        assert.equal(reply.status,200);
+        assert.deepEqual(reply.body.groupMembers,[]);
+        assert.deepEqual(reply.body.otherFollowers.map((u: {id:string}) => u.id),[DORA]);
+      }
+    });
+  });
+
   for (const [key, what] of [
     ["trip_members:list", "the crew roster (crew would be offered as people to invite)"],
     ["user_friendships:list@user_a", "the friends the caller added (\"nobody to invite\")"],
@@ -294,4 +311,42 @@ describe("GET /trips/join-requests: the co-host's review queue (TRIP-F06)", () =
       assert.equal(r.body?.error, "degraded_unavailable");
     });
   });
+});
+
+describe("trip picker membership and invitation lifecycle", () => {
+  it("returns current crew, pending invites and no withdrawn people for the legacy owner", async () => {
+    const s = baseState();
+    s.trip_members = s.trip_members.filter(r => r.user_id !== ALICE);
+    s.trip_members.find(r => r.trip_id === TRIP)!.status = "left";
+    s.trip_members.push(
+      { trip_id: TRIP, user_id: BOB, role: "co_host", status: "accepted" },
+      { trip_id: TRIP, user_id: DORA, role: "viewer", status: null },
+      { trip_id: TRIP, user_id: EVE, role: "invited", status: "accepted" },
+      { trip_id: TRIP, user_id: "retired", role: "invited", status: "removed" },
+    );
+    await withServer(s, new Set(), async port => {
+      const r = await call(port, "GET", `/api/trips/${TRIP}/members`, "alice");
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body.members.map((m: Row) => m.id).sort(), [BOB, DORA].sort());
+      assert.deepEqual(r.body.invited.map((m: Row) => m.id), [EVE]);
+    });
+  });
+
+  for (const status of ["removed","left","declined"]) {
+    it(`a ${status} invitation is neither visible nor actionable`, async () => {
+      const s = baseState();
+      s.trip_members.push({trip_id: TRIP, user_id: BOB, role:"invited", status});
+      const before = JSON.stringify(s.trip_members);
+      await withServer(s, new Set(), async port => {
+        const pending = await call(port, "GET", "/api/me/trip-invites/pending", "bob");
+        assert.equal(pending.status, 200);
+        assert.deepEqual(pending.body.invites, []);
+        for (const action of ["accept-invite","decline-invite"]) {
+          const r = await call(port, "POST", `/api/trips/${TRIP}/${action}`, "bob");
+          assert.equal(r.status, 404);
+        }
+      });
+      assert.equal(JSON.stringify(s.trip_members), before);
+    });
+  }
 });

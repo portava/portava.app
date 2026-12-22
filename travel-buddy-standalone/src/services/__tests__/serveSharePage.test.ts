@@ -10,8 +10,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 
-const PORT = 19894;
-const API_PORT = 19895;
+const host = '127.0.0.1';
+let port: number;
 let apiStub: http.Server;
 let serveProc: ChildProcess;
 
@@ -30,24 +30,33 @@ before(async () => {
     res.writeHead(404, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: 'not_found' }));
   });
-  await new Promise<void>((r) => apiStub.listen(API_PORT, r));
+  await new Promise<void>((resolve, reject) => {
+    apiStub.once('error', reject);
+    apiStub.listen(0, host, resolve);
+  });
+  const address = apiStub.address();
+  assert.ok(address && typeof address === 'object');
 
   const serverPath = path.resolve(import.meta.dirname, '../../../server/serve.js');
-  serveProc = spawn('node', [serverPath], {
-    env: { ...process.env, PORT: String(PORT), API_ORIGIN: `http://localhost:${API_PORT}` },
-    stdio: 'ignore',
+  // Use the actual child's bound port. Never probe a pre-existing server.
+  serveProc = spawn(process.execPath, [serverPath, '--loopback'], {
+    env: { ...process.env, PORT: '0', API_ORIGIN: `http://${host}:${address.port}` },
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
-
-  // Wait until the server accepts connections.
-  for (let i = 0; i < 50; i++) {
-    try {
-      await rawRequest('/');
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
-  throw new Error('serve.js did not start');
+  port = await new Promise<number>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('serve.js did not start')), 5000);
+    serveProc.once('error', reject);
+    serveProc.once('exit', code => {
+      clearTimeout(timer);
+      reject(new Error(`serve.js exited before startup (${code})`));
+    });
+    serveProc.once('message', data => {
+      clearTimeout(timer);
+      const value = (data as { port?: number })?.port;
+      if (typeof value === 'number' && value > 0) resolve(value);
+      else reject(new Error('No bound port from serve.js'));
+    });
+  });
 });
 
 after(() => {
@@ -63,7 +72,7 @@ after(() => {
 function rawRequest(rawPath: string): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { host: 'localhost', port: PORT, path: rawPath, method: 'GET' },
+      { host, port, path: rawPath, method: 'GET' },
       (res) => {
         let body = '';
         res.on('data', (c) => (body += c));

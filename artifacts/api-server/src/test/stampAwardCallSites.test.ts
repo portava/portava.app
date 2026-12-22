@@ -202,7 +202,7 @@ const REGISTRY: readonly Site[] = [
     args: /definitionSlug: "top_rated_buddy"/,
     slugs: ["top_rated_buddy"],
     basis: "action_itself",
-    guard: /avgRating >= 4\.8 && reviewCount >= 3/,
+    guard: /if \(Number\(summary\.data\.averageAsBuddy\) >= 4\.8 && Number\(summary\.data\.asBuddy\) >= 3\) \{/,
     why: "a ratings property; no place",
   },
   // ── routes/safeReturn.ts ─────────────────────────────────────────────────
@@ -274,8 +274,8 @@ const REGISTRY: readonly Site[] = [
   },
   {
     file: "lib/places/placeCollectionsWorker.ts",
-    args: /definitionSlug: "place_contributor"/,
-    slugs: ["place_contributor"],
+    args: /definitionSlug: PLACE_CONTRIBUTOR_TIER_SLUG\[threshold\]/,
+    slugs: ["place_contributor_bronze", "place_contributor_silver", "place_contributor_gold"],
     basis: "action_itself",
     guard: /async function tryAwardStamp\(/,
     why: "contribution count at a place; no place on the stamp",

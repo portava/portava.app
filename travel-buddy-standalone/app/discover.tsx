@@ -14,9 +14,9 @@ import { ErrorState } from '../src/components/ui/ErrorState';
 import { searchUsers, getSuggestedTravelers, clearSuggestionsSeen, followUser, unfollowUser, type TravelerSearchResult } from '../src/services/follows';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { PlainBottomFiller } from '../src/hooks/useBottomInset';
+import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { useInputAccountEpoch } from '../src/platform/input-assistance/hooks/useInputAccountEpoch'; import { currentDiscoveryScope } from '../src/services/discoveryViewerScope';
 
-export default function DiscoverScreen() {
+function FindTravelers({ epoch }: { epoch: number }) {
   const navBarScrollHandler = useNavBarScrollHandler();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<TravelerSearchResult[]>([]);
@@ -46,10 +46,10 @@ export default function DiscoverScreen() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<TextInput>(null);
 
-  const loadSuggestions = useCallback(async () => {
-    setLoadingSuggestions(true);
+  const suggestionSeqRef = useRef(0); const loadSuggestions = useCallback(async () => {
+    const seq = ++suggestionSeqRef.current; setLoadingSuggestions(true);
     setSuggestionsFailed(false);
-    const res = await getSuggestedTravelers(10);
+    const res = await getSuggestedTravelers(10); if (seq !== suggestionSeqRef.current) return;
     if (!res.ok || !res.data) {
       // Not "you've seen everyone": the read failed, and the screen says so.
       setSuggestionsFailed(true);
@@ -186,6 +186,24 @@ export default function DiscoverScreen() {
     }
   }, [togglingIds, handleSuggestionFollowed]);
 
+  // A block, mute or unfriend made elsewhere (a profile opened from here) changes
+  // who may be listed. Nothing read before it stays, and nothing in flight lands.
+  // An unfollow made on a row here changes only that row, which already shows it.
+  const seenEpoch = useRef(epoch);
+  const ownFollow = useRef(false);
+  ownFollow.current = togglingIds.size > 0;
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  useEffect(() => {
+    if (seenEpoch.current === epoch) return;
+    seenEpoch.current = epoch;
+    if (ownFollow.current) return;
+    setResults([]); setSuggestions([]);
+    setFollowOverrides(new Map()); setRequestPendingOverrides(new Map());
+    void loadSuggestions();
+    void runSearch(queryRef.current);
+  }, [epoch, loadSuggestions, runSearch]);
+
   const showEmpty = searched && !loading && !searchFailed && results.length === 0;
   const showIdle = !searched && !loading && !query.trim();
 
@@ -209,7 +227,7 @@ export default function DiscoverScreen() {
             clearButtonMode="never"
           />
           {query.length > 0 && (
-            <Pressable onPress={handleClear} style={styles.clearBtn} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={handleClear} style={styles.clearBtn} hitSlop={8}>
               <X size={15} color={color.mute} />
             </Pressable>
           )}
@@ -244,7 +262,7 @@ export default function DiscoverScreen() {
               ListHeaderComponent={
                 <View style={styles.sectionHeaderRow}>
                   <Text style={styles.sectionHeader}>People you may know</Text>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel="Refresh suggestions"
                     onPress={handleRefreshSuggestions}
                     hitSlop={8}
                     disabled={refreshingSuggestions || loadingSuggestions}
@@ -465,3 +483,9 @@ const styles = StyleSheet.create({
     color: color.onInk,
   },
 });
+
+/** Each account starts empty: a query or list typed by one is never shown to the next. */
+export default function DiscoverScreen() {
+  const epoch = useInputAccountEpoch();
+  return <FindTravelers key={currentDiscoveryScope().viewer ?? 'unknown'} epoch={epoch} />;
+}

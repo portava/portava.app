@@ -23,7 +23,8 @@
  *    overlap and no model is called (census H111) — and the screen says so
  *    rather than presenting a box that looks like it understands sentences.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
 import {
   View, Text, Pressable, TextInput, ScrollView,
   StyleSheet, ActivityIndicator,
@@ -37,6 +38,7 @@ import {
 } from './memorySearchApi.ts';
 
 interface Props {
+  access: MemoryDetailAccess;
   /**
    * Whose memories. `mine` is the viewer's own; `public` is somebody else's
    * public derivative. The SERVER decides what each means — this is an intent,
@@ -58,19 +60,56 @@ const DIMENSION_LABELS: Record<string, string> = {
   privacy_eligibility: 'shareable',
 };
 
-export function MemorySearchScreen({ intent = { kind: 'mine' }, search = searchMemoriesApi, onOpenMemory }: Props) {
+export function MemorySearchScreen(props: Props) {
+  return <Query key={JSON.stringify(props.intent ?? { kind: 'mine' })} {...props} />;
+}
+
+function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, onOpenMemory }: Props) {
   const [text, setText] = useState('');
   const [result, setResult] = useState<MemorySearchResult | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const run = useCallback(async () => {
-    setBusy(true);
-    const r = await search({ intent, query: text.trim() || null, limit: 50 });
-    setResult(r);
+  const active = useRef<AbortController | null>(null);
+  const cancel = useCallback(() => {
+    active.current?.abort();
+    active.current = null;
+  }, []);
+  useLayoutEffect(() => {
+    access.signal.addEventListener('abort', cancel);
+    return () => {
+      access.signal.removeEventListener('abort', cancel);
+      cancel();
+    };
+  }, [access, cancel]);
+  const change = (next: string) => {
+    if (next === text) return;
+    cancel();
+    setText(next);
     setBusy(false);
-  }, [search, intent, text]);
+    setResult(null);
+  };
+  const run = useCallback(async () => {
+    if (!access.isCurrent() || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    const current = () => active.current === controller && !controller.signal.aborted && access.isCurrent();
+    setResult(null);
+    setBusy(true);
+    try {
+      const answer = await search({ intent, query: text.trim() || null, limit: 50 },
+        { viewerId: access.viewerId, signal: controller.signal, isCurrent: current });
+      if (current()) setResult(answer);
+    } catch {
+      if (current()) setResult({ state: 'unavailable', detail: 'Could not search right now. Please try again.' });
+    } finally {
+      if (current()) setBusy(false);
+      if (active.current === controller) active.current = null;
+    }
+  }, [access, search, intent, text]);
 
   const page: MemorySearchPage | null = result?.state === 'ok' ? result.page : null;
+  const partial = page && (page.peopleComplete === false || (page.audienceWithheldCount ?? 0) > 0
+    || ('unionComplete' in page && page.unionComplete === false));
 
   return (
     <View style={s.wrap} testID="memory-search-screen">
@@ -78,7 +117,7 @@ export function MemorySearchScreen({ intent = { kind: 'mine' }, search = searchM
         <Search size={16} color={color.mute} />
         <TextInput
           value={text}
-          onChangeText={setText}
+          onChangeText={change}
           onSubmitEditing={() => void run()}
           placeholder="Search your memories"
           placeholderTextColor={color.faint}
@@ -87,7 +126,7 @@ export function MemorySearchScreen({ intent = { kind: 'mine' }, search = searchM
           accessibilityLabel="Search your memories"
           returnKeyType="search"
         />
-        <Pressable onPress={() => void run()} style={s.go} testID="memory-search-submit" accessibilityRole="button">
+        <Pressable disabled={busy} onPress={() => void run()} style={s.go} testID="memory-search-submit" accessibilityRole="button">
           <Text style={s.goText}>Search</Text>
         </Pressable>
       </View>
@@ -124,7 +163,7 @@ export function MemorySearchScreen({ intent = { kind: 'mine' }, search = searchM
       {!busy && page && (
         <ScrollView contentContainerStyle={s.list} testID="memory-search-results">
           <Text style={s.meta} testID="memory-search-meta">
-            {page.deterministicMatchCount} matched
+            {partial ? `${page.hits.length} shown` : `${page.deterministicMatchCount} matched`}
             {page.semanticRerankApplied ? ' · reordered by your words' : ''}
           </Text>
           {page.capabilities?.semanticIndex === 'none' && (
@@ -134,16 +173,19 @@ export function MemorySearchScreen({ intent = { kind: 'mine' }, search = searchM
             </Text>
           )}
 
+          {partial && (
+            <Text style={s.noticeText} testID="memory-search-partial">Some results or people could not be shown.</Text>
+          )}
           {page.hits.length === 0 ? (
-            <Text style={s.empty} testID="memory-search-empty">Nothing matched that search.</Text>
+            !partial && <Text style={s.empty} testID="memory-search-empty">Nothing matched that search.</Text>
           ) : (
             page.hits.map((h) => {
               const top = topDimension(h, page.capabilities?.rankingWeights);
               const place = hitPlace(h);
               return (
-                <Pressable
+                <Pressable accessibilityLabel={[hitTitle(h), place].filter(Boolean).join(", ") || "Open memory"} disabled={!onOpenMemory}
                   key={h.memoryId}
-                  onPress={() => onOpenMemory?.(h.memoryId)}
+                  onPress={() => access.isCurrent() && onOpenMemory?.(h.memoryId)}
                   style={s.row}
                   testID={`memory-search-hit-${h.memoryId}`}
                   accessibilityRole="button"

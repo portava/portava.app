@@ -14,7 +14,7 @@ import {
   Image, Modal, Alert, ScrollView,
 } from 'react-native';
 import { Avatar as SharedAvatar } from './ui/Avatar.tsx';
-import { useRouter } from 'expo-router';
+import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { X, Link2, Trash2, Users } from 'lucide-react-native';
 import {
   getInviteLinks, revokeInviteLink,
@@ -100,7 +100,7 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
           </Text>
         </View>
         {status === 'active' && (
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="Revoke invite link"
             style={s.revokeBtn}
             hitSlop={8}
             disabled={revoking}
@@ -171,7 +171,6 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
 }
 
 export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
-  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [links, setLinks] = useState<InviteLinkUsage[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -213,7 +212,7 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
 
   function handlePressJoiner(joiner: InviteLinkJoiner) {
     if (joiner.handle) {
-      router.push(`/profile/${joiner.handle}` as any);
+      closeThenNavigate(onDismiss, `/profile/${encodeURIComponent(joiner.handle)}`);
     }
   }
 
@@ -252,7 +251,7 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
       <View style={s.root}>
         <View style={s.header}>
           <Text style={s.title}>Invite Links</Text>
-          <Pressable hitSlop={10} onPress={onDismiss} style={s.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close invite links" hitSlop={10} onPress={onDismiss} style={s.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>

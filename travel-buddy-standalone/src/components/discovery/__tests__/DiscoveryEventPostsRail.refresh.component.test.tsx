@@ -92,3 +92,12 @@ describe('DiscoveryEventPostsRail — a pull reaches the rail (§98, DV-83)', ()
     expect(mockGetDiscoveryFeed.mock.calls.length).toBe(before);
   });
 });
+
+it('retires the event post and its session before a pending refresh resolves', async () => {
+  mockGetDiscoveryFeed.mockResolvedValueOnce(healthy([post('older')]))
+    .mockReturnValueOnce(new Promise(() => {}));
+  const view = await render(<DiscoveryEventPostsRail destination="Miami" />);
+  expect(await view.findByTestId('post-stub-older')).toBeTruthy();
+  await view.rerender(<DiscoveryEventPostsRail destination="Miami" refreshKey={1} />);
+  expect(view.queryByTestId('post-stub-older')).toBeNull();
+});

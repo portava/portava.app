@@ -113,6 +113,7 @@ export function MediaMapCanvas({
           return (
             <Marker key={`cluster-${c.placeId}`} lngLat={[c.lng, c.lat]}>
               <Pressable
+                accessibilityState={{ selected: Boolean(selected) }}
                 testID={`media-map-cluster-${c.placeId}`}
                 onPress={() => onSelectCluster?.(c.placeId)}
                 accessibilityRole="button"

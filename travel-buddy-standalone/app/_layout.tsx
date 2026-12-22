@@ -1,5 +1,5 @@
-import { useCallback, useEffect, type PropsWithChildren } from 'react';
-import { Stack, router } from 'expo-router';
+import { useCallback, useEffect, useState, type PropsWithChildren } from 'react';
+import { Stack, router, usePathname, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Sentry from '@sentry/react-native';
 import { redactCrashBreadcrumb, redactCrashEvent } from '../src/lib/crashInputPrivacy.ts';
@@ -67,11 +67,9 @@ import { AgeGate } from '../src/components/AgeGate';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { reportCrash } from '@/src/lib/crashReporter';
 import { useCryptoInit } from '../src/hooks/useCryptoInit';
-import { supabase } from '../src/lib/supabase';
-import { recoveryLinkAction } from '../src/lib/recoveryLink';
-import { freshToken } from '../src/services/apiToken';
+import { observeRecovery, presentRecovery } from '../src/services/passwordRecovery.ts';
 import { installWallAnalytics } from '../src/features/wall/services/installWallAnalytics';
-import { installPassportTelemetry } from '../src/features/passport/installPassportTelemetry';
+import { PassportTelemetrySetup } from '../src/features/passport/PassportTelemetrySetup';
 import { installInputTelemetry } from '../src/platform/input-assistance/services/installInputTelemetry';
 import { installInputPolicySync } from '../src/platform/input-assistance/services/installInputPolicySync';
 import { installLocalRecents } from '../src/platform/input-assistance/services/installLocalRecents';
@@ -119,24 +117,6 @@ function WallAnalyticsSetup() {
   useEffect(() => {
     const analytics = installWallAnalytics();
     return () => analytics.dispose();
-  }, []);
-  return null;
-}
-
-/**
- * §32 Passport telemetry — bind the passportTelemetry seam to the real
- * batched/authenticated transport once at boot. Until this mounts the seam
- * only dev-logs, so nothing is lost or sent early; dispose flushes and
- * restores the default sink if the root ever unmounts.
- */
-function PassportTelemetrySetup() {
-  useEffect(() => {
-    const handle = installPassportTelemetry({
-      baseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? '',
-      getToken: freshToken,
-      appState: AppState,
-    });
-    return () => handle.dispose();
   }, []);
   return null;
 }
@@ -319,61 +299,18 @@ function PushSetup() {
 const livekitBridge = createLiveKitBridge();
 
 function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only when the build is consistent
-  // Navigate to update-password screen when Supabase fires a PASSWORD_RECOVERY
-  // event (user opened the app via the reset-password email link).
+  const [recoveryRequest, requestForm] = useState(0);
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        router.replace('/(auth)/update-password' as any);
-      }
+    const recovery = observeRecovery(() => requestForm(n => n + 1));
+    let warmLink = false;
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      warmLink = true;
+      void recovery.handleLink(url);
     });
-    return () => subscription.unsubscribe();
-  }, []);
-
-  // Handle deep links that carry Supabase password-recovery tokens.
-  //
-  // When a user taps the reset-email link the Supabase auth server redirects to
-  //   travelbuddy://update-password#access_token=…&refresh_token=…&type=recovery
-  // (implicit flow) or
-  //   travelbuddy://update-password?code=…
-  // (PKCE flow).
-  //
-  // Because detectSessionInUrl is false on the Supabase client (required for RN),
-  // supabase-js never sees the URL on its own — we must feed it the tokens so it
-  // can fire the PASSWORD_RECOVERY onAuthStateChange event above.
-  //
-  // ONLY the update-password route is handled here (src/lib/recoveryLink.ts
-  // decides). This used to exchange every deep link carrying `?code=`, which
-  // included the Google sign-in callback (travelbuddy://auth/callback?code=…):
-  // on Android that URL arrives here AND as the browser result signInWithGoogle
-  // awaits, the PKCE verifier is consumed by whichever exchange runs first, and
-  // the second reported "Google sign-in failed" over a session that existed.
-  // Any other link with a `code` parameter was handed to the auth server too.
-  useEffect(() => {
-    async function handleDeepLink(url: string) {
-      try {
-        const action = recoveryLinkAction(url);
-        if (!action) return;
-        if (action.kind === 'pkce') {
-          await supabase.auth.exchangeCodeForSession(action.code);
-          // onAuthStateChange PASSWORD_RECOVERY fires after exchange — routing
-          // is handled there.
-          return;
-        }
-        await supabase.auth.setSession({ access_token: action.accessToken, refresh_token: action.refreshToken });
-        // onAuthStateChange PASSWORD_RECOVERY fires after setSession.
-      } catch {
-        // Non-fatal — if the exchange fails the user stays on the current screen
-        // and can request another reset link.
-      }
-    }
-
-    // Cold-start: app was not running when the link was tapped.
-    Linking.getInitialURL().then((url) => { if (url) void handleDeepLink(url); });
-
-    // Warm-start: app was already running when the link arrived.
-    const sub = Linking.addEventListener('url', ({ url }) => void handleDeepLink(url));
-    return () => sub.remove();
+    void Linking.getInitialURL().then(url => {
+      if (url && !warmLink) void recovery.handleLink(url);
+    }).catch(() => {});
+    return () => { sub.remove(); recovery.dispose(); };
   }, []);
 
   return (
@@ -429,7 +366,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                         <Stack.Screen name="intel/moment" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="settings/intel-prompts" options={{ presentation: 'card' }} /><Stack.Screen name="media/add-gem" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />{/* owner's iPhone 2026-10-22: unregistered, add-gem pushed as an opaque card and a grey band showed above its sheet instead of the Media tab; a transparent modal keeps the tab visible under the dimmed backdrop. Shares this line so no cited line moves */}
                       </Stack>
-                      {/* Root-level call UI — overlays any screen, survives navigation */}
+                      <RecoveryNavigation request={recoveryRequest} />
                       <CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
                       </CallProvider>
                       </AgeGate>
@@ -523,3 +460,18 @@ export default function RootLayout() {
 // Telegraph §6.3 (census-telegraph T62): the root-level thread-video presenter,
 // mounted beside CallSurface above. Imported at the foot so no cited line moves.
 import { CompactPlaybackHost } from '../src/features/telegraph/media/CompactPlaybackHost';
+
+// Inside both gates, alongside the stack. A gate remount retries only a
+// pending request. Leaving a presented form still retires its grant.
+function RecoveryNavigation({ request }: { request: number }) {
+  const { userId, loading, accountStatusLoaded } = useSession();
+  const navigation = useRootNavigationState();
+  const path = usePathname();
+  useEffect(() => {
+    if (!request || loading || !accountStatusLoaded || !navigation?.key) return;
+    if (presentRecovery(userId) && path !== '/update-password') {
+      router.replace('/(auth)/update-password');
+    }
+  }, [request, loading, accountStatusLoaded, navigation?.key, userId, path]);
+  return null;
+}

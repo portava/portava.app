@@ -6,15 +6,14 @@
  *   hashtag — fetches /api/hashtags/:slug; shows usage count, Follow/Unfollow, View feed CTA
  *   trip    — minimal card (no fetch); shows Plane icon + label + View trip CTA
  *   circle  — minimal card (no fetch); shows Users icon + label + View circle CTA
- *   event   — minimal card (no fetch); shows Calendar icon + label (no route yet)
- *   place   — minimal card (no fetch); shows MapPin icon + label + Discover CTA
+ *   event   — minimal card (no fetch); shows Calendar icon + label + View event CTA
+ *   place   — minimal card (no fetch); shows MapPin icon + label + View place CTA
  */
 import React, { useEffect, useState } from 'react';
 import {
   Modal, View, Text, Pressable, StyleSheet, ActivityIndicator, Image, Alert,
 } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
-import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import {
   X, Hash, User, Plane, Users, Calendar, MapPin, Flag,
 } from 'lucide-react-native';
@@ -69,7 +68,7 @@ function MinimalCard({
       {subtitle && <Text style={s.entitySub}>{subtitle}</Text>}
       <View style={s.ctaRow}>
         {ctaLabel && onNavigate ? (
-          <Pressable style={s.viewBtnFull} onPress={onNavigate}>
+          <Pressable style={s.viewBtnFull} onPress={onNavigate} accessibilityRole="button" accessibilityLabel={ctaLabel}>
             <Text style={s.viewBtnFullText}>{ctaLabel}</Text>
           </Pressable>
         ) : (
@@ -141,6 +140,9 @@ function HashtagCard({
       </Text>
       <View style={s.ctaRow}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={following ? 'Following' : 'Follow'}
+          accessibilityState={{ busy: Boolean(followBusy) }}
           style={[s.followBtn, following && s.followBtnActive]}
           onPress={onFollow}
           disabled={followBusy}
@@ -156,7 +158,11 @@ function HashtagCard({
           <Text style={s.viewBtnText}>View feed</Text>
         </Pressable>
       </View>
-      <Pressable style={s.reportBtn} onPress={handleReport} disabled={reportBusy}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Report hashtag"
+        accessibilityState={{ busy: Boolean(reportBusy) }}
+        style={s.reportBtn} onPress={handleReport} disabled={reportBusy}>
         {reportBusy
           ? <ActivityIndicator size="small" color={color.mute} />
           : <>
@@ -324,6 +330,8 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
             iconColor="#8B5CF6"
             title={stripPrefix(label) || 'Event'}
             subtitle="Event"
+            ctaLabel="View event"
+            onNavigate={onNavigate}
             onClose={onClose}
           />
         );
@@ -336,8 +344,8 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
             iconColor={color.success}
             title={stripPrefix(label) || 'Place'}
             subtitle="Place"
-            ctaLabel="Discover"
-            onNavigate={() => { closeThenNavigate(onClose, '/(tabs)/discovery'); }}
+            ctaLabel="View place"
+            onNavigate={onNavigate}
             onClose={onClose}
           />
         );
@@ -365,7 +373,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
              type === 'circle'  ? 'Circle' :
              type === 'event'   ? 'Event' : 'Place'}
           </Text>
-          <Pressable onPress={onClose} hitSlop={10}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close tag preview" onPress={onClose} hitSlop={10}>
             <X size={18} color={color.ink} />
           </Pressable>
         </View>

@@ -1,4 +1,5 @@
-import { messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi, ownedApiEndpoint } from './ownedApiRequest.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 /**
  * Stories service — wraps /api/stories and /api/users/me/close-friends endpoints.
  */
@@ -95,27 +96,25 @@ async function authHeader(): Promise<Record<string, string>> {
  *
  * Returns null on failure (caller shows error).
  */
-export async function uploadStoryMedia(localUri: string, mediaType: string): Promise<string | null> {
+export async function uploadStoryMedia(localUri: string, mediaType: string, owner = captureMessagingOwnerRequest()): Promise<string | null> {
+  if (!owner?.isCurrent()) return null;
   try {
-    const token = await freshApiToken();
-    if (!token) return null;
-
-    // Fetch the local file as a blob
-    const response = await fetch(await videoUriForUpload(localUri, mediaType.startsWith('video/'))); // §37 MD282: localUri itself unless a compressor module is in the binary and switched on
-    const blob = await response.blob();
-
-    const uploadRes = await fetch(`${apiBase()}/api/media/upload`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': mediaType,
-        Authorization: `Bearer ${token}`,
-      },
-      body: blob,
-    });
-
-    if (!uploadRes.ok) return null;
-    const json = await uploadRes.json(); if (mediaType.startsWith('video/')) void attachPosterInBackground(json?.path, localUri, token); // §37 poster
-    return typeof json?.url === 'string' ? json.url : null;
+    const endpoint = ownedApiEndpoint('/api/media/upload');
+    const token = await messagingOwnerToken(owner);
+    if (!token || !owner.isCurrent()) return null;
+    const uri = await videoUriForUpload(localUri, mediaType.startsWith('video/'));
+    const uploadRes = await postLocalBinary(endpoint.href, uri,
+      { 'Content-Type': mediaType, Authorization: `Bearer ${token}` }, { isCurrent: owner.isCurrent });
+    if (!owner.isCurrent() || uploadRes.status !== 201 || !uploadRes.ok) return null;
+    const json = await uploadRes.json();
+    if (!owner.isCurrent() || typeof json?.path !== 'string' || !json.path.startsWith(owner.ownerId + '/')
+      || json.url !== 'post-media/' + json.path) return null;
+    if (mediaType.startsWith('video/')) {
+      const { extract, postPoster } = deviceGeneralPosterDeps(endpoint.origin, token, extractVideoPoster,
+        (url, frame, headers) => postLocalBinary(url, frame, headers, { isCurrent: owner.isCurrent }));
+      void attachPosterInBackground(json.path, localUri, token, { extract, postPoster });
+    }
+    return json.url;
   } catch {
     return null;
   }
@@ -125,26 +124,36 @@ export async function uploadStoryMedia(localUri: string, mediaType: string): Pro
 
 export async function getStoriesFeed(): Promise<StoryFeedResult | { ok: false; message: string }> {
   try {
-    const headers = await authHeader();
-    const res = await fetch(`${apiBase()}/api/stories/feed`, { headers });
-    if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
+    const res = await fetchOwnedApi('/api/stories/feed');
+    if (!res.ok || res.status !== 200) return { ok: false, message: 'Stories could not be loaded.' };
     const json = await res.json();
-    return { ok: true, users: json.users ?? [] };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    if (!Array.isArray(json?.users) || !json.users.every((u: StoryFeedUser) =>
+      !!u?.userId && Array.isArray(u.stories) && u.stories.every(s => s?.owner_id === u.userId))) {
+      return { ok: false, message: 'Stories could not be read.' };
+    }
+    return { ok: true, users: json.users };
+  } catch {
+    return { ok: false, message: 'Please check your sign-in and try again.' };
   }
 }
 
 // ── Single story ──────────────────────────────────────────────────────────────
 
-export async function getStory(id: string): Promise<{ ok: true; story: Story } | { ok: false; message: string }> {
+/** This endpoint also records a viewer. Never call it for prefetch or a feed preview. */
+export async function getStory(id: string, expectedAuthor?: string, isCurrent?: () => boolean):
+  Promise<{ ok: true; story: Story } | { ok: false; message: string; unavailable?: boolean }> {
+  const failure = { ok: false as const, message: 'Could not verify this story.' };
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return failure;
   try {
-    const headers = await authHeader();
-    const res = await fetch(`${apiBase()}/api/stories/${id}`, { headers });
-    if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
-    return { ok: true, story: await res.json() };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    const res = await fetchOwnedApi('/api/stories/' + id, { isCurrent });
+    if (res.status === 403 || res.status === 404) return { ...failure, unavailable: true };
+    if (!res.ok || res.status !== 200) return failure;
+    const story = await res.json();
+    if (story?.id !== id || !story.owner_id || (expectedAuthor && story.owner_id !== expectedAuthor)
+      || story.state !== 'active' || !(Date.parse(story.expires_at) > Date.now())) return failure;
+    return { ok: true, story };
+  } catch {
+    return failure;
   }
 }
 
@@ -160,15 +169,29 @@ export interface CreateStoryInput {
   hideViewerList?: boolean;
 }
 
-export async function createStory(input: CreateStoryInput, owner?: MessagingOwnerRequest): Promise<{ ok: true; story: Story } | { ok: false; message: string }> {
+/** The upload path identifies the file, never a grant to publish it to a
+ * different audience. Both the write and any later read must match. */
+function matchesPublication(row: unknown, input: CreateStoryInput, owner: MessagingOwnerRequest): row is Story {
+  const s = row as Record<string, unknown> | null;
+  return !!s && typeof s.id === 'string' && !!s.id.trim() && s.owner_id === owner.ownerId
+    && s.media_url === input.mediaUrl && s.media_type === input.mediaType && s.caption === (input.caption ?? null)
+    && s.visibility === (input.visibility ?? 'public') && s.close_friends_only === (input.closeFriendsOnly ?? false)
+    && s.hide_viewer_list === (input.hideViewerList ?? false) && s.trip_id === (input.tripId ?? null)
+    && s.event_id === null && s.place_id === null && s.state === 'active'
+    && Array.isArray(s.hidden_user_ids) && !s.hidden_user_ids.length
+    && Array.isArray(s.allowed_user_ids) && !s.allowed_user_ids.length
+    && typeof s.expires_at === 'string' && Date.parse(s.expires_at) > Date.now();
+}
+
+export async function createStory(input: CreateStoryInput, owner = captureMessagingOwnerRequest()): Promise<
+  { ok: true; story: Story } | { ok: false; message: string; uncertain?: boolean }
+> {
+  if (!owner?.isCurrent()) return { ok: false, message: 'Sign in again before posting your story.' };
+  const uncertain = { ok: false, uncertain: true, message: 'Publication could not be confirmed.' } as const;
   try {
-    const token = owner ? await messagingOwnerToken(owner) : await freshApiToken();
-    if (!token || (owner && !owner.isCurrent())) return { ok: false, message: 'Sign in again before posting your story.' };
-    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-    const res = await fetch(`${apiBase()}/api/stories`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
+    const res = await fetchOwnedApi('/api/stories', {
+      owner, method: 'POST',
+      body: {
         mediaUrl: input.mediaUrl,
         mediaType: input.mediaType,
         caption: input.caption ?? null,
@@ -176,18 +199,34 @@ export async function createStory(input: CreateStoryInput, owner?: MessagingOwne
         closeFriendsOnly: input.closeFriendsOnly ?? false,
         tripId: input.tripId ?? null,
         hideViewerList: input.hideViewerList ?? false,
-      }),
+      },
     });
-    if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      return { ok: false, message: j.message ?? `HTTP ${res.status}` };
-    }
     const story = await res.json();
-    if (owner && !owner.isCurrent()) return { ok: false, message: 'Your signed-in session changed.' };
-    return typeof story?.id === 'string' ? { ok: true, story } : { ok: false, message: 'Publication could not be confirmed.' };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
-  }
+    if (!owner.isCurrent()) return uncertain;
+    if (res.ok && res.status === 201 && matchesPublication(story, input, owner)) return { ok: true, story };
+    if (!res.ok && [400, 401, 403, 413, 429].includes(res.status) && typeof story?.error === 'string') {
+      return { ok: false, message: typeof story.message === 'string' ? story.message : 'Story refused. Check your draft and try again.' };
+    }
+  } catch { /* The server may have committed before the connection ended. */ }
+  return uncertain;
+}
+
+/** Read only. A missing, truncated or ambiguous result never authorizes a second POST. */
+export async function confirmStoryPublication(input: CreateStoryInput, owner: MessagingOwnerRequest): Promise<Story | null> {
+  if (!owner.isCurrent()) return null;
+  const upload = storyUploadRef(input, owner);
+  if (!upload) return null;
+  const mine = await getMyStories(owner, upload);
+  if (!owner.isCurrent() || !mine.ok || mine.user.userId !== owner.ownerId || mine.user.stories.length >= 100) return null;
+  const candidates = mine.user.stories.filter(row => row?.media_url === input.mediaUrl);
+  return candidates.length === 1 && matchesPublication(candidates[0], input, owner) ? candidates[0]! : null;
+}
+
+export function storyUploadRef(input: CreateStoryInput, owner: MessagingOwnerRequest) {
+  const prefix = 'post-media/' + owner.ownerId + '/';
+  if (typeof input.mediaUrl !== 'string' || !input.mediaUrl.startsWith(prefix)) return null;
+  const upload = input.mediaUrl.slice(prefix.length);
+  return /^(?:capture-stamps\/)?[A-Za-z0-9_-]{1,128}\.[A-Za-z0-9]{1,10}$/.test(upload) ? upload : null;
 }
 
 // ── Delete story ──────────────────────────────────────────────────────────────
@@ -205,50 +244,63 @@ export async function deleteStory(id: string): Promise<{ ok: boolean; message?: 
 // ── Viewers ───────────────────────────────────────────────────────────────────
 
 export async function getViewers(storyId: string): Promise<ViewersResult | { ok: false; message: string }> {
+  const unavailable = { ok: false as const, message: 'Viewers could not be loaded.' };
   try {
-    const headers = await authHeader();
-    const res = await fetch(`${apiBase()}/api/stories/${storyId}/viewers`, { headers });
-    if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
-    return { ok: true, ...(await res.json()) };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
-  }
+    const res = await fetchOwnedApi(`/api/stories/${encodeURIComponent(storyId)}/viewers`);
+    if (res.status !== 200) return unavailable;
+    const data = await res.json();
+    if (data?.hidden === true) return { ok: true, hidden: true, viewers: [], total: 0 };
+    if (data?.hidden !== false || !Array.isArray(data.viewers) ||
+        !data.viewers.every((viewer: StoryViewer) => typeof viewer?.userId === 'string' && viewer.userId.trim() &&
+          typeof viewer.handle === 'string' && viewer.handle.trim() && typeof viewer.viewedAt === 'string' &&
+          Number.isFinite(Date.parse(viewer.viewedAt)))) return unavailable;
+    return { ok: true, hidden: false, viewers: data.viewers, total: data.viewers.length };
+  } catch { return unavailable; }
 }
 
 // ── Reactions ─────────────────────────────────────────────────────────────────
 
 export async function reactToStory(storyId: string, emoji: string): Promise<{ ok: boolean }> {
   try {
-    const headers = { ...(await authHeader()), 'Content-Type': 'application/json' };
-    const res = await fetch(`${apiBase()}/api/stories/${storyId}/react`, {
-      method: 'POST', headers, body: JSON.stringify({ emoji }),
+    const res = await fetchOwnedApi(`/api/stories/${encodeURIComponent(storyId)}/react`, {
+      method: 'POST', body: { emoji },
     });
-    return { ok: res.ok };
+    return { ok: res.status === 200 && (await res.json())?.ok === true };
   } catch { return { ok: false }; }
 }
 
 // ── Replies ───────────────────────────────────────────────────────────────────
 
-export async function replyToStory(storyId: string, message: string): Promise<{ ok: boolean }> {
+export async function replyToStory(storyId: string, message: string, owner = captureMessagingOwnerRequest()): Promise<{ ok: boolean }> {
+  if (!owner?.isCurrent()) return { ok: false };
   try {
-    const headers = { ...(await authHeader()), 'Content-Type': 'application/json' };
-    const res = await fetch(`${apiBase()}/api/stories/${storyId}/reply`, {
-      method: 'POST', headers, body: JSON.stringify({ message }),
+    const res = await fetchOwnedApi(`/api/stories/${encodeURIComponent(storyId)}/reply`, {
+      owner, method: 'POST', body: { message },
     });
-    return { ok: res.ok };
+    if (res.status !== 201) return { ok: false };
+    const reply = await res.json();
+    return { ok: owner.isCurrent() && typeof reply?.id === 'string' && !!reply.id.trim() &&
+      reply.story_id === storyId && reply.user_id === owner.ownerId && reply.message === message };
   } catch { return { ok: false }; }
 }
 
 // ── Save to highlight ─────────────────────────────────────────────────────────
 
-export async function saveToHighlight(storyId: string): Promise<{ ok: true; highlightId: string } | { ok: false; message: string }> {
-  try { // The route CREATES a Highlight from the story (no highlightId is read); a 409 says why this audience cannot.
-    const headers = { ...(await authHeader()), 'Content-Type': 'application/json' };
-    const res = await fetch(`${apiBase()}/api/stories/${storyId}/save-to-highlight`, {
-      method: 'POST', headers, body: JSON.stringify({}),
-    }); const j = await res.json().catch(() => null) as { highlightId?: unknown; message?: string } | null;
-    return res.ok && typeof j?.highlightId === 'string' ? { ok: true, highlightId: j.highlightId as string } : { ok: false, message: j?.message ?? 'Could not save this story to your highlights. Please try again.' };
-  } catch { return { ok: false, message: 'You appear to be offline. Check your connection and try again.' }; }
+export async function saveToHighlight(storyId: string): Promise<
+  { ok: true; highlightId: string; linked?: false } | { ok: false; message: string }
+> {
+  const failed = { ok: false as const, message: 'Could not confirm the save. Check your highlights before trying again.' };
+  try {
+    // The story can create only one highlight. Keep the same command on retry
+    // even after the app restarts or a reply is lost between create and link.
+    const res = await fetchOwnedApi(`/api/stories/${encodeURIComponent(storyId)}/save-to-highlight`, {
+      method: 'POST', body: {}, headers: { 'Idempotency-Key': `story-highlight:${storyId}` },
+    });
+    const data = await res.json();
+    if (res.status === 409 && typeof data?.message === 'string') return { ok: false, message: data.message };
+    if (![200, 201].includes(res.status) || typeof data?.highlightId !== 'string' || !data.highlightId.trim()) return failed;
+    return { ok: true, highlightId: data.highlightId, ...(data.linked === false ? { linked: false as const } : {}) };
+  } catch { return failed; }
 }
 
 // ── Close Friends ─────────────────────────────────────────────────────────────
@@ -292,7 +344,9 @@ export async function removeCloseFriend(userId: string): Promise<{ ok: boolean }
 
 // §37 (census-media §22): a story video gets its poster, attached in the
 // background. Imported at the TAIL so no line above moves; ESM hoists it.
-import { attachPosterInBackground } from './media/generalVideoPoster.ts';
+import { postLocalBinary } from './media/postLocalBinary.ts';
+import { extractVideoPoster } from './media/mediaProcessing.ts';
+import { attachPosterInBackground, deviceGeneralPosterDeps } from './media/generalVideoPoster.ts';
 // §37 MD282 (census-media §37): the device compression seam. At the TAIL for the same reason.
 import { videoUriForUpload } from './media/videoCompression.ts';
 
@@ -300,12 +354,14 @@ import { videoUriForUpload } from './media/videoCompression.ts';
 // GET /me/stories. The feed never includes the viewer's own stories, so this is
 // how the owner opens the story they posted (and reaches save-to-highlight).
 // Appended at the foot so no cited line above moves.
-export async function getMyStories(): Promise<{ ok: true; user: StoryFeedUser } | { ok: false; disabled: boolean; message: string }> {
+export async function getMyStories(owner = captureMessagingOwnerRequest(), upload?: string): Promise<{ ok: true; user: StoryFeedUser } | { ok: false; disabled: boolean; message: string }> {
   try {
-    const res = await fetch(`${apiBase()}/api/me/stories`, { headers: await authHeader() });
+    if (!owner?.isCurrent()) return { ok: false, disabled: false, message: 'Please sign in again.' };
+    const res = await fetchOwnedApi('/api/me/stories', { owner, headers: upload ? { 'X-Story-Upload': upload } : undefined });
     const j = await res.json().catch(() => null) as { error?: string; message?: string; author?: StoryAuthor; stories?: Story[] } | null;
     if (!res.ok) return { ok: false, disabled: j?.error === 'feature_disabled', message: j?.message ?? 'Your stories could not be loaded.' };
-    if (!j?.author || !Array.isArray(j.stories)) return { ok: false, disabled: false, message: 'Your stories could not be read.' };
+    if (res.status !== 200 || !owner.isCurrent() || j?.author?.userId !== owner.ownerId || !Array.isArray(j.stories)
+        || j.stories.some(row => row?.owner_id !== owner.ownerId)) return { ok: false, disabled: false, message: 'Your stories could not be read.' };
     return { ok: true, user: { ...j.author, stories: j.stories, hasUnviewed: false } };
   } catch {
     return { ok: false, disabled: false, message: 'You appear to be offline. Check your connection and try again.' };

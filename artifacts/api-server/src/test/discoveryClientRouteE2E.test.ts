@@ -124,7 +124,8 @@ function place(id: string, savedCount: number): ServerPlace {
 const FOUR = () => [place("p1", 1), place("p2", 2), place("p3", 3), place("p4", 4)];
 
 /** The page the For You tab asks for, through the shipping client. */
-const loadMiami = () => getDiscoveryPlaces("Miami", "for_you", FILTERS, 1, null, null, null, null, 25.77, -80.19);
+const miami = { lat: 25.77, lng: -80.19 };
+const loadMiami = () => getDiscoveryPlaces("Miami", "for_you", FILTERS, 1, null, null, null, null, miami.lat, miami.lng);
 
 function install(opts: Parameters<typeof makeTelemetryDb>[0] = {}) {
   db = makeTelemetryDb({ users: USERS, flags: { discovery_serve_log_enabled: { enabled: true } }, ...opts });
@@ -235,10 +236,11 @@ describe("DC-33 — a normal page, route → client", () => {
 
     // Cache hit on the device: painted without a request, and still Alice's.
     const before = seen.length;
-    const cached = getCachedDiscoveryPlaces("Miami", "for_you", 10, 1);
+    assert.equal(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1), null, "an unlocated request cannot reuse a located page");
+    const cached = getCachedDiscoveryPlaces("Miami", "for_you", 10, 1, null, miami);
     assert.ok(cached, "a healthy page is kept for the next mount");
     assert.deepEqual(idsOf(cached!), idsOf(page));
-    assert.equal(isDiscoveryCacheFresh("Miami", "for_you", 10, 1), true);
+    assert.equal(isDiscoveryCacheFresh("Miami", "for_you", 10, 1, null, miami), true);
     assert.equal(seen.length, before, "a device-cache hit makes no request");
   });
 
@@ -296,7 +298,7 @@ describe("DC-33 — a normal page, route → client", () => {
     failNext = (p) => p === "/api/discovery";
     const failed = await loadMiami();
     assert.deepEqual(failed, { ok: false, error: "HTTP 502" }, "a failed read is a failure on the client, never an empty page");
-    assert.deepEqual(idsOf(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1)!), idsOf(first),
+    assert.deepEqual(idsOf(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1, null, miami)!), idsOf(first),
       "the failure wrote nothing: the last good page is still what the device holds");
     const second = ok(await loadMiami(), "retry");
     assert.deepEqual(idsOf(second), idsOf(first), "the same request, answered the same way");
@@ -345,7 +347,7 @@ describe("DC-33 / DV-83 — a refusal reaches the client as a refusal, never as 
     assert.equal(page.refusal?.coverage, "partial");
     assert.deepEqual(page.refusal?.failedSources, ["discovery_places"], "the client can name what is missing");
     assert.equal(refusedEverything(page.refusal), false, "partial is not \"nothing\"");
-    assert.ok(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1),
+    assert.ok(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1, null, miami),
       "partial IS cached, by the service's documented rule: its items are real exposure");
   });
 
@@ -359,7 +361,7 @@ describe("DC-33 / DV-83 — a refusal reaches the client as a refusal, never as 
     assert.deepEqual(page.places, []);
     assert.equal(page.refusal, undefined, "emptiness the route could vouch for carries no refusal");
     assert.equal(refusedEverything(page.refusal), false);
-    assert.deepEqual(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1)?.places, [], "a real empty answer is kept");
+    assert.deepEqual(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1, null, miami)?.places, [], "a real empty answer is kept");
   });
 
   it("R4. the feed the Live-from-events rail reads: a geocoder outage is \"nothing\", and the client drops the session id a refused load has no exposure behind", async () => {
@@ -441,7 +443,7 @@ describe("DC-33 / DSV2-04 — why-now travels with its validity and expires on t
     assert.deepEqual(whyNowPresentation(parseDiscoveryCandidate(unseen.candidate), h - 1), { claims: [], stale: false, expiresAtMs: null },
       "nothing observed: no claim, never an invented one");
 
-    const repaint = getCachedDiscoveryPlaces("Miami", "for_you", 10, 1)!.places.find((p) => p.id === `db/${P1}`)!;
+    const repaint = getCachedDiscoveryPlaces("Miami", "for_you", 10, 1, null, miami)!.places.find((p) => p.id === `db/${P1}`)!;
     assert.equal(parseDiscoveryCandidate(repaint.candidate)!.whyNowExpiresAtMs, h,
       "expiry: a page repainted from the device cache is not re-dated, so the claim still expires on schedule");
   });
@@ -465,7 +467,7 @@ describe("DC-33 — permission changes and cross-viewer isolation", () => {
     const d = await postOutcome(TOKEN.alice, { item_id: p2.id, surface: "discovery", outcome: "dismiss", recommendation_id: p2.recommendationId });
     assert.equal(d.status, 200, "the dismissal was accepted and bound to the exposure Alice's client named");
     invalidateDiscoveryCaches();   // what useRankOutcome's reportDismiss does on an accepted dismissal (hooks/useRankOutcome.ts:243)
-    assert.equal(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1), null, "the pre-dismissal page is gone from the device");
+    assert.equal(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1, null, miami), null, "the pre-dismissal page is gone from the device");
 
     const aliceAfter = ok(await loadMiami(), "Alice after dismissing");
     assert.deepEqual(idsOf(aliceAfter), ["db/p1", "db/p3", "db/p4"], "the permission change reached Alice's next page through the route");
@@ -473,7 +475,7 @@ describe("DC-33 — permission changes and cross-viewer isolation", () => {
     // The account switches (SessionContext's auth callback), BEFORE Bob's screen reads the cache.
     signedIn = BOB;
     setDiscoveryViewerFromSession(BOB);
-    assert.equal(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1), null, "Bob's first paint is never Alice's page");
+    assert.equal(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1, null, miami), null, "Bob's first paint is never Alice's page");
 
     const bob = ok(await loadMiami(), "Bob");
     assert.deepEqual(idsOf(bob), ["db/p1", "db/p2", "db/p3", "db/p4"], "Alice's dismissal is Alice's: Bob is served p2");
@@ -504,7 +506,7 @@ describe("DC-33 — permission changes and cross-viewer isolation", () => {
     release();
 
     assert.deepEqual(await inFlight, { ok: false, error: VIEWER_CHANGED_ERROR }, "an answer fetched AS Alice is never handed to Bob's screen");
-    assert.equal(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1), null, "nor written where Bob's next paint would read it");
+    assert.equal(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1, null, miami), null, "nor written where Bob's next paint would read it");
   });
 
   it("X3. the community byline: Alice sees her own name and never a submitter she blocked; Bob sees Alice as @alice, and Alice's name never reaches his client", async () => {
@@ -535,5 +537,60 @@ describe("DC-33 — permission changes and cross-viewer isolation", () => {
     assert.ok(!JSON.stringify(forBob).includes("Alice Real"), "Alice's real name is nowhere in what Bob's client received");
     assert.deepEqual(seen.filter((s) => s.path === "/api/discovery/community").map((s) => s.auth),
       [`Bearer ${TOKEN.alice}`, `Bearer ${TOKEN.bob}`]);
+  });
+});
+
+describe("DC-33 — continuing from the mobile service through the actual places route", () => {
+  it("returns a complete reordered list and restarts on a newly hidden place or viewer change", async () => {
+    const previous = process.env.SESSION_SECRET;
+    process.env.SESSION_SECRET = "local-only-mobile-category-continuation-key";
+    try {
+      install();
+      _setTestDbPlacesOverride(async () => []);
+      const rows = Array.from({ length: 47 }, (_, i) => place("page-" + i, i));
+      _injectTestCacheEntry(KEY, rows);
+      signedIn = ALICE;
+      setDiscoveryViewerFromSession(ALICE);
+      const read = (n: number, walk: string) => getDiscoveryPlaces("Miami", "for_you", FILTERS, n,
+        null, null, null, null, miami.lat, miami.lng, null, null, false, walk);
+      const first = ok(await read(1, "start"), "page 1");
+      assert.equal(first.places.length, 20);
+      assert.ok(first.pageWalk);
+      assert.equal(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1, null, miami), null);
+      _injectTestCacheEntry(KEY, [...rows].reverse());
+      const second = ok(await read(2, first.pageWalk), "page 2");
+      assert.equal(second.places.length, 20);
+      assert.ok(second.pageWalk);
+      _injectTestCacheEntry(KEY, rows);
+      const third = ok(await read(3, second.pageWalk), "page 3");
+      assert.equal(third.pageWalk, null);
+      const pages = [first, second, third];
+      assert.deepEqual(pages.flatMap(idsOf).sort(), rows.map(p => p.id).sort());
+      const receipts = await until(() => db.impressions(), x => x.length === 47);
+      for (const result of pages) {
+        result.places.forEach((p, i) => assert.ok(receipts.some(r => r.item_id === p.id &&
+          r.recommendation_id === p.recommendationId && r.position === i && r.user_id === ALICE)));
+      }
+      const picked = first.places[1]!;
+      const d = await postOutcome(TOKEN.alice, { item_id: picked.id, surface: "discovery",
+        outcome: "dismiss", recommendation_id: picked.recommendationId });
+      assert.equal(d.status, 200);
+      // A separate device changed the audience. No local invalidation notification.
+      const stale = await read(2, first.pageWalk);
+      assert.ok(!stale.ok && stale.restart);
+      const newer = ok(await read(1, "start"), "restart");
+      assert.equal(newer.total, 46);
+      assert.ok(!idsOf(newer).includes(picked.id));
+      signedIn = BOB;
+      setDiscoveryViewerFromSession(BOB);
+      const wrongViewer = await read(2, first.pageWalk);
+      assert.ok(!wrongViewer.ok && wrongViewer.restart);
+      const bob = ok(await read(1, "start"), "Bob");
+      assert.equal(bob.total, 47);
+      assert.ok(idsOf(bob).includes(picked.id));
+    } finally {
+      if (previous === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = previous;
+    }
   });
 });

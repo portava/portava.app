@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, Text, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { SharedContextRail } from './SharedContextRail.tsx';
+import { answerFor } from '../sharing/shareRevocationPoller.ts';
 import { useSession } from '../../../context/SessionContext.tsx';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
-import { resolveShareProjections } from '../sharing/shareApi.ts';
+import { resolveShareProjections, type ShareRef } from '../sharing/shareApi.ts';
 import type { SharedContextItem, TelegraphAction, TelegraphSharedContextProjection } from './types.ts';
 
 interface Revealed<T> { revealed: boolean; value: T | null }
@@ -23,16 +25,17 @@ interface ContextAnswer {
 export interface ContextAction { label: string; run: () => void }
 
 /** Never navigate using the old rail snapshot; recheck the source for this member. */
-export async function currentSharedObjectLink(threadId: string, item: Pick<SharedContextItem, 'objectType' | 'objectId'>): Promise<string | null> {
+export async function currentSharedObjectLink(threadId: string, item: ShareRef): Promise<string | null> {
   const owner = captureMessagingOwnerRequest();
   if (!owner) return null;
-  const answer = await resolveShareProjections(threadId, [{ objectType: item.objectType, objectId: item.objectId }]);
+  const ref = { objectType: item.objectType, objectId: item.objectId, ...(item.messageId ? { messageId: item.messageId } : {}) };
+  const answer = await resolveShareProjections(threadId, [ref]);
   if (!owner.isCurrent()) return null;
-  if (!answer.ok) throw new Error('This shared item could not be checked. Try again.');
-  const source = answer.data.projections.find(p => p.objectId === item.objectId && p.objectType === item.objectType);
+  if (!answer.ok || answer.data.threadId !== threadId) throw new Error('This shared item could not be checked. Try again.');
+  const source = answerFor(ref, answer.data.projections);
   if (!source?.available) throw new Error('This shared item is no longer available.');
   const link = source.deepLink;
-  if (!link.startsWith('/') || link.startsWith('//') || link.includes('\\')) throw new Error('This shared item cannot be opened.');
+  if (typeof link !== 'string' || !link.startsWith('/') || link.startsWith('//') || link.includes('\\')) throw new Error('This shared item cannot be opened.');
   return link;
 }
 
@@ -104,4 +107,43 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
       {unique.map(action => <View key={action}>{button(actions[action]!.label, () => { if (currentRequest.current?.isCurrent() && live?.capabilities[offered.find(a => a.action === action)!.capability]) actions[action]?.run(); })}</View>)}
     </View>}
   </View>;
+}
+
+/** Ignore a completion after leaving the thread or switching accounts. */
+export function useOpenSharedObject(threadId: string | undefined) {
+  const pending = useRef<symbol | null>(null);
+  useFocusEffect(useCallback(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'background') pending.current = null;
+    });
+    return () => { pending.current = null; subscription.remove(); };
+  }, [threadId]));
+  return useCallback(async (item: ShareRef) => {
+    if (!threadId || pending.current) return;
+    const token = Symbol();
+    pending.current = token;
+    try {
+      const link = await currentSharedObjectLink(threadId, item);
+      if (pending.current === token && link) router.push(link as never);
+    } catch {
+      if (pending.current === token) Alert.alert('Shared item unavailable', 'Check the conversation and try again.');
+    } finally {
+      if (pending.current === token) pending.current = null;
+    }
+  }, [threadId]);
+}
+
+export function GroupSharedContext({ threadId }: { threadId: string }) {
+  const { userId, sessionRevision } = useSession();
+  return <GroupContextContent key={JSON.stringify([threadId, userId, sessionRevision])} threadId={threadId} />;
+}
+
+function GroupContextContent({ threadId }: { threadId: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const open = useOpenSharedObject(threadId);
+  return <>
+    <SharedContextRail threadId={threadId} onOpenObject={open} onSeeAll={() => setExpanded(true)} />
+    {expanded && <ConversationContext threadId={threadId} expanded onExpanded={setExpanded}
+      actions={{}} onOpenObject={open} />}
+  </>;
 }

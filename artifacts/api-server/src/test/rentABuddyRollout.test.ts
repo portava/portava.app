@@ -82,6 +82,10 @@ interface RolloutState {
   policyFlags:       any[];
   disputes:          any[];
   safetyCheckins:    any[];
+  supportReports:    any[];
+  safetyEvents:      any[];
+  /** Tables whose reads fail: supabase-js resolves with an error and no rows. */
+  unreadable:        Set<string>;
 }
 
 let state: RolloutState;
@@ -152,6 +156,9 @@ function resetState(overrides: Partial<RolloutState> = {}): void {
     policyFlags:  [],
     disputes:     [],
     safetyCheckins: [],
+    supportReports: [],
+    safetyEvents: [],
+    unreadable: new Set(),
   };
   Object.assign(state, overrides);
 }
@@ -346,6 +353,7 @@ function makeClient(userId: string, role = "user") {
         }
 
         // ── Selects ──
+        if (state.unreadable.has(t)) return { data: null, count: null, error: { code: "57014", message: "statement timeout" } };
         if (t === "feature_flags") {
           const flagMap = state.featureFlags;
           const eqFlag = this._filters.find(([op, col]) => op === "eq" && col === "flag");
@@ -483,6 +491,15 @@ function makeClient(userId: string, role = "user") {
           return { data: state.disputes, count: state.disputes.length, error: null };
         }
 
+        // The route names the open statuses and the city of the booking; both are honoured.
+        for (const [table, all, column] of [["rent_buddy_support_reports", state.supportReports, "status"], ["rent_buddy_safety_events", state.safetyEvents, "event_status"]] as const) {
+          if (t !== table) continue;
+          const open = this._filters.find(([op, col]) => op === "in" && col === column)![2] as string[];
+          const city = this._filters.find(([op, col]) => op === "ilike" && col === "booking.city")![2] as string;
+          const rows = all.filter((r: any) => open.includes(r[column]) && r.city.toLowerCase() === city.toLowerCase());
+          return { data: rows.slice(0, 1), count: rows.length, error: null };
+        }
+
         if (t === "rent_buddy_safety_checkins") {
           return { data: state.safetyCheckins, count: state.safetyCheckins.length, error: null };
         }
@@ -506,8 +523,8 @@ before(async () => {
   app.use(express.json());
   app.use("/api", rentABuddyRolloutRouter);
   app.use("/api", rentABuddyRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}`;
@@ -936,6 +953,18 @@ describe("Flow: Test booking exclusion from metrics", () => {
   });
 });
 
+describe("Flow: the city's check-ins are those of the two people on a booking", () => {
+  it("a check-in by somebody who is not on the booking is not counted", async () => {
+    state.bookings["real-1"] = { id: "real-1", city: "Bangkok", status: "completed", total_usd: 100, traveler_id: USER_ID, is_test_booking: false };
+    const booking = { traveler_id: USER_ID, buddy: { user_id: "the-buddy" } };
+    state.safetyCheckins = [USER_ID, "the-buddy", "an-outsider", null].map((user_id, i) => ({ id: `c${i}`, user_id, booking }));
+    setupClient(ADMIN_ID, "admin");
+    const r = await req("GET", `/api/admin/rent-buddy/rollout/cities/${CITY_ID}/metrics`, undefined, ADMIN_TOKEN);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.safety.safetyCheckins, 2);
+  });
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 16. MVP graduation checklist in metrics
 // ─────────────────────────────────────────────────────────────────────────────
@@ -967,6 +996,51 @@ describe("Flow: MVP graduation checklist in metrics", () => {
     assert.equal(r.body.graduationChecklist.minBuddies10, true);
     assert.equal(r.body.graduationChecklist.minCompletedBookings5, true);
     assert.equal(r.body.graduationChecklist.avgRating4, true);
+  });
+
+  describe("reports and safety events that nobody has closed", () => {
+    const checklist = async () => {
+      setupClient(ADMIN_ID, "admin");
+      const r = await req("GET", `/api/admin/rent-buddy/rollout/cities/${CITY_ID}/metrics`, undefined, ADMIN_TOKEN);
+      assert.equal(r.status, 200);
+      return r.body;
+    };
+    beforeEach(() => {
+      for (let i = 0; i < 10; i++) state.buddyProfiles[`bp-${i}`] = { id: `bp-${i}`, user_id: `u-${i}`, city: "Bangkok", status: "active", verified: true };
+      for (let i = 0; i < 5; i++) state.bookings[`rb-${i}`] = { id: `rb-${i}`, city: "Bangkok", status: "completed", total_usd: 80, traveler_id: "t-same", is_test_booking: false };
+      state.reviews = [{ id: "rv", rating: 4.5 }];
+    });
+
+    it("a city without any is ready (control), also with closed ones and those of another city", async () => {
+      state.supportReports = [{ status: "resolved", city: "Bangkok" }, { status: "closed", city: "Bangkok" }, { status: "open", city: "Hanoi" }];
+      state.safetyEvents = [{ event_status: "resolved", city: "Bangkok" }, { event_status: "dismissed", city: "Bangkok" }, { event_status: "open", city: "Hanoi" }];
+      const body = await checklist();
+      assert.deepEqual([body.graduationReady, body.safety.openSafetyReports], [true, 0]);
+    });
+
+    for (const [list, row] of [
+      ["supportReports", { status: "open" }], ["supportReports", { status: "in_review" }],
+      ["safetyEvents", { event_status: "open" }], ["safetyEvents", { event_status: "reviewing" }],
+    ] as const) {
+      it(`one in ${list} with ${JSON.stringify(row)} keeps the city from being ready`, async () => {
+        state[list] = [{ ...row, city: "bangkok", details: "private words", reporter_id: USER_ID }];
+        const body = await checklist();
+        assert.deepEqual([body.graduationReady, body.graduationChecklist.noOpenDisputes, body.safety.openSafetyReports], [false, false, 1]);
+        assert.ok(!JSON.stringify(body).includes("private words"), "a number, never the report");
+      });
+    }
+
+    for (const [table, key] of [
+      ["rent_buddy_support_reports", "noOpenDisputes"], ["rent_buddy_safety_events", "noOpenDisputes"],
+      ["rent_buddy_disputes", "noOpenDisputes"], ["rent_buddy_policy_flags", "noOpenCriticalFlags"],
+      ["rent_buddy_bookings", "noOpenDisputes"], ["rent_buddy_bookings", "noOpenCriticalFlags"],
+    ] as const) {
+      it(`${table} that cannot be read never counts as ${key}`, async () => {
+        state.unreadable.add(table);
+        const body = await checklist();
+        assert.deepEqual([body.graduationReady, body.graduationChecklist[key]], [false, false]);
+      });
+    }
   });
 });
 

@@ -15,6 +15,8 @@
  * Kept apart from `memories.ts` so that file's cited lines do not move; the one
  * helper it shares (`newMemoryOperationId`) is imported, not copied.
  */
+import { detailSession, type MemoryDetailAccess } from './memoryOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { freshToken } from './apiToken.ts';
 import { newMemoryOperationId, type Memory, type MemoryWriteErrorKind } from './memories.ts';
 
@@ -70,22 +72,18 @@ async function call<T extends object>(
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   pick: (body: any) => T | null,
-  opts?: { body?: unknown; headers?: Record<string, string> },
+  opts?: { body?: object; headers?: Record<string, string>; access?: MemoryDetailAccess },
 ): Promise<MemorySocialResult<T>> {
   try {
-    const token = await freshToken();
-    const headers: Record<string, string> = {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(opts?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(opts?.headers ?? {}),
-    };
-    const res = await fetch(`${apiBase()}${path}`, {
-      method,
-      headers,
-      ...(opts?.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
-    });
+    const access = opts?.access;
+    const res = access
+      ? await fetchOwnedApi(path, {
+        owner: detailSession(access), signal: access.signal, isCurrent: access.isCurrent,
+        method, headers: opts.headers, body: opts.body,
+      })
+      : await send(method, path, opts);
     const json = await res.json().catch(() => null);
-    if (!res.ok) return fail(kindOf(res.status, json), (json as { message?: unknown } | null)?.message);
+    if (!res.ok) return fail(kindOf(res.status, json), access ? undefined : (json as { message?: unknown } | null)?.message);
     const picked = json === null ? null : pick(json);
     if (picked === null) return fail('db_error', 'The server answered in a shape this app does not understand.');
     return { ok: true, ...picked };
@@ -97,21 +95,39 @@ async function call<T extends object>(
   }
 }
 
+async function send(method: string, path: string, opts?: { body?: object; headers?: Record<string, string> }) {
+  const token = await freshToken();
+  return fetch(`${apiBase()}${path}`, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(opts?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...opts?.headers,
+    },
+    ...(opts?.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+  });
+}
+
 const enc = encodeURIComponent;
 
 // ── Save (HM-F13) ─────────────────────────────────────────────────────────────
 
-export function saveMemory(memoryId: string): Promise<MemorySocialResult<{ savedByMe: boolean }>> {
-  return call('POST', `/api/memories/${enc(memoryId)}/save`, (b) => (typeof b.savedByMe === 'boolean' ? { savedByMe: b.savedByMe } : null));
+export function saveMemory(memoryId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ savedByMe: boolean }>> {
+  return call('POST', `/api/memories/${enc(memoryId)}/save`, (b) => (b.savedByMe === true ? { savedByMe: b.savedByMe } : null), { access });
 }
 
-export function unsaveMemory(memoryId: string): Promise<MemorySocialResult<{ savedByMe: boolean }>> {
-  return call('DELETE', `/api/memories/${enc(memoryId)}/save`, (b) => (typeof b.savedByMe === 'boolean' ? { savedByMe: b.savedByMe } : null));
+export function unsaveMemory(memoryId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ savedByMe: boolean }>> {
+  return call('DELETE', `/api/memories/${enc(memoryId)}/save`, (b) => (b.savedByMe === false ? { savedByMe: b.savedByMe } : null), { access });
 }
 
 /** The caller's saved shelf. Every row was re-judged readable by the server. */
-export function getSavedMemories(): Promise<MemorySocialResult<{ memories: Memory[]; truncated: boolean }>> {
-  return call('GET', '/api/me/saved-memories', (b) => (Array.isArray(b.memories) ? { memories: b.memories, truncated: b.truncated === true } : null));
+export function getSavedMemories(access?: MemoryDetailAccess): Promise<MemorySocialResult<{ memories: Memory[]; truncated: boolean }>> {
+  return call('GET', '/api/me/saved-memories', (b) => {
+    if (!Array.isArray(b.memories) || typeof b.truncated !== 'boolean') return null;
+    if (b.memories.some((row: Memory) => !validRowId(row?.id) || row.state === 'deleted'
+      || (access && (!validRowId(row.ownerId) || row.savedByMe !== true || (row.owner && row.owner.id !== row.ownerId))))) return null;
+    return { memories: b.memories, truncated: b.truncated };
+  }, { access });
 }
 
 // ── Share gate (HM-F13) ───────────────────────────────────────────────────────
@@ -129,12 +145,13 @@ export interface MemoryShareReference {
  * Telegraph §5 object reference to share. The share itself goes into a thread
  * as a REFERENCE (resolved per reader at read time), never as a snapshot.
  */
-export function prepareMemoryShare(memoryId: string): Promise<MemorySocialResult<{ share: MemoryShareReference }>> {
+export function prepareMemoryShare(memoryId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ share: MemoryShareReference }>> {
   return call('POST', `/api/memories/${enc(memoryId)}/share`, (b) => {
     const s = b?.share;
-    if (!s || s.objectType !== 'MEMORY' || typeof s.objectId !== 'string' || typeof s.deepLink !== 'string') return null;
-    return { share: { objectType: 'MEMORY', objectId: s.objectId, deepLink: s.deepLink, public: s.public === true } };
-  });
+    if (b.ok !== true || s?.objectType !== 'MEMORY' || s.objectId !== memoryId
+      || s.deepLink !== '/memory/' + enc(memoryId) || typeof s.public !== 'boolean') return null;
+    return { share: { objectType: 'MEMORY', objectId: s.objectId, deepLink: s.deepLink, public: s.public } };
+  }, { access });
 }
 
 // ── Participants (HM-F12) ─────────────────────────────────────────────────────
@@ -150,10 +167,10 @@ export interface MemoryParticipant {
   handle: string | null;
 }
 
-export function getMemoryTags(memoryId: string): Promise<MemorySocialResult<{ tags: MemoryParticipant[]; anonymousParticipants: number }>> {
+export function getMemoryTags(memoryId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ tags: MemoryParticipant[]; anonymousParticipants: number }>> {
   return call('GET', `/api/memories/${enc(memoryId)}/tags`, (b) => (Array.isArray(b.tags)
     ? { tags: b.tags as MemoryParticipant[], anonymousParticipants: typeof b.anonymousParticipants === 'number' ? b.anonymousParticipants : 0 }
-    : null));
+    : null), { access });
 }
 
 /**
@@ -165,12 +182,13 @@ export function respondToMemoryTag(
   memoryId: string,
   userId: string,
   action: 'approve' | 'remove',
-  opts?: { operationId?: string | null },
+  opts?: { operationId?: string | null; access?: MemoryDetailAccess },
 ): Promise<MemorySocialResult<{ status: MemoryTagStatus }>> {
+  if (opts?.access && action === 'approve' && opts.access.viewerId !== userId) return Promise.resolve(fail('forbidden'));
   const operationId = opts?.operationId || newMemoryOperationId('tag');
   return call('PATCH', `/api/memories/${enc(memoryId)}/tags/${enc(userId)}`,
-    (b) => (typeof b.status === 'string' ? { status: b.status } : null),
-    { body: { action }, headers: { 'Idempotency-Key': operationId } });
+    (b) => (b.status === (action === 'approve' ? 'approved' : 'removed') ? { status: b.status } : null),
+    { access: opts?.access, body: { action }, headers: { 'Idempotency-Key': operationId } });
 }
 
 // ── Owner-private browse projections (HM-F11) ─────────────────────────────────
@@ -224,28 +242,52 @@ export interface TripRecapRow {
   people: string[] | null;
 }
 
+function validRowId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+}
+
 function rowsOf<R>(container: any): { rows: R[]; truncated: boolean } | null {
-  if (!container || !Array.isArray(container.rows)) return null;
+  if (!container || !Array.isArray(container.rows) || typeof container.truncated !== 'boolean'
+    || container.rows.some((row: MemoryTimelineRow) => !validRowId(row?.memory_id)
+      || (row.title != null && typeof row.title !== 'string') || row.state === 'deleted')) return null;
   return { rows: container.rows as R[], truncated: container.truncated === true };
 }
 
-export function getMemoryTimeline(): Promise<MemorySocialResult<{ rows: MemoryTimelineRow[]; truncated: boolean }>> {
-  return call('GET', '/api/memories/timeline', (b) => rowsOf<MemoryTimelineRow>(b.timeline));
+export function getMemoryTimeline(access?: MemoryDetailAccess): Promise<MemorySocialResult<{ rows: MemoryTimelineRow[]; truncated: boolean }>> {
+  return call('GET', '/api/memories/timeline', (b) => rowsOf<MemoryTimelineRow>(b.timeline), { access });
 }
 
-export function getMemoryPlaceHistory(placeId: string): Promise<MemorySocialResult<{ rows: MemoryPlaceHistoryRow[]; truncated: boolean }>> {
-  return call('GET', `/api/memories/places/${enc(placeId)}`, (b) => rowsOf<MemoryPlaceHistoryRow>(b.history));
+export function getMemoryPlaceHistory(placeId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ rows: MemoryPlaceHistoryRow[]; truncated: boolean }>> {
+  return call('GET', `/api/memories/places/${enc(placeId)}`, (b) =>
+    b.history?.placeId === placeId ? rowsOf<MemoryPlaceHistoryRow>(b.history) : null, { access });
 }
 
-export function getMemoryPeopleHistory(personId: string): Promise<MemorySocialResult<{ rows: MemoryPeopleHistoryRow[]; truncated: boolean }>> {
-  return call('GET', `/api/memories/people/${enc(personId)}`, (b) => rowsOf<MemoryPeopleHistoryRow>(b.sharedHistory));
+export function getMemoryPeopleHistory(personId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ rows: MemoryPeopleHistoryRow[]; truncated: boolean }>> {
+  return call('GET', `/api/memories/people/${enc(personId)}`, (b) =>
+    b.sharedHistory?.personId === personId ? rowsOf<MemoryPeopleHistoryRow>(b.sharedHistory) : null, { access });
 }
 
 // ── Trip recap (HM-F15) ───────────────────────────────────────────────────────
 
-export function getTripMemoryRecap(tripId: string): Promise<MemorySocialResult<{ rows: TripRecapRow[] }>> {
-  return call('GET', `/api/trips/${enc(tripId)}/memories/recap`,
-    (b) => (b?.recap && Array.isArray(b.recap.rows) ? { rows: b.recap.rows as TripRecapRow[] } : null));
+export function getTripMemoryRecap(tripId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ rows: TripRecapRow[] }>> {
+  return call('GET', `/api/trips/${enc(tripId)}/memories/recap`, (body) => {
+    const recap = body?.recap;
+    if (recap?.tripId !== tripId || !Array.isArray(recap.rows)
+      || (recap.projectionId != null && recap.projectionId !== 'TripMemoryProjection')
+      || (recap.audience != null && recap.audience !== 'TRIP_RECAP')) return null;
+    const seen = new Set<string>();
+    for (const row of recap.rows) {
+      if (!validRowId(row?.memory_id) || seen.has(row.memory_id)
+        || typeof row.occurred_at !== 'string' || !Number.isFinite(Date.parse(row.occurred_at))
+        || row.state === 'removed' || row.state === 'deleted'
+        || [row.title, row.location_city, row.location_country].some(v => v != null && typeof v !== 'string')
+        || (row.media_count != null && (!Number.isSafeInteger(row.media_count) || row.media_count < 0))
+        || (row.people != null && (!Array.isArray(row.people) || !row.people.every(validRowId)
+          || new Set(row.people).size !== row.people.length))) return null;
+      seen.add(row.memory_id);
+    }
+    return { rows:recap.rows as TripRecapRow[] };
+  }, { access });
 }
 
 /** `GET /memories/:id` also carries the participants disclosed to this viewer. */

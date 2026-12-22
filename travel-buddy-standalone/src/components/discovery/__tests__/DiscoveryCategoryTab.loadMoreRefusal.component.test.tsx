@@ -55,6 +55,7 @@ jest.mock('../../selectors/GlobalPlacePicker', () => ({
 }));
 
 import { DiscoveryCategoryTab } from '../DiscoveryCategoryTab.tsx';
+import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
 const placeN = (n: number) => ({
   id: `p${n}`, name: `Place ${n}`, category: 'places', type: null, description: null,
@@ -167,5 +168,52 @@ describe('DiscoveryCategoryTab — a refused page 2 is not the last page', () =>
     await scrollToEnd();
     expect(await screen.findByText('Place 10')).toBeTruthy();
     expect(screen.queryByText(REFUSED_COPY)).toBeNull();
+  });
+});
+
+describe('continuing a category across order and visibility changes', () => {
+  const first = { ...PAGE_1, data: { ...PAGE_1.data, pageWalk: 'walkA' } };
+  const second = { ...PAGE_2, data: { ...PAGE_2.data, pageWalk: null } };
+  const changed = { ...PAGE_1, data: { ...PAGE_1.data, places: range(11, 15), pageWalk: 'walkB' } };
+  async function start() {
+    mockGetDiscoveryPlaces.mockResolvedValueOnce(first);
+    await render(<DiscoveryCategoryTab category="places" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    expect(await screen.findByText('Place 5')).toBeTruthy();
+  }
+
+  it('retries a refused page with its original continuation, then stops at the last page', async () => {
+    await start();
+    mockGetDiscoveryPlaces.mockResolvedValueOnce(PAGE_2_REFUSED).mockResolvedValueOnce(second);
+    await scrollToEnd();
+    await fireEvent.press(await screen.findByText('Try again'));
+    expect(await screen.findByText('Place 10')).toBeTruthy();
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces.mock.calls.map((c: unknown[]) => [c[3], c[13]])).toEqual([[1,'start'], [2,'walkA'], [2,'walkA']]);
+  });
+
+  it('discards the old list and fetches a new first page after the eligible set changes', async () => {
+    await start();
+    mockGetDiscoveryPlaces.mockResolvedValueOnce({ ok: false, restart: true, error: 'changed' }).mockResolvedValueOnce(changed);
+    await scrollToEnd();
+    expect(await screen.findByText('Place 11')).toBeTruthy();
+    expect(screen.queryByText('Place 5')).toBeNull();
+    expect(mockGetDiscoveryPlaces.mock.calls[2][13]).toBe('start');
+  });
+
+  it.each(['permissions','viewer','logout'])('discards a late continuation on %s change', async change => {
+    setDiscoveryViewerFromSession('first');
+    await start();
+    let finish!: (v: typeof second) => void;
+    mockGetDiscoveryPlaces.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(changed);
+    await scrollToEnd();
+    await act(async () => {
+      if (change === 'permissions') invalidateDiscoveryCaches();
+      else setDiscoveryViewerFromSession(change === 'logout' ? null : 'second');
+    });
+    await act(async () => { finish(second); });
+    expect(await screen.findByText('Place 11')).toBeTruthy();
+    expect(screen.queryByText('Place 5')).toBeNull();
+    expect(screen.queryByText('Place 10')).toBeNull();
+    expect(mockGetDiscoveryPlaces.mock.calls[2][13]).toBe('start');
   });
 });

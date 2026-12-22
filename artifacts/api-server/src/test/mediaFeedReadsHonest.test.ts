@@ -153,9 +153,10 @@ function seed(over: Partial<FakeFeedDbSpec> = {}): FakeFeedDbSpec {
       ],
       media_stamp_reactions: Array.from({ length: 1_200 }, (_, i) => ({ id: `msr-${n12(i)}`, post_id: P1, user_id: `dddddddd-0000-4000-a000-${n12(i)}` })),
       friend_requests: [{ id: "fr-1", requester_id: VIEWER, recipient_id: PRIVATE_CREATOR, status: "pending" }],
+      places: [{ id: "eeeeeeee-0000-4000-a000-000000000001", moderation_status:"visible", merged_into_place_id:null }],
       hidden_gems: [{
         id: GEM, name: "Quiet Cove", category: "beach", city: "Lisbon", country: "Portugal", status: "active",
-        moderation_status: "approved", submitted_by: CREATOR, canonical_place_id: "place-1", source_type: null,
+        moderation_status: "approved", submitted_by: CREATOR, visibility: "public", canonical_place_id: "eeeeeeee-0000-4000-a000-000000000001", source_type: null,
         save_count: 50, visit_count: 3, sensitivity_level: "public", verification_level: "unverified",
         latitude: 38.7, longitude: -9.1, created_at: "2026-09-01T00:00:00Z", image_url: null, vibe_tags: [],
       }],
@@ -367,6 +368,16 @@ describe("Gems feed (census-media §47)", () => {
     assert.equal(g.stats.saveCount, 1, "one hidden_gem_saves row, whatever save_count (50) says");
     assert.equal(g.viewerState.hasSaved, true);
     assert.equal(r.body.failedSources, undefined);
+  });
+
+  it("my_trip withholds a destination from a record-only member", async () => {
+    const data = seed();
+    data.tables.trip_members = [{trip_id:TRIP,user_id:VIEWER,status:"accepted",role:"member",
+      permissions:{access:"retained_record_only"}}];
+    use(data);
+    const r = await get(`/media/gems-feed?areaMode=my_trip&tripId=${TRIP}`);
+    assert.equal(r.status,403);
+    assert.ok(!JSON.stringify(r.body).includes("Lisbon"));
   });
 
   it("MG4 — my_trip: an unread trip is db_error, never 'Trip not found'", async () => {

@@ -261,6 +261,28 @@ describe("§5.1 TelegraphShareable", () => {
     }
   });
 
+  it("never transfers the Memory owner's preview to another viewer on a retained reference", async () => {
+    const c = useState({});
+    const memory = shareableFor(c as any, "MEMORY", MEMORY_FRIENDS)!;
+    assert.ok(await memory.getSharePreview(BOB));
+    assert.equal(await memory.getSharePreview(ALICE), null);
+    assert.deepEqual(await memory.getAvailableActions(ALICE, THREAD), []);
+    assert.ok(await memory.getSharePreview(BOB));
+  });
+
+  it("rechecks a withdrawn Memory grant for the same viewer on a retained reference", async () => {
+    const c = useState({});
+    const row = c._db.memories.find(r => r.id === MEMORY_FRIENDS)!;
+    const memory = shareableFor(c as any, "MEMORY", MEMORY_FRIENDS)!;
+    row.visibility = "custom";
+    row.allowed_user_ids = [ALICE];
+    assert.ok(await memory.getSharePreview(ALICE));
+    row.allowed_user_ids = [];
+    assert.equal((await memory.getCurrentState(ALICE)).available, false);
+    assert.equal(await memory.getSharePreview(ALICE), null);
+    assert.deepEqual(await memory.getAvailableActions(ALICE, THREAD), []);
+  });
+
   it("covers all five §5 object families", () => {
     const has = (t: string) => SHAREABLE_OBJECT_TYPES.includes(t as any);
     assert.ok(has("POST") && has("PROFILE") && has("MEMORY"), "Social");
@@ -535,6 +557,33 @@ describe("POST /threads/:id/share", () => {
 });
 
 describe("POST /threads/:id/share-projections", () => {
+  for (const transition of ["leave", "return", "sequence", "read failure"] as const) {
+    it(`withholds the batch if membership changes during resolution — ${transition}`, async () => {
+      const state: State = {};
+      const client = useState(state);
+      if (transition === "sequence") client._db.feature_flags.push({ flag: "telegraph_sequence_state_enabled", enabled: true });
+      const original = client.from;
+      let started = false;
+      client.from = table => {
+        if (table === "hidden_gems") {
+          started = true;
+          const member = client._db.message_thread_members[0];
+          if (transition === "sequence") member.visible_until_sequence = 4;
+          if (transition === "leave") member.left_at = "2026-12-16T00:00:00Z";
+          if (transition === "return") member.joined_at = member.trip_return_from_at = "2026-12-16T00:00:00Z";
+          if (transition === "read failure") state.errorTable = "message_thread_members";
+        }
+        return original(table);
+      };
+      const r = await post(`/threads/${THREAD}/share-projections`, ALICE, {
+        refs: [{ objectType: "HIDDEN_GEM", objectId: GEM_ACTIVE, messageId: "m1" }],
+      });
+      assert.ok(started);
+      assert.equal(r.status, transition === "read failure" ? 503 : 403);
+      assert.equal(r.body.projections, undefined);
+    });
+  }
+
   it("resolves a batch for the caller and refuses a non-member", async () => {
     useState({});
     const ok = await post(`/threads/${THREAD}/share-projections`, ALICE, {
@@ -572,5 +621,30 @@ describe("POST /threads/:id/share-projections", () => {
     assert.equal((await post(`/threads/${THREAD}/share-projections`, ALICE, { refs: [] })).status, 400);
     const many = Array.from({ length: 101 }, () => ({ objectType: "POST", objectId: POST_OK }));
     assert.equal((await post(`/threads/${THREAD}/share-projections`, ALICE, { refs: many })).status, 400);
+  });
+});
+
+describe("Memory sharing from the detail screen", () => {
+  it("acknowledges the exact sender, destination, source and caption, then honours withdrawal", async () => {
+    const client = useState({});
+    const request = { objectType: "MEMORY", objectId: MEMORY_PUBLIC, caption: "hello" };
+    const result = await post(`/threads/${THREAD}/share`, ALICE, request);
+    assert.equal(result.status, 201);
+    assert.ok(result.body.id);
+    assert.equal(result.body.threadId, THREAD);
+    assert.equal(result.body.senderId, ALICE);
+    assert.equal(result.body.msgType, "portava_object");
+    assert.equal(result.body.subtype, "memory");
+    assert.deepEqual(result.body.share, { ...request, kind: "PORTAVA_OBJECT", shareProjectionVersion: "1" });
+    const messages = () => client._inserted.filter(entry => entry.table === "messages");
+    assert.equal(messages().length, 1);
+    assert.deepEqual(JSON.parse(messages()[0]!.row.body), result.body.share);
+
+    const row = client._db.memories.find(memory => memory.id === MEMORY_PUBLIC)!;
+    row.visibility = "only_me";
+    assert.equal((await resolveOne(client, "MEMORY", MEMORY_PUBLIC, ALICE)).available, false);
+    const refused = await post(`/threads/${THREAD}/share`, ALICE, request);
+    assert.ok([403, 404].includes(refused.status));
+    assert.equal(messages().length, 1);
   });
 });

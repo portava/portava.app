@@ -1,11 +1,15 @@
 import { tripWindowEnded } from '../../src/lib/tripCalendar.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { currentDiscoveryScope } from '../../src/services/discoveryViewerScope.ts';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, Platform, TextInput,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
+import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey';
+import { readCompassPlace } from '../../src/services/compass';
 import {
   Compass, Sparkles, MapPin, Coffee, Moon, Activity,
   Calendar, Waves, Navigation, Plane, Users, Hash, PlusCircle,
@@ -25,7 +29,7 @@ import { PlaceDetailSheet } from '../../src/components/discovery/PlaceDetailShee
 import { ForYouTab } from '../../src/components/discovery/ForYouTab';
 import { DiscoveryIntentModeSelector, useDiscoveryIntentModeCapability } from '../../src/components/discovery/DiscoveryIntentModeSelector';
 import { DestinationBar } from '../../src/components/discovery/DestinationBar';
-import { usePlanPicker } from '../../src/components/PlanPickerController';
+import { usePlanPicker, type PlanPickerSource } from '../../src/components/PlanPickerController';
 import { listMyTrips } from '../../src/services/trips';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { useSession } from '../../src/context/SessionContext';
@@ -98,7 +102,7 @@ const CONTEXT_MODES: ContextModeItem[] = [
  * Foursquare-backed requests. */
 const DEST_DEBOUNCE_MS = 400;
 
-function DiscoveryHubScreen() {
+function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   const insets = useSafeAreaInsets();
   const bottomInset = useLayoverAwareBottomInset();
   const [layoverEntryHeight, setLayoverEntryHeight] = useState(44);
@@ -111,29 +115,20 @@ function DiscoveryHubScreen() {
     // the tray says so rather than vanishing. See FollowingHighlightsStrip.
     unreadable: highlightsUnreadable, refresh: refreshHighlights,
   } = useFollowingHighlights();
-  const currentCity = locationState.place.city ?? null;
-
-  const [trendingHashtags, setTrendingHashtags] = useState<TrendingHashtag[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    getTrendingHashtags('city', currentCity).then((res) => {
-      if (cancelled) return;
-      // Normalize at the boundary: missing/invalid array → [].
-      if (res.ok && res.data) setTrendingHashtags((res.data.trending ?? []).slice(0, 12));
-    }).catch((err) => {
-      if (!cancelled && __DEV__) console.error('[Discovery] trending hashtags failed:', err);
-    });
-    return () => { cancelled = true; };
-  }, [currentCity]);
-
   // Deep-link: ?category=food navigates to that tab on mount
   const params = useLocalSearchParams<{
     category?: string;
+    city?: string;
     placeId?: string;
+    compassPlaceId?: string;
     placeName?: string;
     placeCity?: string;
     placeBlurb?: string;
   }>();
+  // Browsing a trip must not replace the user's saved location.
+  const linkedCity = typeof params.city === 'string' && params.city.length <= 160 &&
+    !/[\u0000-\u001f\u007f]/.test(params.city) ? params.city.trim() : '';
+  const explicitDestination = useRef(!!linkedCity);
   const initialCategory = (
     VALID_CATEGORY_KEYS.includes(params.category as DiscoveryCategory)
       ? params.category as DiscoveryCategory
@@ -156,27 +151,43 @@ function DiscoveryHubScreen() {
   // renders "Pick a destination" (DestinationBar.tsx:21) and
   // DiscoveryCategoryTab renders NoDestinationView (DiscoveryCategoryTab.tsx:585).
   const [destination, setDestination] = useState(
-    () => locationState.place.city ?? ''
+    () => linkedCity || locationState.place.city || ''
   );
   const [destinationLat, setDestinationLat] = useState<number | null>(
-    () => finiteOrNull(locationState.coords?.lat)
+    () => linkedCity ? null : finiteOrNull(locationState.coords?.lat)
   );
   const [destinationLng, setDestinationLng] = useState<number | null>(
-    () => finiteOrNull(locationState.coords?.lng)
+    () => linkedCity ? null : finiteOrNull(locationState.coords?.lng)
   );
   const [destinationZoom, setDestinationZoom] = useState<number>(11);
   // Debounced copies of destination — used by quota-limited API effects so that
   // rapid city changes (e.g. quickly scrolling the city picker) only trigger one
   // Foursquare-backed request once the selection settles, not one per tap.
   const [debouncedDestination, setDebouncedDestination] = useState(
-    () => locationState.place.city ?? ''
+    () => linkedCity || locationState.place.city || ''
   );
   const [debouncedDestLat, setDebouncedDestLat] = useState<number | null>(
-    () => finiteOrNull(locationState.coords?.lat)
+    () => linkedCity ? null : finiteOrNull(locationState.coords?.lat)
   );
   const [debouncedDestLng, setDebouncedDestLng] = useState<number | null>(
-    () => finiteOrNull(locationState.coords?.lng)
+    () => linkedCity ? null : finiteOrNull(locationState.coords?.lng)
   );
+  const currentCity = destination || null;
+
+  const [trendingHashtags, setTrendingHashtags] = useState<TrendingHashtag[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    setTrendingHashtags([]);
+    getTrendingHashtags('city', currentCity).then((res) => {
+      if (cancelled) return;
+      // Normalize at the boundary: missing/invalid array → [].
+      if (res.ok && res.data) setTrendingHashtags((res.data.trending ?? []).slice(0, 12));
+    }).catch((err) => {
+      if (!cancelled && __DEV__) console.error('[Discovery] trending hashtags failed:', err);
+    });
+    return () => { cancelled = true; };
+  }, [currentCity]);
+
   const [contextMode, setContextMode] = useState<DiscoveryContextMode>('in_city');
   // Sensing §8 intent mode (census-discovery §71). Session state held HERE and
   // nowhere else: never written to discoveryFilterStorage, no default. It is
@@ -193,14 +204,55 @@ function DiscoveryHubScreen() {
   // Debounced copy — used only for the count-badge effect so that typing in
   // the custom age TextInputs does not fire 7 parallel API requests per keystroke.
   const [debouncedAgeRange, setDebouncedAgeRange] = useState<{ min: number | null; max: number | null }>({ min: null, max: null });
-  const [selectedPlace, setSelectedPlace] = useState<DiscoveryPlace | null>(null);
-  const [detailVisible, setDetailVisible] = useState(false);
+  const [ordinaryPlace, setSelectedPlace] = useState<DiscoveryPlace | null>(null);
+  const [ordinaryVisible, setDetailVisible] = useState(false);
+  const [compassPlace, setCompassPlace] = useState<(DiscoveryPlace & {city?: string}) | null>(null);
+  const selectedPlace = compassPlace ?? ordinaryPlace;
+  const detailVisible = !!compassPlace || ordinaryVisible;
+  const [compassRequest, setCompassRequest] = useState<{id: string} | null>(null);
+  const [compassStatus, setCompassStatus] = useState<'loading' | 'unavailable' | null>(null);
+  const closePlace = useCallback(() => {
+    setCompassRequest(null);
+    setCompassPlace(null);
+    setCompassStatus(null);
+    setSelectedPlace(null);
+    setDetailVisible(false);
+  }, []);
+  useEffect(() => { closePlace(); }, [audienceEpoch, closePlace]);
+  useEffect(() => {
+    if (params.compassPlaceId == null) return;
+    router.setParams({ compassPlaceId: undefined });
+    closePlace();
+    if (typeof params.compassPlaceId === 'string' && !params.placeId) {
+      setCompassRequest({ id: params.compassPlaceId });
+    } else {
+      setCompassStatus('unavailable');
+    }
+  }, [params.compassPlaceId, params.placeId, closePlace]);
+
+  usePrivateFocusEffect(useCallback(() => {
+    if (!compassRequest) return () => {};
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted;
+    setCompassStatus('loading');
+    void readCompassPlace(compassRequest.id, { isCurrent, signal: controller.signal }).then(place => {
+      if (!isCurrent()) return;
+      setCompassStatus(place ? null : 'unavailable');
+      setCompassPlace(place);
+    });
+    return () => {
+      controller.abort();
+      setCompassPlace(null);
+      setCompassStatus(null);
+    };
+  }, [compassRequest]));
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [tabRowHeight, setTabRowHeight] = useState(46);
 
   // Deep-link from Pulse place cards: ?placeId=... opens PlaceDetailSheet
   useEffect(() => {
-    if (!params.placeId) return;
+    if (!params.placeId || params.compassPlaceId != null) return;
+    closePlace();
     const synthetic: DiscoveryPlace = {
       id: params.placeId,
       name: params.placeName ?? 'Place',
@@ -221,7 +273,7 @@ function DiscoveryHubScreen() {
     setSelectedPlace(synthetic);
     setDetailVisible(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.placeId]);
+  }, [params.placeId, closePlace]);
 
   // Web back-nav guard for the place detail sheet.
   //
@@ -256,7 +308,7 @@ function DiscoveryHubScreen() {
 
     const handlePop = () => {
       dismissedByBack = true;
-      setDetailVisible(false);
+      closePlace();
     };
     // Capture phase: our handler fires before any bubble-phase listener
     // (including Expo Router's), so the sheet closes reliably on Back.
@@ -271,7 +323,7 @@ function DiscoveryHubScreen() {
         w.history.back();
       }
     };
-  }, [detailVisible]);
+  }, [detailVisible, closePlace]);
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [layoverOpen, setLayoverOpen] = useState(false);
   const [routeBuilderDraft, setRouteBuilderDraft] = useState<RouteStopDraft | null>(null);
@@ -494,12 +546,25 @@ function DiscoveryHubScreen() {
     setRouteBuilderOpen(true);
   }, []);
 
+  useEffect(() => {
+    if (params.city == null) return;
+    if (linkedCity) {
+      explicitDestination.current = true;
+      setDestination(linkedCity);
+      setDestinationLat(null);
+      setDestinationLng(null);
+      setDestinationZoom(11);
+      closePlace();
+    }
+    router.setParams({ city: undefined });
+  }, [linkedCity, params.city, closePlace]);
+
   // Keep destination in sync when location city or coordinates change.
   // Deps use primitive values (not the coords object) to avoid object-reference
   // churn and unnecessary re-runs. Without coords in deps, destinationLat/Lng
   // would stay stale when GPS fires or improves after the city string was set.
   useEffect(() => {
-    if (locationState.place.city) {
+    if (!explicitDestination.current && locationState.place.city) {
       setDestination(locationState.place.city);
       setDestinationLat(finiteOrNull(locationState.coords?.lat));
       setDestinationLng(finiteOrNull(locationState.coords?.lng));
@@ -537,7 +602,7 @@ function DiscoveryHubScreen() {
     // Recorded rather than trimmed: the day the effect order or a setter
     // changes, the second clause is what stops a stale recent outranking the
     // live cascade.
-    if (destination || locationState.place.city) return;
+    if (explicitDestination.current || destination || locationState.place.city) return;
     const lastKnown = recents.find((p) => p.city);
     if (!lastKnown?.city) return;
     setDestination(lastKnown.city);
@@ -604,13 +669,13 @@ function DiscoveryHubScreen() {
   // Upgrade to the user's actual trip destination once trips load.
   // Only overrides if the user hasn't set a location yet.
   useEffect(() => {
-    if (!isAuthed || locationState.place.city) return;
+    if (!isAuthed || explicitDestination.current || locationState.place.city) return;
     let cancelled = false;
     listMyTrips().then((rows) => {
       if (cancelled) return;
       const list = Array.isArray(rows) ? rows : [];
       const active = list.find((r) => !tripWindowEnded(r) && ['planning', 'active', 'upcoming'].includes(r.status));
-      if (active?.destinationCity && !locationState.place.city) {
+      if (active?.destinationCity && !explicitDestination.current && !locationState.place.city) {
         setDestination(active.destinationCity);
       }
     }).catch(() => {});
@@ -665,37 +730,32 @@ function DiscoveryHubScreen() {
   // Map toggle is shown on all native tabs (category tabs + for_you).
   const showMapToggle = Platform.OS !== 'web';
 
-  const handleAddToPlan = useCallback((place: { id: string; name: string; category: string; address?: string | null; recommendationId?: string | null }) => {
-    setDetailVisible(false);
+  const handleAddToPlan = useCallback((place: { id: string; name: string; category: string; address?: string | null; recommendationId?: string | null; rankSurface?: PlanPickerSource['rankSurface'] }) => {
+    closePlace();
     openPlanPicker({
       id:           place.id,
       type:         'place',
       title:        place.name,
       category:     place.category,
       locationName: place.address ?? undefined,
-      // Every place that reaches this handler was served by this screen, whose
-      // impressions are written with surface='discovery' (the same value
-      // PlaceCard and PlaceDetailSheet report tap/save under). Handing it here
-      // is what lets the picker close the funnel's trip_add rung against the
-      // right impression row; without it the report has no served context and
-      // useRankOutcome drops it rather than guessing.
-      //
-      // GET /discovery returns no session_id, so no rankSessionId is passed —
-      // absent, not null, exactly as the tap/save reports from this screen.
-      rankSurface:  'discovery', rankRecommendationId: place.recommendationId ?? null,  // DV-46: the served item's exposure id
+      // Keep Discovery's existing exposure ID. A Compass link has none here.
+      rankSurface: place.rankSurface !== undefined ? place.rankSurface : compassPlace?.id === place.id ? null : 'discovery',
+      rankRecommendationId: place.recommendationId ?? null,
     });
-  }, [openPlanPicker]);
+  }, [openPlanPicker, closePlace, compassPlace]);
 
   const handleAddToPlanFromPlace = useCallback((place: DiscoveryPlace) => {
-    handleAddToPlan({ id: place.id, name: place.name, category: place.category, address: place.address, recommendationId: place.recommendationId });
+    handleAddToPlan(place);
   }, [handleAddToPlan]);
 
   const handleSelectPlace = (place: DiscoveryPlace) => {
+    closePlace();
     setSelectedPlace(place);
     setDetailVisible(true);
   };
 
   const handlePickDestination = useCallback((place: Place) => {
+    explicitDestination.current = false;
     setDestination(place.city ?? place.name);
     setDestinationLat(place.lat ?? null);
     setDestinationLng(place.lng ?? null);
@@ -733,6 +793,7 @@ function DiscoveryHubScreen() {
   }, [destination, destinationLat, destinationLng, locationState.place.country]);
 
   const handleSelectPlaceFromBar = useCallback((place: Place) => {
+    explicitDestination.current = false;
     setDestination(place.city ?? place.name);
     setDestinationLat(place.lat ?? null);
     setDestinationLng(place.lng ?? null);
@@ -778,7 +839,7 @@ function DiscoveryHubScreen() {
         <View style={{ flex: 1 }} />
         <DestinationBar destination={destination} onSelectPlace={handleSelectPlaceFromBar} />
         {isAuthed && (
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="Submit a place"
             testID="submit-place-btn"
             style={styles.sharePlaceBtn}
             onPress={() => setSubmitPlaceOpen(true)}
@@ -790,13 +851,25 @@ function DiscoveryHubScreen() {
       </View>
 
       {/* ── Content area: map fills edge-to-edge, chrome floats on top ── */}
+      {compassStatus && <View style={styles.header}>
+        <Text accessibilityLiveRegion="polite" style={styles.headerTitle}>
+          {compassStatus === 'loading' ? 'Checking place…' : 'Place unavailable'}
+        </Text>
+        {compassStatus === 'unavailable' && compassRequest &&
+          <Pressable accessibilityRole="button" onPress={() => setCompassRequest({ ...compassRequest })}>
+            <Text>Try again</Text>
+          </Pressable>}
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss place" onPress={closePlace} hitSlop={10}>
+          <X size={20} color={color.ink} />
+        </Pressable>
+      </View>}
       <View style={styles.contentArea}>
 
         {/* Tab content fills the full content area */}
         {activeTab === 'for_you' ? (
           <SectionErrorBoundary label="ForYouTab">
             <ForYouTab
-              key={`${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${communityRefreshKey}`}
+              key={`${audienceEpoch}-${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${communityRefreshKey}`}
               destination={destination}
               onAddToPlan={handleAddToPlan}
               onAddToRoute={handleAddToRoute}
@@ -817,7 +890,7 @@ function DiscoveryHubScreen() {
         ) : (
           <SectionErrorBoundary label={`DiscoveryCategoryTab-${activeTab}`}>
             <DiscoveryCategoryTab
-              key={`${activeTab}-${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${activeFilters.sortBy ?? ''}`}
+              key={`${audienceEpoch}-${activeTab}-${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${activeFilters.sortBy ?? ''}`}
               category={activeTab}
               destination={destination}
               onSelectPlace={handleSelectPlace}
@@ -858,7 +931,7 @@ function DiscoveryHubScreen() {
             style={[styles.tabRow, filtersExpanded ? styles.tabRowSolid : styles.tabRowSemi]}
             pointerEvents="auto"
           >
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel="Discovery filters" accessibilityState={{ expanded: filtersExpanded }} accessibilityValue={{ text: `${totalActiveFilters} active` }}
               testID="discovery-filters-toggle"
               style={[styles.filtersTabBtn, hasNonDefaultFilters && styles.filtersTabBtnActive]}
               onPress={() => setFiltersExpanded((v) => !v)}
@@ -902,6 +975,8 @@ function DiscoveryHubScreen() {
                 const showSortedIndicator = active && activeFilters.sortBy != null;
                 return (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(active) }}
                     key={tab.key}
                     style={[styles.tab, active && styles.tabActive, !active && isEmpty && styles.tabDim]}
                     onPress={() => handleTabChange(tab.key)}
@@ -922,10 +997,16 @@ function DiscoveryHubScreen() {
 
             {showMapToggle && (
               <View style={styles.viewToggle}>
-                <Pressable style={[styles.toggleBtn, viewMode === 'list' && styles.toggleBtnActive]} onPress={() => setViewMode('list')}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(viewMode === 'list') }}
+                  style={[styles.toggleBtn, viewMode === 'list' && styles.toggleBtnActive]} onPress={() => setViewMode('list')}>
                   <Text style={[styles.toggleBtnText, viewMode === 'list' && styles.toggleBtnTextActive]}>List</Text>
                 </Pressable>
-                <Pressable style={[styles.toggleBtn, viewMode === 'map' && styles.toggleBtnActive]} onPress={() => setViewMode('map')}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(viewMode === 'map') }}
+                  style={[styles.toggleBtn, viewMode === 'map' && styles.toggleBtnActive]} onPress={() => setViewMode('map')}>
                   <MapPin size={11} color={viewMode === 'map' ? color.signal : color.mute} />
                   <Text style={[styles.toggleBtnText, viewMode === 'map' && styles.toggleBtnTextActive]}>Map</Text>
                 </Pressable>
@@ -943,7 +1024,7 @@ function DiscoveryHubScreen() {
                     <Text style={styles.activeSortChipText}>
                       {SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy}
                     </Text>
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityLabel="Clear sort order"
                       onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}
                       hitSlop={8}
                     >
@@ -956,7 +1037,10 @@ function DiscoveryHubScreen() {
                 {CONTEXT_MODES.map((m) => {
                   const active = m.key === contextMode;
                   return (
-                    <Pressable key={m.key} style={[styles.modeChip, active && styles.modeChipActive]} onPress={() => setContextMode(m.key)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(active) }}
+                      key={m.key} style={[styles.modeChip, active && styles.modeChipActive]} onPress={() => setContextMode(m.key)}>
                       <m.Icon size={12} color={active ? color.signal : color.mute} />
                       <Text style={[styles.modeChipLabel, active && styles.modeChipLabelActive]}>{m.label}</Text>
                     </Pressable>
@@ -980,6 +1064,8 @@ function DiscoveryHubScreen() {
                   const active = ageFilter === opt.key;
                   return (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(active) }}
                       key={opt.key}
                       style={[styles.ageChip, active && styles.ageChipActive]}
                       onPress={() => {
@@ -1086,14 +1172,12 @@ function DiscoveryHubScreen() {
       {/* ── Place detail sheet ── */}
       <PlaceDetailSheet
         place={selectedPlace}
-        city={destination}
+        city={compassPlace ? compassPlace.city ?? '' : destination}
         visible={detailVisible}
-        onClose={() => setDetailVisible(false)}
+        onClose={closePlace}
         onAddToPlan={handleAddToPlanFromPlace}
-        // Opened from DiscoveryCategoryTab cards (GET /discovery impressions)
-        // or the Pulse deep link; either way the only surface this screen's
-        // outcomes can be matched to is 'discovery'.
-        rankSurface="discovery"
+        // Compass owns its own exposure. Do not attach a Discovery outcome.
+        rankSurface={compassPlace ? null : 'discovery'}
       />
 
       {/* City picker — triggered from DestinationBar or location context */}
@@ -1592,9 +1676,10 @@ const styles = StyleSheet.create({
 });
 
 export default function DiscoveryHub() {
+  const audienceEpoch = useInputAccountEpoch();
   return (
     <ScreenErrorBoundary>
-      <DiscoveryHubScreen />
+      <DiscoveryHubScreen key={currentDiscoveryScope().viewer} audienceEpoch={audienceEpoch} />
     </ScreenErrorBoundary>
   );
 }

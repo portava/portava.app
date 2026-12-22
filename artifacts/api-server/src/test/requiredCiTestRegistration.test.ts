@@ -185,7 +185,77 @@ describe("required CI test registration cannot substitute optional or missing ex
   });
 });
 
+it("requires all PostgreSQL-only files in mandatory jobs that reject skips", async () => {
+  const { scripts, workflow } = await load();
+  const { requiredDatabaseTestFiles } = await import(new URL("../../scripts/required-ci-test-registration.mjs", import.meta.url).href);
+  const read = (name: string) => readFile(new URL("artifacts/api-server/scripts/local-db/" + name, root), "utf8");
+  const db = await read("run-tests.sh"), race = await read("run-race-tests.sh");
+  const files: Set<string> = requiredDatabaseTestFiles(scripts, workflow, db, race);
+  // The 14 paid-change and settlement suites joined the original 10 database
+  // suites. Three mixed and retired replacement suites also require PostgreSQL.
+  // Twelve additional recovery suites must survive renames and merges.
+  // The Buddy booking chat suite (4405) joined on 2026-12-18.
+  const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
+  const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
+  assert.equal(databaseFiles.length, 60);
+  assert.ok(files.has("src/test/db/rentBuddySafetyReportDelivery.db.test.ts"));
+  assert.ok(files.has("src/test/db/rentBuddySafetyExitParity.db.test.ts"));
+  assert.ok(files.has("src/test/db/rentBuddySafetyAlertQueue.db.test.ts"));
+  assert.ok(files.has("src/test/db/rentBuddyBookingChat.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabCancelledBookingStop.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabRefundRequests.db.test.ts"));
+  assert.ok(files.has("src/test/db/bookingDecisions.db.test.ts"));
+  assert.ok(files.has("src/test/db/bookingCaptureRehearsal.db.test.ts"));
+  assert.ok(files.has("src/test/db/bookingRoamExpiryRehearsal.db.test.ts"));
+  assert.ok(files.has("src/test/db/bookingBuddyReleaseRehearsal.db.test.ts"));
+  assert.ok(files.has("src/test/db/trailPaymentCancellation.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabDisputeReconciliation.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabDisputedPayouts.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabFailedRefunds.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabLossFindings.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabLossShare.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabRefundByHand.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabRefundReconciliation.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabReplacementFinance.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabSinglePayoutPath.db.test.ts"));
+  assert.ok(files.has("src/test/db/roamRefusedReview.db.test.ts"));
+  assert.equal(raceFiles.length, 3);
+  for (const file of databaseFiles) {
+    assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replaceAll(file, ""), race), file);
+  }
+  for (const file of raceFiles) {
+    assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db, race.replaceAll(file, "")), file);
+  }
+  assert.ok(files.has("src/test/db/layoverStoredCohortRoundTrip.db.test.ts"));
+  assert.ok(files.has("src/test/db/tripInviteResponse.db.test.ts"));
+  for (const file of files) {
+    assert.ok(!scripts.test!.split(/\s+/).includes(file));
+    await readFile(new URL("artifacts/api-server/" + file, root));
+  }
+  for (const changed of [
+    workflow.replace("  api-server-local-db:\n", "  api-server-local-db:\n    if: false\n"),
+    workflow.replace("name: Concurrency proofs", "continue-on-error: true\n        name: Concurrency proofs"),
+    workflow.replace("test:db-local\n", "test:db-local || true\n"),
+  ]) assert.throws(() => requiredDatabaseTestFiles(scripts, changed, db, race));
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("tripContinuity.http", "unknown"), race));
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("tripInviteResponse", "unknown"), race));
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("layoverStoredCohortRoundTrip", "unknown"), race));
+  // The RAB review-effects and stamp-uniqueness suites are database-only too: dropping either is refused.
+  for (const suite of [" src/test/db/rabReviewReleaseEffects.db.test.ts", " src/test/db/stampNonRepeatableOnce.db.test.ts", " src/test/db/rabPassportServiceReviewsParity.db.test.ts"]) {
+    assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace(suite, ""), race));
+  }
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replaceAll("127.0.0.1:9", "other.invalid"), race));
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("*.db.test.ts", "trip*.db.test.ts"), race));
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db, race.replace("rabUnsubmittedRace", "other")));
+  for (const runner of [db, race]) {
+    const changed = runner.replace(/^.*skip:-.*exit 1;.*$/m, "");
+    assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, runner === db ? changed : db, runner === race ? changed : race));
+  }
+});
+
+import { spawnSync } from "node:child_process";
 import { readdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 describe("the existing required SQL job registers its actual file discovery without another test run", () => {
   const fixture = async () => {
     const { scripts, workflow } = await load();
@@ -206,6 +276,8 @@ describe("the existing required SQL job registers its actual file discovery with
     ["missing job", (s:string) => s.replace("  api-server-local-db:\n", "  unrelated-job:\n")],
     ["optional job", (s:string) => s.replace("  api-server-local-db:\n", "  api-server-local-db:\n    if: false\n")],
     ["masked failure", (s:string) => s.replace("@workspace/api-server test:db-local\n", "@workspace/api-server test:db-local || true\n")],
+    ["reusing the dirty replay", (s:string) => s.replace("localhost:5432/portava_ci_repairs", "localhost:5432/portava_local")],
+    ["missing empty fixture", (s:string) => s.replace("createdb -U postgres --template=template0 portava_ci_repairs", "true")],
     ["different database", (s:string) => s.replace("localhost:5432/portava_local", "localhost:5432/unreviewed")],
   ] as const) it(`refuses ${label}`, async () => {
     const f=await fixture();const changed=change(f.workflow);assert.notEqual(changed,f.workflow);
@@ -220,8 +292,105 @@ describe("the existing required SQL job registers its actual file discovery with
     const f=await fixture();const changed=change(f.runner);assert.notEqual(changed,f.runner);
     assert.throws(()=>f.requiredLocalDatabaseTestFiles(f.scripts,f.workflow,changed,f.files),/Required SQL runner/);
   });
+  it("refuses a matrix that drops, repeats or miscounts a share, whatever the pins say", async () => {
+    const { requireEveryShard } = await import(new URL("../../scripts/required-ci-test-registration.mjs", import.meta.url).href) as { requireEveryShard: (workflow: string) => void };
+    const { workflow } = await load();
+    requireEveryShard(workflow);
+    for (const [from, to] of [["shard: [1, 2, 3, 4]", "shard: [1, 2, 3]"], ["shard: [1, 2, 3, 4]", "shard: [1, 2, 3, 3]"], ["matrix.shard }}/4\n", "matrix.shard }}/5\n"], ["          LOCAL_DB_SHARD: ", "          OTHER: "]] as const) {
+      const changed = workflow.replace(from, to);
+      assert.notEqual(changed, workflow);
+      assert.throws(() => requireEveryShard(changed), /shards must cover/);
+    }
+  });
+  it("the shares together are the whole list, once each, and a bad or empty share fails", async () => {
+    const f = await fixture();
+    const script = fileURLToPath(new URL("artifacts/api-server/scripts/local-db/shard.sh", root));
+    const share = (spec: string, files: string[]) => spawnSync("bash", [script, spec], { input: files.map(name => name + "\n").join(""), encoding: "utf8" });
+    const all = [1, 2, 3, 4].map(k => share(k + "/4", f.files)).map(r => { assert.equal(r.status, 0, r.stderr); return r.stdout.trim().split("\n"); });
+    assert.deepEqual(all.flat().sort(), [...f.files].sort());
+    assert.ok(Math.max(...all.map(a => a.length)) - Math.min(...all.map(a => a.length)) <= 1);
+    assert.deepEqual(share("1/1", f.files).stdout.trim().split("\n"), f.files);
+    for (const bad of ["", "0/4", "5/4", "1", "a/4", "1/4; true"]) assert.equal(share(bad, f.files).status, 2, bad);
+    assert.notEqual(share("3/4", ["one", "two"]).status, 0);
+  });
   it("refuses a focused script or an unrelated file inventory", async()=>{
     const f=await fixture();assert.throws(()=>f.requiredLocalDatabaseTestFiles({...f.scripts,"test:db-local":"true"},f.workflow,f.runner,f.files),/Required SQL command/);
     assert.throws(()=>f.requiredLocalDatabaseTestFiles(f.scripts,f.workflow,f.runner,["src/test/unrelated.test.ts"]),/inventory/);
   });
+});
+
+it("rejects skipped PostgreSQL suites even when Node reports zero skipped tests", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const runner = await readFile(new URL("artifacts/api-server/scripts/local-db/run-tests.sh", root), "utf8");
+  const start = runner.indexOf("tally() {");
+  assert.ok(start >= 0);
+  const dir = await mkdtemp(join(tmpdir(), "db-tap-"));
+  const good = "ok 1 - real check\n# pass 1\n# fail 0\n# skipped 0\n";
+  try {
+    const check = async (first: string, rest: string, pressed = good) => {
+      await writeFile(join(dir, "pressed.tap"), pressed);
+      await writeFile(join(dir, "first.tap"), first);
+      await writeFile(join(dir, "rest.tap"), rest);
+      return spawnSync("bash", ["-c", "set -eu\nreports=(first.tap pressed.tap rest.tap); rc_first=0 rc=0\n" + runner.slice(start)], { cwd: dir, encoding: "utf8" });
+    };
+    assert.equal((await check(good, good)).status, 0);
+    for (const bad of ["", good + good, good.replace("pass 1", "pass 0"), good.replace("fail 0", "fail 1")]) {
+      assert.notEqual((await check(good, good, bad)).status, 0);
+    }
+    for (const result of [
+      await check(good, good, good + "ok 2 - missing # SKIP\n"),
+      await check(good + "ok 2 - missing # SKIP\n", good),
+      await check(good, good + "    ok 2 - missing # SKIP no database\n"),
+    ]) {
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /skipped TAP result/);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("runs every assigned database file once, with snapshot leases before persistent fixtures", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtemp, rm, readdir } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const cwd = new URL("artifacts/api-server/", root);
+  const runner = await readFile(new URL("scripts/local-db/run-tests.sh", cwd), "utf8");
+  const dir = await mkdtemp(join(tmpdir(), "db-discovery-"));
+  const first = "postconditionAmendments.db.test.ts";
+  const files = (await readdir(new URL("src/test/db/", cwd))).filter(name => name.endsWith(".db.test.ts") && name !== first).sort();
+  // Exercise real discovery and pipelines without loading credentials or opening PostgreSQL.
+  const shell = `set -euo pipefail
+HERE=scripts/local-db
+node() {
+  echo "invocation $*"
+  printf '# pass 1\\n# fail 0\\n# skipped 0\\n'
+  if [[ -n "$FAIL_FILE" && "$*" == *"$FAIL_FILE"* ]]; then return 23; fi
+}
+` + runner.slice(runner.indexOf('FIRST="src/test/db/'));
+  const run = (shard: string, fail = "") => spawnSync("bash", ["-c", shell], {
+    cwd, encoding: "utf8", env: { ...process.env, LC_ALL: "C", LOCAL_DB_WORK: dir, LOCAL_DB_SHARD: shard, FAIL_FILE: fail },
+  });
+  try {
+    for (let i = 0; i < 4; i++) {
+      const result = run(`${i + 1}/4`);
+      assert.equal(result.status, 0, result.stderr);
+      const groups = result.stdout.split("\n").filter(line => line.startsWith("invocation ")).map(line =>
+        line.split(" ").filter(arg => arg.startsWith("src/test/db/")).map(arg => arg.slice("src/test/db/".length)));
+      assert.equal(groups.length, 3);
+      assert.deepEqual(groups[0], [first]);
+      assert.deepEqual(groups.slice(1).flat().sort(), files.filter((_, index) => index % 4 === i));
+      for (const file of groups[1]!) assert.match(await readFile(new URL("src/test/db/" + file, cwd), "utf8"), /openPressedLayoverDb|openForPress/);
+      for (const file of groups[2]!) assert.doesNotMatch(await readFile(new URL("src/test/db/" + file, cwd), "utf8"), /openPressedLayoverDb|openForPress/);
+    }
+    for (const file of [first, "tripsPressedProduction.db.test.ts", "rentBuddyBookingChat.db.test.ts"]) {
+      assert.equal(run("1/1", file).status, 23, file);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

@@ -52,9 +52,10 @@ jest.mock('../../../context/CallContext.tsx', () => ({
   useCallActions: () => mockActions,
 }));
 
-// NOTE: exhaustive by design — CallSurface reads only isAuthed from useSession.
+let mockSession = { isAuthed: true, userId: 'me', sessionRevision: 0 };
+// NOTE: The test supplies the session data consumed by CallSurface.
 jest.mock('../../../context/SessionContext.tsx', () => ({
-  useSession: () => ({ isAuthed: true, userId: 'me' }),
+  useSession: () => mockSession,
 }));
 
 // NOTE: exhaustive by design — module exports only permission helpers; the test controls grant/deny outcomes.
@@ -66,6 +67,7 @@ import { CallSurface } from '../CallSurface.tsx';
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSession = { isAuthed: true, userId: 'me', sessionRevision: 0 };
   mockState = {
     phase: 'connected',
     session: {
@@ -96,10 +98,33 @@ test('minimized pill shows label + timer, restores, mutes, ends; restore-on-moun
   expect(view.getByText('04:23')).toBeTruthy();
   expect(view.queryByLabelText('Minimize call')).toBeNull();
 
-  fireEvent.press(view.getByLabelText('Return to call. Call with Alex'));
+  await fireEvent.press(view.getByLabelText('Return to call. Call with Alex'));
   expect(mockActions.setMinimized).toHaveBeenCalledWith(false);
-  fireEvent.press(view.getByLabelText('Mute'));
+  await fireEvent.press(view.getByLabelText('Mute'));
   expect(mockActions.toggleMute).toHaveBeenCalledTimes(1);
-  fireEvent.press(view.getByLabelText('End call'));
+  await fireEvent.press(view.getByLabelText('End call'));
   expect(mockActions.hangUp).toHaveBeenCalledTimes(1);
+});
+
+test('restore runs once per account and sign-in session', async () => {
+  const view = await render(<CallSurface />);
+  await view.rerender(<CallSurface />);
+  expect(mockActions.restoreActiveCall).toHaveBeenCalledTimes(1);
+  mockSession = { ...mockSession, sessionRevision: 1 };
+  await view.rerender(<CallSurface />);
+  expect(mockActions.restoreActiveCall).toHaveBeenCalledTimes(2);
+  mockSession = { ...mockSession, isAuthed: false };
+  await view.rerender(<CallSurface />);
+  expect(mockActions.restoreActiveCall).toHaveBeenCalledTimes(2);
+  mockSession = { ...mockSession, isAuthed: true, userId: 'other' };
+  await view.rerender(<CallSurface />);
+  expect(mockActions.restoreActiveCall).toHaveBeenCalledTimes(3);
+});
+
+test('a minimized event listener has no unmute control', async () => {
+  mockState = { ...mockState, myRole: 'listener', micMuted: true,
+    session: { ...mockState.session, contextType: 'event', callType: 'group_voice' } };
+  const view = await render(<CallSurface />);
+  expect(view.queryByLabelText('Unmute')).toBeNull();
+  expect(view.getByLabelText('End call')).toBeTruthy();
 });

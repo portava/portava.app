@@ -1,8 +1,15 @@
 /**
  * Rent a Buddy — Admin Safety Flags Queue
  *
- * List of open policy violation flags.
- * Actions: Confirm (escalates restriction) or Dismiss.
+ * List of policy violation flags, by status. Open and escalated ones wait for an
+ * administrator: Confirm (Trust Score penalty), Dismiss, Escalate.
+ *
+ * A flag of category `off_app_solicitation` is about a Buddy who keeps asking in
+ * booking chats to pay or talk outside the app. The server suspends nobody for it
+ * (owner, 2026-12-19): the administrators are told once, and one of them decides
+ * here, with the messages in front of them, whether to suspend the Buddy.
+ *
+ * A list that could not be read says so, and never "No open flags."
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -15,11 +22,11 @@ import { ArrowLeft, ShieldAlert, ShieldCheck, ShieldOff } from 'lucide-react-nat
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import {
-  listAdminFlags, confirmFlag, dismissFlag, escalateFlag,
-  type AdminPolicyFlag,
+  listAdminFlags, confirmFlag, dismissFlag, escalateFlag, suspendBuddy,
+  type AdminPolicyFlag, type OffAppDetails,
 } from '../../../src/services/rentABuddyAdmin';
 
-const STATUS_FILTERS = ['open', 'resolved', 'dismissed'] as const;
+const STATUS_FILTERS = ['open', 'escalated', 'resolved', 'dismissed'] as const;
 type StatusFilter = typeof STATUS_FILTERS[number];
 
 const SEVERITY_COLORS: Record<string, string> = {
@@ -29,20 +36,65 @@ const SEVERITY_COLORS: Record<string, string> = {
   low: '#6B7280',
 };
 
+type ActionType = 'confirm' | 'dismiss' | 'escalate' | 'suspend';
+const ACTION_COPY: Record<ActionType, { title: string; button: string; warning?: string }> = {
+  confirm: {
+    title: 'Confirm Flag (applies restriction)', button: 'Confirm Flag',
+    warning: 'Confirming a flag will apply a Trust Score penalty to the flagged user. Critical severity also sets a risk hold.',
+  },
+  escalate: {
+    title: 'Escalate to Support', button: 'Escalate',
+    warning: 'This marks the flag as escalated and saves your notes. It does not send a message to anybody, so tell the colleague who should look at it.',
+  },
+  dismiss: { title: 'Dismiss Flag', button: 'Dismiss' },
+  suspend: {
+    title: 'Suspend Buddy', button: 'Suspend Buddy',
+    warning: 'The Buddy profile is suspended at once, until an administrator reactivates it in Buddy Profiles. The flag stays open: confirm or dismiss it afterwards.',
+  },
+};
+
+/** The Buddy and the messages of an off-app case, or that they could not be read. */
+function OffAppCase({ details }: { details: OffAppDetails }) {
+  const { buddy, count, messages } = details;
+  return (
+    <View style={row.case}>
+      <Text style={row.meta}>
+        {buddy ? `Buddy: ${buddy.name ?? '(no name)'}${buddy.city ? `, ${buddy.city}` : ''} · ${buddy.status}` : 'The Buddy profile could not be read, or it is gone.'}
+      </Text>
+      {count === null || messages === null ? (
+        <Text style={row.meta}>The messages could not be read. Pull down to try again.</Text>
+      ) : (<>
+        <Text style={row.meta}>
+          {count === 1 ? '1 message' : `${count} messages`} with such words{messages.length < count ? `, the newest ${messages.length} are shown` : ''}
+        </Text>
+        {messages.map((m, n) => (
+          <Text key={`${m.at}-${n}`} style={row.excerpt}>
+            “{m.excerpt ?? '(no text kept)'}” · {new Date(m.at).toLocaleString()} · booking {m.bookingId.slice(0, 8)}…
+          </Text>
+        ))}
+      </>)}
+    </View>
+  );
+}
+
 function FlagRow({
   item,
   onConfirm,
   onDismiss,
   onEscalate,
+  onSuspend,
   onView,
 }: {
   item: AdminPolicyFlag;
   onConfirm: (id: string) => void;
   onDismiss: (id: string) => void;
   onEscalate: (id: string) => void;
+  onSuspend: (id: string, buddyId: string) => void;
   onView: (item: AdminPolicyFlag) => void;
 }) {
   const sevColor = SEVERITY_COLORS[item.severity] ?? color.mute;
+  const waiting = item.status === 'open' || item.status === 'reviewing' || item.status === 'escalated';
+  const buddy = item.offApp?.buddy;
   return (
     <View style={row.wrap}>
       <View style={row.top}>
@@ -52,15 +104,22 @@ function FlagRow({
         <Text style={row.category}>{item.category.replace(/_/g, ' ')}</Text>
         <Text style={row.date}>{new Date(item.createdAt).toLocaleDateString()}</Text>
       </View>
-      {item.matchedTextExcerpt && (
+      {item.offApp ? <OffAppCase details={item.offApp} /> : null}
+      {item.matchedTextExcerpt && !item.offApp && (
         <Text style={row.excerpt} numberOfLines={2}>"{item.matchedTextExcerpt}"</Text>
       )}
       <Text style={row.meta}>Source: {item.sourceType}</Text>
       {item.bookingId && <Text style={row.meta}>Booking: {item.bookingId.slice(0, 8)}…</Text>}
       {item.flaggedUserId && <Text style={row.meta}>Flagged user: {item.flaggedUserId.slice(0, 12)}…</Text>}
 
-      {item.status === 'open' && (
+      {waiting && (
         <View style={row.actions}>
+          {buddy && buddy.status !== 'suspended' ? (
+            <Pressable accessibilityRole="button" style={[row.btn, { backgroundColor: '#EF444420' }]} onPress={() => onSuspend(item.id, buddy.id)}>
+              <ShieldOff size={14} color='#EF4444' />
+              <Text style={[row.btnText, { color: '#EF4444' }]}>Suspend Buddy</Text>
+            </Pressable>
+          ) : null}
           <Pressable style={[row.btn, { backgroundColor: '#EF444420' }]} onPress={() => onConfirm(item.id)}>
             <ShieldAlert size={14} color='#EF4444' />
             <Text style={[row.btnText, { color: '#EF4444' }]}>Confirm</Text>
@@ -69,10 +128,12 @@ function FlagRow({
             <ShieldCheck size={14} color='#10B981' />
             <Text style={[row.btnText, { color: '#10B981' }]}>Dismiss</Text>
           </Pressable>
-          <Pressable style={[row.btn, { backgroundColor: '#7C3AED20' }]} onPress={() => onEscalate(item.id)}>
-            <ShieldOff size={14} color='#7C3AED' />
-            <Text style={[row.btnText, { color: '#7C3AED' }]}>Escalate</Text>
-          </Pressable>
+          {item.status !== 'escalated' ? (
+            <Pressable style={[row.btn, { backgroundColor: '#7C3AED20' }]} onPress={() => onEscalate(item.id)}>
+              <ShieldOff size={14} color='#7C3AED' />
+              <Text style={[row.btnText, { color: '#7C3AED' }]}>Escalate</Text>
+            </Pressable>
+          ) : null}
           <Pressable style={[row.btn, { backgroundColor: color.haze }]} onPress={() => onView(item)}>
             <Text style={[row.btnText, { color: color.mute }]}>Detail</Text>
           </Pressable>
@@ -103,7 +164,8 @@ export default function AdminFlagsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<AdminPolicyFlag | null>(null);
   const [forbidden, setForbidden] = useState(false);
-  const [actionTarget, setActionTarget] = useState<{ id: string; type: 'confirm' | 'dismiss' | 'escalate' } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [actionTarget, setActionTarget] = useState<{ id: string; type: ActionType; buddyId?: string } | null>(null);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -113,13 +175,15 @@ export default function AdminFlagsScreen() {
       setItems(prev => append ? [...prev, ...data.flags] : data.flags);
       setTotal(data.total);
       setPage(p);
+      setFailed(false);
     } catch (e: any) {
       if (e?.message === 'forbidden') setForbidden(true);
+      else setFailed(true);
     }
   }, [statusFilter]);
 
   useEffect(() => {
-    setLoading(true);
+    setLoading(true); setItems([]); setTotal(0); // the rows of the tab just left are not the rows of this one
     load(1).finally(() => setLoading(false));
   }, [load]);
 
@@ -129,9 +193,9 @@ export default function AdminFlagsScreen() {
     setRefreshing(false);
   }, [load]);
 
-  function initAction(id: string, type: 'confirm' | 'dismiss' | 'escalate') {
+  function initAction(id: string, type: ActionType, buddyId?: string) {
     setNotes('');
-    setActionTarget({ id, type });
+    setActionTarget({ id, type, buddyId });
   }
 
   async function executeAction() {
@@ -141,7 +205,9 @@ export default function AdminFlagsScreen() {
       ? await confirmFlag(actionTarget.id, notes || undefined)
       : actionTarget.type === 'escalate'
         ? await escalateFlag(actionTarget.id, notes || undefined)
-        : await dismissFlag(actionTarget.id, notes || undefined);
+        : actionTarget.type === 'suspend'
+          ? await suspendBuddy(actionTarget.buddyId!, notes || undefined)
+          : await dismissFlag(actionTarget.id, notes || undefined);
     setSaving(false);
     if (!res.ok) {
       Alert.alert('Error', bookingErrorCopy(res.error, 'Failed'));
@@ -195,6 +261,7 @@ export default function AdminFlagsScreen() {
               onConfirm={(id) => initAction(id, 'confirm')}
               onDismiss={(id) => initAction(id, 'dismiss')}
               onEscalate={(id) => initAction(id, 'escalate')}
+              onSuspend={(id, buddyId) => initAction(id, 'suspend', buddyId)}
               onView={setSelected}
             />
           )}
@@ -202,7 +269,15 @@ export default function AdminFlagsScreen() {
           onEndReached={() => { if (items.length < total) load(page + 1, true); }}
           onEndReachedThreshold={0.3}
           contentContainerStyle={styles.list}
-          ListEmptyComponent={<Text style={styles.empty}>No {statusFilter} flags.</Text>}
+          ListHeaderComponent={failed ? (
+            <View style={styles.failed}>
+              <Text style={styles.failedText} accessibilityLiveRegion="polite">
+                {items.length > 0 ? 'This list could not be read again. What you see may be old.' : 'The flags could not be read. There may be some that wait for you.'}
+              </Text>
+              <Pressable accessibilityRole="button" style={styles.tab} onPress={() => { void onRefresh(); }}><Text style={styles.tabText}>Try again</Text></Pressable>
+            </View>
+          ) : null}
+          ListEmptyComponent={failed ? null : <Text style={styles.empty}>No {statusFilter} flags.</Text>}
         />
       )}
 
@@ -210,23 +285,10 @@ export default function AdminFlagsScreen() {
       <Modal visible={!!actionTarget} transparent animationType="fade" onRequestClose={() => setActionTarget(null)}>
         <View style={modal.overlay}>
           <View style={modal.sheet}>
-            <Text style={modal.title}>
-              {actionTarget?.type === 'confirm'
-                ? 'Confirm Flag (applies restriction)'
-                : actionTarget?.type === 'escalate'
-                  ? 'Escalate to Support'
-                  : 'Dismiss Flag'}
-            </Text>
-            {actionTarget?.type === 'confirm' && (
-              <Text style={modal.warning}>
-                Confirming a flag will apply a Trust Score penalty to the flagged user. Critical severity also sets a risk hold.
-              </Text>
-            )}
-            {actionTarget?.type === 'escalate' && (
-              <Text style={modal.warning}>
-                Escalating forwards this flag to the support team for human review. Add context notes below.
-              </Text>
-            )}
+            <Text style={modal.title}>{actionTarget ? ACTION_COPY[actionTarget.type].title : ''}</Text>
+            {actionTarget && ACTION_COPY[actionTarget.type].warning ? (
+              <Text style={modal.warning}>{ACTION_COPY[actionTarget.type].warning}</Text>
+            ) : null}
             <TextInput
               style={modal.input}
               placeholder="Admin notes (optional)"
@@ -241,14 +303,14 @@ export default function AdminFlagsScreen() {
                 <Text style={modal.cancelText}>Cancel</Text>
               </Pressable>
               <Pressable
-                style={[modal.btn, actionTarget?.type === 'confirm' ? modal.danger : modal.confirm]}
+                style={[modal.btn, actionTarget?.type === 'confirm' || actionTarget?.type === 'suspend' ? modal.danger : modal.confirm]}
                 onPress={executeAction}
                 disabled={saving}
               >
                 {saving
                   ? <ActivityIndicator color={color.onInk} size="small" />
                   : <Text style={modal.confirmText}>
-                      {actionTarget?.type === 'confirm' ? 'Confirm Flag' : actionTarget?.type === 'escalate' ? 'Escalate' : 'Dismiss'}
+                      {actionTarget ? ACTION_COPY[actionTarget.type].button : ''}
                     </Text>}
               </Pressable>
             </View>
@@ -283,6 +345,10 @@ export default function AdminFlagsScreen() {
                   <Text style={detail.label}>REPORTER</Text>
                   <Text style={detail.value}>{selected.reporterUserId}</Text>
                 </>)}
+                {selected.offApp ? (<>
+                  <Text style={detail.label}>BUDDY AND MESSAGES</Text>
+                  <OffAppCase details={selected.offApp} />
+                </>) : null}
                 {selected.matchedTextExcerpt && (<>
                   <Text style={detail.label}>MATCHED EXCERPT</Text>
                   <Text style={detail.value}>"{selected.matchedTextExcerpt}"</Text>
@@ -329,6 +395,8 @@ const styles = StyleSheet.create({
   tabTextActive: { color: color.onInk },
   list: { padding: space.lg, gap: space.md, paddingBottom: 48 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  failed: { alignItems: 'center', gap: space.sm, paddingVertical: space.md },
+  failedText: { ...t.body, color: color.ink, textAlign: 'center' },
   empty: { ...t.body, color: color.mute, textAlign: 'center', paddingVertical: space.xxl },
 });
 
@@ -341,6 +409,7 @@ const row = StyleSheet.create({
   date: { ...t.small, color: color.faint },
   excerpt: { ...t.small, color: color.mute, fontStyle: 'italic', backgroundColor: color.haze, padding: 6, borderRadius: 6 },
   meta: { ...t.small, color: color.mute },
+  case: { gap: 6 },
   actions: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap', marginTop: 4 },
   btn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.sm, paddingVertical: 5, borderRadius: radius.sm },
   btnText: { ...t.small, fontWeight: '700' },

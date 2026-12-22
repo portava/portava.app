@@ -36,7 +36,7 @@
  * (lib/schedulerCoverage.ts).
  */
 import { getServiceClient } from "./supabase.js";
-import { logger as rootLogger } from "./logger.js";
+import { logger as rootLogger } from "./logger.js"; import { repeatUntoldAlerts } from "../services/notifications/buddySafetyAlertNotifier.js"; import { tellUntoldOffAppCases } from "../services/notifications/offAppCaseNotifier.js";
 import {
   SAFETY_REDRIVE_SCHEDULE_MS,
   SAFETY_REDRIVE_SUBTYPES,
@@ -260,7 +260,7 @@ export function startSafetySignalRedriveScheduler(timing: { startupDelayMs?: num
   logger.info({ startupDelayMs, intervalMs, scheduleMs: SAFETY_REDRIVE_SCHEDULE_MS }, "SafetySignalRedrive scheduled (ungated: re-attempts help requests the door could not tell, for 15 minutes)");
   const generation = ++_generation;
   _timer = setTimeout(function tick() {
-    void runSafetySignalRedriveTick()
+    void repeatUntoldAlerts(getServiceClient()); void tellUntoldOffAppCases(getServiceClient()); void runSafetySignalRedriveTick() // a Buddy safety alert no administrator could be told about (services/notifications/buddySafetyAlertNotifier.ts), or an off-app case (offAppCaseNotifier.ts): neither throws, each logs its own failure
       .catch((err) => logger.error({ err }, "safety re-drive tick failed"))
       .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, intervalMs); _timer.unref?.(); } });
   }, startupDelayMs);

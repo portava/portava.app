@@ -14,11 +14,8 @@
  * server could not read arrives marked `unavailable` — the screens show that
  * as "couldn't load", never as "nothing remembered".
  */
-import { freshToken } from './apiToken.ts';
-
-function apiBase(): string {
-  return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-}
+import { detailSession, type MemoryDetailAccess } from './memoryOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
 
 export type MemorySurfaceError = 'not_configured' | 'unauthenticated' | 'network' | 'server' | 'invalid';
 
@@ -26,28 +23,31 @@ export type MemorySurfaceResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: MemorySurfaceError; status?: number; message?: string };
 
-async function call<T>(method: 'GET' | 'POST', path: string, map: (raw: unknown) => T, body?: object): Promise<MemorySurfaceResult<T>> {
-  if (!apiBase()) return { ok: false, error: 'not_configured' };
-  const token = await freshToken();
-  if (!token) return { ok: false, error: 'unauthenticated' };
-  let res: Response;
+async function call<T>(
+  method: 'GET' | 'POST', path: string, access: MemoryDetailAccess,
+  map: (raw: Record<string, unknown>) => T | null, body?: object,
+): Promise<MemorySurfaceResult<T>> {
+  if (!process.env.EXPO_PUBLIC_API_BASE_URL) return { ok: false, error: 'not_configured' };
   try {
-    res = await fetch(`${apiBase()}${path}`, {
-      method,
-      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {}),
+    const res = await fetchOwnedApi(path, {
+      method, body, owner: detailSession(access), signal: access.signal, isCurrent: access.isCurrent,
     });
+    if (!res.ok) {
+      const error = res.status === 401 ? 'unauthenticated' : res.status === 400 ? 'invalid' : 'server';
+      return { ok: false, error, status: res.status, message: res.status === 409
+        ? 'Could not confirm this change. Reopen your memories before trying again.' : undefined };
+    }
+    const raw = obj(await res.json());
+    if (!access.isCurrent() || access.signal.aborted) return { ok: false, error: 'unauthenticated' };
+    if (method === 'GET' && (raw.ownerId !== access.viewerId || raw.visibility !== 'owner_only'
+      || !Array.isArray(raw.unavailable) || !Array.isArray(raw.notes))) return { ok: false, error: 'server' };
+    const data = map(raw);
+    if (!data) return { ok: false, error: 'server', message: method === 'POST'
+      ? 'Could not confirm this change. Reopen your memories and check again.' : undefined };
+    return { ok: true, data };
   } catch {
     return { ok: false, error: 'network' };
   }
-  const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!res.ok) {
-    const message = typeof json?.message === 'string' ? json.message : undefined;
-    const error: MemorySurfaceError = res.status === 401 ? 'unauthenticated' : res.status === 400 ? 'invalid' : 'server';
-    return { ok: false, error, status: res.status, message };
-  }
-  if (json === null) return { ok: false, error: 'server', status: res.status, message: 'The server sent an unreadable answer.' };
-  return { ok: true, data: map(json) };
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null);
@@ -137,8 +137,27 @@ export function mapRememberedSurface(raw: unknown): RememberedSurface {
   };
 }
 
-export function fetchRemembered(): Promise<MemorySurfaceResult<RememberedSurface>> {
-  return call('GET', '/api/compass/me/passport/remembers', mapRememberedSurface);
+export function fetchRemembered(access: MemoryDetailAccess): Promise<MemorySurfaceResult<RememberedSurface>> {
+  return call('GET', '/api/compass/me/passport/remembers', access, raw => {
+    if (!Array.isArray(raw.groups) || !raw.groups.length) return null;
+    const surface = mapRememberedSurface(raw);
+    const groups = new Set<string>();
+    const ids = new Set<string>();
+    for (const [index, group] of surface.groups.entries()) {
+      const block = obj(raw.groups[index]);
+      if (!group.group || groups.has(group.group) || !Array.isArray(block.items)
+        || block.items.length !== group.items.length
+        || (block.availability !== 'ok' && block.availability !== 'unavailable')
+        || (group.availability === 'unavailable') !== surface.unavailable.includes(group.group)) return null;
+      groups.add(group.group);
+      for (const item of group.items) {
+        if (item.group !== group.group || ids.has(item.id)
+          || (item.group !== 'derived_memory' && (item.canCorrect || (item.canForget && (!item.subjectType || !item.subjectId))))) return null;
+        ids.add(item.id);
+      }
+    }
+    return surface;
+  });
 }
 
 /** Derived items carry their projection id as `id`; source items are addressed by subject. */
@@ -149,14 +168,21 @@ function targetOf(item: RememberedItem): Record<string, string> {
 
 export interface MemoryActionAck { message: string }
 
-const mapAck = (raw: unknown): MemoryActionAck => ({ message: str(obj(raw).message) ?? 'Done.' });
-
-export function forgetRemembered(item: RememberedItem): Promise<MemorySurfaceResult<MemoryActionAck>> {
-  return call('POST', '/api/compass/me/passport/remembers/forget', mapAck, targetOf(item));
+export function forgetRemembered(item: RememberedItem, access: MemoryDetailAccess): Promise<MemorySurfaceResult<MemoryActionAck>> {
+  if (!item.canForget) return Promise.resolve({ ok: false, error: 'invalid' });
+  const behavior = item.subjectType.startsWith('passport:') && item.group !== 'derived_memory'
+    ? 'suppress_from_view' : 'suppress_no_regen';
+  return call('POST', '/api/compass/me/passport/remembers/forget', access, raw =>
+    raw.forgotten === true && raw.corrected !== true && raw.sourceDeleted !== true
+      && (raw.behavior == null || raw.behavior === behavior)
+      ? { message: str(raw.message) ?? 'Removed from this view.' } : null, targetOf(item));
 }
 
-export function correctRemembered(item: RememberedItem, correctedValue: string): Promise<MemorySurfaceResult<MemoryActionAck>> {
-  return call('POST', '/api/compass/me/passport/remembers/correct', mapAck, { ...targetOf(item), correctedValue });
+export function correctRemembered(item: RememberedItem, correctedValue: string, access: MemoryDetailAccess): Promise<MemorySurfaceResult<MemoryActionAck>> {
+  if (!item.canCorrect || item.group !== 'derived_memory' || !correctedValue.trim()) return Promise.resolve({ ok: false, error: 'invalid' });
+  return call('POST', '/api/compass/me/passport/remembers/correct', access, raw =>
+    raw.corrected === true && raw.correctedValue === correctedValue && raw.forgotten !== true
+      ? { message: str(raw.message) ?? 'Correction recorded.' } : null, { ...targetOf(item), correctedValue });
 }
 
 // ── §5 Personal Recaps + On This Day ─────────────────────────────────────────
@@ -220,14 +246,49 @@ export type RecapRequest =
   | { kind: 'year'; year: number }
   | { kind: 'month'; year: number; month: number };
 
-export function fetchRecap(req: RecapRequest): Promise<MemorySurfaceResult<RecapView>> {
-  const qs = new URLSearchParams({ kind: req.kind, year: String(req.year) });
-  if (req.kind === 'month') qs.set('month', String(req.month));
-  return call('GET', `/api/compass/me/recaps?${qs.toString()}`, mapRecap);
+function validRecap(raw: Record<string, unknown>) {
+  return raw.published === false && typeof raw.enabled === 'boolean';
 }
 
-export function fetchOnThisDay(): Promise<MemorySurfaceResult<OnThisDayView>> {
-  return call('GET', '/api/compass/me/on-this-day', mapOnThisDay);
+export function fetchRecap(req: RecapRequest, access: MemoryDetailAccess): Promise<MemorySurfaceResult<RecapView>> {
+  const qs = new URLSearchParams({ kind: req.kind, year: String(req.year) });
+  if (req.kind === 'month') qs.set('month', String(req.month));
+  return call('GET', `/api/compass/me/recaps?${qs.toString()}`, access, raw => {
+    if (!validRecap(raw) || raw.kind !== req.kind || !Array.isArray(raw.sections)) return null;
+    const window = obj(raw.window);
+    if (!raw.enabled) return raw.sections.length === 0 && window.from === null && window.to === null ? mapRecap(raw) : null;
+    const month = req.kind === 'month' ? req.month - 1 : 0;
+    const from = Date.UTC(req.year, month, 1);
+    const to = Date.UTC(req.year, req.kind === 'month' ? month + 1 : 12, 1);
+    if (window.from !== new Date(from).toISOString() || window.to !== new Date(to).toISOString()) return null;
+    const recap = mapRecap(raw);
+    for (const [index, section] of recap.sections.entries()) {
+      const rows = obj(raw.sections[index]).items;
+      if (!section.group || !Array.isArray(rows) || section.items.length !== rows.length) return null;
+      // Derived sections use the server's windowed projection. Dated sources
+      // must independently match the selected half-open UTC interval.
+      if (section.group !== 'derived_memory' && section.items.some(item => {
+        const at = Date.parse(item.occurredAt ?? '');
+        return !(at >= from && at < to);
+      })) return null;
+    }
+    return recap;
+  });
+}
+
+export function fetchOnThisDay(now: Date, access: MemoryDetailAccess): Promise<MemorySurfaceResult<OnThisDayView>> {
+  return call('GET', '/api/compass/me/on-this-day', access, raw => {
+    const date = obj(raw.date);
+    if (!validRecap(raw) || date.month !== now.getUTCMonth() + 1 || date.day !== now.getUTCDate()
+      || !Array.isArray(raw.items) || (!raw.enabled && raw.items.length > 0)) return null;
+    const view = mapOnThisDay(raw);
+    if (view.items.length !== raw.items.length || view.items.some(item => {
+      const at = new Date(item.occurredAt ?? '');
+      return at.getUTCMonth() !== now.getUTCMonth() || at.getUTCDate() !== now.getUTCDate()
+        || at.getUTCFullYear() >= now.getUTCFullYear();
+    })) return null;
+    return view;
+  });
 }
 
 /** Owner-facing names for the sources a surface may report unavailable. */

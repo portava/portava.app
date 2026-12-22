@@ -36,17 +36,32 @@ import { icon } from '../../../src/theme/tokens';
 
 // ── Star rating ───────────────────────────────────────────────────────────────
 
+const STAR_NAMES = ['1 star', '2 stars', '3 stars', '4 stars', '5 stars'];
+
+// Required: each value is its own radio (named, checked or not). Choosing the
+// checked value again keeps it — a required rating has no clear. The group is
+// not one accessibility element, so every star stays separately reachable.
 function StarRating({
   value,
   onChange,
+  disabled = false,
 }: {
   value: number;
   onChange: (v: number) => void;
+  disabled?: boolean;
 }) {
   return (
-    <View style={s.stars}>
+    <View style={s.stars} accessibilityRole="radiogroup" accessibilityLabel="Overall rating, required">
       {[1, 2, 3, 4, 5].map((star) => (
-        <TouchableOpacity key={star} onPress={() => onChange(star)} style={s.starBtn}>
+        <TouchableOpacity
+          key={star}
+          onPress={() => onChange(star)}
+          disabled={disabled}
+          style={s.starBtn}
+          accessibilityRole="radio"
+          accessibilityLabel={STAR_NAMES[star - 1]}
+          accessibilityState={{ checked: star === value, disabled }}
+        >
           <Text style={[s.star, star <= value && s.starFilled]}>★</Text>
         </TouchableOpacity>
       ))}
@@ -67,6 +82,8 @@ function TagChip({
 }) {
   return (
     <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityState={{ selected: Boolean(selected) }}
       style={[s.chip, selected && s.chipSelected]}
       onPress={onPress}
     >
@@ -357,7 +374,7 @@ export default function ReviewComposerScreen() {
       {/* Star rating */}
       <View style={s.section}>
         <Text style={s.label}>Overall Rating *</Text>
-        <StarRating value={rating} onChange={setRating} />
+        <StarRating value={rating} onChange={setRating} disabled={saving} />
         {rating > 0 && (
           <Text style={s.ratingHint}>
             {['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'][rating]}
@@ -432,6 +449,9 @@ export default function ReviewComposerScreen() {
         style={[s.submitBtn, (saving || rating === 0) && s.submitBtnDisabled]}
         onPress={submit}
         disabled={saving || rating === 0}
+        accessibilityRole="button"
+        accessibilityLabel={isEditing ? 'Update Review' : 'Submit Review'}
+        accessibilityState={{ disabled: saving || rating === 0, busy: saving }}
       >
         {saving ? (
           <ActivityIndicator color="#fff" />

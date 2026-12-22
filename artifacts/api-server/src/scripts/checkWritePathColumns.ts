@@ -498,7 +498,6 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   // (e.g. `+ await stampOverlayCol(sc)` or `+ await artCol(sc)` inside an
   // embedded resource — embedded columns are skipped by parseSelectList so
   // artCol drift is harmless to the checker regardless).
-  ["src/routes/mediaFeed.ts|select|payload partially resolvable", 3],
   ["src/routes/passport.ts|select|payload partially resolvable", 2],
   // 5 sites: POST_MEDIA_FEED_COLUMNS + await stampOverlayCol (×4) and
   // "id, media_type, …" + await stampOverlayCol (×1).  The stamp_overlay
@@ -527,8 +526,6 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   ["src/services/hiddenGems/HiddenGemService.ts|select|payload partially resolvable", 1],
 
   // ── Truly unresolvable select lists (dynamic variable / runtime value) ────
-  // stamps.ts: one select via runtime `colSet` variable (owner vs public branch).
-  ["src/routes/stamps.ts|select|select list not statically resolvable", 1],
   // HiddenGemService: 5 sites use select lists composed at runtime (dynamic
   // field arrays keyed by gem tier). Columns verified by the surrounding service logic.
   ["src/services/hiddenGems/HiddenGemService.ts|select|select list not statically resolvable", 5],
@@ -777,9 +774,19 @@ let liveCols: LiveCol[];
 let liveRels: { name: string }[];
 try {
   [liveCols, liveRels] = await Promise.all([
+    // PostgREST also exposes a one-argument function over a table's row type as a
+    // column of that table (a computed field), selectable and filterable by name.
     liveQuery<LiveCol>(
       `select table_name as t, column_name as c
-       from information_schema.columns where table_schema = 'public'`,
+       from information_schema.columns where table_schema = 'public'
+       union
+       select c.relname as t, p.proname as c
+       from pg_proc p
+       join pg_namespace n on n.oid = p.pronamespace
+       join pg_type ty on ty.oid = p.proargtypes[0]
+       join pg_class c on c.oid = ty.typrelid
+       join pg_namespace cn on cn.oid = c.relnamespace
+       where n.nspname = 'public' and cn.nspname = 'public' and p.pronargs = 1`,
     ),
     liveQuery<{ name: string }>(
       `select c.relname as name from pg_class c

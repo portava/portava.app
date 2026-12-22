@@ -114,6 +114,7 @@ export default function LayoverDashboardScreen() {
    */
   const [loadFailure, setLoadFailure] = useState<{
     reason: LayoverOverviewFailure;
+    accessDenied?: boolean;
     message: string;
     retryable: boolean;
   } | null>(null);
@@ -203,19 +204,66 @@ export default function LayoverDashboardScreen() {
     returnState: certifiedReturnState,
   });
   const refreshIntervalMs = cadence.intervalMs; const [appActive, setAppActive] = useState(AppState.currentState !== 'background'); const resumedFromBackground = useRef(false); useEffect(() => { const sub = AppState.addEventListener('change', (st) => { if (st === 'background') resumedFromBackground.current = true; setAppActive(st === 'active'); }); return () => sub.remove(); }, []); // every silent re-read certifies and writes three rows: none while Portava is in the background
+  // An explicit reload supersedes a silent read, even when the latter finishes last.
+  const generation = useRef(0);
+  const loadingBatch = useRef(false);
+  const awaitingCards = useRef(false);
+  const account = useRef(layoverAccountRevision());
+  const lastMap = useRef<RoutedMapData | null>(null);
+  const current = useCallback((version: number) =>
+    generation.current === version && account.current === layoverAccountRevision(), []);
+  const withdraw = useCallback((failure: Extract<Awaited<ReturnType<typeof getLayoverOverview>>, { ok: false }>) => {
+    setOverview(null);
+    setCachedDeadline(null);
+    setCachedPlan(null);
+    lastMap.current = null;
+    setRoutedMap(null);
+    setRecs([]);
+    setBuddies(null);
+    setCrewLoc(null);
+    setLoadFailure(failure);
+    if (id) void clearLayoverOfflineStorage(id);
+  }, [id]);
+
   useEffect(() => {
-    if (!id || sessionStatus !== 'active' || refreshIntervalMs == null || !appActive) return; if (resumedFromBackground.current) { resumedFromBackground.current = false; void getLayoverOverview(id).catch(() => null).then((read) => { if (read?.ok) setOverview(read.overview); }); } // back from the background: re-read NOW, once — the verdict on screen is as old as the time away, and the interval's first tick is a whole cadence later
-    const timer = setInterval(async () => {
-      // A silent refresh KEEPS the last certified overview when the read fails
-      // — it must never blank the screen a traveller is acting on. What it must
-      // equally never do is let a rejection escape this callback: an interval
-      // handler's rejection is unhandled, and the last one took the whole
-      // screen's load down with it (census L156).
-      const read = await getLayoverOverview(id).catch(() => null);
-      if (read?.ok) setOverview(read.overview);
-    }, refreshIntervalMs);
-    return () => clearInterval(timer);
-  }, [id, sessionStatus, refreshIntervalMs, appActive]);
+    if (!id || sessionStatus !== 'active' || refreshIntervalMs == null || !appActive) return;
+    let active = true;
+    let polling = false;
+    const refresh = async () => {
+      if (polling || loadingBatch.current || account.current !== layoverAccountRevision()) return;
+      polling = true;
+      const version = generation.current;
+      try {
+        const read = await getLayoverOverview(id).catch(() => null);
+        if (!active || !current(version) || !read) return;
+        if (!read.ok && read.reason !== 'gone' && !read.accessDenied) return;
+        generation.current++;
+        if (!read.ok) { withdraw(read); return; }
+        if (awaitingCards.current) {
+          // Optional reads from the previous certification may still be stalled.
+          awaitingCards.current = false;
+          setRecsLoading(false);
+          setRecs([]);
+          setRecsError(UNREACHABLE_COPY);
+          lastMap.current = null;
+          setRoutedMap(null);
+          setBuddies(null);
+        }
+        setOverview(read.overview);
+        const snapshot = comparableOverviewSnapshotId(read.overview);
+        void cacheCertifiedDeadline(id, read.overview.offlineBundle);
+        cachePlan(id, read.overview, snapshot && snapshot === lastMap.current?.snapshotId ? lastMap.current : null);
+      } finally {
+        polling = false;
+      }
+    };
+    if (resumedFromBackground.current) {
+      resumedFromBackground.current = false;
+      void refresh();
+    }
+    const timer = setInterval(refresh, refreshIntervalMs);
+    return () => { active = false; clearInterval(timer); };
+  }, [id, sessionStatus, refreshIntervalMs, appActive, current, withdraw]);
 
   // §15.1's abort, lifted out of `LayoverSafeReturnCard` so that more than one
   // control can fire it (census L42, L123). Declared here, above every early
@@ -238,7 +286,9 @@ export default function LayoverDashboardScreen() {
    * the discriminator on every response; this now carries it across.
    */
   const loadPresence = useCallback(async (sessionId: string) => {
-    const res = await getLayoverPresence(sessionId);
+    const version = generation.current;
+    const res = await getLayoverPresence(sessionId).catch(() => null);
+    if (!current(version)) return;
     if (!res) {
       // A CLIENT-side reason, and named as one: the server said nothing at all,
       // so attributing one of ITS reason codes here would be a fabrication.
@@ -256,7 +306,7 @@ export default function LayoverDashboardScreen() {
       travelers: res.sharing ? res.travelers : [],
       withheld: res.withheld ?? [],
     });
-  }, []);
+  }, [current]);
 
   /**
    * census L156 — EVERY PATH OUT OF HERE CLEARS `loading`.
@@ -273,44 +323,32 @@ export default function LayoverDashboardScreen() {
    * silently reintroduce the hang.
    */
   const load = useCallback(async (isRefresh = false, reloadCards = true) => {
-    if (!id) return;
+    if (!id || account.current !== layoverAccountRevision()) return;
+    const version = ++generation.current;
+    loadingBatch.current = true;
+    awaitingCards.current = false;
+    const fallback = async () => {
+      const [deadline, plan] = await Promise.all([readCachedDeadline(id), readCachedPlan(id)]);
+      if (!current(version)) return;
+      setCachedDeadline(deadline);
+      setCachedPlan(plan);
+    };
     if (!isRefresh) setLoading(true);
     setLoadFailure(null);
     try {
-      const [ovRead, recRes, buddyRes] = await Promise.all([
-        getLayoverOverview(id),
-        getRecommendations(id).finally(() => setRecsLoading(false)),
-        getLayoverBuddies(id),
+      const overviewRead = getLayoverOverview(id);
+      const extras = Promise.all([
+        getRecommendations(id).catch(() => ({ ok: false as const, message: UNREACHABLE_COPY })),
+        getLayoverBuddies(id).catch(() => null),
       ]);
-      if (ovRead.ok) {
-        setOverview(ovRead.overview);
-        // census L150 — persist the certified deadline on every successful
-        // read. Floated deliberately: the write is a convenience for a future
-        // offline load and must never delay or fail this one. An overview that
-        // arrived without a bundle writes NOTHING and leaves any existing
-        // record standing (`cacheCertifiedDeadline` returns false) — a response
-        // that said nothing about the deadline is not a reason to take the
-        // traveller's last one away.
-        void cacheCertifiedDeadline(id, ovRead.overview.offlineBundle);
-        // census L151/L233 — the same floated write, for the plan, the airport
-        // and the certified area. Two caches rather than one because §16 makes
-        // each of those a separate decision about what may be shown from a
-        // cache; see `lib/layoverPlanCache.ts`.
-        void cacheCertifiedPlan(
-          id,
-          ovRead.overview.offlineBundle,
-          ovRead.overview.safeEnvelope ?? null,
-          // census L156 — the certified window and the schedule it was
-          // certified against, which are the offline replan rule's inputs.
-          {
-            usableMinutes: ovRead.overview.window.usableMinutes,
-            departureTime: ovRead.overview.session.departureTime,
-            boardingTime: ovRead.overview.session.boardingTime ?? null,
-          }, recRes.ok && (!comparableOverviewSnapshotId(ovRead.overview) || comparableOverviewSnapshotId(ovRead.overview) === recRes.snapshotId) ? routedMapForPlan(buildRoutedMapData(recRes.snapshotId, recRes.routedEnvelope, recRes.recommendations), ovRead.overview.stops.map(s => s.recommendationId)) : null,
-        );
-        if (ovRead.overview.share.enabled) loadPresence(id);
-        setBuddies(buddyRes); // the WHOLE answer — a failed read or a gate refusal is not `[]` (census §48)
-      } else {
+      const ovRead = await overviewRead;
+      if (!current(version)) return;
+      if (!ovRead.ok) {
+        setRecsLoading(false);
+        if (ovRead.reason === 'gone' || ovRead.accessDenied) {
+          withdraw(ovRead);
+          return;
+        }
         // The server's own sentence and its own retryability. This screen does
         // not decide whether a layover is gone or a read failed — it forwards
         // the answer, which is the whole of L156's client half.
@@ -319,43 +357,54 @@ export default function LayoverDashboardScreen() {
           message: ovRead.message,
           retryable: ovRead.retryable || ovRead.reason === 'unreachable',
         });
-        /**
-         * census L150 — the read failed, so fall back to what was persisted.
-         *
-         * `gone` is EXCLUDED, and the exclusion is the safety argument: a 404
-         * means this session is not this traveller's or no longer exists, so
-         * its return deadline is not a fact any more. A cache is not a reason
-         * to send somebody to an airport for a flight that is not theirs.
-         * `unreachable`, `unavailable` and `refused` all mean the SESSION is
-         * fine and the READ failed, which is exactly what §16 is for.
-         */
-        if (ovRead.reason !== 'gone') {
-          setCachedDeadline(await readCachedDeadline(id));
-          setCachedPlan(await readCachedPlan(id));
-        }
+        await fallback();
+        return;
       }
+      // The time to return and a withdrawal never wait for optional cards.
+      const answer = ovRead.overview;
+      setOverview(answer);
+      setLoading(false);
+      setRefreshing(false);
+      loadingBatch.current = false;
+      if (reloadCards) setDataEpoch((n) => n + 1);
+      void cacheCertifiedDeadline(id, answer.offlineBundle);
+      if (answer.share.enabled) void loadPresence(id);
+      awaitingCards.current = true;
+      const [recRes, buddyRes] = await extras;
+      if (!current(version)) return;
+      awaitingCards.current = false;
+      setRecsLoading(false);
+      const map = recRes.ok ? buildRoutedMapData(recRes.snapshotId, recRes.routedEnvelope, recRes.recommendations) : null;
+      cachePlan(id, answer, map);
+      setBuddies(buddyRes);
       // census L294 (C2) — keep the two apart all the way to the card. An empty
       // `recs` with `recsError` null is a measured "nothing fits"; a non-null
       // `recsError` is the server's refusal and carries its sentence.
-      setRecs(recRes.ok ? recRes.recommendations : []); setRoutedMap(recRes.ok ? buildRoutedMapData(recRes.snapshotId, recRes.routedEnvelope, recRes.recommendations) : null);
+      setRecs(recRes.ok ? recRes.recommendations : []); lastMap.current = map; setRoutedMap(map);
       setRecsError(recRes.ok ? null : recRes.message); setRecsLandside(recRes.ok ? recRes.landsideSuppression : null);
     } catch {
+      if (!current(version)) return;
       setRecsLoading(false);
-      setRecs([]); setRoutedMap(null);
+      setRecs([]); lastMap.current = null; setRoutedMap(null);
       setRecsError(UNREACHABLE_COPY);
       setLoadFailure({ reason: 'unreachable', message: UNREACHABLE_COPY, retryable: true });
       // census L150 — the same fallback on the belt-and-braces path. The two
       // routes into "unreachable" must not differ in what the traveller keeps.
-      setCachedDeadline(await readCachedDeadline(id));
-      setCachedPlan(await readCachedPlan(id));
+      await fallback();
     } finally {
-      setLoading(false);
-      setRefreshing(false);
-      if (reloadCards) setDataEpoch((n) => n + 1); // the automatic routed-map refresh re-reads the overview only, not the eight cards keyed on dataEpoch
+      if (current(version) && loadingBatch.current) {
+        loadingBatch.current = false;
+        setLoading(false);
+        setRefreshing(false);
+        if (reloadCards) setDataEpoch((n) => n + 1);
+      }
     }
-  }, [id, loadPresence]);
+  }, [id, loadPresence, current, withdraw]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { generation.current++; };
+  }, [load]);
 
   // The abort cancels landside stops and may flip the session status, so the
   // screen must re-read rather than keep rendering the plan it just cleared.
@@ -505,7 +554,7 @@ export default function LayoverDashboardScreen() {
         const notifId = await scheduleLocalNotificationAt(new Date(res.reminderAt), {
           title: `Time to head back to ${overview.airport.iataCode}`,
           body: `Be back at the airport by ${fmtClock(res.hardReturnTime, overview.airport.timezone)} for your flight.`,
-          data: { url: `/layover/${id}` },
+          data: { actionUrl: `/layover/${id}`, url: `/layover/${id}` },
         });
         if (notifId) { notifIdRef.current = notifId; scheduled = true; }
       }
@@ -631,6 +680,7 @@ export default function LayoverDashboardScreen() {
      * not change. Everything else is retryable, so the control is real.
      */
     const gone = loadFailure?.reason === 'gone';
+    const allowOffline = !gone && !loadFailure?.accessDenied;
     const retryable = loadFailure ? loadFailure.retryable && !gone : true;
     /**
      * census L150 — WHAT THE TRAVELLER KEEPS WHEN THE READ FAILS.
@@ -649,11 +699,11 @@ export default function LayoverDashboardScreen() {
      * Never rendered for `gone`: `cachedDeadline` is only loaded for the
      * failures that mean the SESSION is fine and the READ failed.
      */
-    const cached = !gone && cachedDeadline ? cachedDeadline : null;
+    const cached = allowOffline ? cachedDeadline : null;
     // Same exclusion, same argument: a session the server says is GONE has no
     // plan worth showing either. A cache is not a reason to send somebody
     // across a city for a layover that is not theirs.
-    const plan = !gone ? cachedPlan : null;
+    const plan = allowOffline && (!cached || cachedPlan?.certifiedAt === cached.certifiedAt) ? cachedPlan : null;
     /**
      * census L156 — the offline conservative fallback, ASKED.
      *
@@ -713,7 +763,7 @@ export default function LayoverDashboardScreen() {
         {/* census L151/L233 — where they were going, which airport they have to
             be back at, and how far the certified envelope reached. Captioned
             last-certified by the card itself, through the one staleness rule. */}
-        <LayoverOfflinePlanCard plan={plan} replan={replanDecision} nowMs={nowMs} />{!gone ? <LayoverCachedExperience sessionId={id} nowMs={nowMs} /> : null}{plan ? <View style={styles.offlineMap}><LayoverMapCard cached={plan} cachedReturn={cached} nowMs={nowMs} /></View> : loadFailure?.reason !== 'gone' ? <LayoverCachedAbortRoute sessionId={id} nowMs={nowMs} /> : null}{/* census-layover L126 — §13 offline state: the MAP card itself, drawn from the cached plan with its last-certified instant and stale badge */}
+        <LayoverOfflinePlanCard plan={plan} replan={replanDecision} nowMs={nowMs} />{allowOffline ? <LayoverCachedExperience sessionId={id} nowMs={nowMs} /> : null}{plan ? <View style={styles.offlineMap}><LayoverMapCard cached={plan} cachedReturn={cached} nowMs={nowMs} /></View> : loadFailure?.reason !== 'gone' ? <LayoverCachedAbortRoute sessionId={id} nowMs={nowMs} /> : null}{/* census-layover L126 — §13 offline state: the MAP card itself, drawn from the cached plan with its last-certified instant and stale badge */}
         {retryable && (
           <Pressable style={styles.retryBtn} onPress={() => load()} testID="layover-load-retry">
             <Text style={styles.retryBtnText}>Try again</Text>
@@ -1196,3 +1246,17 @@ import { LayoverCurrentPositionCard } from '../../src/components/layover/Layover
 import { LayoverAnswerChangesCard } from '../../src/components/layover/LayoverAnswerChangesCard.tsx';
 import { LayoverReentryCard } from '../../src/components/layover/LayoverReentryCard.tsx';
 import { candidateFeasibilityByRecId } from '../../src/components/layover/layoverServedContract.ts';
+
+import { clearLayoverOfflineStorage, layoverAccountRevision } from '../../src/lib/layoverOfflineStorage.ts';
+
+// Persist the same certified schedule on pull, resume, polling and disruption.
+// Keep the server's timestamps. Never attach geometry from a different answer.
+function cachePlan(id: string, overview: LayoverOverview, map: RoutedMapData | null) {
+  const snapshot = comparableOverviewSnapshotId(overview);
+  void cacheCertifiedPlan(id, overview.offlineBundle, overview.safeEnvelope ?? null, {
+    usableMinutes: overview.window.usableMinutes,
+    departureTime: overview.session.departureTime,
+    boardingTime: overview.session.boardingTime ?? null,
+  }, map && (!snapshot || snapshot === map.snapshotId)
+    ? routedMapForPlan(map, overview.stops.map(s => s.recommendationId)) : null);
+}

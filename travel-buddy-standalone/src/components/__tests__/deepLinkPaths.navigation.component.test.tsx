@@ -282,6 +282,13 @@ describe('CompassHome — bestMoveTap navigation paths', () => {
     return render(<CompassHome onAsk={jest.fn()} />);
   }
 
+  it('opens a place using only the served key and keeps the label out of the link', async () => {
+    const id = '11111111-2222-4333-8444-555555555555';
+    await renderCompassHome({id:'place:'+id,type:'place',title:'Local park'});
+    await fireEvent.press(await screen.findByText('Local park'));
+    expect(mockPush).toHaveBeenCalledWith('/(tabs)/discovery?compassPlaceId='+id);
+  });
+
   it('3. bestMoveTap (type=event) → router.push /event/:id (not /events/)', async () => {
     await renderCompassHome({ id: 'evt-xyz', type: 'event', title: 'Art Show' });
 
@@ -323,8 +330,8 @@ describe('CompassPicksSection — navigateToItem paths', () => {
 
     await render(<CompassPicksSection city="Tokyo" enabled />);
 
-    // The "Join" action button triggers handleActionTap → navigateToItem.
-    fireEvent.press(screen.getByText('Join'));
+    // The "View event" action button triggers handleActionTap → navigateToItem.
+    fireEvent.press(screen.getByText('View event'));
 
     expect(mockPush).toHaveBeenCalledTimes(1);
     const pushed = mockPush.mock.calls[0][0] as string;
@@ -370,8 +377,8 @@ describe('CompassPicksSection — navigateToItem paths', () => {
 
     await render(<CompassPicksSection city="Tokyo" enabled />);
 
-    // "Follow" is the action label for traveler type.
-    fireEvent.press(screen.getByText('Follow'));
+    // A traveler's button says where it goes: their profile.
+    fireEvent.press(screen.getByText('View profile'));
 
     expect(mockPush).toHaveBeenCalledTimes(1);
     const pushed = mockPush.mock.calls[0][0] as string;

@@ -1,0 +1,733 @@
+/**
+ * A live share is served only while the whole grant behind it is current.
+ *
+ * The grant is five rows' worth of facts: the traveler, the share, the named
+ * recipient, the session it belongs to, and the consent on the contact. The
+ * product rule is `lib/locationPurposes.ts` (`safety_return`): "Only the
+ * emergency contacts the traveler nominated, and only while a session is
+ * active"; the hard cutoff is the header of `SafeReturnLiveShareService`.
+ *
+ * Everything here goes through the mounted routes with a controlled clock and a
+ * store that can be stopped at a named statement. The store is a stand-in, so
+ * these tests say what the server does with the answers it is given. They do not
+ * prove database atomicity.
+ *
+ * Run: node --import tsx/esm --test src/test/safeReturnShareGrant.test.ts
+ */
+import { afterEach, beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  AREA, CONTACT, MINUTE, OTHER_CONTACT, OTHER_CONTACT_USER, OTHER_SESSION, OTHER_SESSION_CONTACT, OTHER_SHARE,
+  OTHER_TRAVELER, OUTAGE, PRIVATE, RECIPIENT, SESSION, SHARE, SHARER, STRANGER, T0,
+  ShareApp, clock, iso, readsArea, readsSharerProfile, seed, session, share, touching, withOtherSession, writing,
+  type Answer, type Match, type Pause, type ShareStore,
+} from "./helpers/safeReturnShareHarness.js";
+import { getRecipientView } from "../services/safeReturn/SafeReturnLiveShareService.js";
+import { processExpiredLiveShares, processExpiredSessions } from "../lib/safeReturnScheduler.js";
+
+let store: ShareStore;
+let app: ShareApp;
+
+async function use(next: ShareStore): Promise<void> {
+  if (app) await app.close();
+  store = next;
+  app = await ShareApp.start(store);
+}
+
+beforeEach(async () => { clock.start(); await use(seed()); });
+afterEach(async () => { await app.close(); clock.stop(); });
+
+const theShare = () => store.row("safe_return_live_shares", SHARE);
+const theSession = () => store.row("safe_return_sessions", SESSION);
+const theContact = () => store.row("safe_return_contacts", CONTACT);
+const events = (type: string) => store.rows("safe_return_events").filter((e) => e.event_type === type);
+
+/** Nothing private, and no area, anywhere in the bytes that were sent. */
+function assertWithheld(r: Answer, label = ""): void {
+  assert.ok(r.status >= 400, `${label} expected a refusal, got ${r.status} ${r.text}`);
+  assert.equal(r.body.share, undefined, label);
+  assert.ok(!r.text.includes("Synthetic City"), `${label} the area left in a refusal: ${r.text}`);
+}
+
+function assertNothingPrivate(text: string): void {
+  for (const [field, value] of Object.entries(PRIVATE)) {
+    assert.ok(!text.includes(String(value)), `${field} must not be in ${text}`);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe("who may open a live share", () => {
+  it("CONTROL: the named recipient of a current grant sees an area, and nothing else about the traveler", async () => {
+    const r = await app.view();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(Object.keys(r.body.share).sort(), [
+      "approximateArea", "areaFreshness", "areaObservedAt", "areaStatus", "expiresAt", "secondsRemaining", "sharingUserName", "shareId", "status",
+    ].sort());
+    assert.equal(r.body.share.approximateArea, AREA);
+    assert.equal(r.body.share.areaStatus, "known");
+    assert.equal(r.body.share.status, "active");
+    assert.equal(r.body.share.secondsRemaining, 30 * 60);
+    for (const key of ["lat", "lng", "district", "formatted", "emergencyNote", "contactPhone", "contactEmail"] as const) {
+      assert.ok(!r.text.includes(String(PRIVATE[key])), `${key} must not reach the recipient`);
+    }
+  });
+
+  it("the sharer is named by handle unless they opted in to showing a real name (lib/publicIdentity.ts)", async () => {
+    const hidden = await app.view();
+    assert.equal(hidden.status, 200);
+    assert.equal(hidden.body.share.sharingUserName, "@qa_sharer");
+    assertNothingPrivate(hidden.text);
+
+    store.rows("profile_privacy_settings").push({ user_id: SHARER, show_real_name: true });
+    const shown = await app.view();
+    assert.equal(shown.body.share.sharingUserName, PRIVATE.realName, "an opt-in is honoured");
+  });
+
+  it("an unreadable name setting hides the name; an unreadable profile leaves the generic label", async () => {
+    store.rows("profile_privacy_settings").push({ user_id: SHARER, show_real_name: true });
+    store.fail(touching("profile_privacy_settings"));
+    const settings = await app.view();
+    assert.equal(settings.status, 200);
+    assert.equal(settings.body.share.sharingUserName, "@qa_sharer");
+
+    store.heal();
+    store.fail(readsSharerProfile);
+    const profile = await app.view();
+    assert.equal(profile.status, 200, "a name is not worth refusing a safety view over");
+    assert.equal(profile.body.share.sharingUserName, "A traveler");
+  });
+
+  it("CONTROL: the sharer's preview exists in the service and not on the recipient route", async () => {
+    const preview = await getRecipientView(store as any, SHARE, SHARER);
+    assert.ok("view" in preview, JSON.stringify(preview));
+    assert.equal(preview.view.approximateArea, AREA);
+    const overHttp = await app.view(SHARER);
+    assert.equal(overHttp.status, 403);
+    assertWithheld(overHttp);
+  });
+
+  it("an unrelated account and another contact on the same session are refused", async () => {
+    for (const viewer of [STRANGER, OTHER_TRAVELER, OTHER_CONTACT_USER]) {
+      const r = await app.view(viewer);
+      assert.equal(r.status, 403, `${viewer}: ${r.text}`);
+      assertWithheld(r);
+      assert.deepEqual(await getRecipientView(store as any, SHARE, viewer), { error: "forbidden" });
+    }
+  });
+
+  it("withdrawing the contact's permission refuses; granting it again restores", async () => {
+    theContact().can_receive_live_location = false;
+    const refused = await app.view();
+    assert.equal(refused.status, 403);
+    assertWithheld(refused);
+    theContact().can_receive_live_location = true;
+    assert.equal((await app.view()).status, 200);
+  });
+
+  it("a removed contact loses the view, although the foreign key nulls the share's contact id", async () => {
+    store.deleteContact(CONTACT);
+    assert.equal(theShare().recipient_contact_id, null, "0167: ON DELETE SET NULL");
+    assert.equal(theShare().recipient_user_id, RECIPIENT, "and the share still names them");
+    const r = await app.view();
+    assert.equal(r.status, 403, r.text);
+    assertWithheld(r);
+    await app.restart();
+    assertWithheld(await app.view(), "after restart");
+  });
+
+  it("a contact reassigned to somebody else serves neither the old account nor the new one", async () => {
+    theContact().contact_user_id = OTHER_CONTACT_USER;
+    const before = await app.view(RECIPIENT);
+    assert.equal(before.status, 403, before.text);
+    assertWithheld(before);
+    assert.equal((await app.view(OTHER_CONTACT_USER)).status, 403, "the share was never addressed to them");
+  });
+
+  it("a contact from another session does not authorize this share", async () => {
+    withOtherSession(store);
+    theShare().recipient_contact_id = OTHER_SESSION_CONTACT;
+    const r = await app.view();
+    assert.equal(r.status, 403, r.text);
+    assertWithheld(r);
+  });
+
+  it("a session that belongs to another traveler does not authorize this share", async () => {
+    theSession().user_id = OTHER_TRAVELER;
+    const r = await app.view();
+    assert.equal(r.status, 403, r.text);
+    assertWithheld(r);
+  });
+
+  it("a session whose live sharing is off refuses its shares", async () => {
+    theSession().live_share_enabled = false;
+    const r = await app.view();
+    assert.equal(r.status, 403, r.text);
+    assertWithheld(r);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe("a session that ends takes its shares with it", () => {
+  for (const [name, end] of [
+    ["confirmed safe", () => app.confirm()],
+    ["cancelled", () => app.cancel()],
+  ] as const) {
+    it(`${name}: the open share stops answering, also after a restart`, async () => {
+      assert.equal((await app.view()).status, 200, "CONTROL: open before");
+      assert.equal((await end()).status, 200);
+      const r = await app.view();
+      assert.equal(r.status, 404, r.text);
+      assert.equal(r.body.message, "Live share has been stopped");
+      assertWithheld(r);
+      await app.restart();
+      assertWithheld(await app.view(), "after restart");
+    });
+  }
+
+  it("CONTROL: extending the timer, and missing it, both leave the share open", async () => {
+    assert.equal((await app.extend(30)).status, 200);
+    assert.equal((await app.view()).status, 200);
+
+    theSession().timer_end_at = iso(T0 - 1000);
+    await processExpiredSessions(store as any);
+    assert.equal(theSession().status, "missed");
+    const r = await app.view();
+    assert.equal(r.status, 200, "a missed check-in is when the contact needs it most");
+    assert.equal(r.body.share.approximateArea, AREA);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe("unavailable, denied and unrecorded stay three answers", () => {
+  for (const table of ["safe_return_live_shares", "safe_return_contacts", "safe_return_sessions"]) {
+    it(`an unreadable ${table} is 503 and retryable, and the retry works`, async () => {
+      store.fail((s) => s.kind === "select" && s.touches.includes(table));
+      const r = await app.view();
+      assert.equal(r.status, 503, r.text);
+      assert.equal(r.body.error, "degraded_unavailable");
+      assert.equal(r.body.retryable, true);
+      assertWithheld(r);
+      store.heal();
+      assert.equal((await app.view()).status, 200);
+    });
+  }
+
+  it("an unreadable area is said to be unavailable; a missing one is said to be unknown", async () => {
+    store.fail(readsArea);
+    const unreadable = await app.view();
+    assert.equal(unreadable.status, 200);
+    assert.equal(unreadable.body.share.areaStatus, "unavailable");
+    store.heal();
+    store.rows("user_location_state").length = 0;
+    const unrecorded = await app.view();
+    assert.equal(unrecorded.status, 200);
+    assert.equal(unrecorded.body.share.areaStatus, "none_recorded");
+  });
+
+  it("a share that does not exist is 404", async () => {
+    store.rows("safe_return_live_shares").length = 0;
+    const r = await app.view();
+    assert.equal(r.status, 404);
+    assert.equal(r.body.error, "not_found");
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe("the expiry instant", () => {
+  const EXPIRES = T0 + 30 * MINUTE;
+
+  it("one millisecond before and exactly at expiry the share is open; one after, it is not", async () => {
+    clock.set(EXPIRES - 1);
+    const before = await app.view();
+    assert.equal(before.status, 200);
+    assert.equal(before.body.share.secondsRemaining, 0);
+
+    // "access is denied AFTER this timestamp" — the gate, the service and the sweep all compare strictly.
+    clock.set(EXPIRES);
+    assert.equal((await app.view()).status, 200);
+    assert.deepEqual(await processExpiredLiveShares(store as any), { swept: true, ok: 0, noMatch: 0, unavailable: 0 });
+
+    clock.set(EXPIRES + 1);
+    const after = await app.view();
+    assert.equal(after.status, 404);
+    assert.equal(after.body.message, "Live share has expired");
+    assertWithheld(after);
+  });
+
+  it("a late sweep changes the row and not the answer", async () => {
+    clock.set(EXPIRES + 10 * MINUTE);
+    assertWithheld(await app.view(), "unswept");
+    assert.equal(theShare().status, "active", "the gate did not wait for the sweep");
+    assert.equal((await processExpiredLiveShares(store as any)).ok, 1);
+    assert.equal(theShare().status, "expired");
+    await app.restart();
+    assertWithheld(await app.view(), "swept, after restart");
+  });
+
+  it("CONTROL: a refresh inside the window is served, and counts down from the moment it is answered", async () => {
+    const paused = store.pause(readsArea);
+    const pending = app.view();
+    await paused.reached;
+    clock.set(T0 + 10 * MINUTE);
+    paused.release();
+    const r = await pending;
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.body.share.approximateArea, AREA);
+    assert.equal(r.body.share.secondsRemaining, 20 * 60, "not the 30 minutes left when the request arrived");
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe("a grant that ends while the view is being read", () => {
+  /** The handler's last read of the grant, after the area and the name are already in hand. */
+  function lastGrantRead(): Match {
+    let sawName = false;
+    return (s) => {
+      if (readsSharerProfile(s)) sawName = true;
+      return sawName && s.kind === "select" && s.touches.includes("safe_return_live_shares");
+    };
+  }
+
+  const stops: Array<[string, () => Match]> = [
+    ["the area read", () => readsArea],
+    ["the name read", () => readsSharerProfile],
+    ["the last grant read", lastGrantRead],
+  ];
+
+  const ends: Array<[string, () => Promise<unknown> | void]> = [
+    ["the share expires", () => clock.set(T0 + 30 * MINUTE + 1)],
+    ["the share is stopped", async () => assert.equal((await app.stopShare()).status, 200)],
+    ["the session is confirmed safe", async () => assert.equal((await app.confirm()).status, 200)],
+    ["the session is cancelled", async () => assert.equal((await app.cancel()).status, 200)],
+    ["the contact's permission is withdrawn", () => { theContact().can_receive_live_location = false; }],
+    ["the contact is removed", () => store.deleteContact(CONTACT)],
+    ["the contact is reassigned", () => { theContact().contact_user_id = OTHER_CONTACT_USER; }],
+  ];
+
+  async function holding(paused: Pause, pending: Promise<Answer>): Promise<void> {
+    const first = await Promise.race([paused.reached.then(() => null), pending]);
+    assert.equal(first, null, `the view answered before reaching that read: ${first?.status} ${first?.text}`);
+  }
+
+  for (const [where, match] of stops) {
+    for (const [what, end] of ends) {
+      it(`${what} during ${where}: neither the first answer nor the retry carries the area`, async () => {
+        const paused = store.pause(match());
+        const pending = app.view();
+        await holding(paused, pending);
+        await end();
+        paused.release();
+        assertWithheld(await pending, "first answer");
+        assertWithheld(await app.view(), "retry");
+        await app.restart();
+        assertWithheld(await app.view(), "after restart");
+      });
+    }
+  }
+
+  it("does not send a previous traveler's area under a reassigned grant", async () => {
+    const paused = store.pause(lastGrantRead());
+    const pending = app.view();
+    await holding(paused, pending);
+    theShare().user_id = OTHER_TRAVELER;
+    theSession().user_id = OTHER_TRAVELER;
+    paused.release();
+    assertWithheld(await pending);
+    const current = await app.view();
+    assert.equal(current.status, 200);
+    assert.ok(!current.text.includes("Synthetic City"));
+  });
+
+  it("refuses an unreadable expiry without treating it as an unlimited grant", async () => {
+    theShare().expires_at = "invalid";
+    const r = await app.view();
+    assertWithheld(r);
+    assert.equal(r.status, 503);
+  });
+
+  it("refuses an invalid state returned by the last grant read", async () => {
+    const paused = store.pause(lastGrantRead());
+    const pending = app.view();
+    await holding(paused, pending);
+    theShare().status = "unknown";
+    paused.release();
+    assertWithheld(await pending);
+  });
+
+  it("time is read after the last grant read returns, not when it is sent", async () => {
+    const match = lastGrantRead();
+    const paused = store.pause(match, "after");
+    const pending = app.view();
+    await holding(paused, pending);
+    clock.set(T0 + 30 * MINUTE + 1);
+    paused.release();
+    assertWithheld(await pending);
+  });
+
+  it("an unreadable last grant read is unavailable, not a denial and not a view", async () => {
+    store.fail(lastGrantRead());
+    const r = await app.view();
+    assert.equal(r.status, 503, r.text);
+    assertWithheld(r);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe("starting a share", () => {
+  beforeEach(() => { store.rows("safe_return_live_shares").length = 0; });
+  const shares = () => store.rows("safe_return_live_shares");
+
+  const reviewed = (recipient: string | null) => app.request("POST",
+    `/me/safe-return/sessions/${SESSION}/live-share/start`, SHARER,
+    { recipientContactId: CONTACT, reviewedRecipientUserId: recipient });
+
+  for (const [expected, actual] of [[RECIPIENT, OTHER_CONTACT_USER], [RECIPIENT, null], [null, OTHER_CONTACT_USER]] as const) {
+    it(`a contact changed after selection (${expected} -> ${actual}) cannot start sharing`, async () => {
+      theContact().contact_user_id = expected;
+      const picked = await app.request("GET", `/me/safe-return/sessions/${SESSION}/contacts`, SHARER);
+      const choice = picked.body.contacts.find((c: {id: string}) => c.id === CONTACT);
+      assert.equal(choice.contactUserId, expected);
+      theContact().contact_user_id = actual;
+      const result = await reviewed(choice.contactUserId);
+      assert.equal(result.status, 409, result.text);
+      assertWithheld(result);
+      assertNothingPrivate(result.text);
+      assert.equal(shares().length, 0);
+      assert.equal(events("live_share_started").length, 0);
+      assert.equal(store.rows("notifications").length, 0);
+    });
+  }
+
+  for (const recipient of [RECIPIENT, null]) {
+    it(`a reviewed start acknowledges the exact session, contact and recipient (${recipient})`, async () => {
+      theContact().contact_user_id = recipient;
+      const result = await reviewed(recipient);
+      assert.equal(result.status, 201, result.text);
+      const { id, sessionId, recipientContactId, recipientUserId } = result.body.share;
+      assert.deepEqual([id, sessionId, recipientContactId, recipientUserId], [shares()[0]!.id, SESSION, CONTACT, recipient]);
+      assert.equal(result.body.recipientNotified, recipient !== null);
+      assert.equal(events("live_share_started").length, 1);
+      assertNothingPrivate(result.text);
+    });
+  }
+
+  for (const status of ["pending", "active", "missed"]) {
+    it(`CONTROL: a session that is ${status} can start one, and the recipient can open it`, async () => {
+      theSession().status = status;
+      const r = await app.startShare();
+      assert.equal(r.status, 201, r.text);
+      assert.equal(r.body.recipientNotified, true);
+      assert.equal(shares().length, 1);
+      assert.deepEqual(
+        [shares()[0]!.id, shares()[0]!.status, shares()[0]!.session_id, shares()[0]!.recipient_contact_id],
+        [r.body.share.id, "active", SESSION, CONTACT],
+      );
+      assert.equal((await app.view(RECIPIENT, r.body.share.id)).status, 200);
+      assertNothingPrivate(r.text);
+    });
+  }
+
+  for (const status of ["safe", "cancelled"]) {
+    it(`a session that is ${status} cannot start one: no row, and nobody is told`, async () => {
+      Object.assign(theSession(), { status, closed_at: iso(T0) });
+      const r = await app.startShare();
+      assert.equal(r.status, 404, r.text);
+      assert.equal(r.body.error, "not_found");
+      assert.equal(shares().length, 0);
+      assert.equal(store.rows("notifications").length, 0);
+    });
+  }
+
+  it("a contact from another session, one without permission and an unreadable one are three refusals", async () => {
+    withOtherSession(store);
+    shares().length = 0;
+    assert.equal((await app.startShare(OTHER_SESSION_CONTACT)).status, 404);
+    theContact().can_receive_live_location = false;
+    assert.equal((await app.startShare()).status, 403);
+    theContact().can_receive_live_location = true;
+    store.fail(touching("safe_return_contacts"));
+    assert.equal((await app.startShare()).status, 503);
+    assert.equal(shares().length, 0);
+    assert.equal(store.rows("notifications").length, 0);
+  });
+
+  it("another traveler cannot start one on this session", async () => {
+    assert.equal((await app.startShare(CONTACT, SESSION, OTHER_TRAVELER)).status, 404);
+    assert.equal(shares().length, 0);
+  });
+
+  it("a refused insert is reported, leaves no row and tells nobody", async () => {
+    store.fail(writing("safe_return_live_shares", "insert"));
+    const r = await app.startShare();
+    assert.equal(r.status, 500, r.text);
+    assert.equal(shares().length, 0);
+    assert.equal(store.rows("notifications").length, 0);
+  });
+
+  it("a lost audit row or a lost notice does not unsay a share that started", async () => {
+    store.fail(writing("safe_return_events", "insert"));
+    store.fail(writing("notifications", "insert"));
+    const r = await app.startShare();
+    assert.equal(r.status, 201, r.text);
+    assert.equal(r.body.recipientNotified, false, "and the sharer is told the contact does not know");
+    assert.equal(shares()[0]!.status, "active");
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe("stopping a share", () => {
+  it("CONTROL: a stop is durable, recorded once, and the recipient is refused", async () => {
+    const r = await app.stopShare();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.body, { ok: true, share: { id: SHARE, status: "stopped", stoppedAt: iso(T0) } });
+    assert.equal(theShare().status, "stopped");
+    assert.equal(events("live_share_stopped").length, 1);
+    assertWithheld(await app.view());
+    await app.restart();
+    assertWithheld(await app.view(), "after restart");
+  });
+
+  it("a stop on one session leaves another session's share alone", async () => {
+    withOtherSession(store);
+    const r = await app.stopShare(OTHER_SHARE, SESSION);
+    assert.equal(r.status, 404, r.text);
+    assert.equal(store.row("safe_return_live_shares", OTHER_SHARE).status, "active");
+    assert.equal((await app.view(RECIPIENT, OTHER_SHARE)).status, 200);
+    assert.equal((await app.stopShare(OTHER_SHARE, OTHER_SESSION)).status, 200, "CONTROL: its own session stops it");
+  });
+
+  it("another traveler cannot stop it", async () => {
+    assert.equal((await app.stopShare(SHARE, SESSION, OTHER_TRAVELER)).status, 404);
+    assert.equal(theShare().status, "active");
+  });
+
+  it("a repeated stop changes neither the stopped share nor the one started after it", async () => {
+    store.rows("safe_return_live_shares").push(share({
+      id: OTHER_SHARE, recipient_contact_id: OTHER_CONTACT, recipient_user_id: OTHER_CONTACT_USER,
+    }));
+    assert.equal((await app.stopShare()).status, 200);
+    const settled = structuredClone(store.rows("safe_return_live_shares"));
+    clock.set(T0 + MINUTE);
+    const again = await app.stopShare();
+    assert.equal(again.status, 404);
+    assert.equal(again.body.error, "not_found");
+    assert.deepEqual(store.rows("safe_return_live_shares"), settled);
+    assert.equal(events("live_share_stopped").length, 1);
+    assert.equal((await app.view(OTHER_CONTACT_USER, OTHER_SHARE)).status, 200);
+  });
+
+  it("a stop that could not be written is unavailable: the share is still open, and the retry closes it", async () => {
+    store.fail(writing("safe_return_live_shares", "update"), { times: 1 });
+    const r = await app.stopShare();
+    assert.equal(r.status, 503, r.text);
+    assert.equal(r.body.error, "degraded_unavailable");
+    assert.equal(r.body.retryable, true);
+    assert.equal(theShare().status, "active");
+    assert.equal((await app.view()).status, 200, "which is why the sharer must not be told it is gone");
+    assert.equal((await app.stopShare()).status, 200);
+    assertWithheld(await app.view());
+  });
+
+  it("a stop whose answer was lost after it was written is unavailable, and the retry finds it already stopped", async () => {
+    store.fail(writing("safe_return_live_shares", "update"), { afterCommit: true, times: 1 });
+    assert.equal((await app.stopShare()).status, 503);
+    assert.equal(theShare().status, "stopped");
+    assertWithheld(await app.view());
+    assert.equal((await app.stopShare()).status, 404);
+  });
+
+  it("a share id that is not an id is a bad request, not an outage", async () => {
+    for (const bad of ["not-a-share", "", 7, null]) {
+      const r = await app.stopShare(bad);
+      assert.equal(r.status, 400, r.text);
+      assert.equal(r.body.error, "invalid_payload");
+    }
+    assert.equal(theShare().status, "active");
+  });
+
+  it("a lost audit row does not unsay a stop", async () => {
+    store.fail(writing("safe_return_events", "insert"));
+    assert.equal((await app.stopShare()).status, 200);
+    assert.equal(theShare().status, "stopped");
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe("the expiry sweep, interrupted and repeated", () => {
+  beforeEach(() => clock.set(T0 + 31 * MINUTE));
+
+  it("two sweeps of the same share expire it once and record it once", async () => {
+    const gate = store.pause(writing("safe_return_live_shares", "update"));
+    const first = processExpiredLiveShares(store as any);
+    await gate.reached;
+    const second = await processExpiredLiveShares(store as any);
+    gate.release();
+    assert.deepEqual(second, { swept: true, ok: 1, noMatch: 0, unavailable: 0 });
+    assert.deepEqual(await first, { swept: true, ok: 0, noMatch: 1, unavailable: 0 });
+    assert.equal(events("live_share_expired").length, 1);
+  });
+
+  it("a share stopped between the sweep's read and its write stays stopped", async () => {
+    const gate = store.pause((s) => writing("safe_return_live_shares", "update")(s) && s.patch?.status === "expired");
+    const sweep = processExpiredLiveShares(store as any);
+    await gate.reached;
+    assert.equal((await app.stopShare()).status, 200);
+    gate.release();
+    assert.equal((await sweep).noMatch, 1);
+    assert.equal(theShare().status, "stopped");
+  });
+
+  it("a sweep that could not write says so, refuses the view meanwhile, and the next tick finishes", async () => {
+    store.fail(writing("safe_return_live_shares", "update"), { times: 1, error: OUTAGE });
+    assert.equal((await processExpiredLiveShares(store as any)).unavailable, 1);
+    assert.equal(theShare().status, "active");
+    assertWithheld(await app.view());
+    assert.equal((await processExpiredLiveShares(store as any)).ok, 1);
+  });
+
+  it("an unreadable sweep is not an empty one, and an unexpired share is left alone", async () => {
+    withOtherSession(store, { expires_at: iso(T0 + 90 * MINUTE) });
+    store.fail((s) => s.table === "safe_return_live_shares" && s.kind === "select");
+    assert.equal((await processExpiredLiveShares(store as any)).reason, "read_failed");
+    store.heal();
+    assert.equal((await processExpiredLiveShares(store as any)).ok, 1);
+    assert.equal(store.row("safe_return_live_shares", OTHER_SHARE).status, "active");
+    assert.equal((await app.view(RECIPIENT, OTHER_SHARE)).status, 200);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe("a notice that was already queued", () => {
+  it("names the sharer by handle, carries no area, opens nothing after a stop, and lapses at the share's expiry", async () => {
+    store.rows("safe_return_live_shares").length = 0;
+    const started = await app.startShare();
+    assert.equal(started.body.recipientNotified, true);
+    const shareId = started.body.share.id as string;
+    assert.equal((await app.stopShare(shareId)).status, 200);
+
+    const listed = await app.notices();
+    assert.equal(listed.status, 200, listed.text);
+    assert.equal(listed.body.notifications.length, 1, "the stop does not recall it");
+    const notice = listed.body.notifications[0];
+    assert.equal(notice.title, "@qa_sharer shared their location");
+    assert.equal(notice.actionUrl, `/safe-return/${shareId}`);
+    assert.ok(!listed.text.includes("Synthetic City"));
+    assertNothingPrivate(listed.text);
+    assertWithheld(await app.view(RECIPIENT, shareId), "what the notice opens");
+
+    assert.equal((await app.notices(STRANGER)).body.notifications.length, 0);
+    clock.set(T0 + 30 * MINUTE);
+    assert.equal((await app.notices()).body.notifications.length, 0);
+  });
+});
+
+describe("the sender can recover stop controls on a different device", () => {
+  const list = (as = SHARER, id = SESSION, query = "") =>
+    app.request("GET", `/me/safe-return/sessions/${id}/live-shares${query}`, as);
+
+  it("restores only the sender's session and returns the minimum display projection", async () => {
+    withOtherSession(store);
+    store.rows("safe_return_live_shares").push(share({id:OTHER_CONTACT,user_id:OTHER_TRAVELER}));
+    await app.restart();
+    const r = await list();
+    assert.equal(r.status, 200);
+    assert.equal(r.cacheControl, "private, no-store");
+    assert.deepEqual(r.body, {sessionId:SESSION,shares:[{
+      id:SHARE, startedAt:iso(T0 - 5*MINUTE), expiresAt:iso(T0 + 30*MINUTE), recipientName:"Synthetic Contact",
+    }], next:null});
+    assertNothingPrivate(r.text);
+    for (const secret of [SHARER, RECIPIENT, OTHER_SESSION, CONTACT, AREA]) assert.ok(!r.text.includes(secret));
+  });
+  for (const as of [STRANGER,RECIPIENT,OTHER_TRAVELER]) {
+    it(`even a recipient cannot list the owner's other shares (${as.slice(-4)})`, async () => {
+      const r = await list(as);
+      assert.equal(r.status,404);
+      assert.equal(r.body.shares,undefined);
+      assert.ok(!r.text.includes(SHARE));
+      assertNothingPrivate(r.text);
+    });
+  }
+  it("a lost start acknowledgement can be recovered and stopped once without reissuing start", async () => {
+    store.rows("safe_return_live_shares").length = 0;
+    store.fail(writing("safe_return_live_shares","insert"), {afterCommit:true,times:1});
+    assert.equal((await app.startShare()).status,500);
+    await app.restart();
+    const r = await list();
+    assert.equal(r.body.shares.length,1);
+    const id = r.body.shares[0].id;
+    assert.equal((await app.stopShare(id)).status,200);
+    await app.restart();
+    assert.deepEqual((await list()).body.shares,[]);
+    assert.equal(store.rows("safe_return_live_shares").length,1);
+    assert.equal(events("live_share_stopped").length,1);
+  });
+  for (const committed of [true,false]) {
+    it(`reconciles an interrupted stop after restart (committed=${committed})`, async () => {
+      store.fail(writing("safe_return_live_shares","update"), {afterCommit:committed,times:1});
+      assert.equal((await app.stopShare()).status,503);
+      await app.restart();
+      assert.deepEqual((await list()).body.shares.map((s:any)=>s.id),committed ? [] : [SHARE]);
+      assert.equal((await app.view()).status,committed ? 404 : 200);
+    });
+  }
+  it("keeps distinct stops across a page boundary, even after a first-page stop", async () => {
+    const rows = store.rows("safe_return_live_shares");
+    rows.length = 0;
+    for (let i=23;i>0;i--) rows.push(share({id:`10000000-0000-4000-8000-${String(i).padStart(12,"0")}`}));
+    const expected = rows.map(s=>s.id).sort();
+    const a = await list();
+    assert.deepEqual(a.body.shares.map((s:any)=>s.id),expected.slice(0,20));
+    assert.equal(a.body.next,expected[19]);
+    assert.equal((await app.stopShare(expected[1])).status,200);
+    const b = await list(SHARER,SESSION,`?after=${a.body.next}`);
+    assert.deepEqual(b.body.shares.map((s:any)=>s.id),expected.slice(20));
+    assert.equal(b.body.next,null);
+    assert.equal((await list(SHARER,SESSION,"?after=not-an-id")).status,400);
+    assert.equal((await list(SHARER,SESSION,"?after=a&after=b")).status,400);
+  });
+  it("matches the existing hard cutoff and keeps an indefinite row reachable", async () => {
+    theShare().expires_at=iso(T0);
+    assert.equal((await list()).body.shares.length,1);
+    clock.set(T0+1);
+    assert.deepEqual((await list()).body.shares,[]);
+    theShare().expires_at=null;
+    assert.equal((await list()).body.shares[0].id,SHARE);
+    theShare().status="expired";
+    assert.deepEqual((await list()).body.shares,[]);
+  });
+  it("a stop remains reachable after the start flag closes or a contact is deleted", async () => {
+    store.rows("feature_flags").find(r=>r.flag==="safe_return_live_share_enabled")!.enabled=false;
+    store.deleteContact(CONTACT);
+    const r = await list();
+    assert.equal(r.body.shares[0].recipientName,null);
+    assert.equal((await app.stopShare(r.body.shares[0].id)).status,200);
+  });
+  it("does not expose a contact from another session or a reassigned one", async () => {
+    withOtherSession(store);
+    theShare().recipient_contact_id=OTHER_SESSION_CONTACT;
+    assert.equal((await list()).body.shares[0].recipientName,null);
+    theShare().recipient_contact_id=CONTACT;
+    theContact().contact_user_id=OTHER_CONTACT_USER;
+    assert.equal((await list()).body.shares[0].recipientName,null);
+  });
+  it("refuses a session that ends while reading the page", async () => {
+    const hold=store.pause(s=>s.table==="safe_return_live_shares" && s.kind==="select");
+    const pending=list();
+    const first=await Promise.race([hold.reached.then(()=>null),pending]);
+    assert.equal(first,null);
+    assert.equal((await app.confirm()).status,200);
+    hold.release();
+    assert.equal((await pending).status,404);
+    assert.equal((await list()).status,404);
+  });
+  for (const table of ["safe_return_sessions","safe_return_live_shares","safe_return_contacts"]) {
+    it(`distinguishes unreadable ${table} from an empty list`, async () => {
+      store.fail(s=>s.kind==="select" && s.touches.includes(table));
+      const r=await list();
+      assert.equal(r.status,503);
+      assert.equal(r.body.shares,undefined);
+      store.heal();
+      assert.equal((await list()).body.shares.length,1);
+    });
+  }
+});

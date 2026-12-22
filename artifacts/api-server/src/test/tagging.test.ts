@@ -37,6 +37,7 @@ function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string }
     let _headOnly = false;
     let _updatePatch: Row = {};
     let _isDelete = false;
+    let duplicateTag = false;
 
     const filters: Array<(r: Row) => boolean> = [];
 
@@ -111,6 +112,12 @@ function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string }
       insert(rows: Row | Row[]) {
         const arr = Array.isArray(rows) ? rows : [rows];
         if (!store[table]) store[table] = [];
+        // Model tags_dedup_idx even if both callers read before either writes.
+        if (table === 'tags' && arr.some(row => store[table]!.some(t =>
+          t.source_type === row.source_type && t.source_id === row.source_id && t.tagged_user_id === row.tagged_user_id))) {
+          duplicateTag = true;
+          return b;
+        }
         for (const row of arr) store[table].push({ id: `ins-${Date.now()}-${Math.random()}`, ...row });
         _rows = [...store[table]];
         return b;
@@ -119,6 +126,7 @@ function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string }
       delete() { _isDelete = true; return b; },
       then(resolve: (v: any) => void, reject: (e: any) => void) {
         try {
+          if (duplicateTag) { resolve({ data: null, error: { code: '23505' } }); return; }
           if (Object.keys(_updatePatch).length > 0) {
             const matched = applyFilters([...(store[table] ?? [])]);
             for (const r of matched) Object.assign(r, _updatePatch);
@@ -262,7 +270,6 @@ describe('GET /tags/suggestions', () => {
     };
     const client = makeClient(store, { userId });
     _setTestClient(client, true);
-    _setTestServiceClient(client);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -314,7 +321,6 @@ describe('GET /me/tag-permission', () => {
       { userId: uid },
     );
     _setTestClient(client, true);
-    _setTestServiceClient(client);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -339,7 +345,6 @@ describe('PATCH /me/tag-permission', () => {
     store = { profiles: [{ id: uid, handle: 'testuser2', tag_permission: 'anyone', role: 'user' }] };
     const client = makeClient(store, { userId: uid });
     _setTestClient(client, true);
-    _setTestServiceClient(client);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -387,7 +392,6 @@ describe('DELETE /admin/tags/:id', () => {
     };
     const client = makeClient(store, { userId: adminId });
     _setTestClient(client, true);
-    _setTestServiceClient(client);
     server = createServer(makeApp());
     return new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   });
@@ -398,12 +402,10 @@ describe('DELETE /admin/tags/:id', () => {
     const ns = { profiles: [{ id: adminId, handle: 'admin1', tag_permission: 'anyone', role: 'user' }], tags: [] };
     const nc = makeClient(ns, { userId: adminId });
     _setTestClient(nc, true);
-    _setTestServiceClient(nc);
     const { status } = await request(server, 'DELETE', '/api/admin/tags/aa000001-0001-0000-0000-000000000001', { token: 'tok' });
     assert.equal(status, 403);
     const ac = makeClient(store, { userId: adminId });
     _setTestClient(ac, true);
-    _setTestServiceClient(ac);
   });
 
   it('deletes a tag row as admin', async () => {
@@ -588,6 +590,19 @@ describe('processTagging enforcement', () => {
     });
     assert.deepEqual(taggedIds, [], 'private post must suppress all tag notifications');
     store.tags = [];
+  });
+
+  it('two overlapping mentions yield exactly one notification recipient', async () => {
+    const { processTagging } = await import('../services/tagging/TaggingService.js');
+    const run = () => processTagging({
+      db: makeClient(store, { userId: authorId }) as any, authorId,
+      sourceType: 'post', sourceId: 'post-notif-dedup-09', content: '@alice',
+    });
+    try {
+      const results = await Promise.all([run(), run()]);
+      assert.equal(store.tags.length, 1);
+      assert.deepEqual(results.flat(), [aliceId]);
+    } finally { store.tags = []; }
   });
 
   it('notification dedup: second processTagging call returns [] taggedIds (at-most-once notification guaranteed)', async () => {
@@ -831,7 +846,6 @@ describe('POST /api/tags — disable_tagging is an emergency stop', () => {
       return b;
     };
     _setTestClient(sc, true);
-    _setTestServiceClient(sc);
     const server = createServer(makeAppWithLog()).listen(0, '127.0.0.1');
     await new Promise<void>((r) => server.once('listening', r));
     try {

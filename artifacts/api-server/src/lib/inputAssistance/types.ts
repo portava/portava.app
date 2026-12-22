@@ -230,6 +230,8 @@ export interface SearchDestination {
   route: string;
   entityType?: EntityType;
   entityId?: string;
+  /** ISO-3166-1 alpha-2, only on a country row whose registry code resolved. */
+  countryCode?: string;
 }
 
 // ── §8 Canonical Suggestion Object ────────────────────────────────────────────

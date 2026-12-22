@@ -120,6 +120,7 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
       <View style={s.pills}>
         {/* Worth It */}
         <Pressable
+          accessibilityState={{ selected: Boolean(myVote === 'worth_it') }}
           style={({ pressed }) => [
             s.pill,
             s.pillWorth,
@@ -143,6 +144,7 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
 
         {/* Skip It */}
         <Pressable
+          accessibilityState={{ selected: Boolean(myVote === 'skip_it') }}
           style={({ pressed }) => [
             s.pill,
             s.pillSkip,

@@ -15,24 +15,24 @@
  * Memoized so scroll recycling does not re-render unchanged cells.
  */
 
-import React, { memo, useRef, useState } from 'react';
+import React, { memo, useState } from 'react';
 import {
   View,
   Text,
   Pressable,
   StyleSheet,
   ActivityIndicator,
+  PixelRatio,
 } from 'react-native';
 import { Video } from 'expo-av';
 import { Video as VideoIcon, MapPin } from 'lucide-react-native';
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
-import { useInViewAutoplay } from '../../hooks/useInViewAutoplay.ts';
 import type { MediaGridItem } from '../../types/media.ts';
 import { color, type as t, space, radius } from '../../theme/tokens.ts';
 import { useSmartVideoFit } from '../../hooks/useSmartVideoFit.ts';
-import { VideoBlurBackdrop } from '../ui/VideoBlurBackdrop.tsx';
 import { VerifiedLocationStamp } from './VerifiedLocationStamp.tsx';
 import { StampButton } from '../stamps/StampButton.tsx';
+import { useInViewAutoplay } from '../../hooks/useInViewAutoplay.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 import { playbackUriState } from '../../services/playbackUri.ts';
@@ -52,6 +52,26 @@ function formatViewCount(n: number): string {
   return String(n);
 }
 
+/**
+ * Pixel width to ask the private-media signer for, so a tile gets a rendition
+ * of its own size instead of the uploaded original (an image post's poster is
+ * the original, up to 4096 px on its long edge). The poster is drawn with
+ * `cover`, so the width must also fill the tile's height at the image's
+ * aspect ratio. Undefined keeps the original: when the item's dimensions are
+ * unknown (cover could otherwise upscale) or when the original is no wider
+ * than the rendition would be. Public URLs ignore it (DisplayMediaImage).
+ */
+export function posterRequestWidth(
+  item: Pick<MediaGridItem, 'width' | 'height'>,
+  cellWidth: number,
+  cellHeight: number,
+): number | undefined {
+  if (!item.width || !item.height || item.width <= 0 || item.height <= 0 || cellWidth <= 0 || cellHeight <= 0) return undefined;
+  const coverWidth = Math.max(cellWidth, (cellHeight * item.width) / item.height);
+  const px = PixelRatio.getPixelSizeForLayoutSize(Math.ceil(coverWidth));
+  return px < item.width ? px : undefined;
+}
+
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface GridTileProps {
@@ -60,117 +80,117 @@ export interface GridTileProps {
   cellWidth: number;
   cellHeight: number;
   onPress: (item: MediaGridItem, index: number) => void;
-  /** True when ≥50 % of the tile is within the visible scroll viewport. */
+  /** True when the active grid shows at least half this tile. */
   isVisible?: boolean;
+  /** Defer media work while preserving the tile size and accessible actions. */
+  loadMedia?: boolean;
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible = false }: GridTileProps) {
+function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible = false, loadMedia = true }: GridTileProps) {
   const isVideo = item.mediaType === 'video';
   const isProcessing = item.processingStatus != null;
-  const { resolved, sources } = useHydratedMedia(isVideo && !isProcessing ? [item.videoUrl] : []);
+  const { resolved, sources } = useHydratedMedia(loadMedia && isVideo && !isProcessing ? [item.videoUrl] : []);
   const playback = playbackUriState(item.videoUrl, resolved);
   const videoUri = isVideo && !isProcessing && playback.state === 'ready' ? playback.uri : null;
-  const hasVideoUrl = videoUri !== null;
+  const showVideo = useInViewAutoplay(loadMedia && isVisible && isVideo && !isProcessing) && videoUri !== null;
 
   const posterUri = item.posterUrl ?? item.thumbnailUrl;
+  const posterWidth = posterRequestWidth(item, cellWidth, cellHeight);
   const qualifiedViews = item.qualifiedViewCount > 0 ? item.qualifiedViewCount : item.viewCount; const [discWidth, setDiscWidth] = useState(DISC_IDLE_WIDTH); // census-media §40.14: the stamp disc's measured width
 
-  // Video ref for imperative play/pause control
-  const videoRef = useRef<InstanceType<typeof Video>>(null);
-  useInViewAutoplay(videoRef, hasVideoUrl ? isVisible : false);
   const { resizeMode, needsLetterbox, onReadyForDisplay } = useSmartVideoFit(cellWidth, cellHeight);
 
   return (
-    <Pressable
-      style={[styles.cell, { width: cellWidth, height: cellHeight }]}
-      onPress={() => onPress(item, index)}
-      accessibilityRole="button"
-      accessibilityLabel={
-        isVideo
-          ? `Video${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
-          : `Photo${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
-      }
-    >
-      {/* ── Poster image (always rendered as fallback) ───────────── */}
-      <DisplayMediaImage
-        uri={posterUri}
-        width={cellWidth}
-        height={cellHeight}
-        resizeMode="cover" fallbackBg={color.mute}
-        style={StyleSheet.absoluteFill}
-      />
+    <View style={[styles.cell, { width: cellWidth, height: cellHeight }]}>
+      <Pressable style={StyleSheet.absoluteFill}
+        onPress={() => onPress(item, index)}
+        accessibilityRole="button"
+        accessibilityLabel={
+          isVideo
+            ? `Video${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
+            : `Photo${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
+        }
+      >
+        {loadMedia && (
+          <DisplayMediaImage
+            uri={posterUri}
+            width={cellWidth}
+            height={cellHeight}
+            thumbnailWidth={posterWidth}
+            videoBackdrop={showVideo && needsLetterbox}
+            resizeMode="cover" fallbackBg={color.mute}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
 
-      {/* ── Muted looping video (only for video items with a URL) ── */}
-      {hasVideoUrl ? (
-        <>
-          {needsLetterbox ? <VideoBlurBackdrop uri={posterUri} /> : null}
+        {/* Expo applies shouldPlay on load and unloads on unmount. The poster stays
+            in place during a slow load, a failed load or a quick scroll past. */}
+        {showVideo ? (
           <Video
-            ref={videoRef}
             source={hydratedMediaSource(videoUri, sources) ?? undefined}
             style={StyleSheet.absoluteFill}
             resizeMode={resizeMode}
-            shouldPlay={false}   // imperative control via useInViewAutoplay
+            shouldPlay
             isLooping
             isMuted
             useNativeControls={false}
-            onError={() => {}}   // silent — poster already visible
+            onError={() => {}}
             onReadyForDisplay={onReadyForDisplay}
           />
-        </>
-      ) : null}
+        ) : null}
 
-      {/* ── Processing overlay (owner's uploading items) ─────────── */}
-      {isProcessing && (
-        <View style={styles.processingOverlay}>
-          <ActivityIndicator size="small" color={color.onInk} />
-          <Text style={styles.processingText} numberOfLines={1}>
-            {item.processingStatus === 'processing' ? 'Processing…' : 'Uploading…'}
-          </Text>
+        {/* ── Processing overlay (owner's uploading items) ─────────── */}
+        {isProcessing && (
+          <View style={styles.processingOverlay}>
+            <ActivityIndicator size="small" color={color.onInk} />
+            <Text style={styles.processingText} numberOfLines={1}>
+              {item.processingStatus === 'processing' ? 'Processing…' : 'Uploading…'}
+            </Text>
+          </View>
+        )}
+
+        {/* ── Top row: content-type badge (left) + place label (right) */}
+        <View style={styles.topRow} pointerEvents="none">
+          {item.contentType ? (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText} numberOfLines={1}>
+                {item.contentType}
+              </Text>
+            </View>
+          ) : null}
+          {item.locationLabel ? (
+            <View style={[styles.badge, styles.badgeRight]}>
+              <MapPin size={8} color={color.onInk} strokeWidth={2.5} />
+              <Text style={styles.badgeText} numberOfLines={1}>
+                {item.locationLabel}
+              </Text>
+            </View>
+          ) : null}
         </View>
-      )}
 
-      {/* ── Top row: content-type badge (left) + place label (right) */}
-      <View style={styles.topRow} pointerEvents="none">
-        {item.contentType ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText} numberOfLines={1}>
-              {item.contentType}
-            </Text>
-          </View>
+        {/* ── Verified location stamp — bottom-left overlay ────────── */}
+        {item.locationVerified && item.locationLabel ? (
+          <VerifiedLocationStamp
+            locationName={item.locationLabel}
+            style={[styles.verifiedStamp, { maxWidth: verifiedStampMaxWidth(cellWidth, discWidth) }]}
+          />
         ) : null}
-        {item.locationLabel ? (
-          <View style={[styles.badge, styles.badgeRight]}>
-            <MapPin size={8} color={color.onInk} strokeWidth={2.5} />
-            <Text style={styles.badgeText} numberOfLines={1}>
-              {item.locationLabel}
-            </Text>
-          </View>
-        ) : null}
-      </View>
 
-      {/* ── Verified location stamp — bottom-left overlay ────────── */}
-      {item.locationVerified && item.locationLabel ? (
-        <VerifiedLocationStamp
-          locationName={item.locationLabel}
-          style={[styles.verifiedStamp, { maxWidth: verifiedStampMaxWidth(cellWidth, discWidth) }]}
-        />
-      ) : null}
-
-      {/* ── Bottom row: duration (left) + view count (right) ──────── */}
-      <View style={styles.bottomRow} pointerEvents="none" testID="grid-tile-meta-row">
-        {isVideo && item.durationMs != null ? (
-          <Text style={styles.metaText}>{formatDuration(item.durationMs)}</Text>
-        ) : null}
-        {qualifiedViews > 0 ? (
-          <View style={styles.viewCount}>
-            <VideoIcon size={8} color={color.onInk} strokeWidth={2.5} />
-            <Text style={styles.metaText}>{formatViewCount(qualifiedViews)}</Text>
-          </View>
-        ) : null}
-      </View>
-
+        {/* ── Bottom row: duration (left) + view count (right) ──────── */}
+        <View style={styles.bottomRow} pointerEvents="none" testID="grid-tile-meta-row">
+          {isVideo && item.durationMs != null ? (
+            <Text style={styles.metaText}>{formatDuration(item.durationMs)}</Text>
+          ) : null}
+          {qualifiedViews > 0 ? (
+            <View style={styles.viewCount}>
+              <VideoIcon size={8} color={color.onInk} strokeWidth={2.5} />
+              <Text style={styles.metaText}>{formatViewCount(qualifiedViews)}</Text>
+            </View>
+          ) : null}
+        </View>
+      </Pressable>
       {/* ── Stamp-it collect button — bottom-right corner ─────────── */}
       <View style={styles.stampBtnWrapper} pointerEvents="box-none" testID="grid-tile-stamp-disc" onLayout={(e) => { const w = Math.ceil(e.nativeEvent.layout.width); setDiscWidth((prev) => (prev === w ? prev : w)); }}>
         <StampButton
@@ -181,7 +201,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
           iconSize={16} tone="onDark"
         />
       </View>
-    </Pressable>
+    </View>
   );
 }
 

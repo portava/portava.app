@@ -16,6 +16,10 @@ import {
 } from 'lucide-react-native';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
+import { lookupSavedPlaceKind } from '../../src/services/savedPlaces.ts';
+import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { needsSavedPlaceKind, savedPlacePath } from '../../src/lib/savedPlaceDestination.ts';
+import { ReminderSession } from '../../src/components/ReminderSession.tsx';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import {
@@ -30,10 +34,10 @@ const TARGET_ICON: Record<ReminderTargetType, typeof Sparkles> = {
   saved_place: Bookmark,
 };
 
-const TARGET_ROUTE: Record<Exclude<ReminderTargetType, 'custom'>, (r: Reminder) => string> = {
+const TARGET_ROUTE: Record<Exclude<ReminderTargetType, 'custom'>, (r: Reminder) => string | null> = {
   trip: (r) => `/trip/${r.targetId}`,
   plan_item: (r) => `/plan/${r.tripId}`,
-  saved_place: (r) => `/place/${r.targetId}`,
+  saved_place: (r) => savedPlacePath(r.targetId, r.savedPlaceKind),
 };
 
 const SNOOZE_OPTIONS: Array<{ label: string; minutes: number }> = [
@@ -48,6 +52,10 @@ function combineDateAndTime(date: Date, time: Date): Date {
 }
 
 export default function ReminderDetailScreen() {
+  return <ReminderSession>{current => <OpenedScreen current={current} />}</ReminderSession>;
+}
+
+function OpenedScreen({ current }: { current: () => boolean }) {
   const insets = useSafeAreaInsets();
   const { isAuthed, configured } = useSession();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -56,6 +64,18 @@ export default function ReminderDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  const lookup = React.useRef<AbortController | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [targetError, setTargetError] = useState('');
+
+  usePrivateFocusEffect(useCallback(() => {
+    setChecking(false);
+    setTargetError('');
+    return () => {
+      lookup.current?.abort();
+      lookup.current = null;
+    };
+  }, [id]));
 
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
@@ -63,10 +83,11 @@ export default function ReminderDetailScreen() {
   const [time, setTime] = useState<Date | null>(null);
 
   const load = useCallback(async () => {
-    if (!id) return;
+    if (!id || !current()) return;
     if (!configured || !isAuthed) return;
     setLoading(true);
     const r = await getReminder(id);
+    if (!current()) return;
     setReminder(r);
     if (r) {
       setTitle(r.title);
@@ -76,12 +97,35 @@ export default function ReminderDetailScreen() {
       setTime(d);
     }
     setLoading(false);
-  }, [id]);
+  }, [configured, isAuthed, id, current]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  const inFlight = React.useRef(false);
+  async function update(work: () => Promise<Reminder | null | void>) {
+    if (!current() || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      const result = await work();
+      if (!current()) return;
+      if (result === undefined) { router.back(); return; }
+      if (!result) { setReminder(null); return; }
+      setReminder(result);
+      setEditing(false);
+      if (result.status === 'upcoming' && !result.notificationId) {
+        Alert.alert('Reminder saved without an alert', 'Check notification permissions and choose a future time.');
+      }
+    } catch {
+      if (current()) Alert.alert('Could not update reminder', 'Check the reminder and try again.');
+    } finally {
+      inFlight.current = false;
+      if (current()) setBusy(false);
+    }
+  }
+
   async function handleSaveEdit() {
-    if (!reminder) return;
+    if (!reminder || !current() || busy) return;
     if (!title.trim()) {
       Alert.alert('Add a title', 'This reminder needs a title.');
       return;
@@ -95,43 +139,29 @@ export default function ReminderDetailScreen() {
       Alert.alert('That time has passed', 'Pick a date and time in the future.');
       return;
     }
-    setBusy(true);
-    const updated = await editReminder(reminder.id, {
+    await update(() => editReminder(reminder.id, {
       title: title.trim(),
       note: note.trim() || null,
       remindAt: remindAt.toISOString(),
-    });
-    setBusy(false);
-    if (updated) { setReminder(updated); setEditing(false); }
+    }));
   }
 
   async function handleSnooze(minutes: number) {
-    if (!reminder) return;
-    setBusy(true);
+    if (!reminder || !current() || busy) return;
     const newAt = new Date(Date.now() + minutes * 60_000);
-    const updated = await snoozeReminder(reminder.id, newAt.toISOString());
-    setBusy(false);
-    if (updated) setReminder(updated);
+    await update(() => snoozeReminder(reminder.id, newAt.toISOString()));
   }
 
   async function handleToggleComplete() {
-    if (!reminder) return;
-    setBusy(true);
-    const updated = reminder.status === 'upcoming'
-      ? await completeReminder(reminder.id)
-      : await reopenReminder(reminder.id);
-    setBusy(false);
-    if (updated) setReminder(updated);
+    if (!reminder || !current() || busy) return;
+    await update(() => reminder.status === 'upcoming'
+      ? completeReminder(reminder.id)
+      : reopenReminder(reminder.id));
   }
 
   function confirmDelete() {
-    if (!reminder) return;
-    const doDelete = async () => {
-      setBusy(true);
-      await deleteReminder(reminder.id);
-      setBusy(false);
-      router.back();
-    };
+    if (!reminder || !current() || busy) return;
+    const doDelete = () => update(() => deleteReminder(reminder.id));
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm('Delete this reminder? This cannot be undone.')) doDelete();
       return;
@@ -140,6 +170,32 @@ export default function ReminderDetailScreen() {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: doDelete },
     ]);
+  }
+
+  async function openTarget(item: Reminder, path: string) {
+    if (!current() || lookup.current) return;
+    if (item.targetType !== 'saved_place' || !needsSavedPlaceKind(item.targetId, item.savedPlaceKind)) {
+      router.push(path as never);
+      return;
+    }
+    const controller = new AbortController();
+    lookup.current = controller;
+    setChecking(true);
+    setTargetError('');
+    try {
+      const kind = await lookupSavedPlaceKind(item.targetId, controller.signal);
+      if (!current() || controller.signal.aborted) return;
+      const destination = kind === 'ambiguous' ? null : savedPlacePath(item.targetId, kind);
+      if (destination) router.push(destination as never);
+      else setTargetError('More than one match. Open Saved Places to choose.');
+    } catch {
+      if (current() && !controller.signal.aborted) setTargetError('Could not check this place. Tap the name to retry.');
+    } finally {
+      if (lookup.current === controller) {
+        lookup.current = null;
+        if (current()) setChecking(false);
+      }
+    }
   }
 
   if (!configured || !isAuthed) {
@@ -173,7 +229,7 @@ export default function ReminderDetailScreen() {
   }
 
   const Icon = TARGET_ICON[reminder.targetType];
-  const targetRouteFn = reminder.targetType !== 'custom' ? TARGET_ROUTE[reminder.targetType] : null;
+  const targetRoute = reminder.targetType !== 'custom' ? TARGET_ROUTE[reminder.targetType]?.(reminder) : null;
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -191,13 +247,17 @@ export default function ReminderDetailScreen() {
         {reminder.targetLabel && (
           <Pressable
             style={styles.targetRow}
-            disabled={!targetRouteFn}
-            onPress={() => { if (targetRouteFn) router.push(targetRouteFn(reminder) as any); }}
+            disabled={!targetRoute || checking}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !targetRoute || checking, busy: checking }}
+            onPress={() => { if (targetRoute) void openTarget(reminder, targetRoute); }}
           >
-            <Icon size={16} color={color.signal} />
+            {checking ? <ActivityIndicator /> : <Icon size={16} color={color.signal} />}
             <Text style={styles.targetText} numberOfLines={1}>{reminder.targetLabel}</Text>
           </Pressable>
         )}
+
+        {targetError ? <Text accessibilityRole="alert" style={styles.targetText}>{targetError}</Text> : null}
 
         {reminder.status === 'completed' && (
           <View style={styles.completedBanner}>

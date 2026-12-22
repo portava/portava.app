@@ -11,6 +11,7 @@
  * Pattern: node:test + _setTestClient(client, true)
  * Reference: src/test/collections.test.ts
  */
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -219,12 +220,12 @@ async function post(url: string, path: string, token: string, body: unknown) {
     headers: auth(token),
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function get(url: string, path: string, token: string) {
   const res = await fetch(`${url}${path}`, { headers: auth(token) });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function patch(url: string, path: string, token: string, body: unknown) {
@@ -233,7 +234,7 @@ async function patch(url: string, path: string, token: string, body: unknown) {
     headers: auth(token),
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -325,8 +326,8 @@ describe("GET /api/appeals/me", () => {
     server = await startServer(tables);
     const { status, body } = await get(server.url, "/api/appeals/me", "appellant-token");
     assert.equal(status, 200);
-    assert.equal(body.appeals.length, 2, "should only return appellant's own appeals");
-    assert.ok(body.appeals.every((a: any) => a.targetType !== undefined));
+    assert.equal(jsonRows(body.appeals).length, 2, "should only return appellant's own appeals");
+    assert.ok(jsonRows(body.appeals).every((a: any) => a.targetType !== undefined));
     assert.equal(body.page, 1);
     assert.equal(body.limit, 20);
   });
@@ -348,7 +349,7 @@ describe("GET /api/appeals/me", () => {
     const { status, body } = await get(server.url, "/api/appeals/me?limit=2&page=1", "appellant-token");
     assert.equal(status, 200);
     assert.equal(body.limit, 2);
-    assert.equal(body.appeals.length, 2);
+    assert.equal(jsonRows(body.appeals).length, 2);
     assert.equal(body.page, 1);
   });
 
@@ -372,7 +373,7 @@ describe("GET /api/appeals/me", () => {
     server = await startServer(tables);
     const { status, body } = await get(server.url, "/api/appeals/me", "appellant-token");
     assert.equal(status, 200);
-    const a = body.appeals[0];
+    const a = jsonRows(body.appeals)[0];
     assert.equal(a.targetType, "account_warning");
     assert.equal(a.targetId, TARGET_ID);
     assert.equal(a.evidenceUrl, "https://example.com/evidence");
@@ -409,7 +410,7 @@ describe("PATCH /api/appeals/:id", () => {
           updated_at: "2026-01-01T00:00:00Z",
         }],
       },
-      notifications: { rows: [] },
+      notifications: { rows: [] as Record<string, unknown>[] },
       ...extraTables,
     };
   }

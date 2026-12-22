@@ -1,3 +1,7 @@
+import { ANONYMOUS_VIEWER, currentDiscoveryScope } from '../../src/services/discoveryViewerScope.ts';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { fetchOwnedApi } from '../../src/services/ownedApiRequest.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, ScrollView, Pressable, Switch, StyleSheet, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -6,7 +10,7 @@ import { ScreenHeader } from '../../src/components/ScreenHeader';
 import { useSession } from '../../src/context/SessionContext';
 import { supabase } from '../../src/lib/supabase';
 import { color, space, type as t, radius, layout, icon, dot } from '../../src/theme/tokens';
-import { updateTelegraphChatSettings, getTelegraphChatSettings } from '../../src/services/telegraphChat';
+import { useTelegraphSettings } from '../../src/components/settings/TelegraphSettings.tsx';
 import { fetchPreferences, patchPreferences, resetLearnedPreferences } from '../../src/services/intelligence';
 import {
   deactivateAccount, requestAccountDeletion, reactivateAccount,
@@ -19,7 +23,15 @@ import { InputAssistanceSettings } from '../../src/platform/input-assistance/com
 import { KILL_SWITCH_FLAGS } from '../../src/screens/admin/featureFlags.machine';
 
 export default function Settings() {
-  const { signOut, isAuthed, configured } = useSession();
+  const scope = usePrivateSurfaceKey();
+  const { userId } = useSession();
+  return <ViewerSettings key={JSON.stringify([scope, userId])} />;
+}
+
+function ViewerSettings() {
+  const { signOut, isAuthed, configured, userId } = useSession();
+  const [owner] = useState(captureMessagingOwnerRequest);
+  const current = useCallback(() => !!owner && owner.ownerId === userId && owner.isCurrent(), [owner, userId]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [accountStatus, setAccountStatus] = useState<string | null>(null);
   // Retained deletion state and the owner recovery deadline come from the server.
@@ -30,55 +42,43 @@ export default function Settings() {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
-      const userId = data.session?.user?.id;
-      if (!userId) return;
+      if (!owner || !current() || data.session?.user?.id !== userId || !userId) return;
       supabase.from('profiles').select('role, account_status').eq('id', userId).maybeSingle().then(({ data: p }) => {
+        if (!current()) return;
         if ((p as any)?.role === 'admin') setIsAdmin(true);
         setAccountStatus((p as any)?.account_status ?? null);
       });
-      getAccountDeletionRequest().then((r) => {
+      getAccountDeletionRequest(owner).then((r) => {
+        if (!current()) return;
         if (r.ok && r.data?.pending) { setDeletionScheduledAt(r.data.scheduledAt ?? ''); setSelfRecoverableUntil(r.data.selfRecoverableUntil); }
       });
     });
-  }, []);
+  }, [owner, current, userId]);
 
   useFocusEffect(useCallback(() => {
+    if (!isAdmin || !owner || !current()) return;
     let cancelled = false;
-    async function checkKillSwitches() {
+    const checkKillSwitches = async () => {
       try {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const token = sessionData.session?.access_token;
-        if (!token) return;
-        const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-        const res = await fetch(`${apiBase}/api/admin/feature-flags`, {
-          headers: { Authorization: `Bearer ${token}` },
+        const res = await fetchOwnedApi('/api/admin/feature-flags', {
+          owner, isCurrent: () => !cancelled && current(),
         });
         if (!res.ok || cancelled) return;
         const body = await res.json();
         const flags: Array<{ flag: string; enabled: boolean }> = body?.flags ?? [];
         const count = flags.filter((f) => KILL_SWITCH_FLAGS.includes(f.flag) && f.enabled).length;
-        if (!cancelled) setKillSwitchCount(count);
+        if (!cancelled && current()) setKillSwitchCount(count);
       } catch { }
-    }
+    };
     checkKillSwitches();
     const interval = setInterval(checkKillSwitches, 60_000);
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
-  }, []));
+  }, [isAdmin, owner, current]));
 
-  const [telegraphDM, setTelegraphDM] = useState(true);
-  const [telegraphTrip, setTelegraphTrip] = useState(true);
-  const [telegraphCircle, setTelegraphCircle] = useState(true);
-  useEffect(() => {
-    getTelegraphChatSettings().then((s) => {
-      if (!s) return;
-      if (typeof s.show_telegraph_dm === 'boolean') setTelegraphDM(s.show_telegraph_dm);
-      if (typeof s.show_telegraph_trip === 'boolean') setTelegraphTrip(s.show_telegraph_trip);
-      if (typeof s.show_telegraph_circle === 'boolean') setTelegraphCircle(s.show_telegraph_circle);
-    }).catch(() => {});
-  }, []);
+  const chat = useTelegraphSettings(userId);
 
   const [prefLoading, setPrefLoading] = useState(false);
   const [prefSaving, setPrefSaving] = useState(false);
@@ -121,10 +121,12 @@ export default function Settings() {
         {
           text: 'Deactivate', style: 'destructive',
           onPress: async () => {
-            const res = await deactivateAccount();
+            if (!owner || !current()) return;
+            const res = await deactivateAccount(owner);
+            if (!current()) return;
             if (res.ok) {
               await signOut();
-              router.replace('/(auth)/sign-in');
+              if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
               Alert.alert('Error', res.message ?? 'Could not deactivate. Try again.');
             }
@@ -143,7 +145,9 @@ export default function Settings() {
         {
           text: 'Reactivate',
           onPress: async () => {
-            const res = await reactivateAccount();
+            if (!owner || !current()) return;
+            const res = await reactivateAccount(owner);
+            if (!current()) return;
             const directive = applyReactivateResult(res);
             if (directive.type === 'success') {
               setAccountStatus(directive.nextStatus);
@@ -166,7 +170,9 @@ export default function Settings() {
         {
           text: 'Request deletion', style: 'destructive',
           onPress: async () => {
-            const res = await requestAccountDeletion();
+            if (!owner || !current()) return;
+            const res = await requestAccountDeletion(owner);
+            if (!current()) return;
             if (res.ok) {
               const scheduledAt = res.data?.scheduledAt ?? null;
               // The server hides the account while the deletion is pending.
@@ -195,7 +201,9 @@ export default function Settings() {
         {
           text: 'Recover profile',
           onPress: async () => {
-            const res = await cancelAccountDeletion();
+            if (!owner || !current()) return;
+            const res = await cancelAccountDeletion(owner);
+            if (!current()) return;
             if (res.ok) {
               setDeletionScheduledAt(null);
               setAccountStatus(res.data?.accountStatus ?? 'deactivated');
@@ -278,8 +286,9 @@ export default function Settings() {
 
   async function onItem(label: string) {
     if (label === 'Log out') {
+      if (!current()) return;
       await signOut();
-      router.replace('/(auth)/sign-in');
+      if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
     } else if (label === 'Close Friends') {
       router.push('/close-friends' as any);
     } else if (label === 'Blocked accounts') {
@@ -321,16 +330,6 @@ export default function Settings() {
     }
   }
 
-  async function handleTelegraphToggle(
-    key: 'show_telegraph_dm' | 'show_telegraph_trip' | 'show_telegraph_circle',
-    value: boolean,
-  ) {
-    if (key === 'show_telegraph_dm') setTelegraphDM(value);
-    if (key === 'show_telegraph_trip') setTelegraphTrip(value);
-    if (key === 'show_telegraph_circle') setTelegraphCircle(value);
-    await updateTelegraphChatSettings({ [key]: value }).catch(() => {});
-  }
-
   const SAFETY_ITEMS = ['Blocked accounts', 'Muted accounts', 'Restricted accounts', 'Safety & Privacy', 'Safe Return history', 'Emergency Contacts'];
   const ACCOUNT_ITEMS = ['Edit profile', 'Change password', 'Notifications', 'Location settings', 'Reminders', 'Compass Preferences', 'Compass Settings', 'My Appeals',
     // Intelligence Gathering prompt-pause controls — only surfaced when capture is enabled (flag off by default).
@@ -368,44 +367,54 @@ export default function Settings() {
             Smart suggestions appear above the composer when Telegraph detects travel planning in your chats.
           </Text>
 
-          <View style={styles.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.toggleLabel}>Direct messages</Text>
-              <Text style={styles.toggleSub}>Show suggestions in 1-on-1 chats</Text>
+          {chat.status}
+          {chat.settings && <>
+            <View style={styles.toggleRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.toggleLabel}>Direct messages</Text>
+                <Text style={styles.toggleSub}>Show suggestions in 1-on-1 chats</Text>
+              </View>
+              <Switch
+                accessibilityLabel="Suggestions in direct messages"
+                value={chat.settings.show_telegraph_dm}
+                disabled={chat.disabled}
+                onValueChange={(v) => chat.change?.('show_telegraph_dm', v)}
+                trackColor={{ true: color.signal }}
+                thumbColor={color.onInk}
+              />
             </View>
-            <Switch
-              value={telegraphDM}
-              onValueChange={(v) => handleTelegraphToggle('show_telegraph_dm', v)}
-              trackColor={{ true: color.signal }}
-              thumbColor={color.onInk}
-            />
-          </View>
 
-          <View style={styles.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.toggleLabel}>Trip chats</Text>
-              <Text style={styles.toggleSub}>Show suggestions in trip group chats</Text>
+            <View style={styles.toggleRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.toggleLabel}>Trip chats</Text>
+                <Text style={styles.toggleSub}>Show suggestions in trip group chats</Text>
+              </View>
+              <Switch
+                accessibilityLabel="Suggestions in trip chats"
+                value={chat.settings.show_telegraph_trip}
+                disabled={chat.disabled}
+                onValueChange={(v) => chat.change?.('show_telegraph_trip', v)}
+                trackColor={{ true: color.signal }}
+                thumbColor={color.onInk}
+              />
             </View>
-            <Switch
-              value={telegraphTrip}
-              onValueChange={(v) => handleTelegraphToggle('show_telegraph_trip', v)}
-              trackColor={{ true: color.signal }}
-              thumbColor={color.onInk}
-            />
-          </View>
 
-          <View style={styles.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.toggleLabel}>Circle chats</Text>
-              <Text style={styles.toggleSub}>Show suggestions in circle group chats</Text>
+            <View style={styles.toggleRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.toggleLabel}>Circle chats</Text>
+                <Text style={styles.toggleSub}>Show suggestions in circle group chats</Text>
+              </View>
+              <Switch
+                accessibilityLabel="Suggestions in circle chats"
+                value={chat.settings.show_telegraph_circle}
+                disabled={chat.disabled}
+                onValueChange={(v) => chat.change?.('show_telegraph_circle', v)}
+                trackColor={{ true: color.signal }}
+                thumbColor={color.onInk}
+              />
             </View>
-            <Switch
-              value={telegraphCircle}
-              onValueChange={(v) => handleTelegraphToggle('show_telegraph_circle', v)}
-              trackColor={{ true: color.signal }}
-              thumbColor={color.onInk}
-            />
-          </View>
+          </>}
+
         </View>
 
         {/* Travel Preferences section */}
@@ -428,7 +437,10 @@ export default function Settings() {
                 <Text style={styles.prefLabel}>Interests</Text>
                 <View style={styles.chipGrid}>
                   {INTERESTS_OPTIONS.map((i) => (
-                    <Pressable key={i} style={[styles.chip, interests.includes(i) && styles.chipActive]} onPress={() => toggleInterest(i)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(interests.includes(i)) }}
+                      key={i} style={[styles.chip, interests.includes(i) && styles.chipActive]} onPress={() => toggleInterest(i)}>
                       <Text style={[styles.chipText, interests.includes(i) && styles.chipTextActive]}>{i}</Text>
                     </Pressable>
                   ))}
@@ -440,7 +452,10 @@ export default function Settings() {
                 <Text style={styles.prefLabel}>Food preferences</Text>
                 <View style={styles.chipGrid}>
                   {FOOD_OPTIONS.map((f) => (
-                    <Pressable key={f} style={[styles.chip, foodPreferences.includes(f) && styles.chipActive]} onPress={() => toggleFoodPref(f)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(foodPreferences.includes(f)) }}
+                      key={f} style={[styles.chip, foodPreferences.includes(f) && styles.chipActive]} onPress={() => toggleFoodPref(f)}>
                       <Text style={[styles.chipText, foodPreferences.includes(f) && styles.chipTextActive]}>{f}</Text>
                     </Pressable>
                   ))}
@@ -452,7 +467,10 @@ export default function Settings() {
                 <Text style={styles.prefLabel}>Nightlife preferences</Text>
                 <View style={styles.chipGrid}>
                   {NIGHTLIFE_OPTIONS.map((n) => (
-                    <Pressable key={n} style={[styles.chip, nightlifePreferences.includes(n) && styles.chipActive]} onPress={() => toggleNightlifePref(n)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(nightlifePreferences.includes(n)) }}
+                      key={n} style={[styles.chip, nightlifePreferences.includes(n) && styles.chipActive]} onPress={() => toggleNightlifePref(n)}>
                       <Text style={[styles.chipText, nightlifePreferences.includes(n) && styles.chipTextActive]}>{n}</Text>
                     </Pressable>
                   ))}
@@ -464,6 +482,8 @@ export default function Settings() {
                 <Text style={styles.prefLabel}>Travel pace</Text>
                 {PACE_OPTIONS.map((p) => (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(pace === p.value) }}
                     key={p.value}
                     style={[styles.radioRow, pace === p.value && styles.radioRowActive]}
                     onPress={() => { setPace(p.value); savePref({ pace: p.value }); }}
@@ -483,6 +503,8 @@ export default function Settings() {
                 <View style={styles.chipGrid}>
                   {GROUP_OPTIONS.map((g) => (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(groupStyle === g.value) }}
                       key={g.value}
                       style={[styles.chip, groupStyle === g.value && styles.chipActive]}
                       onPress={() => { setGroupStyle(g.value); savePref({ groupStyle: g.value }); }}
@@ -498,7 +520,10 @@ export default function Settings() {
                 <Text style={styles.prefLabel}>Preferred activity times</Text>
                 <View style={styles.chipGrid}>
                   {TIME_OPTIONS.map((tm) => (
-                    <Pressable key={tm} style={[styles.chip, prefTimes.includes(tm) && styles.chipActive]} onPress={() => toggleTime(tm)}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(prefTimes.includes(tm)) }}
+                      key={tm} style={[styles.chip, prefTimes.includes(tm) && styles.chipActive]} onPress={() => toggleTime(tm)}>
                       <Text style={[styles.chipText, prefTimes.includes(tm) && styles.chipTextActive]}>{TIME_LABELS[tm]}</Text>
                     </Pressable>
                   ))}

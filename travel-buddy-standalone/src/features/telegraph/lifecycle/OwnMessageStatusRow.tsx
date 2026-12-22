@@ -11,7 +11,7 @@
  * mistaken for a confident tick.
  */
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
 import { Check, CheckCheck, CircleHelp, Moon } from 'lucide-react-native';
 
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
@@ -53,7 +53,28 @@ export function MessageMetadata({ createdAt, editedAt, status, isGroup }: {
 }) {
   const palette = useTelegraphPalette();
   return <View testID="chat-message-metadata" style={{ alignSelf: 'flex-end', paddingTop: 4 }}>
-    <Text style={[s.text, { color: palette.mute }]}>{new Date(createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}{editedAt ? ' · edited' : ''}</Text>
+    <Text style={[s.text, { color: palette.mute }]}>{formatTime(createdAt)}{editedAt ? ' · edited' : ''}</Text>
     {status ? <OwnMessageStatusRow status={status} isGroup={isGroup} /> : null}
   </View>;
+}
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Keep the text, links and translation controls reachable without giving up message actions. */
+export function MessageTimeActions({ opener, onPress, createdAt, editedAt, showTime = true, textStyle }: {
+  opener: React.RefObject<View | null>; onPress: () => void;
+  createdAt: string; editedAt?: string | null; showTime?: boolean; textStyle: StyleProp<TextStyle>;
+}) {
+  const time = formatTime(createdAt);
+  return (
+    <Pressable ref={opener} onPress={onPress} hitSlop={8}
+      style={{ alignSelf: 'flex-end', minWidth: 44, minHeight: 28, justifyContent: 'center' }}
+      accessibilityRole="button" accessibilityLabel={`Message actions, ${time}${editedAt ? ', edited' : ''}`}>
+      <Text style={textStyle}>
+        {showTime || editedAt ? time : ''}{editedAt ? '  ·  edited' : ''}  ···
+      </Text>
+    </Pressable>
+  );
 }

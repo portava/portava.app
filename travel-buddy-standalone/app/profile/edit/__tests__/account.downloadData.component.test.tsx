@@ -14,22 +14,33 @@ import { render, screen, fireEvent, act } from '@testing-library/react-native';
 // NOTE: intentionally exhaustive — the screen only calls router.replace on log out.
 jest.mock('expo-router', () => ({ router: { replace: jest.fn(), push: jest.fn(), back: jest.fn() } }));
 
+let mockViewer = 'mira';
+const mockSignOut = jest.fn();
+const mockDelete = jest.fn();
+const mockDeactivate = jest.fn();
+jest.mock('../../../../src/services/messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../../../../src/services/messagingOwnerRequest.ts'),
+  captureMessagingOwnerRequest: () => {
+    const ownerId = mockViewer;
+    return { ownerId, sessionId: ownerId, isCurrent: () => mockViewer === ownerId, invalidate: jest.fn() };
+  },
+}));
 // NOTE: intentionally exhaustive — the screen reads the session email once.
 jest.mock('../../../../src/lib/supabase', () => ({
-  supabase: { auth: { getSession: () => Promise.resolve({ data: { session: { user: { email: 'mira@example.com' } } } }) } },
+  supabase: { auth: { getSession: () => Promise.resolve({ data: { session: { user: { id: mockViewer, email: mockViewer + '@example.com' } } } }) } },
 }));
 
 // NOTE: intentionally exhaustive — a signed-in, configured session.
 jest.mock('../../../../src/context/SessionContext', () => ({
-  useSession: () => ({ signOut: jest.fn(), isAuthed: true, configured: true }),
+  useSession: () => ({ signOut: mockSignOut, userId: mockViewer, isAuthed: true, configured: true }),
 }));
 
 // NOTE: intentionally exhaustive — the account flows the screen imports; only the status read runs on mount.
 jest.mock('../../../../src/services/profile', () => ({
   getAccountStatus: () => Promise.resolve({ ok: true, data: { accountStatus: 'active' } }),
-  deactivateAccount: jest.fn(),
+  deactivateAccount: (...args: unknown[]) => mockDeactivate(...args),
   reactivateAccount: jest.fn(),
-  requestAccountDeletion: jest.fn(),
+  requestAccountDeletion: (...args: unknown[]) => mockDelete(...args),
 }));
 
 const mockDownload = jest.fn();
@@ -54,9 +65,15 @@ jest.mock('../../../../src/hooks/useBottomInset', () => ({
 }));
 
 import AccountScreen from '../account';
+import { router } from 'expo-router';
+import { setDiscoveryViewerFromSession } from '../../../../src/services/discoveryViewerScope.ts';
 
 let alertSpy: jest.SpyInstance;
 beforeEach(() => {
+  mockViewer = 'mira';
+  mockDeactivate.mockReset().mockResolvedValue({ ok: true, data: { deactivated: true } });
+  mockDelete.mockReset().mockResolvedValue({ ok: true, data: { deletionScheduled: true } });
+  mockSignOut.mockClear();
   mockDownload.mockReset();
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
@@ -90,4 +107,52 @@ describe('Account — Download your data', () => {
     expect(mockDownload).toHaveBeenCalledTimes(1);
     await act(async () => { finish({ ok: true, sections: 39, complete: true }); });
   });
+});
+
+function confirmLast() {
+  const buttons = alertSpy.mock.calls[alertSpy.mock.calls.length - 1][2];
+  return buttons[buttons.length - 1].onPress();
+}
+
+it('retires the previous address on account switch', async () => {
+  const ui = await render(<AccountScreen />);
+  expect(await screen.findByText('mira@example.com')).toBeTruthy();
+  mockViewer = 'sam';
+  await ui.rerender(<AccountScreen />);
+  expect(screen.queryByText('mira@example.com')).toBeNull();
+  expect(await screen.findByText('sam@example.com')).toBeTruthy();
+});
+
+it('does not honor a prior account’s final delete confirmation', async () => {
+  const ui = await render(<AccountScreen />);
+  await fireEvent.press(await screen.findByLabelText('Delete account'));
+  confirmLast();
+  expect(alertSpy).toHaveBeenLastCalledWith('Are you absolutely sure?', expect.any(String), expect.any(Array));
+  mockViewer = 'sam';
+  await ui.rerender(<AccountScreen />);
+  await confirmLast();
+  expect(mockDelete).not.toHaveBeenCalled();
+});
+
+it('does not sign out the next viewer when an earlier deactivation completes', async () => {
+  mockDeactivate.mockImplementationOnce(async () => { mockViewer = 'sam'; return { ok: true, data: { deactivated: true } }; });
+  await render(<AccountScreen />);
+  await fireEvent.press(await screen.findByText('Deactivate account'));
+  await confirmLast();
+  expect(mockDeactivate).toHaveBeenCalledTimes(1);
+  expect(mockSignOut).not.toHaveBeenCalled();
+});
+
+it.each(['new-viewer', null])('routes to sign-in only when logout leaves the viewer %s', async next => {
+  jest.mocked(router.replace).mockClear();
+  mockSignOut.mockImplementationOnce(async () => { setDiscoveryViewerFromSession(next); });
+  setDiscoveryViewerFromSession(mockViewer);
+  try {
+    await render(<AccountScreen />);
+    await fireEvent.press(await screen.findByText('Log out'));
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledTimes(next ? 0 : 1);
+  } finally {
+    await act(async () => { setDiscoveryViewerFromSession(null); });
+  }
 });

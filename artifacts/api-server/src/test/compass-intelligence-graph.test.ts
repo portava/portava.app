@@ -16,6 +16,7 @@
  * Runtime: node:test + node:assert (no vitest, no real DB, no network)
  * Run: node --import tsx/esm --test src/test/compass-intelligence-graph.test.ts
  */
+import { jsonArray, jsonNumber, jsonObject, jsonString } from "./helpers/jsonResponse.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -235,7 +236,7 @@ async function api(method: string, path: string, body?: unknown, token = "valid-
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return { status: resp.status, json: await resp.json() };
+  return { status: resp.status, json: jsonObject(await resp.json()) };
 }
 
 /* ── Seed helpers ─────────────────────────────────────────────────────────── */
@@ -1231,8 +1232,8 @@ describe("graph routes", () => {
     seedTravelData(fake.store);
     const ok = await api("POST", "/compass/graph/rebuild", undefined, "admin-token");
     assert.equal(ok.status, 200);
-    assert.ok(ok.json.nodesUpserted > 0);
-    assert.ok(ok.json.edgesUpserted > 0);
+    assert.ok(jsonNumber(ok.json.nodesUpserted) > 0);
+    assert.ok(jsonNumber(ok.json.edgesUpserted) > 0);
     assert.equal(ok.json.strongestCity, "cebu"); // canonical city key
   });
 
@@ -1244,8 +1245,8 @@ describe("graph routes", () => {
     await rebuildIntelligenceGraph(fake.fakeClient);
     const ok = await api("GET", "/compass/graph/status", undefined, "admin-token");
     assert.equal(ok.status, 200);
-    assert.ok(ok.json.nodes > 0);
-    assert.ok(ok.json.edges > 0);
+    assert.ok(jsonNumber(ok.json.nodes) > 0);
+    assert.ok(jsonNumber(ok.json.edges) > 0);
     assert.ok(Array.isArray(ok.json.cities));
   });
 
@@ -1258,7 +1259,7 @@ describe("graph routes", () => {
     const unknown = await api("GET", "/compass/city-confidence?city=Nowhere");
     assert.equal(unknown.status, 200);
     assert.equal(unknown.json.tier, "thin");
-    assert.match(unknown.json.note, /Limited local data/);
+    assert.match(jsonString(unknown.json.note), /Limited local data/);
 
     seedTravelData(fake.store);
     await rebuildIntelligenceGraph(fake.fakeClient);
@@ -1559,8 +1560,8 @@ describe("cleanup — leftover non-canonical city rows", () => {
     seedTravelData(fake.store);
     const ok = await api("POST", "/compass/graph/cleanup", undefined, "admin-token");
     assert.equal(ok.status, 200);
-    assert.ok(ok.json.cleanup.nodesDeleted > 0);
-    assert.ok(ok.json.cleanup.removedCityKeys.includes("siargoa"));
-    assert.ok(ok.json.rebuild.nodesUpserted > 0);
+    assert.ok(jsonNumber(jsonObject(ok.json.cleanup).nodesDeleted) > 0);
+    assert.ok(jsonArray(jsonObject(ok.json.cleanup).removedCityKeys).includes("siargoa"));
+    assert.ok(jsonNumber(jsonObject(ok.json.rebuild).nodesUpserted) > 0);
   });
 });

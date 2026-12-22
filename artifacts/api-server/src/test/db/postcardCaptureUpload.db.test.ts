@@ -21,7 +21,7 @@ import { activateMediaRestoration, copyMediaRestorationDependency, verifyMediaRe
 import { sweepAbandonedPendingUploads, renewPendingSlot, PENDING_UPLOAD_ORPHAN_CUTOFF_MS } from '../../services/media/PendingUploadSweep.js';
 import { resetCanonicalSchemaMemo } from '../../lib/media/mediaSchemaCapability.js';
 import { resetSchemaCapabilityMemo } from '../../lib/capability/schemaCapability.js';
-import { resetHighlightSchemaMemo } from '../../services/highlights/highlightSchemaAvailability.js';
+import { resetHighlightSchemaMemo } from '../../services/highlights/highlightSchemaAvailability.js'; import { OBJECT_MISSING, storedKey } from '../helpers/storageAddress.js';
 
 const signedPaths:string[]=[];
 const signedDownloads:string[]=[];
@@ -40,7 +40,7 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
     db.client.storage.from=()=>({
       createSignedUrl:async(path:string)=>{signedDownloads.push(path);return {data:{signedUrl:`https://synthetic.invalid/download/${encodeURIComponent(path)}`},error:null};},
       createSignedUploadUrl:async(path:string)=>{signedPaths.push(path);return {data:{signedUrl:`https://synthetic.invalid/upload/${encodeURIComponent(path)}`},error:null};},
-      download:async(path:string)=>({data:bytes.has(path)?new Blob([new Uint8Array(bytes.get(path)!)]):null,error:bytes.has(path)?null:{message:'missing synthetic object'}}),
+      download:async(given:string)=>{const path=storedKey(given);return {data:bytes.has(path)?new Blob([new Uint8Array(bytes.get(path)!)]):null,error:bytes.has(path)?null:{message:'missing synthetic object'}};},
       upload:async(path:string,body:Buffer)=>{
         bytes.set(path,Buffer.from(body));storageWrites++;
         if(holdAfterStore===path){holdAfterStore=null;await db.exec(`UPDATE post_media SET moderation_status='flagged' WHERE storage_path='${path}'`);}
@@ -305,8 +305,8 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
     db.client.storage.getBucket=async (id:string)=>({data:{id,public:false},error:null} as Awaited<ReturnType<typeof getBucket>>);
     db.client.storage.from=((bucket:string)=>({
       ...from.call(db.client.storage,bucket),
-      info:async(path:string)=>{const identity=identities.get(path),body=bytes.get(path);return identity&&body?{data:{...identity,bucketId:bucket,name:path,size:body.length},error:null}:{data:null,error:{status:404,statusCode:'NoSuchKey',message:'Object not found'}};},
-      download:(path:string)=>({asStream:async()=>{const body=bytes.get(path);return {data:body?new ReadableStream<Uint8Array>({start(controller){controller.enqueue(new Uint8Array(body));controller.close();}}):null,error:body?null:{message:'missing'}};}}),
+      info:async(given:string)=>{const path=storedKey(given),identity=identities.get(path),body=bytes.get(path);return identity&&body?{data:{...identity,bucketId:bucket,name:path,size:body.length},error:null}:{data:null,error:OBJECT_MISSING};},
+      download:(given:string)=>({asStream:async()=>{const body=bytes.get(storedKey(given));return {data:body?new ReadableStream<Uint8Array>({start(controller){controller.enqueue(new Uint8Array(body));controller.close();}}):null,error:body?null:{message:'missing'}};}}),
       copy:async(path:string,destination:string)=>{assert.ok(bytes.has(path));assert.equal(bytes.has(destination),false);bytes.set(destination,Buffer.from(bytes.get(path)!));identities.set(destination,{id:randomUUID(),version:randomUUID()});return {data:{path:destination},error:null};},
       remove:async(paths:string[])=>{for(const path of paths){bytes.delete(path);identities.delete(path);}return {data:[],error:null};},
     })) as typeof from;

@@ -57,7 +57,12 @@ describe("capability registry — every entry is consumed, seeded and declared",
 
   it("has a subject (vacuity)", () => {
     assert.ok(entries.length >= 1);
-    assert.equal(capabilityFor("media_canonical_enabled"), MEDIA_CANONICAL);
+    // The registry entry is the writers' probe plus the one column only postcard completion reads.
+    assert.deepEqual(capabilityFor("media_canonical_enabled"), {
+      ...MEDIA_CANONICAL,
+      requires: { ...MEDIA_CANONICAL.requires, tables: { ...MEDIA_CANONICAL.requires.tables, post_media: { columns: ["deleted_at"] } } },
+    });
+    assert.deepEqual(Object.keys(MEDIA_CANONICAL.requires.tables), ["media_assets"], "the writers' own probe stays narrow");
     assert.equal(capabilityFor("no_such_flag"), null);
   });
 
@@ -128,6 +133,809 @@ describe("media: the wrapper is a rename over the contract, and the consumer is 
     const src = readFileSync(join(SRC, "lib", "media", "mediaSchemaCapability.ts"), "utf8");
     assert.ok(src.includes('from "../capability/schemaCapability.js"'));
     assert.ok(!src.includes('.from("media_assets")'), "a second probe implementation would drift from the first");
+  });
+});
+
+import { createHash } from "node:crypto";
+import { migrationContracts } from "../lib/capability/v2MigrationContracts.js";
+import { withV2SchemaCapability } from "../lib/capability/v2SchemaCapability.js";
+
+describe("v2 migration checks on the service client", () => {
+  const base = "https://target.invalid";
+  const url = base + "/rest/v1/";
+  const ledger = migrationContracts.map(([filename, checksum]) => ({ filename, checksum }));
+  it("binds each reviewed operation to the actual migration bytes", () => {
+    for (const [file, digest, objects] of migrationContracts) {
+      assert.ok(objects.length);
+      assert.equal(createHash("sha256").update(readFileSync(join(MIGRATIONS, file))).digest("hex"), digest, file);
+    }
+    const calls = JSON.parse(readFileSync(join(SRC, "test/fixtures/unappliedSchemaReads.json"), "utf8"));
+    const guarded = new Set(migrationContracts.flatMap(([, , operations]) => operations));
+    for (const entry of calls) if (entry.why.startsWith("The service client checks")) {
+      for (const name of entry.names) {
+        const [kind, key] = name.split(" ");
+        assert.ok(guarded.has(kind === "function" ? key + "()" : key), name);
+      }
+    }
+  });
+  const reviewedRequests: [string, string[]][] = [
+    ['4202', ['rent_buddy_bookings?select=rab_accepted_version','rent_buddy_bookings?select=rab_quote_retired',
+      'rent_buddy_bookings?select=rab_quote_version','rent_buddy_bookings?select=rab_starts_at']],
+    ['4297', ['rank_events?select=item_id,first_visible_at','rpc/discovery_save_community_place']],
+    ['4355', ['rpc/discovery_save_community_place']],
+    ['4337', ['rpc/event_manage_rsvp']],
+    ['4356', ['rpc/event_manage_rsvp']],
+    ['4357', ['rpc/event_manage_rsvp']],
+    ['4358', ['rpc/event_manage_rsvp','rpc/event_remove_cohost']],
+    ['4359', ['rpc/event_claim_offer_withdrawal_pushes']],
+    ['4360', ['rpc/publish_safe_return_starts','rpc/start_reviewed_safe_return']],
+    ['4361', ['rpc/start_reviewed_safe_return']],
+    ['4362', ['notification_dispatch_pending?select=notification_id,notice:notifications!inner(*)','rpc/notification_dispatch_start','rpc/notification_insert_unless_duplicate']],
+    ['4402', ['rpc/account_deletion_rules_ready','identity_copies_unconfirmed?select=reference']],
+    ['4403', ['rpc/account_deletion_checks_ready','rpc/account_trail_payment_open','rpc/forget_settled_identity_requests','rpc/open_account_deletion_receipts','rpc/close_account_deletion_receipt',
+      'identity_redaction_requests?select=phase','account_deletion_files_unconfirmed?select=path','account_deletion_receipt_checks?select=deletion_request_id']],
+    ['4391', ['rpc/roam_my_withdrawals']],
+    ['4395', ['rpc/trail_claim_fare_capture','rpc/trail_claim_funded_fare','rpc/trail_fare_due_releases','rpc/trail_fare_open_payments',
+      'rpc/trail_fare_operator_cancel','rpc/trail_fare_payer_told','rpc/trail_fare_pending_payers','rpc/trail_fare_unreleased']],
+    ['4405', ['rpc/rab_open_booking_chat']],
+    ['4406', ['rpc/rab_claim_ending_notices','rab_ending_notices?id=eq.x','rab_internal_holds?select=booking_id']],
+    ['4390', ['rpc/roam_issue_last_call']],
+    ['4389', ['rpc/roam_calendar']],
+    ['4388', ['rpc/roam_upcoming_panel']],
+    ['4387', ['rpc/notification_insert_unless_duplicate','push_retry_queue?select=claim_nonce']],
+    ['4392', ['rpc/rab_finance_operator','rpc/rab_reconcile_refund','rent_buddy_payment_refunds?select=first_sent_at']],
+    ['4393', ['rpc/rab_buddy_debt','rpc/rab_close_failed_refund','rpc/rab_commit_payment','rpc/rab_payout_balance','rpc/rab_payout_credits','rpc/rab_refund_covered','rpc/rab_settle_dispute',
+      'rpc/rab_standing_chargeback','rab_finance_decisions?select=id','rpc/rab_write_off_debt','rpc/rab_write_off_fare_loss','rent_buddy_booking_payments?select=loss_adjustment_minor','rent_buddy_payment_refunds?select=not_repeated_by']],
+    ['4394', ['rpc/rab_reconcile_payout']],
+    ['4364', ['rpc/event_claim_offer_withdrawal_pushes']],
+    ['4367', ['rpc/compass_commit_memory']],
+    ['4376', ['rpc/account_deletion_terminal_ready','rpc/remove_account_media_asset']],
+    ['4377', ['rpc/memory_public_feed_scoped']],
+    ['4378', ['rpc/account_deletion_terminal_ready','rpc/erase_account_post','rpc/erase_account_post_comments','rpc/prepare_account_auth_deletion']],
+    ['4379', ['rpc/accept_generated_visual']],
+    ['4386', ['rpc/rab_payout_balance','rpc/rab_payout_credits',
+      'rent_buddy_monthly_payouts?select=gross_minor', 'rent_buddy_monthly_payouts?select=adjustment_minor',
+      'rent_buddy_monthly_payouts?select=minimum_minor', 'rent_buddy_monthly_payouts?select=resolution']],
+  ];
+  for (const [prefix, paths] of reviewedRequests) {
+    it(`checks the ${prefix} dependency before sending integrated requests`, async () => {
+      for (const mode of ['missing', 'wrong', 'unknown', 'verified']) {
+        const sent: string[] = [];
+        let reads = 0;
+        const guarded = withV2SchemaCapability(base, async input => {
+          const path = input instanceof Request ? input.url : String(input);
+          if (path.includes('schema_migration_ledger')) {
+            reads++;
+            if (mode === 'unknown') throw Error('Synthetic ledger unavailable');
+            return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix + '_') && mode !== 'verified'
+              ? mode === 'missing' ? [] : [{...row, checksum: 'mismatch'}] : [row]));
+          }
+          sent.push(path);
+          return Response.json([]);
+        });
+        // Use the service client's URL + init form so the requests actually
+        // overlap even when the ledger immediately rejects. A Request body
+        // clone may finish after that failure, starting a legitimate retry.
+        const replies = await Promise.all(paths.map(path => guarded(url + path,
+          path.startsWith('rpc/') ? {method:'POST', body:'{}'} : {})));
+        for (const [i,response] of replies.entries()) {
+          assert.equal(response.status, mode === 'verified' ? 200 : 503, `${mode} ${paths[i]}`);
+        }
+        assert.deepEqual(sent, mode === 'verified' ? paths.map(path => url + path) : [], mode);
+        assert.equal(reads, 1);
+        // A schema problem must not disable unrelated legacy reads or updates.
+        for (const path of ['rank_events?select=served_at', 'rent_buddy_bookings?select=booking_date', 'notifications?select=read_at'])
+          assert.equal((await guarded(url + path)).status, 200);
+        assert.equal(reads, 1);
+      }
+    });
+  }
+  it("checks admission on Going while preserving removals under the same management authority", async () => {
+    for (const missing of ['4337_', '4356_', '4357_', '4358_']) {
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.filter(row => !row.filename.startsWith(missing)));
+        return Response.json({});
+      });
+      for (const [action, status] of [['remove', null], ['status', 'cant_go'], ['status', 'going'], ['other', null]]) {
+        const request = new Request(url + 'rpc/event_manage_rsvp', {
+          method: 'POST', body: JSON.stringify({p_action: action, p_status: status}),
+        });
+        const allowed = missing !== '4358_' && (action === 'remove' || status === 'cant_go');
+        assert.equal((await guarded(request)).status, allowed ? 200 : 503);
+      }
+    }
+  });
+  it("requires the exact post entity migration before reading or saving links", async () => {
+    for (const method of ["GET","POST"]) for (const mode of ["missing", "wrong", "unreadable", "verified"]) {
+      let sent = 0;
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger")) {
+          if (mode === "unreadable") throw new Error("ledger unavailable");
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4375_") && mode !== "verified"
+            ? mode === "missing" ? [] : [{ ...row, checksum: mode }] : [row]));
+        }
+        sent++;
+        return Response.json("written");
+      });
+      const response = await guarded(url + "post_entity_mentions", { method, body: method === "POST" ? "[]" : undefined });
+      assert.equal(response.status, mode === "verified" ? 200 : 503);
+      assert.equal(sent, mode === "verified" ? 1 : 0);
+    }
+  });
+  it("holds the push retry claim and the in-app notice behind 4387, and leaves enqueueing open", async () => {
+    for (const mode of ["missing", "wrong", "verified"]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4387_") && mode !== "verified"
+            ? mode === "missing" ? [] : [{ ...row, checksum: mode }] : [row]));
+        sent.push(String(input));
+        return Response.json([]);
+      });
+      const call = async (path: string, method: string, body: unknown) => (await guarded(url + path, { method, body: JSON.stringify(body) })).status;
+      const expected = mode === "verified" ? 200 : 503;
+      // The bodies PushRetryQueue.processQueue and insertInAppNotice send.
+      assert.equal(await call("push_retry_queue?status=eq.queued&select=*", "PATCH", { status: "processing", claim_nonce: "n" }), expected);
+      assert.equal(await call("rpc/notification_insert_unless_duplicate", "POST", { p_row: {}, p_fence: [] }), expected);
+      assert.equal(sent.length, mode === "verified" ? 2 : 0, "a refused write never reaches the database");
+      assert.equal(await call("push_retry_queue", "POST", { status: "queued", attempt_count: 1 }), 200);
+    }
+  });
+  it("requires the exact Telegraph receipt before writing a request introduction", async () => {
+    for (const mode of ["missing", "wrong", "unreadable", "verified"]) {
+      let sent = 0;
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger")) {
+          if (mode === "unreadable") throw new Error("ledger unavailable");
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4352_") && mode !== "verified"
+            ? mode === "missing" ? [] : [{ ...row, checksum: mode }] : [row]));
+        }
+        sent++;
+        return Response.json("written");
+      });
+      const response = await guarded(url + "rpc/telegraph_request_introduction", { method: "POST", body: "{}" });
+      assert.equal(response.status, mode === "verified" ? 200 : 503);
+      assert.equal(sent, mode === "verified" ? 1 : 0);
+    }
+  });
+  it("requires verified filing status while keeping consent and offer inspection available", async () => {
+    for (const mode of ["missing", "old", "current"]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4351_") && mode !== "current"
+            ? mode === "missing" ? [] : [{ ...row, checksum: mode }] : [row]));
+        sent.push(String(input));
+        return Response.json({});
+      });
+      for (const op of ["status", "file", undefined]) {
+        const request = new Request(url + "rpc/roam_recovery_action", { method: "POST", body: JSON.stringify({ op }) });
+        assert.equal((await guarded(request)).status, mode === "current" ? 200 : 503);
+      }
+      assert.equal(sent.length, mode === "current" ? 3 : 0);
+      for (const op of ["inspect", "consent", "revoke_grant", "release", "open"])
+        assert.equal((await guarded(url + "rpc/roam_recovery_action", {method:"POST", body:JSON.stringify({op})})).status, 200);
+    }
+  });
+  it("holds every Buddy answer behind its write-deadline owner without stranding a release or a fence", async () => {
+    for (const [prefix, answers] of [
+      ["4372_", [["rab_answer_open_request", "accept"], ["rab_answer_open_request", "decline"], ["rab_suggest_booking_changes"]]],
+      ["4373_", [["rab_quote_action", "accept"], ["rab_quote_action", "withdraw"], ["rab_quote_action", "confirm"], ["rab_quote_action"],
+        ["rab_owner_action", "execute"], ["rab_plan_accept"], ["rab_plan_confirm"], ["rab_plan_confirm_selection"]]],
+      ["4374_", [["rab_owner_action", "execute"], ["rab_plan_accept"], ["rab_plan_confirm"], ["rab_plan_confirm_selection"], ["rab_accept_team_role"],
+        ["rab_answer_open_request", "accept"], ["rab_answer_open_request", "decline"]]],
+    ] as [string, [string, string?][]][]) for (const mode of ["missing", "old", "current"]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix) && mode !== "current"
+            ? mode === "missing" ? [] : [{ ...row, checksum: mode }] : [row]));
+        sent.push(input instanceof Request ? input.url : String(input));
+        return Response.json({});
+      });
+      const post = (name: string, p_action?: string) =>
+        guarded(new Request(url + "rpc/" + name, { method: "POST", body: JSON.stringify({ p_action }) }));
+      for (const [name, action] of answers)
+        assert.equal((await post(name, action)).status, mode === "current" ? 200 : 503, `${prefix} ${mode} ${name} ${action}`);
+      assert.equal(sent.length, mode === "current" ? answers.length : 0, "a refused answer never reaches the database");
+      for (const [name, action] of [["rab_quote_action", "release"], ["rab_owner_action", "read"], ["rab_owner_action", "fence"], ["rab_replay_quote_action", "accept"]] as const)
+        assert.equal((await post(name, action)).status, 200, `${name} ${action}`);
+    }
+  });
+  it("holds delivery behind the inbox receipt migration without blocking Roam admission", async () => {
+    for (const mode of ["missing", "mismatch", "current"]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4350_") && mode !== "current"
+            ? mode === "missing" ? [] : [{ ...row, checksum: "old" }] : [row]));
+        sent.push(String(input));
+        return Response.json({});
+      });
+      const rpc = (name: string, op: string) =>
+        guarded(url + "rpc/" + name, { method: "POST", body: JSON.stringify({ op }) });
+      for (const op of ["claim_app_inbox", "accepted", "suppressed"])
+        assert.equal((await rpc("roam_delivery_step", op)).status, mode === "current" ? 200 : 503);
+      for (const op of ["lookup", "settle"])
+        assert.equal((await rpc("roam_inbox_delivery", op)).status, mode === "current" ? 200 : 503);
+      assert.equal(sent.length, mode === "current" ? 5 : 0);
+      assert.equal((await rpc("roam_admission_command", "withdraw")).status, 200);
+    }
+  });
+  it("does not execute any unverified call, including embeds, computed fields and batch writes", async () => {
+    let probes = 0;
+    const guarded = withV2SchemaCapability(base, async (input, init) => {
+      assert.equal(new URL(String(input)).pathname, "/rest/v1/schema_migration_ledger");
+      assert.equal(init?.body, undefined);
+      assert.equal(new Headers(init?.headers).get("prefer"), null);
+      probes++;
+      return Response.json(ledger.map(row => ({ ...row, checksum: "backfill" })));
+    });
+    const operations = [
+      guarded(url + "trip_opportunity_place_reviews?select=place_id,opening_hours"),
+      guarded(url + "rpc/event_menu_kernel_add", { method: "POST", body: "{}" }),
+      guarded(url + "rab_appointment_notices?select=id"),
+      guarded(url + "rent_buddy_reviews?select=*,policy:rab_review_policies(version)"),
+      guarded(url + "hidden_gems?roam_gem_place_key=in.(a)"),
+      guarded(url + "rent_buddy_bookings", { method: "POST", headers: { prefer: "return=minimal" },
+        body: JSON.stringify([{}, { reviewed_total_minor: 500 }]) }),
+    ];
+    for (const res of await Promise.all(operations)) assert.equal(res.status, 503);
+    assert.equal(probes, 1);
+  });
+  it("guards invitation decisions and return history while leaving unrelated requests alone", async () => {
+    for (const prefix of ["4325_","4326_","4327_","4328_","4329_"]) {
+      for (const mode of ["missing","wrong","present"]) {
+        const sent:string[]=[];
+        let probes=0;
+        const guarded=withV2SchemaCapability(base,async input=>{
+          const path=input instanceof Request ? input.url : String(input);
+          if(path.includes("schema_migration_ledger")) {
+            probes++;
+            return Response.json(ledger.flatMap(row=>row.filename.startsWith(prefix) && mode!=="present"
+              ? mode==="missing" ? [] : [{...row,checksum:"old"}] : [row]));
+          }
+          sent.push(path);
+          return Response.json({});
+        });
+        const kernel=(type:string)=>new Request(url+"rpc/trip_kernel_execute",{
+          method:"POST",body:JSON.stringify({p_command:{type,payload:{}}}),
+        });
+        for (const input of [kernel("ADD_PLAN"),kernel("UPDATE_TRIP"),url+"message_thread_members?select=left_at,visible_from_at"])
+          assert.equal((await guarded(input)).status,200);
+        assert.equal(probes,0);
+        sent.length=0;
+        const required=mode==="present"?200:503;
+        for(const name of ["trip_invitation_response_once","trip_open_return_invite","trip_legacy_invitation_response"])
+          assert.equal((await guarded(url+"rpc/"+name,{method:"POST",body:"{}"})).status,required,prefix+name);
+        if (required===503) assert.deepEqual(sent,[]);
+        for(const type of ["INVITE_PARTICIPANT","ADD_PARTICIPANT","ACCEPT_INVITE","DECLINE_INVITE","REMOVE_PARTICIPANT"])
+          assert.equal((await guarded(kernel(type))).status,required,prefix+type);
+        assert.equal((await guarded(url+"rpc/trip_kernel_execute",{method:"POST",body:"{"})).status,required);
+        const expected=prefix==="4329_"?required:200;
+        const member=url+"message_thread_members";
+        for(const input of [member+"?select=user_id,trip_return_from_at",member+"?or=(left_at.is.null,trip_access_ended_at.not.is.null)",
+          new Request(member,{method:"PATCH",body:JSON.stringify({trip_access_ended_at:null})}),
+          url+"message_threads?select=members:message_thread_members(user_id,trip_return_from_at)"])
+          assert.equal((await guarded(input)).status,expected,prefix+mode);
+        assert.equal(probes,1);
+        if (expected===503) assert.deepEqual(sent,[]);
+      }
+    }
+  });
+  it("isolates Compass withdrawal, postcard retries, group presence and rejoined share history by their own migration receipts",async()=>{
+    const checks=[
+      {prefix:"4329_",requests:[["GET","message_thread_members?select=user_id,joined_at,left_at,trip_return_from_at,visible_from_sequence,visible_until_sequence"]]},
+      {prefix:"4345_",requests:[["POST","rpc/compass_note_visible"]]},
+      {prefix:"4338_",requests:[["POST","rpc/create_postcard_once"]]},
+      {prefix:"4339_",requests:[["POST","rpc/admit_group_call"],["POST","rpc/end_empty_group_call"],
+        ["GET","call_participants?select=join_id_required"],["GET","call_participants?select=status,join_id"],
+        ["PATCH","call_participants?join_id=is.null"],["PATCH","call_participants?join_id=eq.123"]]},
+    ] as const;
+    for (const {prefix} of checks) for (const mode of ["missing","mismatch","unreadable","present"]) {
+      const sent:string[]=[];
+      const guarded=withV2SchemaCapability(base,async input=>{
+        const path=input instanceof Request?input.url:String(input);
+        if (path.includes("schema_migration_ledger")) {
+          if (mode==="unreadable") return new Response(null,{status:503});
+          return Response.json(ledger.flatMap(row=>row.filename.startsWith(prefix) && mode!=="present"
+            ? mode==="missing"?[]:[{...row,checksum:"wrong"}]:[row]));
+        }
+        sent.push(path);
+        return Response.json({});
+      });
+      for(const group of checks) for(const [method,path] of group.requests) {
+        const blocked=mode==="unreadable" || (mode!=="present" && prefix===group.prefix);
+        const before=sent.length;
+        const result=await guarded(new Request(url+path,{method,...(method==="GET"?{}:{body:"{}"})}));
+        assert.equal(result.status,blocked?503:200,prefix+mode+path);
+        assert.equal(sent.length-before,blocked?0:1);
+      }
+      for(const path of ["posts?select=id","message_thread_members?select=user_id,left_at","call_participants?select=role,status"])
+        assert.equal((await guarded(url+path)).status,200);
+    }
+  });
+  it("checks the optional reader and its group, catalog and Trail owners before reading private options", async () => {
+    for (const prefix of ["4265_", "4267_", "4268_", "4269_", "4275_", "4277_", "4288_", "4340_", "4278_", "4296_", "4308_", "4342_"]) {
+      for (const mode of ["missing","mismatch","present"]) {
+        const forwarded:string[]=[];
+        const guarded=withV2SchemaCapability(base,async input=>{
+          if (String(input).includes("schema_migration_ledger")) return Response.json(ledger.flatMap(row=>
+            row.filename.startsWith(prefix) && mode!=="present"
+              ? mode==="missing" ? [] : [{...row,checksum:"wrong"}] : [row]));
+          forwarded.push(String(input));
+          return Response.json({});
+        });
+        const status=mode==="present"?200:503;
+        const rpc=(name:string)=>guarded(url+"rpc/"+name,{method:"POST",body:"{}"});
+        assert.equal((await rpc("reviewed_trail_option_bookings")).status,status,prefix+mode);
+        assert.equal(forwarded.length,status===200?1:0);
+        const linkedOnly=["4278_","4296_","4308_","4342_"].includes(prefix);
+        assert.equal((await rpc("reviewed_trail_options")).status,linkedOnly?200:status,prefix+mode);
+        if(prefix==="4340_" || prefix==="4342_") {
+          assert.equal((await rpc("ready_whole_trail")).status,200);
+          assert.equal((await rpc("trip_group_review_action")).status,200);
+        }
+      }
+    }
+  });
+  it("gates disputed fare reads and recording independently of group review withdrawal",async()=>{
+    for(const mode of ["missing","mismatch","present"]) {
+      const guarded=withV2SchemaCapability(base,async input=>{
+        if(String(input).includes("schema_migration_ledger")) return Response.json(ledger.flatMap(row=>
+          row.filename.startsWith("4320_") && mode!=="present"
+            ? mode==="missing"?[]:[{...row,checksum:"wrong"}]:[row]));
+        return Response.json({});
+      });
+      const rpc=(name:string)=>guarded(url+"rpc/"+name,{method:"POST",body:"{}"});
+      for(const op of ["trail_fare_instruction","trail_record_fare_dispute"]) {
+        assert.equal((await rpc(op)).status,mode==="present"?200:503);
+      }
+      assert.equal((await rpc("trip_group_review_action")).status,200);
+    }
+  });
+  it("requires checked event evidence for both shadow readers and opt-ins while retaining ordinary reviews and withdrawal",async()=>{
+    for(const prefix of ["4336_","4341_"]) for (const mode of ["missing","mismatch","present"]) {
+      const sent:string[]=[];
+      const guarded=withV2SchemaCapability(base,async input=>{
+        const path=input instanceof Request?input.url:String(input);
+        if(path.includes("schema_migration_ledger")) return Response.json(ledger.flatMap(row=>
+          row.filename.startsWith(prefix) && mode!=="present" ? mode==="missing"?[]:[{...row,checksum:"changed"}] : [row]));
+        sent.push(path);
+        return Response.json({});
+      });
+      const status=mode==="present"?200:503;
+      const rpc=(name:string,body:object)=>guarded(new Request(url+"rpc/"+name,{method:"POST",body:JSON.stringify(body)}));
+      for(const name of ["read_discovery_menu_shadow","read_event_menu_shadow","event_menu_qualified_signals"])
+        assert.equal((await rpc(name,{})).status,status);
+      for(const name of ["publish_event_menu","publish_menu_creator_review"])
+        assert.equal((await rpc(name,{p_kind:name==="publish_event_menu"?"source":"event",p:{evidence_source:"qualified_actions"}})).status,status);
+      assert.equal(sent.length,status===200?5:0);
+      assert.equal((await rpc("publish_event_menu",{p_kind:"withdraw",p:{}})).status,200);
+      assert.equal((await rpc("publish_event_menu",{p_kind:"source",p:{trend_bp:0,exposures:0,successes:0}})).status,200);
+      assert.equal((await rpc("publish_menu_creator_review",{p_kind:"trail",p:{reviewed_creator:"owner"}})).status,200);
+    }
+  });
+
+  it("requires the current audience checks for event lists and every attributed mutation", async () => {
+    for (const mode of ["missing", "mismatch", "present"]) {
+      let forwarded = 0;
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger")) return Response.json(ledger.flatMap(row =>
+          row.filename.startsWith("4336_") && mode !== "present" ?
+            mode === "missing" ? [] : [{ ...row, checksum: "outdated" }] : [row]));
+        forwarded++;
+        return Response.json({});
+      });
+      for (const method of ["legacy_list", "legacy_action", "owned_save", "kernel_add", "legacy_add"]) {
+        const response = await guarded(url + "rpc/event_menu_" + method, { method: "POST", body: "{}" });
+        assert.equal(response.status, mode === "present" ? 200 : 503, mode + method);
+      }
+      assert.equal(forwarded, mode === "present" ? 5 : 0);
+      assert.equal((await guarded(url + "events?select=id")).status, 200);
+    }
+  });
+
+  for (const prefix of ["4309_", "4323_", "4330_"]) {
+    it("keeps Roam effects closed without the " + prefix.slice(0, 4) + " receipt, including stale checksums", async () => {
+      for (const mismatch of [false, true]) {
+        const sent: string[] = [];
+        const guarded = withV2SchemaCapability(base, async input => {
+          const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+          if (path.endsWith("/schema_migration_ledger")) {
+            return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix)
+              ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
+          }
+          sent.push(path);
+          return Response.json({});
+        });
+        const rpc = (name:string, op?:string) => guarded(url+"rpc/"+name,{method:"POST",body:JSON.stringify({op})});
+        for (const op of ["delegate","reserve","execute"])
+          assert.equal((await rpc("roam_coordinate",op)).status,503,op);
+        for (const name of ["roam_core_enqueue","roam_core_claim","trail_enqueue_mixed","trail_mixed_claim","trail_mixed_effect_permit"])
+          assert.equal((await rpc(name)).status,503,name);
+        if (prefix==="4330_") {
+          for (const op of ["propose", "consent", "submit"])
+            assert.equal((await rpc("roam_trip_action", op)).status, 503, op);
+          assert.equal((await rpc("roam_trip_action")).status, 503);
+        }
+        if (prefix==="4309_") assert.equal((await rpc("roam_core_finish_outcome")).status,503);
+        assert.deepEqual(sent,[]);
+        for (const op of ["undelegate","fence"])
+          assert.equal((await rpc("roam_coordinate",op)).status,200,op);
+        if (prefix==="4330_") {
+          for (const op of ["read","revoke"]) {
+            const request = new Request(url+"rpc/roam_trip_action", {method:"POST", body:JSON.stringify({op})});
+            assert.equal((await guarded(request)).status,200,op);
+          }
+          assert.equal((await guarded(url+"rpc/roam_admission_command",{method:"POST",body:JSON.stringify({p_command:{action:"withdraw"}})})).status,200);
+        }
+        assert.equal((await rpc("trail_mixed_status")).status,200);
+      }
+    });
+  }
+  it("preserves a withdrawal request body and rejects ambiguous or overridden operations on an old schema", async () => {
+    const sent: string[] = [];
+    const guarded = withV2SchemaCapability(base, async input => {
+      if (!(input instanceof Request)) return Response.json(ledger.filter(row => !row.filename.startsWith("4323_")));
+      sent.push(await input.text());
+      return Response.json({});
+    });
+    const make = (body: string) => new Request(url + "rpc/roam_coordinate", { method: "POST", body });
+    const withdrawal = JSON.stringify({ op: "undelegate" });
+    assert.equal((await guarded(make(withdrawal), { body: JSON.stringify({ op: "execute" }) })).status, 503);
+    for (const payload of ["", "{", "null", "{}", '[{"op":"fence"}]', '{"op":"reserve"}']) {
+      assert.equal((await guarded(make(payload))).status, 503);
+    }
+    assert.equal((await guarded(make(withdrawal))).status, 200);
+    assert.deepEqual(sent, [withdrawal]);
+  });
+  it("reads the bounded ledger through the newest required migration and preserves the earlier owner checks", async () => {
+    let probes = 0;
+    const guarded = withV2SchemaCapability(base, async input => {
+      const request = new URL(String(input));
+      if (request.pathname.endsWith("/schema_migration_ledger")) {
+        probes++;
+        const range = /^\(filename\.gte\.(\d+),filename\.lt\.(\d+)\)$/.exec(request.searchParams.get("and") ?? "");
+        assert.ok(range);
+        const maximum = Number(request.searchParams.get("limit"));
+        assert.ok(maximum >= Number(range[2])-Number(range[1]) && maximum <= 1000);
+        return Response.json(ledger.filter(row=>row.filename >= range[1]! && row.filename < range[2]!).slice(0,maximum));
+      }
+      return Response.json({});
+    });
+    assert.equal((await guarded(url+"rpc/roam_coordinate",{method:"POST",body:'{"op":"execute"}'})).status,200);
+    assert.equal(probes,1);
+    const missing = withV2SchemaCapability(base, async () => Response.json(ledger.filter(row=>!row.filename.startsWith("4245_"))));
+    assert.equal((await missing(url+"rpc/roam_coordinate",{method:"POST",body:'{"op":"undelegate"}'})).status,503);
+  });
+  for (const [prefix, paths] of [
+    ["4354_", ["trail_claim_fare_capture", "trail_claim_funded_fare", "trail_service_evidence"]],
+    ["4369_", ["trail_enqueue_mixed", "trail_mixed_claim", "trail_mixed_register", "trail_mixed_status"]],
+  ] as const) {
+    it("requires the " + prefix.slice(0, 4) + " replacement contract while keeping withdrawal available", async () => {
+      for (const mismatch of [false, true]) {
+        const sent: string[] = [];
+        const guarded = withV2SchemaCapability(base, async input => {
+          if (String(input).includes("schema_migration_ledger"))
+            return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix)
+              ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
+          sent.push(String(input));
+          return Response.json({});
+        });
+        const rpc = (name: string) => guarded(url + "rpc/" + name, { method: "POST", body: "{}" });
+        for (const name of paths)
+          assert.equal((await rpc(name)).status, 503, name);
+        assert.deepEqual(sent, []);
+        assert.equal((await guarded(url + "rpc/roam_admission_command", {
+          method: "POST", body: JSON.stringify({ p_command: { action: "withdraw" } }),
+        })).status, 200);
+      }
+    });
+  }
+  for (const prefix of ["4385_", "4395_"]) it(`refuses to open, hold or capture a Trail payment without ${prefix.slice(0, 4)}, before anything is sent, and keeps every way out`, async () => {
+    for (const mismatch of [false, true]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix)
+            ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
+        sent.push(input instanceof Request ? input.url : String(input));
+        return Response.json({});
+      });
+      const rpc = async (name: string, payload: unknown, whole = false) => {
+        const init = { method: "POST", body: typeof payload === "string" ? payload : JSON.stringify(payload) };
+        return (await (whole ? guarded(new Request(url + "rpc/" + name, init)) : guarded(url + "rpc/" + name, init))).status;
+      };
+      for (const whole of [false, true]) {
+        for (const p of [{ instruction: "i", purpose: "hold" }, { instruction: "i" }, { instruction: null }, [], null]) {
+          assert.equal(await rpc("trail_claim_funded_fare", { p }, whole), 503, JSON.stringify(p));
+          assert.equal(await rpc("trail_claim_fare_capture", { p }, whole), 503, JSON.stringify(p));
+        }
+        for (const malformed of ["", "{", "null", "{}"]) assert.equal(await rpc("trail_claim_funded_fare", malformed, whole), 503, malformed);
+      }
+      assert.deepEqual(sent, []);
+      for (const whole of [false, true]) assert.equal(await rpc("trail_claim_funded_fare", { p: { version: "v", quote: "q" } }, whole), 200, "a reservation of limits names no payment");
+      for (const op of ["history", "page", "budget", "authorize", "withdraw", "request_cancel", "request_void"]) assert.equal(await rpc("trail_fare_instruction", { op }), 200, op);
+      for (const op of ["read", "withdraw", "withdraw_payment", "decline_payment"]) assert.equal(await rpc("trail_review_action", { op }), 200, op);
+      for (const name of ["trail_link_fare_intent", "trail_record_fare_release", "trail_fare_credit"]) assert.equal(await rpc(name, {}), 200, name);
+    }
+  });
+  for (const prefix of ["4331_", "4332_", "4353_", "4368_"]) {
+    it("requires the " + prefix.slice(0, 4) + " admission proof contract for the corresponding recovery paths", async () => {
+      for (const mismatch of [false,true]) {
+        const writes:string[]=[];
+        const guarded=withV2SchemaCapability(base,async input=>{
+          if(String(input).includes("schema_migration_ledger"))
+            return Response.json(ledger.flatMap(row=>row.filename.startsWith(prefix)
+              ? mismatch ? [{...row,checksum:"old"}] : [] : [row]));
+          writes.push(String(input));
+          return Response.json({});
+        });
+        const rpc=(name:string,op?:string)=>guarded(url+"rpc/"+name,{method:"POST",body:JSON.stringify({op})});
+        for(const name of ["trail_mixed_register","trail_enqueue_mixed","trail_mixed_claim","trail_mixed_effect_permit","trail_mixed_status","trail_departure_facts"])
+          assert.equal((await rpc(name)).status,503,name);
+        assert.deepEqual(writes,[]);
+        if (prefix === "4353_" || prefix === "4368_") {
+          for (const op of ["reserve", "execute"]) assert.equal((await rpc("roam_coordinate",op)).status,503,op);
+          assert.equal((await rpc("roam_trip_action","submit")).status,503);
+          assert.deepEqual(writes,[]);
+          for (const op of ["read","consent","revoke"]) assert.equal((await rpc("roam_trip_action",op)).status,200,op);
+        }
+        for(const name of ["roam_core_enqueue","roam_core_claim","roam_core_finish","roam_core_finish_outcome"])
+          assert.equal((await rpc(name)).status,prefix==="4331_"?503:200,name);
+        for(const op of ["undelegate","fence","reconcile"])
+          assert.equal((await rpc("roam_coordinate",op)).status,200,op);
+        assert.equal((await guarded(url+"rpc/roam_admission_command",{method:"POST",body:JSON.stringify({p_command:{action:"withdraw"}})})).status,200);
+      }
+    });
+  }
+  it("requires current roster protection for admission, discovery and dispatch while preserving withdrawal", async () => {
+    for (const mismatch of [false, true]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4343_")
+            ? mismatch ? [{...row, checksum:"old"}] : [] : [row]));
+        sent.push(String(input));
+        return Response.json({});
+      });
+      const rpc = (name: string, payload: unknown = {}) =>
+        guarded(url+"rpc/"+name, {method:"POST", body:JSON.stringify(payload)});
+      for (const name of ["roam_activity_page","roam_activity_snapshot","roam_admission_command","roam_compass_outings","roam_coordinate","roam_core_claim","roam_core_enqueue","roam_group_upload","roam_open_activity","roam_people_peers","roam_trip_action","roam_trip_panel","roam_viewer_trips","roam_watch_trip_choice","roam_watch_trips","trail_departure_facts","trail_enqueue_mixed","trail_mixed_claim","trail_mixed_effect_permit","trail_mixed_register"]) {
+        assert.equal((await rpc(name)).status,503,name);
+      }
+      for (const op of ["reserve","execute","delegate","review"])
+        assert.equal((await rpc("roam_coordinate",{op})).status,503);
+      for (const op of ["read","consent","submit"])
+        assert.equal((await rpc("roam_trip_action",{op})).status,503);
+      for (const action of ["approve","offer","accept_move","checkin","take_offer"])
+        assert.equal((await rpc("roam_admission_command",{op:"withdraw",p_command:{action}})).status,503);
+      assert.deepEqual(sent,[]);
+      for (const op of ["fence","undelegate","reconcile"])
+        assert.equal((await rpc("roam_coordinate",{op})).status,200);
+      assert.equal((await rpc("roam_trip_action",{op:"revoke"})).status,200);
+      assert.equal((await rpc("roam_watch_trip_choice",{op:"clear"})).status,200);
+      for (const action of ["withdraw","end","pause","unpublish","revoke_cohost"])
+        assert.equal((await rpc("roam_admission_command",{p_command:{action}})).status,200);
+      assert.equal((await rpc("roam_core_finish_outcome")).status,200);
+    }
+  });
+  it("requires the title history check for new reviews and approvals without blocking withdrawals", async () => {
+    for (const mismatch of [false,true]) {
+      const forwarded: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4349_")
+            ? mismatch ? [{...row,checksum:"old"}] : [] : [row]));
+        forwarded.push(String(input));
+        return Response.json({});
+      });
+      const rpc=(name:string,body:string)=>guarded(url+"rpc/"+name,{method:"POST",body});
+      const review=(op:string)=>rpc("trail_review_action",JSON.stringify({op}));
+      assert.equal((await rpc("open_trail_itinerary","{}")).status,503);
+      for (const op of ["allocate","share","approve","approve_attendance","approve_payment","other"])
+        assert.equal((await review(op)).status,503,op);
+      assert.equal((await rpc("trail_review_action","{")).status,503);
+      assert.deepEqual(forwarded,[]);
+      for (const op of ["read","withdraw","withdraw_payment","withdraw_attendance","decline_payment","decline_attendance"])
+        assert.equal((await review(op)).status,200,op);
+      assert.equal((await rpc("trail_reconcile_fare_credit","{}")).status,200);
+      assert.equal(forwarded.length,7);
+    }
+  });
+  it("requires the dispatch and host checks to acquire seats while preserving stop and receipt recovery", async () => {
+    for (const prefix of ["4333_", "4348_", "4353_", "4368_"]) for (const mismatch of [false,true]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix)
+            ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
+        sent.push(String(input));
+        return Response.json({});
+      });
+      const rpc = (name: string, body: unknown) =>
+        guarded(url+"rpc/"+name, {method:"POST",body:JSON.stringify(body)});
+      const endpoint="roam_admission_command";
+      for (const action of ["approve","offer","take_offer","unknown",null]) {
+        assert.equal((await rpc(endpoint,{op:"withdraw",p_command:{action}})).status,503,prefix);
+      }
+      assert.equal((await rpc("trail_mixed_effect_permit",{})).status,503,prefix);
+      assert.deepEqual(sent,[]);
+      for (const action of ["withdraw","end","pause","unpublish","revoke_cohost","checkin","request"]) {
+        const request=new Request(url+"rpc/"+endpoint,{method:"POST",body:JSON.stringify({p_command:{action}})});
+        assert.equal((await guarded(request)).status,200,action);
+        assert.equal(request.bodyUsed,false);
+      }
+      assert.equal((await rpc("roam_coordinate",{op:"reconcile"})).status,200);
+      assert.equal((await rpc("roam_coordinate",{op:"fence"})).status,200);
+    }
+  });
+  it("requires the withdrawal revision for new dispatches and permits stopping or reconciling older work", async () => {
+    for (const mismatch of [false, true]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4363_")
+            ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
+        sent.push(String(input));
+        return Response.json({});
+      });
+      const rpc = (name: string, op?: string) =>
+        guarded(url + "rpc/" + name, { method: "POST", body: JSON.stringify({ op }) });
+      for (const op of ["reserve", "execute", "proposal", "delegate", "unknown"])
+        assert.equal((await rpc("roam_coordinate", op)).status, 503, op);
+      for (const op of ["consent", "submit"])
+        assert.equal((await rpc("roam_trip_action", op)).status, 503, op);
+      for (const name of ["roam_core_enqueue", "roam_core_claim", "trail_enqueue_mixed", "trail_mixed_register",
+        "trail_mixed_claim", "trail_mixed_effect_permit", "roam_replace_trip_draft"])
+        assert.equal((await rpc(name, "revoke")).status, 503, name);
+      assert.deepEqual(sent, []);
+      for (const op of ["fence", "undelegate", "reconcile"])
+        assert.equal((await rpc("roam_coordinate", op)).status, 200, op);
+      for (const op of ["read", "revoke"])
+        assert.equal((await rpc("roam_trip_action", op)).status, 200, op);
+      assert.equal((await rpc("roam_core_finish_outcome")).status, 200);
+    }
+  });
+  it("requires current draft, dispatch, consent and roster contracts to change travelers", async () => {
+    for (const prefix of ["4309_", "4323_", "4330_", "4333_", "4334_", "4343_", "4346_", "4363_"]) {
+      for (const mismatch of [false, true]) {
+        const sent: string[] = [];
+        const guarded = withV2SchemaCapability(base, async input => {
+          if (String(input).includes("schema_migration_ledger"))
+            return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix)
+              ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
+          sent.push(String(input));
+          return Response.json({});
+        });
+        const rpc = (name: string, op?: string) =>
+          guarded(url + "rpc/" + name, { method: "POST", body: JSON.stringify({ op }) });
+        assert.equal((await rpc("roam_replace_trip_draft", "revoke")).status, 503, prefix);
+        assert.deepEqual(sent, []);
+        if (prefix === "4346_") {
+          for (const op of ["read", "propose", "revoke"])
+            assert.equal((await rpc("roam_trip_action", op)).status, 200);
+          assert.equal((await rpc("roam_coordinate", "undelegate")).status, 200);
+        }
+      }
+    }
+    const ready = withV2SchemaCapability(base, async input =>
+      Response.json(String(input).includes("schema_migration_ledger") ? ledger : {}));
+    assert.equal((await ready(url + "rpc/roam_replace_trip_draft", { method: "POST" })).status, 200);
+  });
+  for (const prefix of ["4333_", "4334_"]) {
+    it("requires the " + prefix.slice(0, 4) + " mixed worker contract before new effects", async () => {
+      for (const mismatch of [false,true]) {
+        const writes:string[]=[];
+        const guarded=withV2SchemaCapability(base,async input=>{
+          if(String(input).includes("schema_migration_ledger"))
+            return Response.json(ledger.flatMap(row=>row.filename.startsWith(prefix)
+              ? mismatch ? [{...row,checksum:"old"}] : [] : [row]));
+          writes.push(String(input));
+          return Response.json({});
+        });
+        const rpc=(name:string,op?:string)=>guarded(url+"rpc/"+name,{method:"POST",body:JSON.stringify({op})});
+        for(const name of ["trail_mixed_register","trail_enqueue_mixed","trail_mixed_claim","trail_mixed_effect_permit"])
+          assert.equal((await rpc(name)).status,503,name);
+        for (const op of ["reserve","execute",undefined])
+          assert.equal((await rpc("roam_coordinate",op)).status,503,op);
+        assert.equal((await rpc("roam_trip_action","submit")).status,503);
+        assert.deepEqual(writes,[]);
+        for(const op of ["review","proposal","delegate","undelegate","fence","reconcile"])
+          assert.equal((await rpc("roam_coordinate",op)).status,200,op);
+        for(const op of ["read","consent","propose","revoke"])
+          assert.equal((await rpc("roam_trip_action",op)).status,200,op);
+        assert.equal((await rpc("trail_mixed_status")).status,200);
+        assert.equal((await guarded(url+"rpc/roam_admission_command",{method:"POST",body:JSON.stringify({p_command:{action:"withdraw"}})})).status,200);
+      }
+    });
+  }
+  it("requires the replacement migration before registration, dispatch or departure", async () => {
+    const requests:string[]=[];
+    const guarded=withV2SchemaCapability(base,async input=>{
+      if(String(input).includes("schema_migration_ledger"))
+        return Response.json(ledger.filter(row=>!row.filename.startsWith("4318_")));
+      requests.push(String(input));
+      return Response.json({});
+    });
+    for(const call of ["trail_mixed_register","trail_enqueue_mixed","trail_mixed_claim","trail_mixed_effect_permit","trail_departure_facts"])
+      assert.equal((await guarded(url+"rpc/"+call,{method:"POST",body:"{}"})).status,503,call);
+    assert.deepEqual(requests,[]);
+    assert.equal((await guarded(url+"rpc/trail_mixed_status")).status,200);
+  });
+  it("records no trail fare dispute until both 4320 and 4347 are in place, and leaves fare reads to 4320", async () => {
+    const ledger = migrationContracts.map(([filename, checksum]) => ({ filename, checksum }));
+    const sent = async (fn: string, rows: typeof ledger) => {
+      const calls: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        const path = String(input instanceof Request ? input.url : input);
+        if (path.includes("schema_migration_ledger")) return Response.json(rows);
+        calls.push(path); return Response.json(null);
+      });
+      const result = await guarded(base + "/rest/v1/rpc/" + fn, { method: "POST", body: "{}" });
+      return [result.status, calls.length];
+    };
+    const without = (n: string) => ledger.filter(row => !row.filename.startsWith(n));
+    const stale = ledger.map(row => row.filename.startsWith("4347_") ? { ...row, checksum: "0".repeat(64) } : row);
+    for (const rows of [without("4320_"), without("4347_"), stale]) assert.deepEqual(await sent("trail_record_fare_dispute", rows), [503, 0]);
+    for (const rows of [without("4347_"), stale]) for (const fn of ["trail_unposted_fare_losses", "trail_post_fare_chargeback"]) assert.deepEqual(await sent(fn, rows), [503, 0]);
+    assert.deepEqual(await sent("trail_fare_instruction", without("4347_")), [200, 1], "fare history, budgets and refunds do not wait for 4347");
+    for (const fn of ["trail_record_fare_dispute", "trail_unposted_fare_losses", "trail_post_fare_chargeback"]) assert.deepEqual(await sent(fn, ledger), [200, 1]);
+  });
+
+  it("avoids repeated failed probes on automatic reads and preserves real service backoff", async () => {
+    let probes = 0;
+    let requests = 0;
+    const path = url + "trip_opportunity_place_reviews?select=opening_hours";
+    const guarded = withV2SchemaCapability(base, async input => {
+      if (String(input).includes("schema_migration_ledger")) {
+        if (++probes === 1) throw Error("offline");
+        return Response.json(ledger);
+      }
+      requests++;
+      return Response.json({ code: "UPSTREAM" }, { status: 503, headers: { "Retry-After": "9" } });
+    });
+    for (const attempt of [0, 1, 2, 3]) {
+      const res = await guarded(path, attempt ? { headers: { "X-Retry-Count": String(attempt) } } : {});
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get("retry-after"), "0");
+      assert.deepEqual(await res.json(), { code: "SCHEMA_UNKNOWN", message: "Database readiness unavailable." });
+    }
+    assert.equal(probes, 1);
+    assert.equal(requests, 0);
+    const fresh = await guarded(path);
+    assert.equal(probes, 2);
+    assert.equal(requests, 1);
+    assert.equal(fresh.status, 503);
+    assert.equal(fresh.headers.get("retry-after"), "9");
+    assert.deepEqual(await fresh.json(), { code: "UPSTREAM" });
+    const missing = await withV2SchemaCapability(base, async () => Response.json([]))(path);
+    assert.equal(missing.status, 503);
+    assert.equal(missing.headers.get("retry-after"), "0");
+    assert.deepEqual(await missing.json(), { code: "SCHEMA_MISSING", message: "This feature is awaiting its database upgrade." });
+  });
+  it("keeps legacy traffic independent, retries transient failures and isolates project clients", async () => {
+    let reads = 0;
+    const calls: string[] = [];
+    const guarded = withV2SchemaCapability(base, async input => {
+      if (String(input).includes("schema_migration_ledger")) {
+        if (++reads === 1) throw Error("offline");
+        return Response.json(ledger);
+      }
+      calls.push(String(input));
+      return Response.json({});
+    });
+    const legacy = url + "rent_buddy_bookings?select=id";
+    const command = url + "rpc/trail_review_action";
+    await guarded(legacy);
+    assert.equal(reads, 0);
+    assert.equal((await guarded(command)).status, 503);
+    assert.equal((await guarded(command)).status, 200);
+    assert.deepEqual(calls, [legacy, command]);
+    const other = withV2SchemaCapability(base, async () => Response.json([]));
+    assert.equal((await other(command)).status, 503);
   });
 });
 

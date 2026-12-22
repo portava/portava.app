@@ -191,6 +191,7 @@ describe("Telegraph live references — the routes", () => {
   }
   async function get(messageId: string, token = TOKEN) {
     const r = await fetch(`${app!.baseUrl}/api/telegraph/live-references/${messageId}`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.match(r.headers.get("cache-control") ?? "", /no-store/);
     return { status: r.status, body: (await r.json()) as ResolveBody };
   }
 
@@ -352,6 +353,75 @@ describe("Telegraph live references — the routes", () => {
     assert.equal(p.body.error, "db_error");
   });
 
+  for (const [flag, outside, inside] of [
+    ["telegraph_history_bound_enabled", { visible_from_at: iso(-9) }, { visible_from_at: iso(-10) }],
+    ["telegraph_sequence_state_enabled", { visible_from_sequence: 13 }, { visible_from_sequence: 12 }],
+    ["telegraph_sequence_state_enabled", { visible_until_sequence: 11 }, { visible_until_sequence: 12 }],
+  ] as const) {
+    it("uses the thread history window for "+Object.keys(outside)[0]+" on every read", async () => {
+      const member = { thread_id: THREAD, user_id: VIEWER, left_at: null as string | null, ...inside };
+      const row = storedCard(sharedReference(), { sender_id: STRANGER, sequence: 12 });
+      const state = world([ON, { flag, enabled: true }], { messages: [row], message_thread_members: [member] });
+      app = await startRouterApp(telegraphLiveReferencesRouter, state, { token: TOKEN, userId: VIEWER });
+      assert.equal((await get(MESSAGE_ID)).status, 200);
+      member.left_at = iso(-2);
+      assert.equal((await get(MESSAGE_ID)).status, 404);
+      Object.assign(member, outside, { left_at: null });
+      const restricted = await get(MESSAGE_ID);
+      assert.equal(restricted.status, 404);
+      assert.deepEqual(restricted.body, (await get(OTHER_THREAD)).body);
+      row.sender_id = VIEWER;
+      assert.equal((await get(MESSAGE_ID)).status, 200, "same own-message rule as the thread");
+    });
+  }
+
+  for (const change of ["membership", "moderation", "deletion", "replacement"] as const) {
+    it("rechecks "+change+" after waiting for live claims", async () => {
+      const row = storedCard(sharedReference());
+      const member = { thread_id: THREAD, user_id: VIEWER, left_at: null as string | null };
+      const place = { id: PLACE_ID, name: "Han Market", status: "active", moderation_status: "visible", merged_into_place_id: null };
+      const state = world([ON], { places:[place], messages: [row], message_thread_members: [member] });
+      const snapshots = state.intel_state_snapshots;
+      let interrupted = false;
+      Object.defineProperty(state, "intel_state_snapshots", { get() {
+        interrupted = true;
+        if (change === "membership") member.left_at = iso(0);
+        if (change === "moderation") place.moderation_status = "withheld";
+        if (change === "deletion") Object.assign(row, {deleted_at:iso(0)});
+        if (change === "replacement") row.body = JSON.stringify(sharedReference({ note: "changed" }));
+        return snapshots;
+      }});
+      app = await startRouterApp(telegraphLiveReferencesRouter, state, { token: TOKEN, userId: VIEWER });
+      const denied = await get(MESSAGE_ID);
+      assert.ok(interrupted);
+      assert.equal(denied.status, 404);
+      assert.doesNotMatch(JSON.stringify(denied.body), /Han Market|packed|changed/);
+    });
+  }
+
+  for (const change of ["membership", "moderation"] as const) {
+    it("does not create a live card after "+change+" changed during resolution", async () => {
+      const member = { thread_id: THREAD, user_id: VIEWER, left_at: null as string | null };
+      const place = { id: PLACE_ID, name: "Han Market", status: "active", moderation_status: "visible", merged_into_place_id: null };
+      const state = world([ON], { places:[place], message_thread_members:[member] });
+      const versions = state.intel_state_snapshot_versions;
+      let interrupted = false;
+      Object.defineProperty(state,"intel_state_snapshot_versions",{get(){
+        interrupted=true;
+        if(change==="membership") member.left_at=iso(0);
+        else place.moderation_status="withheld";
+        return versions;
+      }});
+      app = await startRouterApp(telegraphLiveReferencesRouter, state, { token: TOKEN, userId: VIEWER });
+      const inserted: Inserted = { rows: [] };
+      writableMessages(app, inserted);
+      const result = await post(THREAD,{subjectId:PLACE_ID,kind:"experience_state"});
+      assert.ok(interrupted);
+      assert.equal(inserted.rows.length,0);
+      assert.equal(result.status,change==="membership"?403:404);
+    });
+  }
+
   it("GET: an unchanged state resolves with changedSinceShare false and the current claims", async () => {
     app = await startRouterApp(telegraphLiveReferencesRouter, world([ON], { messages: [storedCard(sharedReference())] }), { token: TOKEN, userId: VIEWER });
     const g = await get(MESSAGE_ID);
@@ -417,6 +487,39 @@ describe("Telegraph live references — the routes", () => {
     assert.equal((await get("22222222-eeee-4eee-8eee-222222222222")).status, 404);
     assert.equal((await get("11111111-eeee-4eee-8eee-111111111111")).status, 404);
     assert.equal((await get("00000000-eeee-4eee-8eee-000000000000")).status, 404);
+  });
+
+  for (const reverse of [false,true]) {
+    it("refuses a live update across a "+(reverse?"sender":"recipient")+" block, including mid-read", async () => {
+      const state = world([ON],{ messages:[storedCard(sharedReference(),{sender_id:STRANGER})] });
+      const snapshots = state.intel_state_snapshots;
+      const block = {blocker_id:reverse?STRANGER:VIEWER,blocked_id:reverse?VIEWER:STRANGER};
+      Object.defineProperty(state,"intel_state_snapshots",{get(){state.blocks=[block];return snapshots;}});
+      app = await startRouterApp(telegraphLiveReferencesRouter,state,{token:TOKEN,userId:VIEWER});
+      const first=await get(MESSAGE_ID);
+      assert.deepEqual(state.blocks,[block]);
+      assert.equal(first.status,404);
+      assert.equal((await get(MESSAGE_ID)).status,404);
+      assert.doesNotMatch(JSON.stringify(first.body), /Han Market|packed/);
+    });
+  }
+
+  it("withholds claims on an unreadable block check and recovers on a fresh read", async () => {
+    const state=world([ON],{messages:[storedCard(sharedReference(),{sender_id:STRANGER})],
+      blocks:{error:{message:"temporary failure"}}});
+    app=await startRouterApp(telegraphLiveReferencesRouter,state,{token:TOKEN,userId:VIEWER});
+    const refused=await get(MESSAGE_ID);
+    assert.equal(refused.status,500);
+    assert.doesNotMatch(JSON.stringify(refused.body),/Han Market|packed/);
+    state.blocks=[];
+    assert.equal((await get(MESSAGE_ID)).status,200);
+  });
+
+  it("refuses a copied subtype on another message kind", async () => {
+    app = await startRouterApp(telegraphLiveReferencesRouter,world([ON],{
+      messages:[storedCard(sharedReference(),{msg_type:"text"})],
+    }), {token:TOKEN,userId:VIEWER});
+    assert.equal((await get(MESSAGE_ID)).status,404);
   });
 
   it("GET: a card whose body is not a reference is a named refusal", async () => {

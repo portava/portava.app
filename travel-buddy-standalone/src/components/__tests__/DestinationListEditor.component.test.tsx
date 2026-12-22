@@ -1,3 +1,4 @@
+import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
 /**
  * DestinationListEditor — component tests.
  *
@@ -248,6 +249,19 @@ describe('DestinationListEditor', () => {
     await waitFor(() => {
       expect(queryByText('Tokyo, Japan')).toBeNull();
     });
+  });
+
+  it('clears only the selected stop without reopening the date picker', async () => {
+    await render(<Wrapper tripId="trip-patch" initialDestinations={[
+      { key: 'stop', id: 'server-stop', city: 'Tokyo', country: 'Japan', arrivalDate: '2025-06-01', departureDate: '2025-06-07' },
+    ]} />);
+    await screen.findByText('Tokyo, Japan');
+    const clear = screen.getByRole('button', { name: 'Clear dates for stop 1' });
+    expectSeparateAction(clear);
+    expectSeparateAction(screen.getByRole('button', { name: 'Pick dates for stop 1' }));
+    await fireEvent.press(clear);
+    expect(mockPatch).toHaveBeenCalledWith('trip-patch', 'server-stop', { arrivalDate: null, departureDate: null });
+    expect(screen.queryByTestId('mock-cal-picker')).toBeNull();
   });
 
   it('calls patchDestination with correct destId and dates when dates are changed on a server row', async () => {

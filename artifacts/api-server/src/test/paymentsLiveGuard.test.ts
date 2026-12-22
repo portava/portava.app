@@ -125,14 +125,14 @@ beforeEach(() => {
       return { status: 200, json: { id: "vs_created_1", url: "https://verify.stripe.com/start/test_abc" } };
     }
     if (url.includes("api.stripe.com") && url.endsWith("/redact")) {
-      return { status: 200, json: { id: "vs_x", status: "canceled" } };
+      return { status: 200, json: { id: url.split("/").at(-2), status: "canceled", redaction: { status: "processing" } } };
     }
     if (url.includes("api.stripe.com")) {
       return { status: 200, json: { id: "vs_status_1", status: "processing" } };
     }
     if (url.includes("withpersona.com") && method === "POST" && url.endsWith("/inquiries")) {
       return { status: 200, json: { data: { id: "inq_new", attributes: { "one-time-link": "https://withpersona.com/verify?x" } } } };
-    }
+    } if (url.includes("withpersona.com") && method === "DELETE") return { status: 200, json: { data: { id: "inq_1", type: "inquiry", attributes: { status: "pending", "redacted-at": "2026-12-19T00:00:00.000Z" } } } };
     if (url.includes("withpersona.com")) {
       return { status: 200, json: { data: { id: "inq_1", type: "inquiry", attributes: { status: "pending" } } } };
     }

@@ -1,3 +1,4 @@
+import { captureObservedOwnerSnapshot } from './observedOwnerSnapshot.ts';
 import { freshToken } from './apiToken.ts';
 import { viewerKeyForToken } from './discoveryViewerScope.ts';
 
@@ -43,4 +44,30 @@ export function assertMemoryOwnerResponse(value: unknown, request: MemoryOwnerRe
     || !('ownerId' in value) || value.ownerId !== request.ownerId) {
     throw new Error('This Memory is not available to edit.');
   }
+}
+
+/** Detail reads can belong to a permitted non-owner. The existing editor
+ * requires the owner and therefore must not be used to authorize these. */
+export interface MemoryDetailAccess {
+  viewerId: string;
+  signal: AbortSignal;
+  isCurrent: () => boolean;
+}
+
+export function detailSession(access: MemoryDetailAccess) {
+  const owner = captureObservedOwnerSnapshot();
+  if (!owner || owner.ownerId !== access.viewerId || access.signal.aborted || !access.isCurrent()) {
+    throw new Error('Reopen this Memory.');
+  }
+  return owner;
+}
+
+export async function detailToken(access: MemoryDetailAccess) {
+  const owner = detailSession(access);
+  const token = await freshToken();
+  if (!token || !owner.isCurrent() || access.signal.aborted || !access.isCurrent()
+      || viewerKeyForToken(token) !== `u:${owner.ownerId}` || memoryOwnerSessionId(token) !== owner.sessionId) {
+    throw new Error('Reopen this Memory.');
+  }
+  return token;
 }

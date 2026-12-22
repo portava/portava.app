@@ -12,12 +12,12 @@
  * shown as done (the server now checks its write).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, Button, FlatList, Pressable, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { Star, Check, X } from 'lucide-react-native';
 import { color } from '../../../src/theme/tokens';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import {
-  listAdminReviews, approveReview, rejectReview,
+  listAdminReviews, approveReview, rejectReview, holdServiceReview,
   type AdminReview, type ReviewModerationStatus,
 } from '../../../src/services/rentABuddyAdmin';
 import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
@@ -39,6 +39,7 @@ export default function AdminReviews() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [holdReasons, setHoldReasons] = useState<Record<string,string>>({});
   const [acting, setActing] = useState<string | null>(null);
   const lock = useRef(false);
 
@@ -97,6 +98,8 @@ export default function AdminReviews() {
                 <Text style={c.title}>{item.rating} / 5 · {item.role === 'traveler' ? 'Traveller reviewing buddy' : 'Buddy reviewing traveller'}</Text>
               </View>
               {item.body ? <Text style={c.body}>{item.body}</Text> : <Text style={c.meta}>(No written review)</Text>}
+              {(item.private_notes ?? []).map((n) => <Text key={n.created_at} style={c.body}>Private note, only for administrators: “{n.note}”</Text>)}
+              {item.about_you ? <Text style={c.meta}>This review is about you. If it has a private note, only other administrators see it.</Text> : null}
               <Text style={c.meta}>
                 Safety {item.safety_score ?? '–'} · Communication {item.communication_score ?? '–'} · Punctuality {item.punctuality_score ?? '–'}
               </Text>
@@ -107,7 +110,7 @@ export default function AdminReviews() {
                     style={[c.btn, c.btnPrimary]}
                     disabled={acting !== null}
                     testID={`review-approve-${item.id}`}
-                    onPress={() => { void act(item.id, () => approveReview(item.id), 'Approved — the review is public and the rating is recalculated.'); }}
+                    onPress={() => { void act(item.id, () => approveReview(item.id), 'Moderation approved. The disclosure policy controls publication.'); }}
                   >
                     {acting === item.id ? <ActivityIndicator color={color.onInk} /> : <Check size={15} color={color.onInk} />}
                     <Text style={c.btnTextPrimary}>Approve</Text>
@@ -129,8 +132,17 @@ export default function AdminReviews() {
                   </Pressable>
                 </View>
               ) : (
-                <Text style={c.pill}>{item.moderation_status === 'approved' ? 'Public' : 'Hidden'}</Text>
+                <Text style={c.pill}>{item.is_public ? 'Public' : 'Hidden'}</Text>
               )}
+              {item.releasePolicy?.version === 'rab-review-v1.0' && item.moderation_status !== 'rejected' && <>
+                <TextInput accessibilityLabel="Reason for eligibility investigation" placeholder="Evidence or case reference"
+                  maxLength={2000} value={holdReasons[item.id] ?? ''} onChangeText={value => setHoldReasons(prev => ({...prev,[item.id]: value}))} />
+                {(['attendance','delivered_segment','eligibility'] as const).map(basis => (
+                  <Button key={basis} title={'Investigate ' + basis.replace(/_/g, ' ')}
+                    disabled={acting !== null || !holdReasons[item.id]?.trim()}
+                    onPress={() => void act(item.id, () => holdServiceReview(item.id,basis,holdReasons[item.id]!.trim()), 'Eligibility hold recorded.')} />
+                ))}
+              </>}
             </View>
           )}
         />

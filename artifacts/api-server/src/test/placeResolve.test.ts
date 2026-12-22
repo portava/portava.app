@@ -332,7 +332,7 @@ import {
   isLandmark,
   normalizeLandmarkName,
   LANDMARK_CATEGORY_FAMILIES,
-  type PlaceLike,
+
 } from "../lib/places/placeResolve.js";
 import { resolveHeaderImage } from "../lib/visuals/priority.js";
 

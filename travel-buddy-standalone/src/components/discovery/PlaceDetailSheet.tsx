@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFsqPhoto } from '../../hooks/useFsqPhoto.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
@@ -61,7 +61,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   // this served place, bound to its exposure id. Inert unless the dwell flag
   // (3395, seeded OFF) is on, the surface served it, and the viewer is signed in.
   const dwell = useDiscoveryDwell({ surface: rankSurface ?? null, itemId: place?.id ?? null, recommendationId: place?.recommendationId ?? null, visible });
-  const [saved, setSaved]              = useState(false);
+  const [saved, setSaved]              = useState(false); const saveTicket = useRef(0); // the newest tap or place; an older reply may not repaint it
   const [pickerVisible, setPickerVisible] = useState(false);
   const [liveStatus, setLiveStatus]     = useState<PlaceLiveStatus | null>(null);
   const [generateSheetVisible, setGenerateSheetVisible] = useState(false);
@@ -86,7 +86,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   const effectiveHeaderSource = localAiHeaderUrl ? 'ai_generated' : (place?.headerImageSource ?? null);
   const isAiHeader = effectiveHeaderSource === 'ai_generated';
   const fsqPassthrough = isAiHeader ? undefined : (effectiveHeaderUrl ?? undefined);
-  const photoUrl = useFsqPhoto(place?.name ?? '', place?.lat, place?.lng, fsqPassthrough, place?.id);
+  const photoUrl = useFsqPhoto(place?.name ?? '', place?.lat, place?.lng, fsqPassthrough, place?.id, visible && !!place);
 
   // Reset local override and enrichment when a different place is shown.
   useEffect(() => {
@@ -147,11 +147,11 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
     // place while the async check is in flight — leaving it stale showed the wrong
     // icon and made the next save/unsave tap toggle against the wrong base value.
     // The cancelled guard drops a slow response for a place the user already left.
-    setSaved(false);
+    setSaved(false); const ticket = ++saveTicket.current;
     if (!place) return;
     let cancelled = false;
     checkSaved('place', place.id)
-      .then(({ saved, ok }) => { if (!cancelled && ok !== false) setSaved(saved); })
+      .then(({ saved, ok }) => { if (!cancelled && ticket === saveTicket.current && ok !== false) setSaved(saved); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [place?.id]);
@@ -341,26 +341,26 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               ) : null}
             </View>
           </View>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove place from saved' : 'Save place'}
             style={({ pressed }) => [styles.saveHeaderBtn, saved && styles.saveHeaderBtnActive, pressed && { opacity: 0.7 }]}
             onPress={() => {
               if (!place) return;
               const next = !saved;
-              setSaved(next);
+              setSaved(next); const ticket = ++saveTicket.current;
               toggleSave('place', place.id, !next)
                 .then((nowSaved) => {
-                  setSaved(nowSaved);
+                  if (ticket === saveTicket.current) setSaved(nowSaved);
                   // Outcomes follow the API, not the tap: only a CONFIRMED save.
                   if (next && nowSaved) reportSave(place.id, place.recommendationId);
                 })
-                .catch(() => setSaved((s) => !s));
+                .catch(() => { if (ticket === saveTicket.current) setSaved(!next); });
             }}
             hitSlop={8}
             testID="place-sheet-save"
           >
             <Bookmark size={18} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
           </Pressable>
-          <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close place details" onPress={onClose} style={styles.closeBtn} hitSlop={8}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>

@@ -40,7 +40,7 @@ import { CompassStatusCard } from '../../src/components/compass/CompassStatusCar
 import { CompassPassportSuggestions } from '../../src/components/compass/CompassPassportSuggestions';
 import { getMyBuddyProfile, type BuddyProfile } from '../../src/services/rentABuddy';
 import type { VerificationLevelStatus } from '../../src/components/VerificationLevelsRail';
-
+import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 // ── New passport design components ──────────────────────────────────────────
 import { PassportIdentityCard, PassportStatsRow } from '../../src/components/passport/PassportIdentityCard';
 import { PassportDivider } from '../../src/components/passport/PassportDivider';
@@ -58,7 +58,7 @@ import { PassportSectionReorderSheet } from '../../src/components/passport/Passp
 import { resolveSectionOrder, resolveHiddenSections, type PassportSectionKey } from '../../src/components/passport/passportSections';
 import { PassportTabReorderSheet } from '../../src/components/passport/PassportTabReorderSheet';
 import { TrustScoreInfoSheet } from '../../src/components/passport/TrustScoreInfoSheet';
-import { resolveTabOrder, type PassportTabKey, TAB_LABELS } from '../../src/components/passport/passportTabs';
+import { CANONICAL_TAB_ORDER, resolveTabOrder, type PassportTabKey, TAB_LABELS } from '../../src/components/passport/passportTabs';
 import { MapTab } from '../../src/components/MapTab';
 import { DestinationsTab } from '../../src/components/passport/DestinationsTab';
 import { groupByDestination } from '../../src/utils/destinationGrouping';
@@ -69,27 +69,41 @@ import { usePassportViewedTelemetry } from '../../src/features/passport/usePassp
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
 
 export default function PassportScreen() {
+  // A retained tab must retire its open sheets, page callbacks and local
+  // selection before the next account can render.
+  const { userId } = useSession();
+  return <ViewerPassport key={userId ?? 'signed-out'} />;
+}
+
+function ViewerPassport() {
   const { pickMedia } = useMediaPicker();
-  const { profile, postcards, postcardsUnreadable, stamps, stampsNew, memories, memoriesUnreadable, suggestions, loading, sectionLoading, error, stampsTotal, loadingMoreStamps, loadMoreStamps, updateStamp, reload, lastLoadedAt } = usePassport();
+  const { profile, postcards, postcardsUnreadable, stamps, stampsNew, memories, memoriesUnreadable, suggestions, loading, sectionLoading, error, stampsTotal, loadingMoreStamps, stampsError, loadMoreStamps, updateStamp, reload, lastLoadedAt } = usePassport();
   const { markFirstContent, epoch } = useScreenTiming('Passport');
   const { userId: ownUserId, signOut } = useSession();
   // Deep links (e.g. the stamp-earned toast) can request a specific tab via
-  // ?tab=stamps — honor it on first mount, falling back to the default when
-  // absent or invalid so normal in-app navigation is unaffected.
+  // ?tab=stamps. Consume each request once, including on a mounted tab.
+  // Legacy trips links refer to the existing plans section.
   const { tab: deepLinkTab, layoverPostcard: layoverPostcardRaw } = useLocalSearchParams<{ tab?: string; layoverPostcard?: string }>(); const [layoverPostcardId, setLayoverPostcardId] = useState<string | null>(null); useEffect(() => { const id = layoverPostcardParam(layoverPostcardRaw); if (id) setLayoverPostcardId(id); }, [layoverPostcardRaw]); // census-layover L275 / LP-2: the layover screen hands its COMPLETED layover's id here; Passport owns the composer
   const initialTab: PassportTabKey =
-    deepLinkTab === 'stamps' || deepLinkTab === 'postcards' || deepLinkTab === 'memories'
-      || deepLinkTab === 'trips' || deepLinkTab === 'map' || deepLinkTab === 'destinations'
-      ? (deepLinkTab as PassportTabKey)
-      : 'postcards';
+    CANONICAL_TAB_ORDER.find(key => key === (deepLinkTab === 'trips' ? 'plans' : deepLinkTab)) ?? 'postcards';
   const [tab, setTab] = useState<PassportTabKey>(initialTab);
+  useEffect(() => {
+    if (deepLinkTab == null) return;
+    if (deepLinkTab === 'trips' || deepLinkTab === initialTab) setTab(initialTab);
+    router.setParams({ tab: undefined });
+  }, [deepLinkTab, initialTab]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [trips, setTrips] = useState<TripRow[]>([]);
   const [tripsLoaded, setTripsLoaded] = useState(false); const [tripsError, setTripsError] = useState(false);
   const [stampsViewOpen, setStampsViewOpen] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
-  const [sectionOrderOverride, setSectionOrderOverride] = useState<PassportSectionKey[] | null>(null);
-  const [hiddenSectionsOverride, setHiddenSectionsOverride] = useState<PassportSectionKey[] | null>(null);
+  const [layoutOverride, setLayoutOverride] = useState<{
+    source: typeof profile; order: PassportSectionKey[]; hidden: PassportSectionKey[];
+  } | null>(null);
+  useEffect(() => {
+    setReorderOpen(false);
+    setLayoutOverride(null);
+  }, [ownUserId]);
   const [tabReorderOpen, setTabReorderOpen] = useState(false);
   const [tabOrderOverride, setTabOrderOverride] = useState<PassportTabKey[] | null>(null);
   const insets = useSafeAreaInsets();
@@ -264,8 +278,10 @@ export default function PassportScreen() {
   // Hidden sections: derive the effective (visible) section order for the owner
   // by filtering out any sections the owner has toggled off. Position in the
   // ordering is preserved so sections reappear in the right place when un-hidden.
-  const _rawSectionOrder = sectionOrderOverride ?? resolveSectionOrder(profile.passportSectionOrder);
-  const _hiddenSet = resolveHiddenSections(hiddenSectionsOverride ?? profile.passportHiddenSections);
+  // Use the acknowledged edit only until the profile refresh replaces its source.
+  const layout = layoutOverride?.source === profile && profile.id === ownUserId ? layoutOverride : null;
+  const _rawSectionOrder = layout?.order ?? resolveSectionOrder(profile.passportSectionOrder);
+  const _hiddenSet = resolveHiddenSections(layout?.hidden ?? profile.passportHiddenSections);
   const effectiveSectionOrder = _hiddenSet.size > 0
     ? _rawSectionOrder.filter((k) => !_hiddenSet.has(k))
     : _rawSectionOrder;
@@ -294,6 +310,7 @@ export default function PassportScreen() {
         reload={reload}
         stampsTotal={stampsTotal}
         loadingMoreStamps={loadingMoreStamps}
+        stampsError={stampsError}
         loadMoreStamps={loadMoreStamps}
         lastLoadedAt={lastLoadedAt}
         insets={insets}
@@ -348,13 +365,12 @@ export default function PassportScreen() {
         onSuccess={() => { setPostcardComposerOpen(false); reload(); }}
       />{layoverPostcardId ? <PostcardComposer key={layoverPostcardId} visible layover={{ sessionId: layoverPostcardId, city: null }} onClose={() => { setLayoverPostcardId(null); router.setParams?.({ layoverPostcard: undefined }); }} onSuccess={() => { setLayoverPostcardId(null); router.setParams?.({ layoverPostcard: undefined }); reload(); }} /> : null}{/* census-layover L275 / LP-2 — a postcard of the layover whose id the route carried; the server decides the place and refuses anyone else's or an unfinished layover */}
       <PassportSectionReorderSheet
-        visible={reorderOpen}
-        initialOrder={sectionOrderOverride ?? resolveSectionOrder(profile.passportSectionOrder)}
-        initialHidden={hiddenSectionsOverride ?? profile.passportHiddenSections}
+        visible={reorderOpen && profile.id === ownUserId}
+        initialOrder={_rawSectionOrder}
+        initialHidden={layout?.hidden ?? profile.passportHiddenSections}
         onClose={() => setReorderOpen(false)}
         onSaved={(order, hidden) => {
-          setSectionOrderOverride(order);
-          setHiddenSectionsOverride(hidden.length > 0 ? hidden : null);
+          setLayoutOverride({ source: profile, order, hidden });
           reload();
         }}
       />
@@ -381,7 +397,7 @@ function PassportContent({
   profile, postcards, postcardsUnreadable, stamps, stampsNew, onStampUpdated, memories, memoriesUnreadable, sectionLoading, trips, tripsLoaded, tripsError, onRetryTrips, tab, setTab,
   menuOpen, setMenuOpen,
   openSettings, actions, handleEditProfile, handleViewAsPublic,
-  reload, stampsTotal, loadingMoreStamps, loadMoreStamps,
+  reload, stampsTotal, loadingMoreStamps, stampsError, loadMoreStamps,
   lastLoadedAt, insets, hasHighlights, allHighlightsViewed, highlights, highlightsUnreadable, onRetryHighlights,
   onHighlightRingPress, onNewHighlightPress, onDirectAddHighlight, onHighlightBubblePress, onAddPostcard,
   stampsViewOpen, setStampsViewOpen, verificationLevels, noSafetyFlags, cardRef, share, sharing,
@@ -415,6 +431,7 @@ function PassportContent({
   stampsTotal: number;
   /** True while a next stamps page is being fetched. */
   loadingMoreStamps: boolean;
+  stampsError?: 'initial' | 'more' | null;
   /** Fetch the next page of stamps (no-op when all loaded). */
   loadMoreStamps: () => void;
   /** Ref from usePassport stamped only on successful fetch — used for focus TTL. */
@@ -540,7 +557,7 @@ function PassportContent({
   }, [reload, refreshAvailability, projection.reload]);
   // usePassport's `loading` isn't exposed here, so clear the spinner once the
   // shared pipeline stamps a fresh lastLoadedAt (successful reload landed).
-  const refreshStartedAt = React.useRef(0);
+  const refreshStartedAt = React.useRef(0); const menuButtonRef = React.useRef<View>(null);
   React.useEffect(() => {
     if (!refreshing) return;
     refreshStartedAt.current = Date.now();
@@ -570,6 +587,17 @@ function PassportContent({
       }
     }
   }, [navScrollHandler, tab]);
+
+  const stampPage = {
+    data: stampsNew,
+    dataTotal: stampsTotal,
+    dataLoading: sectionLoading?.stamps,
+    dataLoadingMore: loadingMoreStamps,
+    dataError: stampsError,
+    onLoadMore: loadMoreStamps,
+    onStampUpdated,
+    onRetry: reload,
+  };
 
   const renderTabsSection = () => (
     <>
@@ -633,12 +661,7 @@ function PassportContent({
             isOwner
             viewingUserId={profile.id}
             loadMoreRef={stampsLoadMoreRef}
-            data={stampsNew}
-            dataTotal={stampsTotal}
-            dataLoadingMore={loadingMoreStamps}
-            onLoadMore={loadMoreStamps}
-            onStampUpdated={onStampUpdated}
-            onRetry={reload}
+            {...stampPage}
           />
         )}
         {tab === 'map' && (
@@ -708,7 +731,7 @@ function PassportContent({
           </View>
         </View>
       </Animated.View>
-      <ScrollView
+      <PassportScrollView
         testID="main-scroll"
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: bottomInset }}
@@ -735,7 +758,7 @@ function PassportContent({
         <PassportIdentityCard
           profile={profile}
           isOwner
-          onMenuPress={() => setMenuOpen(true)}
+          onMenuPress={() => setMenuOpen(true)} menuButtonRef={menuButtonRef}
           onAvatarPress={() => openSettings('profile')}
           onChangeCover={handleChangeCover}
           coverUploading={coverUploading}
@@ -795,7 +818,7 @@ function PassportContent({
         {/* ── Owner utility cards ── */}
         <ProfileCompletionCard profile={profile} onOpenSettings={() => openSettings('profile')} />
         <CompassStatusCard />
-        <CompassPassportSuggestions isOwner />
+        <CompassPassportSuggestions isOwner ownerId={profile.id} />
 
         {/* ── Passport detail-surface entry points (§3 / §28) ──
              Navigation into the standalone Passport surfaces (My World, Trust,
@@ -888,11 +911,13 @@ function PassportContent({
           onClose={() => setStampsViewOpen(false)}
           stamps={stamps}
           isOwner
+          viewingUserId={profile.id}
+          page={stampPage}
           totalCount={verifiedStamps}
         />
 
         <View style={{ height: 24 }} />
-      </ScrollView>
+      </PassportScrollView>
 
       {/* Share + bell are now in the compact sticky bar above — no duplicate floaters */}
 
@@ -914,7 +939,7 @@ function PassportContent({
       {/* Owner action menu — five-section scrollable sheet */}
       <PassportOwnerMenuSheet
         visible={menuOpen}
-        onClose={() => setMenuOpen(false)}
+        onClose={() => setMenuOpen(false)} returnFocusRef={menuButtonRef}
         username={profile.username}
         onEditProfile={() => { setMenuOpen(false); handleEditProfile(); }}
         onChangeAvatar={() => { setMenuOpen(false); onChangeAvatar?.(); }}

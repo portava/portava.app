@@ -9,14 +9,16 @@
  * only need to happen once.
  */
 import { freshToken } from './apiToken.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 
 export { freshToken };
 
-export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: string };
+export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: string; uncertain?: boolean; denied?: boolean; reason?: string; warnings?: string[] };
 
 export interface AdminRequestOptions {
   /** Map an HTTP 403 to the sentinel error string 'forbidden'. */
   treat403AsForbidden?: boolean;
+  session?: OwnedApiContext;
 }
 
 export function apiBase(): string {
@@ -28,6 +30,35 @@ async function request<T>(
   init?: { method?: string; body?: unknown },
   opts?: AdminRequestOptions,
 ): Promise<AdminApiResult<T>> {
+  if (opts?.session) {
+    try {
+      const response = await fetchOwnedApi(path, {
+        ...opts.session, method: init?.method, body: init?.body as object | undefined,
+      });
+      // A gateway may refuse access with an empty or non-JSON body. Keep
+      // the HTTP refusal so the owning screen can retire its private rows.
+      const data = await response.json().catch((error: unknown) => {
+        if (response.status === 401 || response.status === 403) return { error: 'forbidden' };
+        throw error;
+      });
+      if (opts.session.isCurrent?.() === false || !opts.session.owner?.isCurrent()) throw new Error();
+      if (!response.ok) {
+        const forbidden = opts.treat403AsForbidden && response.status === 403;
+        const denied = response.status === 401 || (response.status === 403 && data?.error === 'forbidden')
+          || (response.status === 503 && data?.error === 'db_error');
+        return {
+          ok: false, error: forbidden ? 'forbidden' : typeof data?.message === 'string' ? data.message : `HTTP ${response.status}`,
+          denied, reason: typeof data?.reason === 'string' ? data.reason : undefined,
+          // What a failed run could not finish. The person who retries needs it.
+          warnings: Array.isArray(data?.warnings) ? data.warnings.filter((w: unknown): w is string => typeof w === 'string') : undefined,
+          uncertain: init?.method === 'POST' && response.status >= 500 && response.status !== 503,
+        };
+      }
+      return { ok: true, data: data as T };
+    } catch {
+      return { ok: false, error: 'Request could not be confirmed.', uncertain: init?.method === 'POST' };
+    }
+  }
   const token = await freshToken();
   if (!token) return { ok: false, error: 'Not authenticated' };
   try {

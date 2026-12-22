@@ -40,7 +40,7 @@ export interface CreateGemInput {
   layoverSafe?: boolean;
   minimumLayoverMinutes?: number | null;
   sensitivityLevel?: string;
-  submittedBy: string;
+  submittedBy: string; /** Derived from the request's Idempotency-Key (gemSubmissionReplay.ts); absent = the database picks one. */ id?: string;
   imageUrl?: string | null;
   /** UUID of the verified canonical place linked to this gem. */
   canonicalPlaceId?: string | null;
@@ -75,7 +75,7 @@ export interface GemListOptions {
 export async function submitGem(db: SupabaseClient, input: CreateGemInput) {
   const { data, error } = await db
     .from("hidden_gems")
-    .insert({
+    .insert({ ...(input.id ? { id: input.id } : {}),
       name: input.name,
       category: input.category,
       city: input.city,
@@ -202,10 +202,10 @@ export async function submitGem(db: SupabaseClient, input: CreateGemInput) {
 }
 
 /** Get a single gem by ID. */
-export async function getGem(db: SupabaseClient, gemId: string) {
+export async function getGem(db: SupabaseClient, gemId: string, projection: "standard" | "submission" = "standard") {
   const { data, error } = await db
     .from("hidden_gems")
-    .select(GEM_SELECT_COLS)
+    .select(projection === "submission" ? GEM_SELECT_COLS + ",visibility,crowd_level,accessibility,source_confirmation" : GEM_SELECT_COLS)
     .eq("id", gemId)
     .maybeSingle();
   if (error) throw error;

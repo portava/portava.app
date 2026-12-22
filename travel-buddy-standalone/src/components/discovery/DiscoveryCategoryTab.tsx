@@ -1,8 +1,11 @@
+import { EventMenuFlatList } from '../../features/eventMenu/EventMenuScrollView.tsx';
+import {VisibleRecommendation} from './VisibleRecommendation.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, FlatList, Pressable, StyleSheet, RefreshControl, Switch, Animated,
+  View, Text, Pressable, StyleSheet, RefreshControl, Switch, Animated,
 } from 'react-native';
 import { Search } from 'lucide-react-native';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import type { DiscoveryCategory, DiscoveryContextMode, DiscoveryFilters, DiscoveryPlace } from '../../services/discovery.ts';
 import { getDiscoveryPlaces, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
@@ -28,10 +31,16 @@ import type { Place } from '../../lib/location/placeTypes.ts';
 
 // ── Sort labels ───────────────────────────────────────────────────────────────
 
+const SORT_NAMES: Record<string, string> = {
+  rating: 'Top rated',
+  nearest: 'Nearest',
+  popular: 'Most popular',
+};
+
 export const SORT_LABELS: Record<string, string> = {
-  rating: '★ Top rated',
-  nearest: '📍 Nearest',
-  popular: '🔥 Most popular',
+  rating: `★ ${SORT_NAMES.rating}`,
+  nearest: `📍 ${SORT_NAMES.nearest}`,
+  popular: `🔥 ${SORT_NAMES.popular}`,
 };
 
 // ── Radius chips ──────────────────────────────────────────────────────────────
@@ -87,6 +96,13 @@ export function FilterStrip({
   locationPermissionDenied = false,
   nearestLocating = false,
 }: FilterStripProps) {
+  let nearestLabel = SORT_NAMES.nearest;
+  if (!hasUserLocation) {
+    if (nearestLocating) nearestLabel = 'Nearest, locating';
+    else if (locationPermissionDenied) nearestLabel = 'Nearest, location permission denied';
+    else nearestLabel = 'Nearest, location required';
+  }
+
   return (
     <View style={fs.wrap}>
       {/* Radius chips */}
@@ -96,6 +112,9 @@ export function FilterStrip({
           return (
             <Pressable
               key={opt.km}
+              accessibilityRole="button"
+              accessibilityLabel={`Within ${opt.km} kilometers`}
+              accessibilityState={{ selected: active }}
               style={[fs.chip, active && fs.chipActive]}
               onPress={() => onChange({ ...filters, radiusKm: opt.km })}
             >
@@ -109,6 +128,7 @@ export function FilterStrip({
       <View style={fs.row2}>
         <View style={fs.toggleRow}>
           <Switch
+            accessibilityLabel="Open now (estimated)"
             value={filters.openNow}
             onValueChange={(v) => onChange({ ...filters, openNow: v })}
             trackColor={{ false: color.haze, true: color.signal + '60' }}
@@ -125,6 +145,9 @@ export function FilterStrip({
             return (
               <Pressable
                 key={String(opt.value)}
+                accessibilityRole="button"
+                accessibilityLabel={opt.value === null ? 'Any rating' : `${opt.value} stars or higher`}
+                accessibilityState={{ selected: active }}
                 style={[fs.chip, active && fs.chipActive]}
                 onPress={() => onChange({ ...filters, minRating: opt.value })}
               >
@@ -146,6 +169,9 @@ export function FilterStrip({
           return (
             <Pressable
               key={key}
+              accessibilityRole="button"
+              accessibilityLabel={isNearest ? nearestLabel : SORT_NAMES[key]}
+              accessibilityState={{ selected: isActive, busy: nearestPending }}
               style={[
                 fs.chip,
                 isActive && fs.chipActive,
@@ -400,14 +426,17 @@ export function DiscoveryCategoryTab({
   mapBottomInset,
   onRefresh,
 }: DiscoveryCategoryTabProps) {
+  const nearest = resolveNearestFetchCoords(filters.sortBy, userLat, userLng);
+  const pageOptions = { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng,
+    userLat: nearest.nearestUserLat, userLng: nearest.nearestUserLng };
   // SWR: seed from in-memory client cache so second opens paint instantly.
   const [places, setPlaces]         = useState<DiscoveryPlace[]>(() => {
     if (!destination) return [];
-    return getCachedDiscoveryPlaces(destination, category, 10, 1, intentMode)?.places ?? [];
+    return getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode, pageOptions)?.places ?? [];
   });
   const [loading, setLoading]       = useState<boolean>(() => {
     if (!destination) return false;
-    return getCachedDiscoveryPlaces(destination, category, 10, 1, intentMode) === null;
+    return getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode, pageOptions) === null;
   });
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError]           = useState<string | null>(null);
@@ -416,6 +445,25 @@ export function DiscoveryCategoryTab({
   const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
   const loadingMore                 = useRef(false);
   const loadIdRef = useRef(0);
+  const walk = useRef<string | null | undefined>(undefined);
+  const [scopeRevision, setScopeRevision] = useState(0);
+  useEffect(() => {
+    let previous = currentDiscoveryScope();
+    return onDiscoveryScopeChange(() => {
+      const wasUnknown = previous.viewer === undefined;
+      previous = currentDiscoveryScope();
+      // The first token resolves an as-yet unknown viewer for the first load.
+      if (wasUnknown && previous.viewer !== undefined && !walk.current) return;
+      loadIdRef.current++;
+      walk.current = undefined;
+      setPlaces([]);
+      setPage(1);
+      setTotal(0);
+      setPartial(false);
+      setLiveUnchecked(false);
+      setScopeRevision(previous.epoch);
+    });
+  }, []);
   const nudgeOpacity                = useRef(new Animated.Value(0)).current;
   const nudgeTimer                  = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Stores the coords that were active when the last fetch fired. */
@@ -458,9 +506,11 @@ export function DiscoveryCategoryTab({
     });
   }, [nudgeOpacity]);
 
-  const load = useCallback(async (nextPage: number, currentFilters: DiscoveryFilters, reset: boolean) => {
+  const load = useCallback(async function loadPage(nextPage: number, currentFilters: DiscoveryFilters, reset: boolean): Promise<void> {
     if (!destination) return;
     const loadId = ++loadIdRef.current;
+    loadingMore.current = true;
+    if (nextPage === 1) walk.current = undefined;
     if (reset) setLoading(true);
     setError(null); setMoreRefused(false);
 
@@ -487,7 +537,11 @@ export function DiscoveryCategoryTab({
     }
 
     const requestFilters = intentMode ? { ...currentFilters, intentMode } : currentFilters;  // no mode ⇒ the filters object passed before §71
-    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, nearestUserLat, nearestUserLng);
+    // The nearest sort uses the page-one origin until a movement refresh.
+    const origin = nextPage > 1 && currentFilters.sortBy === 'nearest' ? lastFetchedCoords.current : null;
+    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter,
+      customMinAge, customMaxAge, lat, lng, origin?.lat ?? nearestUserLat, origin?.lng ?? nearestUserLng,
+      false, nextPage === 1 ? 'start' : walk.current ?? undefined);
     if (loadId !== loadIdRef.current) return;
 
     // Always clear — bootstrap guard is only needed during the async window.
@@ -498,6 +552,13 @@ export function DiscoveryCategoryTab({
     loadingMore.current = false;
 
     if (!res.ok) {
+      if (res.restart && nextPage > 1) {
+        setPlaces([]);
+        setTotal(0);
+        setPage(1);
+        return loadPage(1, currentFilters, true);
+      }
+      if (nextPage > 1) { setMoreRefused(true); return; }
       setError(res.error);
       return;
     }
@@ -537,22 +598,24 @@ export function DiscoveryCategoryTab({
 
     // Record the coords at the time of this fetch so the location-change
     // effect can compare against them (not just against the previous render).
-    if (nearestUserLat != null && nearestUserLng != null) {
-      lastFetchedCoords.current = { lat: nearestUserLat, lng: nearestUserLng };
+    if (nextPage === 1) {
+      lastFetchedCoords.current = nearestUserLat != null && nearestUserLng != null
+        ? { lat: nearestUserLat, lng: nearestUserLng } : null;
     }
+    walk.current = res.data.pageWalk;
 
     const filtered = applyClientFilters(res.data.places); const pagePartial = res.data.refusal?.coverage === 'partial'; setPartial((prev) => (nextPage === 1 ? pagePartial : prev || pagePartial)); // §80: page 1 decides; a later partial page keeps the line up
     setTotal(res.data.total); setLiveUnchecked((prev) => (nextPage === 1 ? false : prev) || liveClaimsUnchecked(res.data));  // §91 (A07): a new page-1 query restates it; a later page can only add it
     // Replace on page-1 (new query), append on subsequent pages (pagination).
-    setPlaces((prev) => nextPage === 1 ? filtered : [...prev, ...filtered]);
+    setPlaces((prev) => { const shown = new Set(nextPage === 1 ? [] : prev.map((p) => p.id)); const fresh = filtered.filter((p) => !shown.has(p.id) && shown.add(p.id)); return nextPage === 1 ? fresh : [...prev, ...fresh]; });  // one card, one exposure per place: the set can shift between pages
     setPage(nextPage);
-  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, contextMode, intentMode, lat, lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // SWR: immediately hydrate with the cache for the active destination/category
     // so city or tab switches never show stale content from the previous query.
     const cachedResult = destination
-      ? getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode)
+      ? getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode, pageOptions)
       : null;
     if (cachedResult) {
       setPlaces(cachedResult.places); setPartial(cachedResult.refusal?.coverage === 'partial');
@@ -563,7 +626,7 @@ export function DiscoveryCategoryTab({
     setPage(1);
     load(1, filters, cachedResult === null); // reset=true (skeleton) only on miss
     return () => { loadIdRef.current += 1; };
-  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, load]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, load, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Detect meaningful location changes while 'nearest' sort is active and
   // auto-refresh so the order stays accurate as the user moves around.
@@ -618,8 +681,9 @@ export function DiscoveryCategoryTab({
     onRefresh?.();
   };
 
+  const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null;
   const handleLoadMore = () => {
-    if (loadingMore.current || places.length >= total) return;
+    if (loadingMore.current || reachedEnd) return;
     loadingMore.current = true;
     load(page + 1, filters, false);
   };
@@ -659,12 +723,12 @@ export function DiscoveryCategoryTab({
           </Text>
         </View>
       ) : (
-        <FlatList
+        <EventMenuFlatList
           testID="main-scroll"
           data={places} ListHeaderComponent={partial ? <Text style={styles.emptyDesc} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
-            <PlaceCard
+            <VisibleRecommendation item={item.id} token={item.recommendationId}><PlaceCard
               place={item}
               onPress={() => onSelectPlace(item)}
               onAddToPlan={() => onAddToPlan(item)}
@@ -691,7 +755,7 @@ export function DiscoveryCategoryTab({
                   return next;
                 });
               }}
-            />
+            /></VisibleRecommendation>
           )}
           contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset }] : styles.list}
           showsVerticalScrollIndicator={false}
@@ -714,7 +778,7 @@ export function DiscoveryCategoryTab({
                   <Text style={styles.retryText}>Try again</Text>
                 </Pressable>
               </View>
-            ) : places.length >= total && places.length > 0 ? (
+            ) : reachedEnd && places.length > 0 ? (
               <Text style={styles.endText}>{places.length} places found</Text>
             ) : null
           }

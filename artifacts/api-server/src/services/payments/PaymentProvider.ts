@@ -328,6 +328,8 @@ export type PaymentFailed = {
   readonly detail: string;
   /** May the SAME request (same idempotency key) be sent again? */
   readonly retriable: boolean;
+  /** Set when THIS call is known to have stopped before its request went out. Absent says nothing either way. */
+  readonly notSent?: true;
 };
 export type PaymentUnavailable = {
   readonly status: "unavailable";
@@ -335,6 +337,8 @@ export type PaymentUnavailable = {
   readonly reason: UnavailableReason;
   readonly detail: string;
   readonly retriable: boolean;
+  /** As on `PaymentFailed`. */
+  readonly notSent?: true;
 };
 
 /** A non-ok answer that carries no value: what validation and guards produce. */
@@ -362,6 +366,8 @@ export function paymentFailed(provider: string, reason: FailureReason, detail: s
 export function paymentUnavailable(provider: string, reason: UnavailableReason, detail: string, retriable = false): PaymentUnavailable {
   return { status: "unavailable", provider, reason, detail, retriable };
 }
+/** The same refusal, given by a call that stopped before it sent its request. */
+export const paymentNotSent = (r: PaymentRefusal): PaymentRefusal => ({ ...r, notSent: true });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Capabilities and markets
@@ -399,6 +405,8 @@ export interface PaymentProviderCapabilities {
   readonly partialRefund: boolean;
   /** Return the platform's fee (in proportion) when a charge is refunded. */
   readonly platformFeeRefund: boolean;
+  /** Return a STATED amount of the platform's fee, apart from any refund (`returnPlatformFee`). */
+  readonly exactPlatformFeeReturn: boolean;
   /** Onboard recipients as connected accounts. */
   readonly connectedAccounts: boolean;
   /** Move platform funds to a recipient's provider balance. */
@@ -419,6 +427,7 @@ export const NO_PAYMENT_CAPABILITIES: PaymentProviderCapabilities = Object.freez
   partialCapture: false,
   partialRefund: false,
   platformFeeRefund: false,
+  exactPlatformFeeReturn: false,
   connectedAccounts: false,
   transfers: false,
   payouts: false,
@@ -718,6 +727,16 @@ export type RefundReason =
   | "duplicate";
 
 export interface RefundPaymentRequest {
+  /** On a retry of an uncertain booking refund: when it was first sent. Local dispatch policy only, never part of the
+   * provider's request or key. */
+  readonly firstSentAt?: string;
+  /** When it was asked for here. Money that went back by hand since then may have been given in its place: nothing is sent. */
+  readonly askedAt?: string;
+  /** Find what this request already made, and never make it now. The caller has learned that it may no longer be sent. */
+  readonly lookupOnly?: true;
+  /** Nothing is sent when the charge would have given back more than this in all: the payer was paid the rest another way.
+   * Compared with what the provider says is back at that moment, because its reports can be late. Never part of its request. */
+  readonly chargeRefundedAtMostMinor?: number;
   readonly idempotencyKey: string;
   readonly intent: IntentHandle;
   /** Minor units to refund in the intent's currency, or `full` for everything not yet refunded. */
@@ -740,21 +759,48 @@ export interface RefundPaymentRequest {
   readonly reverseTransfer: boolean;
 }
 
+/**
+ * Bring the platform's fee returned on one refunded charge up to a stated
+ * TOTAL. A provider returns a fee "in proportion to the refund", and that
+ * proportion counts a tip the fee was never taken on; a reviewed refund states
+ * the fee it gives back. A total, not a step: asked again after a lost reply,
+ * or after part of it went back with the refund, it returns only what is
+ * missing, and nothing once the total is reached. It never takes a fee again.
+ */
+export interface ReturnPlatformFeeRequest {
+  readonly idempotencyKey: string;
+  readonly intent: IntentHandle;
+  /** Everything returned on this charge once this is done, in the intent's currency. At most the fee collected. */
+  readonly totalReturnedMinor: number;
+  /** The platform bears its part of a dispute lost on this charge. Without it a fee only goes back beside a refund. */
+  readonly lostDispute?: true;
+  /** What the caller knows to be refunded on the charge. Less of it at the provider means a refund failed since: no fee goes back for that one. */
+  readonly refundedAtLeastMinor?: number;
+}
+
 export type RefundState = "pending" | "succeeded" | "failed" | "canceled";
 
 export interface RefundSnapshot {
   readonly refundRef: string;
   readonly intentRef: string;
   readonly recipientRef: string | null;
+  /** The idempotency key this refund was asked for under, when the provider reports it: what names a refund whose reply was lost. */
+  readonly requestKey?: string | null;
   readonly state: RefundState;
   /** The refunded amount, in the ORIGINAL charge currency. */
   readonly amount: Money;
   readonly platformFeeRefundedMinor: number;
   /** True when, after this refund, nothing captured remains un-refunded. */
   readonly fullyRefunded: boolean;
+  /** Everything refunded on the charge as this was read, when the adapter read the charge with it. */
+  readonly chargeRefundedMinor?: number;
+  /** When the charge was read for that, by the provider's clock where it states one. The refund itself can be older. */
+  readonly chargeReadAt?: string;
   readonly reason: RefundReason;
   readonly livemode: boolean;
   readonly updatedAt: string;
+  /** It had failed or been cancelled when it was looked up. Nobody knows when: `updatedAt` is the time of the look. */
+  readonly lookedUp?: true;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -918,6 +964,19 @@ export interface DisputeSnapshot {
   readonly updatedAt: string;
 }
 
+/** A dispute this platform was told of and could not read in full: what it does not know is null, and nothing is guessed. */
+export interface UnreadableDispute {
+  readonly unreadable: true;
+  readonly disputeRef: string;
+  readonly intentRef: string;
+  readonly recipientRef: string | null;
+  readonly state: DisputeState | null;
+  readonly amountMinor: number | null;
+  readonly currency: string | null;
+  readonly livemode: boolean;
+  readonly updatedAt: string;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Webhooks
 // ─────────────────────────────────────────────────────────────────────────────
@@ -945,6 +1004,8 @@ export type PaymentWebhookBody =
   | { readonly kind: "recipient"; readonly recipient: RecipientSnapshot }
   | { readonly kind: "payout"; readonly payout: PayoutSnapshot }
   | { readonly kind: "dispute"; readonly dispute: DisputeSnapshot }
+  /** Never `ignored`: money may have been taken. The charge is held until a person has looked at it. */
+  | { readonly kind: "dispute_unreadable"; readonly dispute: UnreadableDispute }
   /** Signature-verified, and about something this contract does not model. Acknowledge and drop. */
   | { readonly kind: "ignored" };
 
@@ -975,7 +1036,111 @@ export interface PaymentWebhookEvent {
 // The contract
 // ─────────────────────────────────────────────────────────────────────────────
 
+export interface ConfirmedFareMovement {
+  kind: "capture" | "refund";
+  operation: string;
+  amount: Money;
+  occurredAt: string;
+}
+
+/** What a refund is looked for by: the key it was asked under, or a reference on record or named by a person. */
+export interface FindRefundRequest {
+  readonly intent: IntentHandle;
+  readonly requestKey: string;
+  readonly refundRef: string | null;
+}
+
+/** One refund of the charge, as the provider lists it. `requestKey` is null for one made by hand at the provider. */
+export interface SeenRefund {
+  readonly refundRef: string;
+  readonly state: RefundState;
+  readonly amount: Money;
+  readonly requestKey: string | null;
+  /** When the provider made it. A refund made before a request was asked for was not made in its place. */
+  readonly createdAt: string;
+}
+
+/** One dispute, by the provider's own reference, on the charge it is said to be about. */
+export interface FindDisputeRequest {
+  readonly intent: IntentHandle;
+  readonly disputeRef: string;
+}
+
+/** What the provider says about that dispute and its charge, read now. It sends nothing. */
+export interface DisputeReading {
+  readonly dispute: DisputeSnapshot;
+  readonly intent: PaymentIntentSnapshot;
+  /** The provider's own ids for the requests this was read with. */
+  readonly requestIds: readonly string[];
+  readonly checkedAt: string;
+}
+
+/** Everything the provider says about the refunds of one charge, read now. It sends nothing. */
+export interface RefundSearch {
+  /** The charge, read AFTER its refunds: money it says went back and no refund here explains was missed or is newer. */
+  readonly intent: PaymentIntentSnapshot;
+  /** The refund asked for. Null when none matches, or when more than one carries the key. */
+  readonly refund: RefundSnapshot | null;
+  readonly seen: readonly SeenRefund[];
+  /** False when the provider had more refunds than were read: what is missing then proves nothing. */
+  readonly complete: boolean;
+  /** The provider's own ids for the requests this was read with. */
+  readonly requestIds: readonly string[];
+  readonly checkedAt: string;
+}
+
+/** The payouts of one recipient's account. With a `reference`, also which of them carry it. */
+export interface FindPayoutRequest {
+  readonly recipientRef: string;
+  readonly reference: PaymentReference | null;
+  /** ISO 8601. At least every payout made since then is read; null reads them all. */
+  readonly since: string | null;
+}
+
+/** One payout of the account, as the provider lists it. */
+export interface SeenPayout {
+  readonly payoutRef: string;
+  readonly state: PayoutState;
+  /** Below zero when the provider took money FROM the recipient's bank account. */
+  readonly amountMinor: number;
+  readonly currency: string;
+  /** Null for one the platform did not ask for, or that no longer says so. */
+  readonly reference: PaymentReference | null;
+}
+
+/** Everything the provider says about the payouts of one account, read now. It sends nothing. */
+export interface PayoutSearch {
+  /** The account the provider says it is, read before its payouts. */
+  readonly recipientRef: string;
+  /** The payouts that carry the reference asked for. More than one means it was paid more than once. */
+  readonly matches: readonly PayoutSnapshot[];
+  readonly seen: readonly SeenPayout[];
+  /** False when the provider had more payouts than were read: what is missing then proves nothing. */
+  readonly complete: boolean;
+  readonly livemode: boolean;
+  /** The provider's own ids for the requests this was read with. */
+  readonly requestIds: readonly string[];
+  readonly checkedAt: string;
+}
+
 export interface PaymentProvider {
+  /**
+   * Look for a payout whose answer never came, for Finance to settle (bookingPayments/payoutReconciliation.ts).
+   * Optional: without it nothing can be settled by hand.
+   */
+  findPayout?(req: FindPayoutRequest): Promise<PaymentResult<PayoutSearch>>;
+  /**
+   * Look for a refund whose answer never came, for Finance to settle (bookingPayments/refundReconciliation.ts).
+   * Optional: without it nothing can be settled by hand.
+   */
+  findRefund?(req: FindRefundRequest): Promise<PaymentResult<RefundSearch>>;
+  /** Read one dispute, for Finance to settle reports that contradict each other (bookingPayments/disputeReconciliation.ts). Optional likewise. */
+  findDispute?(req: FindDisputeRequest): Promise<PaymentResult<DisputeReading>>;
+  /** Authoritative settled operations for one native intent. Absence withholds posting. */
+  readFareMovements?(intent: IntentHandle): Promise<readonly ConfirmedFareMovement[] | null>;
+  /** Read the original intent behind a refund delivered without a companion intent event. */
+  readFareRefundRequest?(refund:RefundSnapshot):Promise<string|null>;
+  readRefundParent?(refund: RefundSnapshot): Promise<PaymentIntentSnapshot | null>;
   /** Recorded beside every provider reference the platform stores. */
   readonly id: string;
 
@@ -993,6 +1158,8 @@ export interface PaymentProvider {
 
   /** Full (`amountMinor: "full"`) or partial refund of a captured intent. */
   refundPayment(req: RefundPaymentRequest): Promise<PaymentResult<RefundSnapshot>>;
+  /** Answers with the intent as it stands: `platformFeeRefundedMinor` is the total returned. */
+  returnPlatformFee(req: ReturnPlatformFeeRequest): Promise<PaymentResult<PaymentIntentSnapshot>>;
 
   /** Create the recipient's account. Normally answers `requires_action`: onboarding is the recipient's to complete. */
   createRecipient(req: CreateRecipientRequest): Promise<PaymentResult<RecipientSnapshot>>;
@@ -1018,7 +1185,7 @@ export interface PaymentProvider {
   verifyAndParseWebhook(delivery: WebhookDelivery): Promise<PaymentResult<PaymentWebhookEvent>>;
 }
 
-/** The thirteen operations that may reach a provider. `capabilities` and `marketSupport` never do. */
+/** The fourteen operations that may reach a provider. `capabilities` and `marketSupport` never do. */
 export const PAYMENT_PROVIDER_OPERATIONS = [
   "createPaymentIntent",
   "confirmPaymentIntent",
@@ -1026,6 +1193,7 @@ export const PAYMENT_PROVIDER_OPERATIONS = [
   "cancelPaymentIntent",
   "getPaymentIntent",
   "refundPayment",
+  "returnPlatformFee",
   "createRecipient",
   "createRecipientOnboardingLink",
   "validateRecipient",
@@ -1357,6 +1525,28 @@ export function validateRefundAgainstIntent(provider: string, intent: RefundBasi
   return offStep(provider, intent.amount.currency, [req.amountMinor], "the refunded amount");
 }
 
+/** Shape check for returning a stated fee. Returns the refusal, or null. */
+export function validateReturnPlatformFee(provider: string, req: ReturnPlatformFeeRequest): PaymentRefusal | null {
+  const invalid = (detail: string) => paymentFailed(provider, "invalid_request", detail);
+  if (!isObject(req)) return invalid("request is not an object");
+  if (!isIdempotencyKey(req.idempotencyKey)) return invalid("idempotencyKey must be a non-empty string of at most 255 characters");
+  if (!isIntentHandle(req.intent)) return invalid("intent must name the intent, its charge model and its recipient");
+  if (!isMinorUnits(req.totalReturnedMinor)) return paymentFailed(provider, "invalid_amount", "totalReturnedMinor must be a non-negative integer of minor units");
+  return null;
+}
+
+/** May this fee be returned, GIVEN the charge it was taken on? Only beside a refund or for a lost dispute, and never more than was collected. Pure. */
+export function validateFeeReturnAgainstIntent(
+  provider: string,
+  intent: Pick<PaymentIntentSnapshot, "amountRefundedMinor" | "platformFeeCollectedMinor">,
+  req: ReturnPlatformFeeRequest,
+): PaymentRefusal | null {
+  if (intent.amountRefundedMinor <= 0 && req.lostDispute !== true) return paymentFailed(provider, "illegal_state", "nothing has been refunded on this charge, so no fee goes back");
+  if (req.totalReturnedMinor > intent.platformFeeCollectedMinor) return paymentFailed(provider, "amount_exceeds_refundable", "cannot return more of the platform's fee than was collected");
+  if (intent.amountRefundedMinor < (req.refundedAtLeastMinor ?? 0)) return paymentUnavailable(provider, "provider_unreachable", "less is refunded on this charge than is recorded: a refund failed, and its report is still to come", true);
+  return null;
+}
+
 /** Shape check for a payout request. Returns the refusal, or null. */
 export function validateRequestPayout(provider: string, req: RequestPayoutRequest): PaymentRefusal | null {
   const invalid = (detail: string) => paymentFailed(provider, "invalid_request", detail);
@@ -1437,6 +1627,7 @@ export function isPaymentIntentSnapshot(v: unknown): v is PaymentIntentSnapshot 
     isObject(v) && nonEmpty(v["intentRef"]) && PAYMENT_INTENT_STATES.includes(v["state"] as PaymentIntentState) && isMoney(v["amount"]) &&
     CHARGE_MODELS.includes(v["chargeModel"] as ChargeModel) && isObject(v["components"]) && isObject(v["platformFee"]) &&
     isMinorUnits(v["amountCapturableMinor"]) && isMinorUnits(v["amountCapturedMinor"]) && isMinorUnits(v["amountRefundedMinor"]) &&
+    isMinorUnits(v["platformFeeCollectedMinor"]) && isMinorUnits(v["platformFeeRefundedMinor"]) &&
     typeof v["livemode"] === "boolean" && isIsoInstant(v["updatedAt"])
   );
 }
@@ -1470,6 +1661,40 @@ export function isDisputeSnapshot(v: unknown): v is DisputeSnapshot {
   );
 }
 
+export function isUnreadableDispute(v: unknown): v is UnreadableDispute {
+  return (
+    isObject(v) && v["unreadable"] === true && nonEmpty(v["disputeRef"]) && nonEmpty(v["intentRef"]) &&
+    (v["state"] === null || DISPUTE_STATES.includes(v["state"] as DisputeState)) && (v["amountMinor"] === null || isMinorUnits(v["amountMinor"])) &&
+    (v["currency"] === null || (typeof v["currency"] === "string" && /^[A-Z]{3}$/.test(v["currency"]))) && typeof v["livemode"] === "boolean" && isIsoInstant(v["updatedAt"])
+  );
+}
+
+export function isDisputeReading(v: unknown): v is DisputeReading {
+  return isObject(v) && isDisputeSnapshot(v["dispute"]) && isPaymentIntentSnapshot(v["intent"]) &&
+    Array.isArray(v["requestIds"]) && v["requestIds"].every(nonEmpty) && isIsoInstant(v["checkedAt"]);
+}
+
+export function isRefundSearch(v: unknown): v is RefundSearch {
+  return (
+    isObject(v) && isPaymentIntentSnapshot(v["intent"]) && (v["refund"] === null || isRefundSnapshot(v["refund"])) && typeof v["complete"] === "boolean" &&
+    Array.isArray(v["seen"]) && v["seen"].every((s) => isObject(s) && nonEmpty(s["refundRef"]) && REFUND_STATES.includes(s["state"] as RefundState) &&
+      isMoney(s["amount"]) && (s["requestKey"] === null || nonEmpty(s["requestKey"])) && isIsoInstant(s["createdAt"])) &&
+    Array.isArray(v["requestIds"]) && v["requestIds"].every(nonEmpty) && isIsoInstant(v["checkedAt"])
+  );
+}
+
+const isReference = (v: unknown): v is PaymentReference => isObject(v) && nonEmpty(v["kind"]) && nonEmpty(v["id"]);
+
+export function isPayoutSearch(v: unknown): v is PayoutSearch {
+  return (
+    isObject(v) && nonEmpty(v["recipientRef"]) && typeof v["complete"] === "boolean" && typeof v["livemode"] === "boolean" &&
+    Array.isArray(v["matches"]) && v["matches"].every(isPayoutSnapshot) &&
+    Array.isArray(v["seen"]) && v["seen"].every((s) => isObject(s) && nonEmpty(s["payoutRef"]) && PAYOUT_STATES.includes(s["state"] as PayoutState) &&
+      Number.isSafeInteger(s["amountMinor"]) && isCurrencyCode(s["currency"]) && (s["reference"] === null || isReference(s["reference"]))) &&
+    Array.isArray(v["requestIds"]) && v["requestIds"].every(nonEmpty) && isIsoInstant(v["checkedAt"])
+  );
+}
+
 function isOnboardingLink(v: unknown): v is RecipientOnboardingLink {
   return isObject(v) && nonEmpty(v["recipientRef"]) && nonEmpty(v["url"]) && isIsoInstant(v["expiresAt"]);
 }
@@ -1488,6 +1713,8 @@ export function isPaymentWebhookBody(v: unknown): v is PaymentWebhookBody {
       return isPayoutSnapshot(v["payout"]);
     case "dispute":
       return isDisputeSnapshot(v["dispute"]);
+    case "dispute_unreadable":
+      return isUnreadableDispute(v["dispute"]);
     case "ignored":
       return true;
     default:
@@ -1525,6 +1752,7 @@ const VALUE_SHAPE: Record<PaymentProviderOperation, (v: unknown) => boolean> = {
   cancelPaymentIntent: isPaymentIntentSnapshot,
   getPaymentIntent: isPaymentIntentSnapshot,
   refundPayment: isRefundSnapshot,
+  returnPlatformFee: isPaymentIntentSnapshot,
   createRecipient: isRecipientSnapshot,
   createRecipientOnboardingLink: isOnboardingLink,
   validateRecipient: isRecipientSnapshot,
@@ -1581,6 +1809,7 @@ export function refusingPaymentProvider(id: string, reason: UnavailableReason, d
     cancelPaymentIntent: () => refuse<PaymentIntentSnapshot>(),
     getPaymentIntent: () => refuse<PaymentIntentSnapshot>(),
     refundPayment: () => refuse<RefundSnapshot>(),
+    returnPlatformFee: () => refuse<PaymentIntentSnapshot>(),
     createRecipient: () => refuse<RecipientSnapshot>(),
     createRecipientOnboardingLink: () => refuse<RecipientOnboardingLink>(),
     validateRecipient: () => refuse<RecipientSnapshot>(),
@@ -1700,13 +1929,18 @@ export function guardPaymentProvider(inner: PaymentProvider, precheck: () => Pay
     try {
       const refusal = precheck() ?? validateRefundPayment(id, req);
       if (refusal) return refusal;
-      if (req.amountMinor !== "full") {
+      // Looking up sends nothing, so there is no amount to check against what is left.
+      if (req.amountMinor !== "full" && req.lookupOnly !== true) {
         const read = await call("getPaymentIntent", req.intent);
         if (read.status !== "ok") {
-          return read.status === "failed" || read.status === "unavailable" ? read : paymentFailed(id, "provider_error", "the intent to refund could not be read", true);
+          return paymentNotSent(read.status === "failed" || read.status === "unavailable" ? read : paymentFailed(id, "provider_error", "the intent to refund could not be read", true));
         }
-        const invalid = validateRefundAgainstIntent(id, read.value as PaymentIntentSnapshot, req);
-        if (invalid) return invalid;
+        const intent = read.value as PaymentIntentSnapshot;
+        const invalid = validateRefundAgainstIntent(id, intent, req);
+        // What is left may be short because THIS request already took effect and its reply was lost. Only the provider
+        // can tell that from a second refund, by the request's key; it answers with the first one, or refuses the amount.
+        const mayBeRepeat = invalid?.status === "failed" && invalid.reason === "amount_exceeds_refundable" && req.amountMinor <= intent.amountRefundedMinor;
+        if (invalid && !mayBeRepeat) return invalid;
       }
       return (await call("refundPayment", req)) as PaymentResult<RefundSnapshot>;
     } catch (err) {
@@ -1714,8 +1948,58 @@ export function guardPaymentProvider(inner: PaymentProvider, precheck: () => Pay
     }
   };
 
+  /** Optional, so it is not one of the operations every adapter answers; guarded like them. */
+  const findRefund = async (req: FindRefundRequest): Promise<PaymentResult<RefundSearch>> => {
+    try {
+      const refusal = precheck();
+      if (refusal) return refusal;
+      if (!isObject(req) || !isIntentHandle(req.intent) || !isIdempotencyKey(req.requestKey) || (req.refundRef !== null && !nonEmpty(req.refundRef))) {
+        return paymentFailed(id, "invalid_request", "a refund is looked for by its charge and the key it was asked under");
+      }
+      const answer: unknown = await (target["findRefund"] as (r: FindRefundRequest) => unknown).call(inner, req);
+      const refused = isObject(answer) && (answer["status"] === "failed" || answer["status"] === "unavailable") && isPaymentResultFor("refundPayment", answer);
+      if (refused || (isObject(answer) && answer["status"] === "ok" && isRefundSearch(answer["value"]))) return answer as unknown as PaymentResult<RefundSearch>;
+      return paymentFailed(id, "provider_error", "the provider adapter returned something that is not a refund search", true);
+    } catch (err) {
+      return paymentResultFromThrown(id, err);
+    }
+  };
+
+  const findDispute = async (req: FindDisputeRequest): Promise<PaymentResult<DisputeReading>> => {
+    try {
+      const refusal = precheck();
+      if (refusal) return refusal;
+      if (!isObject(req) || !isIntentHandle(req.intent) || !nonEmpty(req.disputeRef)) return paymentFailed(id, "invalid_request", "a dispute is read by its charge and its reference");
+      const answer: unknown = await (target["findDispute"] as (r: FindDisputeRequest) => unknown).call(inner, req);
+      const refused = isObject(answer) && (answer["status"] === "failed" || answer["status"] === "unavailable") && isPaymentResultFor("getPaymentIntent", answer);
+      if (refused || (isObject(answer) && answer["status"] === "ok" && isDisputeReading(answer["value"]))) return answer as unknown as PaymentResult<DisputeReading>;
+      return paymentFailed(id, "provider_error", "the provider adapter returned something that is not a dispute", true);
+    } catch (err) {
+      return paymentResultFromThrown(id, err);
+    }
+  };
+
+  const findPayout = async (req: FindPayoutRequest): Promise<PaymentResult<PayoutSearch>> => {
+    try {
+      const refusal = precheck();
+      if (refusal) return refusal;
+      if (!isObject(req) || !nonEmpty(req.recipientRef) || (req.reference !== null && !isReference(req.reference)) || (req.since !== null && !isIsoInstant(req.since))) {
+        return paymentFailed(id, "invalid_request", "a payout is looked for by its recipient and the platform's reference");
+      }
+      const answer: unknown = await (target["findPayout"] as (r: FindPayoutRequest) => unknown).call(inner, req);
+      const refused = isObject(answer) && (answer["status"] === "failed" || answer["status"] === "unavailable") && isPaymentResultFor("getPayoutStatus", answer);
+      if (refused || (isObject(answer) && answer["status"] === "ok" && isPayoutSearch(answer["value"]))) return answer as unknown as PaymentResult<PayoutSearch>;
+      return paymentFailed(id, "provider_error", "the provider adapter returned something that is not a payout search", true);
+    } catch (err) {
+      return paymentResultFromThrown(id, err);
+    }
+  };
+
   return Object.freeze({
     id,
+    ...(typeof target["findRefund"] === "function" && { findRefund }),
+    ...(typeof target["findDispute"] === "function" && { findDispute }),
+    ...(typeof target["findPayout"] === "function" && { findPayout }),
     capabilities: (): PaymentProviderCapabilities => {
       try {
         const method = target["capabilities"];
@@ -1741,6 +2025,7 @@ export function guardPaymentProvider(inner: PaymentProvider, precheck: () => Pay
     cancelPaymentIntent: run<CancelPaymentIntentRequest, PaymentIntentSnapshot>("cancelPaymentIntent", (r) => validateCancelPaymentIntent(id, r)),
     getPaymentIntent: run<IntentHandle, PaymentIntentSnapshot>("getPaymentIntent", (h) => (isIntentHandle(h) ? null : paymentFailed(id, "invalid_request", "intent must name the intent, its charge model and its recipient"))),
     refundPayment: refund,
+    returnPlatformFee: run<ReturnPlatformFeeRequest, PaymentIntentSnapshot>("returnPlatformFee", (r) => validateReturnPlatformFee(id, r)),
     createRecipient: run<CreateRecipientRequest, RecipientSnapshot>("createRecipient", (r) => validateCreateRecipient(id, r)),
     createRecipientOnboardingLink: run<RecipientOnboardingLinkRequest, RecipientOnboardingLink>("createRecipientOnboardingLink", (r) => validateRecipientOnboardingLink(id, r)),
     validateRecipient: run<string, RecipientSnapshot>("validateRecipient", (ref) => (nonEmpty(ref) ? null : paymentFailed(id, "invalid_request", "recipientRef is required"))),

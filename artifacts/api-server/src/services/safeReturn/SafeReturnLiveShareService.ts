@@ -6,12 +6,17 @@
  * Privacy rules (strictly enforced):
  *   - Only contacts listed in safe_return_contacts with can_receive_live_location=true
  *     can access recipient view.
+ *   - A share is served only while its session is open and still allows live sharing
+ *     (lib/locationPurposes.ts `safety_return`). Ending the session ends the view at
+ *     the next read; no second write has to land for that to be true.
  *   - expires_at is a hard cutoff — access is denied after this timestamp even if
  *     status is still 'active' in the DB.
  *   - The recipient view never returns raw lat/lng; only approximate area is returned.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger";
+import { nameVisibilitySet, presentedName, resolveHandle } from "../../lib/publicIdentity.js";
+import type { SafeReturnStatus } from "./SafeReturnService"; import { fetchBlockedSet } from "../../lib/blocks.js"; import { classifyPresence, type PresenceFreshnessClass } from "../../domain/trips/policies/tripPresenceFreshness.js";
 
 const logger = rootLogger.child({ service: "SafeReturnLiveShareService" });
 
@@ -52,7 +57,7 @@ export interface RecipientLiveShareView {
   status: LiveShareStatus;
   sharingUserName: string;
   approximateArea: string;
-  areaStatus: AreaStatus;
+  areaStatus: AreaStatus; areaObservedAt: string | null; areaFreshness: PresenceFreshnessClass; // Trips §10.2: an old area is labelled. A hand-picked city was never observed: null, OFFLINE
   expiresAt: string | null;
   /** Seconds remaining until expiry, null if no expiry. */
   secondsRemaining: number | null;
@@ -61,6 +66,20 @@ export interface RecipientLiveShareView {
 // ── Default share duration ────────────────────────────────────────────────────
 
 const DEFAULT_SHARE_DURATION_MINUTES = 60;
+
+// ── Session rule ──────────────────────────────────────────────────────────────
+
+/**
+ * May a session in this state carry a live share?
+ *
+ * `safe` and `cancelled` are the terminal states (lib/stateMachines/registry.ts);
+ * the rest are the ones SafeReturnService.getActiveSession calls running. `missed`
+ * is deliberately included: it is the state in which a contact most needs the
+ * view, and escalation level 2 prompts for a share from it.
+ */
+export function sessionCarriesLiveShare(status: SafeReturnStatus): boolean {
+  return status === "pending" || status === "active" || status === "missed";
+}
 
 // ── Mapper ────────────────────────────────────────────────────────────────────
 
@@ -154,10 +173,11 @@ export async function startShare(
  * the same product, for the same PostgREST behaviour; these two predate it.
  *
  * The `stopShare` / `expireShare` names keep their old `LiveShare | null`
- * signatures because `lib/safeReturnScheduler.ts` and the Safe Return routes
- * bind them and are not this lane's files. They are one-line projections of the
+ * signatures for callers that bind them. They are one-line projections of the
  * settled forms, and the projection is LOSSY ON PURPOSE — see the cross-lane
- * note in census-layover §20.
+ * note in census-layover §20. Nothing that ANSWERS A PERSON may use them: the
+ * stop route reads `stopShareSettled`, because "already stopped" must not be
+ * said about a stop that was never written.
  */
 export type LiveShareMutation =
   | { outcome: "ok"; share: LiveShare }
@@ -177,22 +197,26 @@ function describeShareError(error: unknown): string {
 
 /**
  * User explicitly stops the live share.
+ *
+ * `sessionId` binds the stop to the session the caller named: a share of theirs
+ * on another session is `no_match`, and stays as it is.
  */
 export async function stopShareSettled(
   db: SupabaseClient,
   shareId: string,
   userId: string,
+  sessionId?: string,
 ): Promise<LiveShareMutation> {
   try {
     const now = new Date().toISOString();
-    const { data, error } = await db
+    let write = db
       .from("safe_return_live_shares")
       .update({ status: "stopped", stopped_at: now })
       .eq("id", shareId)
       .eq("user_id", userId)
-      .eq("status", "active")
-      .select("*")
-      .single();
+      .eq("status", "active");
+    if (sessionId !== undefined) write = write.eq("session_id", sessionId);
+    const { data, error } = await write.select("*").single();
 
     if (error && !isNoRowsError(error)) {
       logger.error(
@@ -283,92 +307,150 @@ export async function expireShare(
   return r.outcome === "ok" ? r.share : null;
 }
 
+type GrantRefusal = { error: "not_found" | "forbidden" | "expired" | "stopped" | "unavailable" };
+
+/** The share with the session and the contact it depends on, read by ONE statement. */
+const GRANT_SELECT =
+  "*, " +
+  "session:safe_return_sessions!safe_return_live_shares_session_id_fkey(user_id, status, live_share_enabled), " +
+  "contact:safe_return_contacts!safe_return_live_shares_recipient_contact_id_fkey(session_id, contact_user_id, can_receive_live_location)";
+
 /**
- * Get the recipient-safe view of a live share.
+ * Is this share, right now, a current grant to this caller?
  *
  * Authorization rules (ALL must pass):
  *   1. Share exists
- *   2. Caller is the recipient_user_id (or the sharer themselves for preview)
- *   3. Contact row has can_receive_live_location = true
- *   4. status = 'active'
- *   5. expires_at has NOT passed (hard cutoff, enforced in code)
+ *   2. expires_at has NOT passed (hard cutoff, enforced in code before any status)
+ *   3. status = 'active'
+ *   4. Caller is the recipient_user_id (or the sharer themselves for preview)
+ *   5. The session is the sharer's, is still open, and still allows live sharing
+ *   6. The contact the share was made to still exists, on that session, for that
+ *      recipient, with can_receive_live_location = true
+ *
+ * ONE STATEMENT, because the rows can change independently: read one after the
+ * other, a session can end after its row was read and before the contact's was,
+ * and the combination that gets approved never existed. THE CLOCK IS READ LAST,
+ * because a read that waits can return after the cutoff it was sent before.
+ *
+ * A contact that is gone is a REFUSAL, not a skipped check: 0167 declares
+ * `recipient_contact_id … ON DELETE SET NULL`, so deleting a contact leaves an
+ * active share that still names the recipient and has no consent row behind it.
+ */
+async function readCurrentGrant(
+  db: SupabaseClient,
+  shareId: string,
+  callerUserId: string,
+): Promise<{ share: LiveShare; nowMs: number } | GrantRefusal> {
+  // `error` bound. `const { data: share } = …; if (!share) return not_found`
+  // told a contact that a live share they were sent DOES NOT EXIST whenever
+  // the table could not be read — the most reassuring possible reading of an
+  // outage on the one screen someone opens when they are worried.
+  const { data, error } = await db
+    .from("safe_return_live_shares")
+    .select(GRANT_SELECT)
+    .eq("id", shareId)
+    .maybeSingle();
+  const nowMs = Date.now();
+
+  // FAIL CLOSED on an unreadable share, session or consent row — none of them is
+  // ever a grant. But `unavailable` rather than `forbidden`: telling a legitimate
+  // recipient they are not authorised is a false accusation that makes them stop
+  // trying, where "temporarily unavailable" makes them retry. Neither discloses
+  // anything.
+  if (error) {
+    logger.error({ err: error, shareId }, "getRecipientView: grant read failed — refusing");
+    return { error: "unavailable" };
+  }
+  if (!data) return { error: "not_found" };
+
+  const row = data as any;
+  const share = mapShare(row);
+
+  // Hard expiry check (code-level, before DB status)
+  if (row.expires_at !== null && (typeof row.expires_at !== "string" || !Number.isFinite(Date.parse(row.expires_at)))) {
+    return { error: "unavailable" };
+  }
+  if (share.expiresAt && new Date(share.expiresAt) < new Date(nowMs)) {
+    // Opportunistically expire in DB (fire-and-forget)
+    expireShare(db, shareId).catch(() => {});
+    return { error: "expired" };
+  }
+
+  if (share.status === "stopped") return { error: "stopped" };
+  if (share.status === "expired") return { error: "expired" };
+  if (share.status !== "active" || share.id !== shareId) return { error: "unavailable" };
+
+  // Authorization: caller must be the recipient_user_id
+  if (share.recipientUserId !== callerUserId && share.userId !== callerUserId) {
+    return { error: "forbidden" };
+  }
+
+  // PostgREST always returns the key of an embed a select names, `null` when no
+  // row matched. A missing key is an answer it cannot give, so it is unreadable.
+  const { session, contact } = row;
+  if (session === undefined || contact === undefined) {
+    logger.error({ shareId }, "getRecipientView: the share came back without its session and contact — refusing");
+    return { error: "unavailable" };
+  }
+
+  if (!session) return { error: "not_found" };
+  if (session.user_id !== share.userId || session.live_share_enabled !== true) return { error: "forbidden" };
+  if (!sessionCarriesLiveShare(session.status)) return { error: "stopped" };
+
+  if (
+    !contact ||
+    contact.session_id !== share.sessionId ||
+    contact.contact_user_id !== share.recipientUserId ||
+    contact.can_receive_live_location !== true
+  ) {
+    return { error: "forbidden" };
+  }
+
+  // lib/blocks.ts: a block in either direction hides each from the other. Read
+  // on both passes, so one made while the area was being read counts. Answered
+  // as any other refusal: the caller is not told that a block exists.
+  if (callerUserId !== share.userId) {
+    const blocked = await fetchBlockedSet(db, share.userId);
+    if (!blocked) return { error: "unavailable" };
+    if (blocked.has(callerUserId)) return { error: "forbidden" };
+  }
+
+  return { share, nowMs };
+}
+
+/**
+ * Get the recipient-safe view of a live share.
+ *
+ * The grant is checked twice (`readCurrentGrant`): before anything about the
+ * sharer is read, and again once all of it is in hand. The second answer is the
+ * one that decides, so a share that expired, was stopped or lost its consent
+ * while the area was being read is refused, and the area is dropped.
  */
 export async function getRecipientView(
   db: SupabaseClient,
   shareId: string,
   callerUserId: string,
-): Promise<
-  | { view: RecipientLiveShareView }
-  | { error: "not_found" | "forbidden" | "expired" | "stopped" | "unavailable" }
-> {
+): Promise<{ view: RecipientLiveShareView } | GrantRefusal> {
   try {
-    const nowMs = Date.now();
-    // `error` bound. `const { data: share } = …; if (!share) return not_found`
-    // told a contact that a live share they were sent DOES NOT EXIST whenever
-    // the table could not be read — the most reassuring possible reading of an
-    // outage on the one screen someone opens when they are worried.
-    const { data: share, error: shareErr } = await db
-      .from("safe_return_live_shares")
-      .select("*")
-      .eq("id", shareId)
-      .maybeSingle();
-
-    if (shareErr) {
-      logger.error({ err: shareErr, shareId }, "getRecipientView: share read failed");
-      return { error: "unavailable" };
-    }
-    if (!share) return { error: "not_found" };
-
-    const s = mapShare(share as any);
-
-    // Hard expiry check (code-level, before DB status)
-    if (s.expiresAt && new Date(s.expiresAt) < new Date(nowMs)) {
-      // Opportunistically expire in DB (fire-and-forget)
-      expireShare(db, shareId).catch(() => {});
-      return { error: "expired" };
-    }
-
-    if (s.status === "stopped") return { error: "stopped" };
-    if (s.status === "expired") return { error: "expired" };
-
-    // Authorization: caller must be the recipient_user_id
-    if (s.recipientUserId !== callerUserId && s.userId !== callerUserId) {
-      return { error: "forbidden" };
-    }
-
-    // If there's a contact row, verify can_receive_live_location
-    if (s.recipientContactId) {
-      const { data: contact, error: contactErr } = await db
-        .from("safe_return_contacts")
-        .select("can_receive_live_location")
-        .eq("id", s.recipientContactId)
-        .maybeSingle();
-
-      // FAIL CLOSED either way — an unreadable consent row is never a grant.
-      // But `unavailable` rather than `forbidden`: telling a legitimate
-      // recipient they are not authorised is a false accusation that makes them
-      // stop trying, where "temporarily unavailable" makes them retry. Neither
-      // discloses anything.
-      if (contactErr) {
-        logger.error({ err: contactErr, shareId }, "getRecipientView: contact permission read failed — refusing");
-        return { error: "unavailable" };
-      }
-      if (!contact || !(contact as any).can_receive_live_location) {
-        return { error: "forbidden" };
-      }
-    }
+    const opening = await readCurrentGrant(db, shareId, callerUserId);
+    if ("error" in opening) return opening;
+    const sharerId = opening.share.userId;
 
     // Fetch approximate area from user_location_state (city/country — no raw GPS)
     const { data: locState, error: locErr } = await db
       .from("user_location_state")
-      .select("city, country")
-      .eq("user_id", s.userId)
+      .select("city, country, last_known_at, manual_city")
+      .eq("user_id", sharerId)
       .maybeSingle();
 
     let approximateArea: string;
     let areaStatus: AreaStatus;
+    const observed = classifyPresence({
+      lastKnownAt: locErr || (locState as any)?.manual_city ? null : (locState as any)?.last_known_at ?? null,
+      updatedAt: null, expiresAt: null, source: null, accuracyMeters: null,
+    });
     if (locErr) {
-      logger.error({ err: locErr, shareId, userId: s.userId }, "getRecipientView: location state unreadable");
+      logger.error({ err: locErr, shareId, userId: sharerId }, "getRecipientView: location state unreadable");
       approximateArea = "location temporarily unavailable";
       areaStatus = "unavailable";
     } else {
@@ -384,30 +466,48 @@ export async function getRecipientView(
       }
     }
 
-    // Sharer name
+    // Sharer name — @handle unless they opted in to a real name (lib/publicIdentity.ts),
+    // the same rule the notice that links here already follows.
     let sharingUserName = "A traveler";
     try {
       const { data: profile, error: profErr } = await db
         .from("profiles")
-        .select("display_name")
-        .eq("id", s.userId)
+        .select("id, handle, username, display_name, name, account_status")
+        .eq("id", sharerId)
         .maybeSingle();
       if (profErr) logger.warn({ err: profErr, shareId }, "getRecipientView: sharer name read failed");
-      sharingUserName = (profile as any)?.display_name ?? "A traveler";
+      // Deletion marks the profile before the sign-in record (and, by cascade, this share) goes; that last step can fail and wait.
+      if ((profile as any)?.account_status === "deleted") return { error: "not_found" };
+      if (!profErr && profile) {
+        const allowed = await nameVisibilitySet(db, [sharerId]);
+        const handle = resolveHandle(profile as any);
+        sharingUserName =
+          presentedName(profile as any, allowed.has(sharerId)) ?? (handle ? `@${handle}` : "A traveler");
+      }
     } catch { /* non-fatal */ }
 
-    const secondsRemaining = s.expiresAt
-      ? Math.max(0, Math.floor((new Date(s.expiresAt).getTime() - nowMs) / 1000))
+    const current = await readCurrentGrant(db, shareId, callerUserId);
+    if ("error" in current) return current;
+    const { share, nowMs } = current;
+    // A new, independently valid grant cannot authorize data from the old one.
+    if (share.userId !== sharerId || share.sessionId !== opening.share.sessionId ||
+        share.recipientUserId !== opening.share.recipientUserId ||
+        share.recipientContactId !== opening.share.recipientContactId) {
+      return { error: "forbidden" };
+    }
+
+    const secondsRemaining = share.expiresAt
+      ? Math.max(0, Math.floor((new Date(share.expiresAt).getTime() - nowMs) / 1000))
       : null;
 
     return {
       view: {
-        shareId: s.id,
-        status: s.status,
+        shareId: share.id,
+        status: share.status,
         sharingUserName,
         approximateArea,
-        areaStatus,
-        expiresAt: s.expiresAt,
+        areaStatus, areaObservedAt: observed.observedAt, areaFreshness: observed.freshnessClass,
+        expiresAt: share.expiresAt,
         secondsRemaining,
       },
     };
@@ -416,5 +516,41 @@ export async function getRecipientView(
     // not exist.
     logger.error({ err, shareId }, "getRecipientView: threw");
     return { error: "unavailable" };
+  }
+}
+
+// A stop belongs to a stored share, not just to a contact. A contact may have
+// several grants or have been removed since the traveler started sharing.
+export async function listSenderShares(db: SupabaseClient, sessionId: string, userId: string, after?: string) {
+  const pageSize = 20;
+  try {
+    let query = db.from("safe_return_live_shares")
+      .select("id, started_at, expires_at, recipient_user_id, contact:safe_return_contacts!safe_return_live_shares_recipient_contact_id_fkey(session_id, contact_user_id, contact_name)")
+      .eq("user_id", userId)
+      .eq("session_id", sessionId)
+      .eq("status", "active")
+      .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString()}`)
+      .order("id", { ascending: true })
+      .limit(pageSize + 1);
+    if (after) query = query.gt("id", after);
+    const { data, error } = await query;
+    if (error || !Array.isArray(data)) return null;
+    const rows = data.slice(0, pageSize);
+    const shares = [];
+    for (const row of rows) {
+      if (!row.id || !Number.isFinite(Date.parse(row.started_at)) ||
+          (row.expires_at !== null && !Number.isFinite(Date.parse(row.expires_at)))) return null;
+      // Keep a detached share stoppable without disclosing a different contact.
+      const contact: unknown = row.contact;
+      if (contact !== null && (typeof contact !== "object" ||
+          !("session_id" in contact && "contact_user_id" in contact && "contact_name" in contact))) return null;
+      const name = contact?.session_id === sessionId && contact.contact_user_id === row.recipient_user_id
+        ? contact.contact_name : null;
+      shares.push({ id:row.id, startedAt:row.started_at, expiresAt:row.expires_at,
+        recipientName:typeof name === "string" ? name.trim() || null : null });
+    }
+    return { shares, next:data.length > pageSize ? rows[pageSize-1]!.id : null };
+  } catch {
+    return null;
   }
 }

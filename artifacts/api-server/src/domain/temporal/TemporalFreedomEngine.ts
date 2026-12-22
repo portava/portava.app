@@ -292,11 +292,24 @@ export function computeFreedomWindows(inputs: FreedomInputs): FreedomResult {
   const windows: FreedomWindow[] = [];
   const conflicts: TemporalConflict[] = [];
 
-  const push = (w: Omit<FreedomWindow, "id" | "durationMinutes" | "certified" | "participants">) => {
-    const begins = Date.parse(w.beginsAt); const ends = Date.parse(w.endsAt);
+  // A later deadline can require earlier preparation than its predecessor.
+  const earliestPrep: number[] = [];
+  let earliest = Infinity;
+  for (let i = ordered.length - 1; i >= 0; i -= 1) {
+    const item = ordered[i]!;
+    earliest = Math.min(earliest, deadlineOf(item)!.getTime() + (spendableToleranceMinutes(item) - item.prepMinutes) * MS_PER_MIN);
+    earliestPrep[i] = earliest;
+  }
+  let lastToRelease: EngineCommitment | undefined;
+  const push = (w: Omit<FreedomWindow, "id" | "durationMinutes" | "certified" | "participants">, nextIndex = ordered.length) => {
+    const begins = Math.max(Date.parse(w.beginsAt), validDate(inputs.horizonStart) ? inputs.horizonStart.getTime() : -Infinity);
+    const ends = Math.min(Date.parse(w.endsAt), validDate(inputs.horizonEnd) ? inputs.horizonEnd.getTime() : Infinity, earliestPrep[nextIndex] ?? Infinity);
+    if (begins >= ends) return;
     const unknownTerm = w.hardConstraints.some((h) => h.kind === "TRAVEL_UNKNOWN" || h.kind === "PREVIOUS_END_UNKNOWN" || h.kind === "NO_ORIGIN");
     windows.push({
       ...w,
+      beginsAt: new Date(begins).toISOString(),
+      endsAt: new Date(ends).toISOString(),
       id: `fw:${w.afterCommitmentId ?? "start"}:${w.beforeCommitmentId ?? "end"}`,
       durationMinutes: Math.round((ends - begins) / MS_PER_MIN),
       participants,
@@ -324,7 +337,7 @@ export function computeFreedomWindows(inputs: FreedomInputs): FreedomResult {
         confidence: "INSUFFICIENT",
         reservedMinutes: null,
         afterCommitmentId: null, beforeCommitmentId: first.id,
-      });
+      }, 0);
     }
   }
 
@@ -335,6 +348,7 @@ export function computeFreedomWindows(inputs: FreedomInputs): FreedomResult {
     const hop = inputs.hops[i - 1]!;
     const begins = leaveAt(prev);
     if (!begins) continue; // cannot happen for a placed commitment; typed defensively
+    if (!lastToRelease || begins.getTime() > leaveAt(lastToRelease)!.getTime()) lastToRelease = prev;
     const deadline = deadlineOf(next)!;
     const latestArrivalMs = deadline.getTime() + spendableToleranceMinutes(next) * MS_PER_MIN;
 
@@ -388,6 +402,9 @@ export function computeFreedomWindows(inputs: FreedomInputs): FreedomResult {
       continue;
     }
 
+    // The supplied hop starts at prev. An earlier commitment that still
+    // occupies the traveller invalidates that origin and its travel estimate.
+    if (lastToRelease !== prev && leaveAt(lastToRelease)!.getTime() > begins.getTime()) continue;
     push({
       position: "between",
       beginsAt: begins.toISOString(), endsAt: new Date(endMs).toISOString(),
@@ -397,12 +414,14 @@ export function computeFreedomWindows(inputs: FreedomInputs): FreedomResult {
       confidence,
       reservedMinutes,
       afterCommitmentId: prev.id, beforeCommitmentId: next.id,
-    });
+    }, i);
   }
 
   // ── after the last commitment ────────────────────────────────────────────
   if (ordered.length > 0 && validDate(inputs.horizonEnd)) {
-    const last = ordered[ordered.length - 1]!;
+    const finalDeadline = ordered[ordered.length - 1]!;
+    const last = lastToRelease && leaveAt(lastToRelease)!.getTime() > leaveAt(finalDeadline)!.getTime()
+      ? lastToRelease : finalDeadline;
     const begins = leaveAt(last);
     if (begins && inputs.horizonEnd.getTime() > begins.getTime()) {
       push({

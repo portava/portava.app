@@ -314,8 +314,9 @@ describe("trip crew RLS membership convergence (migration 2337)", () => {
     // The load-bearing assertion. Both sides are parsed; neither can drift
     // without turning this red.
     const httpTs = readFileSync(join(HERE, "../lib/http.ts"), "utf8");
-    const rolesLine = httpTs.match(/const\s+acceptedRoles\s*=\s*\[([^\]]+)\]/);
-    assert.ok(rolesLine, "lib/http.ts no longer declares acceptedRoles -- requireTripMember has been restructured");
+    assert.match(httpTs, /if \(status === "accepted" && !isAcceptedMembership\(row\)\) return null;/);
+    const rolesLine = httpTs.match(/function isAcceptedMembership\([^\n]+\n\s*return \[([^\]]+)\]\.includes\(row\.role\)/);
+    assert.ok(rolesLine, "lib/http.ts no longer tests isAcceptedMembership roles -- requireTripMember has been restructured");
     const httpRoles = [...rolesLine[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).sort();
 
     const sql = migration2337();

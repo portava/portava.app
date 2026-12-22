@@ -1,4 +1,5 @@
-import { messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 /**
  * Posts service — typed client over the API SERVER (not supabase tables).
  *
@@ -91,8 +92,9 @@ export interface PostRow {
   mediaDurationSeconds?: number | null; /** The post's own declared MIME (`posts.media_type`) and has_video — what the detail screen falls back to when `media` is empty. */ mediaType?: string | null; hasVideo?: boolean;
   /** Editorial category (food, beach, nightlife, etc.) — null if untagged. */
   category?: string | null;
+  entityMentionsSaved?: boolean;
   /** @mention span annotations from the server whitelist. */
-  tags: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
+  tags: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
   /** #hashtag span annotations from the server whitelist. */
   hashtagUsages: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number; isBlocked?: boolean }>;
 }
@@ -149,6 +151,7 @@ function mapPost(r: any): PostRow {
     mediaDurationSeconds: r.media_duration_seconds ?? null, mediaType: r.media_type ?? null, hasVideo: r.has_video === true,
     category: r.category ?? null,
     tags: r.tags ?? [],
+    ...(typeof r.entityMentionsSaved === "boolean" ? { entityMentionsSaved: r.entityMentionsSaved } : {}),
     hashtagUsages: r.hashtagUsages ?? [],
     // Delayed geotag fields
     locationPrivacyMode: r.location_privacy_mode ?? null,
@@ -232,6 +235,7 @@ function isNetworkError(e: unknown): boolean {
 interface CreatePostInput {
   composerUploadOperationId?: string;
   composerPublicationOperationId?: string;
+  entityMentions?: import('../components/mentionPositions.ts').EntityMention[];
   content?: string;
   mediaUrls?: string[];
   tripId?: string | null;
@@ -283,6 +287,7 @@ export async function createPost(input: CreatePostInput, owner?: MessagingOwnerR
         composerUploadOperationId: input.composerUploadOperationId,
         composerPublicationOperationId: input.composerPublicationOperationId,
         content: input.content ?? '',
+        ...(input.entityMentions?.length ? { entityMentions: input.entityMentions } : {}),
         mediaUrls: input.mediaUrls ?? [],
         tripId: input.tripId ?? null,
         visibility: input.visibility ?? 'public',
@@ -406,22 +411,53 @@ export async function listTripPosts(tripId: string): Promise<PostResult<PostRow[
 /** Fetch a single post by ID. Returns not_found when the post does not exist or is hidden from the caller. */
 export async function getPostById(postId: string): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
-
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
   try {
-    const res = await fetch(`${apiBase()}/api/posts/${encodeURIComponent(postId)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await fetchOwnedApi(`/api/posts/${encodeURIComponent(postId)}`, { owner });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
+      if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
       return mapApiError<PostRow>(res.status, body);
     }
-    return { ok: true, data: mapPost(await res.json()) };
+    const row = await res.json();
+    if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    // The detail route selects a single active row by id. Never attach another
+    // post's content, account controls or author to the requested route.
+    if (!row || typeof row.id !== 'string' || row.id.toLowerCase() !== postId.toLowerCase()
+      || !row.author_id || (row.author && row.author.id !== row.author_id)
+      || (row.status != null && row.status !== 'active') || row.deleted_at != null) {
+      return { ok: false, data: null, errorKind: 'not_found' };
+    }
+    return { ok: true, data: mapPost(row) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
+}
+
+/**
+ * Capture the initiating login before dismissal or recipient lookup. Each
+ * handoff reads a fresh decision. A regular detail reply from an older API
+ * lacks canRepost and cannot be mistaken for this contract.
+ */
+export function capturePostShare(postId: string) {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || !postId || postId === '.' || postId === '..') return null;
+  return {
+    isCurrent: owner.isCurrent,
+    async check(repost: boolean): Promise<boolean> {
+      try {
+        const res = await fetchOwnedApi(`/api/posts/${encodeURIComponent(postId)}?check=share`, {owner});
+        if (!res.ok) return false;
+        const result = await res.json();
+        return owner.isCurrent() && result?.id === postId && result.canShare === true
+          && typeof result.canRepost === 'boolean' && (!repost || result.canRepost);
+      } catch {
+        return false;
+      }
+    },
+  };
 }
 
 interface UpdatePostInput {

@@ -300,6 +300,7 @@ describe("hidden_gem_name — existing Gem surfaced as disambiguation (§20/§55
     const dup = out.find((s) => s.type === "disambiguation" && s.entityId === "g1");
     assert.ok(dup, "the existing gem must be surfaced as a disambiguation");
     assert.equal(dup!.entityType, "hidden_gem");
+    assert.deepEqual(dup!.destination, { route: "/hidden-gem/g1", entityType: "hidden_gem", entityId: "g1" });
     assert.equal(dup!.policyVersion, POLICY_VERSION);
     // §20/§37: SUGGEST only — opens the existing entity, never a create/merge.
     assert.equal(dup!.action?.type, "open_entity");
@@ -631,7 +632,7 @@ describe("getDuplicateCandidates — real duplicate matching (stub replaced)", (
         gemRow("pendingUnique", "Lonely Rooftop", { status: "pending", latitude: 10.0, longitude: 20.0, city: "Manila" }),
       ],
     });
-    const out = await getDuplicateCandidates(sc as any);
+    const out = await getDuplicateCandidates(sc as any, "admin");
     const ids = out.map((g: any) => g.id);
     assert.ok(ids.includes("pendingDup"), "a real duplicate pending gem must be flagged");
     assert.ok(!ids.includes("pendingUnique"), "a unique pending gem must NOT be flagged");
@@ -643,7 +644,7 @@ describe("getDuplicateCandidates — real duplicate matching (stub replaced)", (
     const sc = makeFakeClient({
       hidden_gems: [gemRow("pendingOnly", "Sky Cafe", { status: "pending" })],
     });
-    const out = await getDuplicateCandidates(sc as any);
+    const out = await getDuplicateCandidates(sc as any, "admin");
     assert.deepEqual(out, []);
   });
 });

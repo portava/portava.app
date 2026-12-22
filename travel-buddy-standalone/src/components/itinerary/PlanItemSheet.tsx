@@ -156,16 +156,16 @@ function EditForm({
     <View style={ef.wrap}>
       <View style={ef.row}>
         <Text style={ef.sectionLabel}>Edit Item</Text>
-        <Pressable onPress={onCancel} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={onCancel} hitSlop={8}>
           <X size={18} color={color.mute} />
         </Pressable>
       </View>
 
       <Text style={ef.label}>Title</Text>
-      <TextInput style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
+      <TextInput accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
 
       <Text style={ef.label}>Category</Text>
-      <Pressable style={ef.picker} onPress={() => setCatPickerOpen(!catPickerOpen)}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Category, ${selectedCat.label}`} accessibilityState={{ expanded: catPickerOpen }} style={ef.picker} onPress={() => setCatPickerOpen(!catPickerOpen)}>
         <Text style={ef.pickerText}>{selectedCat.label}</Text>
         <ChevronDown size={15} color={color.mute} />
       </Pressable>
@@ -173,7 +173,7 @@ function EditForm({
         <View style={ef.catList}>
           {CAT_OPTIONS.map((c) => (
             <Pressable
-              key={c.value}
+              key={c.value} accessibilityRole="radio" accessibilityState={{ checked: c.value === category }}
               style={[ef.catOption, c.value === category && ef.catOptionActive]}
               onPress={() => { setCategory(c.value); setCatPickerOpen(false); }}
             >
@@ -225,7 +225,7 @@ function EditForm({
       <Text style={ef.label}>Status</Text>
       <View style={ef.statusRow}>
         {STATUS_OPTIONS.map((s) => (
-          <Pressable key={s} style={[ef.statusChip, status === s && ef.statusChipActive]} onPress={() => setStatus(s)}>
+          <Pressable key={s} accessibilityRole="radio" accessibilityState={{ checked: status === s }} style={[ef.statusChip, status === s && ef.statusChipActive]} onPress={() => setStatus(s)}>
             <Text style={[ef.statusChipText, status === s && ef.statusChipTextActive]}>{STATUS_LABEL[s]}</Text>
           </Pressable>
         ))}
@@ -236,14 +236,14 @@ function EditForm({
 
       <Text style={ef.label}>Notes <Text style={ef.opt}>(optional)</Text></Text>
       <TextInput
-        style={[ef.input, ef.inputMulti]} value={notes} onChangeText={setNotes}
+        accessibilityLabel="Notes" style={[ef.input, ef.inputMulti]} value={notes} onChangeText={setNotes}
         placeholder="Any extra details…" placeholderTextColor={color.faint}
         multiline numberOfLines={3} textAlignVertical="top"
       />
 
-      {err ? <Text style={ef.error}>{err}</Text> : null}
+      {err ? <Text accessibilityRole="alert" style={ef.error}>{err}</Text> : null}
 
-      <Pressable style={[ef.saveBtn, submitting && ef.saveBtnDim]} onPress={handleSave} disabled={submitting}>
+      <Pressable style={[ef.saveBtn, submitting && ef.saveBtnDim]} accessibilityRole="button" accessibilityLabel="Save changes" accessibilityState={{ disabled: submitting, busy: submitting }} onPress={handleSave} disabled={submitting}>
         <Text style={ef.saveText}>{submitting ? 'Saving…' : 'Save Changes'}</Text>
       </Pressable>
     </View>
@@ -313,7 +313,7 @@ export function PlanItemSheet({
 
           {/* Header */}
           <View style={sh.header}>
-            <Pressable onPress={onClose} hitSlop={8} style={sh.closeBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close plan item" onPress={onClose} hitSlop={8} style={sh.closeBtn}>
               <X size={20} color={color.mute} />
             </Pressable>
             {canAct && !editing && (

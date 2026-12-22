@@ -16,11 +16,15 @@
  *   4. A layover the server no longer accepts reports for gets no controls.
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AppState } from 'react-native';
+import { readCachedDeadline } from '../../../src/components/layover/layoverDeadlineCache';
+import { readCachedPlan } from '../../../src/lib/layoverPlanCache';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import LayoverDashboardScreen from '../[id].tsx';
-import { getLayoverOverview } from '../../../src/services/layover';
+import { clearLayoverOfflineStorage } from '../../../src/lib/layoverOfflineStorage';
+import { getRecommendations, getLayoverOverview } from '../../../src/services/layover';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -283,4 +287,97 @@ test('5. a RETURNING layover still has the controls: the route accepts reports f
   (global as any).__overviews = [overview(CERTIFIED_A, HARD_RETURN_A, 'returning')];
   await mountLive();
   expect(screen.getByTestId('layover-disruption-controls')).toBeTruthy();
+});
+
+describe('resume and disruption share one certification', () => {
+  const listeners = new Set<(state: string) => void>();
+  const change = (state: string) => { for (const listener of [...listeners]) listener(state); };
+  beforeEach(() => {
+    listeners.clear();
+    jest.spyOn(AppState, 'addEventListener').mockImplementation(((_name: string, listener: (state: string) => void) => {
+      listeners.add(listener);
+      return { remove: () => { listeners.delete(listener); } };
+    }) as never);
+  });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  async function resume() {
+    await act(async () => { change('background'); });
+    await act(async () => { change('active'); });
+  }
+
+  it('keeps the latest deadline and plan on disk after a silent refresh', async () => {
+    await mountLive();
+    await resume();
+    expect((global as any).__heroWindow.hardReturnTime).toBe(HARD_RETURN_B);
+    expect((await readCachedDeadline('sess-1'))?.hardReturnTime).toBe(HARD_RETURN_B);
+    expect((await readCachedPlan('sess-1'))?.certifiedAt).toBe(CERTIFIED_B);
+  });
+
+  it('a late resume read cannot undo a disruption that already changed the schedule', async () => {
+    await mountLive();
+    let resolve!: (value: unknown) => void;
+    (getLayoverOverview as jest.Mock).mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    await resume();
+    disruptionBodies.push({
+      ok:true, disruption:{ source:'traveller', previousState:'CONNECTION', previousStateSource:'default',
+        state:'CANCELLED', event:{kind:'cancellation'}, baselineDepartureTime:'2026-09-08T16:00:00.000Z', stateRecorded:true },
+      recompute:null, recovery:POSTURE, safeReturn:null, certification:null,
+    });
+    await fireEvent.press(screen.getByTestId('layover-disruption-report-cancellation'));
+    await fireEvent.press(screen.getByTestId('layover-disruption-confirm-cancellation'));
+    await waitFor(() => expect((global as any).__heroWindow.hardReturnTime).toBe(HARD_RETURN_B));
+    await act(async () => { resolve({ ok:true, overview:overview(CERTIFIED_A,HARD_RETURN_A) }); });
+    expect((global as any).__heroWindow.hardReturnTime).toBe(HARD_RETURN_B);
+    expect((await readCachedDeadline('sess-1'))?.hardReturnTime).toBe(HARD_RETURN_B);
+  });
+
+  it.each(['gone','refused'])('withdraws the session on %s without touching other trips', async reason => {
+    await mountLive();
+    await AsyncStorage.multiSet([['layover.disruption.v1:sess-1','private'],['layover.disruption.v1:sess-10','other']]);
+    (getLayoverOverview as jest.Mock).mockResolvedValueOnce({ok:false,reason,accessDenied:reason==='refused',retryable:false,message:'Request refused'});
+    await resume();
+    expect(screen.queryByTestId('layover-hero-stub')).toBeNull();
+    expect(screen.getByTestId('layover-load-error')).toBeTruthy();
+    expect(await readCachedDeadline('sess-1')).toBeNull();
+    expect(await readCachedPlan('sess-1')).toBeNull();
+    expect(await AsyncStorage.getItem('layover.disruption.v1:sess-1')).toBeNull();
+    expect(await AsyncStorage.getItem('layover.disruption.v1:sess-10')).toBe('other');
+  });
+
+  it('sign-out invalidates an in-flight resume before it can recreate the cache', async () => {
+    await mountLive();
+    let resolve!: (value: unknown) => void;
+    (getLayoverOverview as jest.Mock).mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    await resume();
+    await clearLayoverOfflineStorage();
+    await act(async () => { resolve({ok:true,overview:overview(CERTIFIED_B,HARD_RETURN_B)}); });
+    expect(await readCachedDeadline('sess-1')).toBeNull();
+    expect(await readCachedPlan('sess-1')).toBeNull();
+  });
+
+  it('a stalled suggestions request cannot stop the next deadline check', async () => {
+    (getRecommendations as jest.Mock).mockReturnValueOnce(new Promise(() => {}));
+    await mountLive();
+    await resume();
+    expect((global as any).__heroWindow.hardReturnTime).toBe(HARD_RETURN_B);
+    expect((await readCachedDeadline('sess-1'))?.hardReturnTime).toBe(HARD_RETURN_B);
+  });
+
+  it('does not wait for suggestions to withdraw a missing session', async () => {
+    await AsyncStorage.setItem('layover.disruption.v1:sess-1','private');
+    (getRecommendations as jest.Mock).mockReturnValueOnce(new Promise(() => {}));
+    (getLayoverOverview as jest.Mock).mockResolvedValueOnce({ ok:false, reason:'gone', message:'Removed', retryable:false });
+    await render(<LayoverDashboardScreen />);
+    await waitFor(() => expect(screen.getByTestId('layover-load-error')).toBeTruthy());
+    expect(await AsyncStorage.getItem('layover.disruption.v1:sess-1')).toBeNull();
+  });
+
+  it('keeps the previous certification through a temporary outage', async () => {
+    await mountLive();
+    (getLayoverOverview as jest.Mock).mockResolvedValueOnce({ok:false,reason:'unavailable',retryable:true});
+    await resume();
+    expect(screen.getByTestId('layover-hero-stub')).toBeTruthy();
+    expect((await readCachedDeadline('sess-1'))?.hardReturnTime).toBe(HARD_RETURN_A);
+  });
 });

@@ -2,14 +2,17 @@
  * Memories service — wraps /api/memories endpoints.
  */
 import { freshToken as freshApiToken } from './apiToken.ts'; import type { MemoryType } from '../features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
-import { assertMemoryOwnerRequest, assertMemoryOwnerResponse, memoryOwnerHeaders, type MemoryOwnerRequest } from './memoryOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { readMemoryPlaceTarget } from '../features/memories/memoryPlaceTarget.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { detailSession, detailToken, type MemoryDetailAccess, assertMemoryOwnerRequest, assertMemoryOwnerResponse, memoryOwnerHeaders, type MemoryOwnerRequest } from './memoryOwnerRequest.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
 
-async function authHeader(): Promise<Record<string, string>> {
-  const token = await freshApiToken();
+async function authHeader(access?: MemoryDetailAccess): Promise<Record<string, string>> {
+  const token = access ? await detailToken(access) : await freshApiToken();
   if (!token) return {};
   return { Authorization: `Bearer ${token}` };
 }
@@ -247,6 +250,8 @@ export interface MemoryOwner {
 }
 
 export interface Memory {
+  /** A merged ID can be followed only when the server identifies the original. */
+  redirectedFrom?: string;
   /** Owner-only link to a current private chat source; never published with the Memory. */
   telegraphSource?: boolean | null;
   id: string;
@@ -295,14 +300,16 @@ export interface Memory {
 export async function uploadMemoryMedia(
   localUri: string,
   mediaType: string,
+  access?: MemoryDetailAccess,
 ): Promise<string | null> {
   try {
-    const token = await freshApiToken();
+    const token = access ? await detailToken(access) : await freshApiToken();
     if (!token) return null;
 
     const response = await fetch(await videoUriForUpload(localUri, mediaType.startsWith('video/'))); // §37 MD282: localUri itself unless a compressor module is in the binary and switched on
     const blob = await response.blob();
 
+    if (access && !access.isCurrent()) return null;
     const uploadRes = await fetch(`${apiBase()}/api/media/upload`, {
       method: 'POST',
       headers: {
@@ -310,10 +317,13 @@ export async function uploadMemoryMedia(
         Authorization: `Bearer ${token}`,
       },
       body: blob,
+      ...(access ? { signal: access.signal, redirect: 'error' as const, credentials: 'omit' as const } : {}),
     });
 
-    if (!uploadRes.ok) return null;
-    const json = await uploadRes.json(); if (mediaType.startsWith('video/')) void attachPosterInBackground(json?.path, localUri, token); // §37 poster
+    if (!uploadRes.ok || (access && !access.isCurrent())) return null;
+    const json = await uploadRes.json();
+    if (access && !access.isCurrent()) return null;
+    if (mediaType.startsWith('video/')) void attachPosterInBackground(json?.path, localUri, token); // §37 poster
     return typeof json?.url === 'string' ? json.url : null;
   } catch {
     return null;
@@ -416,28 +426,43 @@ export async function createMemory(
 
 // ── Get single memory ─────────────────────────────────────────────────────────
 
+const memoryUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function getMemory(
   id: string,
   request?: MemoryOwnerRequest,
-): Promise<{ ok: true; memory: Memory } | { ok: false; message: string }> {
+  access?: MemoryDetailAccess,
+): Promise<{ ok: true; memory: Memory } | { ok: false; message: string; tagLookup?: boolean }> {
+  const unavailable = { ok: false, message: 'Could not verify this Memory. Please try again.' } as const;
   try {
-    const headers = request ? await memoryOwnerHeaders(id, request) : await authHeader();
-    if (request) assertMemoryOwnerRequest(id, request);
-    const res = await fetch(`${apiBase()}/api/memories/${id}`, { headers, ...(request ? { signal: request.signal, cache: 'no-store' as const } : {}) });
-    if (request) assertMemoryOwnerRequest(id, request);
+    if (!request) {
+      if (!memoryUuid.test(id)) return unavailable;
+      const owner = access ? detailSession(access) : captureMessagingOwnerRequest();
+      if (!owner) return unavailable;
+      const res = await fetchOwnedApi(`/api/memories/${id}`, { owner, signal: access?.signal, isCurrent: access?.isCurrent });
+      if (!res.ok) return res.status === 404
+        ? { ok: false, message: 'Memory not found', tagLookup: true } : unavailable;
+      const memory = (await res.json())?.memory;
+      if (typeof memory?.id !== 'string' || typeof memory.ownerId !== 'string'
+          || !memoryUuid.test(memory.id) || !memoryUuid.test(memory.ownerId)
+          || memory.state === 'deleted' || (memory.owner && memory.owner.id !== memory.ownerId)
+          || (memory.id !== id ? memory.redirectedFrom !== id : memory.redirectedFrom != null)) return unavailable;
+      return { ok: true, memory };
+    }
+    const headers = await memoryOwnerHeaders(id, request);
+    assertMemoryOwnerRequest(id, request);
+    const res = await fetch(`${apiBase()}/api/memories/${id}`, { headers, signal: request.signal, cache: 'no-store' });
+    assertMemoryOwnerRequest(id, request);
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      if (request) assertMemoryOwnerRequest(id, request);
+      assertMemoryOwnerRequest(id, request);
       return { ok: false, message: j.message ?? `HTTP ${res.status}` };
     }
     const json = await res.json();
-    if (request) {
-      assertMemoryOwnerRequest(id, request);
-      assertMemoryOwnerResponse(json?.memory, request);
-    }
+    assertMemoryOwnerRequest(id, request);
+    assertMemoryOwnerResponse(json?.memory, request);
     return { ok: true, memory: json.memory };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    return request ? { ok: false, message: e?.message ?? 'Network error' } : unavailable;
   }
 }
 
@@ -453,17 +478,34 @@ export async function getMemoryFeed(
   limit = 20,
   cursor?: string | null,
   filter?: MemoryFeedFilter | null,
+  access?: MemoryDetailAccess,
 ): Promise<{ ok: true; memories: Memory[]; nextCursor: string | null } | { ok: false; message: string }> {
   try {
-    const headers = await authHeader();
     const params = new URLSearchParams({ limit: String(limit) });
     if (cursor) params.set('cursor', cursor);
-    if (filter?.canonicalLocationId) params.set('canonicalLocationId', filter.canonicalLocationId);
-    else if (filter?.city)           params.set('city', filter.city);
-    if (filter?.country)             params.set('country', filter.country);
-    const res = await fetch(`${apiBase()}/api/memories?${params}`, { headers });
+    if (filter) {
+      // A place was asked for. Without something that identifies one, the answer
+      // would be the general feed, so no request is made.
+      const target = readMemoryPlaceTarget({
+        canonicalLocationId: filter.canonicalLocationId, city: filter.city, country: filter.country,
+      });
+      if (!target) return { ok: false, message: 'Choose a place to see its Memories.' };
+      if (target.canonicalLocationId) params.set('canonicalLocationId', target.canonicalLocationId);
+      else if (target.city)           params.set('city', target.city);
+      if (target.country)             params.set('country', target.country);
+    }
+    // With `access`, the token, the request and the reply are all bound to the
+    // signed-in person and the screen visit that asked: a reply that arrives
+    // after either has changed is refused, not shown.
+    const headers = await authHeader(access);
+    const res = await fetch(`${apiBase()}/api/memories?${params}`, {
+      headers,
+      ...(access ? { signal: access.signal, redirect: 'error' as const, credentials: 'omit' as const } : {}),
+    });
+    if (access && !access.isCurrent()) return { ok: false, message: 'This view changed. Reopen it.' };
     if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
     const json = await res.json();
+    if (access && !access.isCurrent()) return { ok: false, message: 'This view changed. Reopen it.' };
     return { ok: true, memories: json.memories ?? [], nextCursor: json.nextCursor ?? null };
   } catch (e: any) {
     return { ok: false, message: e?.message ?? 'Network error' };
@@ -472,42 +514,73 @@ export async function getMemoryFeed(
 
 // ── Create from trip ──────────────────────────────────────────────────────────
 
+function verifiedTripMemory(value: Memory | null | undefined, trip: string, viewer: string, expectedOwner?: string): value is Memory {
+  return !!value && value.tripId === trip && typeof value.id === 'string' && memoryUuid.test(value.id)
+    && typeof value.ownerId === 'string' && memoryUuid.test(value.ownerId)
+    && (expectedOwner === undefined || value.ownerId === expectedOwner)
+    && (!value.owner || value.owner.id === value.ownerId)
+    && (value.state === 'published' || (value.ownerId === viewer && ['draft','archived'].includes(value.state)))
+    && (value.title == null || typeof value.title === 'string') && (value.caption == null || typeof value.caption === 'string')
+    && (!value.cover || typeof value.cover.mediaUrl === 'string');
+}
+
 export async function createTripMemory(
-  tripId: string, operationId?: string | null, // §19: a blind retry of this call reuses one key (operationIdFor); the server also answers an existing trip Memory
+  tripId: string, operationId?: string | null, access?: MemoryDetailAccess,
 ): Promise<MemoryWriteResult<{ memory: Memory; existing?: boolean }>> {
-  const opId = operationIdFor(operationId, 'CREATE_MEMORY_FROM_TRIP', tripId, { tripId });
+  const owner = captureMessagingOwnerRequest();
+  // Use the same key while resolving an uncertain write within this sign-in.
+  const opId = operationIdFor(operationId, 'CREATE_MEMORY_FROM_TRIP', tripId,
+    { tripId, viewer:owner?.ownerId, session:owner?.sessionId });
+  const unavailable = 'Could not confirm this trip’s Memory. Please try again.';
   try {
-    const headers = { ...(await authHeader()), 'Content-Type': 'application/json', [IDEMPOTENCY_KEY_HEADER]: opId };
-    const res = await fetch(`${apiBase()}/api/trips/${tripId}/memory`, {
-      method: 'POST',
-      headers,
-    });
-    if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      return { ok: false, message: (j as any).message ?? `HTTP ${res.status}`, kind: writeErrorKind(res.status, j), operationId: opId };
+    if (!owner || !memoryUuid.test(tripId) || (access && access.viewerId !== owner.ownerId)) {
+      return { ok:false, kind:'unauthenticated', message:unavailable, operationId:opId };
     }
-    const json = await res.json(); return { ok: true, memory: json.memory, existing: json.existing === true, operationId: opId };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error', kind: thrownKind(e), operationId: opId };
+    const res = await fetchOwnedApi(`/api/trips/${tripId}/memory`, {
+      owner, signal:access?.signal, isCurrent:access?.isCurrent, method:'POST',
+      headers:{ 'Content-Type':'application/json', [IDEMPOTENCY_KEY_HEADER]:opId },
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok:false, message:unavailable, kind:writeErrorKind(res.status,json), operationId:opId };
+    }
+    if (!verifiedTripMemory(json?.memory, tripId, owner.ownerId, owner.ownerId)) {
+      return { ok:false, message:unavailable, kind:'db_error', operationId:opId };
+    }
+    return { ok:true, memory:json.memory, existing:json.existing === true, operationId:opId };
+  } catch (e) {
+    return { ok:false, message:unavailable, kind:thrownKind(e), operationId:opId };
   }
 }
 
 // ── Get trip memory ───────────────────────────────────────────────────────────
 
-export async function getTripMemory( // `kind` separates "this trip has no Memory" (not_found) from "could not find out"
-  tripId: string,
+export async function getTripMemory(
+  tripId: string, access?: MemoryDetailAccess, expectedOwner?: string,
 ): Promise<{ ok: true; memory: Memory } | { ok: false; message: string; kind: MemoryWriteErrorKind }> {
+  const unavailable = 'Could not load this trip’s Memory. Please try again.';
   try {
-    const headers = await authHeader();
-    const res = await fetch(`${apiBase()}/api/trips/${tripId}/memory`, { headers });
+    const owner = access ? detailSession(access) : captureMessagingOwnerRequest();
+    if (!owner || !memoryUuid.test(tripId)) return { ok:false, message:unavailable, kind:'unauthenticated' };
+    const res = await fetchOwnedApi(`/api/trips/${tripId}/memory`, {
+      owner, signal:access?.signal, isCurrent:access?.isCurrent,
+    });
+    const json = await res.json().catch(() => null);
     if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      return { ok: false, message: (j as any).message ?? `HTTP ${res.status}`, kind: writeErrorKind(res.status, j) };
+      // Crew and older callers can display an empty state. A screen that
+      // might offer creation needs the current owner's explicit absence code.
+      const absent = res.status === 404 && json?.error === 'not_found'
+        && (json.reason === 'trip_memory_absent' || (json.reason == null && (!access || (expectedOwner && expectedOwner !== owner.ownerId)) && json.message === 'No memory for this trip'));
+      const kind = writeErrorKind(res.status,json);
+      return { ok:false, message:!access && typeof json?.message === 'string' ? json.message : unavailable,
+        kind:kind === 'not_found' && !absent ? 'db_error' : kind };
     }
-    const json = await res.json();
-    return { ok: true, memory: json.memory };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error', kind: thrownKind(e) };
+    if (!verifiedTripMemory(json?.memory,tripId,owner.ownerId,expectedOwner)) {
+      return { ok:false, message:unavailable, kind:'db_error' };
+    }
+    return { ok:true, memory:json.memory };
+  } catch (e) {
+    return { ok:false, message:unavailable, kind:thrownKind(e) };
   }
 }
 
@@ -516,17 +589,31 @@ export async function getTripMemory( // `kind` separates "this trip has no Memor
 export async function getUserMemories(
   userId: string,
   cursor?: string | null,
+  access?: MemoryDetailAccess,
 ): Promise<{ ok: true; memories: Memory[]; nextCursor: string | null } | { ok: false; message: string }> {
+  const unavailable = { ok: false, message: 'Memories could not be verified. Please try again.' } as const;
   try {
-    const headers = await authHeader();
+    const owner = access ? detailSession(access) : captureMessagingOwnerRequest();
+    if (!owner || !memoryUuid.test(userId)) return unavailable;
     const params = new URLSearchParams({ limit: '30' });
     if (cursor) params.set('cursor', cursor);
-    const res = await fetch(`${apiBase()}/api/users/${userId}/memories?${params}`, { headers });
-    if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
+    const res = await fetchOwnedApi(`/api/users/${userId}/memories?${params}`, {
+      owner, signal: access?.signal, isCurrent: access?.isCurrent,
+    });
+    if (!res.ok) return unavailable;
     const json = await res.json();
-    return { ok: true, memories: json.memories ?? [], nextCursor: json.nextCursor ?? null };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    // A blocked profile answers an empty list without page metadata. It
+    // cannot authorize keeping previously displayed albums on continuation.
+    if (!Array.isArray(json?.memories) || json.memories.length > 30
+      || (cursor && !Object.prototype.hasOwnProperty.call(json, 'nextCursor'))
+      || json.memories.some((row: Memory) => !row || !memoryUuid.test(row.id) || row.ownerId !== userId
+        || row.state === 'deleted' || (owner.ownerId !== userId && row.state !== 'published')
+        || (row.owner && row.owner.id !== userId))
+      || (json.nextCursor != null && (typeof json.nextCursor !== 'string' || !json.nextCursor.trim()
+        || json.nextCursor === cursor))) return unavailable;
+    return { ok: true, memories: json.memories, nextCursor: json.nextCursor ?? null };
+  } catch {
+    return unavailable;
   }
 }
 
@@ -543,7 +630,7 @@ export async function addMemoryItemFromUrl(
   mediaType: string,
   caption?: string | null,
   position?: number,
-  opts?: { operationId?: string | null },
+  opts?: { operationId?: string | null; access?: MemoryDetailAccess },
 ): Promise<MemoryWriteResult<{ item: MemoryItem }>> {
   const body = {
     mediaUrl,
@@ -556,13 +643,15 @@ export async function addMemoryItemFromUrl(
   const operationId = operationIdFor(opts?.operationId, 'ADD_MEDIA', memoryId, body);
   try {
     const headers = {
-      ...(await authHeader()),
+      ...(await authHeader(opts?.access)),
       'Content-Type': 'application/json',
       [IDEMPOTENCY_KEY_HEADER]: operationId,
     };
+    if (opts?.access && !opts.access.isCurrent()) throw new Error('Reopen this Memory.');
     const res = await fetch(`${apiBase()}/api/memories/${memoryId}/items`, {
       method: 'POST',
       headers,
+      ...(opts?.access ? { signal: opts.access.signal, redirect: 'error' as const, credentials: 'omit' as const } : {}),
       body: JSON.stringify(body),
     });
     if (!res.ok) {
@@ -587,9 +676,9 @@ export async function addMemoryItem(
   mediaType: string,
   caption?: string | null,
   position?: number,
-  opts?: { operationId?: string | null },
+  opts?: { operationId?: string | null; access?: MemoryDetailAccess },
 ): Promise<MemoryWriteResult<{ item: MemoryItem }>> {
-  const mediaUrl = await uploadMemoryMedia(localUri, mediaType);
+  const mediaUrl = await uploadMemoryMedia(localUri, mediaType, opts?.access);
   if (!mediaUrl) {
     // The upload never produced a URL, so no command was ever formed. The
     // operation id is minted anyway so the failure has the same shape as every
@@ -609,16 +698,18 @@ export async function addMemoryItem(
 export async function deleteMemoryItem(
   memoryId: string,
   itemId: string,
-  opts?: { operationId?: string | null },
+  opts?: { operationId?: string | null; access?: MemoryDetailAccess },
 ): Promise<{ ok: boolean; message?: string; kind?: MemoryWriteErrorKind; operationId: string }> {
   // §17 REMOVE_MEDIA. The item id is the subject: removing item A and item B
   // from the same Memory are two operations, not one repeated.
   const operationId = operationIdFor(opts?.operationId, 'REMOVE_MEDIA', `${memoryId}/${itemId}`, null);
   try {
-    const headers = { ...(await authHeader()), [IDEMPOTENCY_KEY_HEADER]: operationId };
+    const headers = { ...(await authHeader(opts?.access)), [IDEMPOTENCY_KEY_HEADER]: operationId };
+    if (opts?.access && !opts.access.isCurrent()) throw new Error('Reopen this Memory.');
     const res = await fetch(`${apiBase()}/api/memories/${memoryId}/items/${itemId}`, {
       method: 'DELETE',
       headers,
+      ...(opts?.access ? { signal: opts.access.signal, redirect: 'error' as const, credentials: 'omit' as const } : {}),
     });
     if (res.status === 204) return { ok: true, operationId };
     const j = await res.json().catch(() => ({}));
@@ -703,14 +794,16 @@ export async function updateMemory(
 
 export async function deleteMemory(
   id: string,
-  opts?: { operationId?: string | null },
+  opts?: { operationId?: string | null; access?: MemoryDetailAccess },
 ): Promise<{ ok: boolean; kind?: MemoryWriteErrorKind; operationId: string }> {
   const operationId = operationIdFor(opts?.operationId, 'DELETE_MEMORY', id, null);
   try {
-    const headers = { ...(await authHeader()), [IDEMPOTENCY_KEY_HEADER]: operationId };
+    const headers = { ...(await authHeader(opts?.access)), [IDEMPOTENCY_KEY_HEADER]: operationId };
+    if (opts?.access && !opts.access.isCurrent()) throw new Error('Reopen this Memory.');
     const res = await fetch(`${apiBase()}/api/memories/${id}`, {
       method: 'DELETE',
       headers,
+      ...(opts?.access ? { signal: opts.access.signal, redirect: 'error' as const, credentials: 'omit' as const } : {}),
     });
     if (res.status === 204) return { ok: true, operationId };
     const j = await res.json().catch(() => ({}));
@@ -722,28 +815,28 @@ export async function deleteMemory(
 
 // ── Like / unlike ─────────────────────────────────────────────────────────────
 
-export async function likeMemory(id: string): Promise<{ ok: boolean; likeCount?: number }> {
+async function changeMemoryLike(id: string, liked: boolean, access?: MemoryDetailAccess) {
   try {
-    const headers = { ...(await authHeader()), 'Content-Type': 'application/json' };
-    const res = await fetch(`${apiBase()}/api/memories/${id}/like`, { method: 'POST', headers });
-    if (!res.ok) return { ok: false };
-    const json = await res.json();
-    return { ok: true, likeCount: json.likeCount };
+    const owner = access ? detailSession(access) : captureMessagingOwnerRequest();
+    if (!owner || !memoryUuid.test(id)) return { ok: false };
+    const response = await fetchOwnedApi(`/api/memories/${id}/like`, {
+      method: liked ? 'POST' : 'DELETE', owner, signal: access?.signal, isCurrent: access?.isCurrent,
+    });
+    if (!response.ok) return { ok: false };
+    const result = await response.json();
+    if (result?.likedByMe !== liked || (result.likeCount !== null &&
+      (!Number.isSafeInteger(result.likeCount) || result.likeCount < 0))) return { ok: false };
+    return { ok: true, likeCount: result.likeCount ?? undefined };
   } catch {
     return { ok: false };
   }
 }
 
-export async function unlikeMemory(id: string): Promise<{ ok: boolean; likeCount?: number }> {
-  try {
-    const headers = await authHeader();
-    const res = await fetch(`${apiBase()}/api/memories/${id}/like`, { method: 'DELETE', headers });
-    if (!res.ok) return { ok: false };
-    const json = await res.json();
-    return { ok: true, likeCount: json.likeCount };
-  } catch {
-    return { ok: false };
-  }
+export function likeMemory(id: string, access?: MemoryDetailAccess): Promise<{ ok: boolean; likeCount?: number }> {
+  return changeMemoryLike(id, true, access);
+}
+export function unlikeMemory(id: string, access?: MemoryDetailAccess): Promise<{ ok: boolean; likeCount?: number }> {
+  return changeMemoryLike(id, false, access);
 }
 
 // §37 (census-media §22): a memory video gets its poster, attached in the

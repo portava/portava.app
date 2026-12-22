@@ -1,0 +1,36 @@
+J43  A cancelled outing leaves no confirmed calendar entry, linked again or not
+scoring: scored   tags: calendar, cancellation, receipt   requirements: R-42, R-70, R-71, R-73
+
+   1. t=5  A link @O1
+      -> ok
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+      calendar A@O1:not confirmed
+   2. t=6  B link @O1
+      -> ok
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [] waitlist [] | no parties
+      calendar A@O1:not confirmed B@O1:not confirmed
+   3. t=10  A request @O1 party=2 checkpoint=1 [intent a1]
+      -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      calendar A@O1:not confirmed B@O1:not confirmed
+   4. t=11  B request @O1 party=1 checkpoint=1 [intent b1]
+      -> ok | pending for 1 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A, B] waitlist [] | A:2:pending B:1:pending
+      calendar A@O1:not confirmed B@O1:not confirmed
+   5. t=12  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 2
+      O1 upcoming/open rev 1 seats 2/4 free 2 | pending [B] waitlist [] | A:2:approved(2 seats) B:1:pending
+      calendar A@O1:confirmed B@O1:not confirmed
+   6. t=40  host cancel @O1
+      -> ok
+      O1 cancelled/closed rev 1 seats 2/4 free 2 | pending [B] waitlist [] | A:2:approved(2 seats) B:1:pending
+      calendar A@O1:not confirmed B@O1:not confirmed
+   7. t=41  D request @O1 party=1 checkpoint=1 [intent d1]
+      -> rejected:cancelled | none | next none
+      O1 cancelled/closed rev 1 seats 2/4 free 2 | pending [B] waitlist [] | A:2:approved(2 seats) B:1:pending
+      calendar A@O1:not confirmed B@O1:not confirmed
+   8. t=42  A link @O1
+      -> ok
+      O1 cancelled/closed rev 1 seats 2/4 free 2 | pending [B] waitlist [] | A:2:approved(2 seats) B:1:pending
+      calendar A@O1:not confirmed B@O1:not confirmed
+      note: Repairing or re-saving the link does not erase the cancellation.

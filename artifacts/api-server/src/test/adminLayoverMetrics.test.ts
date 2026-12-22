@@ -357,9 +357,18 @@ describe("L217 — decision_replay_mismatch replays the window's STORED rows (pe
     t.layover_certified_computations[0].engine_version = "1999.01.01-0";
     _setTestClient(db, true);
     const r = await get(P, ADMIN);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
     const m = byName(r.body, "decision_replay_mismatch");
     assert.equal(m.status, "UNPRODUCIBLE");
     assert.match(m.blockedBy, /ENGINE_VERSION_CHANGED 1/);
+    // Nothing folded over decisions is reported as a number, and the event metrics still answer.
+    assert.equal(r.body.sources.decisions.state, "other_engine_version");
+    for (const name of ["layover_sessions_evaluated", "critical_unknown_rate", "landside_eligible_rate", "return_warning_rate", "stale_fallback_rate"]) {
+      const d = byName(r.body, name);
+      assert.deepEqual([d.status, d.value], ["UNPRODUCIBLE", null], name);
+      assert.match(d.blockedBy, /another engine or record version/, name);
+    }
+    assert.deepEqual([byName(r.body, "layover_sessions_detected").status, byName(r.body, "layover_sessions_detected").value], ["OK", 2]);
     assert.equal(r.body.replay.refusalsByReason.ENGINE_VERSION_CHANGED, 1);
   });
 });
@@ -379,6 +388,19 @@ describe("L216 / L217 — a window over the read bound says it is TRUNCATED", ()
     assert.equal(byName(r.body, "recommendation_contract_violation").sampleSize, CONTRACT_EVENT_LIMIT);
     assert.deepEqual(r.body.sources.replay, { state: "replayed", rows: DECISION_WINDOW_LIMIT, truncated: true });
     assert.equal(byName(r.body, "decision_replay_mismatch").sampleSize, DECISION_WINDOW_LIMIT);
+  });
+
+  it("a version mismatch cannot erase truncation of the decision window", async () => {
+    const t = tables({ persistence: true });
+    const row = certifiedComputationRowFor("user-1", "s1", record("s1", PERMITTED, 600));
+    for (let i = 0; i <= DECISION_WINDOW_LIMIT; i++) {
+      t.layover_certified_computations.push({ ...row, session_id: `s${i}`, engine_version: "1999.01.01-0" });
+    }
+    _setTestClient(makeLayoverDb(t, { users: { [ADMIN]: "admin-1" } }), true);
+    const r = await get(P, ADMIN);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.sources.decisions, { state: "other_engine_version", rows: 0, truncated: true });
+    assert.equal(byName(r.body, "layover_sessions_evaluated").value, null);
   });
 
   it("CONTROL: exactly at each bound is not truncated", async () => {

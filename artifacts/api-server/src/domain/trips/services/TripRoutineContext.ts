@@ -180,6 +180,11 @@ export const ROUTINE_CONTEXT_READING =
   "never stored; their ids are `rec:<ruleId>:<localDate>` and are not commitment ids. An occurrence cannot be marked at risk " +
   "(2785 takes a row) — skip it and add a real commitment instead.";
 
+export function hasCompleteRoutineCoverage(routine: TripRoutineContext): boolean {
+  return routine.rules.status === "ok" && routine.expansion !== null
+    && !routine.expansion.truncated && routine.expansion.rejected.length === 0;
+}
+
 export async function buildTripRoutineContext(
   sc: any,
   tripId: string,
@@ -192,7 +197,7 @@ export async function buildTripRoutineContext(
   }
   const summary = summariseRoutine(rules.items, rangeStart);
   try {
-    const e = expandRecurrences(rules.items, rangeStart, rangeEnd);
+    const e = expandRecurrences(rules.items, rangeStart, rangeEnd, "protected");
     return {
       rules, summary, occurrences: e.occurrences,
       expansion: { truncated: e.truncated, inactiveRuleIds: e.inactiveRuleIds, rejected: e.rejected, horizonDays: e.horizonDays },

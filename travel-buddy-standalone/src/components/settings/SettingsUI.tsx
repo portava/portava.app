@@ -189,7 +189,7 @@ export function SettingsRow({
   disabled?: boolean;
   testID?: string;
   accessibilityRole?: 'button' | 'radio' | 'checkbox' | 'link' | 'menuitem' | 'none';
-  accessibilityState?: { checked?: boolean; selected?: boolean; disabled?: boolean };
+  accessibilityState?: { checked?: boolean; selected?: boolean; disabled?: boolean; expanded?: boolean };
   accessibilityLabel?: string;
 }) {
   const body = (
@@ -237,6 +237,8 @@ export function ToggleRow({
       subtitle={subtitle}
       right={
         <Switch
+          accessibilityState={{ checked: value, disabled: disabled }}
+          accessibilityLabel={title}
           value={value}
           onValueChange={onValueChange}
           disabled={disabled}
@@ -274,7 +276,8 @@ export function SaveButton({
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={state === 'saved' ? 'Saved' : state === 'error' ? 'Retry' : label}
+      accessibilityState={{ busy: state === 'saving', disabled: isDisabled }}
       testID={testID}
     >
       {state === 'saving' ? (
@@ -306,7 +309,7 @@ export function SaveBar({
       {error ? (
         <View style={st.errorBanner}>
           <AlertCircle size={16} color={PP.seal} />
-          <Text style={st.errorBannerText}>{error}</Text>
+          <Text accessibilityRole="alert" style={st.errorBannerText}>{error}</Text>
         </View>
       ) : null}
       <Pressable
@@ -317,8 +320,9 @@ export function SaveBar({
         ]}
         onPress={onPress}
         disabled={disabled || state === 'saving' || state === 'saved'}
+        accessibilityState={{ busy: state === 'saving', disabled: disabled || state === 'saving' || state === 'saved' }}
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={state === 'saved' ? 'Saved' : state === 'error' ? 'Retry' : label}
       >
         {state === 'saving' ? (
           <ActivityIndicator size="small" color={PP.paper} />

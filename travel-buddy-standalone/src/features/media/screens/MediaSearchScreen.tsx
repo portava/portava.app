@@ -98,14 +98,18 @@ export function MediaSearchScreen({
   );
   const queryString = useMemo(() => toSearchQueryString(filters), [filters]); const near = useSearchNear(filters, nearPlace, viewerPoint); // §38 "near X" (census-media §29, MD288)
 
+  const [page,setPage] = useState<{key:string;token:string}|null>(null);
+  const scopeKey = JSON.stringify([queryString,near.key]);
+  const cursor = page?.key === scopeKey ? page.token : null;
   const fetcher = useCallback(
-    (o: { signal: AbortSignal }) => { const opts = { signal: o.signal, near: near.param }; return fetchMediaSearch(queryString, opts); },
-    [queryString, near.param],
+    (o: { signal: AbortSignal }) => { const opts = { signal: o.signal, near: near.param }; return fetchMediaSearch(cursor ? [queryString,'cursor='+encodeURIComponent(cursor)].filter(Boolean).join('&') : queryString, opts); },
+    [queryString, near.param, cursor],
   );
-  const { state, reload } = useLensProjection<MediaSearchResultsWithNear>(fetcher, isMediaSearchEmpty, [queryString, near.key]);
+  const { state, reload } = useLensProjection<MediaSearchResultsWithNear>(fetcher, isMediaSearchEmpty, [queryString, near.key,cursor]);
   const results = state.data;
 
   const submit = useCallback(() => {
+    setPage(null);
     dispatch({ type: 'set_query', q: draft });
     if (cityDraft.trim()) dispatch({ type: 'set_city', city: cityDraft });
   }, [draft, cityDraft]);
@@ -132,6 +136,7 @@ export function MediaSearchScreen({
           autoCorrect={false}
         />
       </View>
+      {cursor && <Pressable accessibilityRole="button" onPress={()=>setPage(null)}><Text style={styles.withinText}>Refresh from first page</Text></Pressable>}
       <View style={[styles.inputRow, styles.cityRow]}>
         <TextInput
           testID="media-search-city"
@@ -334,6 +339,9 @@ export function MediaSearchScreen({
             </Section>
           ) : null}
 
+          {results.nextCursor && <Pressable accessibilityRole="button" onPress={()=>setPage({key:scopeKey,token:results.nextCursor!})}>
+            <Text style={styles.withinText}>Next media results</Text>
+          </Pressable>}
           {results.undetermined.map((u) => (
             <Text key={u} style={styles.undetermined} testID={`media-search-undetermined-${u}`}>
               {UNDETERMINED_LABEL[u] ?? `${u} could not be checked just now.`}

@@ -138,7 +138,7 @@ export function TripPlanSettingsSheet({
 
         <View style={s.header}>
           <Text style={s.title}>Plan editing</Text>
-          <Pressable onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close trip plan settings" onPress={onClose} hitSlop={8}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -153,6 +153,8 @@ export function TripPlanSettingsSheet({
               const active = permission === opt.value;
               return (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(active) }}
                   key={opt.value}
                   style={[s.option, active && s.optionActive]}
                   onPress={() => setPermission(opt.value)}
@@ -179,6 +181,8 @@ export function TripPlanSettingsSheet({
                     const selected = selectedEditors.includes(m.id);
                     return (
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: Boolean(selected) }}
                         key={m.id}
                         style={[s.memberRow, selected && s.memberRowActive]}
                         onPress={() => toggleEditor(m.id)}
@@ -202,7 +206,11 @@ export function TripPlanSettingsSheet({
               <Pressable style={s.cancelBtn} onPress={onClose} disabled={saving}>
                 <Text style={s.cancelBtnText}>Cancel</Text>
               </Pressable>
-              <Pressable style={[s.saveBtn, saving && s.saveBtnDisabled]} onPress={handleSave} disabled={saving}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Save"
+                accessibilityState={{ busy: Boolean(saving) }}
+                style={[s.saveBtn, saving && s.saveBtnDisabled]} onPress={handleSave} disabled={saving}>
                 {saving
                   ? <ActivityIndicator size="small" color="#fff" />
                   : <Text style={s.saveBtnText}>Save</Text>

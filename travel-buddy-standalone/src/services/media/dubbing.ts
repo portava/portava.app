@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { AVPlaybackSourceObject } from 'expo-av';
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../messagingOwnerRequest.ts';
 import { supabase } from '../../lib/supabase.ts';
+import { errorAbortController } from '../../lib/errorAbortController.ts';
 
 export const DUBBING_LABEL = 'AI-generated translated audio';
 export const DUBBING_DISCLOSURE_VERSION = 'synthetic-dubbing-v1';
@@ -34,18 +35,18 @@ function endpoint(identity: DubbingIdentity, targetLanguage?: string, audio = fa
 
 async function request(identity: DubbingIdentity, uri: string, method: string, body?: unknown, signal?: AbortSignal) {
   const owner = captureMessagingOwnerRequest();
-  const controller = new AbortController();
+  const controller = errorAbortController();
   const abort = () => controller.abort(new DubbingRequestError('cancelled'));
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) abort();
   const timer = setTimeout(() => controller.abort(new DubbingRequestError('unavailable')), 15_000);
   const requireActive = () => {
-    if (controller.signal.aborted) throw controller.signal.reason;
+    if (controller.signal.aborted) throw controller.error();
     if (!owner?.isCurrent() || owner.ownerId !== identity.userId) throw new DubbingRequestError('authentication_required');
   };
   let refuse = () => {};
   const cancelled = new Promise<never>((_resolve, reject) => {
-    refuse = () => reject(controller.signal.reason);
+    refuse = () => reject(controller.error());
     if (controller.signal.aborted) refuse();
     else controller.signal.addEventListener('abort', refuse, { once: true });
   });

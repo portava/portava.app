@@ -98,6 +98,7 @@ export interface MapEntityPermissions {
  * so the preview card can render entity-specific fields without a union type.
  */
 export interface MapEntity<T = unknown> {
+  recommendation?: MapObject['recommendation'];
   id: string;
   type: MapEntityType;
   lat: number;
@@ -225,6 +226,7 @@ export function mapObjectToEntity(obj: MapObject): MapEntity<MapObject> | null {
     lat: c.lat,
     lng: c.lng,
     payload: obj,
+    ...(obj.recommendation ? { recommendation: obj.recommendation } : {}),
     actionCapabilities: capabilities.length > 0 ? capabilities : undefined,
     detailRoute: obj.interaction?.detailRoute,
   };

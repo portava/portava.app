@@ -2,21 +2,29 @@
  * StoryViewer — full-screen modal story player.
  *
  * Features:
- * - Progress bar per story, auto-advances after 5s
- * - Long-press to pause
- * - Tap left/right halves to navigate stories
- * - Swipe-down to dismiss (via close button)
+ * - Progress bar per story; an image story advances after 5s, a video story when it ends
+ * - Named Previous / Pause-Resume / Next / Close controls: nothing needs a timed gesture
+ * - Tap the left or right half of the MEASURED media area to navigate; hold to pause
+ * - Escape, Android back and the close button dismiss (the viewer list first, when open)
  * - Viewer list sheet for story owner
+ *
+ * Playback is held while any reason applies — an explicit pause, a hold, the reply
+ * field, the viewer list, the stamp inspector, or the app in the background — and
+ * each reason releases only itself, so a hold's release never resumes a story the
+ * person paused. Every advance names the presentation it came from: a stale timer,
+ * a late video end or a press from an older render is ignored, never a double step.
+ * A story past its expires_at is no longer displayed (the server's own rule).
  */
 import { RecordingStampBadge } from '../features/capture-stamps/RecordingStamp.tsx';
 import { SharedVideoPlayer } from './ui/SharedVideoPlayer.tsx';
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
-  ActivityIndicator, Animated, Dimensions, Modal, Pressable, TextInput,
-  StyleSheet, Text, TouchableWithoutFeedback, View,
+  ActivityIndicator, Animated, AppState, Easing, Modal, Pressable, TextInput,
+  StyleSheet, Text, TouchableWithoutFeedback, View, useWindowDimensions,
+  type GestureResponderEvent, type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Eye, Users, Bookmark, Send } from 'lucide-react-native';
+import { X, Eye, Users, Bookmark, Send, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
 import type { Story, StoryFeedUser } from '../services/stories.ts';
 import { getViewers, reactToStory, saveToHighlight, type StoryViewer } from '../services/stories.ts';
@@ -33,75 +41,317 @@ import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
 
 const STORY_DURATION_MS = 5000;
-const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
+/** setTimeout's ceiling; a later expiry is re-checked when this fires. */
+const MAX_TIMER_MS = 2_147_483_647;
+const ORIENTATIONS = ['portrait', 'portrait-upside-down', 'landscape', 'landscape-left', 'landscape-right'] as const;
+
+type HoldReason = 'user' | 'press' | 'reply' | 'viewers' | 'inspect' | 'background';
+type Holds = Record<HoldReason, boolean>;
+const NO_HOLDS: Holds = { user: false, press: false, reply: false, viewers: false, inspect: false, background: false };
 
 interface Props {
   visible: boolean;
   feedUser: StoryFeedUser | null;
   onClose: () => void;
+  /**
+   * Report only displayed media. A failed acknowledgement allows another
+   * deliberate presentation to retry, never an automatic polling loop.
+   */
+  onStoryViewed?: (storyId: string) => void | Promise<boolean>;
 }
 
-export function StoryViewer({ visible, feedUser, onClose }: Props) {
+const isBackground = (state: unknown) => state === 'background' || state === 'inactive';
+const expiresAt = (story: Story) => Date.parse(story.expires_at);
+
+// Serialize one action per story without blocking another story. The synchronous
+// lock also covers two presses before the disabled state has rendered.
+function usePendingStories() {
+  const active = useRef(new Set<string>());
+  const [ids, setIds] = useState<ReadonlySet<string>>(() => new Set());
+  function begin(id: string) {
+    if (active.current.has(id)) return false;
+    active.current.add(id);
+    setIds(new Set(active.current));
+    return true;
+  }
+  function end(id: string) {
+    active.current.delete(id);
+    setIds(new Set(active.current));
+  }
+  return { ids, begin, end };
+}
+
+export function StoryViewer({ visible, feedUser, onClose, onStoryViewed }: Props) {
+  // Outlive one opening: a save that landed stays true, and a story already
+  // reported as viewed is not reported again on reopen.
+  const [savedHighlightIds, setSavedHighlightIds] = useState<Record<string, string>>({});
+  const saves = usePendingStories();
+  const impressed = useRef<Set<string>>(new Set()).current;
+  const onSaved = useCallback((storyId: string, highlightId: string) => {
+    setSavedHighlightIds((m) => ({ ...m, [storyId]: highlightId }));
+  }, []);
+  if (!visible || !feedUser) return null;
+  // One session per person: another person's stories never inherit this index.
+  return (
+    <StorySession
+      key={feedUser.userId}
+      feedUser={feedUser}
+      onClose={onClose}
+      onStoryViewed={onStoryViewed}
+      saves={saves}
+      savedHighlightIds={savedHighlightIds}
+      onSaved={onSaved}
+      impressed={impressed}
+    />
+  );
+}
+
+interface SessionProps {
+  feedUser: StoryFeedUser;
+  onClose: () => void;
+  onStoryViewed?: Props['onStoryViewed'];
+  saves: ReturnType<typeof usePendingStories>;
+  savedHighlightIds: Record<string, string>;
+  onSaved: (storyId: string, highlightId: string) => void;
+  impressed: Set<string>;
+}
+
+function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightIds, onSaved, impressed }: SessionProps) {
   const insets = useSafeAreaInsets();
+  const viewport = useWindowDimensions();
   const { userId } = useSession();
-  const [idx, setIdx] = useState(0);
-  const [paused, setPaused] = useState(false);
+
+  // The clock that decides expiry; moved forward at each expiry and on foreground.
+  const [clock, setClock] = useState(() => Date.now());
+  const stories: Story[] = feedUser.stories ?? [];
+  const live = useMemo(() => stories.filter(s => s.id && s.owner_id === feedUser.userId &&
+    s.state === 'active' && expiresAt(s) > clock), [stories, feedUser.userId, clock]);
+
+  // The story on screen is tracked by id (a refreshed list keeps it), its last
+  // position (a removed story is replaced by the one now in its place), and a
+  // presentation number that every advance must quote.
+  const seqRef = useRef(1);
+  const [cur, setCur] = useState<{ id: string | null; pos: number; seq: number }>(() => ({ id: live[0]?.id ?? null, pos: 0, seq: 1 }));
+  const found = cur.id === null ? -1 : live.findIndex((s) => s.id === cur.id);
+  const pos = found >= 0 ? found : Math.max(0, Math.min(cur.pos, live.length - 1));
+  const current: Story | undefined = live[pos];
+  const settled = found >= 0;
+  const token = cur.seq;
+  // One progress value per presentation: a bar that unmounted never stays attached to the next one.
+  const progressAnim = useMemo(() => new Animated.Value(0), [token]);
+
+  const [holds, setHolds] = useState<Holds>(() => ({ ...NO_HOLDS, background: isBackground(AppState.currentState) }));
+  const held = Object.values(holds).some(Boolean);
   const [viewersOpen, setViewersOpen] = useState(false);
   const [viewers, setViewers] = useState<StoryViewer[]>([]);
   const [viewersHidden, setViewersHidden] = useState(false);
   const [loadingViewers, setLoadingViewers] = useState(false);
   const [viewersError, setViewersError] = useState(false);
   // PLAT-F33: react / reply (someone else's story) and save-to-highlight (your own).
-  const [replyText, setReplyText] = useState('');
-  const [replying, setReplying] = useState(false);
-  const [savingHighlight, setSavingHighlight] = useState(false);
-  const [savedHighlightIds, setSavedHighlightIds] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState<string | null>(null);
-  const progressAnim = useRef(new Animated.Value(0)).current;
-  const animRef = useRef<Animated.CompositeAnimation | null>(null);
-  const stories: Story[] = feedUser?.stories ?? [];
-  const current: Story | undefined = stories[idx];
-
-  const advance = useCallback(() => {
-    setIdx((i) => {
-      if (i + 1 < stories.length) return i + 1;
-      onClose();
-      return i;
+  const [drafts, setDrafts] = useState(() => new Map<string, { text: string }>());
+  const draft = current && drafts.get(current.id);
+  const replyText = draft?.text ?? '';
+  const replies = usePendingStories();
+  const replying = !!current && replies.ids.has(current.id);
+  useLayoutEffect(() => {
+    const allowed = new Set(live.map(s => s.id));
+    setDrafts(previous => {
+      if ([...previous.keys()].every(id => allowed.has(id))) return previous;
+      return new Map([...previous].filter(([id]) => allowed.has(id)));
     });
-  }, [stories.length, onClose]);
+  }, [live]);
+  // A result speaks only for the story it was about.
+  const [notice, setNotice] = useState<{ storyId: string; text: string } | null>(null);
 
-  const startProgress = useCallback(() => {
-    progressAnim.setValue(0);
-    animRef.current = Animated.timing(progressAnim, {
-      toValue: 1,
-      duration: STORY_DURATION_MS,
-      useNativeDriver: false,
-    });
-    animRef.current.start(({ finished }) => { if (finished) advance(); });
-  }, [progressAnim, advance]);
+  const mounted = useRef(true);
+  const closed = useRef(false);
+  const onCloseRef = useRef(onClose);
+  const attempted = useRef(0);
+  const [shown, setShown] = useState(false);
+  const [loaded, setLoaded] = useState(0);
+  const ready = useCallback(() => {
+    if (mounted.current && !closed.current && seqRef.current === token) setLoaded(token);
+  }, [token]);
+  const onProgress = useCallback((ms: number) => {
+    if (ms > 0 && Number.isFinite(ms) && !holds.background && shown && loaded !== token) ready();
+  }, [holds.background, shown, loaded, token, ready]);
+  const liveRef = useRef(live);
+  const posRef = useRef(pos);
+  const heldRef = useRef(held);
+  const endedWhileHeld = useRef<number | null>(null);
+  const remaining = useRef({ seq: 0, ms: STORY_DURATION_MS });
+  const viewersRequest = useRef(0);
+  const longPressed = useRef(false);
+  // The media area in window coordinates, as pageX is: measured, never assumed.
+  const mediaRef = useRef<View>(null);
+  const mediaFrame = useRef<{ x: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    onCloseRef.current = onClose;
+    liveRef.current = live;
+    posRef.current = pos;
+    heldRef.current = held;
+  });
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const hold = useCallback((reason: HoldReason, on: boolean) => {
+    setHolds((h) => (h[reason] === on ? h : { ...h, [reason]: on }));
+  }, []);
+
+  /** Leave once; later timers, end signals and navigation do nothing. */
+  const finish = useCallback(() => {
+    if (closed.current) return;
+    closed.current = true;
+    onCloseRef.current();
+  }, []);
+  /** An explicit close (button, escape, back) is always honoured. */
+  const closeNow = useCallback(() => {
+    closed.current = true;
+    onCloseRef.current();
+  }, []);
+
+  const present = useCallback((id: string, at: number) => {
+    seqRef.current += 1;
+    endedWhileHeld.current = null;
+    setCur({ id, pos: at, seq: seqRef.current });
+    setNotice(null);
+    // Expiry or withdrawal can replace the item even while a sheet is up.
+    // Retire every affordance tied to that presentation before the next paint.
+    viewersRequest.current++;
+    setViewersOpen(false);
+    setLoadingViewers(false);
+    setViewers([]);
+    setHolds(h => ({ ...NO_HOLDS, user: h.user, background: h.background }));
+  }, []);
+
+  /** Step from the presentation `from`; a stale or repeated signal is ignored. */
+  const step = useCallback((delta: 1 | -1, from: number) => {
+    if (closed.current || from !== seqRef.current) return;
+    const list = liveRef.current;
+    const next = posRef.current + delta;
+    if (next < 0) return;
+    if (next >= list.length) { finish(); return; }
+    present(list[next].id, next);
+  }, [finish, present]);
+
+  // Settle on what is now displayable: the story in this position when the
+  // current one was removed or expired, and close once when nothing is left.
+  useLayoutEffect(() => {
+    if (!current) { finish(); return; }
+    if (!settled) present(current.id, pos);
+    else if (pos !== cur.pos) setCur((c) => ({ ...c, pos }));
+  }, [current, settled, pos, cur.pos, finish, present]);
+
+  // Expiry is a deadline like any other.
+  useEffect(() => {
+    const next = stories.map(expiresAt).filter((ms) => ms > clock).reduce((a, b) => Math.min(a, b), Infinity);
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setClock(Date.now()), Math.min(MAX_TIMER_MS, Math.max(0, next - Date.now())));
+    return () => clearTimeout(timer);
+  }, [stories, clock]);
 
   useEffect(() => {
-    if (!visible || !current) return;
-    if (paused || current.media_type?.startsWith('video/')) {
-      animRef.current?.stop();
-    } else {
-      startProgress();
+    const sub = AppState.addEventListener('change', (state) => {
+      const away = isBackground(state);
+      hold('background', away);
+      if (!away) setClock(Date.now());
+    });
+    return () => { sub?.remove?.(); };
+  }, [hold]);
+
+  const isVideo = Boolean(current?.media_type?.startsWith('video/'));
+
+  // The image clock: one timer for the time left, quoting this presentation.
+  // A hold stops it and keeps the time left; a new presentation starts at 0.
+  useEffect(() => {
+    if (!settled || !current) return;
+    if (remaining.current.seq !== token) remaining.current = { seq: token, ms: STORY_DURATION_MS };
+    if (isVideo || held) return;
+    const left = remaining.current.ms;
+    const startedAt = Date.now();
+    progressAnim.setValue(1 - left / STORY_DURATION_MS);
+    const anim = Animated.timing(progressAnim, { toValue: 1, duration: left, easing: Easing.linear, useNativeDriver: true });
+    anim.start();
+    const timer = setTimeout(() => step(1, token), left);
+    return () => {
+      clearTimeout(timer);
+      anim.stop();
+      if (remaining.current.seq === token) {
+        remaining.current = { seq: token, ms: Math.max(0, left - (Date.now() - startedAt)) };
+        progressAnim.setValue(1 - remaining.current.ms / STORY_DURATION_MS);
+      }
+    };
+  }, [settled, current?.id, token, isVideo, held, progressAnim, step]);
+
+  // A video that ended while held moves on when the hold is released.
+  useEffect(() => {
+    if (!held && endedWhileHeld.current === token) {
+      endedWhileHeld.current = null;
+      step(1, token);
     }
-    return () => { animRef.current?.stop(); };
-  }, [visible, idx, paused, current, startProgress]);
+  }, [held, token, step]);
 
+  const isOwner = userId === feedUser.userId;
+
+  // Mounting a modal, buffering or looking at a covered screen isn't a view.
   useEffect(() => {
-    if (visible) { setIdx(0); setPaused(false); setReplyText(''); setNotice(null); }
-  }, [visible, feedUser]);
+    if (!shown || loaded !== token || token !== seqRef.current || !settled || !current || closed.current
+      || !userId || isOwner || holds.background || holds.inspect || viewersOpen || current.viewedByMe
+      || !onStoryViewed || !(expiresAt(current) > Date.now())) return;
+    const key = JSON.stringify([userId, current.owner_id, current.id]);
+    if (attempted.current === token || impressed.has(key)) return;
+    attempted.current = token;
+    impressed.add(key);
+    const acknowledgement = onStoryViewed(current.id);
+    if (acknowledgement) void acknowledgement.then(ok => { if (!ok) impressed.delete(key); }, () => impressed.delete(key));
+  }, [shown, loaded, token, settled, current, userId, isOwner, holds.background, holds.inspect, viewersOpen, onStoryViewed, impressed]);
 
-  useEffect(() => { setNotice(null); }, [idx]);
+  const onVideoEnd = useCallback((from: number) => {
+    if (closed.current || from !== seqRef.current) return;
+    if (heldRef.current) { endedWhileHeld.current = from; return; }
+    step(1, from);
+  }, [step]);
+
+  // The viewer list covers the story; the stamp check only holds playback.
+  const overlayOpen = viewersOpen;
+  const navigate = (delta: 1 | -1) => { if (!overlayOpen) step(delta, token); };
+
+  function onMediaLayout(e: LayoutChangeEvent) {
+    const { x, width } = e.nativeEvent.layout;
+    mediaFrame.current = { x, width };
+    mediaRef.current?.measureInWindow?.((wx, _wy, ww) => {
+      if (mounted.current && ww > 0) mediaFrame.current = { x: wx, width: ww };
+    });
+  }
+
+  function onMediaPress(e: GestureResponderEvent) {
+    if (longPressed.current) { longPressed.current = false; return; }
+    if (overlayOpen) return;
+    const { pageX, locationX } = e.nativeEvent;
+    const frame = mediaFrame.current;
+    const width = frame?.width || viewport.width;
+    const x = Number.isFinite(pageX) ? pageX - (frame?.x ?? 0) : locationX;
+    navigate(x < width / 2 ? -1 : 1);
+  }
+
+  function say(storyId: string, text: string) {
+    if (mounted.current) setNotice({ storyId, text });
+  }
 
   async function openViewers() {
-    if (!current) return;
+    if (!current || viewersOpen || closed.current || token !== seqRef.current) return;
+    const request = ++viewersRequest.current;
+    const storyId = current.id;
+    hold('viewers', true);
     setViewersOpen(true);
+    setViewers([]);
+    setViewersHidden(false);
     setLoadingViewers(true);
     setViewersError(false);
-    const res = await getViewers(current.id);
+    const res = await getViewers(storyId);
+    if (!mounted.current || request !== viewersRequest.current) return;
     setLoadingViewers(false);
     if (res.ok) {
       setViewers(res.viewers);
@@ -112,114 +362,199 @@ export function StoryViewer({ visible, feedUser, onClose }: Props) {
     }
   }
 
+  function closeViewers() {
+    viewersRequest.current += 1;
+    setViewersOpen(false);
+    setLoadingViewers(false);
+    hold('viewers', false);
+  }
+
+  function onRequestClose() {
+    if (viewersOpen) closeViewers();
+    else closeNow();
+  }
+
   async function react(emoji: string) {
-    if (!current) return;
-    const res = await reactToStory(current.id, emoji);
-    setNotice(res.ok ? 'Reaction sent' : 'Your reaction could not be sent.');
+    if (!current || token !== seqRef.current || closed.current) return;
+    const storyId = current.id;
+    const res = await reactToStory(storyId, emoji);
+    say(storyId, res.ok ? 'Reaction sent' : 'Your reaction could not be sent.');
   }
 
   async function sendReply() {
-    if (!current || !feedUser || replying || !replyText.trim()) return;
-    setReplying(true);
-    const res = await sendStoryReply({ storyId: current.id, ownerId: feedUser.userId, text: replyText.trim() });
-    setReplying(false);
-    if (res.ok) { setReplyText(''); setNotice('Reply sent to their chat'); setPaused(false); }
-    else setNotice(res.message);
+    if (!current || token !== seqRef.current || closed.current || !replyText.trim() || !replies.begin(current.id)) return;
+    const storyId = current.id;
+    try {
+      const res = await sendStoryReply({ storyId, ownerId: feedUser.userId, text: replyText.trim() });
+      if (!mounted.current) return;
+      if (res.ok) {
+        setDrafts(previous => {
+          // Identical text typed again is a different draft.
+          if (previous.get(storyId) !== draft) return previous;
+          const next = new Map(previous);
+          next.delete(storyId);
+          return next;
+        });
+        say(storyId, 'Reply sent to their chat');
+      } else say(storyId, res.message);
+    } finally {
+      if (mounted.current) replies.end(storyId);
+    }
   }
 
   async function saveCurrentToHighlight() {
-    if (!current || savingHighlight) return;
-    setSavingHighlight(true);
-    setPaused(true);
-    const res = await saveToHighlight(current.id);
-    setSavingHighlight(false);
-    if (res.ok) { setSavedHighlightIds((m) => ({ ...m, [current.id]: res.highlightId })); setNotice('Saved to your highlights'); }
-    else setNotice(res.message);
+    if (!current || token !== seqRef.current || closed.current || !saves.begin(current.id)) return;
+    const storyId = current.id;
+    hold('user', true);
+    try {
+      const res = await saveToHighlight(storyId);
+      if (res.ok) onSaved(storyId, res.highlightId);
+      if (!res.ok) say(storyId, res.message);
+      else say(storyId, res.linked === false ? 'Highlight created. The story link could not be saved.' : 'Saved to your highlights');
+    } finally {
+      saves.end(storyId);
+    }
   }
 
-  if (!visible || !feedUser || !current) return null;
+  if (!current) return null;
 
-  const isOwner = userId === feedUser.userId;
   const alreadySaved = Boolean(savedHighlightIds[current.id] || (current as Story & { saved_to_highlight_id?: string | null }).saved_to_highlight_id);
+  const savingHighlight = saves.ids.has(current.id);
+  const isFirst = pos === 0;
+  const isLast = pos === live.length - 1;
+  const userPaused = holds.user;
+  const shownNotice = notice?.storyId === current.id ? notice.text : null;
 
   return (
-    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={onClose}>
+    <Modal
+      visible
+      animationType="slide"
+      statusBarTranslucent
+      supportedOrientations={[...ORIENTATIONS]}
+      onRequestClose={onRequestClose}
+      onShow={() => setShown(true)}
+      testID="story-viewer-modal"
+    >
       <KeyboardSafeScrollView style={s.root}>
-      <View style={[s.root, { paddingTop: insets.top }]}>
+      <View
+        testID="story-viewer"
+        style={[s.root, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}
+        onAccessibilityEscape={onRequestClose}
+        onMagicTap={() => { if (!overlayOpen) hold('user', !userPaused); }}
+      >
+        {/* Everything under the viewer list is hidden from assistive tech while it is open. */}
+        <View
+          style={s.root}
+          accessibilityElementsHidden={viewersOpen}
+          importantForAccessibility={viewersOpen ? 'no-hide-descendants' : 'auto'}
+        >
         {/* Progress bars */}
-        <View style={s.progressRow}>
-          {stories.map((_, i) => (
-            <View key={i} style={s.progressTrack}>
-              <Animated.View
-                style={[
-                  s.progressFill,
-                  {
-                    width: i < idx ? '100%' : i === idx
-                      ? progressAnim.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] })
-                      : '0%',
-                  },
-                ]}
-              />
+        <View style={s.progressRow} accessible accessibilityLabel={`Story ${pos + 1} of ${live.length}`}>
+          {live.map((story, i) => (
+            <View key={story.id} style={s.progressTrack}>
+              {i < pos ? <View style={[s.progressFill, s.progressFull]} /> : null}
+              {i === pos ? (
+                <Animated.View key={token} style={[s.progressFill, s.progressFull, s.progressCurrent, { transform: [{ scaleX: progressAnim }] }]} />
+              ) : null}
             </View>
           ))}
         </View>
 
         {/* Header */}
         <View style={s.header}>
-          <UserIdentityLink
-            userId={feedUser.userId}
-            handle={feedUser.handle}
-            currentUserId={userId}
-            testID="story-author-identity"
-          >
-            <View style={s.authorRow}>
-              <View style={s.avatar} />
-              <View>
-                <View style={s.authorNameRow}>
-                  <Text style={s.authorName}>{primaryIdentityText({ name: feedUser.name, handle: feedUser.handle })}</Text>
-                  {feedUser.verified ? <VerifiedStamp size="sm" dark /> : null}
+          <View style={s.headerAuthor}>
+            <UserIdentityLink groupIdentityText
+              userId={feedUser.userId}
+              handle={feedUser.handle}
+              currentUserId={userId}
+              onDismissBeforeNavigate={finish}
+              testID="story-author-identity"
+            >
+              <View style={s.authorRow}>
+                <View style={s.avatar} />
+                <View style={s.authorText}>
+                  <View style={s.authorNameRow}>
+                    <Text style={s.authorName}>{primaryIdentityText({ name: feedUser.name, handle: feedUser.handle })}</Text>
+                    {feedUser.verified ? <VerifiedStamp size="sm" dark /> : null}
+                  </View>
+                  <Text style={s.timeAgo}>{formatRelative(current.created_at)}</Text>
                 </View>
-                <Text style={s.timeAgo}>{formatRelative(current.created_at)}</Text>
               </View>
-            </View>
-          </UserIdentityLink>
-          <Pressable onPress={onClose} hitSlop={12}>
+            </UserIdentityLink>
+          </View>
+          <Pressable onPress={closeNow} hitSlop={12} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Close stories" testID="story-close">
             <X size={24} color="#fff" />
           </Pressable>
         </View>
 
-        {/* Media — routed through DisplayMediaImage for signed-URL hydration */}
+        {/* Media — routed through DisplayMediaImage for signed-URL hydration.
+            Tap halves and hold are pointer shortcuts; the named controls below
+            do the same without a gesture, so this layer is not an a11y element. */}
         <TouchableWithoutFeedback
-          onLongPress={() => setPaused(true)}
-          onPressOut={() => setPaused(false)}
-          onPress={(e) => {
-            const w = e.nativeEvent.locationX;
-            const screenW = 390;
-            if (w < screenW / 2) {
-              setIdx((i) => Math.max(0, i - 1));
-            } else {
-              advance();
-            }
-          }}
+          accessible={false}
+          onPressIn={() => { longPressed.current = false; }}
+          onLongPress={() => { longPressed.current = true; hold('press', true); }}
+          onPressOut={() => hold('press', false)}
+          onPress={onMediaPress}
         >
-          <View style={{ flex: 1 }}>
-            {current.media_type?.startsWith('video/') ? <SharedVideoPlayer key={current.id} uri={current.media_url}
-              autoplay={visible && !paused} onEnd={advance} style={{ flex: 1 }} /> :
-            <DisplayMediaImage uri={current.media_url} width={SCREEN_W} height={SCREEN_H} resizeMode="cover" />}
+          <View ref={mediaRef} testID="story-media" style={{ flex: 1 }} onLayout={onMediaLayout}>
+            {isVideo ? <SharedVideoPlayer key={current.id} uri={current.media_url}
+              autoplay={!held} onPositionChange={onProgress} onEnd={() => onVideoEnd(token)} style={{ flex: 1 }} /> :
+            <DisplayMediaImage key={current.id} uri={current.media_url} alt={current.caption?.trim() || 'Photo story'} onLoad={ready} width={viewport.width} height={viewport.height} resizeMode="cover" />}
             {current.caption ? (
               <View style={s.captionBg}>
-                <Text style={s.caption}>{current.caption}</Text>
+                <Text style={s.caption} accessible={isVideo || loaded !== token}>{current.caption}</Text>
               </View>
             ) : null}
           </View>
         </TouchableWithoutFeedback>
 
-        {current.media_type?.startsWith('video/') && <RecordingStampBadge targetType="story" targetId={current.id} onInspectChange={setPaused} />}
+        {isVideo && <RecordingStampBadge targetType="story" targetId={current.id} onInspectChange={open => {
+          if (token === seqRef.current && !closed.current) hold('inspect', open);
+        }} />}
+
+        {/* Playback controls — every gesture has a named, untimed equivalent. */}
+        <View style={s.controls} testID="story-controls">
+          <Pressable
+            onPress={() => navigate(-1)}
+            disabled={isFirst}
+            style={[s.controlBtn, isFirst && s.dim]}
+            accessibilityRole="button"
+            accessibilityLabel="Previous story"
+            accessibilityHint={isFirst ? 'First story.' : undefined}
+            testID="story-previous"
+          >
+            <ChevronLeft size={18} color="#fff" />
+            <Text style={s.controlText}>Previous</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => { if (!overlayOpen) hold('user', !userPaused); }}
+            style={s.controlBtn}
+            accessibilityRole="button"
+            accessibilityLabel={userPaused ? 'Resume story' : 'Pause story'}
+            testID="story-pause"
+          >
+            {userPaused ? <Play size={18} color="#fff" /> : <Pause size={18} color="#fff" />}
+            <Text style={s.controlText}>{userPaused ? 'Resume' : 'Pause'}</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => navigate(1)}
+            style={s.controlBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Next story"
+            accessibilityHint={isLast ? 'Last story. Closes the viewer.' : undefined}
+            testID="story-next"
+          >
+            <Text style={s.controlText}>Next</Text>
+            <ChevronRight size={18} color="#fff" />
+          </Pressable>
+        </View>
+
         {/* Footer */}
-        {notice ? <Text style={s.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}
+        {shownNotice ? <Text style={s.notice} accessibilityLiveRegion="polite">{shownNotice}</Text> : null}
         {isOwner ? (
           <View style={[s.ownerRow, { marginBottom: insets.bottom + space.md }]}>
-            <Pressable style={s.viewersBtn} onPress={openViewers}>
+            <Pressable style={s.viewersBtn} onPress={openViewers} accessibilityRole="button">
               <Eye size={16} color="#fff" />
               <Text style={s.viewersBtnText}>Viewers</Text>
             </Pressable>
@@ -243,14 +578,19 @@ export function StoryViewer({ visible, feedUser, onClose }: Props) {
             </View>
             <View style={s.replyRow}>
               <TextInput
+                key={current.id}
                 testID="story-reply-input"
                 value={replyText}
-                onChangeText={setReplyText}
-                onFocus={() => setPaused(true)}
+                onChangeText={text => {
+                  if (token === seqRef.current) setDrafts(previous => new Map(previous).set(current.id, { text }));
+                }}
+                onFocus={() => { if (token === seqRef.current) hold('reply', true); }}
+                onBlur={() => { if (token === seqRef.current) hold('reply', false); }}
                 placeholder="Reply…"
                 placeholderTextColor="rgba(255,255,255,0.6)"
                 style={s.replyInput}
                 maxLength={1000}
+                accessibilityLabel="Reply to this story"
               />
               <Pressable testID="story-reply-send" onPress={sendReply} disabled={replying || !replyText.trim()} style={[s.sendBtn, (replying || !replyText.trim()) && s.dim]} accessibilityRole="button" accessibilityLabel="Send reply">
                 {replying ? <ActivityIndicator size="small" color="#fff" /> : <Send size={16} color="#fff" />}
@@ -258,14 +598,25 @@ export function StoryViewer({ visible, feedUser, onClose }: Props) {
             </View>
           </View>
         )}
+        </View>
 
         {/* Viewers sheet */}
         {viewersOpen && (
-          <Modal visible={viewersOpen} transparent animationType="slide" onRequestClose={() => setViewersOpen(false)}>
-            <Pressable style={s.sheetOverlay} onPress={() => setViewersOpen(false)} />
-            <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+          <Modal visible={viewersOpen} transparent animationType="slide" supportedOrientations={[...ORIENTATIONS]} onRequestClose={closeViewers} testID="story-viewers-modal">
+            <Pressable style={s.sheetOverlay} onPress={closeViewers} accessible={false} importantForAccessibility="no" />
+            <View
+              testID="story-viewers-sheet"
+              style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}
+              accessibilityViewIsModal
+              onAccessibilityEscape={closeViewers}
+            >
               <View style={s.sheetHandle} />
-              <Text style={s.sheetTitle}>Viewers</Text>
+              <View style={s.sheetHeader}>
+                <Text style={s.sheetTitle} accessibilityRole="header">Viewers</Text>
+                <Pressable onPress={closeViewers} hitSlop={12} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Close viewer list">
+                  <X size={20} color={color.mute} />
+                </Pressable>
+              </View>
               {loadingViewers ? (
                 <ActivityIndicator color={color.deep} style={{ marginVertical: 24 }} />
               ) : viewersError ? (
@@ -279,11 +630,12 @@ export function StoryViewer({ visible, feedUser, onClose }: Props) {
                 <Text style={s.emptyText}>No viewers yet</Text>
               ) : (
                 viewers.map((v) => (
-                  <UserIdentityLink
+                  <UserIdentityLink groupIdentityText
                     key={v.userId}
                     userId={v.userId}
                     handle={v.handle}
                     currentUserId={userId}
+                    onDismissBeforeNavigate={finish}
                     testID={`viewer-identity-${v.userId}`}
                   >
                     <View style={s.viewerRow}>
@@ -311,20 +663,29 @@ const s = StyleSheet.create({
   progressRow: { flexDirection: 'row', gap: 4, paddingHorizontal: space.sm, paddingVertical: space.xs ?? 4 },
   progressTrack: { flex: 1, height: 2, backgroundColor: 'rgba(255,255,255,0.4)', borderRadius: 1, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: '#fff', borderRadius: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md, paddingVertical: space.sm },
+  progressFull: { width: '100%' },
+  progressCurrent: { transformOrigin: 'left' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm },
+  headerAuthor: { flex: 1, minWidth: 0 },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  authorText: { flexShrink: 1 },
   avatar: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: 'rgba(255,255,255,0.2)' },
-  authorNameRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4 },
-  authorName: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  authorNameRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4, flexWrap: 'wrap' },
+  authorName: { color: '#fff', fontWeight: '700', fontSize: 14, flexShrink: 1 },
   timeAgo: { color: 'rgba(255,255,255,0.7)', fontSize: 11 },
+  iconBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   captionBg: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: space.lg, backgroundColor: 'rgba(0,0,0,0.4)' },
   caption: { color: '#fff', fontSize: 15, lineHeight: 22 },
+  controls: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.xs },
+  controlBtn: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44, minWidth: 44, paddingHorizontal: space.sm, flexShrink: 1 },
+  controlText: { color: '#fff', fontWeight: '600', fontSize: 14, flexShrink: 1 },
   viewersBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm, justifyContent: 'center', paddingVertical: space.md },
   viewersBtnText: { color: '#fff', fontWeight: '600', fontSize: 14 },
   sheetOverlay: { flex: 1 },
   sheet: { backgroundColor: color.paper, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.lg, minHeight: 200 },
   sheetHandle: { width: 36, height: 4, backgroundColor: color.haze, borderRadius: 2, alignSelf: 'center', marginBottom: space.lg },
-  sheetTitle: { ...t.heading, color: color.ink, marginBottom: space.md },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
+  sheetTitle: { ...t.heading, color: color.ink, flexShrink: 1 },
   hiddenMsg: { alignItems: 'center', gap: space.sm, paddingVertical: space.xl },
   hiddenText: { ...t.body, color: color.mute },
   emptyText: { ...t.body, color: color.mute, textAlign: 'center', paddingVertical: space.xl },

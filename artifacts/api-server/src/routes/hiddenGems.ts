@@ -1,3 +1,4 @@
+import { readCountryScope } from "../lib/destinationScope.js";
 import { readCanonicalPlaceVisibility } from '../lib/places/placeGovernance.js';
 import { isCanonicalPlaceAdmissionError } from '../lib/discoveryPlaceGovernance.js';
 /**
@@ -53,7 +54,7 @@ import {
   unsaveGem,
   listSavedGems,
 } from "../services/hiddenGems/HiddenGemService.js";
-import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js";
+import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js"; import { openGemSubmission, replayGemSubmission } from "../services/hiddenGems/gemSubmissionReplay.js";
 import {
   applyGemPrivacy,
   applyGemPrivacyBatch,
@@ -86,10 +87,10 @@ import {
   batchDeriveGemProjections,
   deriveGemProjection,
 } from "../services/hiddenGems/HiddenGemContributionService.js";
-import { GEM_CONTRIBUTION_TYPES } from "../lib/hiddenGemState.js"; import { storedMediaRef } from "../lib/storedMediaRef.js";
+import { GEM_CONTRIBUTION_TYPES } from "../lib/hiddenGemState.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { logDiscoveryServe, DiscoveryServePoint } from "../lib/discoveryServeLog.js";  import { stampServedRecommendations, exposureForResponse, serveClockOf } from "../lib/discoveryRecommendationRecord.js";  // census-discovery §48 — serve point 11's response carries the ids its serve-log rows do
 
-import { isAdmin } from "../lib/requireAdmin.js";  import { layoverGemWindow, gemsUnderLayoverMode, certifiedWindowKeys, LAYOVER_WINDOW_UNREADABLE_MESSAGE } from "../lib/discoveryLayoverGems.js";  // census-discovery §56 (A13/A14): the layover window is the certified snapshot's
+import { isAdmin, RoleUnreadableError } from "../lib/requireAdmin.js";  import { layoverGemWindow, gemsUnderLayoverMode, certifiedWindowKeys, LAYOVER_WINDOW_UNREADABLE_MESSAGE } from "../lib/discoveryLayoverGems.js";  // census-discovery §56 (A13/A14): the layover window is the certified snapshot's
 
 const router = Router();
 
@@ -283,7 +284,7 @@ router.post("/hidden-gems", async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
   }
-
+  const submission = await openGemSubmission(req, res, sc, user.id, parsed.data); if (!submission) return; if (namesAnotherPersonsFile(parsed.data.imageUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // Idempotency-Key: a retry gets the gem it already made; a new gem takes no photo that names another person
   // ── Dedicated "Add a Gem" flow validation ─────────────────────────────────
   // When canonicalPlaceId OR sourceConfirmation is present in the payload (i.e.
   // the request came from the dedicated gem-creation UI, not a legacy path),
@@ -400,13 +401,13 @@ router.post("/hidden-gems", async (req, res) => {
   }
 
   try {
-    const gem = await submitGem(sc, { ...parsed.data, submittedBy: user.id });
+    const gem = await submitGem(sc, { ...parsed.data, submittedBy: user.id, id: submission.id });
     const safe = await applyGemPrivacy(gem, sc, user.id);
     if (!safe) { sendError(res, "not_found", "Gem not found"); return; }
     res.status(201).json({ ok: true, gem: safe }); recordGemContributionSignal(sc, { userId: user.id, gemId: String((gem as any).id), kind: "gem_submission" });
   } catch (err: any) {
     if (isCanonicalPlaceAdmissionError(err)) { sendError(res, "not_found", "Place not found"); return; }
-    sendError(res, "db_error", err.message);
+    if (submission.id && err?.code === "23505" && await replayGemSubmission(res, sc, user.id, submission.id, parsed.data)) return; sendError(res, "db_error", err.message);
   }
 });
 
@@ -426,6 +427,9 @@ router.get("/hidden-gems", async (req, res) => {
     limit: Math.min(parseInt(req.query.limit as string) || 40, 100),
   };
   if (req.query.city) opts.city = req.query.city as string;
+  const countryScope = readCountryScope(req.query.countryCode); // opt-in destination scope; a malformed code is refused, never ignored (that would widen it)
+  if (!countryScope.ok) { sendError(res, "invalid_payload", "countryCode must be an ISO 3166-1 alpha-2 code"); return; }
+  if (countryScope.code) opts.countryCode = countryScope.code;
   if (req.query.neighborhood) opts.neighborhood = req.query.neighborhood as string;
   if (req.query.category) opts.category = req.query.category as string;
   const layoverWindow = req.query.layoverSafe === "1" ? await layoverGemWindow(sc, callerId) : null;  // §56 (A14): see GET /hidden-gems/layover-safe below
@@ -530,6 +534,7 @@ router.get("/hidden-gems", async (req, res) => {
     const { discoverGems } = await import("../services/hiddenGems/HiddenGemDiscoveryService.js");
     const ranked = await discoverGems(sc, {
       city: opts.city,
+      countryCode: opts.countryCode,
       neighborhood: opts.neighborhood,
       category: opts.category,
       layoverSafe: opts.layoverSafe,
@@ -817,7 +822,7 @@ router.get("/hidden-gems/:id", async (req, res) => {
     }
 
     res.json({ gem: safe, guideProfile, savedByMe });
-  } catch (err: any) {
+  } catch (err: any) { if (err instanceof RoleUnreadableError) throw err; // 503: whether the caller may see it is not known
     if (isCanonicalPlaceAdmissionError(err)) { sendError(res, "not_found", "Place not found"); return; }
     sendError(res, "db_error", err.message);
   }
@@ -1473,7 +1478,7 @@ router.get("/admin/hidden-gems/reported", async (req, res) => {
   }
 
   try {
-    const gems = await getReportedGems(sc);
+    const gems = await getReportedGems(sc, user.id);
     res.json({ gems });
   } catch (err: any) {
     if (isCanonicalPlaceAdmissionError(err)) { sendError(res, "not_found", "Place not found"); return; }
@@ -1515,7 +1520,7 @@ router.get("/admin/hidden-gems/sensitive-gems", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client unavailable"); return; }
   if (!await isAdmin(sc, user.id)) { sendError(res, "forbidden", "Admin access required"); return; }
   try {
-    const gems = await getSensitiveGems(sc);
+    const gems = await getSensitiveGems(sc, user.id);
     res.json({ gems });
   } catch (err: any) { sendError(res, "db_error", err.message); }
 });
@@ -1528,7 +1533,7 @@ router.get("/admin/hidden-gems/duplicate-candidates", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client unavailable"); return; }
   if (!await isAdmin(sc, user.id)) { sendError(res, "forbidden", "Admin access required"); return; }
   try {
-    const gems = await getDuplicateCandidates(sc);
+    const gems = await getDuplicateCandidates(sc, user.id);
     res.json({ gems });
   } catch (err: any) { sendError(res, "db_error", err.message); }
 });

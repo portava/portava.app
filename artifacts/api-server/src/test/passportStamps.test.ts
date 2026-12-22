@@ -68,6 +68,8 @@ function req(
 // ── Fake client ───────────────────────────────────────────────────────────────
 
 interface FakeState {
+  profiles?: Record<string, any>[];
+  privacy?: Record<string, any>[];
   featureFlags?: Record<string, boolean>;
   stamps?: Record<string, any>[];
   memories?: Record<string, any>[];
@@ -156,6 +158,8 @@ function makeFakeClient(state: FakeState, userId: string) {
     function rows(): any[] {
       const tableData: Record<string, any[]> = {
         feature_flags: Object.entries(state.featureFlags ?? {}).map(([key, enabled]) => ({ flag: key, enabled })),
+        profiles: state.profiles ?? [],
+        profile_privacy_settings: state.privacy ?? [],
         passport_stamps: state.stamps ?? [],
         // buildStats (Passport Countries/Cities stat) reads from the live
         // user_stamps table, not the legacy passport_stamps table it used to
@@ -237,8 +241,8 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", passportStampsRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as any;
   base = `http://127.0.0.1:${addr.port}`;
@@ -839,4 +843,24 @@ describe("Passport Stamps — visibility preference applied on creation", () => 
     assert.equal(r.body.defaultStampVisibility, "circle_only");
     assert.equal(r.body.defaultMemoryVisibility, "trip_crew");
   });
+});
+
+it("the public legacy shelf honors collection withdrawal and leaves the owner's shelf intact", async () => {
+  const state: FakeState = {
+    featureFlags: { passport_stamps_enabled: true },
+    profiles: [{ id: USER_ID, username: "stampowner", passport_visibility: "public", account_status: "active" }],
+    stamps: [{ id: STAMP_ID, user_id: USER_ID, stamp_type: "city", visibility: "public", city: "Tokyo", country: "Japan", awarded_at: "2026-03-01T00:00:00Z" }],
+  };
+  const client = makeFakeClient(state, USER_ID);
+  _setTestClient(client, true);
+  _setTestServiceClient(client);
+  const shelf = async (token: string) => {
+    const response = await req("GET", "/api/users/stampowner/passport/stamps", undefined, token);
+    assert.equal(response.status, 200);
+    return response.body.stamps.map((stamp: { id: string }) => stamp.id);
+  };
+  assert.deepEqual(await shelf("other-token"), [STAMP_ID]);
+  state.privacy = [{ user_id: USER_ID, show_stamps: false }];
+  assert.deepEqual(await shelf("other-token"), []);
+  assert.deepEqual(await shelf(FAKE_TOKEN), [STAMP_ID]);
 });

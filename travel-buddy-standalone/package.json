@@ -19,7 +19,7 @@
     "check:route-registry": "node scripts/check-route-registry.mjs",
     "test": "node scripts/run-node-tests.mjs",
     "test:event-rab-cta": "node --import tsx/esm --test src/services/__tests__/event.rabCta.test.ts",
-    "test:stamps": "node --import tsx --test src/test/stampGracefulDegradation.test.ts",
+    "test:stamps": "jest --runInBand src/services/__tests__/stampGracefulDegradation.component.test.ts",
     "test:invite-gone": "node --import tsx/esm --test src/lib/__tests__/inviteCardGoneHandler.test.ts",
     "test:component": "node scripts/check-test-mocks.mjs && jest --forceExit --testPathPattern='\\.component\\.test\\.' && jest -c jest.web.config.js --forceExit",
     "lint:imports": "node scripts/check-import-extensions.mjs",

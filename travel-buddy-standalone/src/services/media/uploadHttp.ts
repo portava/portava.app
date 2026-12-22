@@ -163,7 +163,22 @@ export async function uploadPoster(postId: string, mediaId: string, posterUri: s
  * failure; a video without a poster still posts, as every video did before.
  */
 export async function uploadVideoPoster(postId: string, mediaId: string, videoUri: string): Promise<string | null> {
+  const owner = captureObservedOwnerSnapshot();
+  if (!owner?.isCurrent()) return null;
   const frame = await extractVideoPoster(videoUri);
-  if (!frame) return null;
+  if (!frame || !owner.isCurrent()) return null;
   return uploadPoster(postId, mediaId, frame);
+}
+
+/** Both a fresh completion and the server's shorter already-ready receipt
+ * acknowledge the same owned slot. A pending, empty or contradictory reply
+ * cannot establish publication. */
+export function acknowledgedPostcard(status: number, body: unknown): boolean {
+  if (status !== 200 || !body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const b = body as Record<string, unknown>;
+  return b.ok === true && !b.error && !b.pending &&
+    (b.stampOverlayApplied === undefined || typeof b.stampOverlayApplied === 'boolean') &&
+    (b.stampOverlayError === undefined || typeof b.stampOverlayError === 'string') &&
+    ((b.mediaCount === undefined && b.hasVideo === undefined) ||
+      (Number.isSafeInteger(b.mediaCount) && Number(b.mediaCount) >= 0 && typeof b.hasVideo === 'boolean'));
 }

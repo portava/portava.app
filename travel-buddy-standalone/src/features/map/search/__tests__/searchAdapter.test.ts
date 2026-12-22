@@ -183,3 +183,20 @@ describe('toMapSearchResults', () => {
     assert.equal(r.detailRoute, '/profile/u9');
   });
 });
+
+describe('map result without coordinates', () => {
+  const row = { type: 'saved', id: 'venue-1', title: 'Riverside' };
+  test('distinguishes discovery venues from canonical places and private snapshots', () => {
+    const place = { ...row, destinationRoute: '/place/venue-1' };
+    assert.equal(toMapSearchResult({ ...row, destinationRoute: '/gems/venue-1' })?.detailRoute, '/gems/venue-1');
+    assert.equal(toMapSearchResult({ ...place, metadata: { savedKind: 'place' } })?.detailRoute, '/place/venue-1');
+    assert.equal(toMapSearchResult({ ...place, metadata: { savedKind: 'place', fromSnapshot: true } })?.detailRoute, '/place/venue-1?savedPlaceId=venue-1');
+    assert.equal(toMapSearchResult({ ...row, destinationRoute: '/place/venue-1?savedPlaceId=other' })?.detailRoute, undefined);
+    assert.equal(toMapSearchResult({ ...row, destinationRoute: '/gems/other' })?.detailRoute, undefined);
+  });
+  test('translates saved gem, city and traveler paths to existing screens', () => {
+    assert.equal(toMapSearchResult({ ...row, destinationRoute: '/hidden-gem/venue-1', metadata: { savedKind: 'hidden_gem' } })?.detailRoute, '/gems/venue-1');
+    assert.equal(toMapSearchResult({ ...row, destinationRoute: '/city/lima', subtitle: 'Peru', metadata: { savedKind: 'area' } })?.detailRoute, '/destination/lima?country=Peru');
+    assert.equal(toMapSearchResult({ ...row, type: 'buddies', destinationRoute: '/passport/ana' })?.detailRoute, '/u/ana');
+  });
+});

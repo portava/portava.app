@@ -25,7 +25,7 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../../src/theme/tokens';
 import { useSession } from '../../src/context/SessionContext';
-import { joinRoutePlan, leaveRoutePlan, acceptRoutePlan, completeRoutePlan } from '../../src/services/routePlan';
+import { joinRoutePlan, leaveRoutePlan, requestRoundTripFare, acceptRoutePlan, completeRoutePlan } from '../../src/services/routePlan';
 import { postCompassAsk, type CompassQuickAction } from '../../src/services/compass';
 import { useRoutePlan } from '../../src/hooks/useRoutePlan';
 import { RouteMinimapView } from '../../src/components/RouteMinimapView';
@@ -117,10 +117,11 @@ export default function ActiveRouteScreen() {
 
   const { locationState, requestLocation, resolvedLocation } = useLocationContext();
   const [compassExpanded, setCompassExpanded]   = useState(false);
-  const [safeReturnVisible, setSafeReturnVisible] = useState(false);
+  // The setup form is scoped to the reviewed plan end. Recalculating from
+  // Date.now() while checking for an open timer would discard the review.
+  const [safeReturnOpenedAt, setSafeReturnOpenedAt] = useState<number | null>(null);
   const [safeReturnChecking, setSafeReturnChecking] = useState(false);
-  const handleSafeReturnClose = useCallback(() => setSafeReturnVisible(false), []);
-  const handleSafeReturnStarted = useCallback(() => setSafeReturnVisible(false), []);
+  const handleSafeReturnClose = useCallback(() => setSafeReturnOpenedAt(null), []);
   const [routeStarted, setRouteStarted]         = useState(false);
   const [fullMapVisible, setFullMapVisible]     = useState(false);
   const [membersExpanded, setMembersExpanded]   = useState(false);
@@ -546,6 +547,20 @@ export default function ActiveRouteScreen() {
                   ) : null}
                 </View>
 
+                {idx > 0 && fullPlan.quoteRequestsAvailable && plan.ownerUserId === currentUserId &&
+                  [stops[0], stop].every(s => s.sourceType === 'place' || s.sourceType === 'plan_item') && (
+                  <Pressable accessibilityRole="button" style={styles.skipBtn}
+                    onPress={async () => {
+                      try {
+                        await requestRoundTripFare(plan.id, stops[0].id, stop.id);
+                        Alert.alert('Quote request recorded', `Round trip from ${stops[0].title} to ${stop.title}.`);
+                      } catch (error) {
+                        Alert.alert('Quote unavailable', error instanceof Error ? error.message : 'Please try again.');
+                      }
+                    }}>
+                    <Text style={styles.legModeText}>Request round-trip fare from {stops[0].title}</Text>
+                  </Pressable>
+                )}
                 {nextLeg ? (
                   <View style={styles.legRow}>
                     <View style={styles.legLine} />
@@ -576,7 +591,9 @@ export default function ActiveRouteScreen() {
             <View style={styles.activeActions}>
               <Pressable
                 style={[styles.safeReturnBtn, safeReturnChecking && { opacity: 0.7 }]}
-                onPress={() => setSafeReturnVisible(true)}
+                accessibilityRole="button" accessibilityLabel="Safe Return"
+                accessibilityState={{busy:safeReturnChecking,disabled:safeReturnChecking}}
+                onPress={() => setSafeReturnOpenedAt(Date.now())}
                 disabled={safeReturnChecking}
               >
                 {safeReturnChecking
@@ -596,13 +613,13 @@ export default function ActiveRouteScreen() {
       </View>
 
       <SafeReturnSetupSheet
-        visible={safeReturnVisible}
+        visible={safeReturnOpenedAt !== null}
         onClose={handleSafeReturnClose}
-        onStarted={handleSafeReturnStarted}
+        onStarted={handleSafeReturnClose}
         tripId={plan.tripId ?? undefined}
         planEndsAt={
-          estimatedReturnMinutes > 0
-            ? new Date(Date.now() + estimatedReturnMinutes * 60_000).toISOString()
+          safeReturnOpenedAt !== null && estimatedReturnMinutes > 0
+            ? new Date(safeReturnOpenedAt + estimatedReturnMinutes * 60_000).toISOString()
             : null
         }
         suggestionReason={`Your route has ${totalCount} stops — estimated ~${estimatedReturnMinutes} min total.`}

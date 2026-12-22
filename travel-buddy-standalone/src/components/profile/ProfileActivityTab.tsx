@@ -211,7 +211,10 @@ export function ProfileActivityTab({ username }: { username: string }) {
           {seg === 'events' && (visible as ProfileEventItem[]).map((it) => <EventRow key={it.eventId} item={it} />)}
           {seg === 'circles' && (visible as ProfileCircleItem[]).map((it) => <CircleRow key={it.circleOwnerId} item={it} />)}
           {data.nextCursor ? (
-            <Pressable style={s.more} onPress={() => { void loadMore(); }} accessibilityRole="button" testID="profile-activity-more">
+            <Pressable
+              accessibilityLabel={data.moreState === 'error' ? "Couldn't load more — try again" : 'Show more'}
+              accessibilityState={{ busy: Boolean(data.moreState === 'loading') }}
+              style={s.more} onPress={() => { void loadMore(); }} accessibilityRole="button" testID="profile-activity-more">
               {data.moreState === 'loading'
                 ? <ActivityIndicator size="small" color={color.signal} />
                 : <Text style={s.link}>{data.moreState === 'error' ? "Couldn't load more — try again" : 'Show more'}</Text>}

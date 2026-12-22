@@ -1061,6 +1061,12 @@ const UNSEEDED_DISPOSITIONS = new Set([
 // check-flag-polarity offers when a migration seeds an UNSEEDED_READS flag.
 const UNSEEDED_READS = [
   {
+    flag: 'ranking_debug_incident_capture_enabled',
+    file: 'services/ranking/DiscoveryRankingService.ts',
+    disposition: 'deliberate',
+    reason: 'Only PR 827 migration 4054 installs the incident functions and their capture switch. Seeding this on the release-only schema would select unavailable capture and purge functions. The mixed replay checks the actual 4054 row, incident scope and masked reads.',
+  },
+  {
     flag: 'place_provenance_stamping_enabled',
     file: 'lib/placeProvenance.ts',
     disposition: 'deliberate',
@@ -1290,6 +1296,8 @@ const UNRESOLVABLE = [
 // ─────────────────────────────────────────────────────────────────────────────
 const V = 'verified by hand at c89f09a77';
 const DIRECT_READS = [
+  { file: 'lib/rankingDebugSamplePurgeScheduler.ts', flag: 'ranking_debug_incident_capture_enabled',
+    reason: 'On 4054 the legacy switch is absent. A boolean incident control identifies mandatory expiry, including when capture is off. Missing or unreadable controls never authorize deletion. Verified in discoveryServeLogRetention.test.ts.' },
   { file: 'lib/mediaAnalytics.ts', flag: 'MEDIA_ANALYTICS_ENABLED', reason: 'Reviewed 2026-11-14: persistMediaEventBatch requires an explicit boolean receipt. Error, throw, absent or malformed flag returns failed for every event and performs no insert; FALSE explicitly discards the batch. TRUE proceeds to an awaited insert with returned-ID validation. mediaAnalyticsReceipt.test.ts covers failed reads and insert receipts; privacy PGlite tests cover trigger-suppressed rows.' },
   { file: 'routes/tripNearby.ts', flag: 'trip_nearby_checkpoints_enabled', reason: 'Reviewed at bfda35d22 (2026-11-05): this availability read returns degraded_unavailable when the flag or membership query errors; a throw reaches asyncHandler. Missing/FALSE is unavailable, and only enabled===true with eligible membership makes it available. No error enables collection; commands enforce their own gate in 4013.' },
   { file: 'services/airport/LayoverRecommendationService.ts', flag: 'layover_live_intersection_enabled', reason: 'readLiveIntersectionFlag returns LayoverRead<boolean>. Database error or throw logs the reason and returns degraded(false, live_flag_unreadable); the recommendation read preserves explicit liveDisclosure and applies the typed conservative fallback. Missing/FALSE is a deliberate disabled read. layoverLiveRead tests pin error, throw, disabled and enabled paths.' },
@@ -1402,7 +1410,7 @@ const DIRECT_READS = [
   },
   {
     file: 'services/passport/StampAwardEngine.ts', flag: 'stamp_system_v2_enabled',
-    reason: `Read directly, error branch ${V}: catch → \`{ awarded: false, reason: "feature_disabled" }\`. Fail-closed, and documented as such in situ.`,
+    reason: `Read directly, error branch ${V}: error or catch → \`{ awarded: false, reason: "switch_unreadable" }\` (an off switch is \`feature_disabled\`). Fail-closed, and documented as such in situ.`,
   },
   {
     file: 'services/passport/StampAwardEngine.ts', flag: 'passport_stamps_enabled',
@@ -1443,7 +1451,7 @@ const DIRECT_READS = [
       `client — a wiring bug — not an unhealthy database, and blanking every content type for a wiring bug ` +
       `would hide it behind an empty feed.` },
   { file: 'lib/discoveryCandidates/pipelineFlags.ts', shape: 'bulk', reason: `\`.in("flag", [...])\` over the eight census-discovery §85 flags (3480–3484), each a literal at the read site and a *_enabled CAPABILITY by convention. Verified by hand at W10-I (§91): an \`error\`, a non-array \`data\` or a throw leaves the ON set empty, and a row counts only when it names the flag AND \`enabled === true\` — every stage off. Fail-closed.` },
-  { file: 'services/ranking/DiscoveryRankingService.ts', shape: 'bulk', reason: `\`.in("flag", [...])\` over five SCREAMING_CASE ranking boosts, each individually present in CLASSIFIED. ${V}: catch → {}, boosts off. Fail-closed.` },
+  { file: 'services/ranking/DiscoveryRankingService.ts', shape: 'bulk', reason: `\`.in("flag", [...])\` over five legacy controls plus the 4054 incident control. Only true initiates an incident lookup. The database independently verifies scope before capture. ${V}: catch → {}, boosts off. Fail-closed.` },
   { file: 'services/ranking/MediaFeedRankingService.ts', shape: 'bulk', reason: `\`.in("flag", [...])\` over eight SCREAMING_CASE media ranking flags, each individually present in CLASSIFIED. ${V}: a \`defaults\` object of all-false is returned on failure. Fail-closed.` },
   { file: 'routes/adminRankingConfig.ts',            shape: 'bulk', reason: `Admin listing of ranking flags for display. ${V}: not a gate.` },
   { file: 'routes/adminRankingMetrics.ts',           shape: 'bulk', reason: `\`.in("flag", ["RANKING_EXPERIMENT_ENABLED"])\` for an admin metrics panel. ${V}: not a gate — display only.` },
@@ -1880,6 +1888,13 @@ function stripSqlComments(sql) {
 
 /** flag name -> "file:line" of its first seeding row. */
 const seeded = new Map();
+// R6 also has two SQL-owned gates. Check their current named function bodies
+// during the migration walk. A seed, comment or superseded definition is insufficient.
+const sqlGateOwners = new Map([
+  ['rab_apply_quote_guard', 'rent_buddy_exact_appointments_required'],
+  ['roam_watch_selection', 'roam_watch_exploration_enabled'],
+]);
+const sqlGateReads = new Set();
 let migrationFileCount = 0;
 let seedStatementCount = 0;
 
@@ -1903,6 +1918,15 @@ if (!existsSync(MIGRATIONS_DIR)) {
     // English. Stripped before matching, quote-aware so a `--` inside a
     // description literal is not mistaken for a comment.
     text = stripSqlComments(text);
+    const functions = /\b(create(?:\s+or\s+replace)?|drop)\s+function\s+(?:if\s+exists\s+)?public\.(rab_apply_quote_guard|roam_watch_selection)\s*\(/gi;
+    for (const match of text.matchAll(functions)) {
+      const flag = sqlGateOwners.get(match[2].toLowerCase());
+      sqlGateReads.delete(flag);
+      if (match[1].toLowerCase() === 'drop') continue;
+      const definition = text.slice(match.index).match(/^[\s\S]*?\bas\s+(\$[a-z0-9_]*\$)([\s\S]*?)\1/i);
+      const read = new RegExp(`\\bfrom\\s+public\\.feature_flags\\s+where\\s+flag\\s*=\\s*'${flag}'\\s+and\\s+(?:feature_flags\\.)?enabled\\b`,'i');
+      if (definition && read.test(definition[2])) sqlGateReads.add(flag);
+    }
 
     // The schema qualifier is OPTIONAL. This matcher used to be
     // /INSERT\s+INTO\s+feature_flags\b/gi, which silently skipped every
@@ -2224,6 +2248,7 @@ for (const e of [...UNRESOLVABLE, ...DIRECT_READS]) {
 const appTreeRead = new Set(APP_TREE_READS.map((e) => e.flag));
 
 for (const [flag, where] of seeded) {
+  if (sqlGateReads.has(flag)) continue;
   if (inventory.has(flag)) continue;          // read somewhere — first population covers it
   if (coveredByDeclaration.has(flag)) continue; // read through a declared unresolvable name
   if (appTreeRead.has(flag)) continue;        // read in the app tree — declared and verified by R8

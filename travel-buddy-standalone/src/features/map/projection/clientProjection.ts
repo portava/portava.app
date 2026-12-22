@@ -34,6 +34,7 @@
  *
  * Pure: no React, no network, no storage. Fully unit-testable.
  */
+import { compassMapRoute } from '../../../lib/compassDestination.ts';
 import { tripWindowEnded, tripExpiryTime } from '../../../lib/tripCalendar.ts';
 import {
   KIND_DEFAULT_PRIORITY,
@@ -444,7 +445,11 @@ export function projectCompassResult(rec: CompassResultLike): MapObject | null {
     renderingPriority: KIND_DEFAULT_PRIORITY[kind],
     interaction: {
       actions: ['view'],
-      detailRoute: kind === 'place' && rec.id ? `/place/${encodeURIComponent(rec.id)}` : undefined,
+      detailRoute: rec.id ? compassMapRoute({
+        id: rec.id,
+        type: rec.type === 'gem' ? 'hidden_gem' : rec.type ?? '',
+        data: rec.data,
+      }) : undefined,
       opensSheet: true,
     },
   };
@@ -490,6 +495,7 @@ export function projectGemLocal(gem: any): MapObject | null {
 
   return {
     id: `gem:${gem.id}`,
+    ...(typeof gem.recommendationId === 'string' ? { recommendation: { item: gem.id, token: gem.recommendationId } } : {}),
     kind: 'hidden_gem',
     geometry: point(Number(gem.lat), Number(gem.lng)),
     title: gem.name ?? 'Hidden gem',

@@ -13,7 +13,17 @@
  *   GET  /rent-a-buddy/me/payouts/account                     buddy: onboarding state (codes only)
  *   POST /admin/rent-a-buddy/payouts/plan                     admin: plan a month's payouts
  *   POST /admin/rent-a-buddy/payouts/execute                  admin: request planned payouts
+ *   POST /admin/rent-a-buddy/payouts/:payoutId/reconcile      admin: settle an unconfirmed payout from the provider's records
+ *   GET  /admin/rent-a-buddy/payout-accounts/:accountRef/compare  admin: the provider's payouts of one account against ours
+ *   POST /admin/rent-a-buddy/payouts/:payoutId/resolve-payout  replaced by the one above: 410, and nothing is changed
  *   POST /admin/rent-a-buddy/payouts/:payoutId/hold|release   admin: hold / release a planned payout
+ *   POST /admin/rent-a-buddy/refunds/:refundId/reconcile      Finance operator: settle an unconfirmed refund from the provider's records
+ *   POST /admin/rent-a-buddy/refunds/:refundId/repeat         admin: ask again for a refund that failed at the bank
+ *   POST /admin/rent-a-buddy/refunds/:refundId/give-up        Finance operator: decide that a failed refund is not asked for again
+ *   POST /admin/rent-a-buddy/payments/:paymentId/disputes/:disputeRef/settle  Finance operator: settle contradictory dispute reports from the provider's record
+ *   GET  /admin/rent-a-buddy/debts/:partyId/:currency         Finance operator: what a Buddy owes
+ *   POST /admin/rent-a-buddy/debts/:partyId/:currency/write-off  Finance operator: give up a debt, or take that back
+ *   POST /admin/trail-fares/:fareId/disputes/:disputeRef/write-off  Finance operator: give up an erased payer's lost fare
  *   POST /api/payments/webhooks/:endpoint                     provider → us; RAW body, mounted in app.ts
  *                                                             before the JSON parser
  *
@@ -25,7 +35,7 @@ import { randomUUID } from "node:crypto";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireIdempotencyKey, requireUser, sendError } from "../lib/http.js";
 import { createHash } from "node:crypto";
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { ownBookingsOr500 } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { checkBookingParties } from "../lib/rentBuddyIdentityEligibility.js";
 import { readCurrentIdentityVerification } from "../services/identityVerification/currentVerification.js";
@@ -40,6 +50,11 @@ import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from
 import { REFUND_TRIGGERS, requestBookingRefund, type RefundTrigger } from "../services/payments/bookingPayments/refunds.js";
 import { refreshRecipient, startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
 import { executePlannedPayouts, holdOrReleasePayout, payoutPolicyFromEnv, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
+import { comparePayouts, reconcilePayout, supabasePayoutFinance, type PayoutFinance } from "../services/payments/bookingPayments/payoutReconciliation.js";
+import { reconcileRefund, supabaseRefundFinance, type RefundFinance } from "../services/payments/bookingPayments/refundReconciliation.js";
+import { giveUpFailedRefund, repeatFailedRefund, supabaseFailedRefundFinance } from "../services/payments/bookingPayments/failedRefunds.js";
+import { readDebt, settleDispute, supabaseDisputeFinance, writeOffDebt, writeOffFareLoss, type DisputeFinance } from "../services/payments/bookingPayments/disputeReconciliation.js";
+import { refusal } from "../services/payments/bookingPayments/deps.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
 import { requireRentBuddyEnabled } from "./rentABuddy.js";
 
@@ -79,6 +94,9 @@ const intOrUndefined = (v: unknown): number | undefined | null => {
 };
 
 const UUIDISH = /^[0-9a-f-]{8,64}$/i;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const PROVIDER_REF = /^[\w.:-]{1,255}$/;
+const CURRENCY = /^[A-Z]{3}$/;
 
 /**
  * Money routes take an `Idempotency-Key` header, bound to the CALLER's payment
@@ -123,7 +141,8 @@ async function requireBookingParty(
 const BOOKING_NOT_FOUND = Object.freeze({ error: "not_found", message: "Booking not found." });
 
 /** The router, over injectable dependencies (tests pass an in-memory store and the fake provider). */
-export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSliceDeps = productionPaymentDeps): Router {
+export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSliceDeps = productionPaymentDeps, makeFinance: (sc: any) => RefundFinance = supabaseRefundFinance, makeDisputes: (sc: any) => DisputeFinance = supabaseDisputeFinance,
+  makePayoutFinance: (sc: any) => PayoutFinance = supabasePayoutFinance): Router {
   const router = Router();
 
   const userCtx = async (req: Request, res: Response): Promise<{ userId: string; deps: PaymentSliceDeps } | null> => {
@@ -209,8 +228,8 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
   router.post("/admin/rent-a-buddy/payouts/plan", asyncHandler(async (req, res) => {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
-    const period = typeof req.body?.period === "string" ? req.body.period : "";
-    send(res, await planMonthlyPayouts(makeDeps(admin.sc), payoutPolicyFromEnv(), period));
+    const period = typeof req.body?.period === "string" ? req.body.period : ""; const own = await ownBookingsOr500(req, res, admin.sc, admin.userId); if (!own) return;
+    send(res, await planMonthlyPayouts(makeDeps(admin.sc), payoutPolicyFromEnv(), period, own));
   }));
 
   router.post("/admin/rent-a-buddy/payouts/execute", asyncHandler(async (req, res) => {
@@ -218,7 +237,93 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     if (!admin) return;
     const ids = Array.isArray(req.body?.payoutIds) ? req.body.payoutIds.filter((x: unknown) => typeof x === "string" && UUIDISH.test(x)) : [];
     if (ids.length === 0 || ids.length > 500) return sendError(res, "invalid_payload", "payoutIds must be 1..500 ids");
-    send(res, await executePlannedPayouts(makeDeps(admin.sc), ids));
+    const own = await ownBookingsOr500(req, res, admin.sc, admin.userId); if (own) send(res, await executePlannedPayouts(makeDeps(admin.sc), ids, own));
+  }));
+
+  // Any administrator (owner, 2026-12-18): the provider's records say how it ended, and not the person. Both only read the provider.
+  router.post("/admin/rent-a-buddy/payouts/:payoutId/reconcile", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const payoutId = String(req.params.payoutId);
+    if (!UUID.test(payoutId)) return sendError(res, "invalid_payload", "Invalid payout id");
+    send(res, await reconcilePayout(makeDeps(admin.sc), makePayoutFinance(admin.sc), { payoutId, operatorUserId: admin.userId, reason: req.body?.reason }));
+  }));
+
+  router.get("/admin/rent-a-buddy/payout-accounts/:accountRef/compare", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const recipientRef = String(req.params.accountRef);
+    if (!/^[\w.:-]{1,255}$/.test(recipientRef)) return sendError(res, "invalid_payload", "Invalid provider account");
+    send(res, await comparePayouts(makeDeps(admin.sc), makePayoutFinance(admin.sc), { recipientRef }));
+  }));
+
+  // It took the administrator's word for the outcome. An older command still calls it.
+  router.post("/admin/rent-a-buddy/payouts/:payoutId/resolve-payout", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    send(res, refusal(410, "replaced_by_reconcile_payout", "Nobody states how a payout ended any more. Nothing was changed. Use reconcile-payout: it reads the outcome from the payment provider."));
+  }));
+
+  // An administrator who is also a Finance operator (4392). It sends no refund. Portava's part of the fee may go back with one made
+  // by hand. What is still due of it for a lost dispute of the same charge may go back with any.
+  router.post("/admin/rent-a-buddy/refunds/:refundId/reconcile", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const refundId = String(req.params.refundId);
+    if (!UUID.test(refundId)) return sendError(res, "invalid_payload", "Invalid refund id");
+    send(res, await reconcileRefund(makeDeps(admin.sc), makeFinance(admin.sc), { refundId, operatorUserId: admin.userId, reason: req.body?.reason, reference: req.body?.reference }));
+  }));
+
+  // The refund was decided before. Asking again needs no new decision, so any administrator may.
+  router.post("/admin/rent-a-buddy/refunds/:refundId/repeat", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const refundId = String(req.params.refundId);
+    if (!UUID.test(refundId)) return sendError(res, "invalid_payload", "Invalid refund id");
+    send(res, await repeatFailedRefund(makeDeps(admin.sc), makeFinance(admin.sc), refundId));
+  }));
+
+  // Also Finance operators only (4393). The operator always comes from the verified token.
+  router.post("/admin/rent-a-buddy/refunds/:refundId/give-up", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const refundId = String(req.params.refundId);
+    if (!UUID.test(refundId)) return sendError(res, "invalid_payload", "Invalid refund id");
+    send(res, await giveUpFailedRefund(supabaseFailedRefundFinance(admin.sc), { refundId, operatorUserId: admin.userId, amountMinor: req.body?.amountMinor, paidOutsideMinor: req.body?.paidOutsideMinor, reason: req.body?.reason, afterDecisionId: req.body?.afterDecisionId }));
+  }));
+
+  router.post("/admin/rent-a-buddy/payments/:paymentId/disputes/:disputeRef/settle", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const paymentId = String(req.params.paymentId), disputeRef = String(req.params.disputeRef);
+    if (!UUID.test(paymentId) || !PROVIDER_REF.test(disputeRef)) return sendError(res, "invalid_payload", "Invalid payment or dispute id");
+    send(res, await settleDispute(makeDeps(admin.sc), makeDisputes(admin.sc), { paymentId, disputeRef, operatorUserId: admin.userId, reason: req.body?.reason, acceptFeeLossMinor: req.body?.acceptFeeLossMinor }));
+  }));
+
+  router.get("/admin/rent-a-buddy/debts/:partyId/:currency", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const partyId = String(req.params.partyId).toLowerCase(), currency = String(req.params.currency);
+    if (!UUID.test(partyId) || !CURRENCY.test(currency)) return sendError(res, "invalid_payload", "Invalid party or currency");
+    send(res, await readDebt(makeDisputes(admin.sc), { partyId, currency, operatorUserId: admin.userId }));
+  }));
+
+  router.post("/admin/rent-a-buddy/debts/:partyId/:currency/write-off", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const partyId = String(req.params.partyId).toLowerCase(), currency = String(req.params.currency);
+    if (!UUID.test(partyId) || !CURRENCY.test(currency)) return sendError(res, "invalid_payload", "Invalid party or currency");
+    send(res, await writeOffDebt(makeDisputes(admin.sc), {
+      partyId, currency, operatorUserId: admin.userId, reason: req.body?.reason, paymentId: req.body?.paymentId, amountMinor: req.body?.amountMinor, seenMinor: req.body?.seenMinor, takeBack: req.body?.takeBack,
+    }));
+  }));
+
+  router.post("/admin/trail-fares/:fareId/disputes/:disputeRef/write-off", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const fareId = String(req.params.fareId).toLowerCase(), disputeRef = String(req.params.disputeRef);
+    if (!UUID.test(fareId) || !PROVIDER_REF.test(disputeRef)) return sendError(res, "invalid_payload", "Invalid fare or dispute id");
+    send(res, await writeOffFareLoss(makeDisputes(admin.sc), { fareId, disputeRef, operatorUserId: admin.userId, reason: req.body?.reason, amountMinor: req.body?.amountMinor }));
   }));
 
   for (const action of ["hold", "release"] as const) {

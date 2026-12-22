@@ -312,6 +312,7 @@ function RailCard({
   const attendance = eventAttendanceLabel(item);
   return (
     <Pressable
+      accessibilityState={{ expanded: Boolean(expanded) }}
       accessibilityRole="button"
       accessibilityLabel={`${bandWord}: ${item.title}${attendance ? `. ${attendance}` : ''}`}
       onPress={onPress}

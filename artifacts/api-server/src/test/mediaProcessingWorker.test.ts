@@ -100,6 +100,7 @@ function asset(n: number, over: Row = {}): Row {
     processing_error: null,
     processing_terminal: false,
     purge_status: "not_requested",
+    deleted_at: null,
     updated_at: "2026-01-01T00:00:00.000Z",
     ...over,
   };
@@ -258,6 +259,17 @@ describe("census-media §30 (MD338) — retryMediaProcessing re-queues only a FA
       assert.equal(r.processing_error, null);
       assert.equal(r.processing_attempt_count, 5, "attempt history is kept");
       assert.ok(Date.parse(r.processing_next_retry_at) <= Date.now(), "due now");
+    }
+  });
+
+  it("cannot requeue while deletion overtakes the owner's request", async () => {
+    for (const change of [{ purge_status: "pending" }, { purge_status: "failed" }, { deleted_at: "2026-01-01T00:00:00Z" }]) {
+      const w = makeWorld({
+        flag: true, assets: [asset(1, { processing_status: "failed" })],
+        onFlagRead: t => Object.assign(t.media_assets[0], change),
+      });
+      assert.equal((await retryMediaProcessing(w.sc, id(1), OWNER)).ok, false);
+      assert.equal(w.row(1).processing_status, "failed");
     }
   });
 

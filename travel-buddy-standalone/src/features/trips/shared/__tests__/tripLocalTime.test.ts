@@ -8,7 +8,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  readDateText, readClockText, usableZone, instantInZone, offsetWords, dateWords,
+  readDateText, readClockText, usableZone, tripInstantLabel, instantInZone, offsetWords, dateWords,
   readTypedTime, typedTimeOf, typedTimeProblem, EMPTY_TYPED_TIME,
 } from '../tripLocalTime.ts';
 import * as itineraryTimes from '../../../../platform/input-assistance/paste/itineraryTimes.ts';
@@ -102,4 +102,64 @@ describe('a field being typed', () => {
     assert.equal(dateWords('2026-10-23'), 'Fri 23 Oct 2026');
     assert.equal(dateWords('2026-02-30'), '2026-02-30');
   });
+});
+
+it('shows the trip day, repeated hour and explicit fallback without borrowing the handset zone', () => {
+  const show = (iso: string) => tripInstantLabel(iso, 'America/New_York');
+  assert.equal(show('2026-03-08T04:30:00Z'), '2026-03-07 23:30 America/New_York (GMT-5)');
+  assert.equal(show('2026-11-01T05:30:10Z'), '2026-11-01 01:30 America/New_York (GMT-4)');
+  assert.equal(show('2026-11-01T06:30:10Z'), '2026-11-01 01:30 America/New_York (GMT-5)');
+  assert.match(tripInstantLabel('2026-03-08T04:30:00Z', 'Unknown/Zone'), /UTC/);
+  assert.equal(show('2026-03-08T04:30:00'), 'Time unavailable');
+});
+
+// Exercise the same UTC instants in different zones, including half-hour
+// transitions. Compare with a fresh display formatter as an independent check.
+it('matches fresh local readings across transitions and quarter-hour offsets', () => {
+  const dates = ['2026-03-08', '2026-04-05', '2026-10-04', '2026-10-25', '2026-11-01'];
+  for (const timeZone of ['America/New_York', 'Europe/Lisbon', 'Australia/Lord_Howe', 'Asia/Kathmandu', 'UTC']) {
+    const fresh = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    });
+    for (const day of dates) for (let i = -48; i < 96; i++) {
+      const at = new Date(Date.parse(day + 'T00:00:00Z') + i * 900000);
+      const parts = fresh.formatToParts(at);
+      const part = (key: string) => parts.find(p => p.type === key)!.value;
+      assert.deepEqual(instantInZone(at.toISOString(), timeZone), {
+        date: part('year') + '-' + part('month') + '-' + part('day'),
+        time: String(Number(part('hour')) % 24).padStart(2, '0') + ':' + part('minute'),
+      }, timeZone + ' ' + at.toISOString());
+    }
+  }
+});
+
+it('shares a validated zone clock across review labels and bounds unknown zone retention', () => {
+  const original = Intl.DateTimeFormat;
+  let builds = 0;
+  Intl.DateTimeFormat = new Proxy(original, {
+    construct(target, args) {
+      builds++;
+      return Reflect.construct(target, args);
+    },
+  });
+  try {
+    const zone = 'Pacific/Chatham';
+    assert.equal(usableZone(zone), zone);
+    const initial = builds;
+    const start = Date.parse('2026-12-01T00:00:00Z');
+    for (let i = 0; i < 200; i++) {
+      const instant = new Date(start + i * 3600000).toISOString();
+      assert.match(tripInstantLabel(instant, zone), /Pacific\/Chatham/);
+    }
+    assert.equal(builds, initial, 'rebuilding a formatter after validating the zone');
+    // A stream of different unavailable zones must not be remembered forever.
+    const unknown = (i: number) => 'Missing/Place' + i;
+    for (let i = 0; i < 64; i++) assert.equal(usableZone(unknown(i)), null);
+    const beforeRetry = builds;
+    assert.equal(usableZone(unknown(0)), null);
+    assert.ok(builds > beforeRetry);
+    assert.equal(instantInZone('2026-12-01T00:00:00Z', zone)?.time, '13:45');
+  } finally {
+    Intl.DateTimeFormat = original;
+  }
 });

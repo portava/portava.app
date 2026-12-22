@@ -19,10 +19,8 @@
  *      `isAttributable` says so rather than leaving a null to be `?? 0`'d.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts';
+import { readTripPanel } from '../shared/tripPanelRead.ts';
 import { acceptProjection, type TripProjectionEnvelope } from '../../../services/tripProjectionEnvelope.ts';
-
-const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
 export const LAYER_STATUSES = ['ok', 'unread', 'no_source'] as const;
 export type LayerStatus = (typeof LAYER_STATUSES)[number];
@@ -65,34 +63,22 @@ export type ProjectionRead =
   | { state: 'unavailable'; detail: string };
 
 export async function fetchTripMapProjection(tripId: string): Promise<ProjectionRead> {
-  if (!isSupabaseConfigured || !apiBase()) return { state: 'off' };
-  const token = await freshToken();
-  if (!token) return { state: 'off' };
-  try {
-    const res = await fetch(`${apiBase()}/api/trips/${tripId}/map-projection`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => null) as { error?: string } | null;
-      if (res.status === 404 && err?.error === 'feature_disabled') return { state: 'off' };
-      return { state: 'unavailable', detail: `HTTP ${res.status}` };
-    }
-    const body = await res.json().catch(() => null) as TripMapProjection | null;
-    // A body missing any of the ten layers is not a partial projection — it is
-    // one this client cannot interpret, and drawing eight layers from it while
-    // believing it drew ten is the failure the envelope exists to prevent.
-    if (!body || PROJECTION_LAYERS.some((k) => !body[k] || typeof body[k].status !== 'string')) {
-      return { state: 'unavailable', detail: 'unreadable response' };
-    }
-    // §19.1: the envelope decides before the layers are read. A schema this
-    // client does not read, or a projection that says it is stale, is refused
-    // by name — never drawn.
-    const decision = acceptProjection(body);
-    if (!decision.accepted) return { state: 'unavailable', detail: decision.reason };
-    return { state: 'ok', projection: body };
-  } catch (e: any) {
-    return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
+  if (!isSupabaseConfigured) return { state: 'off' };
+  const r = await readTripPanel(tripId, 'map-projection');
+  if (r.state !== 'ok') return r;
+  const body = r.data as TripMapProjection;
+  // A body missing any of the ten layers is not a partial projection — it is
+  // one this client cannot interpret, and drawing eight layers from it while
+  // believing it drew ten is the failure the envelope exists to prevent.
+  if (!body || PROJECTION_LAYERS.some((k) => !body[k] || typeof body[k].status !== 'string')) {
+    return { state: 'unavailable', detail: 'unreadable response' };
   }
+  // §19.1: the envelope decides before the layers are read. A schema this
+  // client does not read, or a projection that says it is stale, is refused
+  // by name — never drawn.
+  const decision = acceptProjection(body);
+  if (!decision.accepted) return { state: 'unavailable', detail: decision.reason };
+  return { state: 'ok', projection: body };
 }
 
 /** The points in a layer, or [] when there are none OR it could not be read.

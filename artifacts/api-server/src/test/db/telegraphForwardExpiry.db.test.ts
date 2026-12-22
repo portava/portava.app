@@ -236,8 +236,12 @@ describe("3665 — forwarding provenance and EXPIRES_WITH_SOURCE, on a real data
   });
 
   it("F1(c) a thread's cascade delete after a same-thread forward", () => {
-    const t4 = thread(alice, [alice, bob]);
-    const a = message(t4, alice, "same thread", "EXPIRES_WITH_SOURCE");
+    // Delete an independent source. Alice and Bob already share srcThread.
+    const author = seedUser("fwd_author");
+    extraUsers.push(author);
+    const t4 = thread(author, [author, bob]);
+    extraThreads.push(t4);
+    const a = message(t4, author, "same thread", "EXPIRES_WITH_SOURCE");
     const sameThreadCopy = forwarded(a, bob, "EXPIRES_WITH_SOURCE", t4);
     const elsewhere = forwarded(a, bob, "EXPIRES_WITH_SOURCE", tgtThread);
     svc(`DELETE FROM public.message_threads WHERE id = '${t4}';`);

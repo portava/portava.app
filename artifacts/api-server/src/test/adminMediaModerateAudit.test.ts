@@ -9,6 +9,7 @@
  * Pattern: node:test + _setTestClient / _setTestServiceClient (no live DB).
  * Run: node --import tsx/esm --test src/test/adminMediaModerateAudit.test.ts
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -78,7 +79,7 @@ function makeFakeClient(tables: Record<string, FakeTable>) {
       insert(d: Row) { _insert = d; return obj; },
       update(d: Row) { _update = d; return obj; },
       delete() { return obj; },
-      eq(c: string, v: any) { filters.push((r) => r[c] === v); return obj; },
+      eq(c: string, v: any) { filters.push((r) => r[c] === v); return obj; }, neq(c: string, v: any) { filters.push((r) => r[c] != null && r[c] !== v); return obj; },
       in(c: string, v: any[]) { filters.push((r) => v.includes(r[c])); return obj; }, // the report write is guarded to the unresolved states (wave 5)
       order() { return obj; },
       limit() { return obj; },
@@ -129,7 +130,7 @@ async function moderate(url: string, id: string, body: unknown) {
     headers: { Authorization: "Bearer admin-token", "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 function baseTables(extra: Record<string, FakeTable> = {}): Record<string, FakeTable> {

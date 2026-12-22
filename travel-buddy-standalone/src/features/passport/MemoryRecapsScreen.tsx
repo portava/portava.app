@@ -13,7 +13,8 @@
  */
 import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { MemoryCollection } from '../memories/social/MemoryCollection.tsx';
+import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { History } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
@@ -34,9 +35,9 @@ const unavailableText = (sources: string[]) =>
 
 /** The recap windows offered: this month, this year, last year. */
 function windows(now: Date): Array<{ key: string; label: string; req: RecapRequest }> {
-  const y = now.getFullYear();
+  const y = now.getUTCFullYear();
   return [
-    { key: 'month', label: 'This month', req: { kind: 'month', year: y, month: now.getMonth() + 1 } },
+    { key: 'month', label: 'This month', req: { kind: 'month', year: y, month: now.getUTCMonth() + 1 } },
     { key: 'year', label: 'This year', req: { kind: 'year', year: y } },
     { key: 'last-year', label: String(y - 1), req: { kind: 'year', year: y - 1 } },
   ];
@@ -46,13 +47,18 @@ function ItemRow({ item }: { item: RecapItem }) {
   return (
     <View style={s.item}>
       <Text style={s.itemTitle}>{item.title}</Text>
-      <Text style={ms.sectionText}>{[item.label, item.occurredAt ? new Date(item.occurredAt).getFullYear() : null].filter(Boolean).join(' · ')}</Text>
+      <Text style={ms.sectionText}>{[item.label, item.occurredAt ? new Date(item.occurredAt).getUTCFullYear() : null].filter(Boolean).join(' · ')}</Text>
       {item.isInferred ? <Text style={s.inferred}>Inferred by Portava</Text> : null}
     </View>
   );
 }
 
-export function MemoryRecapsScreen({ now = new Date() }: { now?: Date } = {}) {
+export function MemoryRecapsScreen({ now }: { now?: Date } = {}) {
+  return <MemoryCollection>{access => <RecapVisit key={now?.getTime()} access={access} initialDate={now} />}</MemoryCollection>;
+}
+
+function RecapVisit({ access, initialDate }: { access: MemoryDetailAccess; initialDate?: Date }) {
+  const [now] = useState(() => initialDate ?? new Date());
   const insets = useSafeAreaInsets();
   const options = windows(now);
   const [windowKey, setWindowKey] = useState(options[1]!.key);
@@ -62,34 +68,36 @@ export function MemoryRecapsScreen({ now = new Date() }: { now?: Date } = {}) {
   const recapSeq = useRef(0);
 
   const loadOnThisDay = useCallback(async () => {
+    if (!access.isCurrent()) return;
     const mine = ++otdSeq.current;
     setOtd({ state: 'loading' });
-    const r = await fetchOnThisDay();
-    if (mine === otdSeq.current) setOtd(settle(r));
-  }, []);
+    const r = await fetchOnThisDay(now, access);
+    if (mine === otdSeq.current && access.isCurrent()) setOtd(settle(r));
+  }, [access, now]);
 
   const loadRecap = useCallback(async (key: string) => {
+    if (!access.isCurrent()) return;
     const mine = ++recapSeq.current;
     setRecap({ state: 'loading' });
-    const w = windows(now).find((o) => o.key === key) ?? windows(now)[1]!;
-    const r = await fetchRecap(w.req);
-    if (mine === recapSeq.current) setRecap(settle(r));
-    // `now` is fixed for the life of the screen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const w = windows(now).find(o => o.key === key) ?? windows(now)[1]!;
+    const r = await fetchRecap(w.req, access);
+    if (mine === recapSeq.current && access.isCurrent()) setRecap(settle(r));
+  }, [access, now]);
 
-  useFocusEffect(useCallback(() => {
+  React.useEffect(() => {
     void loadOnThisDay();
+    return () => { otdSeq.current += 1; };
+  }, [loadOnThisDay]);
+  React.useEffect(() => {
     void loadRecap(windowKey);
-    return () => { otdSeq.current += 1; recapSeq.current += 1; };
-    // Re-run on focus only; a window change loads through `choose`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadOnThisDay, loadRecap]));
+    return () => { recapSeq.current += 1; };
+  }, [loadRecap, windowKey]);
 
   const choose = (key: string) => {
-    if (key === windowKey) return;
+    if (key === windowKey || !access.isCurrent()) return;
+    recapSeq.current += 1;
+    setRecap({ state: 'loading' });
     setWindowKey(key);
-    void loadRecap(key);
   };
 
   const current = options.find((o) => o.key === windowKey) ?? options[1]!;

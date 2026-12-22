@@ -54,7 +54,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "../../lib/logger.js";
-import { appStorageUrlInfo } from "../../lib/mediaUrl.js";
+import { appStorageUrlInfo } from "../../lib/mediaUrl.js"; import { isOwnStoredFile } from "../../lib/mediaPathOwnership.js";
 import {
   resolveStoryRetentionConfig,
   describeDivergence,
@@ -120,8 +120,8 @@ export interface RetentionReport {
   objectsDeleted: number;
   /**
    * OBJECTS deliberately kept because a NAMED live reference points at THAT
-   * object — a Highlight, a Memory item, a passport memory. Ours, and still in
-   * use. Counted per file, like `objectsDeleted`, so the two can be read
+   * object — a Highlight, a Memory item, a passport memory — or because its path
+   * does not name the Story's owner. Counted per file, like `objectsDeleted`, so the two can be read
    * side by side: one upload can have its original deleted and its `.feed.jpg`
    * kept, and that pass reports `objectsDeleted: 2, retained: 1`.
    *
@@ -648,6 +648,14 @@ export async function processPurgeQueue(
         // we deleted one.
         objectRetainedReason = "no app-storage object claimed by this media_url";
         byteOutcome = "external";
+      } else if (!isOwnStoredFile(String(entry.storage_bucket), String(entry.storage_path), String(entry.owner_id))) {
+        // A file belongs to the person its path names, and this path does not
+        // name the Story's owner. The Story may end; the file is not its to
+        // remove. Settled as kept, so the entry clears and never comes back.
+        objectRetainedReason = "the path of this file does not name the story owner";
+        byteOutcome = "retained";
+        objectsKept = 1;
+        logger.warn({ storyId, bucket: String(entry.storage_bucket) }, "storyRetention: kept a file whose path does not name the story owner");
       } else {
         const verdict = surviving.get(String(entry.media_url));
         if (verdict?.kind === "unverifiable") {

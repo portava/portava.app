@@ -48,7 +48,7 @@ import {
   setDiscoveryViewerFromSession,
   currentDiscoveryScope,
   VIEWER_CHANGED_ERROR,
-  _resetDiscoveryViewerScopeForTests,
+  _resetDiscoveryViewerScopeForTests, invalidateDiscoveryCaches,
 } from '../discoveryViewerScope.ts';
 import { blockUser, unblockUser } from '../blocks.ts';
 import { muteUser, unmuteUser } from '../mutes.ts';
@@ -285,6 +285,7 @@ describe('a block, unblock, mute or unmute clears every cached page', () => {
     ['unmuteUser', () => unmuteUser('author-z')],
   ])('%s succeeds ⇒ the place is not re-shown from the cache', async (_name, act) => {
     await cacheWithBlockedAuthorsPlace();
+    if (_name === 'blockUser') respond = () => json({ blocked: true, userId: 'author-z', cleanup: { complete: true } });
     const res = await act();
     expect(res.ok).toBe(true);
     expect(getCachedDiscoveryPlaces('Miami', 'for_you', 25, 1)).toBeNull();
@@ -305,8 +306,8 @@ describe('a block, unblock, mute or unmute clears every cached page', () => {
     const inFlight = getDiscoveryPlaces('Miami', 'for_you', FILTERS);
     for (let i = 0; i < 10 && calls.length === 0; i++) await Promise.resolve();
 
-    respond = () => json({ ok: true });
-    await blockUser('author-z');
+    respond = () => json({ blocked: true, userId: 'author-z', cleanup: { complete: true } });
+    expect((await blockUser('author-z')).ok).toBe(true);
     release(json(page('db/by-author-z')));
     const res = await inFlight;
 
@@ -321,8 +322,8 @@ describe('a block, unblock, mute or unmute clears every cached page', () => {
     const stale = getDiscoveryPlaces('Miami', 'for_you', FILTERS);
     for (let i = 0; i < 10 && calls.length === 0; i++) await Promise.resolve();
 
-    respond = () => json({ ok: true });
-    await blockUser('author-z');
+    respond = () => json({ blocked: true, userId: 'author-z', cleanup: { complete: true } });
+    expect((await blockUser('author-z')).ok).toBe(true);
     respond = () => json(page('node/fresh'));
     await getDiscoveryPlaces('Miami', 'for_you', FILTERS);
     expect(getCachedDiscoveryPlaces('Miami', 'for_you', 25, 1)?.places.map((p) => p.id)).toEqual(['node/fresh']);
@@ -385,5 +386,40 @@ describe('why-now expiry survives the device cache', () => {
     expect(later.stale).toBe(true);
     // And a repaint inside the window is still current.
     expect(whyNowPresentation(candidate, receivedAt).stale).toBe(false);
+  });
+});
+
+describe('scoped Discovery page continuation', () => {
+  const read = (n: number, walk: string) => getDiscoveryPlaces('Miami', 'places', FILTERS,
+    n, null, null, null, null, null, null, null, null, false, walk);
+
+  it('carries the issued token only on this walk and never stores it in descriptive cache', async () => {
+    signInAs('user-x');
+    respond = () => json({ ...page('node/1'), total: 2, pageWalk: 'issued' });
+    expect(await read(1, 'start')).toMatchObject({ ok: true, data: { pageWalk: 'issued' } });
+    const cached = getCachedDiscoveryPlaces('Miami', 'places', 25, 1);
+    expect(cached?.places[0]?.id).toBe('node/1');
+    expect(cached?.pageWalk).toBeUndefined();
+    respond = () => json({ ...page('node/2'), total: 2, pageWalk: null });
+    expect((await read(2, 'issued')).ok).toBe(true);
+    expect(calls.map(c => new URL(c.url).searchParams.get('walk'))).toEqual(['start', 'issued']);
+    expect(getCachedDiscoveryPlaces('Miami', 'places', 25, 2)).toBeNull();
+    respond = () => json({ error: 'discovery_walk_changed' }, 409);
+    expect(await read(2, 'issued')).toMatchObject({ ok: false, restart: true });
+    expect(getCachedDiscoveryPlaces('Miami', 'places', 25, 1)).toBeNull();
+  });
+
+  it('does not append a legacy or expired-permission response to a bound page', async () => {
+    signInAs('user-x');
+    expect(await read(2, 'issued')).toMatchObject({ ok: false, restart: true });
+    respond = () => { invalidateDiscoveryCaches(); return json({ ...page('node/2'), pageWalk: null }); };
+    expect((await read(2, 'issued')).ok).toBe(false);
+  });
+
+  it('rejects the previous session before sending any continuation or reopening its scope', async () => {
+    signInAs('user-x');
+    setDiscoveryViewerFromSession('user-y');
+    expect((await read(2, 'issued')).ok).toBe(false);
+    expect(calls).toHaveLength(0);
   });
 });

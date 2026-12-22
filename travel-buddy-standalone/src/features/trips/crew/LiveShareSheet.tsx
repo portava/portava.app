@@ -93,7 +93,7 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
           <Navigation size={18} color={color.signal} />
           <Text style={s.title}>Share location temporarily</Text>
           <View style={{ flex: 1 }} />
-          <Pressable onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close live sharing settings" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
         </View>
 
         <Text style={s.note}>
@@ -106,6 +106,8 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
         <View style={s.options}>
           {DURATIONS.map((d) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(duration === d.value) }}
               key={d.value}
               style={[s.option, duration === d.value && s.optionActive]}
               onPress={() => setDuration(d.value)}
@@ -123,6 +125,8 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
         <View style={s.options}>
           {VISIBILITY_OPTIONS.map((v) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(visibility === v.value) }}
               key={v.value}
               style={[s.option, visibility === v.value && s.optionActive]}
               onPress={() => setVisibility(v.value)}
@@ -141,6 +145,7 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
             <Text style={s.toggleSub}>Turn off to choose specific crew members</Text>
           </View>
           <Switch
+            accessibilityLabel={`Share with all ${eligibleMembers.length} crew members`}
             value={shareWithAll}
             onValueChange={(v) => { setShareWithAll(v); setError(null); }}
             trackColor={{ true: color.signal }}
@@ -174,7 +179,11 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
 
         {error ? <Text style={s.error}>{error}</Text> : null}
 
-        <Pressable style={[s.cta, loading && s.ctaDisabled]} onPress={handleStart} disabled={loading}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Start sharing"
+          accessibilityState={{ busy: Boolean(loading) }}
+          style={[s.cta, loading && s.ctaDisabled]} onPress={handleStart} disabled={loading}>
           {loading ? (
             <ActivityIndicator color={color.onInk} />
           ) : (

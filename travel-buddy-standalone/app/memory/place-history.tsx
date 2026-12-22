@@ -15,9 +15,9 @@ export default function MemoryPlaceHistoryRoute() {
   const params = useLocalSearchParams<{ placeId?: string; label?: string }>();
   const placeId = firstParam(params.placeId);
   const label = firstParam(params.label) || 'this place';
-  const load = useCallback<MemoryRowsLoad>(async () => {
+  const load = useCallback<MemoryRowsLoad>(async access => {
     if (!placeId) return { ok: false, message: 'No place was given.' };
-    const res = await getMemoryPlaceHistory(placeId);
+    const res = await getMemoryPlaceHistory(placeId, access);
     if (!res.ok) return { ok: false, message: res.message };
     return {
       ok: true,
@@ -31,7 +31,7 @@ export default function MemoryPlaceHistoryRoute() {
     };
   }, [placeId]);
   return (
-    <MemoryRowsScreen
+    <MemoryRowsScreen key={placeId}
       testID="memory-place-history-screen"
       title={`Your history at ${label}`}
       intro="Only you can see this."

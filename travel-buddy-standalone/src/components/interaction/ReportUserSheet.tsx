@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { View, Text, Pressable, Modal, ScrollView, TextInput, StyleSheet } from 'react-native';
 import { REPORT_REASON_LABELS, type ReportReason } from '../../services/reports.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
+import { holdAnnouncements } from './menuAnnouncements.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 
 interface Props {
@@ -9,30 +11,45 @@ interface Props {
   displayName: string;
   onSubmit: (reason: ReportReason, details?: string) => void;
   onCancel: () => void;
+  onDismiss?: () => void;
   loading?: boolean;
+  failed?: boolean;
 }
 
 const REASONS = Object.entries(REPORT_REASON_LABELS) as [ReportReason, string][];
 
-export function ReportUserSheet({ visible, displayName, onSubmit, onCancel, loading }: Props) {
+export function ReportUserSheet({ visible, onDismiss, ...form }: Props) {
+  const sheet = useSheetFocus(holdAnnouncements);
+  // iOS reports dismissal only to a mounted Modal, so keep it here. Drop the form as
+  // soon as it closes, even if the native dismissal animation is still running.
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={form.onCancel} onShow={sheet.onShow} onDismiss={onDismiss}>
+      {visible ? <ReportForm {...form} title={sheet.title} /> : null}
+    </Modal>
+  );
+}
+
+function ReportForm({ displayName, onSubmit, onCancel, loading, failed, title }: Omit<Props, 'visible' | 'onDismiss'> & { title: React.RefObject<Text | null> }) {
   const [selected, setSelected] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState('');
 
   function handleSubmit() {
-    if (!selected) return;
-    onSubmit(selected, details.trim() || undefined);
+    if (loading || !selected) return;
+    onSubmit(selected, selected === 'other' ? details.trim() || undefined : undefined);
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <KeyboardSafeScrollView>
-      <Pressable style={styles.backdrop} onPress={onCancel}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Text style={styles.title}>Report {displayName}</Text>
+    <KeyboardSafeScrollView>
+      <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+          <Text ref={title} accessibilityRole="header" style={styles.title}>Report {displayName}</Text>
           <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
             {REASONS.map(([value, label]) => (
               <Pressable
                 key={value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selected === value, disabled: !!loading }}
+                disabled={loading}
                 style={[styles.option, selected === value && styles.optionSelected]}
                 onPress={() => setSelected(value)}
               >
@@ -44,6 +61,8 @@ export function ReportUserSheet({ visible, displayName, onSubmit, onCancel, load
             {selected === 'other' && (
               <TextInput
                 style={styles.input}
+                accessibilityLabel="Report details"
+                editable={!loading}
                 placeholder="Describe the issue…"
                 placeholderTextColor={color.mute}
                 value={details}
@@ -53,12 +72,20 @@ export function ReportUserSheet({ visible, displayName, onSubmit, onCancel, load
               />
             )}
           </ScrollView>
+          {failed && !loading ? (
+            <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.optionText}>
+              Could not send report. Please try again.
+            </Text>
+          ) : null}
           <View style={styles.row}>
-            <Pressable style={[styles.btn, styles.cancel]} onPress={onCancel}>
-              <Text style={styles.cancelText}>Cancel</Text>
+            <Pressable accessibilityRole="button" style={[styles.btn, styles.cancel]} onPress={onCancel}>
+              <Text style={styles.cancelText}>{loading ? 'Close' : 'Cancel'}</Text>
             </Pressable>
             <Pressable
               style={[styles.btn, styles.submit, (!selected || loading) && styles.btnDisabled]}
+              accessibilityRole="button"
+              accessibilityLabel="Submit report"
+              accessibilityState={{ busy: !!loading, disabled: !selected || !!loading }}
               onPress={handleSubmit}
               disabled={!selected || loading}
             >
@@ -67,8 +94,7 @@ export function ReportUserSheet({ visible, displayName, onSubmit, onCancel, load
           </View>
         </Pressable>
       </Pressable>
-      </KeyboardSafeScrollView>
-    </Modal>
+    </KeyboardSafeScrollView>
   );
 }
 

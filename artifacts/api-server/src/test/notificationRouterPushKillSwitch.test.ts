@@ -38,10 +38,15 @@ const BASE_NOTIF: NotificationRow = {
   category:  "safety",
   eventType: "test_kill_switch",
   priority:  "urgent",
-  isRead:    false,
+  readAt: null,
+  dismissedAt: null,
+  imageUrl: null,
+  sourceType: null,
+  actorId: null,
+  privacyLevel: "private",
   actionUrl: null,
   sourceId:  null,
-  metadata:  null,
+  metadata:  {},
   expiresAt: null,
   createdAt: new Date().toISOString(),
 };
@@ -67,6 +72,17 @@ function makeFakeDb(opts: FakeDbOpts = {}) {
 
   const deliveryAttempts: any[] = [];
   let devicesQueried = false;
+  let claim: Record<string, unknown> | undefined;
+  function matchClaim() {
+    const where: Record<string, unknown> = {};
+    const matches = () => claim && ["id", "claim_nonce", "status"].every(key => where[key] === claim?.[key]);
+    const query = {
+      eq(key: string, value: unknown) { where[key] = value; return query; },
+      select() { return Promise.resolve({ data: matches() ? [{ id: claim?.id }] : [], error: null }); },
+      then(resolve: (result: unknown) => void) { if (matches()) claim = undefined; resolve({ error: null }); },
+    };
+    return query;
+  }
 
   const client: any = {
     from(table: string) {
@@ -97,6 +113,7 @@ function makeFakeDb(opts: FakeDbOpts = {}) {
           return chain;
         },
         insert(row: any) {
+          if (table === "push_retry_queue") claim = { ...row, id: "attempt-1" };
           if (table === "notification_delivery_attempts") deliveryAttempts.push(row);
           const insertResult = { data: { id: "attempt-1" }, error: null };
           const p = Promise.resolve(insertResult);
@@ -104,8 +121,8 @@ function makeFakeDb(opts: FakeDbOpts = {}) {
             select() { return { single() { return Promise.resolve(insertResult); } }; },
           });
         },
-        delete() { return { eq() { return { in() { return Promise.resolve({ error: null }); } }; } }; },
-        update() { return { eq() { return Promise.resolve({ error: null }); }, in() { return Promise.resolve({ error: null }); } }; },
+        delete() { if (table === "push_retry_queue") return matchClaim(); return { eq() { return { in() { return Promise.resolve({ error: null }); } }; } }; },
+        update() { if (table === "push_retry_queue") return matchClaim(); return { eq() { return Promise.resolve({ error: null }); }, in() { return Promise.resolve({ error: null }); } }; },
       };
     },
   };

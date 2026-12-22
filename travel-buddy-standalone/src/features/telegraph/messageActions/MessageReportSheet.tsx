@@ -80,7 +80,7 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
               Thank you. Our team will review this message. The person you reported is not told.
             </Text>
             {onBlock && blockLabel ? (
-              <Pressable style={sheet.dangerBtn} onPress={() => { onClose(); onBlock(); }} accessibilityRole="button" testID="telegraph-message-report-block">
+              <Pressable accessibilityLabel={blockLabel} style={sheet.dangerBtn} onPress={() => { onClose(); onBlock(); }} accessibilityRole="button" testID="telegraph-message-report-block">
                 <Text style={sheet.dangerLabel}>{blockLabel}</Text>
               </Pressable>
             ) : null}
@@ -123,6 +123,8 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
             ) : null}
             {error ? <Text style={sheet.error} testID="telegraph-message-report-error">{error}</Text> : null}
             <Pressable
+              accessibilityLabel="Send report"
+              accessibilityState={{ busy: Boolean(sending) }}
               style={[sheet.dangerBtn, (!reason || sending) && sheet.btnDisabled]}
               disabled={!reason || sending}
               onPress={() => { void submit(); }}

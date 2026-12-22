@@ -272,7 +272,7 @@ describe('TripSavedPlacesSection — X button (individual place remove)', () => 
 // → item reappears in UI → error Alert shown — all in one connected path.
 
 describe('TripSavedPlacesSection — integrated remove flow (real hook + mocked storage)', () => {
-  type DiscoveryMocks = { listSaved: jest.Mock; toggleSave: jest.Mock; clearAllSaved: jest.Mock };
+  type DiscoveryMocks = { removeSavedFromList: jest.Mock; listSaved: jest.Mock; toggleSave: jest.Mock; clearAllSaved: jest.Mock };
 
   beforeEach(() => {
     // Outer beforeEach already cleared mocks. Now set up integration-specific state.

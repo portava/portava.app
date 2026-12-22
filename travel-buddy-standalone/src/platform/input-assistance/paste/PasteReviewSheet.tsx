@@ -136,6 +136,8 @@ export function PasteReviewSheet({
 
   const plural = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
+  const confirmLabel = applyFailed > 0 ? 'Try again' : chosen.length === 0 ? 'Tick what to add' : `Add ${plural(chosen.length)}`;
+
   return (
     <Modal
       visible={visible}
@@ -268,10 +270,11 @@ export function PasteReviewSheet({
                 <Text style={styles.link}>Edit paste</Text>
               </Pressable>
               <Pressable
+                accessibilityLabel={phase === 'applying' ? 'Adding items' : confirmLabel}
                 onPress={confirm}
                 disabled={chosen.length === 0 || phase === 'applying'}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: chosen.length === 0 || phase === 'applying' }}
+                accessibilityState={{ busy: Boolean(phase === 'applying'), disabled: chosen.length === 0 || phase === 'applying' }}
                 style={[styles.primary, styles.grow, (chosen.length === 0 || phase === 'applying') && styles.disabled]}
                 testID="paste-confirm"
               >
@@ -279,7 +282,7 @@ export function PasteReviewSheet({
                   <ActivityIndicator color={color.onInk} />
                 ) : (
                   <Text style={styles.primaryText}>
-                    {applyFailed > 0 ? 'Try again' : chosen.length === 0 ? 'Tick what to add' : `Add ${plural(chosen.length)}`}
+                    {confirmLabel}
                   </Text>
                 )}
               </Pressable>

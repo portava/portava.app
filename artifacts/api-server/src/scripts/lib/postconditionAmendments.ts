@@ -59,7 +59,7 @@
  *   object restored) fails the db test: delete it. One that drifts from the
  *   file's text is refused by certify itself (blockSha256) and the stage fails.
  */
-import type { PostconditionAmendment } from "./migrationSqlBlocks.js";
+import type { AmendmentDrop, PostconditionAmendment } from "./migrationSqlBlocks.js";
 
 const P = "POSTCONDITION FAILED";
 
@@ -137,7 +137,9 @@ $reassert$;`;
  * engine-command and branch counts (verifier V-714 F4: "touches the object" is
  * not "re-asserts the count"). This pins every count those statements pinned,
  * at its CHAIN-END value, including 3826's RECORD_FLIGHT_STATUS engine command
- * and branch (the continuation of 2786's four commands and 72 branches). A transform that legitimately moves one of these
+ * and branch, then 4291's organizer handover (74). That transform indents
+ * the handover and the displaced lifecycle branch by one space, not six.
+ * A transform that legitimately moves one of these
  * counts must update this block in the same change: the amendments db test
  * runs it at the chain end on every PR.
  */
@@ -167,9 +169,10 @@ BEGIN
   IF n <> 5 THEN
     RAISE EXCEPTION 'RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 5 engine-capability commands, found %', n;
   END IF;
-  n := (length(d) - length(replace(d, E'\\n      WHEN ''', ''))) / length(E'\\n      WHEN ''');
-  IF n <> 73 THEN
-    RAISE EXCEPTION 'RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found %', n;
+  SELECT count(*) INTO n FROM regexp_split_to_table(d, chr(10)) AS lines(line)
+    WHERE line LIKE '      WHEN ''%' OR line LIKE ' WHEN ''%';
+  IF n <> 74 THEN
+    RAISE EXCEPTION 'RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 74 command branches, found %', n;
   END IF;
 END
 $reassert$;`;
@@ -182,6 +185,97 @@ const KERNEL_COUNTS_WHY =
   "its own postcondition (amended here in turn where a still later transform moved its counts) asserts the kernel " +
   "it installed, with 3826 adding the flight-status engine command; KERNEL_COUNTS_REASSERT re-pins every dropped count at its chain-end value.";
 
+const MEMBERSHIP = "2402_telegraph_membership_rls_recursion.sql";
+const LIVE_REFERENCE = "4324_telegraph_live_reference_visibility.sql";
+const TRIP_RETURN = "4329_trip_chat_departure.sql";
+
+// 2401 pinned four policies. Never infer which successors are required from
+// the catalog under test. A missing or substituted policy must fail closed.
+const FULL_TELEGRAPH = new Set([MEMBERSHIP, LIVE_REFERENCE, TRIP_RETURN]);
+
+function messagePolicies(applied: ReadonlySet<string>, membershipBlock = false) {
+  const live = applied.has(LIVE_REFERENCE);
+  const trip = applied.has(TRIP_RETURN);
+  const drops: AmendmentDrop[] = membershipBlock ? [] : [{
+    lines: [139, 141],
+    failsWith: `${P}: msg_select is not correlated on messages.thread_id: authz.is_active_thread_member(thread_id)`,
+    supersededBy: MEMBERSHIP,
+  }];
+  const reassertedBy = !membershipBlock && applied.has(MEMBERSHIP) ? [MEMBERSHIP] : [];
+  if (!live && !trip) return { drops, reassertedBy, reassert: undefined };
+
+  const supersededBy = live ? LIVE_REFERENCE : TRIP_RETURN;
+  drops.push(membershipBlock ? {
+    lines: [225, 229],
+    failsWith: `${P}: policy counts on the three Telegraph tables no longer match rlsDispositions`,
+    supersededBy,
+  } : {
+    lines: [160, 162],
+    failsWith: `${P}: public.messages must carry exactly 4 policies`,
+    supersededBy,
+  });
+  const policies = [
+    "policyname IN ('msg_select', 'msg_insert', 'msg_update', 'messages_hide_blocked_sender')",
+  ];
+  if (live) policies.push(`(policyname = 'messages_live_reference_service_read'
+      AND cmd = 'SELECT' AND permissive = 'RESTRICTIVE' AND roles = '{public}'::name[]
+      AND qual = '(subtype IS DISTINCT FROM ''live_reference''::text)')`);
+  if (trip) policies.push(`(policyname = 'trip_chat_return_history'
+      AND cmd = 'SELECT' AND permissive = 'RESTRICTIVE' AND roles = '{authenticated}'::name[]
+      AND qual = '((sender_id = auth.uid()) OR authz.trip_chat_return_visible(thread_id, created_at))')`);
+  const expected = 4 + Number(live) + Number(trip);
+  const threadCounts = membershipBlock || applied.has(MEMBERSHIP) ? `
+  IF (SELECT count(*) FROM pg_catalog.pg_policies WHERE schemaname = 'public' AND tablename = 'message_thread_members') <> 2
+     OR (SELECT count(*) FROM pg_catalog.pg_policies WHERE schemaname = 'public' AND tablename = 'message_threads') <> 1 THEN
+    RAISE EXCEPTION '${P}: expected two member policies and one thread policy';
+  END IF;` : "";
+  const reassert = `DO $$
+DECLARE total integer; matched integer;
+BEGIN
+  SELECT count(*), count(*) FILTER (WHERE ${policies.join("\n    OR ")})
+    INTO total, matched FROM pg_catalog.pg_policies
+   WHERE schemaname = 'public' AND tablename = 'messages';
+  IF total <> ${expected} OR matched <> ${expected}
+     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE oid = 'public.messages'::regclass AND relrowsecurity) THEN
+    RAISE EXCEPTION '${P}: public.messages requires RLS and exactly ${expected} matching policies, found % of %', matched, total;
+  END IF;${threadCounts}
+END $$;`;
+  return { drops, reassertedBy, reassert };
+}
+
+/**
+ * 4399 took every client right on the tables the app does not read itself. Older files pinned the
+ * rights that were left at their time ("anon holds SELECT only"); those statements now fail on
+ * purpose. 4399's own postcondition lists by effect what a client may still hold, and `closed` is
+ * checked once more by name here. `closed` is empty for a table the app still reads: there 4399
+ * pins the exact columns and the row policy. The rest of each block is still re-run.
+ */
+const CLIENT_ACCESS = (
+  file: string, blockLine: number, blockSha256: string, closed: readonly string[],
+  drops: ReadonlyArray<readonly [number, number, string]>,
+): PostconditionAmendment => ({
+  file,
+  blockLine,
+  blockSha256,
+  kind: "superseded",
+  drops: drops.map(([first, last, failsWith]) => ({ lines: [first, last] as const, failsWith, supersededBy: CLIENT_ACCESS_FILE })),
+  ...(closed.length ? { reassert: `DO $reassert$
+DECLARE bad text;
+BEGIN
+  SELECT string_agg(format('%s %s on %s', r, p, t), ', ') INTO bad
+    FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p,
+         unnest(ARRAY[${closed.map((t) => `'${t}'`).join(", ")}]) t
+   WHERE CASE WHEN p IN ('DELETE', 'TRUNCATE', 'TRIGGER') THEN has_table_privilege(r, format('public.%I', t), p)
+              ELSE has_any_column_privilege(r, format('public.%I', t), p) END;
+  IF bad IS NOT NULL THEN RAISE EXCEPTION 'RE-ASSERTION FAILED (closed by 4399): %', bad; END IF;
+END
+$reassert$;` } : {}),
+  why:
+    "4399 left clients only the columns the app reads directly, on seven tables, and closed every other table; " +
+    "these statements pinned a client right that it took away.",
+});
+const CLIENT_ACCESS_FILE = "4399_client_database_access.sql";
+
 export const POSTCONDITION_AMENDMENTS: readonly PostconditionAmendment[] = [
   {
     file: "2151_passport_postcards_write_boundary.sql",
@@ -191,13 +285,13 @@ export const POSTCONDITION_AMENDMENTS: readonly PostconditionAmendment[] = [
     drops: [
       { lines: [113, 113], failsWith: `${P}: anon holds "(none)", expected SELECT only`, supersededBy: "3363_place_copies_client_column_grants.sql" },
       { lines: [117, 117], failsWith: `${P}: authenticated table-level "(none)", expected SELECT only`, supersededBy: "3363_place_copies_client_column_grants.sql" },
-      { lines: [134, 134], failsWith: `${P}: expected 11 INSERT columns, got 10`, supersededBy: "2152_passport_postcards_status_boundary.sql" },
-      { lines: [135, 135], failsWith: `${P}: expected 9 UPDATE columns, got 8`, supersededBy: "2152_passport_postcards_status_boundary.sql" },
+      { lines: [134, 134], failsWith: `${P}: expected 11 INSERT columns, got 0`, supersededBy: "2152_passport_postcards_status_boundary.sql" },
+      { lines: [135, 135], failsWith: `${P}: expected 9 UPDATE columns, got 0`, supersededBy: "2152_passport_postcards_status_boundary.sql" },
     ],
     reassert: CLIENT_TABLE_PRIVILEGE_REASSERT,
     why:
       "2152 removed authenticated's column INSERT/UPDATE on passport_postcards.status (a moderation state the owner " +
-      "could self-restore), so 2151's 11/9 column counts became 10/8. 3363 then withheld the table-level SELECT from " +
+      "could self-restore), so 2151's 11/9 column counts became 10/8 (and 0 since 4399). 3363 then withheld the table-level SELECT from " +
       "anon and authenticated and granted the place-free columns instead (census-media §44.11), so 'SELECT only at " +
       "table level' no longer holds by design. Both re-assert the table's current grant shape.",
   },
@@ -297,18 +391,25 @@ $reassert$;`,
     blockLine: 127,
     blockSha256: "9ff726269d144abe",
     kind: "superseded",
-    drops: [
-      {
-        lines: [139, 141],
-        failsWith: `${P}: msg_select is not correlated on messages.thread_id: authz.is_active_thread_member(thread_id)`,
-        supersededBy: "2402_telegraph_membership_rls_recursion.sql",
-      },
-    ],
+    ...messagePolicies(FULL_TELEGRAPH),
+    forApplied: messagePolicies,
     why:
       "2401 corrected msg_select's correlation in place; 2402 (Telegraph §26, the 42P17 repair) then rewrote msg_select " +
       "to authz.is_active_thread_member(thread_id), a SECURITY DEFINER membership test that is correlated by its " +
       "argument rather than by an EXISTS on mtm.thread_id. 2402's postconditions assert the new policies; the " +
-      "self-compare and blocked-sender checks of this block are still re-run.",
+      "self-compare and blocked-sender checks of this block are still re-run. 4324 and 4329 each add a " +
+      "restrictive SELECT policy. Re-pin the exact set for the applied ledger, including both predicates.",
+  },
+  {
+    file: MEMBERSHIP,
+    blockLine: 186,
+    blockSha256: "3ea7914ff4d86ab3",
+    kind: "superseded",
+    ...messagePolicies(FULL_TELEGRAPH, true),
+    forApplied: (applied) => messagePolicies(applied, true),
+    why:
+      "4324 and 4329 add restrictive reads to messages. Re-pin the original 2402 member and thread counts " +
+      "and the exact message policies for each applied successor. Re-run the recursion and helper checks.",
   },
   {
     file: "2420_trip_kernel_foundation.sql",
@@ -349,8 +450,12 @@ $reassert$;`,
     blockLine: 287,
     blockSha256: "557fb4e680f7f0a1",
     kind: "superseded",
-    drops: [{ lines: [314, 317], failsWith: `${P}: memory_domain_events should carry exactly 1 policy, found 2`, supersededBy: "2993_highlight_command_boundary.sql" }],
+    drops: [
+      { lines: [309, 311], failsWith: `${P}: authenticated cannot SELECT memory_domain_events`, supersededBy: "4399_client_database_access.sql" },
+      { lines: [314, 317], failsWith: `${P}: memory_domain_events should carry exactly 1 policy, found 2`, supersededBy: "2993_highlight_command_boundary.sql" },
+    ],
     why:
+      "4399 closed the table to clients; no app reads it. " +
       "2993 (the Highlight command boundary) added memory_domain_events_highlight_owner_select, a second owner-read " +
       "policy for the new highlight subject, and its postcondition asserts it. The RLS, grant and append-only checks " +
       "of this block are still re-run.",
@@ -608,4 +713,140 @@ $reassert$;`,
       "per-trip shares taken with the day's unit); its postcondition asserts the new function's grants and its off " +
       "answer. The usage-table and flag checks of this block are still re-run.",
   },
+  CLIENT_ACCESS("2144_local_guide_profiles_write_boundary.sql", 148, "fe21788a21d0231a", ["local_guide_profiles"], [
+    [158, 160, "POSTCONDITION FAILED: anon holds \"\", expected SELECT only"],
+    [165, 167, "POSTCONDITION FAILED: authenticated holds table-level \"\", expected SELECT only"],
+    [173, 175, "POSTCONDITION FAILED: client-updatable columns are \"\", expected exactly bio,city_expertise"],
+    [193, 199, "POSTCONDITION FAILED: anon lost SELECT — the public guide directory would break."],
+  ]),
+  CLIENT_ACCESS("2145_rent_buddy_profiles_write_boundary.sql", 128, "b29134a3c5a95ac7", ["rent_buddy_profiles"], [
+    [134, 136, "POSTCONDITION FAILED: anon holds \"\", expected SELECT only"],
+    [141, 143, "POSTCONDITION FAILED: authenticated holds table-level \"\", expected SELECT only"],
+    [166, 170, "POSTCONDITION FAILED: expected exactly 24 client-updatable columns, got: <NULL>"],
+  ]),
+  CLIENT_ACCESS("2146_rent_buddy_applications_write_boundary.sql", 66, "efb9ac3278fc6b6d", ["rent_buddy_applications"], [
+    [72, 74, "POSTCONDITION FAILED: authenticated holds \"(none)\", expected SELECT only"],
+  ]),
+  CLIENT_ACCESS("2147_hidden_gems_write_boundary.sql", 101, "6cf39fa9b2b61200", ["hidden_gems"], [
+    [107, 107, "POSTCONDITION FAILED: anon holds \"(none)\", expected SELECT only"],
+    [112, 112, "POSTCONDITION FAILED: authenticated table-level \"(none)\", expected SELECT only"],
+    [129, 133, "POSTCONDITION FAILED: expected exactly 10 client-editable columns, got: <NULL>"],
+  ]),
+  CLIENT_ACCESS("2149_passport_stamps_write_boundary.sql", 97, "80102bb72a749be8", ["passport_stamps"], [
+    [103, 103, "POSTCONDITION FAILED: anon holds \"(none)\", expected SELECT only"],
+    [108, 108, "POSTCONDITION FAILED: authenticated table-level \"(none)\", expected SELECT only"],
+    [123, 123, "POSTCONDITION FAILED: expected 9 INSERT columns, got 0"],
+    [124, 124, "POSTCONDITION FAILED: expected 8 UPDATE columns, got 0"],
+  ]),
+  CLIENT_ACCESS("2150_passport_memories_write_boundary.sql", 97, "fea4766335fd4351", ["passport_memories"], [
+    [103, 103, "POSTCONDITION FAILED: anon holds \"(none)\", expected SELECT only"],
+    [107, 107, "POSTCONDITION FAILED: authenticated table-level \"(none)\", expected SELECT only"],
+    [122, 124, "POSTCONDITION FAILED: status/visibility self-service must stay writable, got: (none)"],
+    [130, 130, "POSTCONDITION FAILED: expected 12 INSERT columns, got 0"],
+    [131, 131, "POSTCONDITION FAILED: expected 11 UPDATE columns, got 0"],
+  ]),
+  CLIENT_ACCESS("2152_passport_postcards_status_boundary.sql", 46, "329d9b1313c8433e", ["passport_postcards"], [
+    [58, 62, "PRECONDITION FAILED: 2151 content grant (caption UPDATE) absent — apply 2151 first."],
+  ]),
+  CLIENT_ACCESS("2152_passport_postcards_status_boundary.sql", 79, "cd2267279c3be285", ["passport_postcards"], [
+    [95, 95, "POSTCONDITION FAILED: expected 10 INSERT columns after removing status, got 0"],
+    [96, 96, "POSTCONDITION FAILED: expected 8 UPDATE columns after removing status, got 0"],
+    [99, 104, "POSTCONDITION FAILED: 2151 content UPDATE columns not fully intact."],
+  ]),
+  CLIENT_ACCESS("2153_discovery_places_write_boundary.sql", 80, "815e9ba40a71c2ee", ["discovery_places"], [
+    [86, 86, "POSTCONDITION FAILED: anon holds \"(none)\", expected SELECT only"],
+    [91, 91, "POSTCONDITION FAILED: authenticated holds \"(none)\", expected SELECT only"],
+  ]),
+  CLIENT_ACCESS("2154_hidden_gem_visits_write_boundary.sql", 89, "247f0357885c334b", ["hidden_gem_visits"], [
+    [100, 100, "POSTCONDITION FAILED: authenticated table-level \"(none)\", expected SELECT only"],
+    [115, 117, "POSTCONDITION FAILED: authenticated INSERT columns = \"(none)\", expected the 5 content columns"],
+  ]),
+  CLIENT_ACCESS("2155_buddy_services_write_boundary.sql", 36, "9300a99ea69a8fef", ["buddy_services"], [
+    [41, 41, "POSTCONDITION FAILED: anon=(none)"],
+    [44, 44, "POSTCONDITION FAILED: authenticated table-level=(none)"],
+  ]),
+  CLIENT_ACCESS("2156_rent_buddy_addons_write_boundary.sql", 36, "8258825f638e672a", ["rent_buddy_addons"], [
+    [41, 41, "POSTCONDITION FAILED: anon=(none)"],
+    [44, 44, "POSTCONDITION FAILED: authenticated table-level=(none)"],
+  ]),
+  CLIENT_ACCESS("2157_rent_buddy_packages_write_boundary.sql", 36, "cae80ba0454332ce", [], [
+    [41, 41, "POSTCONDITION FAILED: anon=(none)"],
+    [44, 44, "POSTCONDITION FAILED: authenticated table-level=(none)"],
+  ]),
+  CLIENT_ACCESS("2159_geo_zones_write_boundary.sql", 37, "b3cc6a68c13c95ed", ["geo_zones"], [
+    [41, 41, "POSTCONDITION FAILED: anon=(none)"],
+    [43, 43, "POSTCONDITION FAILED: authenticated=(none)"],
+  ]),
+  CLIENT_ACCESS("2252_hidden_gem_contributions.sql", 97, "b4c5a7ce16a276a0", ["hidden_gem_contributions"], [
+    [120, 122, "POSTCONDITION FAILED: authenticated holds \"(none)\", expected INSERT,SELECT"],
+  ]),
+  CLIENT_ACCESS("2256_media_intent_signals.sql", 90, "52c602d375d97029", ["media_intent_signals"], [
+    [113, 115, "POSTCONDITION FAILED: authenticated holds \"(none)\", expected SELECT"],
+  ]),
+  CLIENT_ACCESS("2261_passport_travel_dna_prefs.sql", 132, "ce64ee5c22726196", ["passport_travel_dna_prefs"], [
+    [162, 164, "POSTCONDITION FAILED: authenticated holds \"(none)\", expected DELETE,INSERT,SELECT,UPDATE"],
+  ]),
+  CLIENT_ACCESS("2333_derived_memory_and_consent_grant_boundary.sql", 253, "9f72a0f4d50a0d81", ["intel_contribution_consent", "route_flow_contribution_consent"], [
+    [334, 345, "2333 postcondition FAILED: authenticated lost SELECT on intel_contribution_consent"],
+  ]),
+  CLIENT_ACCESS("2510_layover_write_boundary_postconditions.sql", 79, "9fe50e296a8b4a9d", ["layover_recommendations"], [
+    [123, 125, "POSTCONDITION FAILED (2335): authenticated lost SELECT on layover_recommendations -- the dashboard read would break"],
+  ]),
+  CLIENT_ACCESS("2760_trip_stages.sql", 102, "a96e37c9cc97a0ec", ["trip_stages"], [
+    [126, 127, "2760: authenticated cannot SELECT trip_stages"],
+  ]),
+  CLIENT_ACCESS("2771_trip_plan_participants.sql", 106, "44cc2fd4d9a4d3f6", ["trip_plan_participants"], [
+    [128, 130, "2771: authenticated cannot SELECT"],
+  ]),
+  CLIENT_ACCESS("2955_media_asset_write_boundary.sql", 109, "fd47d71543a0b19f", ["media_assets", "media_processing_attempts", "media_asset_lifecycle_events"], [
+    [130, 132, "2955 POSTCONDITION 2 FAILED: expected 6 surviving client SELECT grants, found 0"],
+  ]),
+  CLIENT_ACCESS("2972_stamp_family_write_boundary.sql", 172, "cc6b041b984209d8", ["stamp_definitions", "user_stamps", "stamp_collections", "stamp_collection_items"], [
+    [201, 203, "POSTCONDITION FAILED (2972): no client SELECT grant remains on the stamp read surface. The REVOKE took read with it."],
+  ]),
+  CLIENT_ACCESS("2992_layover_decision_record_and_operational_tables.sql", 763, "fd6d60722a98271d", ["layover_certified_computations"], [
+    [880, 882, "POSTCONDITION FAILED (2992): client grants on layover_certified_computations are (<none>), expected exactly SELECT. Ce"],
+  ]),
+  CLIENT_ACCESS("3363_place_copies_client_column_grants.sql", 179, "57719d9398231f9c", ["pulse_geo_tags", "passport_postcards", "post_media"], [
+    [234, 236, "POSTCONDITION FAILED (3363): a client role lost a column of post_media it must keep"],
+  ]),
+  CLIENT_ACCESS("3364_pulse_geo_tags_write_boundary.sql", 170, "f4f9dd4153aa0129", ["pulse_geo_tags"], [
+    [208, 211, "POSTCONDITION FAILED (3364): a client role lost SELECT on pulse_geo_tags; 3364 touches no read privilege."],
+  ]),
+  CLIENT_ACCESS("3422_tags_client_write_boundary.sql", 214, "a7e9bc0fa883b0e9", ["tags"], [
+    [252, 254, "POSTCONDITION FAILED (3422): a client role lost SELECT on tags; 3422 touches no read privilege."],
+  ]),
+  CLIENT_ACCESS("3520_user_stamps_client_column_grants.sql", 333, "6f1268d9428a741e", ["user_stamps"], [
+    [405, 407, "POSTCONDITION FAILED (3520): a client role lost a column it must keep"],
+  ]),
+  CLIENT_ACCESS("3620_layover_client_write_boundary.sql", 106, "a301dc324ffa11ad", ["layover_sessions", "layover_plan_stops", "layover_events", "airport_profiles"], [
+    [117, 119, "POSTCONDITION FAILED (3620): authenticated lost SELECT on layover_sessions -- the owner reads would break"],
+  ]),
+  CLIENT_ACCESS("3623_layover_snapshot_version_and_recommendation_snapshot.sql", 150, "65606479cdaee4e1", ["layover_certified_computations"], [
+    [201, 203, "POSTCONDITION FAILED (3623): client grants on layover_certified_computations are (<none>), expected exactly SELECT"],
+  ]),
+  CLIENT_ACCESS("3700_moderation_reports_resolver_columns_withheld.sql", 125, "272492bb12b59b20", ["moderation_reports"], [
+    [175, 177, "POSTCONDITION FAILED (3700): a client role lost a column it must keep"],
+  ]),
+  CLIENT_ACCESS("3740_client_grant_excess_boundary.sql", 323, "9afcb2ec091acebe", [], [
+    [459, 461, "3740 POSTCONDITION FAILED: anon lost column SELECT the app reads on public.profiles: account_status, avatar_url, curre"],
+  ]),
+  CLIENT_ACCESS("3762_profiles_open_to_meet_client_read_withheld.sql", 82, "8bfece9ca135f63e", [], [
+    [93, 95, "POSTCONDITION FAILED (3762): anon lost SELECT on public.profiles.id; this file narrows one column only."],
+  ]),
+  CLIENT_ACCESS("3801_posts_release_timing_columns_withheld.sql", 294, "67aed0aa00ac3da2", ["posts"], [
+    [386, 388, "POSTCONDITION FAILED (3801): a client role lost a posts column it must keep"],
+  ]),
+  CLIENT_ACCESS("3873_layover_active_snapshot_compare_and_swap.sql", 203, "081c532c423181ac", ["layover_certified_computations"], [
+    [227, 229, "POSTCONDITION FAILED (3873): client grants on layover_certified_computations are (<none>), expected exactly SELECT"],
+  ]),
+  CLIENT_ACCESS("3940_telegraph_member_cursor_column_privileges.sql", 80, "ac3c0400b1b6cd2e", ["message_thread_members"], [
+    [92, 96, "POSTCONDITION FAILED (3940): anon lost a column it held before."],
+  ]),
+  CLIENT_ACCESS("3941_telegraph_member_private_state_column_privileges.sql", 135, "e057dc60359aafee", ["message_thread_members"], [
+    [157, 159, "POSTCONDITION FAILED (3941): anon lost SELECT on message_thread_members.thread_id."],
+  ]),
+  CLIENT_ACCESS("3942_profiles_avatar_url_storage_only.sql", 145, "3a0bad11b55824ea", [], [
+    [157, 159, "POSTCONDITION FAILED (3942): anon lost UPDATE on public.profiles.bio; this file narrows one column only."],
+  ]),
 ];

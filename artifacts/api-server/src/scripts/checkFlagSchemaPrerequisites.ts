@@ -69,6 +69,7 @@ import { compareVersions, profileVersionColumn } from "./lib/migrationInventoryC
 import {
   evaluateFlags,
   evaluateRegistry,
+  requiredObjects,
   loadProductionSnapshot,
   scanFlagReads,
   type SchemaRef,
@@ -294,6 +295,109 @@ type Known = {
  * trap, so the fixture now reads whichever entry happens to exist.
  */
 export const KNOWN: Record<string, Known> = {
+  telegraph_idempotent_send_enabled: {
+    classification: "guarded",
+    objects: [
+      "notification_dispatch_pending",
+      "notification_dispatch_pending.claim_id",
+      "notification_dispatch_pending.notification_id",
+      "notification_dispatch_start()",
+    ],
+    note: "Dispatch reads and starts require the 4362 receipt in the service client. The November capture predates the pending dispatch queue.",
+  },
+  trust_engine_enabled: {
+    classification: "guarded",
+    objects: [
+      "forget_settled_identity_requests()",
+      "identity_copies_unconfirmed",
+      "identity_redaction_requests",
+      "identity_redaction_requests.created_at",
+      "identity_redaction_requests.nonce",
+      "identity_redaction_requests.phase",
+      "identity_redaction_requests.provider",
+      "identity_redaction_requests.provider_mode",
+      "identity_redaction_requests.reason",
+      "identity_redaction_requests.reference",
+      "identity_redaction_requests.sequence",
+      "identity_redaction_requests.user_id",
+    ],
+    note: "Identity copy checks require 4402 and the redaction journal and retention operation require 4403. The service client refuses these calls without their migration receipts.",
+  },
+  airport_mode_enabled: {
+    classification: "guarded",
+    objects: [
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+  },
+  external_places_enabled: {
+    classification: "guarded",
+    objects: [
+      "claim_native_trips_detail()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+  },
+  hidden_gems_enabled: {
+    classification: "guarded",
+    objects: [ "rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at",
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+  },
+  layover_flight_connections_enabled: {
+    classification: "guarded",
+    objects: [
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+  },
+  layover_plans_enabled: {
+    classification: "guarded",
+    objects: [
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+  },
+  telegraph_history_bound_enabled: {
+    classification: "guarded",
+    objects: ["message_thread_members.trip_return_from_at", "post_media.deleted_at"],
+    note: "The service checks the 4329 receipt before querying a returning member's history boundary. Failure withholds access. 4039 is unapplied in the committed production snapshot. Shared post-media access probes the withdrawal column before ownership, derivative or message/history authorization. The actual per-source read also fails closed after cached readiness. A mounted PostgreSQL test removes the column and proves owner signing refuses with both warm and cold readiness, issues no URL and retains the row; restoring the column restores normal access. This declaration records a guarded rollout gap, not deployed functionality; remove after verified application and snapshot refresh.",
+  },
+  telegraph_link_previews_enabled: {
+    classification: "guarded",
+    objects: ["message_thread_members.trip_return_from_at"],
+    note: "The service checks the 4329 receipt before querying a returning member's history boundary. Failure withholds access.",
+  },
+  telegraph_structured_schemas_enabled: {
+    classification: "guarded",
+    objects: ["message_thread_members.trip_return_from_at"],
+    note: "The service checks the 4329 receipt before querying a returning member's history boundary. Failure withholds access.",
+  },
+  trip_flight_segments_enabled: {
+    classification: "guarded",
+    objects: [
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+  },
+  trip_kernel_enabled: {
+    classification: "guarded",
+    objects: [
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+      "event_menu_legacy_add()",
+      "trip_confirm_reviewed_reservation()",
+      "trip_continuity_view()",
+      "trip_legacy_invitation_response()",
+      "trip_open_return_invite()", "trail_fare_pending_payers()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up.",
+  },
   ...Object.fromEntries(["intel_capture_quick_signal", "intel_claim_projection_crowd", "intel_limited_live", "intel_live_label_crowd", "live_places_enabled"].map(flag => [flag, {
     classification: "guarded" as const,
     objects: ["account_recovery_status()"],
@@ -303,11 +407,6 @@ export const KNOWN: Record<string, Known> = {
     classification: "guarded",
     objects: ["account_recovery_status()"],
     note: "The scanner currently reaches account_recovery_status through shared media access; strict per-viewer receipt checks deny when this function is absent. Extracting the enqueue-only entry point removed the indirect purge reference from this flag closure. The registry retains the independently required erasure dependency: 4041 is unapplied in the committed production snapshot. Shared derivative erasure requires the service-only postcard lifecycle readiness proof before the existing purge manifest; false, missing or unreadable protections refuse erasure. The manifest still checks permanent-deletion authority and exact source identity/version. Real PostgreSQL tests disable the retention trigger and prove refusal before the manifest with unchanged source/audit, then restore it and prove the authorized path. The registry also declares the readiness function. No flag change or rollout is implied; remove after verified application and snapshot refresh.",
-  },
-  telegraph_history_bound_enabled: {
-    classification: "guarded",
-    objects: ["post_media.deleted_at"],
-    note: "4039 is unapplied in the committed production snapshot. Shared post-media access probes the withdrawal column before ownership, derivative or message/history authorization. The actual per-source read also fails closed after cached readiness. A mounted PostgreSQL test removes the column and proves owner signing refuses with both warm and cold readiness, issues no URL and retains the row; restoring the column restores normal access. This declaration records a guarded rollout gap, not deployed functionality; remove after verified application and snapshot refresh.",
   },
   memory_kernel_enabled: {
     classification: "guarded",
@@ -331,8 +430,94 @@ export const KNOWN: Record<string, Known> = {
   },
   rent_buddy_enabled: {
     classification: "guarded",
-    objects: ["rent_buddy_earnings_ledger.platform_fee_basis_points"],
-    note: "The November 9 snapshot records the marketplace enabled before 3601. The per-booking estimate resolves the fee schedule and probes both basis-point columns before any earnings entries or summary are written. Remove this entry when production provides 3601.",
+    objects: [
+      "notification_dispatch_pending", "notification_dispatch_pending.claim_id", "notification_dispatch_pending.notification_id", "notification_dispatch_start()", "rab_accept_team_role()", "rab_answer_open_request()",
+      "rab_appointment_notices",
+      "rab_appointment_notices.id",
+      "rab_appointment_notices.lease",
+      "rab_appointment_notices.processed_at",
+      "rab_cash_search_queue()",
+      "rab_claim_appointment_notices()",
+      "rab_claim_rescue_finance()",
+      "rab_criteria_catalog",
+      "rab_criteria_catalog.active",
+      "rab_criteria_catalog.key",
+      "rab_criteria_catalog.label",
+      "rab_decide_segment()",
+      "rab_due_slot_watches()",
+      "rab_experience_editions",
+      "rab_experience_editions.buddy_id",
+      "rab_experience_editions.content",
+      "rab_experience_editions.edition",
+      "rab_experience_editions.series",
+      "rab_expire_late_rescues()",
+      "rab_expire_service_plans()",
+      "rab_inventory_batches",
+      "rab_inventory_batches.expires_at",
+      "rab_inventory_batches.issued_at",
+      "rab_inventory_batches.source_version",
+      "rab_inventory_batches.terms",
+      "rab_inventory_batches.terms_digest",
+      "rab_inventory_batches.viewer_id",
+      "rab_inventory_requests",
+      "rab_inventory_requests.meeting_label",
+      "rab_inventory_requests.terms",
+      "rab_inventory_requests.terms_digest",
+      "rab_inventory_requests.viewer_id",
+      "rab_inventory_requests.zone",
+      "rab_late_rescue_view()",
+      "rab_market_offer_terms()",
+      "rab_notify_slot()",
+      "rab_open_booking_chat()", "rab_open_gap()",
+      "rab_pilot_enrollments",
+      "rab_pilot_enrollments.arm",
+      "rab_pilot_enrollments.id",
+      "rab_pilot_enrollments.traveler",
+      "rab_plan_accept()",
+      "rab_plan_discard()",
+      "rab_plan_outgoing_agree()",
+      "rab_plan_view()",
+      "rab_publish_rescue_signals()",
+      "rab_purge_approach()",
+      "rab_radar_claim()",
+      "rab_radar_visible()",
+      "rab_read_inventory()",
+      "rab_read_party_fence()",
+      "rab_recovery_snapshot()",
+      "rab_release_due_reviews()",
+      "rab_reopen_gap()",
+      "rab_repair_trip_projection()",
+      "rab_request_flexible_times()",
+      "rab_review_effects_backlog()",
+      "rab_review_segment_correction()",
+      "rab_session_agenda()",
+      "rab_slot_watches",
+      "rab_slot_watches.buddy_id",
+      "rab_slot_watches.digest",
+      "rab_slot_watches.id",
+      "rab_slot_watches.notified_at",
+      "rab_slot_watches.starts_at",
+      "rab_slot_watches.viewer_id",
+      "rab_studio_edit()", "rab_suggest_booking_changes()",
+      "rab_watch_slot()",
+      "rent_buddy_bookings.rab_agenda_revision",
+      "rent_buddy_bookings.rab_assignment_ended_at",
+      "rent_buddy_bookings.rab_generation",
+      "rent_buddy_bookings.rab_open_key",
+      "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_request_id",
+      "rent_buddy_bookings.rab_supersedes",
+      "rent_buddy_earnings_ledger.platform_fee_basis_points",
+      "rent_buddy_offers.rab_gap_plan",
+    ],
+    note: "rab_request_id: read only after the database refused a replacement with prior_payment_reconciliation_required, which only 4204 and 4392 raise; both come after the column. notification_dispatch_*: 4362 is in the tree, not in the production capture. The service client checks its migration receipt first; without it the notice that tells administrators of a Buddy safety alert is not stored, which is logged as an error and repeated while the alert is open (services/notifications/buddySafetyAlertNotifier.ts), and the alert itself and the person's request are unaffected. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. The original 3601 earnings probe still guards estimates.",
+  },
+  trip_operational_projections_enabled: {
+    classification: "guarded",
+    objects: [
+      "event_menu_kernel_add()", "trip_cancel_reviewed_reservation()",
+      "trip_invitation_response_once()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
   },
   // ── STRUCK OFF 2026-09-20: COMPASS_ENABLED ─────────────────────────────────
   //
@@ -536,18 +721,19 @@ export const KNOWN: Record<string, Known> = {
 
 
 
-
-
-
-
-
-
-
   /* layover_plans_enabled: struck off 2026-10-24: no longer in this state against the 20261024 production capture */
   /* safe_return_enabled: struck off 2026-10-24: no longer in this state against the 20261024 production capture */
-
-
-
+  // ── Added 2026-12-18: 4202, 4297, 4361, 4367, 4375 and 4377 are in the tree, not in production ──
+  COMPASS_ENABLED: { classification: "guarded", objects: ["compass_commit_memory()", "post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4367 and 4375 are in the tree, not in the production capture. The service client checks each migration receipt first: a Compass memory commit throws instead of reporting a save, and a post with links is refused before it is written." },
+  DISCOVERY_DIVERSITY_ENABLED: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links." },
+  PORTAVA_PUBLISHER_BOOST_ENABLED: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links." },
+  media_neighborhood_only_mode_enabled: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links." },
+  media_perspective_vantage_enabled: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links." },
+  discovery_trend_rediscovery_retest_enabled: { classification: "guarded", objects: ["rank_events.first_visible_at"], note: "4297 is in the tree, not in the production capture. The service client checks its migration receipt before the learning read; a refusal reports read_failed and moves no ranking." },
+  find_your_circle_enabled: { classification: "guarded", objects: ["rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at"], note: "4202 is in the tree, not in the production capture. The service client checks its migration receipt before Pulse reads the quote columns; a refusal drops only the booking cards." },
+  memory_public_feed_projection_enabled: { classification: "guarded", objects: ["memory_public_feed_scoped()"], note: "4377 is in the tree, not in the production capture. The service client checks its migration receipt before the place-scoped feed call; a refusal answers unavailable and never falls back to the unscoped feed." },
+  push_notifications_enabled: { classification: "guarded", objects: ["notification_insert_unless_duplicate()", "push_retry_queue.claim_nonce"], note: "4387 is in the tree, not in the production capture. The service client checks its migration receipt first: an in-app notice reports an error instead of a save, and a push retry is not claimed, so it stays queued. 4387 must be applied before this server is released." },
+  safe_return_enabled: { classification: "guarded", objects: ["rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at", "start_reviewed_safe_return()"], note: "4202 and 4361 are in the tree, not in the production capture. The service client checks each migration receipt first: Pulse drops only the booking cards, and a reviewed Safe Return start answers unavailable, never a retry as a legacy start." },
 };
 
 // ── Declared-by-a-migration ──────────────────────────────────────────────────
@@ -618,9 +804,11 @@ function main(): void {
   const declared = (ref: SchemaRef): boolean =>
     ref.kind === "function" ? declares.fn(ref.name)
       : ref.kind === "table" ? declares.table(ref.name)
-        : (isModelled(canon, ref.table!) ? hasColumn(canon, ref.table!, ref.name) : declares.table(ref.table!));
+        : (isModelled(canon, ref.table!)
+          ? hasColumn(canon, ref.table!, ref.name) || (!ref.writesColumn && canon.computedFields.get(ref.table!)?.has(ref.name) === true)
+          : declares.table(ref.table!));
 
-  const scan = scanFlagReads(SRC);
+  const scan = scanFlagReads(SRC, undefined, snap.flags);
   const findings = evaluateFlags(scan, snap, CAPABILITIES);
   const registry = evaluateRegistry(CAPABILITIES, snap, scan, declares, (rel) => {
     const p = join(SRC, rel);
@@ -673,18 +861,26 @@ function main(): void {
 
   const isClass = (r: (typeof rows)[number]) => r.unapplied.length > 0 && r.f.production === "on";
   const unguarded = rows.filter((r) => isClass(r) && !r.f.registered);
-  const guarded = rows.filter((r) => isClass(r) && r.f.registered);
+  const registered = rows.filter((r) => isClass(r) && r.f.registered);
+  const covered = (r: (typeof rows)[number]) => {
+    const req = CAPABILITIES[r.f.flag]!.requires;
+    const probes = new Set([...Object.keys(req.tables), ...requiredObjects(req)]);
+    return r.unapplied.every(ref => probes.has(ref.key));
+  };
+  const guarded = registered.filter(covered);
+  const partial = registered.filter(r => !covered(r));
   const latent = rows.filter((r) => r.unapplied.length > 0 && r.f.production !== "on");
   const undeclaredOnly = rows.filter((r) => r.unapplied.length === 0 && r.undeclared.length > 0);
 
   print(`UNGUARDED — flag ON in production, code names schema production lacks, no capability declared (${unguarded.length})`, unguarded, true);
   print(`GUARDED — same state, refused by lib/capability before the failing call (${guarded.length})`, guarded, true);
+  print(`PARTIAL COVERAGE — the registered capability does not cover every absent dependency (${partial.length})`, partial, true);
   print(`LATENT — schema absent, flag OFF or no row in production; one UPDATE away from UNGUARDED (${latent.length})`, latent, REPORT);
   if (REPORT) print(`UNDECLARED ONLY — objects no migration creates; check:schema-references territory (${undeclaredOnly.length})`, undeclaredOnly, true);
 
   // ── Ratchet ───────────────────────────────────────────────────────────────
   const seenFlags = new Set<string>();
-  for (const r of [...unguarded, ...guarded]) {
+  for (const r of [...unguarded, ...registered]) {
     seenFlags.add(r.f.flag);
     const known = KNOWN[r.f.flag];
     const objs = r.unapplied.map((m) => m.key).sort();
@@ -702,6 +898,8 @@ function main(): void {
     const extra = objs.filter((o) => !known.objects.includes(o));
     const gone = known.objects.filter((o) => !objs.includes(o));
     if (extra.length) fail(`NEW OBJECT under ${r.f.flag}: ${extra.join(", ")} — the closure now names schema production lacks that KNOWN does not list.`);
+    if (!extra.length && partial.includes(r) && known.classification === "guarded")
+      fail(`INCOMPLETE GUARD: ${r.f.flag} has absent prerequisites outside its registered requirement.`);
     if (gone.length) fail(`STALE: KNOWN.${r.f.flag} lists ${gone.join(", ")} but that is no longer absent-and-referenced. Strike it.`);
   }
   for (const flag of Object.keys(KNOWN)) {

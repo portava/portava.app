@@ -9,7 +9,7 @@
  * Track whether a source was already added with `usePlanPicker().isAdded(sourceId)`.
  */
 import React, {
-  createContext, useContext, useState, useCallback, useRef, useEffect, useMemo,
+  createContext, useContext, useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo,
 } from 'react';
 import {
   View, Text, Pressable, Modal, ScrollView, ActivityIndicator, StyleSheet, Animated,
@@ -108,7 +108,7 @@ type Step = 'pick_trip' | 'pick_time';
 
 export function PlanPickerControllerProvider({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
-  const { isAuthed } = useSession();
+  const { isAuthed, userId } = useSession();
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [step, setStep]           = useState<Step>('pick_trip');
@@ -150,21 +150,38 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
     }, 2500);
   }, [toastY]);
 
+  // This provider outlives both the card and the account that opened it.
+  // `attempt` is the open card, `account` the signed-in traveler: a reply may
+  // only touch the sheet of its own attempt, and the state of its own account.
+  const attempt = useRef(0);
+  const account = useRef(0);
+  const [owner, setOwner] = useState(userId);
+  if (owner !== userId) {
+    setOwner(userId);
+    setSheetOpen(false); setSource(null); setSelectedTrip(null); setTrips([]);
+    setAddedSourceIds(new Set()); setSubmitting(false); setError(null); setToast(null);
+  }
+  useLayoutEffect(() => () => { account.current++; attempt.current++; }, [userId]);
+
   // Load editable trips when sheet opens
   useEffect(() => {
     if (!sheetOpen || !isAuthed) return;
+    let stale = false;
     setLoadingTrips(true);
     setTripsLoadError(null);
     fetchPlanEditableTrips()
-      .then((rows) => { setTrips(rows); })
+      .then((rows) => { if (!stale) setTrips(rows); })
       .catch(() => {
+        if (stale) return;
         setTrips([]);
         setTripsLoadError("Couldn't load the trips you can add to. Please try again.");
       })
-      .finally(() => setLoadingTrips(false));
-  }, [sheetOpen, isAuthed]);
+      .finally(() => { if (!stale) setLoadingTrips(false); });
+    return () => { stale = true; };
+  }, [sheetOpen, isAuthed, userId]);
 
   const open: OpenFn = useCallback((src) => {
+    attempt.current++; setSubmitting(false);
     setSource(src);
     setSelectedTrip(null);
     // Pre-fill date + time from confirmedTime when provided (e.g. confirmed meetup)
@@ -204,6 +221,8 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
 
   const handleConfirm = useCallback(async () => {
     if (!source || !selectedTrip || submitting) return;
+    const mine = attempt.current, owned = account.current;
+    const onScreen = () => mine === attempt.current, sameAccount = () => owned === account.current;
     setError(null);
     setSubmitting(true);
 
@@ -218,6 +237,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
             lockType,
           });
         } catch (placeErr: any) {
+          if (!sameAccount()) return; // the second write would go out as somebody else
           const msg = (placeErr.message ?? '').toLowerCase();
           if (msg.includes('404') || msg.includes('not found') || msg.includes('no place')) {
             await createPlanItem(selectedTrip.id, {
@@ -236,6 +256,8 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
         }
       }
 
+      if (!sameAccount()) return;
+
       // The add COMMITTED — report the funnel rung. Fire-and-forget by
       // construction (useRankOutcome swallows everything), so a failed report
       // can never turn a successful add into a visible error.
@@ -251,9 +273,10 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
         next.add(source.id);
         return next;
       });
-      close();
+      if (onScreen()) close();
       showToast(`Added to "${selectedTrip.title}"`);
     } catch (e: any) {
+      if (!sameAccount()) return;
       const msg = (e.message ?? '').toLowerCase();
       if (msg.includes('duplicate') || msg.includes('409') || msg.includes('already')) {
         setAddedSourceIds((prev) => {
@@ -261,13 +284,15 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
           next.add(source.id);
           return next;
         });
-        close();
+        if (onScreen()) close();
         showToast(`Already in "${selectedTrip.title}" — no duplicate added`);
-      } else {
+      } else if (onScreen()) {
         setError(e.message ?? 'Could not add item. Please try again.');
+      } else {
+        showToast(`Couldn't add "${source.title}". Please try again.`);
       }
     } finally {
-      setSubmitting(false);
+      if (onScreen()) setSubmitting(false);
     }
   }, [source, selectedTrip, dayDate, startsAt, lockType, submitting, close, showToast, reportTripAdd]);
 
@@ -293,13 +318,13 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
           {/* Header */}
           <View style={s.head}>
             {step === 'pick_time' ? (
-              <Pressable onPress={() => setStep('pick_trip')} hitSlop={layout.hitSlop} style={s.backBtn}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back to trip selection" onPress={() => setStep('pick_trip')} hitSlop={layout.hitSlop} style={s.backBtn}>
                 <ChevronLeft size={18} color={color.ink} />
               </Pressable>
             ) : null}
             <Text style={s.title}>Add to Trip Plan</Text>
             <View style={{ flex: 1 }} />
-            <Pressable onPress={close} hitSlop={layout.hitSlop} style={s.xBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close plan picker" onPress={close} hitSlop={layout.hitSlop} style={s.xBtn}>
               <X size={18} color={color.ink} />
             </Pressable>
           </View>
@@ -402,6 +427,9 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
               <LockTypeSelector value={lockType} onChange={setLockType} />
 
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add to Plan"
+                accessibilityState={{ busy: Boolean(submitting) }}
                 style={[s.confirmBtn, submitting && s.confirmBtnDisabled]}
                 onPress={handleConfirm}
                 disabled={submitting}

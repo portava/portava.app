@@ -19,7 +19,7 @@ import { GpsLocationCapture } from '../../src/components/location/GpsLocationCap
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import { resolvePickedPlace } from '../../src/lib/location/applyPickedPlace';
 import type { Place } from '../../src/lib/location/placeTypes';
-import { canNext as wizardCanNext, buildSubmitPayload } from '../../src/lib/gems/submitMachine';
+import { canNext as wizardCanNext, buildSubmitPayload } from '../../src/lib/gems/submitMachine'; import type { GemSubmissionKeys } from '../../src/lib/gems/submissionKey';
 import { GemLocationPreview } from '../../src/components/gems/GemLocationPreview';
 import { uploadMedia } from '../../src/services/media';
 import { avatar, icon } from '../../src/theme/tokens';
@@ -330,6 +330,8 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
         <View style={styles.categoryGrid}>
           {CATEGORIES.map((c) => (
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(form.category === c.key) }}
               key={c.key}
               style={[styles.catBtn, form.category === c.key && styles.catBtnActive]}
               onPress={() => update('category', c.key)}
@@ -392,6 +394,8 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
         <View style={styles.priceRow}>
           {PRICE_OPTIONS.map((p) => (
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(form.priceRange === p) }}
               key={p}
               style={[styles.priceBtn, form.priceRange === p && styles.priceBtnActive]}
               onPress={() => update('priceRange', form.priceRange === p ? '' : p)}
@@ -418,6 +422,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
             )}
           </View>
           <Switch
+            accessibilityLabel="Good for airport layovers"
             value={form.layoverSafe}
             onValueChange={(v) => update('layoverSafe', v)}
             trackColor={{ false: '#1E2D45', true: '#4C8BF5' }}
@@ -432,9 +437,12 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
 function PhotoStep({
   form,
   update,
+  uploadRun,
 }: {
   form: FormState;
   update: (k: keyof FormState, v: any) => void;
+  /** Which upload still counts. Owned by the screen, so it outlives this step. */
+  uploadRun: { current: number };
 }) {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -446,6 +454,7 @@ function PhotoStep({
     if (!assets || !assets[0]) return;
 
     const asset = assets[0];
+    const run = ++uploadRun.current;
 
     setUploading(true);
     try {
@@ -459,22 +468,25 @@ function PhotoStep({
         type: 'image',
       });
 
+      if (run !== uploadRun.current) return; // removed or replaced while it was pending
       if (!uploaded.ok || !uploaded.url) {
         setUploadError(uploaded.message ?? 'Upload failed. Please try again.');
       } else {
         update('imageUrl', uploaded.url);
       }
     } catch (e: any) {
-      setUploadError(e.message ?? 'Upload failed. Please try again.');
+      if (run === uploadRun.current) setUploadError(e.message ?? 'Upload failed. Please try again.');
     } finally {
-      setUploading(false);
+      if (run === uploadRun.current) setUploading(false);
     }
-  }, [update]);
+  }, [update, uploadRun]);
 
   const removePhoto = useCallback(() => {
+    uploadRun.current += 1; // a replacement still uploading must not bring a photo back
+    setUploading(false);
     update('imageUrl', undefined);
     setUploadError(null);
-  }, [update]);
+  }, [update, uploadRun]);
 
   return (
     <KeyboardSafeView style={{ flex: 1 }} contentContainerStyle={styles.stepContent}>
@@ -486,12 +498,15 @@ function PhotoStep({
       {form.imageUrl ? (
         <View style={styles.photoPreviewWrapper}>
           <Image source={{ uri: form.imageUrl }} style={styles.photoPreview} resizeMode="cover" />
-          <TouchableOpacity style={styles.photoRemoveBtn} onPress={removePhoto}>
+          <TouchableOpacity style={styles.photoRemoveBtn} onPress={removePhoto} accessibilityRole="button" accessibilityLabel="Remove photo">
             <Ionicons name="close-circle" size={28} color="#fff" />
           </TouchableOpacity>
         </View>
       ) : (
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Choose a photo, JPEG or PNG, up to 10 MB"
+          accessibilityState={{ busy: Boolean(uploading) }}
           style={styles.photoPickerBtn}
           onPress={pickAndUpload}
           disabled={uploading}
@@ -534,6 +549,8 @@ function PrivacyStep({ form, update }: { form: FormState; update: (k: keyof Form
 
       {SENSITIVITY_OPTIONS.map((opt) => (
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ selected: Boolean(form.sensitivityLevel === opt.key) }}
           key={opt.key}
           style={[styles.privacyOption, form.sensitivityLevel === opt.key && styles.privacyOptionActive]}
           onPress={() => update('sensitivityLevel', opt.key)}
@@ -632,6 +649,7 @@ export default function SubmitGemScreen() {
   const [step, setStep]       = useState(0);
   const [form, setForm]       = useState<FormState>(INITIAL);
   const [submitting, setSub]  = useState(false);
+  const photoUploadRun = useRef(0); const submissionKeys = useRef<GemSubmissionKeys>(new Map()); // a retry of the same gem keeps its key
 
   const update = useCallback((key: keyof FormState, value: any) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -649,12 +667,12 @@ export default function SubmitGemScreen() {
       }
       setSub(true);
       try {
-        await submitGem(payload);
+        await submitGem(payload, submissionKeys.current);
 
         Alert.alert(
           'Gem Submitted!',
           'Thanks for sharing! Your gem will appear once it is reviewed by the community.',
-          [{ text: 'Back to Gems', onPress: () => router.replace('/gems') }],
+          [{ text: 'Back to Gems', onPress: () => router.dismissTo('/gems') }],
         );
       } catch (e: any) {
         Alert.alert('Error', e.message ?? 'Failed to submit gem. Please try again.');
@@ -668,7 +686,7 @@ export default function SubmitGemScreen() {
     <SafeAreaView style={styles.root} edges={['top']}>
       {/* Header */}
       <View style={styles.wizardHeader}>
-        <TouchableOpacity testID="gem-wizard-back" onPress={() => step > 0 ? setStep((s) => s - 1) : router.back()}>
+        <TouchableOpacity testID="gem-wizard-back" onPress={() => step > 0 ? setStep((s) => s - 1) : router.back()} accessibilityRole="button" accessibilityLabel={step > 0 ? `Back to ${STEPS[step - 1]}` : 'Go back'}>
           <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
         </TouchableOpacity>
         <Text style={styles.wizardTitle}>Submit a Hidden Gem</Text>
@@ -696,7 +714,7 @@ export default function SubmitGemScreen() {
       <View style={{ flex: 1 }}>
         {step === 0 && <LocationStep form={form} update={update} />}
         {step === 1 && <DetailsStep form={form} update={update} />}
-        {step === 2 && <PhotoStep form={form} update={update} />}
+        {step === 2 && <PhotoStep form={form} update={update} uploadRun={photoUploadRun} />}
         {step === 3 && <PrivacyStep form={form} update={update} />}
         {step === 4 && <ReviewStep form={form} />}
       </View>
@@ -704,6 +722,9 @@ export default function SubmitGemScreen() {
       {/* Footer CTA */}
       <View style={styles.footer}>
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={step === STEPS.length - 1 ? 'Submit Gem' : 'Next'}
+          accessibilityState={{ busy: Boolean(submitting) }}
           style={[styles.nextBtn, (!canNext() || submitting) && styles.btnDisabled]}
           onPress={handleNext}
           disabled={!canNext() || submitting}

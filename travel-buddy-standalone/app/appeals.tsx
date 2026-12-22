@@ -218,6 +218,9 @@ export default function AppealsScreen() {
           />
 
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Submit Appeal"
+            accessibilityState={{ busy: Boolean(submitting) }}
             style={[s.submitBtn, (submitting || reason.trim().length < 10) && s.submitBtnDisabled]}
             onPress={submit}
             disabled={submitting || reason.trim().length < 10}

@@ -23,6 +23,7 @@
  * Pure: no network, no storage, no clock. The single exception is a deduped
  * diagnostic for unknown server types — see `setUnknownServerTypeSink`.
  */
+import { resolveRoute } from '../../../components/search/searchRoute.ts';
 import type {
   AreaSearchResult,
   MapSearchResult,
@@ -283,7 +284,7 @@ export function toMapSearchResult(r: UnifiedSearchResultLike): MapSearchResult |
     id: r.id,
     title: r.title,
     subtitle: r.subtitle ?? r.locationPreview ?? undefined,
-    detailRoute: r.destinationRoute ?? undefined,
+    detailRoute: resolveRoute(r) ?? undefined,
   };
   const center = centerFromMetadata(r.metadata);
   const bounds = boundsFromMetadata(r.metadata);
@@ -308,7 +309,8 @@ export function toMapSearchResult(r: UnifiedSearchResultLike): MapSearchResult |
         : null;
     case 'trip':
       return { ...base, type: 'trip', center: center ?? null, bounds: bounds ?? null, stops: null };
-    case 'saved':
+    case 'saved': {
+      const savedKind = savedKindFromMetadata(r.metadata) ?? 'place';
       return {
         ...base,
         type: 'saved',
@@ -319,8 +321,9 @@ export function toMapSearchResult(r: UnifiedSearchResultLike): MapSearchResult |
         // fallback because that is what every save path writes today, and
         // because an `area` result with no bounds degrades into this branch
         // carrying its own kind above.
-        savedKind: savedKindFromMetadata(r.metadata) ?? 'place',
+        savedKind,
       };
+    }
     case 'user':
       return { ...base, type: 'user', center: center ?? null };
     case 'buddy':

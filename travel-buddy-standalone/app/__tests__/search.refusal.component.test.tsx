@@ -29,7 +29,9 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { invalidateDiscoveryCaches } from '../../src/services/discoveryViewerScope.ts';
+import { router } from 'expo-router';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import SearchScreen from '../search.tsx';
 import { searchUnified } from '../../src/services/discovery.ts';
 import { fetchCompassRecommendations } from '../../src/services/compass';
@@ -144,9 +146,14 @@ jest.mock('../../src/components/search/SearchResultCard', () => {
   const React = require('react');
   const { View, Text } = require('react-native');
   return {
-    SearchResultCard: ({ result }: { result: { id: string } }) =>
+    SearchResultCard: ({ result, onActionStateChange }: {
+      result: { id: string; type: string; actionState?: { isSaved?: boolean } };
+      onActionStateChange: (id: string, patch: { isSaved: boolean }) => void;
+    }) =>
       React.createElement(View, { testID: `result-${result.id}` },
         React.createElement(Text, null, result.id),
+        React.createElement(Text, { onPress: () => onActionStateChange(result.id, { isSaved: true }) },
+          result.type + (result.actionState?.isSaved ? ' bookmarked' : ' unmarked')),
       ),
   };
 });
@@ -222,13 +229,36 @@ const PAST_DEBOUNCE = { timeout: 3000 };
 describe('SearchScreen — a refusal is not an empty result set', () => {
   afterEach(() => { jest.clearAllMocks(); });
 
+  it('a bookmark update does not affect another result type with the same ID', async () => {
+    mockSearchUnified.mockResolvedValue({ ok: true, data: {
+      results: ['places', 'hidden_gems'].map(type => ({ type, id: 'shared-id', title: type, actionState: { isSaved: false } })),
+      nextCursor: null, timeLabel: null,
+    } });
+    const view = await render(<SearchScreen />);
+    await fireEvent.press(await view.findByText('hidden_gems unmarked', undefined, PAST_DEBOUNCE));
+    expect(view.getByText('hidden_gems bookmarked')).toBeTruthy();
+    expect(view.getByText('places unmarked')).toBeTruthy();
+  });
+
+  it.each([['Create Event', '/events/create'], ['Post in Pulse', '/create']])(
+    'empty search opens the right composer for %s', async (label, target) => {
+      mockSearchUnified.mockResolvedValue({ ok: true, data: { results: [], nextCursor: null, timeLabel: null } });
+      mockFetchCompass.mockResolvedValueOnce({ ok: true, data: { recommendations: [{ id: 'one', type: 'place', title: 'Coffee shop' }] } });
+      const view = await render(<SearchScreen />);
+      await view.findByText('Coffee shop', undefined, PAST_DEBOUNCE);
+      await fireEvent.press(view.getByText(label));
+      expect(router.push).toHaveBeenCalledTimes(1);
+      expect(router.push).toHaveBeenCalledWith(target);
+    },
+  );
+
   it('OUTAGE: does NOT fire the Compass "no results" fallback for a search that never ran', async () => {
     mockSearchUnified.mockResolvedValue({
       ok: true,
       data: { results: [], nextCursor: null, timeLabel: null, refusal: REFUSAL_NOTHING },
     });
 
-    render(<SearchScreen />);
+    await render(<SearchScreen />);
     await waitFor(() => { expect(mockSearchUnified).toHaveBeenCalled(); }, PAST_DEBOUNCE);
 
     // Give the fallback every chance to fire before asserting it did not.
@@ -258,8 +288,11 @@ describe('SearchScreen — a refusal is not an empty result set', () => {
       data: { results: [], nextCursor: null, timeLabel: null },
     });
 
-    render(<SearchScreen />);
+    await render(<SearchScreen />);
     await waitFor(() => { expect(mockFetchCompass).toHaveBeenCalled(); }, PAST_DEBOUNCE);
+    // The primary search uses device context. The fallback must never
+    // relabel it as a city the traveler explicitly chose in the query.
+    expect(mockFetchCompass.mock.calls[0]![0].city).toBeUndefined();
   });
 
   // ── The partial that carries NO rows ───────────────────────────────────────
@@ -414,4 +447,17 @@ describe('SearchScreen — a partial answer says so, with or without rows', () =
     await waitFor(() => { expect(queryByText('Tap to retry')).not.toBeNull(); }, PAST_DEBOUNCE);
     expect(queryByText(NOTICE_PARTIAL)).toBeNull();
   });
+});
+
+it('clears submitted results without replaying the previous search when the audience changes', async () => {
+  mockSearchUnified.mockClear().mockResolvedValue({
+    ok: true, data: { results: [{ id: 'r1', type: 'place', title: 'Old', actionState: {} }], nextCursor: null },
+  });
+  const view = await render(<SearchScreen />);
+  await waitFor(() => expect(view.queryByTestId('result-r1')).not.toBeNull(), PAST_DEBOUNCE);
+  const before = mockSearchUnified.mock.calls.length;
+  await act(async () => invalidateDiscoveryCaches());
+  expect(view.queryByTestId('result-r1')).toBeNull();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)); });
+  expect(mockSearchUnified).toHaveBeenCalledTimes(before);
 });

@@ -12,6 +12,11 @@ globalThis.require = createRequire(import.meta.url);
 const artifactDir = path.dirname(fileURLToPath(import.meta.url));
 
 const runtimeAssets = [
+  ...["evaluate.py", "pde/__init__.py", "pde/common.py", "pde/ranking.py", "pde/service.py",
+    "whole_trail.py", "funded_options.py", "itinerary/planning.py", "itinerary/bootstrap.py", "pde/handoff.py", "vendor/trips_v1_0_3/planner.py"].map(name => {
+    const asset = "runtime/trips-handoff/" + name;
+    return [asset, asset];
+  }),
   ["src/lib/media/captions/transcribe.py", "transcribe.py"],
   ["../../tools/media-vision/worker.py", "runtime/media-vision/worker.py"],
   ["../../tools/media-vision/model-manifest.json", "runtime/media-vision/model-manifest.json"],
@@ -175,6 +180,7 @@ async function buildAll() {
       index: path.resolve(artifactDir, "src/index.ts"),
       runMediaDerivativeWorker: path.resolve(artifactDir, "src/scripts/runMediaDerivativeWorker.ts"),
       runMediaDerivativeCleanup: path.resolve(artifactDir, "src/scripts/runMediaDerivativeCleanup.ts"),
+      runNotificationWorker: path.resolve(artifactDir, "src/scripts/runNotificationWorker.ts"),
     },
     platform: "node",
     bundle: true,

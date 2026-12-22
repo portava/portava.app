@@ -11,6 +11,7 @@
  * - Cannot delete default collection
  * - Collection CRUD: create, rename, delete
  */
+import { jsonArray, jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -19,7 +20,7 @@ import app from "../app.js";
 import { _setTestClient } from "../lib/http.js";
 
 type Row = Record<string, any>;
-interface FakeTable { rows: Row[]; nextInsertError?: string; nextReadError?: string; }
+interface FakeTable { rows: Row[]; reads?: number; nextInsertError?: string; nextReadError?: string; }
 
 const OWNER_ID   = "11111111-1111-1111-1111-111111111111";
 const OTHER_ID   = "22222222-2222-2222-2222-222222222222";
@@ -67,7 +68,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
       update(patch: Row) { _update = patch; return obj; },
       delete() { _delete = true; return obj; },
       eq(col: string, val: any) {
-        filters.push((r) => r[col] === val);
+        filters.push((r) => (col === "collections.owner_id" ? r.collections?.owner_id : r[col]) === val);
         return obj;
       },
       lt(col: string, val: any) {
@@ -100,10 +101,15 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     }
 
     function filteredRows(): Row[] {
-      return getTable().rows.filter((r) => filters.every((f) => f(r)));
+      let rows = getTable().rows;
+      if (tableName === "collection_items" && _selectCols?.includes("collections!inner(owner_id)")) {
+        rows = rows.map(row => ({ ...row, collections: db.collections.rows.find(c => c.id === row.collection_id) }))
+          .filter(row => row.collections);
+      }
+      return rows.filter((r) => filters.every((f) => f(r)));
     }
 
-    async function resolve(): Promise<{ data: any; error: any }> {
+    async function resolve(): Promise<{ data: any; error: any; count?: number }> {
       const table = getTable();
 
       // DELETE
@@ -158,6 +164,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
       }
 
       // SELECT: a resolved database error must not become an empty read.
+      table.reads = (table.reads ?? 0) + 1;
       if (table.nextReadError) {
         const message = table.nextReadError;
         delete table.nextReadError;
@@ -171,10 +178,11 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
           return 0;
         });
       }
+      const count = rows.length;
       if (_limitN !== null) rows = rows.slice(0, _limitN);
       if (_single)      return { data: rows[0] ?? null, error: null };
       if (_maybeSingle) return { data: rows[0] ?? null, error: null };
-      return { data: rows, error: null };
+      return { data: rows, error: null, count };
     }
 
     return obj;
@@ -246,7 +254,7 @@ describe("Collections & Saves", () => {
     ({ url, close } = await startServer(tables));
     const failed = await fetch(`${url}/api/users/me/collections`, { headers: auth("owner-token") });
     assert.equal(failed.status, 500);
-    const failure = await failed.json();
+    const failure = jsonObject(await failed.json());
     assert.ok(failure && typeof failure === "object" && "error" in failure);
     assert.equal(failure.error, "db_error");
     assert.equal("collections" in failure, false);
@@ -254,7 +262,7 @@ describe("Collections & Saves", () => {
     assert.equal(tables.collection_items.rows.length, 2, "a failed read must preserve saved items");
     const recovered = await fetch(`${url}/api/users/me/collections`, { headers: auth("owner-token") });
     assert.equal(recovered.status, 200);
-    const body = await recovered.json();
+    const body = jsonObject(await recovered.json());
     assert.ok(body && typeof body === "object" && "collections" in body && Array.isArray(body.collections));
     assert.equal(body.collections.length, 1);
     assert.equal(body.collections[0].id, COL_ID);
@@ -271,7 +279,7 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ entity_type: "post", entity_id: ENTITY_ID }),
     });
     assert.equal(res.status, 200, "save should succeed");
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.saved, true, "saved flag should be true");
     assert.ok(body.collectionId, "should return a collectionId");
   });
@@ -302,7 +310,7 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ entity_type: "post", entity_id: ENTITY_ID }),
     });
     assert.equal(res.status, 200, "idempotent save should succeed");
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.saved, true);
   });
 
@@ -331,7 +339,7 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ entity_type: "post", entity_id: ENTITY_ID }),
     });
     assert.equal(res.status, 200);
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.saved, false);
   });
 
@@ -355,6 +363,57 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ name: "Hacked" }),
     });
     assert.equal(res.status, 404, "other user should get 404");
+  });
+
+  it("hydrates one private place page in a single bounded read with no collection details", async () => {
+    const other = "dddddddd-dddd-dddd-dddd-dddddddddddd";
+    const ids = Array.from({ length: 8 }, (_, i) => ENTITY_ID.slice(0, -1) + i);
+    const items: FakeTable = { rows: [
+      { collection_id: COL_ID, entity_type: "place", entity_id: ids[3] },
+      { collection_id: OTHER_ID, entity_type: "place", entity_id: ids[3] },
+      { collection_id: COL_ID, entity_type: "event", entity_id: ids[4] },
+      { collection_id: other, entity_type: "place", entity_id: ids[4] },
+    ] };
+    ({ url, close } = await startServer({
+      collections: { rows: [
+        { id: COL_ID, owner_id: OWNER_ID }, { id: OTHER_ID, owner_id: OWNER_ID },
+        { id: other, owner_id: OTHER_ID },
+      ] },
+      collection_items: items,
+    }));
+    const path = url + "/api/users/me/saves?entity_type=place&entity_ids=" + ids.join(",");
+    const first = await fetch(path, { headers: auth("owner-token") });
+    assert.equal(first.status, 200);
+    assert.match(first.headers.get("cache-control") ?? "", /no-store/);
+    assert.deepEqual(await first.json(), { places: ids.map((id, i) => ({ id, saved: i === 3 })) });
+    assert.equal(items.reads, 1);
+    const second = await fetch(path, { headers: auth("other-token") });
+    assert.deepEqual(await second.json(), { places: ids.map((id, i) => ({ id, saved: i === 4 })) });
+    assert.equal(items.reads, 2);
+    assert.equal((await fetch(path)).status, 401);
+    items.nextReadError = "private database diagnostic";
+    const failed = await fetch(path, { headers: auth("owner-token") });
+    assert.equal(failed.status, 500);
+    assert.doesNotMatch(await failed.text(), /private database diagnostic|places":/);
+    items.rows = Array.from({ length: 257 }, () => ({ ...items.rows[0] }));
+    assert.equal((await fetch(path, { headers: auth("owner-token") })).status, 500);
+  });
+
+  it("rejects ambiguous, unsupported or oversized batches before reading saved items", async () => {
+    const items: FakeTable = { rows: [] };
+    ({ url, close } = await startServer({ collection_items: items }));
+    const many = Array.from({ length: 9 }, (_, i) => ENTITY_ID.slice(0, -1) + i);
+    for (const query of [
+      "entity_type=place&entity_ids=", "entity_type=place&entity_ids=bad",
+      `entity_type=event&entity_ids=${ENTITY_ID}`, `entity_type=place&entity_ids=${many.join(",")}`,
+      `entity_type=place&entity_ids=${ENTITY_ID},${ENTITY_ID.toUpperCase()}`,
+      `entity_type=place&entity_ids=${ENTITY_ID}&entity_id=${ENTITY_ID}`,
+      `entity_type=place&entity_ids=${ENTITY_ID}&entity_ids=${ENTITY_ID}`,
+    ]) {
+      const response = await fetch(url + "/api/users/me/saves?" + query, { headers: auth("owner-token") });
+      assert.equal(response.status, 400, query);
+    }
+    assert.equal(items.reads ?? 0, 0);
   });
 
   // ── GET /users/me/saves reports saved state correctly ────────────────────
@@ -381,9 +440,9 @@ describe("Collections & Saves", () => {
       { headers: auth("owner-token") },
     );
     assert.equal(res.status, 200);
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.saved, true);
-    assert.ok(body.collectionIds.includes(COL_ID));
+    assert.ok(jsonArray(body.collectionIds).includes(COL_ID));
   });
 
   it("GET /users/me/saves returns saved=false when not saved", async () => {
@@ -404,12 +463,67 @@ describe("Collections & Saves", () => {
       { headers: auth("owner-token") },
     );
     assert.equal(res.status, 200);
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.saved, false);
     assert.deepEqual(body.collectionIds, []);
   });
 
   // ── Hashtag save round-trip ───────────────────────────────────────────────
+  it("resolves the owner's saved provider ID separately from the private collection reference", async () => {
+    const other = "99999999-9999-4999-8999-999999999999";
+    ({ url, close } = await startServer({
+      collections: { rows: [{ id: COL_ID, owner_id: OWNER_ID, name: "Saved" }] },
+      collection_items: { rows: [ENTITY_ID, other].map(id => ({
+        id, collection_id: COL_ID, entity_type: "place", entity_id: id, saved_at: "2026-12-17T00:00:00Z",
+      })) },
+      wishlist_places: { rows: [ENTITY_ID, other].map(id => ({
+        id, user_id: id === other ? other : OWNER_ID, place_id: 'legacy-favourite',
+        list_id: '__portava_collection_place_ref_v1__', place_data: { name: id === other ? 'Other label' : 'My viewpoint' },
+      })) },
+    }));
+    const res = await fetch(url + "/api/users/me/collections/" + COL_ID + "/items", { headers: auth("owner-token") });
+    assert.equal(res.status, 200);
+    const body: unknown = await res.json();
+    assert.ok(body && typeof body === 'object' && 'items' in body && Array.isArray(body.items));
+    assert.equal(jsonRows(body.items).length, 2);
+    for (const row of body.items) {
+      const own = row.entityId === ENTITY_ID;
+      assert.equal(row.title, own ? 'My viewpoint' : null);
+      assert.equal(row.placeId, own ? 'legacy-favourite' : null);
+      assert.equal(row.placeKey, own ? 'legacy-favourite' : null);
+    }
+  });
+
+  it("projects the canonical saved hashtag only while the registry still permits it", async () => {
+    const ids = [1, 2, 3, 4, 5].map(n => `aaaaaaaa-0000-4000-8000-00000000000${n}`);
+    ({ url, close } = await startServer({
+      collections: { rows: [{ id: COL_ID, owner_id: OWNER_ID, name: "Saved" }] },
+      collection_items: { rows: ids.map((id, n) => ({
+        id: `item-${n}`, collection_id: COL_ID, entity_type: "hashtag",
+        entity_id: id, saved_at: "2026-12-17T00:00:00Z",
+      })) },
+      hashtags: { rows: [
+        { id: ids[0], slug: "travel", name: "Display name", is_blocked: false },
+        { id: ids[1], slug: "hidden", name: "Hidden", is_blocked: true },
+        { id: ids[2], slug: null, name: "Old name", is_blocked: false },
+        { id: ids[3], slug: "wrong/path", is_blocked: false },
+      ] },
+    }));
+    const res = await fetch(`${url}/api/users/me/collections/${COL_ID}/items`, { headers: auth("owner-token") });
+    assert.equal(res.status, 200);
+    const body: unknown = await res.json();
+    assert.ok(body && typeof body === "object" && "items" in body && Array.isArray(body.items));
+    const items: unknown[] = jsonRows(body.items);
+    assert.equal(items.length, ids.length, "keep the owner's filing even if the preview is withheld");
+    for (const [i, id] of ids.entries()) {
+      const row: unknown = items.find(item =>
+        item && typeof item === "object" && "entityId" in item && item.entityId === id);
+      assert.ok(row && typeof row === "object" && "title" in row && "hashtagSlug" in row, "missing saved reference");
+      assert.equal(row.title, i === 0 ? "#travel" : null);
+      assert.equal(row.hashtagSlug, i === 0 ? "travel" : null);
+    }
+  });
+
   it("hashtag save round-trip — GET /users/me/saved-hashtags returns saved hashtag", async () => {
     ({ url, close } = await startServer({
       collections: {
@@ -438,7 +552,7 @@ describe("Collections & Saves", () => {
       headers: auth("owner-token"),
     });
     assert.equal(res.status, 200);
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.ok(Array.isArray(body.hashtags));
     assert.equal(body.hashtags.length, 1);
     assert.equal(body.hashtags[0].slug, "travel");
@@ -474,7 +588,7 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ name: "Beaches" }),
     });
     assert.equal(createRes.status, 201, "create should return 201");
-    const { collection } = await createRes.json();
+    const collection = jsonObject(jsonObject(await createRes.json()).collection);
     assert.equal(collection.name, "Beaches");
     const newId = collection.id;
 
@@ -484,7 +598,7 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ name: "My Beaches" }),
     });
     assert.equal(patchRes.status, 200);
-    const { collection: patched } = await patchRes.json();
+    const patched = jsonObject(jsonObject(await patchRes.json()).collection);
     assert.equal(patched.name, "My Beaches");
   });
 
@@ -515,7 +629,7 @@ describe("Collections & Saves", () => {
       { headers: auth("owner-token") },
     );
     assert.equal(checkRes.status, 200);
-    const { saved } = await checkRes.json();
+    const { saved } = jsonObject(await checkRes.json());
     assert.ok(saved, "GET /users/me/saves should report saved:true after POST /saves");
   });
 
@@ -552,7 +666,7 @@ describe("Collections & Saves", () => {
       { headers: auth("owner-token") },
     );
     assert.equal(checkRes.status, 200);
-    const { saved } = await checkRes.json();
+    const { saved } = jsonObject(await checkRes.json());
     assert.ok(!saved, "GET /users/me/saves should report saved:false after DELETE /saves");
   });
 
@@ -571,7 +685,7 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ entity_type: "post", entity_id: ENTITY_ID }),
     });
     assert.notEqual(res.status, 200, "should not succeed when collection cannot be created");
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.error, "collection_create_failed", "error code should be collection_create_failed");
     assert.ok(
       typeof body.message === "string" && body.message.length > 0,
@@ -607,7 +721,7 @@ describe("Collections & Saves", () => {
       { headers: auth("owner-token") },
     );
     assert.equal(checkRes.status, 200);
-    const { saved } = await checkRes.json();
+    const { saved } = jsonObject(await checkRes.json());
     assert.ok(!saved, "GET /users/me/saves should report saved:false after a failed POST /saves");
   });
 
@@ -622,7 +736,7 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ entity_type: "post", entity_id: ENTITY_ID, collection_id: UNKNOWN_COL }),
     });
     assert.equal(res.status, 404, "unknown collection should be 404");
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.error, "not_found");
     assert.equal(body.retryWithDefault, true, "hint should be present so client can retry");
   });
@@ -638,7 +752,7 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ entity_type: "trip", entity_id: ENTITY_ID, collection_id: UNKNOWN_COL }),
     });
     assert.equal(firstRes.status, 404);
-    const firstBody = await firstRes.json();
+    const firstBody = jsonObject(await firstRes.json());
     assert.equal(firstBody.retryWithDefault, true);
 
     // Retry without collection_id (simulating what the mobile client does)
@@ -648,7 +762,7 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ entity_type: "trip", entity_id: ENTITY_ID }),
     });
     assert.equal(retryRes.status, 200, "retry to default collection should succeed");
-    const retryBody = await retryRes.json();
+    const retryBody = jsonObject(await retryRes.json());
     assert.equal(retryBody.saved, true, "item should be saved after fallback");
     assert.ok(retryBody.collectionId, "should return a collectionId from default collection");
 
@@ -658,7 +772,7 @@ describe("Collections & Saves", () => {
       { headers: auth("owner-token") },
     );
     assert.equal(checkRes.status, 200);
-    const { saved } = await checkRes.json();
+    const { saved } = jsonObject(await checkRes.json());
     assert.ok(saved, "GET /users/me/saves should report saved:true after fallback save");
   });
 
@@ -688,7 +802,7 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ entity_type: "post", entity_id: ENTITY_ID }),
     });
     assert.notEqual(res.status, 200, "should not succeed when collection_items upsert fails");
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.error, "db_error",
       "error code must be db_error (phase 2), not collection_create_failed (phase 1)");
     assert.ok(
@@ -704,7 +818,7 @@ describe("Collections & Saves", () => {
       { headers: auth("owner-token") },
     );
     assert.equal(checkRes.status, 200);
-    const { saved } = await checkRes.json();
+    const { saved } = jsonObject(await checkRes.json());
     assert.ok(!saved, "GET /users/me/saves should report saved:false after a failed collection_items upsert");
   });
 
@@ -803,7 +917,7 @@ describe("Collections & Saves", () => {
       headers: auth("owner-token"),
     });
     assert.equal(res.status, 500, "should return db_error when item count query fails");
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.error, "db_error", "error code should be db_error not a silent proceed");
   });
 
@@ -840,7 +954,7 @@ describe("Collections & Saves", () => {
       headers: auth("owner-token"),
     });
     assert.equal(res.status, 409, "should return 409 when collection has items and no migration flag");
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.error, "collection_has_items");
     assert.equal(body.itemCount, 2, "itemCount should reflect the number of saved items");
   });
@@ -872,7 +986,7 @@ describe("Collections & Saves", () => {
       headers: auth("owner-token"),
     });
     assert.equal(res.status, 200, "empty collection should delete without confirmation");
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.ok, true);
     assert.equal(body.itemCount, 0);
   });
@@ -910,7 +1024,7 @@ describe("Collections & Saves", () => {
       headers: auth("owner-token"),
     });
     assert.equal(res.status, 200, "deletion with migration should succeed");
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.ok, true);
     assert.equal(body.itemCount, 1, "itemCount should report how many items were migrated");
 
@@ -952,7 +1066,7 @@ describe("Collections & Saves", () => {
       headers: auth("owner-token"),
     });
     assert.equal(res.status, 200, "should succeed even when default collection did not exist");
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.ok, true);
 
     // A default collection should have been created
@@ -999,7 +1113,7 @@ describe("Collections & Saves", () => {
       headers: auth("owner-token"),
     });
     assert.equal(res.status, 200, "should succeed even when item already in default collection");
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.equal(body.ok, true);
   });
 
@@ -1026,7 +1140,7 @@ describe("Collections & Saves", () => {
       body: JSON.stringify({ entity_type: "trip", entity_id: ENTITY_ID }),
     });
     assert.equal(saveRes.status, 200, "save should succeed after corruption re-creates default");
-    const saveBody = await saveRes.json();
+    const saveBody = jsonObject(await saveRes.json());
     assert.equal(saveBody.saved, true, "saved flag should be true");
     assert.ok(saveBody.collectionId, "should return the new default collectionId");
 
@@ -1049,7 +1163,7 @@ describe("Collections & Saves", () => {
       { headers: auth("owner-token") },
     );
     assert.equal(checkRes.status, 200);
-    const checkBody = await checkRes.json();
+    const checkBody = jsonObject(await checkRes.json());
     assert.equal(checkBody.saved, true, "GET /users/me/saves should report saved:true after re-creation");
     assert.ok(
       Array.isArray(checkBody.collectionIds) && checkBody.collectionIds.includes(saveBody.collectionId),
@@ -1071,14 +1185,14 @@ describe("Collections & Saves", () => {
       `${url}/api/users/me/saves?entity_type=post&entity_id=${POST_ID}`,
       { headers: auth("owner-token") },
     );
-    const { saved: postSaved } = await postCheck.json();
+    const { saved: postSaved } = jsonObject(await postCheck.json());
     assert.ok(postSaved, "saved post should report saved:true");
 
     const eventCheck = await fetch(
       `${url}/api/users/me/saves?entity_type=event&entity_id=${POST_ID}`,
       { headers: auth("owner-token") },
     );
-    const { saved: eventSaved } = await eventCheck.json();
+    const { saved: eventSaved } = jsonObject(await eventCheck.json());
     assert.ok(!eventSaved, "same entity_id under different entity_type should report saved:false");
   });
 });

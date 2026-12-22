@@ -142,16 +142,16 @@ export async function fetchCityEvents(
   // date, a tomorrow-morning event sorts correctly by absolute time but
   // LOOKS out of order next to today's later events.
   const { dateFrom, dateTo } = todayBoundsIso();
-  const params = new URLSearchParams({ city, state: 'open', limit: '20', dateFrom, dateTo });
+  const params = new URLSearchParams({ city, state: 'open', limit: '20', dateFrom, dateTo, surface: 'pulse' });
   const r = await fetch(`${base}/api/events?${params}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'x-event-menu-evidence':'1' },
   });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const data = (await r.json()) as { events?: unknown[]; sessionId?: string };
+  const data = (await r.json()) as { events?: unknown[]; sessionId?: string; evidenceResponse?:string };
   const events = (data?.events ?? []).map((e) =>
     mapApiEvent(e as Record<string, unknown>, city, currentCitySlug),
   );
-  return { events, sessionId: data?.sessionId };
+  return { events: data.evidenceResponse ? events.map(event=>({...event,evidenceResponse:data.evidenceResponse})) : events, sessionId: data?.sessionId };
 }
 
 /**

@@ -117,6 +117,7 @@ function ToggleRow({
         {sub && <Text style={s.toggleSub}>{sub}</Text>}
       </View>
       <Switch
+        accessibilityLabel={label}
         value={value}
         onValueChange={onChange}
         trackColor={{ false: color.haze, true: color.signal + '88' }}
@@ -142,6 +143,8 @@ function ChipSelector({
         const active = selected.includes(opt);
         return (
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(active) }}
             key={opt}
             style={[s.chip, active && s.chipActive]}
             onPress={() => onToggle(opt)}
@@ -208,6 +211,8 @@ function SenseSection() {
       <Text style={[s.fieldLabel, { marginTop: space.sm }]}>Presence level</Text>
       {SENSE_PRESENCE_LEVELS.map((p) => (
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: Boolean(sense.presenceLevel === p.key) }}
           key={p.key}
           style={s.radioRow}
           onPress={() => save({ presenceLevel: p.key })}
@@ -309,7 +314,7 @@ export default function CompassPreferencesScreen() {
     return (
       <SafeAreaView style={[s.root, { paddingTop: insets.top }]}>
         <View style={s.header}>
-          <Pressable onPress={() => router.back()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <Text style={s.headerTitle}>Compass Preferences</Text>
@@ -339,7 +344,7 @@ export default function CompassPreferencesScreen() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Compass Preferences</Text>
@@ -401,6 +406,8 @@ export default function CompassPreferencesScreen() {
           <Text style={s.fieldLabel}>Safety preference</Text>
           {SAFETY_PREFERENCES.map((sp) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(safetyPref === sp.key) }}
               key={sp.key}
               style={s.radioRow}
               onPress={() => toggle('safety_preference', sp.key)}
@@ -415,6 +422,8 @@ export default function CompassPreferencesScreen() {
           <Text style={[s.fieldLabel, { marginTop: space.md }]}>Location privacy mode</Text>
           {LOCATION_MODES.map((m) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(locationMode === m.key) }}
               key={m.key}
               style={s.radioRow}
               onPress={() => toggle('location_privacy_mode', m.key)}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,8 +14,8 @@ import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { fetchTrustSettings, updateTrustSetting, type TrustSettingKey } from '../../src/services/trustAdmin';
-import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { ReportQueueGate, FocusedAdminRecord, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
+import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts';
 
 interface SettingSection {
   title: string;
@@ -92,11 +92,13 @@ function SettingRow({
   settingKey,
   value,
   saving,
+  blocked,
   onSave,
 }: {
   settingKey: TrustSettingKey;
   value: number;
   saving: boolean;
+  blocked: boolean;
   onSave: (v: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
@@ -118,6 +120,8 @@ function SettingRow({
         <TextInput
           style={[styles.input, dirty && styles.inputDirty]}
           value={draft}
+          editable={!blocked}
+          accessibilityLabel={label}
           onChangeText={setDraft}
           keyboardType="decimal-pad"
           selectTextOnFocus
@@ -126,11 +130,11 @@ function SettingRow({
           <TouchableOpacity
             style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
             onPress={() => {
-              const n = parseFloat(draft);
-              if (isNaN(n)) { Alert.alert('Error', 'Please enter a valid number'); return; }
+              const n = Number(draft);
+              if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(draft.trim()) || !Number.isFinite(n)) { Alert.alert('Error', 'Please enter a valid number'); return; }
               onSave(n);
             }}
-            disabled={saving}
+            disabled={blocked}
           >
             <Text style={styles.saveBtnText}>{saving ? '…' : 'Save'}</Text>
           </TouchableOpacity>
@@ -141,34 +145,52 @@ function SettingRow({
 }
 
 export default function TrustSettingsScreen() {
+  return <ReportQueueGate queue={SettingsPage}/>;
+}
+function SettingsPage({operator}:ReportQueueProps) {
+  return <FocusedAdminRecord operator={operator}>{context=><SettingsEditor context={context}/>}</FocusedAdminRecord>;
+}
+function SettingsEditor({context}: {context: Required<OwnedApiContext>}) {
   const insets = useSafeAreaInsets();
-  const { isAuthed, loading: sessionLoading } = useSession();
-  useRequireAdmin();
-  const [settings, setSettings]   = useState<Record<string, number>>({});
-  const [loading, setLoading]     = useState(true);
-  const [error, setError]         = useState<string | null>(null);
-  const [saving, setSaving]       = useState<TrustSettingKey | null>(null);
-
-  useEffect(() => {
-    if (sessionLoading) return;
-    if (!isAuthed) { router.replace('/(auth)/sign-in' as any); return; }
+  const [settings, setSettings] = useState<Record<TrustSettingKey,number> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<TrustSettingKey | null>(null);
+  const busy = useRef(false);
+  const load = useCallback(async () => {
+    if (busy.current || !context.isCurrent()) return;
+    busy.current=true;
     setLoading(true);
-    fetchTrustSettings()
-      .then((d) => setSettings(d.settings))
-      .catch((e) => setError(e?.message ?? 'Failed to load settings'))
-      .finally(() => setLoading(false));
-  }, [isAuthed, sessionLoading]);
+    setError(null);
+    try {
+      const result=await fetchTrustSettings(context);
+      if (context.isCurrent()) setSettings(result.settings);
+    } catch {
+      if (context.isCurrent()) setError('Unable to load settings. Check your access and try again.');
+    } finally {
+      busy.current=false;
+      if (context.isCurrent()) setLoading(false);
+    }
+  },[context]);
+  useEffect(()=>{ void load(); },[load]);
 
   const onSave = async (key: TrustSettingKey, value: number) => {
+    if (busy.current || !settings || !context.isCurrent()) return;
+    busy.current=true;
     setSaving(key);
     try {
-      const result = await updateTrustSetting(key, value);
-      setSettings((prev) => ({ ...prev, ...result.settings }));
-      Alert.alert('Saved', `${KEY_LABELS[key]} updated to ${value}`);
-    } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Could not save setting');
+      const result = await updateTrustSetting(key,value,context);
+      if (!context.isCurrent()) return;
+      setSettings(result.settings);
+      Alert.alert('Saved', `${KEY_LABELS[key]} updated to ${result.updated.value}`);
+    } catch {
+      if (context.isCurrent()) {
+        setSettings(null);
+        setError('Unable to confirm this edit. Reload current settings before trying again.');
+      }
     } finally {
-      setSaving(null);
+      busy.current=false;
+      if (context.isCurrent()) setSaving(null);
     }
   };
 
@@ -180,10 +202,11 @@ export default function TrustSettingsScreen() {
     );
   }
 
-  if (error) {
+  if (error || !settings) {
     return (
       <View style={styles.centered} testID="trust-settings-error" accessibilityRole="alert" accessibilityLiveRegion="assertive">
         <Text style={styles.errorText}>{error}</Text>
+        <Pressable onPress={()=>void load()} accessibilityRole="button"><Text>Retry</Text></Pressable>
       </View>
     );
   }
@@ -208,7 +231,8 @@ export default function TrustSettingsScreen() {
               <SettingRow
                 key={k}
                 settingKey={k}
-                value={settings[k] ?? 0}
+                value={settings[k]}
+                blocked={saving !== null}
                 saving={saving === k}
                 onSave={(v) => onSave(k, v)}
               />

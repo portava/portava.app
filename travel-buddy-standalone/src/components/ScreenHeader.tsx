@@ -22,7 +22,7 @@ export function ScreenHeader({
   return (
     <View style={[styles.wrap, { paddingTop: insets.top + space.sm }]}>
       {back && (
-        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.back}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={styles.back}>
           <ChevronLeft size={26} color={color.ink} />
         </Pressable>
       )}

@@ -35,6 +35,7 @@ const CAROL_ID = "cccccccc-0000-0000-0000-000000000003";
 // tables that resolveInteractionPermissions queries plus the Phase 4 tables.
 
 interface FakeState {
+  tagInsertError?: { code: string; message: string };
   posts?: any[];
   users?:                   Record<string, { id: string } | null>;
   profiles?:                Array<Record<string, any>>;
@@ -176,6 +177,7 @@ function makeClient(state: FakeState = {}) {
 
     async function resolveSingle(maybe: boolean) {
       if (upsertPayload) return { data: { id: "upserted-id", ...upsertPayload }, error: null };
+      if (table === "tags" && insertPayload && state.tagInsertError) return { data: null, error: state.tagInsertError };
       if (insertPayload) return { data: { id: "new-id", ...insertPayload }, error: null };
       if (updatePayload) {
         const matched = rows();
@@ -222,7 +224,7 @@ async function startServer(app: Express) {
     const srv = createServer(app);
     srv.listen(0, "127.0.0.1", () => {
       const port = (srv.address() as any).port;
-      resolve({ url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => srv.close(r)) });
+      resolve({ url: `http://127.0.0.1:${port}`, close: () => new Promise<void>((resolve, reject) => srv.close(err => err ? reject(err) : resolve())) });
     });
   });
 }
@@ -1359,5 +1361,51 @@ describe("SEC-01 — follow of private profile blocked when outgoing request alr
     assert.equal(res.status, 400, "must not create a duplicate request when one is already pending");
     const body = await res.json() as any;
     assert.ok(body.error, "error body must have an error code");
+  });
+});
+
+describe("Tag action when consent changes during the write", () => {
+  const input = { source_type: "post", source_id: SOURCE_UUID, tagged_user_id: CAROL_ID };
+  async function submit(tagInsertError: NonNullable<FakeState["tagInsertError"]>, row?: Record<string, unknown>) {
+    const { default: tagsRouter } = await import("../routes/tags.js");
+    _setTestClient(makeClient({
+      users: baseUsers(), profiles: baseProfiles(),
+      posts: [{ id: SOURCE_UUID, author_id: ALICE_ID, visibility: "public" }],
+      tags: row ? [{ ...input, tagger_id: ALICE_ID, ...row }] : [], tagInsertError,
+    }), true);
+    const server = await startServer(makeApp(tagsRouter));
+    try {
+      const response = await fetch(`${server.url}/api/tags`, {
+        method: "POST", headers: { ...bearer("alice-tok"), "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      return { status: response.status, body: await response.json() as any };
+    } finally { await server.close(); }
+  }
+  const duplicate = { code: "23505", message: "duplicate" };
+  const visible = { id: SOURCE_UUID, suppressed: false, status: "approved" };
+  it("does not reveal which choice the recipient made", async () => {
+    const result = await submit({ code: "42501", message: "Recipient requires mutual follows" });
+    assert.equal(result.status, 403);
+    assert.doesNotMatch(JSON.stringify(result.body), /mutual follows/);
+  });
+  it("does not misreport a service permission failure as the recipient's decision", async () => {
+    const result = await submit({ code: "42501", message: "permission denied for table tags" });
+    assert.equal(result.status, 500);
+  });
+  it("never invents consent or a tag ID after a duplicate", async () => {
+    for (const row of [undefined, { ...visible, suppressed: true }, { ...visible, status: "removed" },
+      { ...visible, id: null }, { ...visible, suppressed: null }]) {
+      const result = await submit(duplicate, row);
+      assert.equal(result.status, 409, JSON.stringify(result.body));
+      assert.equal(result.body.tagId, undefined);
+    }
+  });
+  it("preserves pending versus approved on a confirmed retry", async () => {
+    for (const status of ["pending", "approved"]) {
+      const result = await submit(duplicate, { ...visible, status });
+      assert.equal(result.status, status === "pending" ? 202 : 200);
+      assert.deepEqual(result.body, { tagId: SOURCE_UUID, alreadyTagged: true, status });
+    }
   });
 });

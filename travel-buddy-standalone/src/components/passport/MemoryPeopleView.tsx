@@ -15,23 +15,25 @@ export function MemoryPeopleView() {
 function OwnerPeople({ownerId}:{ownerId:string}) {
   const router=useRouter();
   const owner=useRef<MessagingOwnerRequest|null>(null);
-  const [rows,setRows]=useState<PeopleMemory[]>([]);
+  const [page,setPage]=useState<{request:MessagingOwnerRequest;rows:PeopleMemory[]}|null>(null);
+  const rows=page?.rows??[];
+  const hasCurrentPage=()=>page!==null && owner.current===page.request && page.request.isCurrent();
   const [loading,setLoading]=useState(true), [error,setError]=useState<string|null>(null);
   const [editing,setEditing]=useState<PeopleMemory|null>(null);
   const refresh=useCallback(async()=>{
     owner.current?.invalidate();const request=capturePostDestinationOwner();owner.current=request;
-    setRows([]);setEditing(null);setError(null);setLoading(true);
+    setPage(null);setEditing(null);setError(null);setLoading(true);
     if(!request||request.ownerId!==ownerId){setError('Sign in again to view People.');setLoading(false);return;}
     const result=await loadPassportPeople(request);
     if(owner.current!==request||!request.isCurrent())return;
-    setLoading(false);if(result.ok)setRows(result.data);else setError(result.message);
+    setLoading(false);if(result.ok)setPage({request,rows:result.data});else setError(result.message);
   },[ownerId]);
   useFocusEffect(useCallback(()=>{
     void refresh();
     const sub=AppState.addEventListener('change',state=>{
-      if(state==='active')void refresh();else{owner.current?.invalidate();setRows([]);setEditing(null);}
+      if(state==='active')void refresh();else{owner.current?.invalidate();setPage(null);setEditing(null);}
     });
-    return ()=>{sub.remove();owner.current?.invalidate();owner.current=null;setRows([]);setEditing(null);};
+    return ()=>{sub.remove();owner.current?.invalidate();owner.current=null;setPage(null);setEditing(null);};
   },[refresh]));
   const groups=new Map<string,{label:string;memories:PeopleMemory[]}>();
   for(const row of rows)if(row.people.state==='ready')for(const person of row.people.participants){
@@ -45,13 +47,13 @@ function OwnerPeople({ownerId}:{ownerId:string}) {
     <Pressable accessibilityRole="button" onPress={()=>void refresh()}><Text style={s.link}>Refresh people</Text></Pressable>
     {[...groups].map(([id,group])=><View key={id} style={s.section}>
       <Text style={s.heading}>{group.label}</Text>
-      {group.memories.map(row=><Pressable key={row.id} accessibilityRole="button" onPress={()=>{if(row.people.state==='ready')router.push(`/memories/${row.people.resolvedSourceId}` as any);}}><Text style={s.link}>{row.title??'Untitled memory'}</Text></Pressable>)}
+      {group.memories.map(row=><Pressable key={row.id} accessibilityRole="button" onPress={()=>{if(row.people.state==='ready'&&hasCurrentPage())router.push(`/memory/${row.people.resolvedSourceId}` as never);}}><Text style={s.link}>{row.title??'Untitled memory'}</Text></Pressable>)}
     </View>)}
     {!loading&&!error&&groups.size===0&&rows.some(r=>r.people.state==='ready')&&rows.every(r=>r.people.state!=='unavailable')&&<Text>No visible people in your linked albums.</Text>}
     {rows.map(row=><View key={row.id} style={s.section}>
       <Text style={s.heading}>{row.title??'Untitled memory'}</Text>
       <Text>{row.people.state==='unlinked'?'No album linked.':row.people.state==='unavailable'?'People are unavailable for this memory.':row.people.anonymousCount>0?`${row.people.anonymousCount} additional people are private.`:'Linked album'}</Text>
-      {(row.people.state!=='unavailable'||row.people.sourceId)&&<Pressable accessibilityRole="button" accessibilityLabel={`Choose album for ${row.title??'memory'}`} onPress={()=>setEditing(row)}><Text style={s.link}>{row.people.state==='unlinked'?'Link an album':'Change linked album'}</Text></Pressable>}
+      {(row.people.state!=='unavailable'||row.people.sourceId)&&<Pressable accessibilityRole="button" accessibilityLabel={`Choose album for ${row.title??'memory'}`} onPress={()=>{if(hasCurrentPage())setEditing(row);}}><Text style={s.link}>{row.people.state==='unlinked'?'Link an album':'Change linked album'}</Text></Pressable>}
     </View>)}
     {editing&&owner.current?.isCurrent()&&<SourcePicker key={editing.id} row={editing} owner={owner.current} onClose={()=>void refresh()} onChanged={()=>void refresh()}/>}
   </View>;

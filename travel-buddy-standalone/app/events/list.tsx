@@ -113,7 +113,7 @@ export default function EventsScreen() {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Events</Text>
@@ -150,6 +150,8 @@ export default function EventsScreen() {
           const active = datePreset === preset;
           return (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(active) }}
               key={preset}
               style={[styles.chip, active && styles.chipActive]}
               onPress={() => setDatePreset(active && preset !== 'all' ? 'all' : preset)}
@@ -174,6 +176,8 @@ export default function EventsScreen() {
       >
         {STATES.map((s) => (
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(stateFilter === s.key) }}
             key={s.key}
             style={[styles.pill, stateFilter === s.key && styles.pillActive]}
             onPress={() => setStateFilter(s.key)}

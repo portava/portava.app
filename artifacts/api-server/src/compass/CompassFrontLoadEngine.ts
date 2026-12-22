@@ -29,6 +29,7 @@
  *   ✗ Never includes unpublished delayed posts (isDelayedPost && publishEligibleAt > now)
  *   ✗ Never includes content the user is no longer authorised to see
  */
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../lib/logger.js";
 import type { CompassProfile } from "./types.js";
@@ -37,7 +38,7 @@ import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime
 const logger = rootLogger.child({ service: "CompassFrontLoadEngine" });
 import { buildFeed } from "./CompassFeedBuilder.js";
 import { buildCompassContext, defaultSignals } from "./CompassContextEngine.js";
-import { hydrateCompassItems } from "./CompassItemHydrator.js";
+import { hydrateCompassItems, currentCompassSources } from "./CompassItemHydrator.js";
 import { getCachedFeed, setCachedFeed, type CacheBuildContext } from "./CompassCacheEngine.js";
 import { fetchCompassFlags } from "./flags.js";
 
@@ -326,6 +327,21 @@ async function loadTier0(
   return items.filter(isPermitted);
 }
 
+interface FrontloadPrivacy {
+  revision: string;
+  suppressed: ReadonlySet<string>;
+  settings: {
+    use_location: boolean; use_chosen_city: boolean; use_trip_data: boolean; use_saved_items: boolean;
+    show_buddy_recommendations: boolean; show_people_recommendations: boolean;
+  };
+}
+
+function previewFilters(profile: CompassProfile, privacy?: FrontloadPrivacy) {
+  const excluded = new Set([...profile.blockedUserIds, ...profile.blockerUserIds, ...profile.mutedUserIds]);
+  const hidden = new Set([...profile.ignoredItemIds, ...(privacy?.suppressed ?? [])]);
+  return { excluded, hidden, settings: privacy?.settings };
+}
+
 async function loadTier1(
   db: SupabaseClient | null,
   userId: string,
@@ -333,7 +349,10 @@ async function loadTier1(
   rules: Map<string, FrontLoadTier> = new Map(DEFAULT_TIER_RULES as Map<string, FrontLoadTier>),
   networkHint: NetworkHint = 'wifi',
   localHour?: number,
+  privacy?: FrontloadPrivacy,
+  flags: Record<string, boolean> = {},
 ): Promise<FrontLoadItem[]> {
+  const { excluded, hidden, settings } = previewFilters(profile, privacy);
   const items: FrontLoadItem[] = [];
   const now = new Date().toISOString();
   const isCellular = networkHint === 'cellular';
@@ -343,8 +362,14 @@ async function loadTier1(
   if (db) {
     try {
       const signals = defaultSignals(profile, localHour);
+      if (settings?.use_trip_data === false) {
+        signals.activeTripNow = signals.upcomingTripWithin48h = signals.hasFutureTripScheduled = signals.activeBooking = false;
+      }
       const context = buildCompassContext(profile, signals);
-      const items_  = await hydrateCompassItems(db, profile);
+      const items_ = (await hydrateCompassItems(db, profile)).filter(item =>
+        !hidden.has(item.id) && !(item.type === "buddy" && settings?.show_buddy_recommendations === false) &&
+        !(item.type === "user" && settings?.show_people_recommendations === false) &&
+        !flags[`COMPASS_${item.type.toUpperCase()}_SAFETY_BLOCK`]);
       let   feed    = await buildFeed(items_, profile, context, db, null);
       // Cellular: strip video items from the first feed page (no video previews on cellular)
       if (isCellular && feed && typeof feed === 'object' && Array.isArray((feed as any).items)) {
@@ -360,9 +385,8 @@ async function loadTier1(
   // 2. City pulse preview — last 5 published posts from current city
   //    Per-item authz: exclude posts from blocked users and unverified/delayed posts.
   let pulsePreview: unknown[] = [];
-  if (db && profile.currentCity) {
+  if (db && profile.currentCity && !flags.COMPASS_POST_SAFETY_BLOCK) {
     try {
-      const blockedSet = new Set(profile.blockedUserIds ?? []);
       const { data: raw } = await db
         .from("posts")
         .select("id, content, created_at, author_id, post_status, status, visibility, has_video")
@@ -382,7 +406,7 @@ async function loadTier1(
       pulsePreview = ((raw as any[]) ?? [])
         .filter((p: any) =>
           // Authorization: exclude posts from blocked users
-          !blockedSet.has(p.author_id as string) &&
+          !excluded.has(p.author_id) && !hidden.has(p.id) &&
           // Privacy: exclude posts pending delayed-publish
           (!p.post_status || p.post_status === "published") &&
           // Privacy: second gate on visibility, deliberately redundant with the
@@ -431,19 +455,22 @@ async function loadTier2(
   userId: string,
   profile: CompassProfile,
   rules: Map<string, FrontLoadTier> = new Map(DEFAULT_TIER_RULES as Map<string, FrontLoadTier>),
+  privacy?: FrontloadPrivacy,
+  flags: Record<string, boolean> = {},
 ): Promise<FrontLoadItem[]> {
+  const { excluded, hidden, settings } = previewFilters(profile, privacy);
   const items: FrontLoadItem[] = [];
   const now = new Date().toISOString();
 
   // 1. Top upcoming events in current city
   //    Per-item authz: exclude events from blocked users; only published/active events.
   let topEvents: unknown[] = [];
-  if (db && profile.currentCity) {
+  if (db && profile.currentCity && !flags.COMPASS_EVENT_SAFETY_BLOCK) {
     try {
-      const blockedSet = new Set(profile.blockedUserIds ?? []);
       const { data: raw } = await db
         .from("events")
-        .select("id, title, description, starts_at, city, created_at, host_id, state")
+        .select("id, title, description, starts_at, city, created_at, host_id, state, visibility")
+        .eq("visibility", "public")
         .eq("city", profile.currentCity)
         .in("state", ["open", "full", "waitlist"])
         .gt("starts_at", now)
@@ -451,11 +478,11 @@ async function loadTier2(
         .limit(10);
       topEvents = ((raw as any[]) ?? [])
         .filter((e: any) =>
-          !blockedSet.has(e.host_id as string) &&
+          e.visibility === "public" && !excluded.has(e.host_id) && !hidden.has(e.id) &&
           ["open", "full", "waitlist"].includes(e.state as string),
         )
         .slice(0, 3)
-        .map(({ host_id: _h, state: _st, ...rest }: any) => rest);
+        .map(({ id, title, description, starts_at, city, created_at }) => ({ id, title, description, starts_at, city, created_at }));
     } catch { /* non-fatal */ }
   }
   items.push({ type: 'top_events', tier: 2, cachedAt: now, data: topEvents });
@@ -463,9 +490,8 @@ async function loadTier2(
   // 2. Top available buddy profiles. Per-item authz: exclude buddies the user has blocked or who have blocked them.
   //    PAY-074: the item is a CLOSED projection with no money field (topBuddyItem, at the end of this file).
   let topBuddies: unknown[] = [];
-  if (db) {
+  if (db && settings?.show_buddy_recommendations !== false && !flags.COMPASS_BUDDY_SAFETY_BLOCK) {
     try {
-      const blockedSet = new Set(profile.blockedUserIds ?? []);
       const { data: raw } = await db
         .from("buddy_profiles")
         .select("user_id, display_name, tagline, city, average_rating")
@@ -474,7 +500,7 @@ async function loadTier2(
         .order("average_rating", { ascending: false })
         .limit(10);
       topBuddies = ((raw as any[]) ?? [])
-        .filter((b: any) => !blockedSet.has(b.user_id as string))
+        .filter((b: any) => !excluded.has(b.user_id) && !hidden.has(b.user_id))
         .slice(0, 3).map(topBuddyItem);
     } catch { /* non-fatal */ }
   }
@@ -482,7 +508,7 @@ async function loadTier2(
 
   // 3. Saved places (wishlist)
   let savedPlaces: unknown[] = [];
-  if (db) {
+  if (db && settings?.use_saved_items !== false && !flags.COMPASS_PLACE_SAFETY_BLOCK) {
     try {
       const { data } = await db
         .from("discovery_places")
@@ -490,7 +516,7 @@ async function loadTier2(
         .eq("submitted_by", userId)
         .order("created_at", { ascending: false })
         .limit(20);
-      savedPlaces = (data as any[]) ?? [];
+      savedPlaces = (data ?? []).filter(row => !hidden.has(row.id) && !hidden.has(`place:${row.id}`));
     } catch { /* non-fatal */ }
   }
   items.push({ type: 'saved_places', tier: 2, cachedAt: now, data: savedPlaces });
@@ -528,17 +554,19 @@ export async function buildFrontLoadPayload(
   opts: {
     networkHint?: NetworkHint;
     batteryHint?: BatteryHint;
+    tierZeroOnly?: boolean;
+    privacy?: FrontloadPrivacy;
   } = {},
 ): Promise<FrontLoadPayload> {
   const networkHint: NetworkHint = opts.networkHint ?? 'wifi';
   const batteryHint: BatteryHint = opts.batteryHint ?? 'normal';
-  const maxTier = resolveMaxTier(networkHint, batteryHint);
+  let maxTier: FrontLoadTier = opts.tierZeroOnly ? 0 : resolveMaxTier(networkHint, batteryHint);
 
   const builtAt = new Date().toISOString();
 
   // Resolve the traveler's local hour (stored timezone → UTC fallback).
   // Background preload has no client tz offset, so we always use the stored tz.
-  const localHour = db
+  const localHour = db && maxTier > 0
     ? localHourFor(nowUtcInstant(), null, await fetchUserTimezone(db, userId))
     : nowUtcInstant().getUTCHours();
 
@@ -549,6 +577,12 @@ export async function buildFrontLoadPayload(
   // Tier 0 is always live — safety/auth/booking state never cached
   const tier0 = await loadTier0(db, userId, profile, rules);
 
+  const flags = (tier0.find(item => item.type === "feature_flags")?.data ?? {}) as Record<string, boolean>;
+  const { privacy } = opts;
+  if (privacy && (!flags.COMPASS_ENABLED || !flags.COMPASS_FEED_ENABLED || flags.COMPASS_FALLBACK_MODE_ENABLED)) maxTier = 0;
+  const feedProfile = privacy && !privacy.settings.use_location && !privacy.settings.use_chosen_city
+    ? { ...profile, currentCity: null, currentCountry: null } : profile;
+
   // Tier 1–3: cache-backed assembly.
   // Check the cache first; build live and back-fill the cache on a miss.
   // Cache keys are per-user so they are invalidated atomically when the user's
@@ -557,17 +591,23 @@ export async function buildFrontLoadPayload(
   //
   // The network hint is included in the cache key to prevent cellular payloads
   // (which strip video) from being served to wifi clients and vice-versa.
-  const t1Key = `frontload:tier1:${networkHint}`;
-  const t2Key = `frontload:tier2:${networkHint}`;
-  const t3Key = `frontload:tier3:${networkHint}`;
+  // The HTTP path always supplies current audience evidence. Never read
+  // a legacy key for that request, even for a viewer with default preferences.
+  const scope = privacy ? ":v2:" + createHash("sha256").update(JSON.stringify([
+    privacy.revision, Object.entries(flags).sort(), localHour, profile.hasActiveTrip, profile.hasActiveBooking,
+    profile.safeReturnActive, profile.upcomingTripWithin48h, profile.hasFutureTripScheduled,
+  ])).digest("hex") : "";
+  const t1Key = `frontload:tier1:${networkHint}${scope}`;
+  const t2Key = `frontload:tier2:${networkHint}${scope}`;
+  const t3Key = `frontload:tier3:${networkHint}${scope}`;
 
   let tier1: FrontLoadItem[] = [];
   if (maxTier >= 1) {
     const cached = await getCachedFeed<FrontLoadItem[]>(db, userId, t1Key, 'frontload');
-    if (cached) {
+    if (cached && (!privacy || (db && await currentCompassSources(db, userId, null, cached, previewFilters(profile, privacy).excluded)))) {
       tier1 = cached;
     } else {
-      tier1 = await loadTier1(db, userId, profile, rules, networkHint, localHour);
+      tier1 = await loadTier1(db, userId, feedProfile, rules, networkHint, localHour, privacy, flags);
       // Back-fill asynchronously — caller already has the data it needs
       void setCachedFeed(db, userId, cacheBuild, t1Key, 'frontload', tier1);
     }
@@ -576,10 +616,10 @@ export async function buildFrontLoadPayload(
   let tier2: FrontLoadItem[] = [];
   if (maxTier >= 2) {
     const cached = await getCachedFeed<FrontLoadItem[]>(db, userId, t2Key, 'frontload');
-    if (cached) {
+    if (cached && (!privacy || (db && await currentCompassSources(db, userId, null, cached, previewFilters(profile, privacy).excluded)))) {
       tier2 = cached;
     } else {
-      tier2 = await loadTier2(db, userId, profile, rules);
+      tier2 = await loadTier2(db, userId, feedProfile, rules, privacy, flags);
       void setCachedFeed(db, userId, cacheBuild, t2Key, 'frontload', tier2);
     }
   }

@@ -1,0 +1,207 @@
+/**
+ * PlaceReportSheet — close from every step and from the acknowledgement view.
+ *
+ * Accessibility inventory: A11Y-12, the three header close buttons (category
+ * step, details step, "Report received" view) had no name. Mounts the real
+ * sheet with a synthetic place; the moderation service is a spy.
+ *
+ * Dismissal never submits. Both outcomes retain a closing screen.
+ */
+import React from 'react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
+import { PlaceReportSheet } from '../PlaceReportSheet.tsx';
+import { submitModerationReport } from '../../services/moderation.ts';
+
+// NOTE: intentionally exhaustive — moderation.ts imports Supabase which is
+// unsafe under jest-expo.
+jest.mock('../../services/moderation.ts', () => ({
+  ...jest.requireActual('../../services/moderation.ts'),
+  submitModerationReport: jest.fn(),
+}));
+
+// NOTE: intentionally exhaustive — KeyboardAvoidingView internals not needed.
+jest.mock('../ui/KeyboardSafeView.tsx', () => ({
+  KeyboardSafeScrollView: ({ children, style }: any) => {
+    const { View } = require('react-native');
+    return <View style={style}>{children}</View>;
+  },
+}));
+
+const mockSubmit = submitModerationReport as jest.Mock;
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => { resolve = res; });
+  return { promise, resolve };
+}
+
+function modalHost() {
+  const stack: unknown[] = [screen.root];
+  while (stack.length) {
+    const node = stack.pop() as { props?: Record<string, unknown>; children?: unknown[] } | string | null;
+    if (!node || typeof node === 'string') continue;
+    if (typeof node.props?.onRequestClose === 'function') return node as Parameters<typeof fireEvent>[0];
+    stack.push(...(node.children ?? []));
+  }
+  throw new Error('No modal host with onRequestClose');
+}
+
+type Spies = { onClose: jest.Mock; onReported: jest.Mock };
+function sheet(visible: boolean, spies: Spies) {
+  return <PlaceReportSheet visible={visible} onClose={spies.onClose} onReported={spies.onReported} placeId="synthetic-place" placeName="Test Café" />;
+}
+
+async function open() {
+  const spies = { onClose: jest.fn(), onReported: jest.fn() };
+  const view = await render(sheet(true, spies));
+  return { ...spies, view };
+}
+
+const close = () => screen.getByRole('button', { name: 'Close report' });
+
+async function toDetails() {
+  await fireEvent.press(screen.getByTestId('place-report-cat-closed'));
+  await fireEvent.press(screen.getByText('Next'));
+  await screen.findByText('Additional details');
+  await fireEvent.changeText(screen.getByPlaceholderText('Describe the issue…'), 'synthetic place details');
+}
+
+beforeEach(() => { jest.clearAllMocks(); });
+
+describe('PlaceReportSheet — close from each step', () => {
+  it('closes from the category step without reporting', async () => {
+    const spies = await open();
+    expectSeparateAction(close());
+    await fireEvent.press(close());
+    expect(spies.onClose).toHaveBeenCalledTimes(1);
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(spies.onReported).not.toHaveBeenCalled();
+  });
+
+  it('closes from the details step without reporting, and reopens clean', async () => {
+    const spies = await open();
+    await toDetails();
+    expectSeparateAction(close());
+    await fireEvent.press(close());
+    expect(spies.onClose).toHaveBeenCalledTimes(1);
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(spies.onReported).not.toHaveBeenCalled();
+    await spies.view.rerender(sheet(false, spies));
+    await spies.view.rerender(sheet(true, spies));
+    expect(screen.getByText('What\'s the issue with Test Café?')).toBeTruthy();
+    expect(screen.queryByDisplayValue('synthetic place details')).toBeNull();
+  });
+
+  it('the back gesture closes the details step without reporting', async () => {
+    const spies = await open();
+    await toDetails();
+    await fireEvent(modalHost(), 'requestClose');
+    expect(spies.onClose).toHaveBeenCalledTimes(1);
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(spies.onReported).not.toHaveBeenCalled();
+  });
+
+  it('closes from the acknowledgement view, and Done also closes', async () => {
+    mockSubmit.mockResolvedValue({ ok: true });
+    const spies = await open();
+    await toDetails();
+    await fireEvent.press(screen.getByText('Submit report'));
+    await screen.findByText('Report received');
+    expect(spies.onReported).toHaveBeenCalledTimes(1);
+    expectSeparateAction(close());
+    await fireEvent.press(close());
+    expect(spies.onClose).toHaveBeenCalledTimes(1);
+    await spies.view.rerender(sheet(false, spies));
+    await spies.view.rerender(sheet(true, spies));
+    await toDetails();
+    await fireEvent.press(screen.getByText('Submit report'));
+    await screen.findByText('Report received');
+    await fireEvent.press(screen.getByText('Done'));
+    expect(spies.onClose).toHaveBeenCalledTimes(2);
+    expect(mockSubmit).toHaveBeenCalledTimes(2);
+    expect(spies.onReported).toHaveBeenCalledTimes(2);
+  });
+
+  it('closing during a pending submission never shows a stale acknowledgement', async () => {
+    const pending = deferred<{ ok: boolean }>();
+    mockSubmit.mockReturnValueOnce(pending.promise);
+    const spies = await open();
+    await toDetails();
+    const submitting = fireEvent.press(screen.getByText('Submit report'));
+    await waitFor(() => expect(mockSubmit).toHaveBeenCalledTimes(1));
+    // Dismiss with the system back gesture: this path does not depend on the close button's name.
+    await fireEvent(modalHost(), 'requestClose');
+    expect(spies.onClose).toHaveBeenCalledTimes(1);
+    await spies.view.rerender(sheet(false, spies));
+    await act(async () => { pending.resolve({ ok: true }); });
+    await submitting;
+    await spies.view.rerender(sheet(true, spies));
+    expect(screen.queryByText('Report received')).toBeNull();
+    expect(screen.getByText('What\'s the issue with Test Café?')).toBeTruthy();
+    // The submission the person sent still completes once for the caller (existing rule).
+    expect(spies.onReported).toHaveBeenCalledTimes(1);
+  });
+});
+
+it.each(['refused', 'unavailable'])('keeps the closing screen truthful if a place report is %s', async result => {
+  jest.clearAllMocks();
+  const spies = await open();
+  if (result === 'refused') mockSubmit.mockResolvedValueOnce({ ok: false, error: 'private error' });
+  else mockSubmit.mockRejectedValueOnce(new Error('private error'));
+  await toDetails();
+  await fireEvent.press(screen.getByText('Submit report'));
+  expect(screen.queryByText('Report received')).toBeNull();
+  expect(screen.getByText('Report not confirmed')).toBeTruthy();
+  expect(screen.queryByText(/private error/)).toBeNull();
+  expect(spies.onReported).not.toHaveBeenCalled();
+  await fireEvent.press(close());
+  expect(spies.onClose).toHaveBeenCalledTimes(1);
+});
+
+it('a submitted report from a previous opening cannot dismiss a new draft', async () => {
+  jest.clearAllMocks();
+  const pending = deferred<{ ok: boolean }>();
+  mockSubmit.mockReturnValueOnce(pending.promise);
+  const spies = await open();
+  await toDetails();
+  const submitting = fireEvent.press(screen.getByText('Submit report'));
+  await waitFor(() => expect(mockSubmit).toHaveBeenCalledTimes(1));
+  await spies.view.rerender(sheet(false, spies));
+  await spies.view.rerender(sheet(true, spies));
+  await act(async () => { pending.resolve({ ok: true }); });
+  await submitting;
+  expect(spies.onReported).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Report received|Report submitted/)).toBeNull();
+  expect(screen.queryByDisplayValue(/synthetic/)).toBeNull();
+  await toDetails();
+});
+
+it('keeps the selected category, draft and busy submit action identifiable until the receipt arrives', async () => {
+  jest.clearAllMocks();
+  const pending = deferred<{ ok: boolean }>();
+  mockSubmit.mockReturnValueOnce(pending.promise);
+  const spies = await open();
+  const category = () => screen.getByRole('button', { name: 'Place is permanently closed' });
+  expect(category().props.accessibilityState.selected).toBe(false);
+  await fireEvent.press(category());
+  expect(category().props.accessibilityState.selected).toBe(true);
+  await fireEvent.press(screen.getByRole('button', { name: 'Next' }));
+  const box = () => screen.getByLabelText('Additional report details (optional)');
+  await fireEvent.changeText(box(), 'synthetic details');
+  const submit = () => screen.getByRole('button', { name: 'Submit report' });
+  const sending = fireEvent.press(submit());
+  await waitFor(() => expect(mockSubmit).toHaveBeenCalledTimes(1));
+  expect(submit().props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+  expect(box().props.editable).toBe(false);
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+  expect(box().props.value).toBe('synthetic details');
+  expect(spies.onReported).not.toHaveBeenCalled();
+  expect(mockSubmit.mock.calls[0][1]()).toBe(true);
+  await fireEvent.press(close());
+  expect(mockSubmit.mock.calls[0][1]()).toBe(false);
+  await act(async () => { pending.resolve({ ok: true }); });
+  await sending;
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
+  expect(spies.onReported).toHaveBeenCalledTimes(1);
+});

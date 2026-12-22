@@ -257,6 +257,28 @@ router.get("/wishlist", async (req, res) => {
   const sc = await requireUser(req, res);
   if (!sc) return;
 
+  // Older local reminders kept only the UUID. Resolve its saved source
+  // without transferring the owner's whole wishlist or trusting a label.
+  if (req.query.reminderTarget !== undefined) {
+    res.setHeader("Cache-Control", "private, no-store");
+    const parsed = z.string().uuid().safeParse(req.query.reminderTarget);
+    if (!parsed.success) { sendError(res, "invalid_payload", "Invalid reminder target"); return; }
+    const targetId = parsed.data;
+    const limit = 32;
+    const { data, error } = await sc.client.from("wishlist_places")
+      .select("source_kind:place_data->>type")
+      .eq("user_id", sc.user.id).eq("place_id", targetId)
+      .neq("list_id", PROVIDER_REF_LIST).limit(limit + 1);
+    if (error || !Array.isArray(data)) {
+      sendError(res, "degraded_unavailable", "Could not check this saved place.");
+      return;
+    }
+    const kinds = new Set(data.map(row => row.source_kind === "hidden_gem" ? "hidden_gem" : "place"));
+    const kind = data.length > limit || kinds.size > 1 ? "ambiguous" : [...kinds][0] ?? null;
+    res.json({ targetId, kind });
+    return;
+  }
+
   const listId = typeof req.query["list"] === "string" ? req.query["list"] : null;
 
   let query = sc.client

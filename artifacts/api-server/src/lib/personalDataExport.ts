@@ -114,10 +114,10 @@ export const EXPORT_SECTIONS: readonly ExportSection[] = Object.freeze(SECTIONS.
 
 /** Said in the file, so nobody takes the file for more than it is. */
 export const NOT_INCLUDED: readonly string[] = Object.freeze([
-  "Messages. Your conversations are not in this file yet; ask for them through the privacy contact in the privacy policy.",
+  "Messages. Your conversations are not in this file yet, and neither are the chats of your Rent-a-Buddy bookings; ask for them through the privacy contact in the privacy policy.",
   "Photo and video files. Posts, stories, highlights and postcards list their media by link; the files themselves are not inside this download.",
   "What Compass has learned about you. Download that from Compass memory in the app; it is a separate export.",
-  "Location history, safety check-ins, Rent-a-Buddy bookings and payments, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
+  "Location history, safety check-ins, Rent-a-Buddy bookings and payments, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
   "Other people's data, staff notes, and who on the Portava team handled a report or appeal.",
 ]);
 

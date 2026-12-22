@@ -3,36 +3,20 @@
  * Shows approximate area and expiration countdown; refreshes every minute while active.
  * Exact GPS is never shown here. A failed read is "try again", never "ended" (lib/liveShareRecipient.ts).
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, ScrollView,
 } from 'react-native';
-import { MapPin, Clock, MessageCircle, RefreshCw } from 'lucide-react-native'; import { classifyRecipientResponse, type RecipientOutcome } from '../../lib/liveShareRecipient.ts'; import { freshToken } from '../../services/apiToken.ts';
+import { MapPin, Clock, MessageCircle, RefreshCw } from 'lucide-react-native';
+import { areaAgeCopy, classifyRecipientResponse, type RecipientOutcome } from '../../lib/liveShareRecipient.ts';
+import { fetchOwnedApi, type OwnedApiContext } from '../../services/ownedApiRequest.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-
-interface RecipientShareData {
-  shareId: string;
-  status: 'active' | 'stopped' | 'expired';
-  sharingUserName: string;
-  approximateArea: string;
-  expiresAt: string | null;
-  secondsRemaining: number | null;
-}
 
 interface Props {
   shareId: string;
   onMessage?: (userName: string) => void;
-}
-
-function useCountdownSec(secondsRemaining: number | null): number {
-  const [secs, setSecs] = useState(secondsRemaining ?? 0);
-  useEffect(() => {
-    if (secondsRemaining === null) return;
-    setSecs(secondsRemaining);
-    const id = setInterval(() => setSecs((s) => Math.max(0, s - 1)), 1000);
-    return () => clearInterval(id);
-  }, [secondsRemaining]);
-  return secs;
 }
 
 function formatCountdown(secs: number): string {
@@ -42,20 +26,32 @@ function formatCountdown(secs: number): string {
   return m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`;
 }
 
-async function fetchRecipientView(shareId: string): Promise<RecipientOutcome> {
+async function fetchRecipientView(shareId: string, context: OwnedApiContext): Promise<RecipientOutcome & {temporary?: boolean}> {
   try {
-    // the token comes from the shared refresh-first helper (services/apiToken.ts)
-    const token = await freshToken(); if (!token) return { kind: 'error', message: 'Please sign in again to view this live share.' };
-    const base = (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').replace(/\/$/, '');
-    const res = await fetch(`${base}/api/safe-return/live-share/${encodeURIComponent(shareId)}`, {
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    });
+    const res = await fetchOwnedApi(`/api/safe-return/live-share/${encodeURIComponent(shareId)}`, context);
     const data = await res.json().catch(() => null);
-    // 404 = over (expired / stopped / not found) · 403 = not shared with you · 503 / network = try again
-    return classifyRecipientResponse(res.status, data);
-  } catch {
-    return classifyRecipientResponse(null, null);
+    const outcome = classifyRecipientResponse(res.status, data);
+    if (outcome.kind !== 'ok') return {
+      ...outcome, temporary: res.status === 503 && data?.error === 'degraded_unavailable',
+    };
+    const s = outcome.share;
+    if (s.shareId !== shareId || typeof s.sharingUserName !== 'string' ||
+        typeof s.approximateArea !== 'string') return classifyRecipientResponse(null, null);
+    if (s.status === 'stopped' || s.status === 'expired') return ended();
+    const timed = typeof s.expiresAt === 'string' && Number.isFinite(Date.parse(s.expiresAt)) &&
+      s.secondsRemaining !== null && Number.isSafeInteger(s.secondsRemaining) && s.secondsRemaining >= 0;
+    const unlimited = s.expiresAt === null && s.secondsRemaining === null;
+    if (s.status !== 'active' || (!timed && !unlimited)) return classifyRecipientResponse(null, null);
+    return outcome;
+  } catch (error) {
+    const temporary = error instanceof Error &&
+      /^(offline|network request failed|failed to fetch|request timed out\. try again\.)$/i.test(error.message);
+    return {...classifyRecipientResponse(null, null), temporary};
   }
+}
+
+function ended(): RecipientOutcome {
+  return {kind:'ended', message:'The location is no longer available.'};
 }
 
 const REFRESH_MS = 60_000;
@@ -64,32 +60,96 @@ function clockTime(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function LiveShareRecipientView({ shareId, onMessage }: Props) {
+export function LiveShareRecipientView(props: Props) {
+  const scope = usePrivateSurfaceKey();
+  return <RecipientView key={JSON.stringify([scope, props.shareId])} {...props} />;
+}
+
+function RecipientView({ shareId, onMessage }: Props) {
   const [outcome, setOutcome] = useState<RecipientOutcome | null>(null);
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [updatedAt, setUpdatedAt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const data: RecipientShareData | null = outcome?.kind === 'ok' ? outcome.share : null;
-  const secs = useCountdownSec(data?.secondsRemaining ?? null);
+  const [secs, setSecs] = useState<number | null>(null);
+  const open = useRef(false);
+  const pending = useRef<AbortController | null>(null);
+  const deadline = useRef<number | null>(null);
+
+  const retire = useCallback((result: RecipientOutcome | null) => {
+    pending.current?.abort();
+    pending.current = null;
+    deadline.current = null;
+    setRefreshing(false);
+    setRefreshFailed(false);
+    setSecs(null);
+    setOutcome(result);
+  }, []);
 
   const load = useCallback(async (silent: boolean) => {
-    if (silent) setRefreshing(true); else setOutcome(null);
-    const r = await fetchRecipientView(shareId);
-    setRefreshing(false);
-    if (silent && r.kind === 'error') { setRefreshFailed(true); return; } // keep the last area, say it is not fresh
+    if (!open.current || pending.current) return;
+    const owner = captureMessagingOwnerRequest();
+    if (!owner) {
+      retire({kind:'error', message:'Please sign in again to view this live share.'});
+      return;
+    }
+    const request = new AbortController();
+    pending.current = request;
+    if (silent) setRefreshing(true);
+    else setOutcome(null);
+    const started = Date.now();
+    const result = await fetchRecipientView(shareId, {owner, signal:request.signal});
+    if (pending.current !== request || !open.current) return;
+    pending.current = null;
+    if (!owner.isCurrent()) { retire(null); return; }
+    // TM-SR-03 permits a labelled last area during a temporary outage.
+    // A refusal, a different viewer or an expired grant discards it.
+    if (silent && result.kind === 'error' && result.temporary &&
+        (deadline.current === null || Date.now() < deadline.current)) {
+      setRefreshing(false);
+      setRefreshFailed(true);
+      return;
+    }
+    if (result.kind !== 'ok') { retire(result); return; }
     setRefreshFailed(false);
-    setOutcome(r);
-    if (r.kind === 'ok') setUpdatedAt(Date.now());
-  }, [shareId]);
+    const now = Date.now();
+    const { expiresAt, secondsRemaining } = result.share;
+    // A delayed refresh cannot extend the time granted to the previous view.
+    if (deadline.current !== null && deadline.current <= now) { retire(ended()); return; }
+    deadline.current = expiresAt === null || secondsRemaining === null ? null
+      : Math.min(Date.parse(expiresAt), started + secondsRemaining * 1000);
+    if (deadline.current !== null && deadline.current <= now) { retire(ended()); return; }
+    setSecs(deadline.current === null ? null : Math.ceil((deadline.current - now) / 1000));
+    setRefreshing(false);
+    setOutcome(result);
+    setUpdatedAt(now);
+  }, [shareId, retire]);
 
-  useEffect(() => { load(false); }, [load]);
+  usePrivateFocusEffect(useCallback(() => {
+    open.current = true;
+    void load(false);
+    return () => { open.current = false; retire(null); };
+  }, [load, retire]));
 
-  const active = data?.status === 'active';
+  const active = outcome?.kind === 'ok';
   useEffect(() => {
     if (!active) return;
-    const iv = setInterval(() => { load(true); }, REFRESH_MS);
+    const iv = setInterval(() => { void load(true); }, REFRESH_MS);
     return () => clearInterval(iv);
   }, [active, load]);
+
+  useEffect(() => {
+    if (!active || deadline.current === null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function tick() {
+      if (deadline.current === null) return;
+      const left = deadline.current - Date.now();
+      if (left <= 0) { retire(ended()); return; }
+      setSecs(Math.ceil(left / 1000));
+      timer = setTimeout(tick, Math.min(left, 1000));
+    }
+    tick();
+    return () => clearTimeout(timer);
+  }, [active, outcome, retire]);
 
   if (!outcome) {
     return (
@@ -103,7 +163,7 @@ export function LiveShareRecipientView({ shareId, onMessage }: Props) {
   if (outcome.kind !== 'ok') {
     return (
       <View style={styles.center} testID={`live-share-${outcome.kind}`}>
-        <Text style={styles.errorText}>
+        <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="assertive">
           {outcome.kind === 'ended' ? `This live share has ended. ${outcome.message}` : outcome.message}
         </Text>
         {outcome.kind === 'error' && (
@@ -116,13 +176,12 @@ export function LiveShareRecipientView({ shareId, onMessage }: Props) {
   }
 
   const share = outcome.share;
-  const expired = share.status !== 'active' || (share.secondsRemaining !== null && secs <= 0);
-
+  const age = areaAgeCopy(share, Date.now());
   return (
     <ScrollView contentContainerStyle={styles.root} testID="live-share-view">
-      <View style={[styles.card, expired && styles.cardExpired]}>
+      <View style={styles.card}>
         <View style={styles.iconRow}>
-          <MapPin size={28} color={expired ? color.mute : color.deep} />
+          <MapPin size={28} color={color.deep} />
         </View>
 
         <Text style={styles.userName}>{share.sharingUserName}</Text>
@@ -132,29 +191,24 @@ export function LiveShareRecipientView({ shareId, onMessage }: Props) {
           <MapPin size={14} color={color.mute} />
           <Text style={styles.areaText}>{share.approximateArea}</Text>
         </View>
+        {age && <Text style={styles.label} testID="live-share-area-age">{age}</Text>}
 
-        {expired ? (
-          <Text style={styles.expiredText}>This share has ended.</Text>
-        ) : (
-          <View style={styles.countdownRow}>
-            <Clock size={14} color={color.deep} />
-            <Text style={styles.countdown}>{share.secondsRemaining === null ? 'Sharing until they stop' : `Ends in ${formatCountdown(secs)}`}</Text>
-          </View>
-        )}
+        <View style={styles.countdownRow}>
+          <Clock size={14} color={color.deep} />
+          <Text style={styles.countdown}>{secs === null ? 'Sharing until they stop' : `Ends in ${formatCountdown(secs)}`}</Text>
+        </View>
 
-        {!expired && (
-          <Pressable style={styles.refreshRow} onPress={() => load(true)} disabled={refreshing} accessibilityRole="button" accessibilityLabel="Refresh">
-            {refreshing ? <ActivityIndicator size="small" color={color.deep} /> : <RefreshCw size={13} color={color.deep} />}
-            <Text style={styles.refreshText}>
-              {refreshFailed && updatedAt
-                ? `Couldn't refresh · showing the area from ${clockTime(updatedAt)}`
-                : updatedAt ? `Updated ${clockTime(updatedAt)} · Refresh` : 'Refresh'}
-            </Text>
-          </Pressable>
-        )}
+        <Pressable style={styles.refreshRow} onPress={() => { void load(true); }}
+          disabled={refreshing} accessibilityRole="button" accessibilityLabel={refreshFailed ? `Refresh. Showing the area from ${clockTime(updatedAt)}` : 'Refresh'}
+          accessibilityState={{disabled:refreshing, busy:refreshing}}>
+          {refreshing ? <ActivityIndicator size="small" color={color.deep} /> : <RefreshCw size={13} color={color.deep} />}
+          <Text style={styles.refreshText}>{refreshFailed
+            ? `Couldn't refresh · showing the area from ${clockTime(updatedAt)}`
+            : `Updated ${clockTime(updatedAt)} · Refresh`}</Text>
+        </Pressable>
 
-        {!expired && onMessage && (
-          <Pressable style={styles.messageBtn} onPress={() => onMessage(share.sharingUserName)}>
+        {onMessage && (
+          <Pressable accessibilityRole="button" style={styles.messageBtn} onPress={() => onMessage(share.sharingUserName)}>
             <MessageCircle size={16} color="#fff" />
             <Text style={styles.messageBtnText}>Message {share.sharingUserName}</Text>
           </Pressable>
@@ -179,7 +233,6 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised, borderRadius: radius.lg,
     borderWidth: 1, borderColor: color.haze, padding: space.xl, alignItems: 'center', gap: space.md,
   },
-  cardExpired: { opacity: 0.7 },
   iconRow: { marginBottom: space.sm },
   userName: { ...t.bodyStrong, color: color.ink, fontSize: 18 },
   label: { ...t.small, color: color.mute, fontSize: 13 },
@@ -189,7 +242,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg, paddingVertical: space.sm,
   },
   areaText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
-  expiredText: { ...t.small, color: color.mute, fontStyle: 'italic' },
   countdownRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   countdown: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
   refreshRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },

@@ -62,6 +62,9 @@ export function MissedCheckinPrompt({ visible, session, onDismiss, onSafe, onExt
 
             {/* Level 0+ actions */}
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="I'm Safe"
+              accessibilityState={{ busy: Boolean(loading === 'safe') }}
               style={[styles.btn, styles.btnPrimary, loading === 'safe' && styles.btnDisabled]}
               onPress={handleSafe}
               disabled={!!loading}
@@ -73,6 +76,9 @@ export function MissedCheckinPrompt({ visible, session, onDismiss, onSafe, onExt
             </Pressable>
 
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Extend 15 minutes"
+              accessibilityState={{ busy: Boolean(loading === 'extend') }}
               style={[styles.btn, styles.btnSecondary, loading === 'extend' && styles.btnDisabled]}
               onPress={handleExtend}
               disabled={!!loading}

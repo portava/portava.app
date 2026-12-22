@@ -47,7 +47,7 @@ export const TRIP_ENGINE_VERSIONS = {
   TravelTimeProvider: "straight-line/fastest-mode.2026-09-12",
   TripDepartureAssumptions: "static-bands.2026-09-12",
   TripFeasibilityEngine: "2026-09-09.1",
-  TripFreedomEngine: "2026-09-12.1",
+  TripFreedomEngine: "2026-12-12.1",
   TripHealth: "2026-09-12.2",
   TripOperationalPhase: "2026-09-12.1",
   TripTodayProjection: "2026-09-12.2",

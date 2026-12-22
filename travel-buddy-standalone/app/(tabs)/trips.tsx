@@ -28,12 +28,13 @@ import { useMyTrips, usePendingTripInvites } from '../../src/hooks/useBackend';
 import { useUnreadCounts } from '../../src/hooks/useMessaging';
 import { color, space, radius, type as t, shadow, avatar, icon } from '../../src/theme/tokens';
 import { acceptTripInvite, declineTripInvite, type TripInvite } from '../../src/services/trips';
-import { addEventToTrip } from '../../src/services/events';
+import { addEventToTrip, getEvent } from '../../src/services/events';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { classifyInviteAcceptError } from '../../src/lib/inviteCardGoneHandler';
 import { formatTripDateRange } from '../../src/lib/tripDateFormat';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
-import { useSnapshotCache } from '../../src/hooks/useSnapshotCache';
-import type { TripRow } from '../../src/services/trips';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { _clearSnapshot } from '../../src/hooks/snapshotCacheUtils';
 import { CachedImage } from '../../src/components/CachedImage';
 import { AvatarImage } from '../../src/components/ui/DisplayMediaImage';
 import { useBlockedIds } from '../../src/context/BlockedIdsContext';
@@ -69,24 +70,41 @@ function MeetupsShortcut({ count }: { count: number }) {
   );
 }
 
-function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void }) {
+function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone: () => void; isCurrent: () => boolean }) {
+  const submitting = React.useRef(false);
+  const mounted = React.useRef(true);
+  React.useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const current = () => mounted.current && isCurrent();
   const [busy, setBusy] = React.useState<'accept' | 'decline' | null>(null);
   const [tripGone, setTripGone] = React.useState(false);
   const [inviteCoverErr, setInviteCoverErr] = React.useState(false);
   const { blockedIds, blockerIds } = useBlockedIds();
 
   async function handle(action: 'accept' | 'decline') {
+    if (!current() || submitting.current) return;
+    if (!invite.invitationRevision) {
+      Alert.alert('Refresh invitations', 'Pull down to refresh before responding.');
+      return;
+    }
+    submitting.current = true;
     setBusy(action);
     try {
       if (action === 'accept') {
-        await acceptTripInvite(invite.tripId);
+        await acceptTripInvite(invite.tripId, invite.invitationRevision, current);
+        if (!current()) return;
         onDone();
         router.push(`/trip/${invite.tripId}` as any);
       } else {
-        await declineTripInvite(invite.tripId);
+        await declineTripInvite(invite.tripId, invite.invitationRevision, current);
+        if (!current()) return;
         onDone();
       }
     } catch (e: unknown) {
+      if (!current()) return;
+      submitting.current = false;
       if (action === 'accept' && classifyInviteAcceptError(e) === 'gone') {
         setTripGone(true);
         setBusy(null);
@@ -167,7 +185,7 @@ function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void
           <View style={styles.inviteActions}>
             <Pressable
               style={[styles.inviteBtn, styles.inviteBtnDecline]}
-              onPress={() => handle('decline')}
+              onPress={() => { void handle('decline'); }}
               disabled={busy !== null}
               accessibilityLabel="Decline trip invite"
               accessibilityRole="button"
@@ -179,7 +197,7 @@ function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void
             </Pressable>
             <Pressable
               style={[styles.inviteBtn, styles.inviteBtnAccept]}
-              onPress={() => handle('accept')}
+              onPress={() => { void handle('accept'); }}
               disabled={busy !== null}
               accessibilityLabel="Accept trip invite"
               accessibilityRole="button"
@@ -196,23 +214,29 @@ function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void
   );
 }
 
-function PendingInvitesSection({ onAccepted }: { onAccepted: () => void }) {
-  const { invites, reload } = usePendingTripInvites();
+function PendingInvitesSection({ onAccepted, inbox }: {
+  onAccepted: () => void;
+  inbox: ReturnType<typeof usePendingTripInvites>;
+}) {
+  const { invites, reload, error, isCurrent } = inbox;
 
   const now = useTripWindowClock(invites);
   const currentInvites = invites.filter(invite => !tripWindowEnded(invite, now));
+  if (error) return <Pressable accessibilityRole="button" onPress={reload}>
+    <Text>{error} Try again</Text>
+  </Pressable>;
   if (!currentInvites.length) return null;
 
   async function handleDone() {
     await reload();
-    onAccepted();
+    if (isCurrent()) onAccepted();
   }
 
   return (
     <View style={styles.inviteSection}>
       <Text style={styles.inviteSectionTitle}>Trip Invites</Text>
       {currentInvites.map((inv) => (
-        <InviteCard key={inv.tripId} invite={inv} onDone={handleDone} />
+        <InviteCard key={inv.invitationRevision ?? inv.tripId} invite={inv} isCurrent={isCurrent} onDone={handleDone} />
       ))}
     </View>
   );
@@ -221,42 +245,89 @@ function PendingInvitesSection({ onAccepted }: { onAccepted: () => void }) {
 type TripsTab = 'trips' | 'events';
 
 function TripsScreen() {
-  const { configured, isAuthed } = useSession();
+  const { configured, isAuthed, userId } = useSession();
   const live = configured && isAuthed;
   const { data: realTrips, loading, error, reload } = useMyTrips({ enabled: live });
+  const inbox = usePendingTripInvites(live);
   const { meetups: meetupCount } = useUnreadCounts();
   const [layoverOpen, setLayoverOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TripsTab>('trips');
 
   // "Add event to trip" mode — entered when the event detail screen pushes
   // /trips?addEventId=…; the user picks a trip and we attach the event to it.
-  const { addEventId, addEventTitle } = useLocalSearchParams<{ addEventId?: string; addEventTitle?: string }>();
-  const [addTarget, setAddTarget] = useState<{ id: string; title: string } | null>(null);
+  const { addEventId, menuResponse } = useLocalSearchParams<{
+    addEventId?: string; menuResponse?: string;
+  }>();
+  type Selection = { id: string; response?: string };
+  const [addTarget, setAddTarget] = useState<Selection | null>(null);
+  const [preview, setPreview] = useState<{ target: Selection; title: string | null } | null>(null);
   const [addBusy, setAddBusy] = useState(false);
   React.useEffect(() => {
-    if (typeof addEventId === 'string' && addEventId.length > 0) {
-      setAddTarget({ id: addEventId, title: typeof addEventTitle === 'string' ? addEventTitle : '' });
+    if (addEventId == null) return;
+    // Consume once so returning to this tab cannot revive a cancelled selection.
+    router.setParams({ addEventId: undefined, addEventTitle: undefined, menuResponse: undefined });
+    if (live && typeof addEventId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(addEventId)) {
+      setActiveTab('trips');
+      setAddTarget({ id: addEventId, response: typeof menuResponse === 'string' ? menuResponse : undefined });
+    } else {
+      setAddTarget(null);
     }
-  }, [addEventId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [addEventId, menuResponse, live]);
 
+  // Do not copy event names into the URL or trust a title supplied by a link.
+  const revision = React.useRef(0);
+  usePrivateFocusEffect(useCallback(() => {
+    const current = ++revision.current;
+    const isCurrent = () => current === revision.current;
+    if (addTarget && live) {
+      void getEvent(addTarget.id, addTarget.response, { isCurrent }).catch(() => null).then(result => {
+        if (!isCurrent()) return;
+        const event = result?.ok ? result.data : null;
+        const allowed = event?.id === addTarget.id && !('locked' in event && event.locked) &&
+          !('isPrivate' in event && event.isPrivate) && typeof event.title === 'string';
+        setPreview({ target: addTarget, title: allowed ? event.title.trim() || 'Event' : null });
+      });
+    }
+    return () => {
+      revision.current++;
+      setPreview(null);
+    };
+  }, [addTarget, live]));
+  const eventTitle = preview?.target === addTarget ? preview.title : undefined;
+
+  const addingEvent = React.useRef(false);
+  const mounted = React.useRef(false);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const handlePickTripForEvent = useCallback(async (tripId: string) => {
-    if (!addTarget || addBusy) return;
+    if (!addTarget || !eventTitle || addingEvent.current) return;
+    const current = revision.current;
+    addingEvent.current = true;
     setAddBusy(true);
     try {
-      const res = await addEventToTrip(addTarget.id, tripId);
-      if (res.ok) {
-        const title = addTarget.title || 'Event';
+      const res = await addEventToTrip(addTarget.id, tripId, addTarget.response);
+      if (current !== revision.current) return;
+      if (res.ok && res.data?.tripId === tripId && res.data.planItemId) {
+        const title = eventTitle;
+        const message = res.data.alreadyAdded
+          ? `“${title}” is already on this trip’s plan.`
+          : `“${title}” was added to this trip’s plan.`;
+        const viewPlan = () => {
+          if (mounted.current) router.push(`/plan/${encodeURIComponent(tripId)}`);
+        };
         setAddTarget(null);
         // react-native-web's Alert.alert is a no-op — without this branch the
         // add silently succeeds with zero visible feedback (looks "broken")
         // on web. window.confirm gives the same View trip / Done choice.
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          if (window.confirm(`“${title}” is now on this trip's plan.\n\nView trip now?`)) {
-            router.push(`/trip/${tripId}` as any);
+          if (window.confirm(`${message}\n\nView plan?`)) {
+            viewPlan();
           }
         } else {
-          Alert.alert('Added to trip', `“${title}” is now on this trip's plan.`, [
-            { text: 'View trip', onPress: () => router.push(`/trip/${tripId}` as any) },
+          Alert.alert('Trip plan', message, [
+            { text: 'View plan', onPress: viewPlan },
             { text: 'Done', style: 'cancel' },
           ]);
         }
@@ -269,52 +340,31 @@ function TripsScreen() {
         }
       }
     } finally {
+      addingEvent.current = false;
       setAddBusy(false);
     }
-  }, [addTarget, addBusy]);
+  }, [addTarget, eventTitle]);
   const insets = useSafeAreaInsets();
   const bottomInset = useLayoverAwareBottomInset();
   const navScrollHandler = useNavBarScrollHandler();
   const { largeHeaderStyle, compactBarStyle, compactBarInteractive } = useCollapsingHeader();
   const { markFirstContent, epoch } = useScreenTiming('Trips');
 
-  // Stale-while-revalidate: pre-paint the trip list from the previous session's
-  // snapshot while the network fetch is in-flight.
-  const { snapshot: tripsSnapshot, save: saveTripsSnapshot, clear: clearTripsSnapshot } = useSnapshotCache<TripRow[]>('trips');
-
-  // Track whether the initial network load has completed — once true, live data
-  // (even empty) always wins over the snapshot so stale trips are never sticky.
-  const [tripsLoadedOnce, setTripsLoadedOnce] = useState(false);
+  // Membership can change between sessions. Retire this viewer's legacy copy
+  // without reading it. Only the current /trips/me response can supply cards.
   React.useEffect(() => {
-    if (live && !loading && !tripsLoadedOnce) setTripsLoadedOnce(true);
-  }, [live, loading]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Use snapshot only while the initial load is in-flight. Once any response
-  // arrives (even empty) live data always wins — no stale trips left on screen.
-  const tripSource = tripsLoadedOnce ? realTrips : (tripsSnapshot ?? realTrips);
-  const now = useTripWindowClock(tripSource);
-  const displayTrips = tripSource.filter(trip => !tripWindowEnded(trip, now));
+    if (live && userId) _clearSnapshot(AsyncStorage, 'trips', userId);
+  }, [live, userId]);
+  const now = useTripWindowClock(realTrips);
+  const displayTrips = realTrips.filter(trip => !tripWindowEnded(trip, now));
 
   useFocusEffect(useCallback(() => {
     postCompassFrontloadEvent({ eventType: 'navigation', screen: 'trips' }).catch(() => {});
   }, []));
 
-  // Persist trip list to snapshot after each successful load.
-  // Save even on empty arrays so a genuinely-empty list clears the old snapshot.
   React.useEffect(() => {
-    if (live && !loading && !error) {
-      saveTripsSnapshot(realTrips);
-    }
-  }, [live, realTrips, loading, error, saveTripsSnapshot]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Perf timing: before first load, fire when snapshot has data;
-  // after first load, fire only when live data is present.
-  React.useEffect(() => {
-    const hasContent = tripsLoadedOnce
-      ? realTrips.length > 0
-      : realTrips.length > 0 || (tripsSnapshot?.length ?? 0) > 0;
-    if (hasContent) markFirstContent();
-  }, [epoch, tripsLoadedOnce, realTrips.length > 0, (tripsSnapshot?.length ?? 0) > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (realTrips.length) markFirstContent();
+  }, [epoch, realTrips.length, markFirstContent]);
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
@@ -346,7 +396,7 @@ function TripsScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={loading && displayTrips.length > 0}
-                onRefresh={() => { clearTripsSnapshot(); reload(); }}
+                onRefresh={() => { void reload(); void inbox.reload(); }}
                 tintColor={color.signal}
               />
             }
@@ -394,15 +444,18 @@ function TripsScreen() {
                 </View>
               </Pressable>
 
-              {live && <PendingInvitesSection onAccepted={reload} />}
+              {live && <PendingInvitesSection inbox={inbox} onAccepted={reload} />}
               {live && addTarget && (
                 <View style={styles.addBanner}>
                   <Briefcase size={16} color={color.signal} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.addBannerTitle} numberOfLines={1}>
-                      Add {addTarget.title ? `“${addTarget.title}”` : 'this event'} to a trip
+                      {eventTitle === undefined ? 'Checking event…' : eventTitle === null ? 'Event unavailable' : `Add “${eventTitle}” to a trip`}
                     </Text>
-                    <Text style={styles.addBannerSub}>Tap one of your trips below to add it.</Text>
+                    {eventTitle ? <Text style={styles.addBannerSub}>Tap one of your trips below to add it.</Text> : null}
+                    {eventTitle === null && <Pressable accessibilityRole="button" onPress={() => setAddTarget({ ...addTarget })}>
+                      <Text style={styles.addBannerSub}>Try again</Text>
+                    </Pressable>}
                   </View>
                   {addBusy
                     ? <ActivityIndicator size="small" color={color.signal} />
@@ -414,7 +467,7 @@ function TripsScreen() {
                 </View>
               )}
               {live ? (
-                <LiveTrips
+                addTarget && !eventTitle ? null : <LiveTrips
                   trips={displayTrips}
                   loading={loading && displayTrips.length === 0}
                   error={error}
@@ -708,9 +761,10 @@ const styles = StyleSheet.create({
 });
 
 export default function Trips() {
+  const scope = usePrivateSurfaceKey();
   return (
     <ScreenErrorBoundary>
-      <TripsScreen />
+      <TripsScreen key={scope} />
     </ScreenErrorBoundary>
   );
 }

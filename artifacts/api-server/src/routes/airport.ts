@@ -5915,8 +5915,8 @@ async function landsideAdmissionOr409(sc: any, res: any, session: LayoverSession
 // POST /:id/stops/from-recommendation refuses a card whose served status is not
 // available (BLOCKED, SUPERSEDED, EXPIRED, STALE) with 409
 // RECOMMENDATION_UNAVAILABLE, the status, its reason code and its fixed
-// sentence. With layover_recommendation_status_enabled OFF, or for a card that
-// carries no status, nothing is read and nothing is refused here.
+// sentence. With status publishing off no status details are returned. A stored
+// refusal still applies, and a classified card must prove current availability.
 // ═══════════════════════════════════════════════════════════════════════════
 import { storedStatusProjector, storedRowIsAvailable } from "../services/layover/LayoverRecommendationStatus.js";
 
@@ -5935,10 +5935,10 @@ async function endedOverviewPersisted(sc: any): Promise<OverviewPersistOutcome> 
   return { ok: false, reason: "reason" in p ? p.reason : "session_ended" };
 }
 
-/** The plan-add's status gate. TRUE = the card may be added (available, or unclassified). */
+/** A disabled projection cannot turn a withheld or unsafe recommendation into an addable stop. */
 async function recommendationAvailabilityOr409(sc: any, res: any, sessionId: string, rec: Record<string, unknown>): Promise<boolean> {
   const served = (await storedStatusProjector(sc, sessionId, [rec]))(rec);
-  if (storedRowIsAvailable(served)) return true;
+  if (storedRowIsAvailable(served, rec)) return true;
   logger.info({ sessionId, status: served.status, statusReason: served.statusReason }, "recommendation add refused: RECOMMENDATION_UNAVAILABLE");
   res.status(409).json({ error: "conflict", message: served.statusExplanation ?? "This idea is not available.", reason: "RECOMMENDATION_UNAVAILABLE", status: served.status, statusReason: served.statusReason ?? null });
   return false;

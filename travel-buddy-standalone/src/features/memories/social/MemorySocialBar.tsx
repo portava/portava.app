@@ -8,7 +8,8 @@
  *           is `/memory/saved`. A refused save rolls back and says so.
  *   Share — opens MemoryShareSheet (the server gate, then a Telegraph reference).
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Bookmark, BookmarkCheck, Share2 } from 'lucide-react-native';
 import { color, space, type as t } from '../../../theme/tokens.ts';
@@ -18,8 +19,9 @@ import { saveMemory, unsaveMemory } from '../../../services/memorySocial.ts';
 import type { Memory } from '../../../services/memories.ts';
 import { MemoryShareSheet } from './MemoryShareSheet.tsx';
 
-export function MemorySocialBar({ memory, isOwner }: { memory: Memory; isOwner: boolean }) {
-  const like = useMemoryLike(memory.id, memory.likeCount ?? 0, memory.likedByMe ?? false);
+export function MemorySocialBar({ memory, isOwner, access }: { memory: Memory; isOwner: boolean; access: MemoryDetailAccess }) {
+  const like = useMemoryLike(memory.id, memory.likeCount ?? 0, memory.likedByMe ?? false, access);
+  const savingNow = useRef(false);
   const [saved, setSaved] = useState(memory.savedByMe ?? false);
   const [saving, setSaving] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -27,16 +29,19 @@ export function MemorySocialBar({ memory, isOwner }: { memory: Memory; isOwner: 
   useEffect(() => { setSaved(memory.savedByMe ?? false); }, [memory.id, memory.savedByMe]);
 
   const toggleSave = useCallback(async () => {
-    if (saving) return;
+    if (savingNow.current || !access.isCurrent()) return;
+    savingNow.current = true;
     const was = saved;
     setSaving(true);
     setSaved(!was);
-    const res = was ? await unsaveMemory(memory.id) : await saveMemory(memory.id);
+    const res = await (was ? unsaveMemory : saveMemory)(memory.id, access);
+    savingNow.current = false;
+    if (!access.isCurrent()) return;
     setSaving(false);
     if (res.ok) { setSaved(res.savedByMe); return; }
     setSaved(was);
-    Alert.alert(was ? 'Could not remove from saved' : 'Could not save', res.message);
-  }, [saving, saved, memory.id]);
+    Alert.alert(was ? 'Could not remove from saved' : 'Could not save', 'Reload this Memory to check its saved status.');
+  }, [access, saved, memory.id]);
 
   return (
     <View style={s.row}>
@@ -64,7 +69,7 @@ export function MemorySocialBar({ memory, isOwner }: { memory: Memory; isOwner: 
       ) : null}
       <Pressable
         testID="memory-share-open"
-        onPress={() => setShareOpen(true)}
+        onPress={() => access.isCurrent() && setShareOpen(true)}
         style={s.action}
         accessibilityRole="button"
         accessibilityLabel="Share this memory"
@@ -73,7 +78,7 @@ export function MemorySocialBar({ memory, isOwner }: { memory: Memory; isOwner: 
         <Share2 size={20} color={color.ink} />
         <Text style={s.label}>Share</Text>
       </Pressable>
-      <MemoryShareSheet visible={shareOpen} memoryId={memory.id} onClose={() => setShareOpen(false)} />
+      {shareOpen && <MemoryShareSheet memoryId={memory.id} access={access} onClose={() => setShareOpen(false)} />}
     </View>
   );
 }

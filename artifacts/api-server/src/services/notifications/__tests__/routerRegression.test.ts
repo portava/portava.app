@@ -42,13 +42,26 @@ const golden = JSON.parse(readFileSync(join(here, "routerDecisionGolden.main.jso
 
 const INTENDED = new Set(["airport|layover.return.start_heading_back", "airport|layover.return.leave_now", "airport|layover.return.get_help", /* 2026-10-17, census-telegraph T254 (W5S.1): circle.need_help_host_alert is §19 P0 SAFETY (urgent) but its name matched "circle", so the Compass gate held it in quiet hours (quiet_hours_active) even with the recipient's safety_override ON. NotificationRouter now maps every attentionLadder P0_SAFETY event to emergency_safety; the other five P0 types (safe_return.* x4, telegraph.sos) already matched by name, so this is the ONLY type that re-routes, and only its quiet+override push changes (src/test/p0SafetyCompassRouting.test.ts). */ "safe_return|circle.need_help_host_alert"]);
 
-let decisions: Decision[] = [];
-before(async () => { decisions = await runRouterMatrix(NotificationRouter as any, _setTestFetch, TEMPLATES); });
+/** Templates added after main's golden was taken. The golden cannot know them, and a row of theirs would shift every later row's index, so they are kept out of the comparison and reviewed in src/test/p0SafetyCompassRouting.test.ts. */ const SINCE_GOLDEN = ["rent_buddy.safety_alert_open", "rent_buddy.off_app_case_open"]; const ON_MAIN = TEMPLATES.filter((t) => !SINCE_GOLDEN.includes(t.eventType)); let decisions: Decision[] = [];
+let comparable: Decision[] = [];
+/** 4387 (2026-12-18) records the provider's ticket on an accepted push. Main's golden predates it: these two
+ *  fields are removed for the comparison and checked on their own below. Nothing else is removed. */
+const TICKET = { pushTicketAccepted: true, pushTicketIds: ["r", "r"] };
+before(async () => {
+  decisions = await runRouterMatrix(NotificationRouter as any, _setTestFetch, ON_MAIN);
+  // The provider expiry (`ttl`, review repair 2 of 2026-12-19) is on every message now and main's golden predates it:
+  // it is removed from the sent messages for the comparison and checked on its own below. Nothing else is removed.
+  comparable = decisions.map((d) => ({ ...d, sent: (d.sent as any[]).map(({ ttl: _ttl, ...message }) => message), attempts: (d.attempts as any[]).map((a) => {
+    if (!a.metadata) return a;
+    const { pushTicketAccepted: _a, pushTicketIds: _i, ...metadata } = a.metadata;
+    return { ...a, metadata };
+  }) }));
+});
 
 describe("LAY-4a regression review: the shared router routes every unrelated type exactly as on main", () => {
   it("the matrix covers every template and every category the router maps", () => {
     const types = new Set(decisions.map((d) => typeOf(d.key)));
-    for (const t of TEMPLATES) assert.ok(types.has(`${t.category}|${t.eventType}`), `${t.category}|${t.eventType} not exercised`);
+    assert.deepEqual(TEMPLATES.slice(-SINCE_GOLDEN.length).map((t) => t.eventType), SINCE_GOLDEN); for (const t of ON_MAIN) assert.ok(types.has(`${t.category}|${t.eventType}`), `${t.category}|${t.eventType} not exercised`);
     for (const c of ["safety", "moderation", "trip", "booking", "message", "social", "compass", "discovery", "airport", "admin"]) {
       assert.ok([...types].some((t) => t.startsWith(`${c}|`)), `category ${c} not exercised`);
     }
@@ -56,7 +69,7 @@ describe("LAY-4a regression review: the shared router routes every unrelated typ
   });
 
   it("every non-layover category|eventType reproduces main's decisions (golden digest)", () => {
-    const now = digestByType(decisions);
+    const now = digestByType(comparable);
     const changed = Object.keys(golden.digests).filter((t) => golden.digests[t] !== now[t]);
     const unintended = changed.filter((t) => !INTENDED.has(t));
     assert.deepEqual(unintended, [], `routing changed for unrelated types: ${unintended.join(", ")}`);
@@ -64,9 +77,30 @@ describe("LAY-4a regression review: the shared router routes every unrelated typ
   });
 
   it("…and the three actionable layover return warnings are the ONLY types that changed", () => {
-    const now = digestByType(decisions);
+    const now = digestByType(comparable);
     const changed = Object.keys(golden.digests).filter((t) => golden.digests[t] !== now[t]).sort();
     assert.deepEqual(changed, [...INTENDED].sort());
+  });
+
+  it("the provider's ticket is recorded on every accepted push, and nowhere else", () => {
+    let accepted = 0;
+    for (const d of decisions) for (const a of d.attempts as any[]) {
+      const ticket = Object.fromEntries(Object.entries(a.metadata ?? {}).filter(([k]) => k in TICKET));
+      const sent = a.channel === "push" && a.status === "sent";
+      assert.deepEqual(ticket, sent ? { ...TICKET, pushTicketIds: d.sent.map(() => "r") } : {}, d.key);
+      if (sent) accepted++;
+    }
+    assert.ok(accepted > 1000, `accepted ${accepted}`);
+  });
+
+  it("every sent message carries the provider expiry: whole seconds inside the type's own lifetime (a call 45 s, nothing over 30 minutes)", () => {
+    let messages = 0;
+    for (const d of decisions) for (const m of d.sent as Array<{ ttl?: unknown }>) {
+      const limit = d.key.split("|")[3] === "call.incoming" ? 45 : 30 * 60;
+      assert.ok(typeof m.ttl === "number" && Number.isInteger(m.ttl) && m.ttl >= 0 && m.ttl <= limit, `${d.key}: ttl ${String(m.ttl)}`);
+      messages++;
+    }
+    assert.ok(messages > 1000, `messages ${messages}`);
   });
 
   it("the rollout switch changes nothing for any non-layover type, even with a capable device registered", () => {

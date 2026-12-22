@@ -1,0 +1,48 @@
+J46  Last call protects ordinary applicants and one walk-up seat
+scoring: scored   tags: last-call, partial-group, seat-count, eligibility   requirements: R-60, R-61, R-62
+
+   1. t=10  P request @S party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | P:2:pending
+      L upcoming/open rev 1 seats 0/3 free 3 | pending [] waitlist [] | no parties
+   2. t=11  host approve @S target="P" [intent h1]
+      -> ok | approved for 2
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats)
+      L upcoming/open rev 1 seats 0/3 free 3 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   3. t=12  A request @S party=2 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 2 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      L upcoming/open rev 1 seats 0/3 free 3 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   4. t=13  B request @S party=1 checkpoint=1 [intent b1]
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:1:capacity_denied
+      L upcoming/open rev 1 seats 0/3 free 3 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   5. t=150  Q request @L party=1 checkpoint=1 [intent q1]
+      -> ok | pending for 1 | next wait_host
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:1:capacity_denied
+      L upcoming/open rev 1 seats 0/3 free 3 | pending [Q] waitlist [] | Q:1:pending
+      note: An ordinary manual application on the last-call outing.
+   6. t=170  host lastcall_release @L
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:1:capacity_denied
+      L upcoming/open rev 1 seats 0/3 free 3 | pending [Q] waitlist [] | Q:1:pending
+   7. t=170  system lastcall_issue @L
+      -> ok | issued [B] suppressed {"A":"no_whole_party_fit"}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:1:capacity_denied
+      L upcoming/open rev 1 seats 0/3 free 3 | pending [Q] waitlist [] | Q:1:pending
+      offers B->L:1:valid<176 job queued provider 0
+      note: Three places, one protected for the pending applicant and one for walk-ups: room for one. The pair gets no offer.
+   8. t=171  Q withdraw @L [intent q2]
+      -> ok | withdrawn for 1 | next none
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:1:capacity_denied
+      L upcoming/open rev 1 seats 0/3 free 3 | pending [] waitlist [] | Q:1:withdrawn
+      offers B->L:1:valid<176 job queued provider 0
+   9. t=172  system lastcall_issue @L
+      -> ok | issued [A] suppressed {}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:1:capacity_denied
+      L upcoming/open rev 1 seats 0/3 free 3 | pending [] waitlist [] | Q:1:withdrawn
+      offers B->L:1:valid<176 job queued provider 0 A->L:2:valid<178 job queued provider 0
+      note: The applicant left: room for two. A was never issued an offer for this denial, so one is issued now; B is not issued a second.

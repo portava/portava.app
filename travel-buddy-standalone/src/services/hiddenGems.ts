@@ -4,8 +4,11 @@
  * Typed fetch helpers for all Hidden Gems endpoints.
  * Pattern: same as tripCrewLocation.ts / passportStamps.ts.
  */
+import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryRequest, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 import { supabase } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { gemSubmissionKey, type GemSubmissionKeys } from '../lib/gems/submissionKey.ts';
 import { normalizeGuideProfile, normalizeGemVisitOutcomes, type GemVisitOutcomes } from './hiddenGemsMappers.ts';
 import type {
   GemState,
@@ -36,6 +39,7 @@ export type GemVerificationLevel =
 export type GemStatus = 'pending' | 'active' | 'hidden' | 'merged';
 
 export interface HiddenGem {
+  recommendationId?: string;
   id: string;
   name: string;
   category: GemCategory;
@@ -115,9 +119,13 @@ async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) throw new Error('Gem access changed. Please refresh.');
+  const reading = (options.method ?? 'GET') === 'GET';
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
+    ...(reading ? { cache: 'no-store' as const } : {}),
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -125,6 +133,7 @@ async function apiFetch<T>(
     },
   });
   const json = await res.json();
+  if (reading && !isCurrentDiscoveryScope(scope)) throw new Error('Gem access changed. Please refresh.');
   if (!res.ok) throw Object.assign(new Error((json as any).message ?? `HTTP ${res.status}`), { status: res.status, code: (json as any).error as string | undefined }); // status/code: TM-social PLAT-F37 (409 duplicate vs 403 vs outage)
   return json as T;
 }
@@ -134,6 +143,7 @@ async function apiFetch<T>(
 function mapGem(r: any): HiddenGem {
   return {
     id:                    r.id,
+    ...(typeof r.recommendationId === "string" ? { recommendationId: r.recommendationId } : {}),
     name:                  r.name,
     category:              r.category,
     city:                  r.city,
@@ -180,6 +190,8 @@ function normalizeGemConfidence(raw: any): GemConfidence | null {
 
 export interface ListGemsOptions {
   city?: string;
+  /** ISO-3166-1 alpha-2: opt-in country scope (destination guide). */
+  countryCode?: string;
   neighborhood?: string;
   category?: GemCategory;
   layoverSafe?: boolean;
@@ -194,6 +206,7 @@ export interface ListGemsOptions {
 export async function listGems(opts: ListGemsOptions = {}): Promise<HiddenGem[]> {
   const params = new URLSearchParams();
   if (opts.city)              params.set('city', opts.city);
+  if (opts.countryCode)       params.set('countryCode', opts.countryCode);
   if (opts.neighborhood)      params.set('neighborhood', opts.neighborhood);
   if (opts.category)          params.set('category', opts.category);
   if (opts.layoverSafe)       params.set('layoverSafe', '1');
@@ -225,7 +238,7 @@ export async function getGem(
   };
 }
 
-/** Submit a new gem. */
+/** Submit a new gem. Pass the form's `keys` so that sending the same gem again returns the one already created. */
 export async function submitGem(input: {
   name: string;
   category: GemCategory;
@@ -263,9 +276,9 @@ export async function submitGem(input: {
   crowdLevel?: string;
   /** UUID of the trip to attach this gem to at submission time (optional). */
   tripId?: string;
-}): Promise<HiddenGem> {
+}, keys?: GemSubmissionKeys): Promise<HiddenGem> {
   const data = await apiFetch<{ gem: any }>('/api/hidden-gems', {
-    method: 'POST',
+    method: 'POST', ...(keys ? { headers: { 'Idempotency-Key': gemSubmissionKey(keys, input) } } : {}),
     body: JSON.stringify(input),
   });
   return mapGem(data.gem);
@@ -322,8 +335,16 @@ export async function reportGem(
   gemId: string,
   reason: string,
   notes?: string,
+  session?: MessagingOwnerRequest,
 ): Promise<{ ok: boolean; alreadyReported: boolean }> {
-  return apiFetch(`/api/hidden-gems/${gemId}/report`, {
+  const path = `/api/hidden-gems/${encodeURIComponent(gemId)}/report`;
+  if (session) {
+    const response = await fetchOwnedApi(path, { owner: session, method: 'POST', body: { reason, notes } });
+    if (!response.ok) throw new Error('The gem report could not be confirmed.');
+    const receipt = await response.json();
+    return { ok: receipt?.ok === true && typeof receipt.alreadyReported === 'boolean', alreadyReported: receipt?.alreadyReported === true };
+  }
+  return apiFetch(path, {
     method: 'POST',
     body: JSON.stringify({ reason, notes }),
   });

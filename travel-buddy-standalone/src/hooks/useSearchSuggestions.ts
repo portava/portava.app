@@ -6,7 +6,7 @@ import { tripSearchType, useTripSearchMinute } from './useTripSearchMinute.ts';
  *  - 250ms debounce; in-flight request aborted when a newer keystroke lands.
  *  - Previous groups stay rendered while the next request runs (progressive),
  *    so the panel never flashes empty mid-typing.
- *  - 60s in-memory LRU cache (60 entries) keyed by query + coarse coords, so
+ *  - 60s in-memory LRU cache (60 entries) keyed by query + city + coarse coords, so
  *    backspacing over a word re-renders instantly with zero network.
  *  - Stale-response guard: only the latest request may commit state.
  */
@@ -52,6 +52,9 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
   const latKey = lat != null ? Math.round(lat * 100) / 100 : null;
   const lngKey = lng != null ? Math.round(lng * 100) / 100 : null;
 
+  const region = JSON.stringify([city ?? null, latKey, lngKey]);
+  const [shownRegion, setShownRegion] = useState(region);
+
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
@@ -65,7 +68,7 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
       return;
     }
 
-    const key = `${trimmed}|${latKey ?? ''}|${lngKey ?? ''}`;
+    const key = JSON.stringify([trimmed, region]);
     if (earlierMinute.current !== minute) {
       earlierMinute.current = minute;
       setGroups(previous => previous.filter(group => !tripSearchType(group.type)));
@@ -76,6 +79,7 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
       cacheRef.current.delete(key);
       cacheRef.current.set(key, cached);
       seqRef.current++;
+      setShownRegion(region);
       setGroups(cached.groups);
       setLoading(false);
       setRefused(false); setIncomplete(cached.incomplete);
@@ -130,6 +134,7 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
           if (oldest == null) break;
           cache.delete(oldest);
         }
+        setShownRegion(region);
         setGroups(res.groups);
         setLoading(false);
       } else if (!res.aborted) {
@@ -141,10 +146,11 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [trimmed, enabled, latKey, lngKey, city, lat, lng, minute]);
+  }, [trimmed, enabled, region, city, lat, lng, minute]);
 
   // Abort any in-flight request on unmount
   useEffect(() => () => { abortRef.current?.abort(); }, []);
 
-  return { groups, loading, refused, incomplete };
+  // Keep progressive suggestions only within the same location.
+  return { groups: shownRegion === region ? groups : [], loading, refused, incomplete };
 }

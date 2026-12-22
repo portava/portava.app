@@ -70,7 +70,7 @@ const voiceKey = (uid: string) => `post-media/${uid}/voice/1700000000000.m4a`;
 const voiceUrl = (uid: string) =>
   `${SB}/storage/v1/object/public/post-media/${uid}/voice/1700000000000.m4a`;
 /** One of our objects whose path names no owner — must NOT be refused. */
-const UNATTRIBUTABLE = "post-media/generated-visuals/event/hero.m4a";
+const UNATTRIBUTABLE = "post-media/voice/1700000000000.m4a";
 
 function payload(url: string) {
   return {

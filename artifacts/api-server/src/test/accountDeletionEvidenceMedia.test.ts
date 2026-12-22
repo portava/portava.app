@@ -83,6 +83,7 @@ function makeClient(opts: {
       upsert(v: any) { q._op = "upsert"; q._values = v; return q; },
       insert(v: any) { q._op = "insert"; q._values = v; return q; },
       eq(c: string, v: any) { q._filters.push(["eq", c, v]); return q; },
+      is(c: string, v: any) { q._filters.push(["is", c, v]); return q; },
       neq(c: string, v: any) { q._filters.push(["neq", c, v]); return q; },
       not(c: string, op: string, v: any) { q._filters.push(["not", c, op, v]); return q; },
       lte(c: string, v: any) { q._filters.push(["lte", c, v]); return q; },
@@ -181,10 +182,16 @@ describe("account deletion — intel_evidence media objects", () => {
     );
 
     // The bucket comes from the reference, not from a default: these two went to
-    // post-media because that is what the key said.
+    // post-media because that is what the key said. The upload wrote copies that
+    // no reference names, and they go with it.
     assert.deepEqual(removedIn(c, POST_MEDIA_BUCKET).sort(), [
+      `${USER_ID}/1756600000000.feed.jpg`,
       `${USER_ID}/1756600000000.jpg`,
+      `${USER_ID}/1756600000000.thumb.jpg`,
+      `${USER_ID}/1756600000001.feed.jpg`,
       `${USER_ID}/1756600000001.mp4`,
+      `${USER_ID}/1756600000001.mp4.poster.jpg`,
+      `${USER_ID}/1756600000001.thumb.jpg`,
     ]);
 
     // And the step reports what it found, so a receipt can show it.

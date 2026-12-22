@@ -34,6 +34,7 @@ const mockLC = jest.fn();
 const mockLCUpdate = jest.fn();
 const mockLCCreate = jest.fn();
 const mockReviews = jest.fn();
+const mockReviewHold = jest.fn();
 const mockApprove = jest.fn();
 const mockReject = jest.fn();
 const mockRisk = jest.fn();
@@ -47,6 +48,7 @@ jest.mock('../../../src/services/rentABuddyAdmin', () => ({
   updateLaunchControl: (...a: unknown[]) => mockLCUpdate(...a),
   createLaunchControl: (...a: unknown[]) => mockLCCreate(...a),
   listAdminReviews: (...a: unknown[]) => mockReviews(...a),
+  holdServiceReview: (...a: unknown[]) => mockReviewHold(...a),
   approveReview: (...a: unknown[]) => mockApprove(...a),
   rejectReview: (...a: unknown[]) => mockReject(...a),
   getAdminRiskReview: (...a: unknown[]) => mockRisk(...a),
@@ -115,6 +117,21 @@ describe('launch controls', () => {
 });
 
 describe('review moderation', () => {
+  it('shows an approved blind contribution as hidden and records the selected eligibility hold', async () => {
+    const review = {id: 'review-held', booking_id: 'booking-held', role: 'traveler', rating: 3, body: 'Visited the museum', moderation_status: 'approved',
+      is_public: false, releasePolicy: {version: 'rab-review-v1.0'}, created_at: '2040-01-02T10:00:00Z'};
+    mockReviews.mockImplementation(async (tab: string) => ({ok: true, data: {reviews: tab === 'approved' ? [review] : [], total: tab === 'approved' ? 1 : 0}}));
+    mockReviewHold.mockResolvedValue({ok: true});
+    const ui = await render(<AdminReviews />);
+    await fireEvent.press(await ui.findByText('Approved'));
+    await ui.findByText('Hidden');
+    expect(ui.queryByText('Public')).toBeNull();
+    await fireEvent.changeText(ui.getByLabelText('Reason for eligibility investigation'), 'attendance case 42');
+    await fireEvent.press(ui.getByText('Investigate attendance'));
+    await waitFor(() => expect(mockReviewHold).toHaveBeenCalledWith('review-held','attendance','attendance case 42'));
+    await waitFor(() => expect(mockReviews).toHaveBeenCalledTimes(3));
+  });
+
   it('A3 approve calls the route and re-reads', async () => {
     mockReviews.mockResolvedValue({ ok: true, data: { reviews: [{
       id: 'rv1', booking_id: 'bk-12345678', reviewer_id: 't', reviewee_id: 'b', role: 'traveler', rating: 5,

@@ -21,3 +21,20 @@ it('shows the actual issued mark only after the live read and rechecks permissio
   expect(screen.queryByLabelText('Verify Portava recording stamp ' + stamp.code)).toBeNull();
  } finally { alert.mockRestore(); }
 });
+
+it('ends a pending inspection when the badge is removed and never alerts on the next screen', async () => {
+  const inspect = jest.fn();
+  const read = jest.mocked(readRecordingStamp);
+  const item = { ...stamp, targetType:'story' as const };
+  let finish!: (stamp: typeof item) => void;
+  read.mockResolvedValueOnce(item).mockImplementationOnce(() => new Promise(done => { finish = done; }));
+  const alert = jest.spyOn(Alert,'alert').mockImplementation(() => {});
+  try {
+    const view = await render(<RecordingStampBadge targetType="story" targetId="id" onInspectChange={inspect} />);
+    await fireEvent.press(await screen.findByLabelText('Verify Portava recording stamp ' + stamp.code));
+    await view.unmount();
+    await act(async () => { finish(item); });
+    expect(alert).not.toHaveBeenCalled();
+    expect(inspect.mock.calls).toEqual([[true],[false]]);
+  } finally { alert.mockRestore(); }
+});

@@ -21,12 +21,15 @@
  *   event full + no waitlist → "Full — no waitlist"
  *   attendeeActions.canRsvp → RSVP dropdown (open/started; not banned)
  */
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
+import { recordCardEvidence } from '../../src/services/eventMenuEvidence';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
-  StyleSheet, Alert, Image, Share, ActionSheetIOS, Platform, Linking,
-  Animated,
+  StyleSheet, Alert, Image, ActionSheetIOS, Platform, Linking,
+  Animated, Modal,
 } from 'react-native';
+import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { openMapsNavigation } from '../../src/lib/maps';
@@ -40,7 +43,7 @@ import {
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon.tsx';
 import {
   getEvent,
-  saveEvent, unsaveEvent, shareEvent, reportEvent, addEventToTrip,
+  saveEvent, unsaveEvent, reportEvent, addEventToTrip,
   buildRentBuddyCtaUrl, shouldShowRentBuddyCta,
   getEventReminders, createEventReminder, deleteEventReminder,
   type EventDetail, type EventRsvpStatus, type EventReminder,
@@ -77,7 +80,7 @@ import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
 import { PlaceInfoSection } from '../../src/components/place/PlaceInfoSection';
 import { getVenueInfoByCoords, clearVenueInfoCache, getCanonicalPlace, type VenueContactInfo } from '../../src/services/places';
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
-import { canonicalUrl } from '../../src/constants/canonicalUrl';
+import { shareEventLink } from '../../src/lib/shareEventLink.ts';
 import { readFeedSession } from '../../src/lib/feedAttribution.ts'; import { openableTicketLink } from '../../src/lib/ticketLink.ts';
 
 /**
@@ -143,12 +146,23 @@ function openMap(locationName: string | null, lat: number | null, lng: number | 
 }
 
 export default function EventDetailScreen() {
+  const scope = usePrivateSurfaceKey();
+  const params = useLocalSearchParams<EventDetailParams>();
+  // A warm screen may retain attendee-only content only for the original
+  // viewer and the original route. Never pair it with a new menu receipt.
+  const key = JSON.stringify([scope, params.id, params.tripId, params.sessionId, params.menuResponse, params.share]);
+  return <EventDetail key={key} params={params} />;
+}
+
+type EventDetailParams = { id: string; tripId?: string; sessionId?: string; menuResponse?: string; share?: string };
+
+function EventDetail({ params }: { params: EventDetailParams }) {
   const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
-  const { id, tripId: tripIdParam, sessionId: rawFeedSession, share: shareToken } = // `share`: the token a shared link carries (handleShare below) — PLAT-F29
-    useLocalSearchParams<{ id: string; tripId?: string; sessionId?: string; share?: string }>();
+  const { id, tripId: tripIdParam, sessionId: rawFeedSession, menuResponse, share: shareToken } = params;
   // Present only when this screen was opened from a feed card; null for deep
   // links, notifications and search. See src/lib/feedAttribution.ts.
+  const evidence = typeof menuResponse === 'string' ? menuResponse : undefined;
   const feedSessionId = readFeedSession(rawFeedSession);
   const { userId } = useSession();
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
@@ -163,7 +177,17 @@ export default function EventDetailScreen() {
   const [showDashboard, setShowDashboard] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [showRsvpMenu, setShowRsvpMenu] = useState(false);
-  const [isSaved, setIsSaved] = useState(false);
+  const rsvpFocus = useMenuFocusReturn(showRsvpMenu);
+  const dismissRsvpMenu = () => { rsvpFocus.request(); setShowRsvpMenu(false); };
+  const [isSaved, setIsSaved] = useState<boolean | null>(null);
+  const saving = useRef(false);
+  const [hiding, setHiding] = useState(false);
+  const shareAttempt = useRef<symbol | null>(null);
+  const hideAttempt = useRef<symbol | null>(null);
+  useFocusEffect(useCallback(() => {
+    setHiding(false);
+    return () => { hideAttempt.current = null; shareAttempt.current = null; };
+  }, []));
   const [saveLoading, setSaveLoading] = useState(false);
   const [addingToTrip, setAddingToTrip] = useState(false);
   const [addedToTrip, setAddedToTrip] = useState(false);
@@ -193,18 +217,40 @@ export default function EventDetailScreen() {
   const [reminderBusy, setReminderBusy] = useState(false);
   const reminderNotifIdRef = useRef<string | null>(null);
 
+  const [seatUnconfirmed, setSeatUnconfirmed] = useState(false);
+  const loadRevision = useRef(0);
+  // When the newest read started, while it is in flight (null otherwise).
+  const readStartedAt = useRef<number | null>(null);
+  useEffect(() => () => { loadRevision.current++; }, []);
   const load = useCallback(async () => {
     if (!id) return;
+    const revision = ++loadRevision.current;
+    readStartedAt.current = Date.now();
     setLoading(true);
     setError(null);
     setIsLocked(false);
     setPrivateEvent(null);
-    const res = await getEvent(id as string);
-    if (!res.ok) {
-      setError(res.message ?? 'Failed to load event');
-    } else {
-      const d = res.data as any;
-      if (d?.locked === true || d?.isPrivate === true) {
+    const res = await getEvent(id, evidence, { isCurrent: () => revision === loadRevision.current }).catch(() => null);
+    if (revision !== loadRevision.current) return;
+    readStartedAt.current = null;
+    const d = res?.data as (EventDetail & Partial<PrivateEventPreview> & {
+      eventId?: string; locked?: boolean; coverImageUrl?: string;
+    }) | undefined;
+    const restricted = d?.locked === true || d?.isPrivate === true;
+    const wrongEvent = (d?.id != null && d.id !== id) || (d?.eventId != null && d.eventId !== id);
+    if (!res?.ok || !d || wrongEvent || restricted || !d.id) {
+      // The action bar and sheets render outside the body. Retire the old
+      // authority there too, even when the body only shows a preview or error.
+      setEvent(null);
+      setShowDashboard(false);
+      setShowEditor(false);
+      setShowRsvpMenu(false);
+      setReportSheetVisible(false);
+      hideAttempt.current = null;
+      setHiding(false);
+      if (!res?.ok || !d || wrongEvent || !restricted) {
+        setError(res?.message ?? 'Failed to load event');
+      } else {
         // Full private-event sentinel: minimal preview fields available.
         setPrivateEvent({
           isPrivate: true,
@@ -216,23 +262,37 @@ export default function EventDetailScreen() {
           hostId: d.host?.id ?? d.hostId ?? null,
           myJoinRequestStatus: d.myJoinRequestStatus === 'pending' ? 'pending' : null,
         });
-      } else {
-        setEvent(res.data ?? null);
-        setIsSaved(!!(res.data as any)?.isSaved);
-        // Hydrate pending-request state from backend truth on every load/refresh
-        setHasPendingRequest(res.data?.myJoinRequestStatus === 'pending');
       }
+    } else {
+      if (!d.isHost && d.myRole !== 'host' && d.myRole !== 'co_host') {
+        setShowDashboard(false);
+        setShowEditor(false);
+      }
+      // Only the latest complete event read can release the hold after a
+      // lost admission response. Local edits and prior reads cannot do so.
+      setSeatUnconfirmed(false);
+      setEvent(d);
+      setIsSaved(typeof d.isSaved === 'boolean' ? d.isSaved : null);
+      setHasPendingRequest(d.myJoinRequestStatus === 'pending');
     }
     setLoading(false);
-  }, [id]);
+  }, [id, evidence]);
 
   // Tracks when the last load fired so focus-driven reloads are skipped within
   // the TTL window (60 s) — avoids redundant fetches on rapid back-navigation.
   const lastLoadAt = useRef(0);
+  // Both granting and withdrawing an offer can change a queued guest's
+  // next action during a short absence. Other events retain the detail TTL.
+  const revalidateOnFocus = useRef(false);
 
   useFocusEffect(useCallback(() => {
-    if (Date.now() - lastLoadAt.current >= FOCUS_REFETCH_TTL_MS) {
-      lastLoadAt.current = Date.now();
+    const now = Date.now();
+    // A read already under way answers this return too (rapid focus changes),
+    // unless it has been in flight longer than the cache window.
+    const inFlight = readStartedAt.current;
+    if (inFlight !== null && now - inFlight < FOCUS_REFETCH_TTL_MS) return;
+    if (revalidateOnFocus.current || now - lastLoadAt.current >= FOCUS_REFETCH_TTL_MS) {
+      lastLoadAt.current = now;
       load();
     }
   }, [load]));
@@ -276,6 +336,10 @@ export default function EventDetailScreen() {
   });
 
   // ── RSVP state machine (centralised hook) ─────────────────────────────────
+  const checkAdmission = useCallback(async () => {
+    setSeatUnconfirmed(true);
+    await load();
+  }, [load]);
   const {
     busy: rsvpLoading,
     handleRsvp,
@@ -285,7 +349,7 @@ export default function EventDetailScreen() {
     handleAcceptOffer,
     handleRequestJoin,
     handleJoinChat: rsvpJoinChat,
-  } = useEventRsvp(event, load, (updater) => setEvent((e) => e ? updater(e) : e), { sessionId: feedSessionId });
+  } = useEventRsvp(event, load, (updater) => setEvent((e) => e ? updater(e) : e), { sessionId: feedSessionId, onUnconfirmed: checkAdmission });
 
   function handleRsvpWithMenu(status: EventRsvpStatus) {
     setShowRsvpMenu(false);
@@ -378,7 +442,7 @@ export default function EventDetailScreen() {
   async function handleAddToItinerary() {
     if (!event || !tripIdParam || addingToTrip || addedToTrip) return;
     setAddingToTrip(true);
-    const res = await addEventToTrip(event.id, tripIdParam);
+    const res = await addEventToTrip(event.id, tripIdParam, evidence);
     setAddingToTrip(false);
     if (res.ok) {
       setAddedToTrip(true);
@@ -427,7 +491,7 @@ export default function EventDetailScreen() {
     const notifId = await scheduleLocalNotificationAt(remindAt, {
       title: event.title,
       body: `Starting soon — ${formatEventLocationLine(event.locationName, event.city)}`.trim(),
-      data: { url: `/event/${event.id}` },
+      data: { actionUrl: `/event/${event.id}`, url: `/event/${event.id}` },
     });
     reminderNotifIdRef.current = notifId;
   }
@@ -507,34 +571,41 @@ export default function EventDetailScreen() {
   }
 
   // ── Save ───────────────────────────────────────────────────────────────────
+  const saveLabel = isSaved === null ? 'Retry saved status' : isSaved ? 'Remove from saved' : 'Save event';
   async function handleSaveToggle() {
-    if (!event) return;
+    if (!event || saving.current || loading) return;
+    if (isSaved === null) return load();
+    const revision = loadRevision.current;
+    saving.current = true;
     setSaveLoading(true);
     const optimistic = !isSaved;
     setIsSaved(optimistic);
-    const res = optimistic ? await saveEvent(event.id) : await unsaveEvent(event.id);
-    setSaveLoading(false);
-    if (!res.ok) setIsSaved(!optimistic);
+    try {
+      const res = await (optimistic ? saveEvent(event.id, evidence) : unsaveEvent(event.id)).catch(() => null);
+      if (!res?.ok && revision === loadRevision.current) {
+        // A lost acknowledgement might hide a committed write. Roll back the
+        // optimistic display, then read the owner before offering another write.
+        setIsSaved(isSaved);
+        await load();
+      }
+    } finally {
+      saving.current = false;
+      setSaveLoading(false);
+    }
   }
 
   // ── Share ──────────────────────────────────────────────────────────────────
   async function handleShare() {
-    if (!event) return;
-    // The endpoint mints an event_share_links row and returns it raw; it does
-    // not return a URL. Carry the token as ?share= on the event's own landing
-    // path so the link stays addressable when no token could be minted (the
-    // caller may not be host or co-host — that's a 403, not a failure to share).
-    const res = await shareEvent(event.id);
-    const token = res.ok ? res.data?.token : null;
-    const path = `/event/${encodeURIComponent(event.id)}`;
-    const url = canonicalUrl(token ? `${path}?share=${encodeURIComponent(token)}` : path);
+    if (!event || shareAttempt.current) return;
+    const attempt = Symbol();
+    shareAttempt.current = attempt;
+    const revision = loadRevision.current;
     try {
-      await Share.share({
-        title: event.title,
-        message: `Check out this event on Portava: ${event.title}\n${url}`,
-        url,
-      });
-    } catch { }
+      await shareEventLink(event.id, event.title,
+        () => shareAttempt.current === attempt && revision === loadRevision.current);
+    } finally {
+      if (shareAttempt.current === attempt) shareAttempt.current = null;
+    }
   }
 
   // ── Report ─────────────────────────────────────────────────────────────────
@@ -566,7 +637,7 @@ export default function EventDetailScreen() {
       ActionSheetIOS.showActionSheetWithOptions(
         {
           options: [
-            isSaved ? 'Remove from saved' : 'Save event',
+            saveLabel,
             'Share event',
             'Find Your Circle',
             'Circle sharing settings',
@@ -586,7 +657,7 @@ export default function EventDetailScreen() {
       );
     } else {
       Alert.alert(event.title, undefined, [
-        { text: isSaved ? 'Remove from saved' : 'Save event', onPress: handleSaveToggle },
+        { text: saveLabel, onPress: handleSaveToggle },
         { text: 'Share event', onPress: handleShare },
         { text: 'Find Your Circle', onPress: goToCirclePresence },
         { text: 'Circle sharing settings', onPress: goToCircleSettings },
@@ -599,18 +670,31 @@ export default function EventDetailScreen() {
   const isHost = event?.isHost || event?.myRole === 'host' || event?.myRole === 'co_host';
   const isBanned = event?.myRole === 'banned';
 
-  const waitlistUiState = event ? getWaitlistUiState({
-    myWaitlistPosition: event.myWaitlistPosition ?? null,
-    myWaitlistOfferExpiresAt: event.myWaitlistOfferExpiresAt ?? null,
-    eventState: event.state,
-    myRsvp: event.myRsvp ?? null,
-  }) : 'not_on_waitlist';
-
-  // Correct for events whose date has passed while the server's stored
-  // `state` is still an active one — see effectiveEventState doc comment.
   const displayState: EventLifecycleState | null = event
     ? effectiveEventState(event.state as EventLifecycleState, event.startsAt, event.endsAt)
     : null;
+  const waitlistUiState = event ? getWaitlistUiState({
+    myWaitlistPosition: event.myWaitlistPosition ?? null,
+    myWaitlistOfferExpiresAt: event.myWaitlistOfferExpiresAt ?? null,
+    eventState: displayState === 'completed' ? 'completed' : event.state,
+    myRsvp: event.myRsvp ?? null,
+  }) : 'not_on_waitlist';
+  // The offer's deadline, only while the state helper calls it pending (which
+  // it does only for a readable expiry still ahead). At that instant the screen
+  // re-renders once, so Accept and the expiry text leave without a tap.
+  const pendingDeadline = event && !event.rsvpClosed && waitlistUiState === 'offer_pending'
+    ? new Date(event.myWaitlistOfferExpiresAt ?? '').getTime()
+    : NaN;
+  const offerDeadline = Number.isFinite(pendingDeadline) ? pendingDeadline : null;
+  const [deadlineTick, setDeadlineTick] = useState(0);
+  useEffect(() => {
+    if (offerDeadline === null) return undefined;
+    const wait = Math.min(Math.max(offerDeadline - Date.now(), 0), 2_147_483_647);
+    const timer = setTimeout(() => setDeadlineTick((n) => n + 1), wait);
+    return () => clearTimeout(timer);
+  }, [offerDeadline, deadlineTick]);
+  revalidateOnFocus.current = seatUnconfirmed || (event?.myWaitlistPosition != null && waitlistUiState !== 'event_closed');
+
   const attendeeActions = event
     ? getAttendeeActionSet(event.myRole ?? null, displayState as EventLifecycleState)
     : { canRsvp: false, canLeave: false, canJoinWaitlist: false };
@@ -644,7 +728,7 @@ export default function EventDetailScreen() {
         <>
           {/* Minimal back header for loading state */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8}>
+            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
@@ -656,7 +740,7 @@ export default function EventDetailScreen() {
         <>
           {/* Private-wall header */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8}>
+            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
@@ -677,7 +761,7 @@ export default function EventDetailScreen() {
         <>
           {/* Minimal back header for error state */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8}>
+            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
@@ -690,10 +774,21 @@ export default function EventDetailScreen() {
                 <Text style={styles.retryText}>Go back</Text>
               </Pressable>
             </View>
+          ) : seatUnconfirmed ? (
+            /* An admission answer was lost and the read after it failed: the seat is
+               unknown. Offer only another read — never a second Accept. */
+            <View style={styles.center}>
+              <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">
+                We could not confirm your RSVP or waitlist status. Check again before trying to join.
+              </Text>
+              <Pressable onPress={load} style={styles.retryBtn} accessibilityRole="button" accessibilityLabel="Check again">
+                <Text style={styles.retryText}>Check again</Text>
+              </Pressable>
+            </View>
           ) : (
             <View style={styles.center}>
-              <Text style={styles.errorText}>{error}</Text>
-              <Pressable onPress={load} style={styles.retryBtn}><Text style={styles.retryText}>Retry</Text></Pressable>
+              <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">{error}</Text>
+              <Pressable onPress={load} style={styles.retryBtn} accessibilityRole="button" accessibilityLabel="Retry"><Text style={styles.retryText}>Retry</Text></Pressable>
             </View>
           )}
         </>
@@ -701,7 +796,7 @@ export default function EventDetailScreen() {
         /* Private / invite-only event — show minimal wall, no address/times/attendees */
         <ScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false}>
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8}>
+            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>
@@ -717,7 +812,7 @@ export default function EventDetailScreen() {
       ) : event && (event.state === 'cancelled' || event.state === 'archived') ? (
         <>
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8}>
+            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>{event.title ?? 'Event'}</Text>
@@ -734,7 +829,7 @@ export default function EventDetailScreen() {
         <ScrollView contentContainerStyle={{ paddingBottom: barInset }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
           {/* Header scrolls with event content */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8}>
+            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>{event?.title ?? 'Event'}</Text>
@@ -749,9 +844,12 @@ export default function EventDetailScreen() {
                 />
               )}
               {event && !isHost && (
-                <Pressable style={styles.headerBtn} onPress={handleSaveToggle} disabled={saveLoading} hitSlop={8}>
+                <Pressable style={styles.headerBtn} onPress={handleSaveToggle} disabled={saveLoading || loading} hitSlop={8}
+                  accessibilityRole="button" accessibilityLabel={saveLabel} accessibilityState={{ busy: saveLoading }}>
                   {saveLoading
                     ? <ActivityIndicator size="small" color={color.mute} />
+                    : isSaved === null
+                      ? <Text style={styles.entryBtnText}>Retry</Text>
                     : isSaved
                       ? <BookmarkCheck size={20} color={color.signal} />
                       : <Bookmark size={20} color={color.mute} />}
@@ -769,11 +867,11 @@ export default function EventDetailScreen() {
                 </Pressable>
               )}
               {isHost ? (
-                <Pressable style={styles.headerBtn} onPress={() => setShowDashboard(true)} hitSlop={8}>
+                <Pressable style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Open host dashboard" onPress={() => setShowDashboard(true)} hitSlop={8}>
                   <Settings size={20} color={color.ink} />
                 </Pressable>
               ) : event ? (
-                <Pressable style={styles.headerBtn} onPress={handleOverflow} hitSlop={8}>
+                <Pressable style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Event options" onPress={handleOverflow} hitSlop={8}>
                   <MoreVertical size={20} color={color.mute} />
                 </Pressable>
               ) : null}
@@ -959,11 +1057,11 @@ export default function EventDetailScreen() {
             )}
 
             {/* Live voice room entry (visible only inside the event context) */}
-            <EventVoiceRoomCard eventId={event.id} /><EventCheckInCard event={event} onCheckedIn={refreshLoad} />
+            <EventVoiceRoomCard eventId={event.id} viewerId={userId} /><EventCheckInCard event={event} viewerId={userId} onCheckedIn={refreshLoad} />
 
             {/* Host */}
             {event.host && (
-              <Pressable
+              <Pressable accessibilityRole={event.host?.handle ? "button" : "text"} disabled={!event.host?.handle}
                 style={styles.hostRow}
                 onPress={event.host!.handle ? () => router.push(`/u/${encodeURIComponent(event.host!.handle!)}` as any) : undefined}
               >
@@ -997,8 +1095,8 @@ export default function EventDetailScreen() {
                 <Clock size={14} color="#2563EB" />
                 <Text style={styles.waitlistText}>
                   Waitlisted — #{event.myWaitlistPosition} in queue
-                  {event.myWaitlistOfferExpiresAt
-                    ? ` · Offer expires ${new Date(event.myWaitlistOfferExpiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                  {offerDeadline !== null
+                    ? ` · Offer expires ${new Date(offerDeadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
                     : ''}
                 </Text>
               </View>
@@ -1109,10 +1207,32 @@ export default function EventDetailScreen() {
               ) : (
                 <Pressable
                   style={styles.entryBtn}
-                  onPress={() => router.push({ pathname: '/trips', params: { addEventId: event.id } } as any)}
+                  onPress={() => router.push({ pathname: '/trips', params: { addEventId: event.id, ...(evidence ? { menuResponse: evidence } : {}) } } as any)}
                 >
                   <Briefcase size={16} color={color.signal} />
                   <Text style={styles.entryBtnText}>Add to trip</Text>
+                </Pressable>
+              )}
+              {evidence && (
+                <Pressable
+                  style={styles.entryBtn}
+                  accessibilityRole="button"
+                  disabled={hiding}
+                  accessibilityState={{ busy: hiding, disabled: hiding }}
+                  onPress={async () => {
+                    if (hideAttempt.current) return;
+                    const attempt = Symbol();
+                    hideAttempt.current = attempt;
+                    setHiding(true);
+                    const hidden = await recordCardEvidence(event.id, evidence, 'hide').catch(() => false);
+                    if (hideAttempt.current !== attempt) return;
+                    hideAttempt.current = null;
+                    setHiding(false);
+                    if (hidden) router.back();
+                    else Alert.alert('Could not hide event', 'Refresh the event list and try again.');
+                  }}
+                >
+                  <Text style={styles.entryBtnText}>{hiding ? 'Hiding suggestion…' : 'Hide from my suggestions'}</Text>
                 </Pressable>
               )}
               {/* Map — open native maps */}
@@ -1221,7 +1341,7 @@ export default function EventDetailScreen() {
       {/* RSVP / action bar */}
       {event && !isBanned && !loading && (
         <View style={[styles.actionBar, { paddingBottom: insets.bottom + space.md }]} onLayout={onBarLayout}>
-          {event.state === 'completed' ? (
+          {displayState === 'completed' ? (
             /* ① Ended — show no actions; reviews are shown in the scroll body */
             <View style={styles.cancelledNote}>
               <Text style={styles.cancelledText}>This event has ended</Text>
@@ -1230,6 +1350,11 @@ export default function EventDetailScreen() {
             /* ② Cancelled / archived */
             <View style={styles.cancelledNote}>
               <Text style={styles.cancelledText}>This event was {event.state}</Text>
+            </View>
+          ) : seatUnconfirmed ? (
+            /* No seat action until a fresh read decides. */
+            <View style={styles.cancelledNote}>
+              <Text style={styles.cancelledText} accessibilityRole="alert" accessibilityLiveRegion="polite">Checking your RSVP and waitlist status…</Text>
             </View>
           ) : eligibilityBlock ? (
             /* ③ Eligibility gate */
@@ -1253,7 +1378,11 @@ export default function EventDetailScreen() {
             <View style={styles.rsvpRow}>
               <Pressable
                 style={styles.rsvpCurrentBtn}
-                onPress={() => setShowRsvpMenu((v) => !v)}
+                ref={rsvpFocus.opener}
+                accessibilityRole="button"
+                accessibilityLabel={`Change RSVP, ${RSVP_OPTIONS.find(o => o.key === event.myRsvp)?.label ?? 'Going'}`}
+                accessibilityState={{ expanded: showRsvpMenu, busy: rsvpLoading }}
+                onPress={() => setShowRsvpMenu(true)}
                 disabled={rsvpLoading}
               >
                 <Text style={styles.rsvpCurrentText}>
@@ -1263,7 +1392,7 @@ export default function EventDetailScreen() {
                 <ChevronDown size={14} color={color.ink} />
               </Pressable>
               {event.chatThreadId && event.chatEnabled && (
-                <Pressable style={styles.chatBtn} onPress={handleJoinChat}>
+                <Pressable style={styles.chatBtn} accessibilityRole="button" accessibilityLabel="Open event chat" onPress={handleJoinChat}>
                   <MessageSquare size={18} color={color.ink} />
                 </Pressable>
               )}
@@ -1276,7 +1405,11 @@ export default function EventDetailScreen() {
             </View>
           ) : event.visibility === 'invite_only' ? (
             /* ⑥ Invite-only — no request yet */
-            <Pressable style={styles.rsvpBtn} onPress={handleSendRequest} disabled={rsvpLoading}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Request to join"
+              accessibilityState={{ busy: Boolean(rsvpLoading) }}
+              style={styles.rsvpBtn} onPress={handleSendRequest} disabled={rsvpLoading}>
               {rsvpLoading
                 ? <ActivityIndicator color={color.onInk} />
                 : <Text style={styles.rsvpBtnText}>Request to join</Text>}
@@ -1284,12 +1417,14 @@ export default function EventDetailScreen() {
           ) : waitlistUiState === 'offer_pending' ? (
             /* ⑦ Waitlist offer active — user must accept before expiry */
             <View style={styles.offerRow}>
-              <Pressable style={styles.rsvpBtn} onPress={handleAcceptOffer} disabled={rsvpLoading}>
+              <Pressable style={styles.rsvpBtn} onPress={handleAcceptOffer} disabled={rsvpLoading}
+                accessibilityRole="button" accessibilityLabel="Accept spot offer" accessibilityState={{ disabled: rsvpLoading, busy: rsvpLoading }}>
                 {rsvpLoading
                   ? <ActivityIndicator color={color.onInk} />
                   : <Text style={styles.rsvpBtnText}>Accept spot offer</Text>}
               </Pressable>
-              <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}>
+              <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}
+                accessibilityRole="button" accessibilityLabel="Leave waitlist" accessibilityState={{ disabled: rsvpLoading }}>
                 <Text style={styles.leaveWaitlistText}>Leave waitlist</Text>
               </Pressable>
             </View>
@@ -1299,18 +1434,24 @@ export default function EventDetailScreen() {
               <View style={[styles.cancelledNote, { flex: 1 }]}>
                 <Text style={styles.cancelledText}>Your spot offer expired</Text>
               </View>
-              <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}>
+              <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}
+                accessibilityRole="button" accessibilityLabel="Leave waitlist" accessibilityState={{ disabled: rsvpLoading }}>
                 <Text style={styles.leaveWaitlistText}>Leave waitlist</Text>
               </Pressable>
             </View>
           ) : waitlistUiState === 'on_waitlist' ? (
             /* ⑨ On waitlist, no offer yet */
-            <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}>
+            <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}
+              accessibilityRole="button" accessibilityLabel="Leave waitlist" accessibilityState={{ disabled: rsvpLoading }}>
               <Text style={styles.leaveWaitlistText}>Leave waitlist</Text>
             </Pressable>
           ) : attendeeActions.canJoinWaitlist && event.waitlistEnabled ? (
             /* ⑩ Full + waitlist enabled — join waitlist */
-            <Pressable style={styles.waitlistBtn} onPress={handleJoinWaitlist} disabled={rsvpLoading}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Join waitlist"
+              accessibilityState={{ busy: Boolean(rsvpLoading) }}
+              style={styles.waitlistBtn} onPress={handleJoinWaitlist} disabled={rsvpLoading}>
               {rsvpLoading
                 ? <ActivityIndicator color="#fff" />
                 : <Text style={styles.waitlistBtnText}>Join waitlist</Text>}
@@ -1324,7 +1465,10 @@ export default function EventDetailScreen() {
             /* ⑫ Open/started and not banned — RSVP picker */
             <Pressable
               style={styles.rsvpBtn}
-              onPress={() => setShowRsvpMenu((v) => !v)}
+              ref={rsvpFocus.opener}
+              accessibilityRole="button" accessibilityLabel="RSVP"
+              accessibilityState={{ expanded: showRsvpMenu, busy: rsvpLoading }}
+              onPress={() => setShowRsvpMenu(true)}
               disabled={rsvpLoading}
             >
               {rsvpLoading
@@ -1336,29 +1480,32 @@ export default function EventDetailScreen() {
       )}
 
       {/* RSVP dropdown menu */}
-      {showRsvpMenu && event && (
-        <Pressable
-          style={styles.rsvpMenuOverlay}
-          onPress={() => setShowRsvpMenu(false)}
-        >
-          <View style={[styles.rsvpMenu, { bottom: insets.bottom + 80 }]}>
+      <Modal visible={showRsvpMenu && !!event} transparent animationType="none"
+        onRequestClose={dismissRsvpMenu} onDismiss={rsvpFocus.onDismiss}>
+        <View style={styles.rsvpMenuOverlay} accessibilityViewIsModal onAccessibilityEscape={dismissRsvpMenu}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
+            accessibilityLabel="Close RSVP menu" onPress={dismissRsvpMenu} />
+          {event && <View style={[styles.rsvpMenu, { bottom: insets.bottom + 80 }]}>
             {RSVP_OPTIONS.filter((o) => (event.rsvpOptions ?? []).includes(o.key)).map((o) => (
               <Pressable
                 key={o.key}
                 style={[styles.rsvpMenuItem, event.myRsvp === o.key && styles.rsvpMenuItemActive]}
+                accessibilityRole="button" accessibilityLabel={o.label}
+                accessibilityState={{ selected: event.myRsvp === o.key }}
+                disabled={rsvpLoading}
                 onPress={() => handleRsvpWithMenu(o.key)}
               >
                 <Text style={styles.rsvpMenuItemText}>{o.emoji} {o.label}</Text>
               </Pressable>
             ))}
             {event.myRsvp && (
-              <Pressable style={styles.rsvpMenuLeave} onPress={() => { setShowRsvpMenu(false); handleLeave(); }}>
+              <Pressable style={styles.rsvpMenuLeave} accessibilityRole="button" disabled={rsvpLoading} onPress={() => { setShowRsvpMenu(false); handleLeave(); }}>
                 <Text style={styles.rsvpMenuLeaveText}>Remove RSVP</Text>
               </Pressable>
             )}
-          </View>
-        </Pressable>
-      )}
+          </View>}
+        </View>
+      </Modal>
 
       {/* Host Dashboard */}
       {showDashboard && event && (

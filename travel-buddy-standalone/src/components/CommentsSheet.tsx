@@ -178,7 +178,11 @@ function ReplyThread({ replies, loaded, open, loading, error, onRetry, postId, o
   // the row vanish with no feedback (looked like the tap did nothing).
   return (
     <View>
-      <Pressable style={s.repliesToggle} onPress={onToggle} hitSlop={4}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={!loaded || (!open && replies.length === 0) ? 'View replies' : open ? 'Hide replies' : `${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}`}
+        accessibilityState={{ busy: Boolean(loading) }}
+        style={s.repliesToggle} onPress={onToggle} hitSlop={4}>
           {loading ? (
             <ActivityIndicator size="small" color={color.signal} />
           ) : (
@@ -289,6 +293,8 @@ function ReplyRow({
   }, [editSaving, editText, postId, reply.id, onEdit, beginMutation]);
 
   const isEdited = !!(reply.updatedAt && reply.updatedAt !== reply.createdAt);
+  // Names say which reply an icon acts on, using only the identity the row shows.
+  const whose = isOwner ? 'your reply' : `${primaryIdentityText({ name: reply.author.name, handle: reply.author.handle })}'s reply`;
 
   return (
     <>
@@ -306,7 +312,7 @@ function ReplyRow({
           {isEditing ? (
             <View style={s.inlineEditWrap}>
               <TextInput
-                testID={`reply-edit-input-${reply.id}`}
+                accessibilityLabel="Edit reply" testID={`reply-edit-input-${reply.id}`}
                 style={s.inlineEditInput}
                 value={editText}
                 onChangeText={setEditText}
@@ -317,6 +323,9 @@ function ReplyRow({
               />
               <View style={s.inlineEditActions}>
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Save"
+                  accessibilityState={{ busy: Boolean(editSaving) }}
                   testID={`reply-save-btn-${reply.id}`}
                   onPress={handleEditSave}
                   disabled={editSaving || !editText.trim()}
@@ -342,7 +351,8 @@ function ReplyRow({
           )}
         </View>
         <View style={s.commentActions}>
-          <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}>
+          <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}
+            accessibilityRole="button" accessibilityLabel={`Like ${whose}`} accessibilityState={{ selected: likedByMe, busy: liking }}>
             <StampIcon size={12} active={likedByMe} color={likedByMe ? color.signal : color.mute} />
           </Pressable>
           {likeCount > 0 && (
@@ -356,6 +366,8 @@ function ReplyRow({
               hitSlop={8}
               onPress={() => { setEditText(reply.body); setIsEditing(true); }}
               style={s.deleteBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Edit your reply"
             >
               <Pencil size={12} color={color.mute} />
             </Pressable>
@@ -363,6 +375,8 @@ function ReplyRow({
           {reply.canDelete && (
             <Pressable
               hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${whose}`}
               onPress={() =>
                 Alert.alert('Delete reply?', 'This cannot be undone.', [
                   { text: 'Cancel', style: 'cancel' },
@@ -523,6 +537,8 @@ function CommentItem({
   }, [editSaving, editText, postId, comment.id, onEdit, beginMutation]);
 
   const isEdited = !!(comment.updatedAt && comment.updatedAt !== comment.createdAt);
+  // Names say which comment an icon acts on, using only the identity the row shows.
+  const whose = isOwner ? 'your comment' : `${primaryIdentityText({ name: comment.author.name, handle: comment.author.handle })}'s comment`;
 
   return (
     <View>
@@ -545,7 +561,7 @@ function CommentItem({
             {isEditing ? (
               <View style={s.inlineEditWrap}>
                 <TextInput
-                  testID={`comment-edit-input-${comment.id}`}
+                  accessibilityLabel="Edit comment" testID={`comment-edit-input-${comment.id}`}
                   style={s.inlineEditInput}
                   value={editText}
                   onChangeText={setEditText}
@@ -556,6 +572,9 @@ function CommentItem({
                 />
                 <View style={s.inlineEditActions}>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Save"
+                    accessibilityState={{ busy: Boolean(editSaving) }}
                     testID={`comment-save-btn-${comment.id}`}
                     onPress={handleEditSave}
                     disabled={editSaving || !editText.trim()}
@@ -594,7 +613,8 @@ function CommentItem({
             )}
           </View>
           <View style={s.commentActions}>
-            <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}>
+            <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}
+              accessibilityRole="button" accessibilityLabel={`Like ${whose}`} accessibilityState={{ selected: likedByMe, busy: liking }}>
               <StampIcon size={13} active={likedByMe} color={likedByMe ? color.signal : color.mute} />
             </Pressable>
             {likeCount > 0 && (
@@ -605,6 +625,8 @@ function CommentItem({
             {comment.canDelete && (
               <Pressable
                 hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${whose}`}
                 onPress={() =>
                   Alert.alert('Delete comment?', 'This cannot be undone.', [
                     { text: 'Cancel', style: 'cancel' },
@@ -888,7 +910,7 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
                 <Text style={s.replyContextText} numberOfLines={1}>
                   Replying to {replyingTo.authorName}
                 </Text>
-                <Pressable onPress={() => setReplyingTo(null)} hitSlop={8}>
+                <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">
                   <X size={14} color={color.mute} />
                 </Pressable>
               </View>
@@ -927,9 +949,9 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
                 />
                 <Pressable
                   style={[s.sendBtn, (!text.trim() || submitting) && s.sendBtnDisabled]}
+                  accessibilityRole="button" accessibilityLabel={replyingTo ? 'Send reply' : 'Send comment'}
+                  accessibilityState={{ busy: submitting }}
                   onPress={handleSubmit}
-                  accessibilityRole="button"
-                  accessibilityLabel="Send comment"
                   disabled={!draftReady || !text.trim() || submitting}
                   hitSlop={8}
                 >
@@ -1345,7 +1367,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
           {/* Header */}
           <View style={s.header}>
             <Text style={s.title}>Comments</Text>
-            <Pressable onPress={doClose} hitSlop={10}>
+            <Pressable onPress={doClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close comments">
               <X size={20} color={color.ink} />
             </Pressable>
           </View>
@@ -1410,7 +1432,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
               <Text style={s.replyContextText} numberOfLines={1}>
                 Replying to {replyingTo.authorName}
               </Text>
-              <Pressable onPress={() => setReplyingTo(null)} hitSlop={8}>
+              <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">
                 <X size={14} color={color.mute} />
               </Pressable>
             </View>
@@ -1450,9 +1472,9 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
               />
               <Pressable
                 style={[s.sendBtn, (!text.trim() || submitting) && s.sendBtnDisabled]}
+                accessibilityRole="button" accessibilityLabel={replyingTo ? 'Send reply' : 'Send comment'}
+                accessibilityState={{ busy: submitting }}
                 onPress={handleSubmit}
-                accessibilityRole="button"
-                accessibilityLabel="Send comment"
                 disabled={!draftReady || !text.trim() || submitting}
                 hitSlop={8}
               >

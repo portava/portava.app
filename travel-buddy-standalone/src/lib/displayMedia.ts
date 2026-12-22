@@ -13,6 +13,21 @@ import {
   type IdentityInput,
 } from '../utils/identity.ts';
 
+import { avatarStorageOrigin } from './avatarImageUri.ts';
+
+/** Reauthorize stored private image links. Never replay a saved bearer token
+ * or pass it into the signing request, offline lookup or cache key. */
+export function imageHydrationRef(uri: string | null): string | null {
+  if (!uri || !uri.includes('/storage/v1/')) return uri;
+  const match = /^https?:\/\/[^/?#]+\/storage\/v1\/(?:object\/sign|render\/image\/(?:sign|public))\/((?:post-media|profile-media)\/[^?#]+)/
+    .exec(uri);
+  if (!match) return uri;
+  const origin = avatarStorageOrigin();
+  if (!origin || !uri.startsWith(`${origin}/storage/v1/`)) return null;
+  // Keep the encoded path intact for the existing origin and path checks.
+  return `${origin}/storage/v1/object/public/${match[1]}`;
+}
+
 export type MediaSource = string | null | undefined;
 
 export interface DisplayMediaOptions {

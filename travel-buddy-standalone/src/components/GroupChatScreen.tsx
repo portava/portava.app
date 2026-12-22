@@ -9,6 +9,8 @@ import { useConversationViewport, CONVERSATION_VIEWABILITY } from '../features/t
  * read receipts, rich header with type badge + action icons,
  * updated composer with Discovery / AI stub icons.
  */
+import { useMenuFocusReturn } from '../hooks/useMenuFocusReturn.ts';
+import { actionPreview, replyQuoteText } from '../features/telegraph/inbox/typedPreviewLabels.ts';
 import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
 import {
   View,
@@ -30,7 +32,7 @@ import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useThreadPreferences } from '../features/telegraph/translation/useThreadPreferences.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import {
@@ -55,15 +57,12 @@ import { getTripMembers, getCircleMembers, type FriendUser } from '../services/f
 import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
 import { MessageEntrance, useMessageEntranceGate } from './MessageEntrance.tsx';
-import { SharedContextRail } from '../features/telegraph/index.ts'; import { OriginalAlongside } from '../features/telegraph/translation/OriginalAlongside.tsx';
+import { GroupSharedContext } from '../features/telegraph/sharedContext/ConversationContext.tsx'; import { OriginalAlongside } from '../features/telegraph/translation/OriginalAlongside.tsx';
 import { PortavaObjectMessage } from '../features/telegraph/sharing/PortavaObjectMessage.tsx';
-import { TelegraphConnectionBanner } from '../features/telegraph/connection/TelegraphConnectionBanner.tsx'; import { OwnMessageStatusRow, MessageMetadata } from '../features/telegraph/lifecycle/OwnMessageStatusRow.tsx'; import { useReaderAvatars } from '../features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../features/telegraph/lifecycle/readState.ts'; import { SafetyModeBar } from '../features/telegraph/safety/SafetyModeBar.tsx'; import { senderLabelFor } from '../features/telegraph/layers/SemanticLayersStrip.tsx'; // §15.2 on the group surface too
+import { TelegraphConnectionBanner } from '../features/telegraph/connection/TelegraphConnectionBanner.tsx'; import { OwnMessageStatusRow, MessageMetadata, MessageTimeActions } from '../features/telegraph/lifecycle/OwnMessageStatusRow.tsx'; import { useReaderAvatars } from '../features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../features/telegraph/lifecycle/readState.ts'; import { SafetyModeBar } from '../features/telegraph/safety/SafetyModeBar.tsx'; import { senderLabelFor } from '../features/telegraph/layers/SemanticLayersStrip.tsx'; // §15.2 on the group surface too
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
 import { localDateKey, localTodayKey } from '../utils/localDate.ts';
 
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-}
 
 function formatDayLabel(isoDay: string): string {
   // LOCAL calendar day, not UTC. With toISOString() a message shown as "07:30 PM"
@@ -105,7 +104,7 @@ const REPORT_MSG_REASONS: { code: ReasonCode; label: string }[] = [
 function LongPressActionSheet({
   message,
   mine,
-  onClose,
+  onClose, onCancel, onDismiss,
   onDeleteForMe,
   onReply,
   onSave, canEdit = false, showHistory = false, onEdit, onHistory,
@@ -113,6 +112,8 @@ function LongPressActionSheet({
   message: Message | null;
   mine: boolean;
   onClose: () => void;
+  onCancel: () => void;
+  onDismiss: () => void;
   onDeleteForMe: (id: string) => Promise<void>;
   onReply: (msg: Message) => void;
   onSave: (msg: Message) => void; canEdit?: boolean; showHistory?: boolean; onEdit?: (msg: Message) => void; onHistory?: (msg: Message) => void;
@@ -122,6 +123,12 @@ function LongPressActionSheet({
   const [reportReason, setReportReason] = useState<ReasonCode | null>(null);
   const [reportDetail, setReportDetail] = useState('');
   const [reportSending, setReportSending] = useState(false);
+  useEffect(() => {
+    if (message) return;
+    setShowReport(false);
+    setReportReason(null);
+    setReportDetail('');
+  }, [message]);
 
   async function submitReport() {
     if (!reportReason || !message) return;
@@ -143,8 +150,9 @@ function LongPressActionSheet({
     }
   }
 
-  if (!message) return null;
-  const text = message.displayBody ?? message.body ?? '';
+  if (!message) return <Modal visible={false} transparent animationType="slide" onDismiss={onDismiss} />;
+  const preview = actionPreview(message);
+  const text = preview ?? message.displayBody ?? message.body ?? '';
   const actions: [string, string, React.ComponentType<{ size: number; color: string }>][] = [
     // 'translate' removed — translations are automatic per language settings;
     // a menu item that only explained that was a dead end.
@@ -155,15 +163,16 @@ function LongPressActionSheet({
   ];
   if (showReport) {
     return (
-      <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-        <Pressable style={las.overlay} onPress={onClose} />
-        <View style={las.sheet}>
+      <Modal visible animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
+        <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
+        <View style={las.sheet} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
           <Text style={las.reportTitle}>Report this message</Text>
           <Text style={las.reportSub}>What's wrong with this message?</Text>
           {REPORT_MSG_REASONS.map((r) => (
             <Pressable
-              key={r.code}
+              key={r.code} accessibilityRole="radio" accessibilityLabel={r.label}
+              accessibilityState={{ checked: reportReason === r.code }}
               style={[las.reasonOption, reportReason === r.code && las.reasonSelected]}
               onPress={() => setReportReason(r.code)}
             >
@@ -184,6 +193,7 @@ function LongPressActionSheet({
           )}
           <Pressable
             style={[las.reportBtn, (!reportReason || reportSending) && las.reportBtnDisabled]}
+            accessibilityRole="button" accessibilityLabel="Submit Report" accessibilityState={{ busy: reportSending }}
             onPress={submitReport}
             disabled={!reportReason || reportSending}
           >
@@ -191,7 +201,7 @@ function LongPressActionSheet({
               ? <ActivityIndicator size="small" color={color.onInk} />
               : <Text style={las.reportBtnLabel}>Submit Report</Text>}
           </Pressable>
-          <Pressable style={las.backBtn} onPress={() => setShowReport(false)}>
+          <Pressable style={las.backBtn} accessibilityRole="button" onPress={() => setShowReport(false)}>
             <Text style={las.backLabel}>Back</Text>
           </Pressable>
         </View>
@@ -199,16 +209,16 @@ function LongPressActionSheet({
     );
   }
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={las.overlay} onPress={onClose} />
-      <View style={las.sheet}>
+    <Modal visible animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
+      <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
+      <View style={las.sheet} onAccessibilityEscape={onCancel}>
         <View style={las.handle} />
         {text.length > 0 && (
           <Text style={las.preview} numberOfLines={2}>{text}</Text>
         )}
-        {actions.map(([key, label, Icon]) => (
+        {actions.filter(([key]) => key !== 'copy' || (!preview && text)).map(([key, label, Icon]) => (
           <Pressable
-            key={key}
+            key={key} accessibilityRole="button" accessibilityLabel={label}
             style={las.row}
             onPress={async () => {
               if (key === 'copy') {
@@ -235,7 +245,7 @@ function LongPressActionSheet({
         ))}
         {mine && (
           <Pressable
-            style={las.row}
+            style={las.row} accessibilityRole="button"
             onPress={() => {
               onClose();
               Alert.alert('Delete message', 'Remove this message for you? Others will still see it.', [
@@ -294,7 +304,7 @@ const makeSheetStyles = (p: TelegraphPalette) => StyleSheet.create({ // census T
 function GroupMessageBubble({
   item,
   mine,
-  onLongPress,
+  onLongPress: openActions,
   receiptState,
   readerAvatars,
   autoTranslate,
@@ -304,7 +314,7 @@ function GroupMessageBubble({
 }: {
   item: Message;
   mine: boolean;
-  onLongPress?: () => void;
+  onLongPress: (opener: React.RefObject<View | null>) => void;
   /** §7.3 / §30A.15: what is known about one of the caller's own messages (useThreadReadState). */
   receiptState?: OwnMessageStatus | null;
   /** Up to 3 avatar URIs of members who've read past this message. */
@@ -316,7 +326,10 @@ function GroupMessageBubble({
   onCancelPending?: () => void;
 }) {
   const { palette, styles } = useTelegraphTheme(makeStyles);
+  const actionsRef = useRef<View>(null);
+  const onLongPress = () => openActions(actionsRef);
   const [showOriginal, setShowOriginal] = useState(defaultShowOriginal || !autoTranslate);
+  useEffect(() => { setShowOriginal(defaultShowOriginal || !autoTranslate); }, [item.id, defaultShowOriginal, autoTranslate]);
 
   if (item.deleted) {
     return (
@@ -340,6 +353,7 @@ function GroupMessageBubble({
     bodyToShow = item.displayBody ?? item.body ?? '';
   }
 
+  bodyToShow = actionPreview(item) ?? bodyToShow;
   const isTranslated = !mine && item.translated && autoTranslate && !showOriginal;
   const isPending = !mine && item.translationStatus === 'pending';
   const isTranslationFailed = !mine && item.translationStatus === 'failed' && autoTranslate;
@@ -358,6 +372,7 @@ function GroupMessageBubble({
         style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}
         onLongPress={onLongPress}
         delayLongPress={300}
+        accessible={false}
       >
         {item.replyToId && item.replyToBody ? (
           <View style={[styles.replyQuote, mine && styles.replyQuoteMine]}>
@@ -366,15 +381,13 @@ function GroupMessageBubble({
               {item.replyToSenderName ? (
                 <Text style={styles.replyQuoteSender}>{item.replyToSenderName}</Text>
               ) : null}
-              <Text style={styles.replyQuoteBody} numberOfLines={2}>{item.replyToBody}</Text>
+              <Text style={styles.replyQuoteBody} numberOfLines={2}>{replyQuoteText(item.replyToBody)}</Text>
             </View>
           </View>
         ) : null}
         <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]}>{bodyToShow}</Text><OriginalAlongside item={item} view={{ mine, autoTranslate, showingOriginal: showOriginal }} />{linkPreview ? <LinkPreviewCard preview={linkPreview} mine={mine} /> : null}
-        <Text style={[styles.bubbleTime, mine && styles.bubbleTimeMine]}>
-          {formatTime(item.createdAt)}
-          {item.editedAt ? '  ·  edited' : ''}
-        </Text>
+        <MessageTimeActions opener={actionsRef} onPress={onLongPress} createdAt={item.createdAt}
+          editedAt={item.editedAt} textStyle={[styles.bubbleTime, mine && styles.bubbleTimeMine]} />
 
         {/* Translation label + original/translated toggle */}
         {showLabel && (
@@ -385,7 +398,7 @@ function GroupMessageBubble({
               <Text style={styles.transLabel}>{item.translationLabel}</Text>
             ) : null}
             {item.canShowOriginal && autoTranslate && (
-              <Pressable onPress={() => setShowOriginal((v) => !v)} hitSlop={8}>
+              <Pressable accessibilityRole="button" onPress={() => setShowOriginal((v) => !v)} hitSlop={8}>
                 <Text style={styles.transToggle}>
                   {showOriginal ? 'Show translation' : 'Show original'}
                 </Text>
@@ -448,7 +461,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   // muteThread service (beta-audit: replaces the 'coming soon' stub).
   const [threadMuted, setThreadMuted] = useState(false);
   const insets = useSafeAreaInsets();
-  const { userId } = useSession();
+  const { userId, sessionRevision } = useSession();
   const { state, thread, messages, sending, errorMessage, reload, send, retrySend, cancelSend, notifyTyping, typingUserIds, edit } = useGroupChat(type, id); const [editingMsg, setEditingMsg] = useState<Message | null>(null); const [historyMsg, setHistoryMsg] = useState<Message | null>(null); const [safetyQuiet, setSafetyQuiet] = useState(false); const dataSaver = useDataSaver(); const { isEnabled: flagEnabled } = useFeatureFlags(); const linkPreviews = useLinkPreviews(thread?.id ?? null, messages, flagEnabled(LINK_PREVIEWS_FLAG) && !safetyQuiet && dataSaver.mayLoad('mediaPreview')); // WP-08; census T404 (Q-LP6): previews only with the flag on, outside safety mode and data saver
   const [input, setInput] = useState('');
   const mediaPicker = useMessageMediaPicker();
@@ -472,10 +485,12 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   const [mentionVisible, setMentionVisible] = useState(false);
   const [actionMsg, setActionMsg] = useState<Message | null>(null);
   const [actionMsgMine, setActionMsgMine] = useState(false);
+  const actionFocus = useMenuFocusReturn(!!actionMsg);
+  const actionTrigger = useRef<React.RefObject<View | null> | null>(null);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
-  // Per-thread translation settings (AsyncStorage-persisted)
-  const [autoTranslate, setAutoTranslate] = useState(true);
-  const [defaultShowOriginal, setDefaultShowOriginal] = useState(false);
+  const preferences = useThreadPreferences(thread?.id);
+  const autoTranslate = preferences.autoTranslate ?? true;
+  const defaultShowOriginal = preferences.showOriginal ?? false;
   const [showTranslationSheet, setShowTranslationSheet] = useState(false);
   const [showMembersSheet, setShowMembersSheet] = useState(false);
   const [memberPreview, setMemberPreview] = useState<FriendUser[]>([]);
@@ -488,24 +503,6 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   const displayTitle = thread?.title ?? title ?? (type === 'trip' ? 'Trip Chat' : 'Circle Chat');
   const isNoAccess = state === 'no_access' || thread?.memberAccess === 'removed';
 
-
-  // Load per-thread translation prefs from AsyncStorage
-  useEffect(() => {
-    AsyncStorage.getItem(`thread_translation:${id}`)
-      .then((raw) => {
-        if (!raw) return;
-        try {
-          const parsed = JSON.parse(raw) as { autoTranslate?: boolean; showOriginal?: boolean };
-          if (typeof parsed.autoTranslate === 'boolean') setAutoTranslate(parsed.autoTranslate);
-          if (typeof parsed.showOriginal === 'boolean') setDefaultShowOriginal(parsed.showOriginal);
-        } catch { /* ignore corrupt entries */ }
-      })
-      .catch(() => {});
-  }, [id]);
-
-  async function saveTranslationPrefs(at: boolean, so: boolean) {
-    await AsyncStorage.setItem(`thread_translation:${id}`, JSON.stringify({ autoTranslate: at, showOriginal: so }));
-  }
 
   // Load a small member preview (count + avatar stack) for the header chip.
   // Re-runs after the sheet closes so a fresh invite is reflected immediately.
@@ -547,8 +544,8 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   // replaced a direct `message_thread_members` read taken ONCE per thread: it
   // never refreshed, it read as "Sent" when it failed, and this screen never
   // marked the thread read at all, so a trip chat opened here stayed unread.
-  const readState = useThreadReadState({ threadId: thread?.id ?? null, messages, viewerId: userId, visibleMessageIds: viewport.visibleMessageIds });
-  const readerAvatarUrl = useReaderAvatars(messages.flatMap((m) => readState.readersFor(m)));
+  const readState = useThreadReadState({ threadId: thread?.id ?? null, messages, viewerId: userId, sessionRevision, visibleMessageIds: viewport.visibleMessageIds });
+  const readerAvatarUrl = useReaderAvatars(readState.readerFaces);
   const readerAvatarsForMsg = useCallback((msg: Message): string[] =>
     readState.readersFor(msg).slice(0, 3).map((id) => readerAvatarUrl(id)).filter((u): u is string => !!u),
   [readState, readerAvatarUrl]);
@@ -604,7 +601,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
 
   const Header = (
     <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-      <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+      <Pressable style={styles.backBtn} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
         <ArrowLeft size={20} color={palette.recvText} />
       </Pressable>
       <View style={[styles.headerIconBadge, type === 'circle' && { backgroundColor: palette.recvText }]}>
@@ -641,7 +638,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         <Pressable
           hitSlop={8}
           style={styles.headerIconBtn}
-          onPress={() => setShowTranslationSheet(true)}
+          onPress={() => setShowTranslationSheet(true)} accessibilityRole="button" accessibilityLabel="Translation settings"
         >
           <Languages size={18} color={autoTranslate ? palette.operational : palette.mute} />
         </Pressable>
@@ -741,7 +738,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           "at the top of EACH conversation". Renders nothing when the pair (or
           crew) shares no canonical mutual state, and nothing when the read
           failed. */}
-      {thread?.id ? <SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)} /> : null}{thread?.id ? <SharedContextRail threadId={thread.id} /> : null}<TelegraphConnectionBanner />{/* §30A.15 */}
+      {thread?.id ? <SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)} /> : null}{thread?.id ? <GroupSharedContext threadId={thread.id} /> : null}<TelegraphConnectionBanner />{/* §30A.15 */}
 
       <FlatList
         viewabilityConfig={CONVERSATION_VIEWABILITY}
@@ -829,7 +826,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
               style={[styles.bubbleRow, mine && styles.bubbleRowMine]}
             >
               {!mine && (
-                <UserIdentityLink
+                <UserIdentityLink accessibilityLabel={m.senderName?.trim() || m.senderHandle || 'Message sender'}
                   userId={m.senderId}
                   handle={m.senderHandle}
                   currentUserId={userId}
@@ -846,7 +843,8 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
               <GroupMessageBubble
                 item={m}
                 mine={mine}
-                onLongPress={() => {
+                onLongPress={(opener) => {
+                  actionTrigger.current = opener;
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                   setActionMsg(m);
                   setActionMsgMine(mine);
@@ -925,7 +923,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                 : mediaPicker.media.mediaType === 'video' ? 'Video attached' : 'Image attached'}
             </Text>
           </View>
-          <Pressable onPress={mediaPicker.clearMedia} hitSlop={8}>
+          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel="Remove attachment" hitSlop={8}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -939,10 +937,10 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
               {replyingTo.senderName ?? 'Someone'}
             </Text>
             <Text style={styles.replyBarBody} numberOfLines={1}>
-              {replyingTo.body ?? ''}
+              {actionPreview(replyingTo) ?? replyingTo.body ?? ''}
             </Text>
           </View>
-          <Pressable onPress={() => setReplyingTo(null)} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyingTo(null)} hitSlop={8}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -986,7 +984,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           <>
             <Pressable
               style={styles.composeIconBtn}
-              onPress={() => setShowMediaPickerSheet(true)}
+              onPress={() => setShowMediaPickerSheet(true)} accessibilityRole="button" accessibilityLabel="Attach media"
               hitSlop={6}
             >
               <Paperclip size={18} color={mediaPicker.media ? palette.operational : palette.mute} />
@@ -1023,6 +1021,8 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                   ((input.trim() || mediaPicker.media) && !sending) ? styles.sendBtnActive : styles.sendBtnDisabled,
                 ]}
                 onPress={handleSend}
+                accessibilityRole="button" accessibilityLabel="Send message"
+                accessibilityState={{ busy: sending }}
                 disabled={(!input.trim() && !mediaPicker.media) || sending}
               >
                 {sending ? (
@@ -1040,6 +1040,11 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         message={actionMsg}
         mine={actionMsgMine}
         onClose={() => setActionMsg(null)}
+        onCancel={() => {
+          if (actionTrigger.current) actionFocus.request(actionTrigger.current);
+          setActionMsg(null);
+        }}
+        onDismiss={actionFocus.onDismiss}
         onDeleteForMe={handleDeleteForMe}
         onReply={(msg) => { setReplyingTo(msg); setActionMsg(null); }}
         onSave={(msg) => {
@@ -1077,14 +1082,9 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         visible={showTranslationSheet}
         autoTranslate={autoTranslate}
         showOriginalFirst={defaultShowOriginal}
-        onChangeAutoTranslate={(v) => {
-          setAutoTranslate(v);
-          saveTranslationPrefs(v, defaultShowOriginal);
-        }}
-        onChangeShowOriginalFirst={(v) => {
-          setDefaultShowOriginal(v);
-          saveTranslationPrefs(autoTranslate, v);
-        }}
+        saveFailed={preferences.saveFailed}
+        onChangeAutoTranslate={v => preferences.save('autoTranslate', v)}
+        onChangeShowOriginalFirst={v => preferences.save('showOriginal', v)}
         onClose={() => setShowTranslationSheet(false)}
       />
 

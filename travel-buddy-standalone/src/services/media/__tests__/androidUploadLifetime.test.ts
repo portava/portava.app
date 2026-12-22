@@ -46,6 +46,30 @@ it('owner change while binding cannot activate a late native upload', async () =
     await assert.rejects(binding, /session changed/); assert.equal(n.uploads(), 0);
   } finally { lifetime.dispose(); }
 });
+it('a notification receipt arriving while binding prevents network work and clears the job once', async () => {
+  const { lifetime } = ownerFixture(); const n = nativeFixture();
+  let receipt: string | undefined;
+  n.native.wasCancelledAsync = async key => key === receipt;
+  n.native.bindAsync = async key => { receipt = key; };
+  try {
+    await assert.rejects(androidUploadTasks(n.native, lifetime, 'https://storage.example'), /cancelled/);
+    assert.equal(lifetime.signal.reason, 'user');
+    assert.equal(n.listeners.size, 0);
+    assert.equal(n.clears(), 1);
+    assert.equal(n.uploads(), 0);
+  } finally { lifetime.dispose(); }
+});
+it('a cancel for a previous job never aborts the new job on the same account', async () => {
+  const { lifetime } = ownerFixture(); const n = nativeFixture();
+  try {
+    const make = await androidUploadTasks(n.native, lifetime, 'https://storage.example');
+    const notify = n.listeners.get('onUploadCancelled') as (event: { owner: string }) => void;
+    notify({ owner: 'earlier' });
+    assert.equal(lifetime.signal.aborted, false);
+    assert.equal((await make('https://storage.example/signed', 'file:///private/part', opts).uploadAsync())?.status, 200);
+    assert.equal(n.clears(), 0);
+  } finally { lifetime.dispose(); }
+});
 it('notification cancellation aborts this job and removes its native listener', async () => {
   const { lifetime } = ownerFixture(); const n = nativeFixture();
   try {
@@ -55,6 +79,25 @@ it('notification cancellation aborts this job and removes its native listener', 
     (n.listeners.get('onUploadCancelled') as (p: { owner: string }) => void)({ owner: lifetime.key });
     assert.equal(lifetime.signal.aborted, true); assert.equal(n.listeners.size, 0);
   } finally { lifetime.dispose(); }
+});
+it('on React Native, whose AbortController drops the reason, only a user cancel is stored natively', async () => {
+  const Native = globalThis.AbortController;
+  // Same shape as the abort-controller package React Native installs.
+  globalThis.AbortController = class extends Native { override abort() { super.abort(); } };
+  try {
+    for (const by of ['user', 'session', 'disposed'] as const) {
+      const { lifetime, change } = ownerFixture(); const n = nativeFixture(); const calls: string[] = [];
+      n.native.cancelOwnerAsync = async (key) => { calls.push(`cancel ${key}`); };
+      n.native.clearAsync = async (key) => { calls.push(`clear ${key}`); };
+      await androidUploadTasks(n.native, lifetime, 'https://storage.example');
+      if (by === 'user') lifetime.cancel(); else if (by === 'session') change(); else lifetime.dispose();
+      assert.notEqual(lifetime.signal.reason, by, 'the fixture must drop the reason');
+      assert.equal(lifetime.endedBy(), by);
+      assert.deepEqual(calls, [`${by === 'user' ? 'cancel' : 'clear'} ${lifetime.key}`]);
+      lifetime.dispose();
+      assert.equal(lifetime.endedBy(), by, 'the first end wins');
+    }
+  } finally { globalThis.AbortController = Native; }
 });
 function deps(overrides: Partial<PipelineDeps> = {}): PipelineDeps {
   return {
@@ -110,6 +153,94 @@ it('a persisted notification cancellation blocks replay after a fresh JS lifetim
     await assert.rejects(androidUploadTasks(n.native, lifetime, 'https://storage.example'), /cancelled/);
     assert.equal(lifetime.signal.reason, 'user'); assert.equal(n.uploads(), 0);
   } finally { lifetime.dispose(); }
+});
+
+it('refuses to overwrite an unreadable queue with a new upload', async () => {
+  const first = newPostcardUploadJob('prior', 'a', input, 1);
+  for (const raw of ['{', '', '{}', '[null]', JSON.stringify([{ ...first, accountId: 'b' }]),
+    JSON.stringify([first, first]), JSON.stringify([{ ...first, stage: 'future' }]),
+    JSON.stringify([{ ...first, input: { ...input, visibility: undefined } }])]) {
+    let writes = 0;
+    const queue = new PostcardUploadQueue({
+      storage: { getItem: async () => raw, setItem: async () => { writes++; } },
+      accountId: async () => 'a', now: () => 2, newId: () => 'next', deps: async () => deps(),
+    });
+    await assert.rejects(queue.enqueue(input));
+    assert.equal(writes, 0);
+  }
+});
+
+it('a transient read failure keeps the original job intact for a restart', async () => {
+  const first = newPostcardUploadJob('prior', 'a', input, 1);
+  let raw = JSON.stringify([first]);
+  let offline = true;
+  let count = 0;
+  const runtime = {
+    storage: { getItem: async () => { if (offline) throw new Error('read unavailable'); return raw; },
+      setItem: async (_key: string, value: string) => { raw = value; } },
+    accountId: async () => 'a', now: () => 2, newId: () => 'next',
+    deps: async () => deps({ putWhole: async () => { count++; return { ok: true }; } }),
+  };
+  await assert.rejects(new PostcardUploadQueue(runtime).enqueue(input));
+  assert.equal(raw, JSON.stringify([first]));
+  offline = false;
+  const relaunched = new PostcardUploadQueue(runtime);
+  await relaunched.resumePending();
+  await relaunched.resumePending();
+  assert.equal(count, 1);
+  const jobs = await relaunched.list();
+  assert.deepEqual(jobs.map(job => [job.id, job.stage]), [['prior', 'done']]);
+});
+
+it('never returns a private list read across accounts or emits a late enqueue to the next account', async () => {
+  const raw = JSON.stringify([newPostcardUploadJob('prior', 'a', input, 1)]);
+  let account = 'a';
+  let switchOnRead = true;
+  const events: string[] = [];
+  const queue = new PostcardUploadQueue({
+    storage: { getItem: async () => { if (switchOnRead) account = 'b'; return raw; },
+      setItem: async () => { account = 'b'; } },
+    accountId: async () => account, now: () => 2, newId: () => 'next', deps: async () => deps(),
+  });
+  queue.subscribe(event => events.push(event.job.id));
+  assert.deepEqual(await queue.list(), []);
+  account = 'a';
+  switchOnRead = false;
+  assert.equal(await queue.enqueue(input), null);
+  assert.deepEqual(events, []);
+});
+
+it('rejects an enqueue that loses its sign-in while waiting for the stored list', async () => {
+  let valid = true;
+  let writes = 0;
+  const queue = new PostcardUploadQueue({
+    storage: { getItem: async () => { valid = false; return null; }, setItem: async () => { writes++; } },
+    captureAccount: () => ({ ownerId: 'a', isCurrent: () => valid }),
+    accountId: async () => 'a', now: () => 2, newId: () => 'next', deps: async () => deps(),
+  });
+  await assert.rejects(queue.enqueue(input), /session changed/);
+  assert.equal(writes, 0);
+});
+
+it('reports a post-save interruption and resumes from the original durable entry on return', async () => {
+  let reads = 0;
+  let raw: string | null = null;
+  let completed = 0;
+  const runtime = {
+    storage: { getItem: async () => { if (++reads === 2) throw new Error('unavailable'); return raw; },
+      setItem: async (_key: string, value: string) => { raw = value; } },
+    accountId: async () => 'a', captureAccount: () => ({ ownerId: 'a', isCurrent: () => true }),
+    now: () => 2, newId: () => 'next',
+    deps: async () => deps({ complete: async () => { completed++; return { ok: true, data: {} }; } }),
+  };
+  const queue = new PostcardUploadQueue(runtime);
+  const paused = new Promise<string>(resolve => queue.subscribe(e => { if (e.paused) resolve(e.job.id); }));
+  const saved = await queue.enqueue(input);
+  assert.equal(await paused, saved!.id);
+  assert.equal(completed, 0);
+  await queue.resumePending();
+  assert.equal(completed, 1);
+  assert.deepEqual((await queue.list()).map(job => [job.id, job.stage]), [['next', 'done']]);
 });
 
 it('cancellation after media verification never publishes and retries failed cleanup after restart', async () => {
@@ -186,4 +317,23 @@ it('exhausted retries still deliver a structured failure outcome', async () => {
  const queue=new PostcardUploadQueue({storage:{getItem:async k=>storage.get(k)??null,setItem:async(k,v)=>{storage.set(k,v);}},accountId:async()=> 'a',newId:()=> 'unused',now:()=>1,deps:async()=>deps({recordOutcome:async event=>{events.push(event.outcome);assert.equal(event.failure_code,'unknown');return true;}})});
  await queue.resumePending();await queue.resumePending();
  assert.deepEqual(events,['upload_failed']);assert.equal((await queue.list())[0]!.stage,'failed');
+});
+
+it('retains the first cancellation cause when native AbortSignal lacks reason', async () => {
+  for (const cause of ['user', 'session', 'disposed'] as const) {
+    const { lifetime, change } = ownerFixture();
+    Object.defineProperty(lifetime.signal, 'reason', { value: undefined });
+    const { native } = nativeFixture();
+    const calls: string[] = [];
+    native.cancelOwnerAsync = async key => { calls.push('cancel:' + key); };
+    native.clearAsync = async key => { calls.push('clear:' + key); };
+    await androidUploadTasks(native, lifetime, 'https://storage.example');
+    if (cause === 'user') lifetime.cancel();
+    if (cause === 'session') change();
+    lifetime.dispose();
+    lifetime.cancel();
+    assert.equal(lifetime.signal.aborted, true);
+    assert.equal(lifetime.endedBy(), cause);
+    assert.deepEqual(calls, [(cause === 'user' ? 'cancel:' : 'clear:') + lifetime.key]);
+  }
 });

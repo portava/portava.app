@@ -15,6 +15,9 @@
  *   PR7  market and tax policy is enforced BY THE REGISTRY: the platform's
  *        enabled markets, the provider's market support, and a tax computation
  *        issued by the registered tax provider — a hand-built one is refused
+ *   PR8  reading a dispute is optional: a provider that cannot is accepted and
+ *        Finance is told so; one that can is held to the key and the guard, and
+ *        never to the platform's markets
  *
  * Pure: every env is an object passed in. No network, no database.
  * Run: node --import tsx/esm --test src/test/paymentProviderRegistry.test.ts
@@ -63,8 +66,10 @@ import {
   type PaymentPolicy,
   type PaymentProviderAdapterRegistration,
 } from "../services/payments/providerRegistry.js";
+import { settleDispute, type DisputeFinance } from "../services/payments/bookingPayments/disputeReconciliation.js";
+import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
 import { paymentsReadiness, paymentsReadinessSummary } from "../services/payments/readiness.js";
-import { LOCAL_ENV, REFUSED_ENVS, buildCharge, callEveryOperation, conformingAdapter, sampleRecipient, tag, type ConformingAdapter } from "./helpers/paymentFixtures.js";
+import { LOCAL_ENV, REFUSED_ENVS, buildCharge, callEveryOperation, conformingAdapter, sampleIntent, sampleRecipient, tag, type ConformingAdapter } from "./helpers/paymentFixtures.js";
 
 const env = (o: Record<string, string | undefined>): NodeJS.ProcessEnv => o as NodeJS.ProcessEnv;
 
@@ -675,7 +680,7 @@ describe("PR7 — market and tax policy is enforced by the registry, on every op
       const e = env({ ...READY, PAYMENTS_ENABLED_MARKETS: markets });
       const answers = new Map(await callEveryOperation(getPaymentProvider(e, [s.registration]), { createPaymentIntent: await attestedCharge(e) }));
       const blocked = ["createPaymentIntent", "confirmPaymentIntent", "capturePaymentIntent", "createRecipient", "createRecipientOnboardingLink", "requestPayout"] as const;
-      const open = ["cancelPaymentIntent", "refundPayment", "reverseOrHoldPayout", "getPaymentIntent", "validateRecipient", "getPayoutStatus", "verifyAndParseWebhook"] as const;
+      const open = ["cancelPaymentIntent", "refundPayment", "returnPlatformFee", "reverseOrHoldPayout", "getPaymentIntent", "validateRecipient", "getPayoutStatus", "verifyAndParseWebhook"] as const;
       assert.equal(blocked.length + open.length, PAYMENT_PROVIDER_OPERATIONS.length);
       for (const op of blocked) {
         assert.deepEqual(tag(answers.get(op)!), ["unavailable", "market_not_enabled"], `${String(markets)}: ${op}`);
@@ -740,5 +745,82 @@ describe("PR7 — market and tax policy is enforced by the registry, on every op
     const intent = await provider.createPaymentIntent(good);
     assert.equal(intent.status, "ok", JSON.stringify(intent).slice(0, 200));
     assert.deepEqual(tag(await getPaymentProvider(off).createPaymentIntent({ ...good, idempotencyKey: "pr7-c2" })), ["unavailable", "market_not_enabled"]);
+  });
+});
+
+describe("PR8 — reading a dispute", () => {
+  const AT = "2026-12-18T10:00:00.000Z";
+  const req = { intent: { intentRef: "pi_1", chargeModel: "direct" as const, recipientRef: "acct_1" }, disputeRef: "dp_1" };
+  const reading = {
+    dispute: { disputeRef: "dp_1", intentRef: "pi_1", recipientRef: "acct_1", state: "lost", amount: { amountMinor: 3000, currency: "USD" }, reasonCode: "fraudulent", livemode: false, updatedAt: AT },
+    intent: sampleIntent(), requestIds: ["req_1"], checkedAt: AT,
+  };
+  /** The registry's provider over an adapter with this `findDispute`. */
+  const resolved = (over: object, e = env({ ...READY })) => {
+    const adapter = conformingAdapter();
+    return { adapter, provider: getPaymentProvider(e, [{ name: "stripe", keyProvider: "stripe", certified: true, create: () => ({ ...adapter.provider, ...over }) as PaymentProvider }]) };
+  };
+  /** What a Finance operator is told. Only the operator's right to ask may be read before that. */
+  const settle = (provider: PaymentProvider) => settleDispute(
+    { provider } as PaymentSliceDeps,
+    { isOperator: async () => ({ ok: true, value: true }), load: () => { throw new Error("the payment was read"); } } as unknown as DisputeFinance,
+    { paymentId: "p1", disputeRef: "dp_1", operatorUserId: "u1", reason: "reports contradict" },
+  );
+
+  for (const [what, over] of [
+    ["without findDispute", {}],
+    ...[undefined, null, true, "findDispute", { read: true }].map((findDispute) => [`whose findDispute is ${JSON.stringify(findDispute)}`, { findDispute }] as const),
+  ] as const) {
+    it(`a provider ${what} is accepted, does everything else, and Finance is told it cannot look a dispute up`, async () => {
+      const { provider, adapter } = resolved(over), able = resolved({ findDispute: async () => null });
+      assert.deepEqual(["findDispute" in provider, "findDispute" in able.provider], [false, true]);
+      const done = async (p: PaymentProvider) => (await callEveryOperation(p)).map(([operation, r]) => [operation, ...tag(r)]);
+      assert.deepEqual(await done(provider), await done(able.provider));
+      assert.ok(adapter.reached.length > 0);
+      assert.deepEqual(adapter.reached, able.adapter.reached, "the same operations reach it");
+      const told = await settle(provider);
+      assert.deepEqual([told.httpStatus, told.body["error"]], [503, "capability_not_supported"]);
+    });
+  }
+
+  it("the no-money provider reads no dispute, and the fake's own reading comes through the registry", async () => {
+    assert.equal("findDispute" in getPaymentProvider(env({})), false);
+    const fake = getPaymentProvider({ ...LOCAL_ENV, PAYMENT_PROVIDER: "fake" });
+    assert.deepEqual(tag(await fake.findDispute!(req)), ["failed", "not_found"]);
+  });
+
+  it("a reading, a refusal, a throw and nonsense each leave the registry as one tagged answer", async () => {
+    let answer: () => unknown = () => ({ status: "ok", provider: "stripe", value: reading });
+    const asked: unknown[] = [];
+    const { provider } = resolved({ findDispute: async (r: unknown) => { asked.push(r); return answer(); } });
+    const r = await provider.findDispute!(req);
+    assert.deepEqual([tag(r), r.status === "ok" && r.value, asked], [["ok", null], reading, [req]]);
+    const refusal = { status: "unavailable", provider: "stripe", reason: "rate_limited", detail: "slow down", retriable: true };
+    for (const [what, said, expected] of [
+      ["a refusal", () => refusal, ["unavailable", "rate_limited"]],
+      ["a throw", () => { throw new Error("socket hang up"); }, ["failed", "provider_error"]],
+      ["a live key met inside", () => { throw new PaymentsLiveModeRefusedError({ provider: "stripe", keyPresent: true, mode: "live", liveAllowed: false, allowed: false, refusal: "live_key_not_allowed" }); }, ["unavailable", "live_key_not_allowed"]],
+      ["undefined", () => undefined, ["failed", "provider_error"]],
+      ["the charge alone", () => ({ status: "ok", provider: "stripe", value: sampleIntent() }), ["failed", "provider_error"]],
+      ["a state nobody knows", () => ({ status: "ok", provider: "stripe", value: { ...reading, dispute: { ...reading.dispute, state: "settled" } } }), ["failed", "provider_error"]],
+    ] as ReadonlyArray<readonly [string, () => unknown, readonly string[]]>) {
+      answer = said;
+      assert.deepEqual([what, ...tag(await provider.findDispute!(req))], [what, ...expected]);
+    }
+  });
+
+  it("no market has to be enabled to read a dispute or to give a fee back for it; a key that is no longer allowed stops both", async () => {
+    let read = 0;
+    const given: unknown[] = [], e = env({ ...READY, PAYMENTS_ENABLED_MARKETS: "" });
+    const { provider } = resolved({
+      findDispute: async () => { read++; return { status: "ok", provider: "stripe", value: reading }; },
+      returnPlatformFee: async (r: unknown) => { given.push(r); return { status: "ok", provider: "stripe", value: sampleIntent({ state: "succeeded" }) }; },
+    }, e);
+    const fee = { idempotencyKey: "rab-fee:1", intent: req.intent, totalReturnedMinor: 800, lostDispute: true as const };
+    assert.deepEqual([tag(await provider.findDispute!(req)), tag(await provider.returnPlatformFee(fee))], [["ok", null], ["ok", null]]);
+    assert.deepEqual([read, given], [1, [fee]], "what the fee is for reaches the adapter");
+    e["STRIPE_SECRET_KEY"] = LIVE_KEY;
+    assert.deepEqual([tag(await provider.findDispute!(req)), tag(await provider.returnPlatformFee(fee))], [["unavailable", "live_key_not_allowed"], ["unavailable", "live_key_not_allowed"]]);
+    assert.deepEqual([read, given.length], [1, 1]);
   });
 });

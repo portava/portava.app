@@ -35,67 +35,70 @@ export function ChangingNowCard({ item, onPress, onWhyThis }: ChangingNowCardPro
   const stateText = hasState ? zoneStateLabel(item.state as NonNullable<typeof item.state>) : null;
   const hero = item.heroMedia?.[0] ?? null;
   return (
-    <Pressable
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
-      onPress={onPress ? () => onPress(item) : undefined}
-      accessibilityRole="button"
-      accessibilityLabel={[item.title, stateText, item.uncertaintyLabel].filter(Boolean).join(', ')}
-    >
-      <View style={styles.hero}>
-        {hero?.thumbnailUrl ? (
-          <CachedImage source={{ uri: hero.thumbnailUrl }} style={styles.heroImg} resizeMode="cover" fallbackBg={color.mute} />
-        ) : (
-          <View style={[styles.heroImg, styles.heroFallback]} />
-        )}
-        {/* subtle top-right state chip — only with a real live state */}
-        {stateText && accent ? (
-          <View style={[styles.stateChip, { borderColor: accent }]}>
-            <Text style={[styles.stateChipText, { color: accent }]}>{stateText}</Text>
-            {glyph === 'arrow-up' ? (
-              <TrendingUp size={12} color={accent} strokeWidth={2.6} />
-            ) : glyph === 'arrow-down' ? (
-              <TrendingDown size={12} color={accent} strokeWidth={2.6} />
-            ) : (
-              <View style={[styles.holdDot, { backgroundColor: accent }]} />
-            )}
-          </View>
-        ) : null}
-      </View>
-
-      <View style={styles.body}>
-        <Text style={styles.title} numberOfLines={1}>
-          {item.title}
-        </Text>
-        {item.subtitle ? (
-          <Text style={styles.subtitle} numberOfLines={2}>
-            {item.subtitle}
-          </Text>
-        ) : null}
-        {/* §18: a changing-now card is a world zone with a live claim — exactly
-            where reports can materially disagree. The line shows exactly when
-            the server's zone consensus says so (census-media §26, MD152). */}
-        {item.uncertaintyLabel ? (
-          <Text style={styles.uncertainty} accessibilityRole="alert" testID={`changing-uncertainty-${item.id}`}>
-            {item.uncertaintyLabel}
-          </Text>
-        ) : null}
-        <View style={styles.footer}>
-          <FreshnessBadge freshness={item.freshness} label={item.freshnessLabel} />
-          {item.whyThis && onWhyThis ? (
-            <Pressable
-              style={styles.whyBtn}
-              onPress={() => onWhyThis(item)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Why am I seeing this?"
-            >
-              <HelpCircle size={13} color={color.onInkMute} strokeWidth={2} />
-              <Text style={styles.whyText}>Why this?</Text>
-            </Pressable>
+    <View style={styles.card}>
+      <Pressable
+        style={({ pressed }) => pressed && styles.cardPressed}
+        onPress={onPress ? () => onPress(item) : undefined}
+        accessibilityRole={onPress ? "button" : undefined}
+        disabled={!onPress}
+        accessibilityLabel={[item.title, stateText, item.uncertaintyLabel].filter(Boolean).join(', ')}
+      >
+        <View style={styles.hero}>
+          {hero?.thumbnailUrl ? (
+            <CachedImage source={{ uri: hero.thumbnailUrl }} style={styles.heroImg} resizeMode="cover" fallbackBg={color.mute} />
+          ) : (
+            <View style={[styles.heroImg, styles.heroFallback]} />
+          )}
+          {/* subtle top-right state chip — only with a real live state */}
+          {stateText && accent ? (
+            <View style={[styles.stateChip, { borderColor: accent }]}>
+              <Text style={[styles.stateChipText, { color: accent }]}>{stateText}</Text>
+              {glyph === 'arrow-up' ? (
+                <TrendingUp size={12} color={accent} strokeWidth={2.6} />
+              ) : glyph === 'arrow-down' ? (
+                <TrendingDown size={12} color={accent} strokeWidth={2.6} />
+              ) : (
+                <View style={[styles.holdDot, { backgroundColor: accent }]} />
+              )}
+            </View>
           ) : null}
         </View>
+
+        <View style={styles.body}>
+          <Text style={styles.title} numberOfLines={1}>
+            {item.title}
+          </Text>
+          {item.subtitle ? (
+            <Text style={styles.subtitle} numberOfLines={2}>
+              {item.subtitle}
+            </Text>
+          ) : null}
+          {/* §18: a changing-now card is a world zone with a live claim — exactly
+              where reports can materially disagree. The line shows exactly when
+              the server's zone consensus says so (census-media §26, MD152). */}
+          {item.uncertaintyLabel ? (
+            <Text style={styles.uncertainty} accessibilityRole="alert" testID={`changing-uncertainty-${item.id}`}>
+              {item.uncertaintyLabel}
+            </Text>
+          ) : null}
+        </View>
+      </Pressable>
+      <View style={styles.footer}>
+        <FreshnessBadge freshness={item.freshness} label={item.freshnessLabel} />
+        {item.whyThis && onWhyThis ? (
+          <Pressable
+            style={styles.whyBtn}
+            onPress={() => onWhyThis(item)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Why am I seeing this?"
+          >
+            <HelpCircle size={13} color={color.onInkMute} strokeWidth={2} />
+            <Text style={styles.whyText}>Why this?</Text>
+          </Pressable>
+        ) : null}
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -125,10 +128,11 @@ const styles = StyleSheet.create({
   },
   stateChipText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.2 },
   holdDot: { width: dot.s6, height: dot.s6, borderRadius: dot.s6 / 2 },
-  body: { padding: space.md, gap: 4 },
+  body: { padding: space.md, paddingBottom: 0, gap: 4 },
   title: { color: color.onInk, fontSize: 16, fontWeight: '800', letterSpacing: -0.4 },
   subtitle: { color: color.onInkMute, fontSize: 13, fontWeight: '500', lineHeight: 18 },
   footer: {
+    paddingHorizontal: space.md, paddingBottom: space.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

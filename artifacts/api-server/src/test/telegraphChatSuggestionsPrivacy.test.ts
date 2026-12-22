@@ -44,7 +44,7 @@ function client(opts: {
     rows: {
       message_threads: [{
         id: THREAD,
-        thread_type: threadType,
+        thread_type: threadType, is_e2ee: false,
         trip_id: threadType === "trip" ? TRIP : null,
         circle_owner_id: null,
       }],

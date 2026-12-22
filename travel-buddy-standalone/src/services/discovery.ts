@@ -2,13 +2,21 @@
  *  when signed out; sent WITH the viewer's token when signed in, and device-cached per viewer (VIEWER SCOPE, foot of file). */
 // The token helper is required LAZILY in freshToken below: a static apiToken → lib/supabase → react-native edge would stop
 // this module loading (and type-checking) under Node, where the route→client leg drives it (census-discovery §60, DC-33).
+import { searchCityName } from '../lib/searchCityName.ts';
 import type { DiscoveryEventPost } from '../types/discovery.ts';
-import { openDiscoveryLease, currentDiscoveryScope, viewerKeyForToken, isCurrentDiscoveryScope, isLeaseViewerCurrent, onDiscoveryScopeChange, VIEWER_CHANGED_ERROR, type DiscoveryLease, type DiscoveryScope } from './discoveryViewerScope.ts';
+import { openDiscoveryLease, currentDiscoveryScope, isCurrentDiscoveryRequest, viewerKeyForToken, isCurrentDiscoveryScope, isLeaseViewerCurrent, onDiscoveryScopeChange, VIEWER_CHANGED_ERROR, type DiscoveryLease, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
 import { placeLiveAnchorOf, liveCoordParam, type PlaceLiveAnchor } from '../features/discovery/placeLiveAnchor.ts';
 import { requestDeadline } from '../lib/requestDeadline.ts';
-
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+
+function privateRead(token: string | null, signal?: AbortSignal): RequestInit & { cache: 'no-store' } {
+  return {
+    cache: 'no-store',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    ...(signal ? { signal } : {}),
+  };
+}
 
 async function freshToken(): Promise<string | null> {
   try {
@@ -131,6 +139,8 @@ export type DiscoveryCategory =
   | 'transport';
 
 export interface DiscoveryPlace {
+  /** Source row ID when the map decorates the display ID. */
+  recommendationItemId?: string;
   id: string;
   /** Bare public.places uuid for canonical rows — opens /place/<uuid> (living page + Quick Signal). */
   canonicalPlaceId?: string | null;
@@ -274,6 +284,8 @@ export function isDiscoveryIntentMode(v: unknown): v is DiscoveryIntentMode {
 }
 
 export interface DiscoveryResult {
+  /** Scoped to one live list. Undefined on legacy pages, null on the last page. */
+  pageWalk?: string | null;
   places: DiscoveryPlace[];
   total: number;
   destination: string;
@@ -419,6 +431,7 @@ export async function getPlaceLiveStatusCached(
 // ── Community discovery ────────────────────────────────────────────────────────
 
 export interface CommunityPlaceItem {
+  recommendationId?: string;
   id: string;
   city: string;
   name: string;
@@ -483,9 +496,12 @@ export async function getCommunityPlaces(
 
   const params = new URLSearchParams({ city, type, limit: String(limit) });
   if (sortBy) params.set('sortBy', sortBy);
+  const requested = currentDiscoveryScope();
   const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS);
   try {
-    const lease = openDiscoveryLease(await deadline.wait(freshToken));
+    const token = await deadline.wait(freshToken);
+    if (!canOpenDiscoveryLease(requested, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
+    const lease = openDiscoveryLease(token);  // bylines, blocks and mutes are per viewer — VIEWER SCOPE, foot of file
     const init: RequestInit & { cache: 'no-store' } = { ...lease.init, cache: 'no-store', signal: deadline.signal };
     const res = await deadline.wait(() => fetch(`${base}/api/discovery/community?${params}`, init));
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
@@ -557,7 +573,9 @@ export async function saveCommunityPlace(
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
 
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
   if (!token) return { ok: false, error: 'Not signed in' };
 
   try {
@@ -567,6 +585,7 @@ export async function saveCommunityPlace(
     });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = await res.json().catch(() => null);
+    if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
     if (typeof body !== 'object' || body === null || !('ok' in body) || body.ok !== true || !('placeId' in body) || body.placeId !== placeId) return { ok: false, error: 'This place could not be saved. Try again.' };
     return { ok: true };
   } catch {
@@ -610,7 +629,9 @@ export async function getSavedPlaceIds(): Promise<SavedPlaceIdsResult> {
   const base = apiBase();
   if (!base) return { ok: false, reason: 'unavailable' };
 
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, reason: 'unavailable' };
   // Signed out is NOT a failure and NOT an empty save set: there is no user
   // whose bookmarks these would be. Named separately so the caller can stay
   // silent rather than report a problem that does not exist.
@@ -622,6 +643,7 @@ export async function getSavedPlaceIds(): Promise<SavedPlaceIdsResult> {
     });
     if (!res.ok) return { ok: false, reason: 'unavailable' };
     const body = (await res.json()) as { ids?: string[] };
+    if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, reason: 'unavailable' };
     const refusal = parseRefusal(body);
     // `coverage: "nothing"` means the server did not read the save set. The
     // `ids: []` beside it is padding for old clients, not an answer.
@@ -683,11 +705,19 @@ export type DiscoveryAgeFilter =
 const _CLIENT_CACHE = new Map<string, { data: DiscoveryResult; at: number; scope: DiscoveryScope }>();
 const CLIENT_CACHE_TTL = 4 * 60 * 1_000; // 4 minutes
 
-function _discoveryCacheKey(dest: string, cat: string, radiusKm: number, page: number, intentMode?: DiscoveryIntentMode | null): string {
-  const key = `${dest.toLowerCase().trim()}:${cat}:${radiusKm}:${page}`;
-  // A mode's page is a different order of the same query, so it gets its own
-  // entry; the no-mode key stays exactly what it was before modes existed.
-  return isDiscoveryIntentMode(intentMode) ? `${key}:intent=${intentMode}` : key;
+type PageOptions = {
+  sortBy?: string | null; openNow?: boolean; minRating?: number | null;
+  contextMode?: DiscoveryContextMode | null; ageFilter?: DiscoveryAgeFilter | null;
+  customMinAge?: number | null; customMaxAge?: number | null;
+  lat?: number | null; lng?: number | null; userLat?: number | null; userLng?: number | null;
+};
+
+function _discoveryCacheKey(dest: string, cat: string, radiusKm: number, page: number, intentMode?: DiscoveryIntentMode | null, options: PageOptions = {}): string {
+  const age = options.ageFilter === 'any' ? null : options.ageFilter;
+  return JSON.stringify([2, dest.toLowerCase().trim(), cat, radiusKm, page, isDiscoveryIntentMode(intentMode) ? intentMode : null,
+    options.sortBy || null, !!options.openNow, options.minRating, options.contextMode, age,
+    age === 'custom' ? options.customMinAge : null, age === 'custom' ? options.customMaxAge : null,
+    options.lat, options.lng, options.userLat, options.userLng]);
 }
 
 /** Test seam: drop every client-cached result. Carries no production caller. */
@@ -696,8 +726,7 @@ export function _resetDiscoveryClientCache(): void {
 }
 
 /**
- * Synchronous cache read — returns the last-known result for this query (even
- * if stale) or `null` when there is no cached entry.  Use this to paint content
+ * Synchronous cache read — returns a fresh descriptive page for this query or `null` when there is no cached entry.  Use this to paint content
  * immediately before firing a fresh network request.
  */
 export function getCachedDiscoveryPlaces(
@@ -706,8 +735,9 @@ export function getCachedDiscoveryPlaces(
   radiusKm: number,
   page = 1,
   intentMode?: DiscoveryIntentMode | null,
+  options?: PageOptions,
 ): DiscoveryResult | null {
-  return _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode))?.data ?? null;
+  return _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode, options))?.data ?? null;
 }
 
 /**
@@ -719,8 +749,9 @@ export function isDiscoveryCacheFresh(
   radiusKm: number,
   page = 1,
   intentMode?: DiscoveryIntentMode | null,
+  options?: PageOptions,
 ): boolean {
-  const e = _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode));
+  const e = _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode, options));
   return !!e && Date.now() - e.at < CLIENT_CACHE_TTL;
 }
 
@@ -748,12 +779,13 @@ export async function getDiscoveryPlaces(
    * corrupt personalization weights with non-intent traffic.
    */
   emitSignal = false,
-): Promise<{ ok: true; data: DiscoveryResult } | { ok: false; error: string }> {
+  walk?: string,
+): Promise<{ ok: true; data: DiscoveryResult } | { ok: false; error: string; restart?: boolean }> {
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
 
   const params = new URLSearchParams({
-    destination,
+    destination: searchCityName(destination),
     category,
     radiusKm: String(filters.radiusKm),
     page: String(page),
@@ -771,23 +803,58 @@ export async function getDiscoveryPlaces(
     // Last, and only when chosen: with no selection the URL is the one sent before modes existed.
     ...(isDiscoveryIntentMode(filters.intentMode) ? { intentMode: filters.intentMode } : {}),
   });
+  if (walk) params.set('walk', walk);
+  const requested = currentDiscoveryScope();
   const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS);
   try {
-    const lease = openDiscoveryLease(await deadline.wait(freshToken));
-    const res = await deadline.wait(() => fetch(`${base}/api/discovery?${params}`, { ...lease.init, signal: deadline.signal }));
+    const token = await deadline.wait(freshToken);
+    if (!canOpenDiscoveryLease(requested, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
+    if (walk && (!isCurrentDiscoveryScope(requested) ||
+        (requested.viewer !== undefined && viewerKeyForToken(token) !== requested.viewer))) {
+      return { ok: false, error: VIEWER_CHANGED_ERROR };
+    }
+    const lease = openDiscoveryLease(token);  // the viewer this page is fetched AS — VIEWER SCOPE, foot of file
+    const restart = () => {
+      if (isCurrentDiscoveryScope(lease.scope)) {
+        _CLIENT_CACHE.delete(_discoveryCacheKey(destination, category, filters.radiusKm, 1, filters.intentMode,
+          { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng }));
+      }
+      return { ok: false as const, restart: true, error: 'Available places changed. Refresh to see the latest list.' };
+    };
+    const init: RequestInit & { cache: 'no-store' } = { ...lease.init, cache: 'no-store', signal: deadline.signal };
+    const res = await deadline.wait(() => fetch(`${base}/api/discovery?${params}`, init));
+    if (walk && page > 1 && res.status === 409) return restart();
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = (await deadline.wait(() => res.json())) as unknown;
     const data = stampCandidateReceipt(withParsedRefusal<DiscoveryResult>(body), Date.now());  // DSV2-04: why-now expiry runs on THIS device's clock
     const refusal = data.refusal;
     // A page fetched AS one viewer is never handed to another: the account switched mid-flight.
-    if (!isLeaseViewerCurrent(lease)) return { ok: false, error: VIEWER_CHANGED_ERROR };
+    if (!isLeaseViewerCurrent(lease) || (walk && !isCurrentDiscoveryScope(lease.scope))) return { ok: false, error: VIEWER_CHANGED_ERROR };
+    // A rolling upgrade may send page two to an older server. Never splice
+    // an offset-only answer into an already protected list.
+    if (walk && !refusedEverything(refusal)) {
+      if (data.pageWalk === undefined && page > 1) return restart();
+      if (data.pageWalk != null && (typeof data.pageWalk !== 'string' ||
+          !/^[A-Za-z0-9_-]{1,1500}$/.test(data.pageWalk))) return restart();
+    }
     // Populate client cache so the next mount of the same tab is instant — UNLESS the server
     // refused (this 4-minute SWR store paints straight onto the screen, so a refused body would
     // replay the outage from the DEVICE after it ended, with no network call left to notice the
     // recovery; a `coverage: "partial"` body IS cached, its items are real) or the scope moved
     // while this was in flight (a block or dismissal the page may predate).
-    if (!refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
-      _CLIENT_CACHE.set(_discoveryCacheKey(destination, category, filters.radiusKm, page, filters.intentMode), { data, at: Date.now(), scope: lease.scope });
+    const key = _discoveryCacheKey(destination, category, filters.radiusKm, page, filters.intentMode,
+      { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng });
+    const noStore = (res.headers?.get?.('Cache-Control') ?? '').split(',').some(value =>
+      ['no-store', 'no-cache'].includes(value.trim().toLowerCase().split('=')[0]));
+    if (isCurrentDiscoveryScope(lease.scope)) _CLIENT_CACHE.delete(key);
+    if ((!walk || page === 1) && !noStore && !filters.openNow && !refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
+      if (_CLIENT_CACHE.size >= 64) _CLIENT_CACHE.delete(_CLIENT_CACHE.keys().next().value!);
+      const descriptive = { ...data, places: data.places.map(place => ({
+        ...place, isOpenNow: null, rating: null, avgRating: null,
+        worthItCount: null, reviewCount: null,
+      })) };
+      delete descriptive.pageWalk;
+      _CLIENT_CACHE.set(key, { data: descriptive, at: Date.now(), scope: lease.scope });
     }
     // Signal search intent to Compass so category_weights reflect browsing.
     // Only fires when the caller opts in (emitSignal=true) AND this is page 1
@@ -879,13 +946,18 @@ export async function getDiscoveryCategoryCountsBatch(
 ): Promise<DiscoveryCountsResult> {
   const base = apiBase();
   if (!base) return { counts: {} };
-  const params = new URLSearchParams({ destination, radiusKm: String(radiusKm) });
+  const params = new URLSearchParams({ destination: searchCityName(destination), radiusKm: String(radiusKm) });
   if (lat != null) params.set('lat', String(lat));
   if (lng != null) params.set('lng', String(lng));
   try {
-    const res = await fetch(`${base}/api/discovery/counts?${params}`, openDiscoveryLease(await freshToken()).init);  // per viewer, like the page
+    const requested = currentDiscoveryScope();
+    const token = await freshToken();
+    if (!canOpenDiscoveryLease(requested, token)) return { counts: {} };
+    const lease = openDiscoveryLease(token);
+    const res = await fetch(`${base}/api/discovery/counts?${params}`, lease.init);
     if (!res.ok) return { counts: {} };
     const body = (await res.json()) as { counts?: Record<string, number> };
+    if (!isCurrentDiscoveryScope(lease.scope)) return { counts: {} };
     const refusal = parseRefusal(body);
     return {
       counts: (body.counts ?? {}) as Partial<Record<DiscoveryCategory, number>>,
@@ -957,7 +1029,7 @@ export async function getDiscoveryFeed(
   }
 
   const params = new URLSearchParams();
-  if (destination) params.set('city', destination);
+  if (destination) params.set('city', searchCityName(destination));
   if (lat != null) params.set('lat', String(lat));
   if (lng != null) params.set('lng', String(lng));
   if (radiusKm != null) params.set('radiusKm', String(radiusKm));
@@ -969,14 +1041,15 @@ export async function getDiscoveryFeed(
 
   // The token is optional server-side, but event posts and the serve-point-7
   // impression only exist when a viewer resolves — so send it whenever signed in.
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
 
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
   const feedBudget = new AbortController(); const feedTimer = setTimeout(() => feedBudget.abort(), DISCOVERY_FEED_TIMEOUT_MS); try {  // census-discovery §94.10 (D-W11X2-12): a hung request is bounded, and answers the transport-failure shape
-    const res = await fetch(`${base}/api/discovery/feed?${params}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined, signal: feedBudget.signal,
-    });
+    const res = await fetch(`${base}/api/discovery/feed?${params}`, privateRead(token, feedBudget.signal));
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = (await res.json()) as Partial<DiscoveryFeedResult>;
+    if (!isCurrentDiscoveryScope(scope)) return { ok: false, error: VIEWER_CHANGED_ERROR };
     const refusal = parseRefusal(body);
     return {
       ok: true,
@@ -1063,6 +1136,7 @@ export function postSearchSignal(
 // ── Unified search ────────────────────────────────────────────────────────────
 
 export interface UnifiedSearchResult {
+  recommendationId?:string;
   id: string;
   type: string;
   title: string;
@@ -1123,15 +1197,16 @@ export async function searchUnified(
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
 
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not signed in' };
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: 'Not signed in' };
 
   const params = new URLSearchParams({ q: query, type });
   if (cursor)        params.set('cursor', cursor);
   if (opts?.lat != null) params.set('lat',  String(opts.lat));
   if (opts?.lng != null) params.set('lng',  String(opts.lng));
   if (opts?.tz)          params.set('tz',   opts.tz);
-  if (opts?.city)        params.set('city', opts.city);
+  if (opts?.city)        params.set('city', searchCityName(opts.city));
   if (opts?.intentParams) {
     for (const [k, v] of Object.entries(opts.intentParams)) {
       if (v) params.set(k, v);
@@ -1139,14 +1214,14 @@ export async function searchUnified(
   }
 
   try {
-    const res = await fetch(`${base}/api/discovery/search?${params}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await fetch(`${base}/api/discovery/search?${params}`, privateRead(token));
     if (!res.ok) {
       const body = await res.json().catch(() => ({})) as Record<string, unknown>;
+      if (!isCurrentDiscoveryScope(scope)) return { ok: false, error: VIEWER_CHANGED_ERROR };
       return { ok: false, error: (body.message as string) ?? `HTTP ${res.status}` };
     }
     const data = withParsedRefusal<UnifiedSearchResponse>(await res.json());
+    if (!isCurrentDiscoveryScope(scope)) return { ok: false, error: VIEWER_CHANGED_ERROR };
     // Signal search intent to Compass for For You feed personalisation.
     //
     // STILL SENT ON A REFUSAL, deliberately. This signal records that the USER
@@ -1189,21 +1264,20 @@ export async function getSearchSuggestions(
 > {
   const base = apiBase();
   if (!base) return { ok: false, aborted: false, error: 'API not configured' };
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return { ok: false, aborted: false, error: 'Not signed in' };
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, aborted: false, error: 'Not signed in' };
 
   const params = new URLSearchParams({ q: query });
   if (opts?.lat != null) params.set('lat', String(opts.lat));
   if (opts?.lng != null) params.set('lng', String(opts.lng));
-  if (opts?.city) params.set('city', opts.city);
+  if (opts?.city) params.set('city', searchCityName(opts.city));
 
   try {
-    const res = await fetch(`${base}/api/discovery/suggest?${params}`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal,
-    });
+    const res = await fetch(`${base}/api/discovery/suggest?${params}`, privateRead(token, signal));
     if (!res.ok) return { ok: false, aborted: false, error: `HTTP ${res.status}` };
     const body = (await res.json()) as { groups?: SuggestGroup[] };
+    if (!isCurrentDiscoveryScope(scope)) return { ok: false, aborted: true, error: VIEWER_CHANGED_ERROR };
     // /discovery/suggest is the route with THREE distinct empty answers (a
     // too-short query is `validation`, an unreadable visibility state is
     // `transient_db`, a query that matches nothing carries no refusal at all).
@@ -1237,14 +1311,14 @@ export interface SearchHistoryEntry {
 export async function getSearchHistory(limit = 20): Promise<SearchHistoryEntry[]> {
   const base = apiBase();
   if (!base) return [];
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return [];
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return [];
   try {
-    const res = await fetch(`${base}/api/me/search-history?limit=${limit}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await fetch(`${base}/api/me/search-history?limit=${limit}`, privateRead(token));
     if (!res.ok) return [];
     const data = (await res.json()) as { history?: SearchHistoryEntry[] };
+    if (!isCurrentDiscoveryScope(scope)) return [];
     return Array.isArray(data.history) ? data.history : [];
   } catch {
     return [];
@@ -1260,8 +1334,9 @@ export async function getSearchHistory(limit = 20): Promise<SearchHistoryEntry[]
 export async function saveSearchHistory(query: string, searchType = 'all'): Promise<string | null> {
   const base = apiBase();
   if (!base) return null;
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return null;
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return null;
   try {
     const res = await fetch(`${base}/api/me/search-history`, {
       method: 'POST',
@@ -1270,7 +1345,7 @@ export async function saveSearchHistory(query: string, searchType = 'all'): Prom
     });
     if (!res.ok) return null;
     const json = await res.json() as { ok: boolean; id?: string | null };
-    return json.id ?? null;
+    return isCurrentDiscoveryScope(scope) ? json.id ?? null : null;
   } catch {
     return null;
   }
@@ -1310,8 +1385,9 @@ export async function getWikidataEnrichment(wikidataId: string): Promise<Wikidat
 export async function clearSearchHistory(id?: string): Promise<void> {
   const base = apiBase();
   if (!base) return;
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return;
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return;
   try {
     const url = id
       ? `${base}/api/me/search-history?id=${encodeURIComponent(id)}`
@@ -1356,7 +1432,7 @@ export function _discoveryClientCacheSizeForTests(): number {
 function _liveCacheEntry(key: string): { data: DiscoveryResult; at: number; scope: DiscoveryScope } | undefined {
   const entry = _CLIENT_CACHE.get(key);
   if (!entry) return undefined;
-  if (isCurrentDiscoveryScope(entry.scope)) return entry;
+  if (isCurrentDiscoveryScope(entry.scope) && Date.now() - entry.at < CLIENT_CACHE_TTL) return entry;
   _CLIENT_CACHE.delete(key);
   return undefined;
 }
@@ -1403,3 +1479,13 @@ export function _setDiscoveryTokenSourceForTests(source: (() => Promise<string |
  * clock. Declared at the foot so no cited line above moves; read only at call time.
  */
 export const DISCOVERY_FEED_TIMEOUT_MS = 15_000;
+
+// A fresh first-page token can establish the viewer when auth events were missed.
+// A token requested before an intervening change cannot undo that change.
+// Concurrent cold reads may all resolve the same previously unknown viewer.
+function canOpenDiscoveryLease(requested: DiscoveryScope, token: string | null): boolean {
+  if (isCurrentDiscoveryScope(requested)) return true;
+  const active = currentDiscoveryScope();
+  return requested.viewer === undefined && active.epoch === requested.epoch + 1
+    && active.viewer === viewerKeyForToken(token);
+}

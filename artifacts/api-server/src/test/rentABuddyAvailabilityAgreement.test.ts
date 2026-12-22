@@ -143,7 +143,7 @@ function makeClient(userId: string) {
       delete() { return this; },
       eq(col: string, val: any)       { this._filters.push(["eq",    col, val]);                        return this; },
       neq(col: string, val: any)      { this._filters.push(["neq",   col, val]);                        return this; },
-      not(col: string, _op: string, val: any) { this._filters.push(["neq", col, val]);                  return this; },
+
       ilike(col: string, val: any)    { this._filters.push(["ilike", col, (val as string).trim()]);     return this; },
       // .not(col, op, val) negates the given filter.  The route uses
       // .not("city", "ilike", trimmedCity) to exclude the viewer's city when
@@ -271,8 +271,8 @@ before(async () => {
   });
   app.use("/api", rentABuddyRolloutRouter);
   app.use("/api", rentABuddyMarketplaceRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}`;

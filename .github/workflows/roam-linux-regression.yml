@@ -1,0 +1,143 @@
+name: Roam Linux regression
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rumazi/master-v2-upgrade']
+    paths:
+      - '.github/workflows/roam-linux-regression.yml'
+      - 'docs/qualification/roam/heldout-dec18/**'
+      - 'docs/qualification/roam/independent-388/**'
+      - 'docs/qualification/roam-independent-oracle-388/**'
+
+permissions:
+  contents: read
+
+# Keep active evidence runs. Only automatic release pushes share a pending
+# slot. Manual replays and other branches remain independent.
+concurrency:
+  group: roam-linux-regression-${{ github.event_name == 'push' && github.ref == 'refs/heads/rumazi/master-v2-upgrade' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '24'
+  CASES: docs/qualification/roam/heldout-dec18
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [one, two]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Check frozen inputs and install dependencies
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD > evidence/revision.txt
+          (cd "$CASES" && sha256sum --strict --check SHA256SUMS SHA256SUMS-b)
+          node "$CASES/regression.mjs" --self-test
+          corepack enable
+          pnpm install --frozen-lockfile
+      - name: Build a disposable PostgreSQL 16 template
+        id: template
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-16 postgresql-16-postgis-3 postgresql-16-cron
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+          data="$RUNNER_TEMP/roam-pg"
+          initdb -U postgres -D "$data" --auth=trust --locale=C -E UTF8
+          pg_ctl -D "$data" -l "$RUNNER_TEMP/pg.log" -w start -o "-h 127.0.0.1 -p 54329 -k $RUNNER_TEMP -c shared_preload_libraries=pg_cron -c cron.database_name=portava_local -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024"
+          psql -XAt -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 54329 -d postgres -c 'SELECT system_identifier FROM pg_control_system()' > evidence/cluster.txt
+          export LOCAL_DB_URL=postgresql://postgres@127.0.0.1:54329/portava_local
+          cd artifacts/api-server
+          bash scripts/local-db/up.sh 2>&1 | tee "$GITHUB_WORKSPACE/evidence/template.log"
+          export PORTAVA_TEST_CLUSTER_ID="$(cat "$GITHUB_WORKSPACE/evidence/cluster.txt")"
+          bash scripts/local-db/prepare-ci-template.sh
+      - name: Install the pinned CI gateway
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 120 \
+            https://github.com/PostgREST/postgrest/releases/download/v16.8/postgrest-v16.8-linux-static-x86-64.tar.xz -o postgrest.tar.xz
+          echo 'b71a3d14938c9539d04080d14ecfb21bf2ee010feb8f20261abd38eabcaf2fac  postgrest.tar.xz' | sha256sum --check --strict
+          tar -xJf postgrest.tar.xz postgrest
+      - name: Replay both consumed batches and compare with the recorded baseline
+        env:
+          HELDOUT_PG: postgresql://postgres@127.0.0.1:54329
+          HELDOUT_PGRST: ${{ runner.temp }}/postgrest
+          SUPABASE_URL: http://127.0.0.1:9
+          SUPABASE_SERVICE_ROLE_KEY: dummy
+        run: |
+          set -euo pipefail
+          cd artifacts/api-server
+          node "$GITHUB_WORKSPACE/$CASES/regression.mjs" "$GITHUB_WORKSPACE/evidence"
+      - name: Verify independent inputs and public card availability on a fresh clone
+        if: ${{ !cancelled() && steps.template.outcome == 'success' }}
+        env:
+          LOCAL_DB_URL: postgresql://postgres@127.0.0.1:54329/portava_local
+        run: |
+          set -euo pipefail
+          probe="$GITHUB_WORKSPACE/docs/qualification/roam/independent-388"
+          node docs/qualification/roam-independent-oracle-388/tools/verify.mjs
+          node --test "$probe"/*.test.mjs
+          node "$probe/preflight.mjs" | tee evidence/independent-inputs.jsonl
+          export PORTAVA_TEST_CLUSTER_ID="$(cat evidence/cluster.txt)"
+          cd artifacts/api-server
+          node --import tsx/esm "$probe/card-probe.mjs" "$GITHUB_WORKSPACE/evidence/public-card-probe.json"
+      - name: Exercise admission, backups and inbox recovery on disposable clones
+        if: ${{ !cancelled() && steps.template.outcome == 'success' }}
+        env:
+          LOCAL_DB_URL: postgresql://postgres@127.0.0.1:54329/portava_local
+          HELDOUT_PGRST: ${{ runner.temp }}/postgrest
+        run: |
+          set -euo pipefail
+          export PORTAVA_TEST_CLUSTER_ID="$(cat evidence/cluster.txt)"
+          cd artifacts/api-server
+          node --import tsx/esm ../../docs/qualification/roam/independent-388/ordinary-probe.mjs \
+            2>&1 | tee "$GITHUB_WORKSPACE/evidence/ordinary-http.log"
+          node --import tsx/esm ../../docs/qualification/roam/independent-388/concurrency-probe.mjs 2>&1 | tee "$GITHUB_WORKSPACE/evidence/concurrency-forward.log"
+          node --import tsx/esm ../../docs/qualification/roam/independent-388/concurrency-probe.mjs --reverse 2>&1 | tee "$GITHUB_WORKSPACE/evidence/concurrency-reverse.log"
+          node --import tsx/esm ../../docs/qualification/roam/independent-388/last-call-probe.mjs 2>&1 | tee "$GITHUB_WORKSPACE/evidence/last-call-http.log"
+          node --import tsx/esm ../../docs/qualification/roam/independent-388/calendar-probe.mjs 2>&1 | tee "$GITHUB_WORKSPACE/evidence/calendar-http.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: roam-linux-${{ matrix.copy }}
+          path: evidence
+          retention-days: 7
+          if-no-files-found: error
+      - name: Stop the fixture
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/roam-pg/postmaster.pid"; then
+            /usr/lib/postgresql/16/bin/pg_ctl -D "$RUNNER_TEMP/roam-pg" -m fast -w stop
+          fi
+
+  compare:
+    needs: replay
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: roam-linux-*
+          path: results
+      - name: Verify matched revisions and independent clusters
+        run: node "$CASES/regression.mjs" --compare results/roam-linux-one results/roam-linux-two

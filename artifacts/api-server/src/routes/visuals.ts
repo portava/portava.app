@@ -60,21 +60,21 @@ async function canEditEntity(
   // Admins can always manage visuals. The role question goes through the shared
   // predicate (lib/requireAdmin) rather than a local read: `isAdmin` sends
   // nothing, so this function keeps returning a plain boolean and its callers
-  // keep owning their own 403. Fails closed on a query error, as before —
-  // supabase-js resolves `{ data: null, error }`, so the previous `prof?.role`
-  // read produced `undefined` and fell through to the ownership checks too.
-  if (await isAdmin(sc, userId)) return true;
-
+  // keep owning their own 403.
+  //
+  // It is asked last: the owner's own visual does not depend on it, and a role
+  // that cannot be read throws, which is a 503 for everybody else. Before, it
+  // read as "no administrator" and was answered with a 403.
   if (entityType === "event") {
     const { data } = await sc.from("events").select("host_id").eq("id", entityId).maybeSingle();
-    return !!data && data.host_id === userId;
+    if (data?.host_id === userId) return true;
   }
   if (entityType === "trip") {
     const { data } = await sc.from("trips").select("owner_id").eq("id", entityId).maybeSingle();
-    return !!data && data.owner_id === userId;
+    if (data?.owner_id === userId) return true;
   }
   // Places and other reference entities are admin-managed only.
-  return false;
+  return await isAdmin(sc, userId);
 }
 
 // ── POST /api/visuals/generate ────────────────────────────────────────────────
@@ -237,6 +237,8 @@ router.post(
 );
 
 // ── POST /api/visuals/:id/accept ──────────────────────────────────────────────
+const NOT_ACCEPTABLE = "This image is no longer available. Please regenerate it.";
+
 router.post(
   "/visuals/:id/accept",
   asyncHandler(async (req, res) => {
@@ -244,20 +246,35 @@ router.post(
     if (!auth) return;
     const sc = getServiceClient();
     if (!sc) return sendError(res, "server_not_configured");
-    const { data: v } = await sc
+    const { data: v, error: readErr } = await sc
       .from("generated_visuals")
       .select("entity_type, entity_id, purpose, style, status")
       .eq("id", req.params.id)
       .maybeSingle();
+    if (readErr) return sendError(res, "db_error", readErr.message);
     if (!v) return sendError(res, "not_found");
     if (!(await canEditEntity(sc, v.entity_type, v.entity_id, auth.user.id))) {
       return sendError(res, "forbidden");
     }
-    if (v.status !== "ready") return sendError(res, "invalid_state_transition", "visual not ready");
-    await sc
-      .from("generated_visuals")
-      .update({ accepted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq("id", req.params.id);
+    if (v.status !== "ready") return sendError(res, "invalid_state_transition", NOT_ACCEPTABLE);
+    // The editor can change after canEditEntity. Recheck under the same
+    // transaction that binds acceptance to this entity and ready visual.
+    const now = new Date().toISOString();
+    const { data: accepted, error: writeErr } = await sc.rpc("accept_generated_visual", {
+      p_actor: auth.user.id,
+      p_visual: req.params.id,
+      p_entity_type: v.entity_type,
+      p_entity_id: v.entity_id,
+      p_at: now,
+    });
+    if (writeErr) return sendError(res, "db_error", writeErr.message);
+    if (accepted?.denied === true) return sendError(res, "forbidden");
+    // PostgreSQL can serialize the same timestamptz using +00:00 instead of Z.
+    if (!accepted || accepted.id !== req.params.id.toLowerCase() ||
+        typeof accepted.accepted_at !== "string" ||
+        Date.parse(accepted.accepted_at) !== Date.parse(now)) {
+      return sendError(res, "invalid_state_transition", NOT_ACCEPTABLE);
+    }
     emitVisualEvent("visual_generation_accepted", {
       entity_type: v.entity_type,
       entity_id:   v.entity_id,

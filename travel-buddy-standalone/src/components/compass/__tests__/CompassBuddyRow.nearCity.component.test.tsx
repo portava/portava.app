@@ -14,7 +14,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { render, screen, waitFor, act } from '@testing-library/react-native';
 
 // ── expo-router ─────────────────────────────────────────────────────────────
 // NOTE: intentional stub — only router.push is exercised; all other exports
@@ -181,4 +181,16 @@ describe('CompassBuddyRow headerSuffix — near-city label', () => {
       expect(screen.getByText('· near Cebu')).toBeTruthy();
     });
   });
+});
+
+it('drops the old account’s Compass pick when the next viewer in the same city has withdrawn consent',async()=>{
+  const scope=jest.requireActual('../../../services/discoveryViewerScope');
+  settingsOn();buddiesResolve();
+  await render(<CompassBuddyRow city="Cebu"/>);
+  expect(await screen.findByText('Ana')).toBeTruthy();
+  mockFetchCompassSettings.mockResolvedValue({ok:true,data:{show_buddy_recommendations:false}});
+  const before=mockFetchCompassBuddyMatches.mock.calls.length;
+  await act(async()=>{scope.setDiscoveryViewerFromSession('fixture-next-viewer');});
+  await waitFor(()=>expect(screen.queryByText('Ana')).toBeNull());
+  expect(mockFetchCompassBuddyMatches).toHaveBeenCalledTimes(before);
 });

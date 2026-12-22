@@ -1653,13 +1653,15 @@ export interface PassportCollectionVisibility {
 function visibilityFromPrefs(
   read: VisibilityPrefsRead,
   caller: CallerContext,
+  showStamps: boolean | null,
 ): PassportCollectionVisibility {
   if (read.readFailed) {
     const own = caller === "owner";
     return { stamps: own, memories: own, readFailed: true };
   }
   return {
-    stamps: tierPermits(read.prefs?.stamps_visible, caller),
+    stamps: (caller === "owner" || showStamps === true) && tierPermits(read.prefs?.stamps_visible, caller),
+    ...(showStamps === null && caller !== "owner" ? { readFailed: true } : {}),
     memories: tierPermits(read.prefs?.memories_visible, caller),
   };
 }
@@ -1669,7 +1671,11 @@ export async function loadCollectionVisibility(
   userId: string,
   caller: CallerContext,
 ): Promise<PassportCollectionVisibility> {
-  return visibilityFromPrefs(await loadVisibilityPrefs(sc, userId), caller);
+  const [prefs, showStamps] = await Promise.all([
+    loadVisibilityPrefs(sc, userId),
+    caller === "owner" ? true : loadOwnerFieldVisibility(sc, userId).then(fields => fields.showStamps),
+  ]);
+  return visibilityFromPrefs(prefs, caller, showStamps);
 }
 
 /** Does a collection-level "public|friends_only|private" tier permit this caller? */
@@ -2200,7 +2206,8 @@ export async function buildPassportProjection(
   // the Yearbook uses. An unreadable preference row withholds both collections
   // from a non-owner (see visibilityFromPrefs) — and that withholding is named
   // here rather than left to look like "this traveller has no stamps".
-  const collectionVisibility = visibilityFromPrefs(prefsRead, callerCtx);
+  const collectionVisibility = visibilityFromPrefs(prefsRead, callerCtx, ownerVisibility.showStamps);
+  if (!collectionVisibility.stamps) stats.stamps = 0;
   if (collectionVisibility.readFailed === true) {
     if (!collectionVisibility.stamps) markUnreadable("stamps");
     if (!collectionVisibility.memories) markUnreadable("memories");
@@ -2298,7 +2305,8 @@ export async function buildPassportProjection(
   }
 
   // 10. Travel identity (Travel DNA).
-  const signals = deriveTravelSignals(unified.stamps as UnifiedStamp[], stats.countries, statsRaw.hiddenGemStamps ?? 0);
+  const signals = deriveTravelSignals(collectionVisibility.stamps ? unified.stamps as UnifiedStamp[] : [],
+    stats.countries, collectionVisibility.stamps ? statsRaw.hiddenGemStamps ?? 0 : 0);
   let travelIdentity: TravelIdentityProjection | undefined;
   try {
     const ti = await buildTravelIdentity(sc, userId, ownerWithheld ? { ...profile, open_to_meet: false } : profile, signals, { isSelf }); // lead ruling P-T1a: Travel DNA never says "Open to meeting travelers" for an invisible owner

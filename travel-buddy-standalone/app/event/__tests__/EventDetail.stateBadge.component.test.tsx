@@ -16,7 +16,8 @@
  */
 
 import React from 'react';
-import { render, act, waitFor } from '@testing-library/react-native';
+import { expectSeparateAction } from '../../../src/__fixtures__/accessibilityGroup.ts';
+import { render, act, waitFor, fireEvent } from '@testing-library/react-native';
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
 jest.mock('react-native-safe-area-context', () => ({
@@ -66,11 +67,13 @@ jest.mock('../../../src/hooks/useRentABuddyFlag', () => ({
 
 // ── RSVP hook ─────────────────────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
+const mockRsvp = jest.fn();
+const mockLeave = jest.fn();
 jest.mock('../../../src/hooks/useEventRsvp', () => ({
   useEventRsvp: () => ({
     busy: false,
-    handleRsvp:          jest.fn(),
-    handleLeave:         jest.fn(),
+    handleRsvp:          mockRsvp,
+    handleLeave:         mockLeave,
     handleJoinWaitlist:  jest.fn(),
     handleLeaveWaitlist: jest.fn(),
     handleAcceptOffer:   jest.fn(),
@@ -108,6 +111,7 @@ jest.mock('../../../src/services/events', () => {
   mockGetEvent = fn;
   return {
     getEvent:               fn,
+    getEventPosts:          jest.fn().mockResolvedValue({ ok: true, data: { posts: [] } }),
     saveEvent:              jest.fn(),
     unsaveEvent:            jest.fn(),
     shareEvent:             jest.fn(),
@@ -275,4 +279,28 @@ describe('Event Detail screen — state badge', () => {
       expect(getByText('Completed')).toBeTruthy();
     }, { timeout: 3000 });
   });
+});
+
+it('separates current RSVP, available replies, dismissal and removal', async () => {
+  const payload = makeEventPayload('2098-01-01T00:00:00Z', '2099-01-01T00:00:00Z');
+  mockGetEvent.mockResolvedValueOnce({ ...payload, data: { ...payload.data, myRsvp: 'going', rsvpOptions: ['going','maybe'] } });
+  const view = await render(<EventDetailScreen />);
+  const button = (name: string) => view.getByRole('button', { name });
+  const opener = 'Change RSVP, Going';
+  await fireEvent.press(await view.findByRole('button', { name: opener }));
+  for (const name of ['Going', 'Maybe', 'Remove RSVP', 'Close RSVP menu']) expectSeparateAction(button(name));
+  expect(button('Going').props.accessibilityState.selected).toBe(true);
+  expect(button('Maybe').props.accessibilityState.selected).toBe(false);
+  expect(view.queryByRole('button', { name: 'Interested' })).toBeNull();
+  await fireEvent.press(button('Close RSVP menu'));
+  expect(mockRsvp).not.toHaveBeenCalled();
+  expect(mockLeave).not.toHaveBeenCalled();
+  expect(button(opener).props.accessibilityState.expanded).toBe(false);
+  await fireEvent.press(button(opener));
+  await fireEvent.press(button('Maybe'));
+  expect(mockRsvp).toHaveBeenCalledWith('maybe');
+  expect(mockRsvp).toHaveBeenCalledTimes(1);
+  await fireEvent.press(button(opener));
+  await fireEvent.press(button('Remove RSVP'));
+  expect(mockLeave).toHaveBeenCalledTimes(1);
 });

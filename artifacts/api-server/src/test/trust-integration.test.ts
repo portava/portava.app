@@ -67,6 +67,8 @@ function makeTrustClient(tables: FakeTables) {
     let pendingDelete = false;
     let limitN: number | null = null;
     let isCount = false;
+    const order: Array<[string,number]> = [];
+    let range: [number,number] | undefined;
 
     const builder: any = {
       select(_f?: string, opts?: any) { if (opts?.count === "exact") isCount = true; return builder; },
@@ -83,16 +85,16 @@ function makeTrustClient(tables: FakeTables) {
       },
       update(p: any) { pendingUpdate = p; return builder; },
       delete()       { pendingDelete = true; return builder; },
-      eq(c: string, v: any)    { filters.push((r) => r[c] === v); return builder; },
+      eq(c: string, v: any)    { filters.push((r) => r[c] === v); return builder; }, neq(c: string, v: any)   { filters.push((r) => r[c] !== v); return builder; },
       in(c: string, vs: any[]) { filters.push((r) => vs.includes(r[c])); return builder; },
       is(c: string, v: any)    { filters.push((r) => v === null ? r[c] == null : r[c] === v); return builder; },
       gt(c: string, v: any)    { filters.push((r) => r[c] > v); return builder; },
       lt(c: string, v: any)    { filters.push((r) => r[c] < v); return builder; },
       not(c: string, _op: string, v: any) { filters.push((r) => r[c] !== v); return builder; },
       or() { return builder; },
-      order() { return builder; },
+      order(key:string, options?:{ascending?:boolean}) { order.push([key,options?.ascending===false?-1:1]); return builder; },
       limit(n: number) { limitN = n; return builder; },
-      range() { return builder; },
+      range(start:number,end:number) { range=[start,end+1]; return builder; },
       maybeSingle() { return resolveSingle(true); },
       single()      { return resolveSingle(false); },
       then(onF: any, onR: any) { return resolveList().then(onF, onR); },
@@ -115,6 +117,10 @@ function makeTrustClient(tables: FakeTables) {
       if (pendingUpdate) { const rows = matched(); rows.forEach((r) => Object.assign(r, pendingUpdate)); return { data: rows, error: null }; }
       if (pendingDelete) { const rows = matched(); rows.forEach((r) => { store.splice(store.indexOf(r), 1); }); return { data: rows, error: null, count: rows.length }; }
       const rows = matched();
+      if (range) {
+        for(const [key,direction] of [...order].reverse()) rows.sort((a,b)=>direction*String(a[key]).localeCompare(String(b[key])));
+        return {data:rows.slice(...range),error:null,count:rows.length};
+      }
       return { data: rows, error: null, count: rows.length };
     }
     return builder;
@@ -508,6 +514,23 @@ describe("trust-admin routes — restrict / remove restriction", () => {
     assert.equal(status, 400);
   });
 
+  for (const scenario of ["other user","absent","already lifted"] as const) {
+    it("refuses a restriction lift without a matching active row — "+scenario, async () => {
+      const tables=makeTables(), id="00000000-0000-0000-0000-00000000aa02";
+      if (scenario!=="absent") tables.trust_restrictions.push({
+        id,user_id:USER_A,restriction_type:"hosting",lifted_at:scenario==="already lifted"?"2026-01-01T00:00:00Z":null,
+      });
+      const before=structuredClone(tables.trust_restrictions);
+      setClients({tables});
+      const result=await httpReq("POST",`/admin/trust/restrictions/${id}/remove`,{
+        targetUser:scenario==="other user"?USER_B:USER_A,reason:"Reviewed by moderator",
+      });
+      assert.deepEqual(tables.trust_restrictions,before);
+      assert.equal(tables.trust_admin_actions.length,0);
+      assert.equal(result.status,409);
+    });
+  }
+
   it("POST restrictions/:id/remove returns 200 and lifts restriction", async () => {
     const tables = makeTables();
     const restrictionId = "00000000-0000-0000-0000-00000000aa01";
@@ -861,6 +884,40 @@ describe("trust-admin routes — gaming flags", () => {
     assert.equal(body.flags.length, 2, "should return 2 gaming flags (not the appeal)");
   });
 
+  for (const [review_type,status] of [["appeal","open"],["gaming_suspected","resolved"],["gaming_suspected","dismissed"]]) {
+    it(`cannot dismiss ${review_type} in ${status} through the gaming flag queue`, async () => {
+      const tables=makeTables(), id="00000000-0000-0000-0000-00000000bb02";
+      tables.trust_reviews.push({id,user_id:USER_A,review_type,status,notes:"original"});
+      const before=structuredClone(tables.trust_reviews);
+      setClients({tables});
+      const result=await httpReq("POST",`/admin/trust/gaming-flags/${id}/mark-reviewed`,{notes:"new"});
+      assert.deepEqual(tables.trust_reviews,before);
+      assert.equal(tables.trust_admin_actions.length,0);
+      assert.equal(result.status,409);
+    });
+  }
+  it("only one moderator can close a flag and receive the matching decision",async()=>{
+    const tables=makeTables(),id="00000000-0000-0000-0000-00000000bb03";
+    tables.trust_reviews.push({id,user_id:USER_A,review_type:"gaming_suspected",status:"in_progress"});
+    setClients({tables});
+    const replies=await Promise.all(["first","second"].map(notes=>httpReq("POST",`/admin/trust/gaming-flags/${id}/mark-reviewed`,{notes})));
+    assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
+    assert.deepEqual(replies.find(r=>r.status===200)?.body,{ok:true,reviewId:id,status:"dismissed"});
+    assert.equal(tables.trust_admin_actions.filter(a=>a.action_type==="resolve_review").length,1);
+  });
+  it("serves tied gaming flags once across the first page and continuation", async()=>{
+    const tables=makeTables();
+    for (const id of ["flag-2","flag-1","flag-3"]) tables.trust_reviews.push({
+      id,user_id:USER_A,review_type:"gaming_suspected",status:"open",created_at:"2026-01-01T00:00:00Z"});
+    setClients({tables});
+    for (const page of [1,2]) {
+      const {body,status}=await httpReq("GET",`/admin/trust/gaming-flags?limit=2&page=${page}`);
+      assert.equal(status,200);
+      assert.equal(body.page,page);
+      assert.equal(body.total,3);
+      assert.deepEqual(body.flags.map((x:{id:string})=>x.id),page===1?["flag-1","flag-2"]:["flag-3"]);
+    }
+  });
   it("POST mark-reviewed dismisses the gaming flag", async () => {
     const tables = makeTables();
     const reviewId = "00000000-0000-0000-0000-00000000bb01";
@@ -880,6 +937,23 @@ describe("trust-admin routes — gaming flags", () => {
 // ── GET/PUT /admin/trust/settings ─────────────────────────────────────────────
 
 describe("trust-admin routes — trust settings", () => {
+  it("never presents or audits an update to an absent settings row", async () => {
+    const tables=makeTables();
+    tables.trust_settings=[];
+    setClients({tables});
+    const read=await httpReq("GET","/admin/trust/settings");
+    const written=await httpReq("PUT","/admin/trust/settings/decay_half_life_days",{value:93});
+    assert.deepEqual([read.status,written.status,tables.trust_admin_actions.length],[503,503,0]);
+    assert.equal(written.body.updated,undefined);
+  });
+  it("refuses precision the stored weight cannot represent",async()=>{
+    const tables=makeTables();
+    setClients({tables});
+    const result=await httpReq("PUT","/admin/trust/settings/weight_plan_attendance",{value:0.1801});
+    assert.equal(result.status,400);
+    assert.equal(tables.trust_settings[0].weight_plan_attendance,0.18);
+    assert.equal(tables.trust_admin_actions.length,0);
+  });
   it("GET settings returns settings object", async () => {
     setClients({ role: "admin" });
     const { status, body } = await httpReq("GET", "/admin/trust/settings");

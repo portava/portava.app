@@ -436,3 +436,11 @@ test('every object carries its canonical id for the §26 bridge', () => {
     assert.equal(o.payload?.tripId, 'trip-1');
   }
 });
+
+test('Trip Map only offers Share for stops with a destination page', () => {
+  const source = fullSource();
+  const linked = stop({ id: 'linked', orderIndex: 0, detailRoute: '/place/123' });
+  const objects = tripToMapObjects({ ...source, stops: [linked, ...(source.stops ?? [])] });
+  const shareable = objects.filter(o => o.interaction?.actions.includes('share'));
+  assert.deepEqual(shareable.map(o => o.interaction?.detailRoute), ['/place/123']);
+});

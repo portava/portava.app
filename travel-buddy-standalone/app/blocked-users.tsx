@@ -103,6 +103,9 @@ export default function BlockedUsersScreen() {
                 ) : null}
               </View>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Unblock"
+                accessibilityState={{ busy: Boolean(unblocking === item.id) }}
                 style={[s.unblockBtn, unblocking === item.id && s.unblockBtnDisabled]}
                 onPress={() => confirmUnblock(item)}
                 disabled={unblocking === item.id}

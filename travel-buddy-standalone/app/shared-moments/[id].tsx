@@ -15,13 +15,14 @@
  * invitation" — the one thing they had.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context'; import { ArrowLeft } from 'lucide-react-native'; // on this line so no cited line moves
 import {
   archiveSharedMoment, getSharedMomentPreview, leaveSharedMoment, loadSharedMoment,
   type SharedMomentDetail, type SharedMomentPreview,
 } from '../../src/services/sharedMoments.ts';
+import { RoamOutingsPanel } from '../../src/features/sharedMoments/RoamOutingsPanel.tsx';
 import { SharedMomentJoinPanel } from '../../src/features/sharedMoments/SharedMomentJoinPanel.tsx';
 import {
   ContributePanel, JoinRequestsPanel, MomentFeedPanel, PendingContributionsPanel,
@@ -58,13 +59,13 @@ export default function SharedMomentDetailScreen() {
   }, [momentId]);
 
   useEffect(() => { void load(); }, [load]);
-
+  const exitAfterLeaving = useExitAfterLeaving();
   if (state.kind === 'loading') {
-    return <SafeAreaView style={styles.safe}><ActivityIndicator style={styles.loader} color={color.signal} /></SafeAreaView>;
+    return <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><ActivityIndicator style={styles.loader} color={color.signal} /></SafeAreaView>;
   }
   if (state.kind === 'error') {
     return (
-      <SafeAreaView style={styles.safe}><View style={styles.center}>
+      <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><View style={styles.center}>
         <Text style={styles.title}>Couldn’t open this Moment</Text>
         <Text style={styles.body}>{state.message}</Text>
         <Pressable testID="moment-retry" onPress={load} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Try again</Text></Pressable>
@@ -73,7 +74,7 @@ export default function SharedMomentDetailScreen() {
   }
   if (state.kind === 'unavailable') {
     return (
-      <SafeAreaView style={styles.safe}><View style={styles.center} testID="moment-unavailable">
+      <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><View style={styles.center} testID="moment-unavailable">
         <Text style={styles.title}>This Moment is unavailable</Text>
         <Text style={styles.body}>You may need an invitation before it can be opened.</Text>
       </View></SafeAreaView>
@@ -82,7 +83,7 @@ export default function SharedMomentDetailScreen() {
   if (state.kind === 'preview') {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <Stack.Screen options={{ title: state.preview.moment.title, headerShown: true }} />
+        <MomentHeader title={state.preview.moment.title} />
         <ScrollView><SharedMomentJoinPanel preview={state.preview} onJoined={load} /></ScrollView>
       </SafeAreaView>
     );
@@ -91,17 +92,18 @@ export default function SharedMomentDetailScreen() {
   const { detail } = state;
   const canManage = detail.moment.role === 'owner' || detail.moment.role === 'manager';
   const active = detail.moment.status === 'active';
-  const leave = async () => { if (momentId && await leaveSharedMoment(momentId)) router.back(); else Alert.alert('Couldn’t leave Moment'); };
+  const leave = async () => { if (momentId && await leaveSharedMoment(momentId)) exitAfterLeaving(); else Alert.alert('Couldn’t leave Moment'); };
   const archive = async () => { if (momentId && await archiveSharedMoment(momentId)) void load(); else Alert.alert('Couldn’t archive Moment'); };
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <Stack.Screen options={{ title: detail.moment.title, headerShown: true }} />
+      <MomentHeader title={detail.moment.title} />
       <ScrollView contentContainerStyle={styles.content} testID="moment-member-view">
         <Text style={styles.heading}>{detail.moment.title}</Text>
         {detail.moment.description ? <Text style={styles.body}>{detail.moment.description}</Text> : null}
         <Text style={styles.member}>{detail.members.length} people joined by choice</Text>
         <View style={styles.chat}><Text style={styles.title}>Moment chat</Text><Text style={styles.body}>{detail.chat.available ? 'Chat is available for this Moment.' : detail.chat.reason}</Text></View>
+        {active ? <RoamOutingsPanel key={detail.moment.id} momentId={detail.moment.id} canSchedule={canManage} /> : null}
         {canManage && active ? <JoinRequestsPanel momentId={detail.moment.id} onMembersChanged={load} /> : null}
         {active ? <ContributePanel momentId={detail.moment.id} onContributed={() => setPendingKey((k) => k + 1)} /> : null}
         <PendingContributionsPanel momentId={detail.moment.id} canManage={canManage} reloadKey={pendingKey} onApproved={() => setFeedKey((k) => k + 1)} />
@@ -110,7 +112,7 @@ export default function SharedMomentDetailScreen() {
           <View style={styles.actions}>
             {canManage
               ? <Pressable onPress={archive} style={styles.secondary}><Text style={styles.secondaryText}>Archive Moment</Text></Pressable>
-              : <Pressable onPress={leave} style={styles.secondary}><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
+              : <Pressable onPress={leave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
           </View>
         ) : <Text style={styles.member}>Archived</Text>}
       </ScrollView>
@@ -124,3 +126,37 @@ const styles = StyleSheet.create({
   chat: { borderLeftWidth: 3, borderLeftColor: color.signal, paddingLeft: space.md, gap: space.xs },
   actions: { marginTop: space.lg }, secondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center' }, secondaryText: { ...t.bodyStrong, color: color.deep },
 });
+
+/** A Moment opened from a shared link is the only screen in the stack. */
+function returnFromMoment() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/(tabs)/');
+}
+
+/**
+ * The header in every state. The root Stack hides headers, so a state without
+ * this has no way out. With history the native Back stays and ours is left out,
+ * so there is never a pair; with none the native header draws nothing. The web
+ * header drops its own Back for any `headerLeft`, so there ours is always drawn.
+ */
+function MomentHeader({ title = 'Shared Moment' }: { title?: string }) {
+  return <Stack.Screen options={{
+    title, headerShown: true,
+    headerLeft: ({ canGoBack }) => (canGoBack && Platform.OS !== 'web' ? null : (
+      <Pressable onPress={returnFromMoment} hitSlop={11} accessibilityRole="button" accessibilityLabel="Back">
+        <ArrowLeft size={22} color={color.ink} />
+      </Pressable>
+    )),
+  }} />;
+}
+
+/**
+ * Leaves the screen once an acknowledged Leave finds it in front. The answer
+ * can arrive after the person went back or opened another screen; navigating
+ * then would close a screen they did not ask to leave.
+ */
+function useExitAfterLeaving() {
+  const [left, setLeft] = useState(false);
+  useFocusEffect(useCallback(() => { if (left) returnFromMoment(); }, [left]));
+  return () => setLeft(true);
+}

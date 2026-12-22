@@ -339,3 +339,46 @@ describe('UserIdentityLink — surface coverage (routing contract)', () => {
     expect(router.push).not.toHaveBeenCalledWith('/u/self_handle');
   });
 });
+
+test.each([true, false])('viewer closes before permitted navigation only (blocked=%s)', async blocked => {
+  const dismiss = jest.fn();
+  if (blocked) mockBlockedIds.add('alice-id');
+  await render(
+    <UserIdentityLink userId="alice-id" handle="alice" testID="viewer" onDismissBeforeNavigate={dismiss}>
+      <Text>Alice</Text>
+    </UserIdentityLink>,
+  );
+  jest.useFakeTimers();
+  try {
+    await fireEvent.press(screen.getByTestId('viewer'));
+    expect(dismiss).toHaveBeenCalledTimes(blocked ? 0 : 1);
+    expect(router.push).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(320);
+    expect(router.push).toHaveBeenCalledTimes(blocked ? 0 : 1);
+    if (!blocked) expect(router.push).toHaveBeenCalledWith('/u/alice');
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+describe('profile link accessibility', () => {
+  test('groups a visible identity and activates the same profile as a tap', async () => {
+    await render(<UserIdentityLink groupIdentityText userId="123" handle="alice"><Text>Alice</Text></UserIdentityLink>);
+    await fireEvent.press(screen.getByRole('link', { name: 'Alice' }));
+    expect(router.push).toHaveBeenCalledWith('/u/alice');
+  });
+
+  test('blocked identities remain readable without advertising navigation', async () => {
+    mockBlockedIds.add('123');
+    await render(<UserIdentityLink groupIdentityText userId="123" handle="alice"><Text>Alice</Text></UserIdentityLink>);
+    expect(screen.getByText('Alice')).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  test('does not group independent child controls by default', async () => {
+    await render(<UserIdentityLink userId="123" handle="alice">
+      <Pressable accessibilityRole="button" onPress={jest.fn()}><Text>Follow</Text></Pressable>
+    </UserIdentityLink>);
+    expect(screen.getByRole('button', { name: 'Follow' })).toBeTruthy();
+  });
+});

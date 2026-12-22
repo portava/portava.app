@@ -51,6 +51,10 @@ jest.mock('../../../../context/SessionContext', () => ({
 }));
 
 const mockDecline = jest.fn();
+const mockReloadRequests = jest.fn();
+const mockAcceptRequest = jest.fn();
+let mockInboxDenied = false;
+const mockRequestCurrent = () => true;
 const mockThreads: { current: any[] } = { current: [] };
 // NOTE: intentional exhaustive stub — these hooks are the screen's data
 // contract and each reaches supabase + apiToken at load time.
@@ -65,8 +69,10 @@ jest.mock('../../../../hooks/useMessaging', () => ({
       sender: { id: 'stranger-1', handle: 'stranger', name: null, avatarUrl: null, city: null, language: null },
     }],
     loading: false,
-    reload: jest.fn(),
-    accept: jest.fn(),
+    isCurrent: mockRequestCurrent,
+    error: mockInboxDenied ? 'Could not load requests' : null,
+    reload: mockReloadRequests,
+    accept: mockAcceptRequest,
     decline: (...a: unknown[]) => mockDecline(...a),
   }),
   useUnreadCounts: () => ({ meetups: 0 }),
@@ -200,4 +206,30 @@ describe('inbox → thread: the thread opens showing the mute the server holds',
     await act(async () => { fireEvent.press(r.getAllByTestId('telegraph-row')[0]!); });
     expect(String(mockPush.mock.calls[0]?.[0])).not.toMatch(/muted=/);
   });
+});
+
+it('offers retry on request read failure without presenting stale rows or an empty inbox', async () => {
+  mockInboxDenied = true;
+  try {
+    const view = await render(<TelegraphInboxScreen />);
+    await fireEvent.press(view.getByLabelText('Requests, 1 pending request'));
+    expect(view.queryByText('No pending requests')).toBeNull();
+    expect(view.queryByText('Block')).toBeNull();
+    mockReloadRequests.mockClear();
+    await fireEvent.press(view.getByText('Retry requests'));
+    expect(mockReloadRequests).toHaveBeenCalled();
+  } finally { mockInboxDenied = false; }
+});
+
+it('does not execute a prompt from a retired request card', async () => {
+  const alerts = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    mockBlockUser.mockClear();
+    const view = await openRequestsAndBlock();
+    const confirm = alerts.mock.calls.find(c => c[0] === 'Block this person?')?.[2]?.find(b => b.text === 'Block');
+    expect(confirm).toBeDefined();
+    await view.unmount();
+    confirm?.onPress?.();
+    expect(mockBlockUser).not.toHaveBeenCalled();
+  } finally { alerts.mockRestore(); }
 });

@@ -177,7 +177,7 @@ export default function DestinationDetailScreen() {
     <View style={s.root}>
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable onPress={() => router.back()} style={s.backButton} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backButton} hitSlop={8}>
           <ChevronLeft size={22} color={color.ink} />
         </Pressable>
         <View style={s.headerTitles}>

@@ -65,6 +65,46 @@ describe('sign-out unregisters exactly the remembered device', () => {
     assert.equal(getRegisteredDeviceId(), null);
   });
 
+  it('retries a transient outage once on the same installation before logout', async () => {
+    const calls: string[] = [];
+    const result = await unregisterPushDeviceOnSignOut({ unregister: async id => {
+      calls.push(id);
+      if (calls.length === 1) throw new Error('offline');
+      return true;
+    } });
+    assert.equal(result, 'removed');
+    assert.deepEqual(calls, ['dev-9', 'dev-9']);
+    assert.equal(getRegisteredDeviceId(), null);
+  });
+
+  it('neither retries nor forgets a replacement registration', async () => {
+    for (const success of [false, true]) {
+      let calls = 0;
+      const old = getRegisteredDeviceId();
+      const next = 'new-' + String(success);
+      await unregisterPushDeviceOnSignOut({ unregister: async id => {
+        calls++;
+        assert.equal(id, old);
+        await savePushToken('ExponentPushToken[y]', { baseUrl: 'http://api', fetchImpl: fakeFetch(201, { deviceId: next }) });
+        return success;
+      } });
+      assert.equal(calls, 1);
+      assert.equal(getRegisteredDeviceId(), next);
+    }
+  });
+
+  it('never retries a delete that fails after the logout deadline', async () => {
+    let calls = 0;
+    const out = await unregisterPushDeviceOnSignOut({ timeoutMs: 10, unregister: async () => {
+      calls++;
+      await new Promise(resolve => setTimeout(resolve, 25));
+      return false;
+    } });
+    assert.equal(out, 'timeout');
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.equal(calls, 1);
+  });
+
   it("a refused delete is 'failed' and keeps the id", async () => {
     const out = await unregisterPushDeviceOnSignOut({ unregister: async () => false });
     assert.equal(out, 'failed');

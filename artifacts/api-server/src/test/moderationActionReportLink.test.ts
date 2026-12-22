@@ -427,14 +427,14 @@ describe("checkActionReportLink — the rule, directly", () => {
   it("absent and null cite nothing and read nothing", async () => {
     let reads = 0;
     const sc = { from: () => { reads++; throw new Error("read"); } };
-    assert.deepEqual(await checkActionReportLink(sc, undefined, AUTHOR), { ok: true, reportId: null, metadata: undefined });
-    assert.deepEqual(await checkActionReportLink(sc, null, AUTHOR), { ok: true, reportId: null, metadata: undefined });
+    assert.deepEqual(await checkActionReportLink(sc, undefined, AUTHOR, ADMIN), { ok: true, reportId: null, metadata: undefined });
+    assert.deepEqual(await checkActionReportLink(sc, null, AUTHOR, ADMIN), { ok: true, reportId: null, metadata: undefined });
     assert.equal(reads, 0);
   });
 
   it("a client that throws is 503, not a crash and not 'no link'", async () => {
     const sc = { from: () => { throw new Error("socket hang up"); } };
-    const r = await checkActionReportLink(sc, REPORT, AUTHOR);
+    const r = await checkActionReportLink(sc, REPORT, AUTHOR, ADMIN);
     assert.equal(r.ok, false);
     assert.equal((r as any).code, "degraded_unavailable");
   });
@@ -442,7 +442,7 @@ describe("checkActionReportLink — the rule, directly", () => {
   it("an upper-case uuid is the same report, stored lower-case", async () => {
     const t = world();
     const db = makeLayoverDb(t, {});
-    const r = await checkActionReportLink(db, REPORT.toUpperCase(), AUTHOR.toUpperCase());
+    const r = await checkActionReportLink(db, REPORT.toUpperCase(), AUTHOR.toUpperCase(), ADMIN);
     assert.equal(r.ok, true);
     assert.equal((r as any).reportId, REPORT);
   });
@@ -557,8 +557,8 @@ describe("TV-4a — removing reported CONTENT (POST /admin/media/:id/moderate, P
   it("checkContentReportLink: absent cites nothing and reads nothing; a non-uuid is 400 before any read", async () => {
     let reads = 0;
     const sc = { from: () => { reads++; throw new Error("read"); } };
-    assert.deepEqual(await checkContentReportLink(sc, undefined, "post", POST), { ok: true, reportId: null, metadata: undefined });
-    const bad = await checkContentReportLink(sc, "nope", "post", POST);
+    assert.deepEqual(await checkContentReportLink(sc, undefined, "post", POST, ADMIN), { ok: true, reportId: null, metadata: undefined });
+    const bad = await checkContentReportLink(sc, "nope", "post", POST, ADMIN);
     assert.equal((bad as any).code, "invalid_payload");
     assert.equal(reads, 0);
   });

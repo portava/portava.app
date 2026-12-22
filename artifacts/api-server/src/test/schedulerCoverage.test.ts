@@ -122,7 +122,7 @@ describe("what the coverage count says", () => {
    * fails because a scheduler gained health reporting, that is good news and
    * the number moves DOWN; update it and say so.
    */
-  it("pins today's real coverage: 73 started, 26 reported, 13 durable, 45 invisible", () => {
+  it("pins today's real coverage: 78 started, 28 reported, 13 durable, 48 invisible", () => {
     const cov = schedulerCoverage();
     // 59 -> 60 and 12 -> 13 on 2026-10-07 (lane R, census-layover L163):
     // startLayoverAuditRetentionScheduler deletes pseudonymised layover_events
@@ -141,12 +141,18 @@ describe("what the coverage count says", () => {
     // report to the health endpoint. The map navigation purge starts without a
     // report or a durable row, so it belongs in the explicitly unobservable set.
     // Automatic account erasure was retired; it had no health report or durable row.
-    assert.equal(cov.started, 73);
-    assert.equal(cov.reported, 26);
+    // The three Roam workers start without a report or a durable row.
+    // startTrailFareReleaseSweep (4395) reports as `trailFareRelease`, so the invisible count holds.
+    // 77 -> 78 and 27 -> 28 with 4406: startEndingNoticeScheduler reports as `rentBuddyEndingNotices`.
+    assert.equal(cov.started, 78);
+    assert.equal(cov.reported, 28);
     assert.equal(cov.persisted, 13);
-    assert.equal(cov.unobservable.length, 45);
+    assert.equal(cov.unobservable.length, 48);
+    for (const start of ["startRoamCoordinator", "startRoamDeliveryWorker", "startRoamSlateRetention"]) {
+      assert.ok(cov.unobservable.includes(start));
+    }
     assert.ok(cov.unobservable.includes("startMapNavigationRetentionScheduler"));
-    assert.equal(cov.started, cov.unobservable.length + 28, "26 reported + 13 durable overlap on 11 schedulers");
+    assert.equal(cov.started, cov.unobservable.length + 30, "28 reported + 13 durable overlap on 11 schedulers");
   });
 
   /**

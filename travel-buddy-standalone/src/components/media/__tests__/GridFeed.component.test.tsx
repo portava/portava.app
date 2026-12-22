@@ -12,7 +12,7 @@
  */
 
 import React from 'react';
-import { Dimensions } from 'react-native';
+import { Dimensions, ScrollView } from 'react-native';
 import { screen, render, act, fireEvent } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
@@ -179,6 +179,47 @@ describe('GridFeed — render, tile tap, and scroll', () => {
   it('no expo-av Video component is mounted in any grid tile (static poster only)', async () => {
     await act(async () => { render(<GridFeed />); });
     expect(mockVideoRenderCount).toBe(0);
+  });
+
+  it('restores once on return and yields to a newer scroll before the timer fires', async () => {
+    jest.useFakeTimers();
+    mockScrollOffset = 420;
+    const scroll = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    try {
+      const ui = await render(<GridFeed />);
+      await act(async () => { jest.advanceTimersByTime(100); });
+      expect(scroll.mock.calls).toEqual([[{ y: 420, animated: false }]]);
+      await ui.unmount();
+      scroll.mockClear();
+      await render(<GridFeed />);
+      await fireEvent.scroll(screen.getByTestId('masonry-grid-scroll'), {
+        nativeEvent: { contentOffset: { y: 240 } },
+      });
+      await act(async () => { jest.advanceTimersByTime(100); });
+      expect(mockSetModeState).toHaveBeenLastCalledWith('grid', { scrollOffset: 240 });
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      scroll.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('a pull-to-refresh resets the saved position and retires a delayed restoration', async () => {
+    jest.useFakeTimers();
+    mockScrollOffset = 1714;
+    const scroll = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    try {
+      await render(<GridFeed />);
+      const control = screen.getByTestId('masonry-grid-scroll').props.refreshControl;
+      await act(async () => { await control.props.onRefresh(); });
+      await act(async () => { jest.advanceTimersByTime(100); });
+      expect(mockLoadFeed).toHaveBeenCalledTimes(2);
+      expect(mockSetModeState).toHaveBeenLastCalledWith('grid', { scrollOffset: 0 });
+      expect(scroll.mock.calls).toEqual([[{ y: 0, animated: false }]]);
+    } finally {
+      scroll.mockRestore();
+      jest.useRealTimers();
+    }
   });
 
   it('tile interactions: scroll saves offset and tapping navigates to post', async () => {

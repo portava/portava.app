@@ -25,7 +25,7 @@
  */
 
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 import { PlaceCard } from '../PlaceCard.tsx';
 import type { DiscoveryPlace } from '../../../services/discovery.ts';
@@ -52,6 +52,12 @@ jest.mock('../../../hooks/useRankOutcome', () => ({
 // needed and it resolves to "no pill".
 jest.mock('../../../services/discovery', () => ({
   getPlaceLiveStatusCached: jest.fn().mockResolvedValue(null),
+}));
+
+// Photo enrichment is independent of the bookmark and ranking receipts under test.
+jest.mock('../../../hooks/useFsqPhoto', () => ({
+  ...jest.requireActual('../../../hooks/useFsqPhoto'),
+  useFsqPhoto: () => null,
 }));
 
 const mockSaveItem   = jest.fn(async () => true);
@@ -263,4 +269,22 @@ describe('PlaceCard — rank outcome wiring', () => {
     expect(mockReportTap).not.toHaveBeenCalled();
     expect(mockReportSave).not.toHaveBeenCalled();
   });
+});
+
+it('shows the pending bookmark immediately, ignores a second tap, and reconciles a lost acknowledgement', async () => {
+  let complete!: (ok: boolean) => void;
+  mockSaveItem.mockReturnValueOnce(new Promise<boolean>(r => { complete = r; }));
+  const card = await mountCard();
+  const button = () => card.getByTestId(`place-card-save-${PLACE.id}`);
+  void fireEvent.press(button());
+  await waitFor(() => expect(button().props.accessibilityState.busy).toBe(true));
+  void fireEvent.press(card.getByTestId(`place-card-stamp-${PLACE.id}`));
+  expect(mockSaveItem).toHaveBeenCalledTimes(1);
+  expect(button().props.accessibilityState.selected).toBe(true);
+  expect(mockReportSave).not.toHaveBeenCalled();
+  mockCheckSaved.mockResolvedValue({ saved: true });
+  await act(() => complete(false));
+  await waitFor(() => expect(button().props.accessibilityState.busy).toBe(false));
+  expect(button().props.accessibilityState.selected).toBe(true);
+  expect(mockReportSave).not.toHaveBeenCalled();
 });

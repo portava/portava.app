@@ -36,7 +36,7 @@ import { readFlagState } from "../../lib/featureFlags.js"; import { readPairExcl
 import { resolveConversationCapabilities } from "../../domain/telegraph/policies/conversationCapabilityPolicy.js";
 import type { TelegraphRelationship } from "../../domain/telegraph/contracts/telegraphRelationship.js";
 import { applyHistoryWindow, historyBoundEnabled, membershipSelect, visibleFromOf, withinWindow } from "../groupChatHistoryBound.js";
-import { detectIntent } from "../telegraphIntent.js";
+import { detectIntent } from "../telegraphIntent.js"; import { PRIVATE_THREAD_TYPES } from "../../domain/telegraph/policies/transportClass.js";
 import { applyLifecycleExclusion, messageKernelEnabled } from "../telegraphMessageKernel.js";
 import { dropBlockedSenders } from "../telegraphReliability.js";
 import { withSignalContract } from "./availabilitySignalContract.js";
@@ -215,7 +215,7 @@ export async function assembleContextKernel(sc: SupabaseClient, req: ContextKern
   const participantIds = [...new Set(((roster as Array<{ user_id: string }> | null) ?? []).map((r) => String(r.user_id)))].slice(0, KERNEL_MAX_PARTICIPANTS);
   if (!participantIds.includes(viewerId)) participantIds.push(viewerId);
   const others = participantIds.filter((id) => id !== viewerId);
-  const counterpartId = conversationType === "direct" && others.length === 1 ? others[0] : null; const pairBlock = await readKernelPairBlock(sc, viewerId, counterpartId); if (pairBlock === "unreadable") return { ok: false, stage: "blocks", message: "block state unreadable" }; if (pairBlock === "blocked") return { ok: true, kernel: decideContextKernel({ conversationId, viewerId, conversationType: "unknown", member: true, capabilities: { ...capabilities, ...allDenied("TELEGRAPH_AUTH_BLOCKED") }, relationship: NOT_GATHERED, proximity: NOT_GATHERED, intent: NOT_GATHERED, sharedObjects: NOT_GATHERED, nowMs }) }; // wave 5: a block §14.1 did not report (its own roster read failed, or the block landed between the two reads) is the same stranger's answer, gathered no further; an unreadable blocks table refuses like the reads above
+  const counterpartId = PRIVATE_THREAD_TYPES.includes(conversationType) && others.length === 1 ? others[0] : null; const pairBlock = await readKernelPairBlock(sc, viewerId, counterpartId); if (pairBlock === "unreadable") return { ok: false, stage: "blocks", message: "block state unreadable" }; if (pairBlock === "blocked") return { ok: true, kernel: decideContextKernel({ conversationId, viewerId, conversationType: "unknown", member: true, capabilities: { ...capabilities, ...allDenied("TELEGRAPH_AUTH_BLOCKED") }, relationship: NOT_GATHERED, proximity: NOT_GATHERED, intent: NOT_GATHERED, sharedObjects: NOT_GATHERED, nowMs }) }; // wave 5: a block §14.1 did not report (its own roster read failed, or the block landed between the two reads) is the same stranger's answer, gathered no further; an unreadable blocks table refuses like the reads above
   const visibleFrom = visibleFromOf(membership as any, boundOn);
 
   const relationship = relationshipReads.get(counterpartId) ?? await readConversationRelationship(sc, viewerId, counterpartId, nowMs); const blockedPair = relationship.status === "read" && relationship.value.state === "BLOCKED";

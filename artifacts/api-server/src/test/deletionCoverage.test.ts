@@ -8,13 +8,14 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os"; import { join } from "node:path";
 import { BASELINE_PATH } from "../scripts/parseBaselineSchema.js";
 import {
   userKeyedTablesFromBaseline,
   computeProblems,
-  openDecisionProblems,
-} from "../scripts/checkDeletionCoverage.js";
+  openDecisionProblems, generalProblems, leftoverProblems, personColumnsOf, personIdProblems,
+} from "../scripts/checkDeletionCoverage.js"; import { GENERAL_NAMES, LEFTOVER_IDS, RULINGS } from "../lib/deletion/leftoverIds.js"; import { replayTables, unkeyedPersonColumns } from "../lib/deletion/personColumns.js";
 import {
   ERASED_BY_CASCADE,
   ANONYMISED_FK_NULLED,
@@ -331,5 +332,57 @@ describe("the fifteen 3980-3995 Media derivative tables are registered once, as 
       assert.equal(count(ERASED_BY_CASCADE, t), 0, `${t} must not be claimed as erased`);
       assert.equal(count(RETAINED_WITH_REASON.map((r) => r.table), t), 0, `${t} has no decided retention`);
     }
+  });
+});
+
+describe("deletion coverage — ids without a key, in the migrations as well", () => {
+  const columnsAfter = (...migrations: string[]) => unkeyedPersonColumns(replayTables(migrations)).map(({ table, column, type }) => `${table}.${column} ${type}`);
+
+  it("is clean today, over every migration the dump lacks", () => {
+    const { columns, problems } = personIdProblems(BASELINE_PATH); assert.deepEqual(problems, []);
+    assert.ok(GENERAL_NAMES.length > 0 && GENERAL_NAMES.every(({ ruling, holds, columns: names }) => RULINGS.includes(ruling) && holds && names.length > 0));
+    assert.ok(columns.some(({ table }) => table === "trail_party_funding") && columns.some(({ table }) => table === "friend_requests"), "from a migration, and from the dump");
+  });
+
+  it("FAILS for a new column until somebody rules on it, whichever way it was written", () => {
+    const { columns, tables } = personColumnsOf(BASELINE_PATH);
+    for (const migration of ["CREATE TABLE public.zz_new (id uuid PRIMARY KEY, traveler uuid NOT NULL);", "CREATE TABLE zz_new (id uuid);\nALTER TABLE zz_new ADD COLUMN IF NOT EXISTS note text, ADD COLUMN invited_by uuid;",
+      "DO $mig$ BEGIN IF true THEN CREATE TABLE IF NOT EXISTS zz_new (id uuid, member_ids uuid[]); END IF; END $mig$;", "CREATE TABLE \"zz_new\" (id uuid, \"viewer_key\" text, CHECK (viewer_key <> ''));",
+      "CREATE TABLE zz_new (id uuid, owner_id uuid CONSTRAINT zz REFERENCES public.profiles(id) ON DELETE CASCADE);\nALTER TABLE public.zz_new DROP CONSTRAINT zz;", "CREATE TABLE zz_old (id uuid, doer uuid);\nALTER TABLE zz_old RENAME COLUMN doer TO actor_id;\nALTER TABLE zz_old RENAME TO zz_new;"]) {
+      const added = unkeyedPersonColumns(replayTables([migration])); assert.equal(added.length, 1, migration);
+      const problems = leftoverProblems([...columns, ...added], LEFTOVER_IDS, tables);
+      assert.deepEqual(problems.map(({ kind, table }) => [kind, table]), [["ID WITHOUT A RULING", `zz_new.${added[0]!.column}`]], migration);
+    }
+  });
+
+  it("FAILS as a whole without the migrations, and for one more migration", () => {
+    const own = new URL("../migrations/", import.meta.url).pathname, folder = mkdtempSync(join(tmpdir(), "person-ids-"));
+    try {
+      assert.ok(personIdProblems(BASELINE_PATH, folder).problems.some(({ kind }) => kind === "DENOMINATOR SHRANK"), "an empty folder is no clean result");
+      for (const file of readdirSync(own)) symlinkSync(join(own, file), join(folder, file));
+      assert.deepEqual(personIdProblems(BASELINE_PATH, folder).problems, []);
+      writeFileSync(join(folder, "9999_next.sql"), "CREATE TABLE zz_next (id uuid, actor_id uuid);\nALTER TABLE compass_graph_nodes DROP COLUMN node_key;");
+      assert.deepEqual(personIdProblems(BASELINE_PATH, folder).problems.map(({ kind, table }) => [kind, table]), [["ID WITHOUT A RULING", "zz_next.actor_id"], ["STALE RULING", "compass_graph_nodes.node_key"]]);
+    } finally { rmSync(folder, { recursive: true }); }
+  });
+
+  it("asks nothing about a column that a key covers, or that went away", () => {
+    assert.deepEqual(columnsAfter("CREATE TABLE a (owner_id uuid REFERENCES auth.users(id) ON DELETE CASCADE, actor_id uuid, FOREIGN KEY (actor_id) REFERENCES profiles(id) ON DELETE SET NULL);",
+      "CREATE TABLE b (user_id uuid NOT NULL);\nALTER TABLE ONLY public.b ADD CONSTRAINT b_user FOREIGN KEY (user_id) REFERENCES public.profiles(id);", "CREATE TABLE c (user_id uuid);\nDROP TABLE IF EXISTS c CASCADE;",
+      "CREATE TABLE d (user_id uuid, sender_name text, host text);\nALTER TABLE d DROP COLUMN user_id;", "-- CREATE TABLE e (user_id uuid);\nCREATE TEMP TABLE f (user_id uuid);"), []);
+    assert.deepEqual(columnsAfter("CREATE TABLE a (amount numeric(10,2) DEFAULT 0, note text DEFAULT 'x, y (z', viewer uuid);"), ["a.viewer uuid"], "commas and brackets inside a value split nothing");
+  });
+
+  it("FAILS for a ruling without its column, a doubled one, an empty one, and a reader that lost its subject", () => {
+    const { columns, tables } = personColumnsOf(BASELINE_PATH), entry = LEFTOVER_IDS[0]!;
+    const kinds = (rulings: typeof LEFTOVER_IDS, seen = columns, count = tables) => leftoverProblems(seen, rulings, count).map(({ kind }) => kind);
+    assert.deepEqual(kinds([...LEFTOVER_IDS, { table: "zz", columns: ["user_id"], ruling: "keep", holds: "x" }]), ["STALE RULING"]);
+    assert.deepEqual(kinds([...LEFTOVER_IDS, entry]), ["RULED TWICE"]);
+    assert.deepEqual(kinds([{ ...entry, holds: " " }, ...LEFTOVER_IDS.slice(1)]), ["UNREADABLE RULING"]);
+    assert.deepEqual(kinds([{ ...entry, ruling: "later" as never }, ...LEFTOVER_IDS.slice(1)]), ["UNREADABLE RULING"]);
+    assert.deepEqual(kinds(LEFTOVER_IDS, columns, 507), ["DENOMINATOR SHRANK"], "the dump alone is not enough");
+    const general = [{ ruling: "clear" as const, table: "a", columns: ["record_id"], holds: "x" }];
+    assert.deepEqual([[["a.record_id", false]], [["a.record_id", true]], []].map((every) => generalProblems(new Map(every as Array<[string, boolean]>), general).length), [0, 1, 1]);
+    assert.equal(generalProblems(new Map([["friend_requests.requester_id", false]]), [{ ...general[0]!, table: "friend_requests", columns: ["requester_id"] }]).length, 1, "in both lists");
   });
 });

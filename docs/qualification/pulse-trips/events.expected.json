@@ -1,0 +1,94 @@
+{
+  "pulse": {
+    "rejections": {
+      "SOURCE_NOT_CURRENT": 1
+    },
+    "result": {
+      "policy_version": "rumazi-pde/1.0.0",
+      "context_digest": "ec1c13890078dd9d638bb20d18d2234a10a6b68147d5900760392e800e4b3bf2",
+      "status": "ok",
+      "items": [
+        {
+          "candidate_id": "b2222222-2222-4222-8222-222222222201",
+          "kind": "outing",
+          "place_id": "place-0",
+          "creator_id": "creator-0",
+          "utility_bp": 8311,
+          "features": {
+            "relevance": 10000,
+            "fit": 4298,
+            "quality": 8000,
+            "freshness": 9836,
+            "interest": 5000,
+            "novelty": 10000,
+            "trend": 10000
+          },
+          "reason_codes": [
+            "current_source",
+            "fits_available_window",
+            "within_budget",
+            "matches_stated_interests"
+          ],
+          "source_revision": 1,
+          "proposed_start_s": 1800000300,
+          "proposed_end_s": 1800004500
+        }
+      ],
+      "solver": "exact",
+      "optimal": true,
+      "eligible_count": 2,
+      "exploration_selected": false,
+      "objective": {
+        "cardinality": 1,
+        "exploration": 0,
+        "utility_and_coverage_bp": 8911
+      }
+    }
+  },
+  "trip_planning": {
+    "rejections": {
+      "SOURCE_NOT_CURRENT": 1
+    },
+    "result": {
+      "policy_version": "rumazi-pde/1.0.0",
+      "context_digest": "dec2cb330fc4ade2d5116bfede5dc77c4bcf23658950570cb26b6c6dfdaf47d8",
+      "status": "ok",
+      "items": [
+        {
+          "candidate_id": "b2222222-2222-4222-8222-222222222202",
+          "kind": "outing",
+          "place_id": "place-1",
+          "creator_id": "creator-1",
+          "utility_bp": 8712,
+          "features": {
+            "relevance": 10000,
+            "fit": 8631,
+            "quality": 8000,
+            "freshness": 9836,
+            "interest": 5000,
+            "novelty": 10000,
+            "trend": 0
+          },
+          "reason_codes": [
+            "current_source",
+            "fits_available_window",
+            "within_budget",
+            "matches_stated_interests"
+          ],
+          "source_revision": 1,
+          "proposed_start_s": 1800000300,
+          "proposed_end_s": 1800002100
+        }
+      ],
+      "solver": "exact",
+      "optimal": true,
+      "eligible_count": 2,
+      "exploration_selected": false,
+      "objective": {
+        "cardinality": 1,
+        "exploration": 0,
+        "utility_and_coverage_bp": 9312
+      }
+    }
+  }
+}

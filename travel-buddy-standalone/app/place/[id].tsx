@@ -13,12 +13,17 @@
  *    render a full detail view without a second network round-trip.
  *    Falls back to "Place not available" only when neither source has data.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, ActivityIndicator, Pressable, Linking,
 } from 'react-native';
-import { useLocalSearchParams, Stack } from 'expo-router';
-import { firstParam } from '../../src/lib/routeParams.ts';
+import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { getMentionPlace } from '../../src/services/tagging.ts';
+import { loadSavedPlaces } from '../../src/services/savedPlaces.ts';
+import { savedPlacePreview } from '../../src/lib/savedPlaceDestination.ts';
+import { NavigationRouteContext } from '@react-navigation/native';
+import { firstParam, singleQueryText } from '../../src/lib/routeParams.ts';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Flag, MapPin, Globe, Phone, Tag, Bookmark, Navigation, Clock, Star, ListPlus, Bell } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, dot } from '../../src/theme/tokens';
@@ -71,12 +76,24 @@ function buildMapEntity(place: CanonicalPlace): MapEntity {
   };
 }
 
-/** Parse placeJson query param into a DiscoveryPlace, or return null. */
-function parsePlaceJson(raw: string | string[] | undefined): DiscoveryPlace | null {
-  const str = Array.isArray(raw) ? raw[0] : raw;
-  if (!str) return null;
+// Map sends either its public canonical ID or the discovery row ID. A link
+// cannot supply a different row for live lookups, saves or trip additions.
+function parsePlaceJson(id: string | null, raw: string | null | undefined): DiscoveryPlace | null {
+  if (!id || !raw) return null;
   try {
-    return JSON.parse(decodeURIComponent(str)) as DiscoveryPlace;
+    // Older links can still carry the entire encoded JSON object. Never
+    // decode the contents of already parsed query text.
+    const json = raw.trimStart().startsWith('{') ? raw : decodeURIComponent(raw);
+    const p: Partial<DiscoveryPlace> | null = JSON.parse(json);
+    if (!p || typeof p.id !== 'string' || !p.id.trim() || (p.canonicalPlaceId ?? p.id) !== id
+      || typeof p.name !== 'string' || !p.name.trim() || typeof p.category !== 'string'
+      || !Array.isArray(p.tags) || !p.tags.every(tag => typeof tag === 'string')) return null;
+    if ([p.type, p.address, p.description, p.openingHours, p.website, p.phone]
+      .some(v => v != null && typeof v !== 'string')) return null;
+    if ((p.lat != null && (!Number.isFinite(p.lat) || Math.abs(p.lat) > 90))
+      || (p.lng != null && (!Number.isFinite(p.lng) || Math.abs(p.lng) > 180))
+      || (p.rating != null && !Number.isFinite(p.rating))) return null;
+    return p as DiscoveryPlace;
   } catch {
     return null;
   }
@@ -84,7 +101,7 @@ function parsePlaceJson(raw: string | string[] | undefined): DiscoveryPlace | nu
 
 // ── Discovery-place fallback view ─────────────────────────────────────────────
 
-function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
+function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPlace; savedPreview?: boolean }) {
   const [saved, setSaved] = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [liveStatus, setLiveStatus] = useState<PlaceLiveStatus | null>(null);
@@ -92,20 +109,24 @@ function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
   useEffect(() => {
     let cancelled = false;
     setSaved(false);
+    if (savedPreview) return;
     checkSaved('place', place.id)
       .then(({ saved: s, ok }) => { if (!cancelled && ok !== false) setSaved(s); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [place.id]);
+  }, [place.id, savedPreview]);
 
   useEffect(() => {
     setLiveStatus(null);
+    // A private device save is not a public map result. Do not automatically
+    // send its label or coordinates to the live-status endpoint.
+    if (savedPreview) return;
     let cancelled = false;
     getPlaceLiveStatus(place.name, { lat: place.lat, lng: place.lng }) // lead ruling D-67: the place's own coordinates
       .then((ls) => { if (!cancelled) setLiveStatus(ls); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [place.id, place.lat, place.lng]);
+  }, [place.id, place.name, place.lat, place.lng, savedPreview]);
 
   const liveOpenNow: boolean | null =
     liveStatus?.available && typeof liveStatus.openNow === 'boolean'
@@ -144,6 +165,7 @@ function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
         <View style={fb.headerRow}>
           <View style={[fb.accentDot, { backgroundColor: accent }]} />
           <View style={{ flex: 1 }}>
+            {savedPreview ? <Text accessibilityRole="header" style={t.bodyStrong}>{place.name}</Text> : null}
             {place.type ? (
               <Text style={[fb.type, { color: accent }]}>{capitalize(place.type)}</Text>
             ) : null}
@@ -160,7 +182,7 @@ function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
               </Text>
             ) : null}
           </View>
-          <Pressable
+          {!savedPreview && <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove place from saved' : 'Save place'}
             style={[fb.saveBtn, saved && fb.saveBtnActive]}
             onPress={() => {
               const next = !saved;
@@ -172,7 +194,7 @@ function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
             hitSlop={8}
           >
             <Bookmark size={18} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
-          </Pressable>
+          </Pressable>}
         </View>
 
         {/* Address */}
@@ -304,7 +326,54 @@ function capitalize(s: string) {
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function PlaceDetailScreen() {
-  const params = useLocalSearchParams<{ id: string; placeJson?: string; city?: string }>();
+  const params = useLocalSearchParams<{ id: string; placeJson?: string; city?: string; savedPlaceId?: string; mention?: string }>();
+  if (params.mention !== undefined) {
+    if (params.mention !== '1' || typeof params.id !== 'string' || !params.id ||
+        params.savedPlaceId !== undefined || params.placeJson !== undefined) return <PlaceUnavailable />;
+    return <ScopedPlaceDetail id={params.id} source="mention" />;
+  }
+  if (params.savedPlaceId !== undefined) {
+    // A library link conveys identifiers only. Never fall back to map JSON
+    // after a failed or refused read, even if the link supplies both.
+    const { id, savedPlaceId } = params;
+    if (typeof id !== 'string' || typeof savedPlaceId !== 'string' || !id || !savedPlaceId) return <PlaceUnavailable />;
+    return <ScopedPlaceDetail id={id} source="library" raw={savedPlaceId} />;
+  }
+  return <PlacePage params={params} />;
+}
+
+type ScopedPlace = { id: string; source: 'mention'; raw?: never } | { id: string; source: 'library'; raw: string };
+
+function ScopedPlaceDetail(props: ScopedPlace) {
+  const [attempt, setAttempt] = useState(0);
+  const scope = usePrivateSurfaceKey();
+  const { isAuthed, userId } = useSession();
+  if (!isAuthed || !userId) return <PlaceUnavailable />;
+  return <ScopedPlaceRead key={JSON.stringify([scope, userId, props.source, props.id, props.raw, attempt])} retry={() => setAttempt(n => n + 1)} {...props} />;
+}
+
+function ScopedPlaceRead({ id, raw, source, retry }: ScopedPlace & { retry: () => void }) {
+  const [place, setPlace] = useState<DiscoveryPlace | null>();
+  usePrivateFocusEffect(useCallback(() => {
+    const controller = new AbortController();
+    setPlace(undefined);
+    const read = source === 'mention' ? getMentionPlace(id, controller.signal) :
+      loadSavedPlaces().then(result => savedPlacePreview(id, raw, result.places));
+    void read.catch(() => null).then(result => {
+      if (!controller.signal.aborted) setPlace(result);
+    });
+    return () => { controller.abort(); setPlace(undefined); };
+  }, [id, raw, source]));
+  if (place === null) return <PlaceUnavailable retry={source === 'mention' ? retry : undefined} />;
+  return (
+    <>
+      <Stack.Screen options={{ title: source === 'mention' ? 'Place' : 'Saved place' }} />
+      {place ? <DiscoveryFallback place={place} savedPreview /> : <View style={ps.centered}><ActivityIndicator /></View>}
+    </>
+  );
+}
+
+function PlacePage({ params }: { params: { id: string; placeJson?: string; city?: string } }) {
   const id = firstParam(params.id);
   const city = firstParam(params.city);
 
@@ -318,9 +387,12 @@ export default function PlaceDetailScreen() {
   const [reportOpen, setReportOpen] = useState(false);
 
   // Parse discovery-place fallback from URL param (set by map/index.tsx placeEntities).
-  const discoveryPlace = parsePlaceJson(params.placeJson);
+  const route = React.useContext(NavigationRouteContext)?.params;
+  const discoveryPlace = React.useMemo(() => parsePlaceJson(
+    typeof params.id === 'string' ? id : null, singleQueryText(route, 'placeJson', params.placeJson),
+  ), [route, id, params.id, params.placeJson]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     // When external_places_enabled flag is off, skip the canonical fetch entirely
     // and fall through to the discovery fallback — fail-soft, no crash.
     if (!id || !isFlagEnabled('external_places_enabled')) {
@@ -330,14 +402,17 @@ export default function PlaceDetailScreen() {
     }
     // Canonical discovery remains independent; the experiential living page
     // requires the reversible Live Places master switch.
+    let current = true;
     void Promise.all([
-      getCanonicalPlace(id),
+      getCanonicalPlace(id, undefined, true),
       isLivePlacesEnabled('live_places_enabled') ? getPlaceLiving(id) : Promise.resolve(null),
     ]).then(([place, livingData]) => {
+      if (!current) return;
       setCanonicalPlace(place);
       setLiving(livingData);
     });
-  }, [id, isFlagEnabled, isLivePlacesEnabled]);
+    return () => { current = false; };
+  }, [id, isFlagEnabled, isLivePlacesEnabled]));
 
   // ── Place engagement signal — write a place_view rank event on mount ─────────
   // Fire-and-forget: failures are non-fatal. A missed signal never blocks the UI.
@@ -472,7 +547,10 @@ export default function PlaceDetailScreen() {
     );
   }
 
-  // ── Nothing available ───────────────────────────────────────────────────────
+  return <PlaceUnavailable />;
+}
+
+function PlaceUnavailable({ retry }: { retry?: () => void }) {
   return (
     <>
       <Stack.Screen options={{ title: 'Place' }} />
@@ -481,6 +559,9 @@ export default function PlaceDetailScreen() {
         <Text style={ps.notAvailableSub}>
           This place can't be shown right now.
         </Text>
+        {retry ? <Pressable onPress={retry} accessibilityRole="button" accessibilityLabel="Try again" hitSlop={12}>
+          <Text style={t.bodyStrong}>Try again</Text>
+        </Pressable> : null}
       </View>
     </>
   );

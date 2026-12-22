@@ -20,8 +20,73 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 import { RankingEvent, OUTCOME_TO_ANALYTICS_EVENT } from "../services/ranking/rankingAnalytics.js";
 import { recordNegativeDistributionSignal } from "../services/ranking/DiscoveryRankingService.js";
-import { recommendationIdFor } from "../lib/discoveryRecommendationId.js";  import { RECOMMENDATION_ID_SHAPE, RECOMMENDATION_ARBITER, RECOMMENDATION_ID_MIGRATION, isMissingRecommendationIdSchema, noteRecommendationIdAbsent, recommendationIdSchemaAbsent, reportRankEventsRejection, _resetRecommendationIdSchemaLatch as _resetSharedRecommendationIdLatch } from "../lib/rankEventsProvenance.js";  /* one line ON PURPOSE — see WHY THIS FILE IS EDITED IN PLACE, below. */  import { bindOutcomeToExposure, checkEventSchemaVersion, canonicalServedAt, isDuplicateExposureReplay, type OutcomeBinding } from "../lib/discoveryRecommendationRecord.js";  /* census-discovery §48 — the shared served-recommendation contract */
+import { recommendationIdFor, livePulseExposureId } from "../lib/discoveryRecommendationId.js";  import { RECOMMENDATION_ID_SHAPE, RECOMMENDATION_ARBITER, RECOMMENDATION_ID_MIGRATION, isMissingRecommendationIdSchema, noteRecommendationIdAbsent, recommendationIdSchemaAbsent, reportRankEventsRejection, _resetRecommendationIdSchemaLatch as _resetSharedRecommendationIdLatch } from "../lib/rankEventsProvenance.js";  /* one line ON PURPOSE — see WHY THIS FILE IS EDITED IN PLACE, below. */  import { hasDiscoveryVisibility, bindOutcomeToExposure, checkEventSchemaVersion, canonicalServedAt, isDuplicateExposureReplay, type OutcomeBinding } from "../lib/discoveryRecommendationRecord.js";  /* census-discovery §48 — the shared served-recommendation contract */
+import { communityPlaceAccess } from '../lib/discoveryCacheEligibility.js';
+import { DiscoveryServePoint } from '../lib/discoveryServeLog.js';
+import { decodeRecommendationToken } from '../compass/CompassExplanationEngine.js';
+
 const router = Router();
+const visibleItem = z.string().min(1).max(256);
+const visibleServe = z.discriminatedUnion('surface', [
+  z.object({surface:z.literal('live_pulse'),item_id:visibleItem,recommendation_id:z.string().regex(RECOMMENDATION_ID_SHAPE),
+    session_id:z.string().uuid()}).strict(),
+  z.object({surface:z.literal('discovery'),item_id:visibleItem,recommendation_id:z.string().regex(RECOMMENDATION_ID_SHAPE),
+    session_id:z.string().uuid().nullable()}).strict(),
+  z.object({surface:z.literal('compass'),item_id:visibleItem,recommendation_id:z.string().min(23).max(4096).regex(/^[A-Za-z0-9_-]+$/),
+    session_id:z.null()}).strict(),
+]);
+router.post('/rank-events/visible',asyncHandler(async(req,res)=>{
+  const auth=await requireUser(req,res); if(!auth)return;
+  const input=visibleServe.safeParse(req.body);
+  if(!input.success)return sendError(res,'invalid_payload');
+  const sc=getServiceClient(); if(!sc)return sendError(res,'server_not_configured');
+  const {surface,item_id:item,recommendation_id:token}=input.data;
+  let canonicalItem = item;
+  if (surface === 'live_pulse') {
+    const issued = await readClaimedExposure(sc, auth.user.id, token, req.log, surface);
+    if (issued.error) return sendError(res, 'degraded_unavailable');
+    const row = issued.row;
+    const session = input.data.session_id;
+    if (!session || row?.surface !== surface || row.session_id !== session || row.recommendation_id !== token
+        || typeof row.item_id !== 'string' || !Number.isInteger(row.position) || typeof row.served_at !== 'string'
+        || livePulseExposureId(auth.user.id, session, canonicalServedAt(row.served_at), row.position, row.item_id, item) !== token) {
+      return sendError(res, 'conflict');
+    }
+    // An analytics companion legitimately shares the token after a conversion.
+    // Preserve a confirmed first observation without updating either record.
+    if (row.first_visible_at != null) {
+      const now = Date.now();
+      if (!hasDiscoveryVisibility(token, row.served_at, row.first_visible_at, now, now)) return sendError(res, 'conflict');
+      res.sendStatus(204);
+      return;
+    }
+    canonicalItem = row.item_id;
+  }
+  if (surface === 'discovery' && UUID_RE.test(item)) {
+    // A UUID can also name a non-community source. Check who issued this
+    // exposure before applying the community policy to it.
+    const issued = await readClaimedExposure(sc, auth.user.id, token, req.log);
+    if (issued.error) return sendError(res, 'degraded_unavailable');
+    if (issued.row?.surface !== surface || issued.row.item_id !== item) return sendError(res, 'conflict');
+    if (issued.row.features?.servePoint === DiscoveryServePoint.COMMUNITY) {
+      const access = await communityPlaceAccess(sc, auth.user.id, item);
+      if (access.status === 'unreadable') return sendError(res, 'degraded_unavailable');
+      if (access.status !== 'available') return sendError(res, 'conflict');
+    }
+  }
+  if (surface==='compass') {
+    const signed=decodeRecommendationToken(token);
+    if(signed?.userId!==auth.user.id || signed.itemId!==item) return sendError(res,'conflict','This pick belongs to a different recommendation.');
+  }
+  const {data,error}=surface==='compass'
+    ? await sc.rpc('compass_note_visible',{actor:auth.user.id,item,token})
+    : await sc.rpc('discovery_note_visible',{actor:auth.user.id,item:canonicalItem,surface_name:surface,token,load_session:input.data.session_id});
+  if(error?.code === 'PT409')return sendError(res,'conflict');
+  if(error)return sendError(res,'degraded_unavailable');
+  if(data!==true)return sendError(res,'conflict','The served recommendation could not be matched.');
+  res.sendStatus(204);
+}));
+
 
 // ── POST /rank-events — direct impression write ───────────────────────────────
 //
@@ -213,24 +278,45 @@ router.post("/rank-events/outcome", asyncHandler(async (req, res) => {
     query = query.eq("session_id", session_id);
   }
 
-  const receipt = await readOutcomeReceipt(sc, user.id, clientEventId, req.log); const picked = receipt.error || receipt.hit ? receipt : claimedId ? await readClaimedExposure(sc, user.id, claimedId, req.log) : await readKeylessOrUpgradable(sc, query, clientEventId, {
+  const receipt = await readOutcomeReceipt(sc, user.id, clientEventId, req.log); const picked = receipt.error || receipt.hit ? receipt : claimedId ? await readClaimedExposure(sc, user.id, claimedId, req.log, surface) : await readKeylessOrUpgradable(sc, query, clientEventId, {
     userId: user.id, itemId: item_id, surface, outcome, sessionId: session_id,
   }, req.log);
   if (picked.error) {
     req.log.error({ err: picked.error }, "rank-events/outcome: select failed");
     sendError(res, "db_error", picked.error.message); return;
   }
-  const row = picked.row; if (receipt.hit) { await answerKeyedReplay(sc, res, receipt.hit, { userId: user.id, itemId: item_id, surface, outcome, sessionId: session_id ?? null }, req.log); return; } if ("keylessReplay" in picked && picked.keylessReplay) { res.json({ ok: true, duplicate: true }); return; }  // §62 DV-37; §82 D-W10-O-5 — a keyless retry
+  const row = picked.row; if (receipt.hit) { await answerKeyedReplay(sc, res, receipt.hit, { userId: user.id, itemId: item_id, surface, outcome, sessionId: session_id ?? null, claimedId }, req.log); return; } if ("keylessReplay" in picked && picked.keylessReplay) { res.json({ ok: true, duplicate: true }); return; }  // §62 DV-37; §82 D-W10-O-5 — a keyless retry
   if (!row) {
     sendError(res, "not_found", "No matching impression row found for this item");
     return;
   }
   const binding = claimedId ? bindOutcomeToExposure({ callerUserId: user.id, body: { item_id, surface, outcome }, row, upgradable: upgradableOutcomesFor(outcome) }) : null; if (binding && refuseUnboundOutcome(res, binding)) return; const cas = newOutcomeCas(outcome, binding); const recommendationId = claimedId ?? exposureTokenFor(row, user.id, item_id, surface);  // `04` §10.6; §48 DV-37/46 — bind a claimed id to THIS viewer, then compare-and-set
+  let credit: DiscoveryCredit | undefined;
+  if (surface === 'discovery') {
+    if (row.features?.servePoint === DiscoveryServePoint.COMMUNITY) {
+      const access = await communityPlaceAccess(sc, user.id, item_id);
+      if (access.status === 'unreadable') return sendError(res, 'degraded_unavailable');
+      if (access.status !== 'available') return sendError(res, 'conflict');
+    }
+  }
+  // Live Pulse has a distinct response per poll. No positive action may
+  // fall back to the most recent serve of an entity, even on a legacy client.
+  if (requiresVisibleCredit(surface, outcome)) {
+    if (!claimedId || (session_id && row.session_id !== session_id)
+        || (surface === 'live_pulse' && (!session_id || row.recommendation_id !== claimedId))) return sendError(res, 'conflict');
+    const proof = await visibleCreditProof(sc, user.id, item_id, row, claimedId, cas.skip, surface);
+    if (typeof proof === 'string') {
+      if (cas.skip) { res.json({ ok: true, duplicate: true }); return; }
+      return sendError(res, proof === 'unreadable' ? 'degraded_unavailable' : 'conflict');
+    }
+    credit = proof;
+  }
   const { error: updateErr } = await compareAndSetClient(sc
     .from("rank_events")
-    .update({ outcome, outcome_at: new Date().toISOString(), ...(canStampExposureToken(recommendationId) ? { recommendation_id: recommendationId } : {}), ...(clientEventId && canStampOutcomeKey() ? { outcome_client_event_id: clientEventId } : {}) })
+    .update({ outcome, outcome_at: credit?.actionTime ?? new Date().toISOString(), ...(canStampExposureToken(recommendationId) ? { recommendation_id: recommendationId } : {}), ...(clientEventId && canStampOutcomeKey() ? { outcome_client_event_id: clientEventId } : {}) })
     .eq("id", row.id), cas);
 
+  if (updateErr?.code === 'PT409') return sendError(res, 'conflict');
   const settled = await settleKeyedOutcomeUpdate(sc, row.id, outcome, recommendationId, updateErr, req.log, cas, clientEventId);  // §62 DV-37 — a key that already landed elsewhere is a duplicate
   if (!settled.ok) {
     sendError(res, settled.notFound ? "not_found" : "db_error", settled.message);
@@ -280,8 +366,8 @@ router.post("/rank-events/outcome", asyncHandler(async (req, res) => {
       item_id,
       surface,
       user_id:     user.id,
-      session_id:  session_id ?? null,
-      served_at:   new Date().toISOString(),
+      session_id:  credit ? credit.sessionId : session_id ?? null,
+      served_at:   credit?.actionTime ?? new Date().toISOString(),
       // Analytics sentinel — prevents impression-finding query from matching
       outcome:     "analytics",
       recommendation_id: recommendationId,
@@ -1013,8 +1099,16 @@ const CLAIMED_EXPOSURE_COLUMNS_LEGACY = "id, user_id, item_id, surface, outcome,
  * there), so a row written before the column was filled still binds.
  */
 async function readClaimedExposure(
-  sc: any, userId: string, rid: string, log: RouteLog | undefined,
+  sc: any, userId: string, rid: string, log: RouteLog | undefined, surface?: string,
 ): Promise<{ row: any | null; error: any | null }> {
+  if (surface === 'live_pulse') {
+    // The rail always uses the issued column. Refuse a collision between
+    // two source records even if one is newer or has a stronger outcome.
+    const { data, error } = await sc.from('rank_events')
+      .select('id, user_id, item_id, surface, outcome, position, served_at, session_id, recommendation_id, first_visible_at')
+      .eq('user_id', userId).eq('recommendation_id', rid).neq('outcome', 'analytics').limit(2);
+    return { row: !error && data?.length === 1 ? data[0] : null, error };
+  }
   // `rid` passed the shape CHECK at the zod boundary ([A-Za-z0-9_-]{22}), so it
   // cannot carry a PostgREST filter delimiter into the `or` expression.
   const first = recommendationIdSchemaAbsent()
@@ -1334,7 +1428,7 @@ async function readOutcomeReceipt(
  */
 async function answerKeyedReplay(
   sc: any, res: any, hit: OutcomeReceiptHit,
-  q: { userId: string; itemId: string; surface: string; outcome: OutcomeValue; sessionId: string | null },
+  q: { userId: string; itemId: string; surface: string; outcome: OutcomeValue; sessionId: string | null; claimedId?: string },
   log: RouteLog | undefined,
 ): Promise<void> {
   if (hit.itemId !== q.itemId || hit.surface !== q.surface || hit.outcome !== q.outcome) {
@@ -1342,15 +1436,38 @@ async function answerKeyedReplay(
     sendError(res, "conflict", `client_event_id already names an outcome with a different ${field}`);
     return;
   }
+  // A later serve must not move a receipt or rewrite analytics for the old
+  // exposure under a new session. Keep historical acknowledgements intact.
+  if (requiresVisibleCredit(q.surface, q.outcome) && hit.exposure) {
+    if (q.surface === 'live_pulse' && (!q.sessionId || !q.claimedId)) {
+      // Keep an acknowledged historic key without manufacturing analytics.
+      res.json({ ok: true, duplicate: true });
+      return;
+    }
+    if ((q.sessionId && hit.exposure.session_id !== q.sessionId)
+        || (q.claimedId && hit.exposure.recommendation_id !== q.claimedId)) {
+      sendError(res, "conflict", "This key belongs to a different exposure");
+      return;
+    }
+  }
   // Convergence, as the recommendation_id replay has it: while the exposure
   // still holds this outcome, re-drive its analytics row (an upsert on its own
   // key, so a repeat is an upgrade of one row). Once a stronger outcome has
   // moved it, that outcome owns the analytics row and nothing is re-driven.
   const analyticsEventType = OUTCOME_TO_ANALYTICS_EVENT[q.outcome];
   if (analyticsEventType && hit.exposure && hit.exposure["outcome"] === q.outcome) {
+    let credit: DiscoveryCredit | undefined;
+    if (requiresVisibleCredit(q.surface, q.outcome)) {
+      const proof = q.claimedId && await visibleCreditProof(sc, q.userId, q.itemId, hit.exposure, q.claimedId, true, q.surface);
+      if (!proof || typeof proof === 'string') {
+        res.json({ ok: true, duplicate: true });
+        return;
+      }
+      credit = proof;
+    }
     void writeOutcomeAnalyticsRow(sc, {
       event_type: analyticsEventType, item_id: q.itemId, surface: q.surface, user_id: q.userId,
-      session_id: q.sessionId, served_at: new Date().toISOString(), outcome: "analytics",
+      session_id: credit ? credit.sessionId : q.sessionId, served_at: credit?.actionTime ?? new Date().toISOString(), outcome: "analytics",
       recommendation_id: exposureTokenFor(hit.exposure, q.userId, q.itemId, q.surface),
     }, log, { outcome: q.outcome, analyticsEventType });
   }
@@ -1783,3 +1900,23 @@ router.post("/rank-events/trail-open", asyncHandler(async (req, res) => {
   if (!auth) return;
   await acceptTrailOpen(getServiceClient(), req, res, auth.user.id);
 }));
+
+function requiresVisibleCredit(surface: string, outcome: OutcomeValue): surface is 'discovery' | 'live_pulse' {
+  return (surface === 'live_pulse' && outcome !== 'dismiss') ||
+    (surface === 'discovery' && (outcome === 'save' || outcome === TRIP_ADD));
+}
+
+type DiscoveryCredit = { sessionId: string | null; actionTime: string };
+/** An accepted action can be replayed, but never against a later visibility stamp. */
+async function visibleCreditProof(sc: any, userId: string, itemId: string,
+    row: Record<string, unknown>, claimedId: string, replay: boolean, surface: 'discovery' | 'live_pulse'): Promise<DiscoveryCredit | 'unreadable' | 'unseen'> {
+  if (typeof row.id !== 'string' || typeof row.served_at !== 'string') return 'unreadable';
+  const visible = await sc.from('rank_events').select('first_visible_at, outcome_at')
+    .eq('id', row.id).eq('user_id', userId).eq('item_id', itemId)
+    .eq('surface', surface).eq('recommendation_id', claimedId).maybeSingle();
+  if (visible.error) return 'unreadable';
+  const now = Date.now();
+  const action = replay ? Date.parse(visible.data?.outcome_at) : now;
+  if (!hasDiscoveryVisibility(claimedId, row.served_at, visible.data?.first_visible_at, action, now)) return 'unseen';
+  return { sessionId: typeof row.session_id === 'string' ? row.session_id : null, actionTime: new Date(action).toISOString() };
+}

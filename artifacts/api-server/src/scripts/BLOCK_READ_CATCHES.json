@@ -6,6 +6,16 @@
   ],
   "sites": [
     {
+      "key": "lib/rentBuddyBookingChat.ts::keptOutByABlock::catch#1",
+      "kind": "catch",
+      "reads": [
+        "readPairExclusion"
+      ],
+      "fingerprint": "abe9d2faa64cc524",
+      "closedBy": "denies",
+      "why": "The helper returns unreadable on a thrown exclusion lookup. The booking route returns degraded_unavailable before opening the existing thread."
+    },
+    {
       "key": "compass/CompassNotificationEngine.ts::evaluateNotification::catch#1",
       "kind": "catch",
       "reads": [
@@ -21,9 +31,9 @@
       "reads": [
         "readBlockDirections"
       ],
-      "fingerprint": "b274f588c73bd2ce",
+      "fingerprint": "874bade556c4fe63",
       "closedBy": "rethrows",
-      "why": "A REJECTED blocks read (allSettled status 'rejected') sets safetyListErrored and buildProfile throws 'block/mute safety-list load failed — failing closed'; no profile with an empty exclusion list is built. Re-judged 2026-10-17 (wave 3, CT-02): the two sibling trip reads in the same allSettled moved to Trips projections; the blocks read and its safetyListErrored → throw path are unchanged. Re-judged 2026-10-17 (wave 5, census-telegraph T220 part 2): the two private blocks reads in this allSettled are ONE readBlockDirections slot, which never rejects — every block-read failure (returned, thrown, a non-list answer, a row naming nobody) is `ok: false`, and `!blockDirs || !blockDirs.ok` throws the same \"safety-list load failed — failing closed\"; a rejection (it cannot reject) would leave blockDirs null and throw the same way. Still \"rethrows\". Re-judged 2026-10-17 (wave 5, census-telegraph T220c): the mute slot in the same allSettled is now readMuteExclusions (lib/exclusionSet.ts), which never rejects either — every mute-read failure (returned, thrown, a non-list answer, a row naming nobody, a cut read) is `ok: false`, and `!muteSet || !muteSet.ok` throws the same \"safety-list load failed — failing closed\" (`data ?? []` had read a non-list answer as \"nobody muted\"). The blocks slot is unchanged. Still \"rethrows\"."
+      "why": "A REJECTED blocks read (allSettled status 'rejected') sets safetyListErrored and buildProfile throws 'block/mute safety-list load failed — failing closed'; no profile with an empty exclusion list is built. Re-judged 2026-10-17 (wave 3, CT-02): the two sibling trip reads in the same allSettled moved to Trips projections; the blocks read and its safetyListErrored → throw path are unchanged. Re-judged 2026-10-17 (wave 5, census-telegraph T220 part 2): the two private blocks reads in this allSettled are ONE readBlockDirections slot, which never rejects — every block-read failure (returned, thrown, a non-list answer, a row naming nobody) is `ok: false`, and `!blockDirs || !blockDirs.ok` throws the same \"safety-list load failed — failing closed\"; a rejection (it cannot reject) would leave blockDirs null and throw the same way. Still \"rethrows\". Re-judged 2026-10-17 (wave 5, census-telegraph T220c): the mute slot in the same allSettled is now readMuteExclusions (lib/exclusionSet.ts), which never rejects either — every mute-read failure (returned, thrown, a non-list answer, a row naming nobody, a cut read) is `ok: false`, and `!muteSet || !muteSet.ok` throws the same \"safety-list load failed — failing closed\" (`data ?? []` had read a non-list answer as \"nobody muted\"). The blocks slot is unchanged. Still \"rethrows\". Re-judged 2026-12-18: the block, mute, location and preference slots may now be handed in already read (audience, from readCompassAudience, which returns 'block_list_unavailable' when the block read is not ok); either way the slot holds the same result object, and safetyListErrored → throw still refuses a missing or not-ok one."
     },
     {
       "key": "compass/CompassTools.ts::refreshHiddenUsers::catch#1",
@@ -246,16 +256,6 @@
       "why": "Answers { recommendations: [], error: 'block_check_failed' } — an empty list that says the block check failed. Re-judged 2026-10-17 (wave 5, census-telegraph T220): the read in this try is now readBlockExclusions, which never rejects — every block-read failure takes the `!blocks.ok` branch and answers the same block_check_failed refusal; this catch (unchanged) is a backstop only."
     },
     {
-      "key": "routes/compass.ts::get /compass/recommendations::catch#3",
-      "kind": "catch",
-      "reads": [
-        "readBlockDirection"
-      ],
-      "fingerprint": "27a7788e19684c4f",
-      "closedBy": "withholds",
-      "why": "Answers { recommendations: [] } after logging 'block-list fetch threw; returning empty' — nobody is recommended. Re-judged 2026-10-17 (wave 5, census-telegraph T220 part 2): the read in this try is now readBlockDirection(sc, viewer, \"outgoing\"), which never rejects — every block-read failure (returned, thrown, a non-list answer, a row naming nobody) takes the `!blocks.ok` branch and answers the same empty list; this catch (unchanged) is a backstop only."
-    },
-    {
       "key": "routes/discovery.ts::get /discovery/feed::catch#1",
       "kind": "catch",
       "reads": [
@@ -281,9 +281,9 @@
       "reads": [
         "fetchBlockedSet"
       ],
-      "fingerprint": "ef6741d8e7d17476",
+      "fingerprint": "f495910db0bc7aed",
       "closedBy": "refuses",
-      "why": "sendDiscoveryRefusal(transient_db, search_failed) — search answers a refusal, not unfiltered results."
+      "why": "sendDiscoveryRefusal(transient_db, search_failed) — search answers a refusal, not unfiltered results. Re-judged 2026-12-18: the handler still answers only that refusal, with results: []."
     },
     {
       "key": "routes/discoverySearch.ts::get /discovery/suggest::catch#1",
@@ -291,9 +291,9 @@
       "reads": [
         "fetchBlockedSet"
       ],
-      "fingerprint": "8b7f150491f04d71",
+      "fingerprint": "10c04dccf98c1064",
       "closedBy": "refuses",
-      "why": "sendDiscoveryRefusal(transient_db, suggest_failed) — suggest answers a refusal, not unfiltered groups."
+      "why": "sendDiscoveryRefusal(transient_db, suggest_failed) — suggest answers a refusal, not unfiltered groups. Re-judged 2026-12-18: the handler still answers only that refusal, with groups: []."
     },
     {
       "key": "routes/follows.ts::get /users/search::catch#1",
@@ -462,9 +462,9 @@
       "reads": [
         "readBlockExclusions"
       ],
-      "fingerprint": "ed79b0c205323d49",
+      "fingerprint": "aa73bd3a5848f9f8",
       "closedBy": "withholds",
-      "why": "A thrown block read while telling the crew that a traveller turned back lands in tellCrewOfAbort's catch, which answers untold: no crewmate is told, and the abort itself still answers ok with its ledger row (census-layover §74, L144)."
+      "why": "A thrown block read while telling the crew that a traveller turned back lands in tellCrewOfAbort's catch, which still answers untold(\"notify_failed\") after log redaction: no crewmate is told, and the abort itself still answers ok with its ledger row (census-layover §74, L144)."
     },
     {
       "key": "services/telegraph/catchUp.ts::readViewerCatchUp::catch#1",
@@ -526,6 +526,36 @@
       "fingerprint": "d2d03118bcd38647",
       "closedBy": "denies",
       "why": "Reviewed 2026-11-16: a thrown block read, an unreadable pair, or any failed audience check returns degraded_unavailable before the observation RPC. No view is counted when access cannot be established; the catch returns immediately."
+    },
+    {
+      "key": "lib/calls/callGatewayAdapter.ts::eventRoomIneligibility::catch#1",
+      "kind": "catch",
+      "reads": [
+        "readPairExclusion"
+      ],
+      "fingerprint": "1530330fad46c45e",
+      "closedBy": "denies",
+      "why": "Any throw answers 'not_event_eligible'. All three callers (canJoin and canUserModerateCall in callPermissionEngine, and the event room-state route) treat a non-null answer as a denial, so nobody enters or sees a room while the block state with its host is unknown."
+    },
+    {
+      "key": "lib/discoveryCacheEligibility.ts::communityPlaceAccess::catch#1",
+      "kind": "catch",
+      "reads": [
+        "fetchBlockedSet"
+      ],
+      "fingerprint": "c499267466da0b2b",
+      "closedBy": "refuses",
+      "why": "Answers { status: 'unreadable' }. Both callers (rank-events visible and outcome) send degraded_unavailable for it, so no exposure or outcome is credited for a submitter whose block state is unknown."
+    },
+    {
+      "key": "lib/liveReferenceMessages.ts::readLiveReferenceMessage::catch#1",
+      "kind": "catch",
+      "reads": [
+        "readPairExclusion"
+      ],
+      "fingerprint": "16ab14210572f416",
+      "closedBy": "refuses",
+      "why": "Answers { ok: false, reason: 'error' }. The one route that calls it sends db_error on the first read and on the recheck before the response, so no card body from a possibly blocked sender is returned."
     }
   ]
 }

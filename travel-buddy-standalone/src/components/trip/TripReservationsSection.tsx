@@ -42,6 +42,9 @@ import {
   dismissReservation,
   type TripReservation,
 } from '../../services/tripIntel.ts';
+import {uuid} from 'expo-modules-core';
+import {ReservationLinks} from './ReservationLinks.tsx';
+import {ReservationCalendar} from './ReservationCalendar.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 
@@ -128,6 +131,7 @@ function ReservationCard({ item }: { item: TripReservation }) {
 // ── Editable review row ───────────────────────────────────────────────────────
 
 interface DraftRow {
+  version?:number;
   id: string;
   type: ReservationType;
   title: string;
@@ -169,6 +173,8 @@ function ReviewRow({
         <View style={{ flexDirection: 'row', gap: space.sm }}>
           {RESERVATION_TYPES.map((tp) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(row.type === tp) }}
               key={tp}
               style={[s.typeChip, row.type === tp && s.typeChipActive]}
               onPress={() => onChange(row.id, { type: tp })}
@@ -213,6 +219,7 @@ function ReviewRow({
       <View style={s.toggleRow}>
         <Text style={s.toggleLabel}>Add to plan</Text>
         <Switch
+          accessibilityLabel="Add to plan"
           value={addToPlan}
           onValueChange={setAddToPlan}
           trackColor={{ true: color.signal, false: color.haze }}
@@ -270,8 +277,10 @@ export function ImportSheet({
   const [step, setStep] = useState<SheetStep>('paste');
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
+  const [ambiguous,setAmbiguous]=useState(0);
   const [extractionError, setExtractionError] = useState<string | null>(null);
   const [rows, setRows] = useState<DraftRow[]>([]);
+  const importAttempt=useRef<{text:string;command:string}|null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   // Reset on open
@@ -299,7 +308,9 @@ export function ImportSheet({
     setExtractionError(null);
     let result: Awaited<ReturnType<typeof importReservations>>;
     try {
-      result = await importReservations(tripId, text.trim(), controller.signal);
+      const pasted=text.trim();
+      if(importAttempt.current?.text!==pasted) importAttempt.current={text:pasted,command:uuid.v4()};
+      result=await importReservations(tripId,pasted,controller.signal,importAttempt.current.command);
     } catch {
       // AbortError — user cancelled; text is preserved, just stop loading
       abortControllerRef.current = null;
@@ -320,9 +331,10 @@ export function ImportSheet({
       setExtractionError('No reservations were found in the text you pasted. Try including the full confirmation email or booking details.');
       return;
     }
+    setAmbiguous(result.ambiguousReferences??0);
     setRows(
       result.reservations.map((r) => ({
-        id: r.id,
+        id: r.id,version:r.version,
         type: (RESERVATION_TYPES.includes(r.type as ReservationType) ? r.type : 'other') as ReservationType,
         title: r.title,
         startsAt: r.startsAt ?? '',
@@ -341,7 +353,14 @@ export function ImportSheet({
 
   async function handleConfirm(id: string, addToPlan: boolean) {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: true, error: null } : r)));
-    const ok = await confirmReservation(tripId, id, addToPlan);
+    const row=rows.find(r=>r.id===id);
+    if(!row)return;
+    const times=[row.startsAt,row.endsAt].map(value=>value.trim()?Date.parse(value):null);
+    if(times.some(t=>t!==null && !Number.isFinite(t)) || !row.title.trim() || (times[0]!=null && times[1]!=null && times[0]>=times[1])){
+      setRows(old=>old.map(r=>r.id===id?{...r,confirming:false,error:'Check the title and the start and end times.'}:r));return;
+    }
+    const iso=(t:number|null|undefined)=>t==null?null:new Date(t).toISOString();
+    const ok = row.version==null ? await confirmReservation(tripId,id,addToPlan) : await confirmReservation(tripId,id,addToPlan,{version:row.version,title:row.title,type:row.type,startsAt:iso(times[0]),endsAt:iso(times[1])});
     if (ok) {
       setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: false, confirmed: true } : r)));
       onImported();
@@ -372,7 +391,7 @@ export function ImportSheet({
             <Text style={sh.title}>
               {step === 'paste' ? 'Paste a confirmation' : 'Review extracted reservations'}
             </Text>
-            <Pressable onPress={onDismiss} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close reservation import" onPress={onDismiss} hitSlop={8}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>
@@ -430,6 +449,7 @@ export function ImportSheet({
             </ScrollView>
           ) : (
             <ScrollView style={sh.reviewList} contentContainerStyle={{ paddingBottom: space.xl }}>
+              {ambiguous>0 && <Text style={sh.errorText}>{ambiguous} entries share a booking reference. Check each occurrence before confirming.</Text>}
               {allDone ? (
                 <View style={sh.allDoneBox}>
                   <Check size={22} color={color.success} />
@@ -459,7 +479,7 @@ export function ImportSheet({
 
 // ── Main section ──────────────────────────────────────────────────────────────
 
-export function TripReservationsSection({ tripId }: { tripId: string }) {
+export function TripReservationsSection({ tripId, zone }: { tripId: string; zone?: string | null }) {
   const [reservations, setReservations] = useState<TripReservation[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -503,6 +523,7 @@ export function TripReservationsSection({ tripId }: { tripId: string }) {
         </Pressable>
       </View>
 
+      <ReservationLinks trip={tripId} zone={zone}/>
       {loading && !hasAny ? (
         <View style={s.loadingRow}>
           <ActivityIndicator size="small" color={color.signal} />
@@ -522,7 +543,10 @@ export function TripReservationsSection({ tripId }: { tripId: string }) {
           {confirmed.length > 0 && (
             <View>
               <Text style={s.groupLabel}>Confirmed</Text>
-              {confirmed.map((r) => <ReservationCard key={r.id} item={r} />)}
+              {confirmed.map((r) => <View key={r.id}><ReservationCard item={r}/>
+                {r.canReviewCalendar && r.version != null && <ReservationLinks trip={tripId} reservation={{id:r.id,version:r.version}}/>}
+                {r.canReviewCalendar && <ReservationCalendar key={r.id+'/'+r.version} trip={tripId} reservation={r}/>}
+              </View>)}
             </View>
           )}
         </>

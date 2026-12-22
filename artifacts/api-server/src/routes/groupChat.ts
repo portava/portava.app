@@ -16,8 +16,8 @@
 
 import { Router } from 'express';
 import { decoratePlatformReads } from '../services/telegraph/platformReadDecorations.js';
-import { getServiceClient } from '../lib/supabase.js';
-import { requireUser, sendError, isAcceptedTripMember } from '../lib/http';
+import { getServiceClient } from '../lib/supabase.js'; import { checkForOffAppWords } from './messaging.js';
+import { requireUser, sendError, isAcceptedTripMember, requireTripMember } from '../lib/http';
 import { isUuid } from '../lib/followDecisions'; import { refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate';
 import { syncTripChatMembers, syncCircleChatMembers } from '../lib/chatSync';
 import {
@@ -105,19 +105,11 @@ async function isActiveThreadMember(
   // FALSE ON ERROR for the flag (lib/featureFlags.isFlagEnabled), refuse on an
   // unreadable membership: unchanged from before, each in its own direction.
   const boundOn = await historyBoundEnabled(sc);
-  // TWO LITERAL SELECT LISTS, NOT ONE COMPUTED ONE. The flag gate is unchanged —
-  // a database without 2400 is still never asked for `visible_from_at` — but the
-  // column list is now a string LITERAL on each branch instead of a call result.
-  // `check:write-path-columns` resolves select lists statically and counted the
-  // computed form as an UNRESOLVABLE SITE, i.e. a blind spot where it could no
-  // longer verify these columns against the live schema. The remedy the check
-  // itself prefers is to make the site resolvable rather than to widen its
-  // allowlist, and that is what this is. `membershipSelect` still exists and is
-  // still the single definition of what the bound adds; it is exercised by its
-  // own unit tests and by the callers whose select lists are already static.
+  // Literal projections keep both the general window and the required
+  // 4329 return floor visible to check:write-path-columns.
   const membershipQuery = boundOn
     ? sc.from('message_thread_members').select('user_id, left_at, visible_from_at')
-    : sc.from('message_thread_members').select('user_id, left_at');
+    : sc.from('message_thread_members').select('user_id, left_at, trip_return_from_at');
   const { data, error } = await membershipQuery
     .eq('thread_id', threadId)
     .eq('user_id', userId)
@@ -544,7 +536,7 @@ router.patch('/messages/:messageId', asyncHandler(async (req, res) => {
     deleted: false,
     editedAt: now,
   });
-
+  checkForOffAppWords(req.log, { threadId: m.thread_id, messageId, senderId: user.id, body: newBody, edited: true }); // the same check as on the edit route in routes/messaging.ts
   void publishMessageMutation(sc, m.thread_id, { type:'message.updated', payload:{messageId,editedAt:now} });
 
   await markTranslationsPending(sc, messageId);
@@ -661,17 +653,10 @@ router.post('/trips/:tripId/chat/sync', asyncHandler(async (req, res) => {
 
   // §20.7. An unreadable `trip_members` used to tell the trip's own owner that
   // only the owner may do this.
-  const { data: ownerRow, error: ownerRowErr } = await sc
-    .from('trip_members')
-    .select('role')
-    .eq('trip_id', tripId)
-    .eq('user_id', user.id)
-    .maybeSingle();
-  if (ownerRowErr) {
-    refuseUnreadable(req, res, 'trip_members', { err: ownerRowErr, tripId, userId: user.id });
-    return;
-  }
-  if (!ownerRow || (ownerRow as any).role !== 'owner') {
+  const member = await requireTripMember(sc, tripId, user.id);
+  const {data:trip,error:tripErr} = await sc.from('trips').select('owner_id').eq('id',tripId).maybeSingle();
+  if (tripErr) { refuseUnreadable(req,res,'trips',{err:tripErr,tripId,userId:user.id}); return; }
+  if (member?.role !== 'owner' || trip?.owner_id !== user.id) {
     sendError(res, 'forbidden', 'Only the trip owner can trigger sync'); return;
   }
 

@@ -21,6 +21,9 @@ export interface RecipientShareData {
   sharingUserName: string;
   approximateArea: string;
   areaStatus?: 'known' | 'none_recorded' | 'unavailable';
+  /** When the traveller was seen there; null when the area was never observed (picked by hand). An older server sends neither field. */
+  areaObservedAt?: string | null;
+  areaFreshness?: 'LIVE' | 'RECENT' | 'LAST_KNOWN' | 'OFFLINE';
   expiresAt: string | null;
   secondsRemaining: number | null;
 }
@@ -55,6 +58,21 @@ export function classifyRecipientResponse(status: number | null, body: unknown):
     return { kind: 'forbidden', message: "This live share wasn't shared with you." };
   }
   return { kind: 'error', message: RETRY_COPY };
+}
+
+/**
+ * How old the area is, when it is not current. The refresh time on the screen is
+ * when we ASKED; without this line a city from last week reads as live. Null when
+ * the area is current, when there is no area, or when the server did not say.
+ */
+export function areaAgeCopy(share: RecipientShareData, now: number): string | null {
+  if (share.areaStatus !== 'known' || !share.areaFreshness) return null;
+  const seen = typeof share.areaObservedAt === 'string' ? Date.parse(share.areaObservedAt) : NaN;
+  if (!Number.isFinite(seen)) return share.areaFreshness === 'LIVE' ? null : 'Not a live location · their phone did not confirm this city';
+  const minutes = Math.floor((now - seen) / 60_000);
+  if (minutes < 15) return null;
+  const ago = minutes < 60 ? `${minutes} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} hr` : `${Math.floor(minutes / 1440)} days`;
+  return minutes < 60 ? `Seen here ${ago} ago` : `Last seen here ${ago} ago · not a live location`;
 }
 
 export function liveShareNoticeCopy(

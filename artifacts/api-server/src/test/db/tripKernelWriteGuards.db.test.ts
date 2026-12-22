@@ -73,8 +73,8 @@ describe("2795 write guards", { skip: SKIP }, () => {
     const walk = ok(owner, plan("Walk", "2026-10-02T15:00:00Z", "2026-10-02T16:00:00Z")).result.id;
     const r = refused("TRIP_TEMPORAL_CONFLICT", owner, { type: "MOVE_PLAN", payload: { item_id: walk, patch: { starts_at: "2026-10-02T12:30:00Z", ends_at: "2026-10-02T13:30:00Z" } } });
     assert.equal(r.plan_id, lunch);
-    assert.equal(String(scalar(`SELECT starts_at::text FROM public.trip_plan_items WHERE id = '${walk}'`)).slice(0, 16), "2026-10-02 15:00", "untouched");
+    assert.equal(scalar(`SELECT starts_at = TIMESTAMPTZ '2026-10-02T15:00:00Z' FROM public.trip_plan_items WHERE id = '${walk}'`), "t", "untouched");
     ok(owner, { type: "MOVE_PLAN", payload: { item_id: walk, patch: { starts_at: "2026-10-02T13:00:00Z", ends_at: "2026-10-02T14:00:00Z" } } });
-    assert.equal(String(scalar(`SELECT starts_at::text FROM public.trip_plan_items WHERE id = '${walk}'`)).slice(0, 16), "2026-10-02 13:00", "a half-open interval: ending when the other begins is not an overlap");
+    assert.equal(scalar(`SELECT starts_at = TIMESTAMPTZ '2026-10-02T13:00:00Z' FROM public.trip_plan_items WHERE id = '${walk}'`), "t", "a half-open interval: ending when the other begins is not an overlap");
   });
 });

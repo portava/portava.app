@@ -11,7 +11,8 @@
  * 3. "Share link" appears only for a PUBLIC Memory: a link outside Portava
  *    opens nothing for a private one, so offering it would be a false promise.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import { detailSession, type MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Link as LinkIcon } from 'lucide-react-native';
 import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx';
@@ -32,58 +33,124 @@ function threadLabel(th: ThreadSummary): string {
   return names.length ? names.join(', ') : 'Chat';
 }
 
-export function MemoryShareSheet({ visible, memoryId, onClose }: { visible: boolean; memoryId: string; onClose: () => void }) {
+export function MemoryShareSheet({ memoryId, access, onClose }: {
+  memoryId: string; access: MemoryDetailAccess; onClose: () => void;
+}) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [note, setNote] = useState('');
   const [sendingTo, setSendingTo] = useState<string | null>(null);
+  const active = useRef<MemoryDetailAccess | null>(null);
+  const sending = useRef(false);
+  const showing = useRef(false);
+  const controller = useRef<AbortController | null>(null);
+  const current = useRef<Phase | null>(null);
 
+  const retire = useCallback(() => {
+    showing.current = false;
+    active.current = null;
+    controller.current?.abort();
+  }, []);
+  const close = () => {
+    retire();
+    onClose();
+  };
   const load = useCallback(async () => {
+    if (!showing.current || sending.current || !access.isCurrent()) return;
+    current.current = null;
+    controller.current?.abort();
+    const next = new AbortController();
+    controller.current = next;
+    const session: MemoryDetailAccess = {
+      viewerId: access.viewerId, signal: next.signal,
+      isCurrent: () => active.current === session && !next.signal.aborted && access.isCurrent(),
+    };
+    active.current = session;
     setPhase({ kind: 'loading' });
-    const gate = await prepareMemoryShare(memoryId);
-    if (!gate.ok) { setPhase({ kind: 'refused', message: gate.message }); return; }
-    const threads = await getMyThreads();
-    if (threads.ok && threads.data) {
-      setPhase({ kind: 'ready', share: gate.share, threads: threads.data.threads ?? [], threadsError: null });
-    } else {
-      setPhase({ kind: 'ready', share: gate.share, threads: null, threadsError: (!threads.ok && threads.message) || 'Your chats could not be loaded.' });
+    const gate = await prepareMemoryShare(memoryId, session);
+    if (!session.isCurrent()) return;
+    if (!gate.ok) {
+      setPhase({ kind: 'refused', message: 'Sharing is unavailable. Check access and try again.' });
+      return;
     }
-  }, [memoryId]);
-
-  useEffect(() => { if (visible) { setNote(''); void load(); } }, [visible, load]);
-
-  const sendTo = useCallback(async (thread: ThreadSummary) => {
-    if (phase.kind !== 'ready' || sendingTo) return;
-    setSendingTo(thread.id);
-    const res = await shareObjectIntoThread(thread.id, 'MEMORY', phase.share.objectId, note.trim() || null);
-    setSendingTo(null);
-    if (res.ok) {
-      onClose();
-      Alert.alert('Shared', `Memory shared to ${threadLabel(thread)}.`);
-    } else {
-      Alert.alert('Could not share', 'The memory was not shared. Please try again.');
+    let ready: Phase = { kind: 'ready', share: gate.share, threads: null, threadsError: 'Your chats could not be loaded.' };
+    try {
+      const owner = detailSession(session);
+      const result = await getMyThreads({ ...owner, isCurrent: () => session.isCurrent() && owner.isCurrent() });
+      if (!session.isCurrent()) return;
+      const threads = result.ok && result.data?.threads;
+      if (Array.isArray(threads) && threads.every(thread => typeof thread?.id === 'string' && thread.id.trim()
+        && Array.isArray(thread.otherMembers)) && new Set(threads.map(thread => thread.id)).size === threads.length) {
+        ready = { kind: 'ready', share: gate.share, threads, threadsError: null };
+      }
+    } catch {
+      // A valid public link can be rechecked independently of the chat list.
     }
-  }, [phase, sendingTo, note, onClose]);
+    if (session.isCurrent()) {
+      current.current = ready;
+      setPhase(ready);
+    }
+  }, [memoryId, access]);
 
-  const shareLink = useCallback(async () => {
-    if (phase.kind !== 'ready' || !phase.share.public) return;
-    const url = canonicalUrl(phase.share.deepLink);
-    try { await Share.share({ message: url, url }); } catch { Alert.alert('Could not open sharing', 'Please try again.'); }
-  }, [phase]);
+  useLayoutEffect(() => {
+    showing.current = true;
+    access.signal.addEventListener('abort', retire, { once: true });
+    void load();
+    return () => {
+      access.signal.removeEventListener('abort', retire);
+      retire();
+    };
+  }, [load, retire, access]);
+
+  async function share(thread?: ThreadSummary) {
+    const session = active.current;
+    if (!session?.isCurrent() || phase.kind !== 'ready' || current.current !== phase || sending.current) return;
+    if (thread ? !phase.threads?.includes(thread) : !phase.share.public) return;
+    sending.current = true;
+    setSendingTo(thread?.id ?? 'link');
+    try {
+      // A previously public Memory may have been narrowed while the sheet was open.
+      const gate = await prepareMemoryShare(memoryId, session);
+      if (!session.isCurrent()) return;
+      if (!gate.ok || gate.share.public !== phase.share.public) {
+        current.current = null;
+        setNote('');
+        setPhase({ kind: 'refused', message: 'Sharing access changed. Check again before sharing.' });
+        return;
+      }
+      if (!thread) {
+        const url = canonicalUrl(gate.share.deepLink);
+        await Share.share({ message: url, url });
+        return;
+      }
+      const result = await shareObjectIntoThread(thread.id, 'MEMORY', memoryId, note.trim() || null, {
+        owner: detailSession(session), signal: session.signal, isCurrent: session.isCurrent,
+      });
+      if (!session.isCurrent()) return;
+      close();
+      if (result.ok) Alert.alert('Shared', `Memory shared to ${threadLabel(thread)}.`);
+      else Alert.alert('Sharing unconfirmed', 'Check the chat before trying again.');
+    } catch {
+      if (session.isCurrent()) Alert.alert('Could not open sharing', 'Please try again.');
+    } finally {
+      sending.current = false;
+      if (session.isCurrent()) setSendingTo(null);
+    }
+  }
 
   return (
-    <PortavaSheet visible={visible} onClose={onClose} avoidKeyboard accessibilityLabel="Share memory" testID="memory-share-sheet">
+    <PortavaSheet visible onClose={close} avoidKeyboard accessibilityLabel="Share memory" testID="memory-share-sheet">
       <Text style={s.title}>Share memory</Text>
       {phase.kind === 'loading' ? (
         <ActivityIndicator color={color.signal} style={s.pad} />
       ) : phase.kind === 'refused' ? (
         <View style={s.pad}>
-          <Text style={s.body} testID="memory-share-refused">{phase.message}</Text>
+          <Text style={s.body} testID="memory-share-refused" accessibilityRole="alert">{phase.message}</Text>
           <Pressable onPress={load} style={s.retry} accessibilityRole="button"><Text style={s.retryText}>Try again</Text></Pressable>
         </View>
       ) : (
         <View style={s.content}>
           {phase.share.public ? (
-            <Pressable onPress={shareLink} style={s.linkRow} accessibilityRole="button" testID="memory-share-link">
+            <Pressable onPress={() => { void share(); }} disabled={sendingTo !== null} accessibilityState={{ busy: sendingTo === 'link' }} style={s.linkRow} accessibilityRole="button" testID="memory-share-link">
               <LinkIcon size={18} color={color.ink} />
               <Text style={s.bodyStrong}>Share link</Text>
             </Pressable>
@@ -91,6 +158,7 @@ export function MemoryShareSheet({ visible, memoryId, onClose }: { visible: bool
             <Text style={s.caption}>This memory is not public, so it can be shared into a chat but not as a link.</Text>
           )}
           <TextInput
+            editable={sendingTo === null}
             value={note}
             onChangeText={setNote}
             placeholder="Add a note (optional)"
@@ -114,7 +182,7 @@ export function MemoryShareSheet({ visible, memoryId, onClose }: { visible: bool
               style={s.list}
               renderItem={({ item }) => (
                 <Pressable
-                  onPress={() => sendTo(item)}
+                  onPress={() => { void share(item); }}
                   disabled={sendingTo !== null}
                   style={s.threadRow}
                   accessibilityRole="button"

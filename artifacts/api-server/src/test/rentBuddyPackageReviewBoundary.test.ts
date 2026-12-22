@@ -104,21 +104,16 @@ describe("rent_buddy_packages review boundary", { skip: !CREDS_AVAILABLE }, () =
     assertDenied(error, "mixed");
     assert.equal((await readPkg(pkgId))?.title, "Island hop", "content change must not apply either");
   });
-  it("owner CAN edit package content (title, price_usd, is_active)", async () => {
-    const { error } = await userClient(ownerToken).from(TABLE).update({ title: "Sunset hop", price_usd: 80, is_active: false }).eq("id", pkgId);
-    assert.ifError(error);
-    const p = await readPkg(pkgId);
-    assert.equal(p?.title, "Sunset hop");
-    assert.equal(Number(p?.price_usd), 80);
+  it("owner cannot edit package content directly either: the API does (4399)", async () => {
+    const { error } = await userClient(ownerToken).from(TABLE).update({ title: "Sunset hop", price_usd: 80 }).eq("id", pkgId);
+    assertDenied(error, "update-content");
+    assert.notEqual((await readPkg(pkgId))?.title, "Sunset hop");
   });
-  it("owner CAN create own package, but cannot forge review status", async () => {
-    const uc = userClient(ownerToken);
-    const { data, error } = await uc.from(TABLE).insert({ buddy_id: ownerBuddyId, title: "New pkg", category: "tour", duration_h: 2, price_usd: 40 }).select("id, admin_review_status").single();
-    assert.ifError(error);
-    assert.notEqual((data as any)?.admin_review_status, "approved", "a self-inserted package must not be pre-approved");
-    await adminClient().from(TABLE).delete().eq("id", (data as any).id);
-    const { error: fErr } = await uc.from(TABLE).insert({ buddy_id: ownerBuddyId, title: "forge", category: "tour", duration_h: 2, price_usd: 40, admin_review_status: "approved" });
-    assertDenied(fErr, "insert-forge admin_review_status");
+  it("owner cannot create a package directly, with a forged review status or without (4399)", async () => {
+    for (const forged of [{}, { admin_review_status: "approved" }]) {
+      const { error } = await userClient(ownerToken).from(TABLE).insert({ buddy_id: ownerBuddyId, title: "New pkg", category: "tour", duration_h: 2, price_usd: 40, ...forged });
+      assertDenied(error, "insert");
+    }
   });
   it("owner cannot review another buddy's package", async () => {
     const otherId = await seedPkg(strangerBuddyId, "theirs");

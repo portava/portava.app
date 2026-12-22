@@ -207,7 +207,7 @@ describe('HighlightViewer — §12 pin / §17 unpin', () => {
     mockUnpin.mockResolvedValue({ ok: true, data: { id: HID, pinnedAt: null } });
     const { findByTestId } = await render(viewer(highlight({ pinnedAt: PINNED_AT })));
 
-    fireEvent.press(await findByTestId('highlight-pin-on'));
+    await fireEvent.press(await findByTestId('highlight-pin-on'));
 
     await waitFor(() => expect(mockUnpin).toHaveBeenCalledWith(HID));
     expect(mockPin).not.toHaveBeenCalled();
@@ -218,7 +218,7 @@ describe('HighlightViewer — §12 pin / §17 unpin', () => {
     mockPin.mockResolvedValue({ ok: true, data: { id: HID, pinnedAt: PINNED_AT } });
     const { findByTestId } = await render(viewer(highlight({ pinnedAt: null })));
 
-    fireEvent.press(await findByTestId('highlight-pin-off'));
+    await fireEvent.press(await findByTestId('highlight-pin-off'));
 
     await waitFor(() => expect(mockPin).toHaveBeenCalledWith(HID));
     expect(await findByTestId('highlight-pin-on')).toBeTruthy();
@@ -234,7 +234,7 @@ describe('HighlightViewer — §12 pin / §17 unpin', () => {
     });
     const { findByTestId } = await render(viewer(highlight({ pinnedAt: null })));
 
-    fireEvent.press(await findByTestId('highlight-pin-off'));
+    await fireEvent.press(await findByTestId('highlight-pin-off'));
 
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     const body = String(alertSpy.mock.calls[0][1]);

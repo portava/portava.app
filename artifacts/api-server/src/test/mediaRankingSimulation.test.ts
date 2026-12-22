@@ -46,6 +46,8 @@ const ALL_FLAGS_ON: MediaRankingFlags = {
   newCreatorBoostEnabled:       true,
   returningCreatorBoostEnabled: true,
   underexposedBoostEnabled:     true,
+  publisherBoostEnabled: false,
+  featuredBoostEnabled: false,
   creatorFatigueEnabled:        true,
 };
 
@@ -58,6 +60,8 @@ const FLAGS_OFF: MediaRankingFlags = {
   newCreatorBoostEnabled:       false,
   returningCreatorBoostEnabled: false,
   underexposedBoostEnabled:     false,
+  publisherBoostEnabled: false,
+  featuredBoostEnabled: false,
   creatorFatigueEnabled:        false,
 };
 

@@ -319,6 +319,12 @@ function makeClient() {
   }
 
   return {
+    async rpc(name:string,args:{p_offer:string;p_actor:string}){
+      if(name!=="rab_market_offer_terms")return {data:null,error:{message:"unknown RPC"}};
+      const o=state.offers[args.p_offer];
+      return {data:o && o.request?.traveler_id===args.p_actor ? {offer:o.id,buddy:o.buddy_profile_id,
+        country:o.request.country_code,city:o.request.city,totalMinor:Number(o.proposed_price_usd)*100,paymentMode:o.payment_mode} : null,error:null};
+    },
     from: (table: string) => fakeTable(table),
     auth: {
       getUser: async (token: string) => {
@@ -338,7 +344,7 @@ before(async () => {
   app.use("/api", rentABuddySpecRouter);
   app.use("/api", rentABuddyRouter);
   app.use("/api", rentABuddyMarketplaceRouter);
-  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve()); });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}`;
 });
@@ -413,7 +419,8 @@ async function runMarketplace(category: string): Promise<Decision> {
     payment_mode: "full_in_app", proposed_start: null, proposed_end: null, message: "hi",
     request, // authoritative snapshot embed (incl. country_code) — what offer-accept reads
   };
-  const r = await req("POST", `/api/rent-a-buddy/offers/${offerId}/accept`, {});
+  const r = await req("POST", `/api/rent-a-buddy/offers/${offerId}/accept`, {appointmentProtocol:1});
+  if(r.status===200)assert.equal(r.body.terms.country,request.country_code);
   return { status: r.status, error: r.body?.error, seated: state.insertedBookings.length };
 }
 
@@ -482,7 +489,7 @@ describe("enabled country-scoped control + compliant traveller → ALLOWS identi
       applyConfig(cfg);
       const d = await p.run("city");
       assert.ok(d.status >= 200 && d.status < 300, `${p.name} expected 2xx → ${JSON.stringify(d)}`);
-      assert.equal(d.seated, 1, `${p.name} must seat exactly one booking`);
+      assert.equal(d.seated,p.run===runMarketplace?0:1);
     });
   }
 });
@@ -542,7 +549,7 @@ describe("the derived service country is snapshotted onto the created rows", () 
     const d = await runMarketplace("city");
     assert.ok(d.status >= 200 && d.status < 300, JSON.stringify(d));
     assert.equal(state.insertedRequests[0]?.country_code, "US", "request row snapshots the country");
-    assert.equal(state.insertedBookings[0]?.country_code, "US", "offer-accept booking carries the request snapshot");
+    assert.equal(state.insertedBookings.length,0,"reviewing a proposal leaves the request open");
   });
 });
 

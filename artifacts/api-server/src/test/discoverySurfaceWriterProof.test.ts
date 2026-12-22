@@ -50,7 +50,7 @@ function surfaceVocabulary(file: string): string[] {
 const WRITERS: Record<string, { file: string; needle: string | RegExp }> = {
   pulse:       { file: "routes/pulse.ts",       needle: /void logImpression\([^;]{0,200}?"pulse",/ },
   discovery:   { file: "lib/discoveryServeLog.ts", needle: `surface:    "discovery",` },
-  events:      { file: "routes/events.ts",      needle: `logImpression(rankedScored.slice(offset, offset + limit), user.id, "events"` },
+  events:      { file: "routes/events.ts",      needle: `logImpression(rankedScored.slice(offset, offset + limit).filter(s=>deliveredIds.has(s.candidate.id)), user.id, "events"` },
   compass:     { file: "lib/rankLog.ts",        needle: `surface:    "compass",` },
   live_pulse:  { file: "lib/rankLog.ts",        needle: `surface:      "live_pulse" as const,` },
   living_page: { file: "routes/rankEvents.ts",  needle: `surface: "living_page"` },
@@ -96,8 +96,20 @@ describe("DV-44 — every allowed surface has an intentional writer, or is retir
     const offenders: string[] = [];
     for (const file of sourceFiles(SRC)) {
       const text = readFileSync(file, "utf8").replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "");
+      // WatchScope describes the pagination key, including its search view.
+      // Strip only that type declaration and the verified private cursor use.
+      let writes = text;
+      if (file === join(SRC, "services/roam/WatchPage.ts")) {
+        writes = writes.replace(/export type WatchScope =[^]*?(?=export function)/, "");
+      }
+      if (file === join(SRC, "routes/mediaWorld.ts")) {
+        const withoutCursorUses = writes.replace(/watchSlate\(sc,auth\.user\.id,snapshotScope,/g, "watchSlate(");
+        if ((withoutCursorUses.match(/\bsnapshotScope\b/g) ?? []).length === 1) {
+          writes = writes.replace(/const snapshotScope: WatchScope = \{surface:"search",/, "const snapshotScope = {");
+        }
+      }
       for (const s of retired) {
-        if (new RegExp(`surface\\s*:\\s*["']${s}["']`).test(text) || new RegExp(`\\.eq\\(\\s*["']surface["']\\s*,\\s*["']${s}["']`).test(text)) {
+        if (new RegExp(`surface\\s*:\\s*["']${s}["']`).test(writes) || new RegExp(`\\.eq\\(\\s*["']surface["']\\s*,\\s*["']${s}["']`).test(writes)) {
           offenders.push(`${file.slice(SRC.length + 1)}: ${s}`);
         }
       }

@@ -21,6 +21,25 @@ interface Props {
   onStampPress: (stamp: PassportStampNew) => void;
   emptyTitle: string;
   emptySub: string;
+  endMeasured?: React.MutableRefObject<boolean>;
+}
+
+// The outer scroll height still excludes the final row when React mounts it.
+// Wait for native layout before enabling the parent's 400 point paging rule.
+function PageEnd({ measured }: { measured: React.MutableRefObject<boolean> }) {
+  const live = React.useRef(false);
+  React.useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; measured.current = false; };
+  }, [measured]);
+  return (
+    <View
+      testID="stamps-page-end"
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+      onLayout={() => { if (live.current) measured.current = true; }}
+    />
+  );
 }
 
 function SkeletonCard() {
@@ -34,7 +53,7 @@ function SkeletonCard() {
 }
 
 export function StampGrid({
-  stamps, loading, error, isOwner, onRetry, onStampPress, emptyTitle, emptySub,
+  stamps, loading, error, isOwner, onRetry, onStampPress, emptyTitle, emptySub, endMeasured,
 }: Props) {
   const { fontScale } = useWindowDimensions();
   // Full stamp names stay readable as system text grows. Changing FlatList's
@@ -77,13 +96,20 @@ export function StampGrid({
       keyExtractor={(s) => s.id}
       scrollEnabled={false}
       columnWrapperStyle={columns > 1 ? styles.row : undefined}
-      contentContainerStyle={styles.list}
-      renderItem={({ item }) => (
-        <StampCard
-          stamp={item}
-          isOwner={isOwner}
-          onPress={() => onStampPress(item)}
-        />
+      style={styles.list}
+      initialNumToRender={4}
+      windowSize={2.5}
+      maxToRenderPerBatch={5}
+      updateCellsBatchingPeriod={16}
+      renderItem={({ item, index }) => (
+        <>
+          <StampCard
+            stamp={item}
+            isOwner={isOwner}
+            onPress={() => onStampPress(item)}
+          />
+          {endMeasured && index === stamps.length - 1 && <PageEnd measured={endMeasured} />}
+        </>
       )}
       ListFooterComponent={loading ? <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.md }} /> : null}
     />

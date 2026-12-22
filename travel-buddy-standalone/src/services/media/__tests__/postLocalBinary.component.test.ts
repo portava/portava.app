@@ -43,3 +43,35 @@ it('never sends a missing file or a file prepared after the account changed', as
  await expect(postLocalBinary('https://api.test/api/media/upload', 'file:///clip', {}, { isCurrent: () => current })).rejects.toThrow('cancelled');
  expect(mockTask).not.toHaveBeenCalled();
 });
+
+import '../../../context/__tests__/callOwnerFixture.ts';
+import { uploadStoryMedia } from '../../stories.ts';
+import { observedOwnerAccessToken } from '../../__tests__/observedOwnerSessionFixture.ts';
+import { freshToken } from '../../apiToken.ts';
+jest.mock('../../apiToken.ts', () => ({ ...jest.requireActual('../../apiToken.ts'), freshToken: jest.fn() }));
+describe('native story file transfer', () => {
+  const base = process.env.EXPO_PUBLIC_API_BASE_URL;
+  beforeEach(() => {
+    process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
+    jest.mocked(freshToken).mockResolvedValue(observedOwnerAccessToken('me', 'initial'));
+  });
+  afterEach(() => {
+    if (base === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+    else process.env.EXPO_PUBLIC_API_BASE_URL = base;
+  });
+  for (const [status, path, url, expected] of [
+    [201, 'me/object.jpg', 'post-media/me/object.jpg', 'post-media/me/object.jpg'],
+    [202, 'me/object.jpg', 'post-media/me/object.jpg', null],
+    [201, 'other/object.jpg', 'post-media/other/object.jpg', null],
+    [201, 'me/object.jpg', 'post-media/me/another.jpg', null],
+  ] as const) {
+    it('validates native receipt ' + status + ' ' + url, async () => {
+      mockTask.mockReturnValueOnce({ uploadAsync: async () => ({ status, body: JSON.stringify({ url, path }) }) });
+      expect(await uploadStoryMedia('file:///image.jpg','image/jpeg')).toBe(expected);
+      expect(mockTask).toHaveBeenCalledWith('https://api.test/api/media/upload', 'file:///image.jpg', expect.objectContaining({
+        headers: expect.objectContaining({ 'Content-Type': 'image/jpeg' }),
+      }));
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    });
+  }
+});

@@ -12,7 +12,16 @@
  */
 
 import React from 'react';
+import { Image as NativeImage } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
+import { router } from 'expo-router';
 import { screen, render, act, fireEvent } from '@testing-library/react-native';
+
+// Per-file static API for the actual Watch image loader. No network in Jest.
+jest.mock('expo-image', () => {
+  const { Image } = jest.requireActual('../../../__mocks__/expo-image.tsx');
+  return { Image: Object.assign(Image, { prefetch: async () => true }) };
+});
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 // NOTE: intentional stub — navigation context unavailable in Jest; only
@@ -89,14 +98,18 @@ jest.mock('../../../services/mediaFeed', () => ({
 // ── WatchVideoCell — capture isActive prop ────────────────────────────────────
 // NOTE: intentional stub — real video cell not under test; captures isActive.
 const mockCapturedIsActive: Record<string, boolean> = {};
+const mockSeek = jest.fn().mockResolvedValue(undefined);
 jest.mock('../WatchVideoCell.tsx', () => {
   const { View } = require('react-native');
-  return {
-    WatchVideoCell: ({ id, isActive }: { id: string; isActive: boolean }) => {
-      mockCapturedIsActive[id] = isActive;
-      return <View testID={`watch-video-cell-${id}`} />;
-    },
-  };
+  const React = require('react') as typeof import('react');
+  type MockCellProps = { id: string; isActive: boolean; onProgress: (ratio: number, duration: number) => void };
+  const WatchVideoCell = React.forwardRef<unknown, MockCellProps>(({ id, isActive, onProgress }, ref) => {
+    React.useImperativeHandle(ref, () => ({ videoRef: { current: { setPositionAsync: mockSeek } } }));
+    mockCapturedIsActive[id] = isActive;
+    React.useEffect(() => { if (isActive) onProgress(0.5, 30000); }, [isActive, onProgress]);
+    return <View testID={`watch-video-cell-${id}`} />;
+  });
+  return { WatchVideoCell };
 });
 
 // ── WatchItemOverlay — capture onLike callback ────────────────────────────────
@@ -180,18 +193,36 @@ describe('WatchFeedList — active item flag', () => {
     mockCapturedOnLike = null;
   });
 
+  it.each([
+    ['Café & Park / 西', 'Paris', 'Café & Park / 西'],
+    ['   ', '  New York  ', 'New York'],
+    [null, null, ''],
+  ])('Find here carries the displayed place into Search (%s)', async (name, city, query) => {
+    const item = { ...makeItem('place'), place: city ? { id: 'venue', name, city } : null };
+    const view = await render(<WatchFeedList {...makeProps({items: [item]})} />);
+    await fireEvent(view.getByLabelText(/^(Play|Pause) video$/), 'accessibilityAction',
+      {nativeEvent: {actionName: 'showMenu'}});
+    await fireEvent.press(view.getByLabelText('Find here'));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenCalledWith(query ? { pathname: '/search', params: { q: query } } : '/search');
+  });
+
+  it('offers ten-second seek actions only on the active video', async () => {
+    const view = await render(<WatchFeedList {...makeProps()} />);
+    const position = view.getByRole('adjustable', { name: 'Video position' });
+    await fireEvent(position, 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+    await fireEvent(position, 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
+    expect(mockSeek.mock.calls).toEqual([[25000], [5000]]);
+  });
+
   it('item-0 receives isActive=true and item-1 receives isActive=false when activeIndex=0', async () => {
-    await act(async () => {
-      render(<WatchFeedList {...makeProps({ activeIndex: 0 })} />);
-    });
+    await render(<WatchFeedList {...makeProps({ activeIndex: 0 })} />);
     expect(mockCapturedIsActive['item-0']).toBe(true);
     expect(mockCapturedIsActive['item-1']).toBe(false);
   });
 
   it('item-1 receives isActive=true and item-0 receives isActive=false when activeIndex=1', async () => {
-    await act(async () => {
-      render(<WatchFeedList {...makeProps({ activeIndex: 1 })} />);
-    });
+    await render(<WatchFeedList {...makeProps({ activeIndex: 1 })} />);
     expect(mockCapturedIsActive['item-1']).toBe(true);
     expect(mockCapturedIsActive['item-0']).toBe(false);
   });
@@ -215,14 +246,14 @@ describe('WatchFeedList — mute button', () => {
     // from render() which returns a Promise in React 19 + RNTL v14.
     const AsyncStorage = require('@react-native-async-storage/async-storage');
 
-    await act(async () => { render(<WatchFeedList {...makeProps()} />); });
+    await render(<WatchFeedList {...makeProps()} />);
     // Flush the AsyncStorage.getItem useEffect so isMuted state settles.
     await act(async () => {});
 
     // Default in the app: sound on (2026-11-04, "the videos have no sound") → label "Mute"
     expect(screen.getByRole('button', { name: 'Mute' })).toBeTruthy();
 
-    fireEvent.press(screen.getByRole('button', { name: 'Mute' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Mute' }));
     await act(async () => {});
 
     // After toggle: isMuted=true → label "Unmute"
@@ -249,13 +280,9 @@ describe('WatchFeedList — like action via overlay', () => {
 
   it('WatchItemOverlay renders and onLike fires when invoked through captured handler', async () => {
     const onLike = jest.fn();
-    await act(async () => {
-      render(
-        <WatchFeedList
-          {...makeProps({ onLike, likedSet: {}, items: [makeItem('item-0')] })}
-        />,
-      );
-    });
+    await render(
+      <WatchFeedList {...makeProps({ onLike, likedSet: {}, items: [makeItem('item-0')] })} />,
+    );
     // Flush any pending effects (including overlay render commit).
     await act(async () => {});
 
@@ -272,10 +299,36 @@ describe('WatchFeedList — like action via overlay', () => {
 
   it('onLike is not called on mount — no spurious like on render', async () => {
     const onLike = jest.fn();
-    await act(async () => {
-      render(<WatchFeedList {...makeProps({ onLike })} />);
-    });
+    await render(<WatchFeedList {...makeProps({ onLike })} />);
     await act(async () => {});
     expect(onLike).not.toHaveBeenCalled();
+  });
+});
+
+describe('Watch poster prefetch', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+  it('warms a shared public poster only once per upcoming pair', async () => {
+    const expo = jest.spyOn(ExpoImage, 'prefetch').mockResolvedValue(true);
+    const posterUrl = 'https://cdn.example.test/shared.jpg';
+    const items = [makeItem('now'), { ...makeItem('next'), posterUrl }, { ...makeItem('last'), posterUrl }];
+    await render(<WatchFeedList {...makeProps({ items })} />);
+    expect(expo.mock.calls).toEqual([[posterUrl, 'disk']]);
+  });
+  it.each([
+    'post-media/owner/poster.jpg',
+    'https://api.test/api/media/file/profile-media/owner/poster.jpg?viewer=first',
+    'https://storage.test/storage/v1/object/public/post-media/owner/poster.jpg',
+    'https://storage.test/storage/v1/object/sign/post-media/owner/poster.jpg?token=fixture',
+  ])('keeps private images out of speculative caches and warms only the next public poster (%#)', async posterUrl => {
+    const native = jest.spyOn(NativeImage, 'prefetch').mockResolvedValue(true);
+    const expo = jest.spyOn(ExpoImage, 'prefetch').mockResolvedValue(true);
+    const items = [
+      makeItem('now'), { ...makeItem('private'), posterUrl },
+      { ...makeItem('public'), posterUrl: 'https://cdn.example.test/view.jpg' },
+      { ...makeItem('later'), posterUrl: 'https://cdn.example.test/later.jpg' },
+    ];
+    await render(<WatchFeedList {...makeProps({ items })} />);
+    expect(native).not.toHaveBeenCalled();
+    expect(expo.mock.calls).toEqual([['https://cdn.example.test/view.jpg', 'disk']]);
   });
 });

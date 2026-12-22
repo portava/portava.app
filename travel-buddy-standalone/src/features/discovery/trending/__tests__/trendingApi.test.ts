@@ -76,3 +76,11 @@ describe('A. the four lists', () => {
     assert.equal(calls.length, 2, 'no request for a blank destination');
   });
 });
+
+it('refuses an unrecognized availability reason or a missing trend state',async()=>{
+  for(const body of [{destination:'lisbon',items:[],unavailable:'ambiguous'},
+    {destination:'lisbon',items:[{placeId:'p1',reason}],unavailable:null}]){
+    respond=()=>json(body);
+    assert.equal((await api.fetchTrending('places','Lisbon')).state,'unavailable');
+  }
+});

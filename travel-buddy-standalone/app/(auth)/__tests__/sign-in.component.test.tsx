@@ -10,7 +10,8 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // ── Router ────────────────────────────────────────────────────────────────────
 // NOTE: intentionally exhaustive — test only exercises push/replace navigation; spreading
@@ -28,10 +29,11 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 // ── Session context ───────────────────────────────────────────────────────────
-// NOTE: intentionally exhaustive — the signed-out view requires only this fixed shape;
+const mockSignInSession = { userId: 'u1', isAuthed: false, loading: false, configured: true };
+// NOTE: intentionally exhaustive — the sign-in view only reads this session state;
 // spreading requireActual would import the real context's Supabase subscription.
 jest.mock('../../../src/context/SessionContext', () => ({
-  useSession: () => ({ isAuthed: false, loading: false, configured: true }),
+  useSession: () => mockSignInSession,
 }));
 
 // ── Supabase guard ────────────────────────────────────────────────────────────
@@ -45,7 +47,8 @@ jest.mock('../../../src/lib/supabase', () => ({
 // NOTE: intentionally exhaustive — these are fire-and-forget stubs for the auth flow;
 // spreading requireActual would invoke real Supabase calls in the test environment.
 jest.mock('../../../src/services/auth', () => ({
-  signIn:                jest.fn().mockResolvedValue({ error: null }),
+  ensureProfile:         jest.fn().mockResolvedValue(undefined),
+  signIn:                jest.fn().mockResolvedValue({ error: null, userId: 'u1' }),
   signUp:                jest.fn().mockResolvedValue({ error: null, userId: 'u1' }),
   requestPasswordReset:  jest.fn().mockResolvedValue({ error: null }),
   lookupUsernameByEmail: jest.fn().mockResolvedValue({ handle: 'traveler', error: null }),
@@ -78,6 +81,7 @@ jest.mock('../../../src/lib/buildCapabilities', () => ({
 // The real signInWithGoogle opens a browser session; each test below says how it ended.
 jest.mock('../../../src/services/ssoAuth', () => ({
   ...jest.requireActual('../../../src/services/ssoAuth'),
+  signInWithApple: jest.fn(),
   signInWithGoogle: jest.fn().mockResolvedValue({ userId: null, error: null, cancelled: true }),
 }));
 
@@ -239,6 +243,20 @@ describe('SignIn screen — invite-only sign-up', () => {
     expect(msg.props.children).toMatch(/temporarily closed/);
   });
 
+  it('keeps confirmation instructions visible and withholds onboarding when signup has no session', async () => {
+    auth.getSignupStatus.mockResolvedValue({ signupsEnabled: true, inviteOnly: false });
+    auth.signUp.mockResolvedValueOnce({ userId: null, error: null });
+    const replace = jest.mocked(require('expo-router').router.replace);
+    replace.mockClear();
+    await openSignup();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'someone@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'fixture-password');
+    await fireEvent.press(screen.getByText('Create Account'));
+    expect(await screen.findByText('Check your email to confirm your account, then sign in.')).toBeTruthy();
+    expect(replace).not.toHaveBeenCalledWith('/(auth)/onboarding');
+    expect(screen.getByLabelText('Password').props.value).toBe('');
+  });
+
   it('OPEN: no message, and Create Account submits', async () => {
     auth.getSignupStatus.mockResolvedValue({ signupsEnabled: true, inviteOnly: false });
     await openSignup();
@@ -336,9 +354,12 @@ describe('SignIn screen — a Google browser session that closes without returni
   it('Personal Team build: the notice names the browser result and the return address, not an error', async () => {
     google.mockResolvedValue(closed);
     closedLine.mockReturnValue(line);
+    const spoken = jest.mocked(AccessibilityInfo.announceForAccessibility);
+    spoken.mockClear();
     await render(<SignIn />);
     await fireEvent.press(await screen.findByLabelText('Continue with Google'));
     expect(await screen.findByText(line)).toBeTruthy();
+    expect(spoken).not.toHaveBeenCalled();
     expect(screen.queryByText(/failed/)).toBeNull();
   });
 
@@ -349,4 +370,346 @@ describe('SignIn screen — a Google browser session that closes without returni
     expect(await screen.findByLabelText('Continue with Google')).toBeTruthy();
     expect(closedLine).toHaveBeenCalledWith('Google', 'cancel', 'travelbuddy://auth/callback');
   });
+});
+
+describe('Expired password link', () => {
+  const {router, useLocalSearchParams} = jest.requireMock('expo-router');
+  const {requestPasswordReset} = jest.requireMock('../../../src/services/auth');
+  const redirect = jest.requireActual('../../../src/lib/postAuthRedirect.ts');
+  beforeEach(() => {
+    router.replace.mockClear();
+    useLocalSearchParams.mockReturnValue({ mode: 'forgot-password' });
+    redirect.setPostAuthRedirect('/trips/test-invite');
+  });
+  afterEach(() => {
+    mockSignInSession.isAuthed = false;
+    useLocalSearchParams.mockReturnValue({});
+    redirect.clearPostAuthRedirect();
+  });
+
+  it.each([false, true])('keeps reset open through acknowledgement with signed-in=%s', async signedIn => {
+    mockSignInSession.isAuthed = signedIn;
+    requestPasswordReset.mockClear();
+    await render(<SignIn />);
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    expect(router.replace).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    await fireEvent.press(screen.getByRole('button', {name: 'Send reset email'}));
+    expect(requestPasswordReset).toHaveBeenCalledWith('test@example.invalid');
+    expect(screen.getByText(/check your inbox/i)).toBeTruthy();
+    expect(router.replace).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Back to sign in'));
+    if (signedIn) {
+      expect(router.replace).toHaveBeenCalledTimes(1);
+      expect(router.replace).toHaveBeenCalledWith('/trips/test-invite');
+    } else {
+      expect(screen.getByLabelText('Password')).toBeTruthy();
+      expect(router.replace).not.toHaveBeenCalled();
+    }
+  });
+
+  it('handles a warm reset link during session restoration and returns to ordinary routing on removal', async () => {
+    useLocalSearchParams.mockReturnValue({});
+    const ui = await render(<SignIn />);
+    mockSignInSession.isAuthed = true;
+    useLocalSearchParams.mockReturnValue({ mode: 'forgot-password' });
+    await ui.rerender(<SignIn />);
+    expect(screen.getByRole('button', {name: 'Send reset email'})).toBeTruthy();
+    expect(router.replace).not.toHaveBeenCalled();
+    useLocalSearchParams.mockReturnValue({});
+    await ui.rerender(<SignIn />);
+    expect(router.replace).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/trips/test-invite');
+  });
+
+  it('preserves ordinary authenticated entry, including unsupported mode parameters', async () => {
+    mockSignInSession.isAuthed = true;
+    useLocalSearchParams.mockReturnValue({ mode: 'unsupported' });
+    await render(<SignIn />);
+    expect(router.replace).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/trips/test-invite');
+  });
+});
+
+describe('Sign-in destination ownership', () => {
+  const {router, useLocalSearchParams} = jest.requireMock('expo-router');
+  const {getMyProfile} = jest.requireMock('../../../src/services/profile');
+  const redirect = jest.requireActual('../../../src/lib/postAuthRedirect.ts');
+  const enter = async () => {
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'synthetic-input');
+  };
+  beforeEach(() => {
+    router.replace.mockClear();
+    useLocalSearchParams.mockReturnValue({});
+    redirect.setPostAuthRedirect('/trips/test-invite');
+  });
+  afterEach(() => {
+    mockSignInSession.isAuthed = false;
+    mockSignInSession.userId = 'u1';
+    useLocalSearchParams.mockReturnValue({});
+    router.replace.mockReset();
+    redirect.clearPostAuthRedirect();
+  });
+
+  const holdProfile = async (username: string) => {
+    let resolve!: () => void;
+    getMyProfile.mockImplementationOnce(() => new Promise(done => {
+      resolve = () => done({ ok: true, data: { displayName: 'Test', username } });
+    }));
+    const ui = await render(<SignIn />);
+    await enter();
+    let pending!: Promise<unknown>;
+    await act(async () => { pending = fireEvent.press(screen.getByRole('button', { name: 'Sign In' })); });
+    const finish = async () => { await act(async () => { resolve(); await pending; }); };
+    return { ui, finish };
+  };
+
+  it.each([true, false])('uses exactly one destination when the session arrives before the profile, complete=%s', async complete => {
+    const { ui, finish } = await holdProfile(complete ? 'ready' : '');
+    mockSignInSession.isAuthed = true;
+    await ui.rerender(<SignIn />);
+    expect(router.replace).not.toHaveBeenCalled();
+    await finish();
+    expect(router.replace.mock.calls).toEqual([[complete ? '/trips/test-invite' : '/(auth)/onboarding']]);
+  });
+
+  it('waits for publication and keeps the invite even if the destination immediately clears the pending path', async () => {
+    const ui = await render(<SignIn />);
+    await enter();
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign In' }));
+    expect(router.replace).not.toHaveBeenCalled();
+    router.replace.mockImplementationOnce(() => redirect.clearPostAuthRedirect());
+    mockSignInSession.isAuthed = true;
+    await ui.rerender(<SignIn />);
+    expect(router.replace.mock.calls).toEqual([['/trips/test-invite']]);
+  });
+
+  it.each(['Apple', 'Google'])('routes %s only after the account is published', async provider => {
+    const signIn = provider === 'Apple' ? ssoAuth.signInWithApple : ssoAuth.signInWithGoogle;
+    (signIn as jest.Mock).mockResolvedValueOnce({ userId: 'u1', email: 'test@example.invalid' });
+    (authProviders.getAuthProviderAvailability as jest.Mock).mockResolvedValueOnce({ apple: true, google: true });
+    (buildCapabilities.buildCanSignInWithApple as jest.Mock).mockReturnValueOnce(true);
+    const ui = await render(<SignIn />);
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Remember me' }));
+    await fireEvent.press(await screen.findByLabelText(`Continue with ${provider}`));
+    expect(signIn).toHaveBeenCalledWith(true);
+    expect(router.replace).not.toHaveBeenCalled();
+    mockSignInSession.isAuthed = true;
+    await ui.rerender(<SignIn />);
+    expect(router.replace.mock.calls).toEqual([['/trips/test-invite']]);
+  });
+
+  it('keeps a new account on onboarding and leaves its trip invite pending', async () => {
+    const ui = await render(<SignIn />);
+    await fireEvent.press(screen.getByLabelText('Create your Passport'));
+    await enter();
+    await fireEvent.press(screen.getByText('Create Account'));
+    expect(router.replace).not.toHaveBeenCalled();
+    mockSignInSession.isAuthed = true;
+    await ui.rerender(<SignIn />);
+    expect(router.replace.mock.calls).toEqual([['/(auth)/onboarding']]);
+    expect(redirect.getPostAuthRedirect()).toBe('/trips/test-invite');
+  });
+
+  it('keeps onboarding as the only destination after the account gate remounts the screen', async () => {
+    const { ui, finish } = await holdProfile('');
+    await ui.unmount();
+    mockSignInSession.isAuthed = true;
+    await render(<SignIn />);
+    expect(router.replace).not.toHaveBeenCalled();
+    await finish();
+    expect(router.replace.mock.calls).toEqual([['/(auth)/onboarding']]);
+    expect(redirect.getPostAuthRedirect()).toBe('/trips/test-invite');
+  });
+
+  it('does not redirect from a signed-out profile response after a different viewer arrives', async () => {
+    const { ui, finish } = await holdProfile('');
+    redirect.clearPostAuthRedirect();
+    mockSignInSession.isAuthed = true;
+    mockSignInSession.userId = 'u2';
+    await ui.rerender(<SignIn />);
+    await finish();
+    expect(router.replace.mock.calls).toEqual([['/(tabs)']]);
+  });
+
+  it('a warm password reset supersedes an unfinished profile lookup', async () => {
+    const { ui, finish } = await holdProfile('ready');
+    mockSignInSession.isAuthed = true;
+    useLocalSearchParams.mockReturnValue({ mode: 'forgot-password' });
+    await ui.rerender(<SignIn />);
+    await finish();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Send reset email' })).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Back to sign in'));
+    expect(router.replace.mock.calls).toEqual([['/trips/test-invite']]);
+  });
+});
+
+describe('Accessible authentication feedback', () => {
+  const api = jest.requireMock('../../../src/services/auth') as {
+    signIn: jest.Mock; signUp: jest.Mock; requestPasswordReset: jest.Mock; getSignupStatus: jest.Mock;
+  };
+  const action = (name: string) => screen.getByRole('button', { name });
+  const speech = () => jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockClear().mockImplementation(() => {});
+  const enter = async () => {
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'synthetic-input');
+  };
+  const os = Platform.OS;
+  afterEach(() => {
+    Platform.OS = os;
+    jest.restoreAllMocks();
+  });
+
+  it('uses the checkbox for each login attempt and keeps it fixed while signing in', async () => {
+    await render(<SignIn />);
+    await enter();
+    const checkbox = () => screen.getByRole('checkbox', { name: 'Remember me' });
+    expect(checkbox().props.accessibilityState.checked).toBe(false);
+    api.signIn.mockResolvedValueOnce({ error: 'Please retry.' });
+    await fireEvent.press(action('Sign In'));
+    expect(api.signIn).toHaveBeenLastCalledWith('test@example.invalid', 'synthetic-input', false);
+    await fireEvent.press(checkbox());
+    let finish!: () => void;
+    api.signIn.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ error: 'Please retry.' });
+    }));
+    let pending!: Promise<unknown>;
+    await act(async () => { pending = fireEvent.press(action('Sign In')); });
+    expect(api.signIn).toHaveBeenLastCalledWith('test@example.invalid', 'synthetic-input', true);
+    expect(checkbox().props.accessibilityState).toMatchObject({ checked: true, disabled: true });
+    await act(async () => { finish(); await pending; });
+    expect(checkbox().props.accessibilityState.disabled).toBe(false);
+    await fireEvent.press(await screen.findByLabelText('Continue with Google'));
+    expect(ssoAuth.signInWithGoogle).toHaveBeenLastCalledWith(true);
+    await fireEvent.press(checkbox());
+    await fireEvent.press(await screen.findByLabelText('Continue with Google'));
+    expect(ssoAuth.signInWithGoogle).toHaveBeenLastCalledWith(false);
+  });
+
+  it.each([
+    'Cannot reach the server. Check your internet connection and try again.',
+    'The server is temporarily unavailable. Please try again.',
+  ])('announces %s and lets the traveler retry', async message => {
+    const say = speech();
+    await render(<SignIn />);
+    await enter();
+    api.signIn.mockResolvedValueOnce({ error: message });
+    await fireEvent.press(action('Sign In'));
+    expect(screen.getByRole('alert').props.children).toBe(message);
+    expect(say).toHaveBeenCalledWith(message);
+    api.signIn.mockResolvedValueOnce({ error: 'Invalid login credentials' });
+    await fireEvent.press(action('Sign In'));
+    expect(screen.getByRole('alert').props.children).toBe('Invalid login credentials');
+  });
+
+  it('announces each identical rejection and each repeated validation error only once on iOS', async () => {
+    const say = speech();
+    await render(<SignIn />);
+    for (let i = 0; i < 2; i++) await fireEvent.press(action('Sign In'));
+    expect(screen.getByRole('alert').props.children).toBe('Enter your email and password.');
+    await enter();
+    for (let i = 0; i < 2; i++) {
+      api.signIn.mockResolvedValueOnce({ error: 'Invalid login credentials' });
+      await fireEvent.press(action('Sign In'));
+    }
+    expect(say.mock.calls.map(([message]) => message)).toEqual([
+      'Enter your email and password.', 'Enter your email and password.',
+      'Invalid login credentials', 'Invalid login credentials',
+    ]);
+    expect(screen.getByRole('alert').props.children).toBe('Invalid login credentials');
+  });
+
+  it('uses an assertive Android alert for each new failure without a second speech call', async () => {
+    Platform.OS = 'android';
+    const say = speech();
+    await render(<SignIn />);
+    await fireEvent.press(action('Sign In'));
+    const first = screen.getByRole('alert');
+    expect(first.props.accessibilityLiveRegion).toBe('assertive');
+    await fireEvent.press(action('Sign In'));
+    expect(screen.getByRole('alert')).not.toBe(first);
+    expect(say).not.toHaveBeenCalled();
+  });
+
+  it.each(['Sign In', 'Create Account', 'Send reset email'])('keeps %s named and busy until acknowledgement', async name => {
+    const say = speech();
+    const signup = name === 'Create Account';
+    const reset = name === 'Send reset email';
+    const submit = signup ? api.signUp : reset ? api.requestPasswordReset : api.signIn;
+    api.getSignupStatus.mockResolvedValue({ signupsEnabled: true, inviteOnly: false });
+    submit.mockClear();
+    let finish!: () => void;
+    submit.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ error: signup || reset ? null : 'Invalid login credentials', userId: null });
+    }));
+    await render(<SignIn />);
+    if (signup) await fireEvent.press(action('Create your Passport'));
+    if (reset) await fireEvent.press(action('Forgot password?'));
+    if (reset) await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    else await enter();
+    let pending!: Promise<unknown>;
+    await act(async () => { pending = fireEvent.press(action(name)); });
+    expect(action(name).props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+    await fireEvent.press(action(name));
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(say).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => { finish(); await pending; });
+    expect(say).toHaveBeenCalledTimes(1);
+    expect(say).toHaveBeenCalledWith(screen.getByRole('alert').props.children);
+    expect(say.mock.calls[0]?.[0]).toMatch(signup ? /confirm your account/ : reset ? /check your inbox/ : /Invalid login/);
+  });
+
+  it('never reads out unexpected credential details from the provider', async () => {
+    const say = speech();
+    await render(<SignIn />);
+    await enter();
+    api.signIn.mockResolvedValueOnce({ error: 'Provider error test@example.invalid synthetic-input' });
+    await fireEvent.press(action('Sign In'));
+    expect(say).toHaveBeenCalledTimes(1);
+    expect(say.mock.calls[0]?.[0]).not.toMatch(/synthetic|@/);
+    expect(screen.getByRole('alert').props.children).not.toMatch(/synthetic|@/);
+  });
+
+  it('discards a late reset notice after returning to the sign-in form', async () => {
+    let finish!: () => void;
+    api.requestPasswordReset.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ error: null });
+    }));
+    const say = speech();
+    await render(<SignIn />);
+    await fireEvent.press(action('Forgot password?'));
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    let pending!: Promise<unknown>;
+    await act(async () => { pending = fireEvent.press(action('Send reset email')); });
+    await fireEvent.press(action('Back to sign in'));
+    await act(async () => { finish(); await pending; });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(action('Sign In').props.accessibilityState.disabled).toBe(false);
+    expect(say).not.toHaveBeenCalled();
+  });
+});
+
+it('provides a full touch target for password visibility and both returns to sign-in', async () => {
+  const auth = jest.requireMock('../../../src/services/auth') as { getSignupStatus: jest.Mock };
+  auth.getSignupStatus.mockResolvedValue({ signupsEnabled: true, inviteOnly: false });
+  await render(<SignIn />);
+  const button = (name: string) => screen.getByRole('button', { name });
+  const pressIcon = async (name: string) => {
+    const control = button(name);
+    expect(StyleSheet.flatten(control.props.style)).toMatchObject({ width: 48, height: 48 });
+    await fireEvent.press(control);
+  };
+  expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(true);
+  await pressIcon('Show password');
+  expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(false);
+  await pressIcon('Hide password');
+  expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(true);
+  for (const name of ['Forgot password?', 'Create your Passport']) {
+    await fireEvent.press(button(name));
+    await pressIcon('Back to sign in');
+    expect(button('Sign In')).toBeTruthy();
+  }
 });

@@ -9,6 +9,7 @@
  * - GET  /api/places/:id/reviews: empty state (no reviews)
  * - GET  /api/places/:id/reviews: 400 for invalid UUID
  */
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -151,7 +152,7 @@ function authHeader(token: string) {
 
 async function fetchGet(url: string, path: string, token: string) {
   const res = await fetch(`${url}${path}`, { headers: authHeader(token) });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function fetchPost(url: string, path: string, token: string, body: unknown) {
@@ -160,7 +161,7 @@ async function fetchPost(url: string, path: string, token: string, body: unknown
     headers: authHeader(token),
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -274,7 +275,7 @@ describe("GET /api/places/:id/reviews", () => {
     try {
       const res = await fetchGet(url, `/api/places/${PLACE_ID}/reviews`, "valid-token");
       assert.equal(res.status, 200, JSON.stringify(res.body));
-      assert.equal(res.body.reviews.length, 2);
+      assert.equal(jsonRows(res.body.reviews).length, 2);
       assert.equal(typeof res.body.avgRating, "number");
       assert.equal(res.body.total, 2);
       assert.equal(res.body.page, 1);
@@ -307,8 +308,8 @@ describe("GET /api/places/:id/reviews", () => {
     try {
       const res = await fetchGet(url, `/api/places/${PLACE_ID}/reviews`, "valid-token");
       assert.equal(res.status, 200);
-      assert.equal(res.body.reviews[0].anonymous, true);
-      assert.equal(res.body.reviews[0].reviewer, null);
+      assert.equal(jsonRows(res.body.reviews)[0].anonymous, true);
+      assert.equal(jsonRows(res.body.reviews)[0].reviewer, null);
     } finally { await close(); }
   });
 

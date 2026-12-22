@@ -7,6 +7,7 @@
  * none) — this module does not prompt; screens own the confirmation UX.
  */
 import { adminGet, adminPost, type AdminApiResult } from './adminApi.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import type { ModerationReport } from './reportsAdmin.ts';
 
 export type { AdminApiResult };
@@ -71,15 +72,20 @@ export interface TrustRestrictionRow {
 export interface UserLookupResult {
   profile: AdminProfile;
   accountStates: AccountStateRow[];
-  openReports: number;
+  openReports: number | null; // null: the account is your own, see `ownAccount`
   onboardingStatus: { completed: boolean; completedAt: string | null } | null;
 }
 
 export interface UserSummary {
+  accessSnapshot?: {
+    checkedAt: string;
+    restriction: { kind: 'none' } | { kind: 'banned' | 'suspended'; until: string | null };
+    interactionsRestricted: boolean;
+  };
   profile: AdminProfile;
   accountStates: AccountStateRow[];
   moderationActions: ModerationActionRow[];
-  reportsReceived: UserReportRow[];
+  reportsReceived: UserReportRow[]; ownAccount?: true; // the administrator reads their own account: reports about them are left out
   reportsFiled: UserReportRow[];
   trustRestrictions: TrustRestrictionRow[];
   blockCount: number;
@@ -92,12 +98,20 @@ export function lookupUser(query: { email?: string; handle?: string }): Promise<
   const params = new URLSearchParams();
   if (query.email) params.set('email', query.email.trim());
   if (query.handle) params.set('handle', query.handle.trim());
-  return adminGet<UserLookupResult>(`/api/admin/users?${params}`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return Promise.resolve({ ok: false, error: 'Reopen the user search.' });
+  return adminGet<UserLookupResult>(`/api/admin/users?${params}`, { session: { owner } });
 }
 
 /** GET /admin/users/:userId/summary */
-export function fetchUserSummary(userId: string): Promise<AdminApiResult<UserSummary>> {
-  return adminGet<UserSummary>(`/api/admin/users/${userId}/summary`);
+export async function fetchUserSummary(userId: string): Promise<AdminApiResult<UserSummary>> {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || !handoffUuid(userId)) return Promise.resolve({ ok: false, error: 'Reopen the user summary.' });
+  const result = await adminGet<UserSummary>(`/api/admin/users/${userId}/summary`, { session: { owner } });
+  if (result.ok && !usableSummary(result.data, userId)) {
+    return { ok: false, error: 'The summary is incomplete or belongs to another user. Nothing can be changed.' };
+  }
+  return result;
 }
 
 // ── Moderation actions ───────────────────────────────────────────────────────
@@ -106,49 +120,74 @@ export function fetchUserSummary(userId: string): Promise<AdminApiResult<UserSum
 // to guess the ack field name. `reason` is optional server-side for warn and
 // restore, required in practice everywhere else (the screen enforces this).
 
-function action<T extends Record<string, unknown>>(
+const receipts = {
+  'restrict': 'restricted', 'suspend': 'suspended', 'ban': 'banned', 'restore': 'restored',
+  'restrict-bio': 'bioRestricted', 'restrict-messaging': 'messagingRestricted',
+  'restrict-visibility': 'visibilityRestricted', 'hide-posts': 'postsHidden',
+} as const;
+type Action = keyof typeof receipts | 'warn' | 'reactivate-profile';
+type Current = () => boolean;
+
+async function action<T extends Record<string, unknown>>(
   userId: string,
-  slug: string,
+  slug: Action,
   reason: string | null,
-  extra?: Record<string, unknown>,
+  extra: Record<string, unknown> | undefined,
+  isCurrent?: Current,
 ): Promise<AdminApiResult<T>> {
-  return adminPost<T>(`/api/admin/users/${userId}/${slug}`, { reason, ...extra });
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || !handoffUuid(userId) || isCurrent?.() === false) return { ok: false, error: 'Reopen the user summary.' };
+  const result = await adminPost<T>(`/api/admin/users/${userId}/${slug}`, { reason, ...extra }, { session: { owner, isCurrent } });
+  if (!result.ok) return result;
+  const data = result.data;
+  const warning = data?.action as Partial<ModerationActionRow> & { target_user_id?: string } | undefined;
+  const confirmed = slug === 'warn'
+    ? handoffUuid(warning?.target_user_id) === userId.toLowerCase() && warning?.action_type === 'warn'
+      && warning.performed_by === owner.ownerId && warning.reason === reason && Number.isFinite(Date.parse(warning.created_at ?? ''))
+    // Profile recovery has its own receipt: no `ok` flag, and a boolean replay marker.
+    : slug === 'reactivate-profile'
+      ? data?.reactivated === true && typeof data.alreadyReactivated === 'boolean'
+      : data?.ok === true && data[receipts[slug]] === true;
+  if (!confirmed || (slug === 'restore' && data?.sessionLock !== 'unlocked') || !owner.isCurrent() || isCurrent?.() === false) {
+    return { ok: false, uncertain: true, error: 'Check account history before trying again.' };
+  }
+  return result;
 }
 
-export const warnUser = (userId: string, reason: string | null, reportId?: string) =>
-  action<{ action: ModerationActionRow }>(userId, 'warn', reason, reportLinkFields(reportId));
+export const warnUser = (userId: string, reason: string | null, reportId?: string, current?: Current) =>
+  action<{ action: Omit<ModerationActionRow, 'id'> & { target_user_id: string } }>(userId, 'warn', reason, reportLinkFields(reportId), current);
 
-export const restrictUser = (userId: string, reason: string, reportId?: string) =>
-  action<{ ok: true; restricted: true }>(userId, 'restrict', reason, reportLinkFields(reportId));
+export const restrictUser = (userId: string, reason: string, reportId?: string, current?: Current) =>
+  action<{ ok: true; restricted: true }>(userId, 'restrict', reason, reportLinkFields(reportId), current);
 
-export const suspendUser = (userId: string, reason: string, expiresAt?: string | null, reportId?: string) =>
-  action<{ ok: true; suspended: true }>(userId, 'suspend', reason, { ...(expiresAt ? { expires_at: expiresAt } : {}), ...reportLinkFields(reportId) });
+export const suspendUser = (userId: string, reason: string, expiresAt?: string | null, reportId?: string, current?: Current) =>
+  action<{ ok: true; suspended: true; sessionLock?: string }>(userId, 'suspend', reason, { ...(expiresAt ? { expires_at: expiresAt } : {}), ...reportLinkFields(reportId) }, current);
 
-export const banUser = (userId: string, reason: string, reportId?: string) =>
-  action<{ ok: true; banned: true }>(userId, 'ban', reason, reportLinkFields(reportId));
+export const banUser = (userId: string, reason: string, reportId?: string, current?: Current) =>
+  action<{ ok: true; banned: true; sessionLock?: string }>(userId, 'ban', reason, reportLinkFields(reportId), current);
 
-/** The admin may restore a personally or administratively deactivated profile. */
-export async function reactivateUserProfile(userId: string, reason: string, deactivationId: string | null): Promise<AdminApiResult<{ reactivated: true; alreadyReactivated: boolean }>> {
-  const result = await action<{ reactivated: boolean; alreadyReactivated: boolean }>(userId, 'reactivate-profile', reason, { deactivationId });
+/** The admin may restore a personally or administratively deactivated profile.
+ * Bound to the initiating admin like every other action; `action` confirms the receipt. */
+export async function reactivateUserProfile(userId: string, reason: string, deactivationId: string | null, current?: Current): Promise<AdminApiResult<{ reactivated: true; alreadyReactivated: boolean }>> {
+  const result = await action<{ reactivated: boolean; alreadyReactivated: boolean }>(userId, 'reactivate-profile', reason, { deactivationId }, current);
   if (!result.ok) return result;
-  if (result.data?.reactivated !== true || typeof result.data.alreadyReactivated !== 'boolean') return { ok: false, error: 'Profile reactivation could not be confirmed. Refresh the account.' };
   return { ok: true, data: { reactivated: true, alreadyReactivated: result.data.alreadyReactivated } };
 }
 
-export const restoreUser = (userId: string, reason: string | null) =>
-  action<{ ok: true; restored: true }>(userId, 'restore', reason);
+export const restoreUser = (userId: string, reason: string | null, current?: Current) =>
+  action<{ ok: true; restored: true; sessionLock?: string }>(userId, 'restore', reason, undefined, current);
 
-export const restrictBio = (userId: string, reason: string) =>
-  action<{ ok: true; bioRestricted: true }>(userId, 'restrict-bio', reason);
+export const restrictBio = (userId: string, reason: string, current?: Current) =>
+  action<{ ok: true; bioRestricted: true }>(userId, 'restrict-bio', reason, undefined, current);
 
-export const restrictMessaging = (userId: string, reason: string) =>
-  action<{ ok: true; messagingRestricted: true }>(userId, 'restrict-messaging', reason);
+export const restrictMessaging = (userId: string, reason: string, current?: Current) =>
+  action<{ ok: true; messagingRestricted: true }>(userId, 'restrict-messaging', reason, undefined, current);
 
-export const restrictVisibility = (userId: string, reason: string) =>
-  action<{ ok: true; visibilityRestricted: true }>(userId, 'restrict-visibility', reason);
+export const restrictVisibility = (userId: string, reason: string, current?: Current) =>
+  action<{ ok: true; visibilityRestricted: true }>(userId, 'restrict-visibility', reason, undefined, current);
 
-export const hidePosts = (userId: string, reason: string) =>
-  action<{ ok: true; postsHidden: true }>(userId, 'hide-posts', reason);
+export const hidePosts = (userId: string, reason: string, current?: Current) =>
+  action<{ ok: true; postsHidden: true }>(userId, 'hide-posts', reason, undefined, current);
 
 export interface ModerationReportHandoff { userId: string; reportId: string }
 
@@ -178,4 +217,32 @@ export function reportModerationHandoff(report: ModerationReport): ModerationRep
   }
   if (!['post', 'comment', 'message', 'event', 'review', 'buddy_listing', 'media'].includes(report.subject_type)) return null;
   return readModerationReportHandoff(recordedUser, report.id);
+}
+
+// Validate the fields used to render and act on a dossier. Older servers omit
+// the access snapshot entirely. A partial snapshot cannot establish access.
+function usableSummary(summary: UserSummary, userId: string): boolean {
+  const profile = summary?.profile;
+  if (handoffUuid(profile?.id) !== userId.toLowerCase()) return false;
+  const text = (value: unknown) => typeof value === 'string' && value.length > 0;
+  const optionalText = (value: unknown) => value == null || typeof value === 'string';
+  if (![profile.name, profile.display_name, profile.username, profile.handle, profile.role, profile.account_status].every(optionalText)
+    || !text(profile.created_at)) return false;
+  const { accessSnapshot: access, accountStates, moderationActions, reportsReceived, reportsFiled, trustRestrictions } = summary;
+  if (access !== undefined) {
+    if (typeof access?.interactionsRestricted !== 'boolean' || !text(access.checkedAt)
+      || !Number.isFinite(Date.parse(access.checkedAt))) return false;
+    const restriction = access.restriction;
+    if (restriction?.kind !== 'none' && !((restriction?.kind === 'banned' || restriction?.kind === 'suspended')
+      && (restriction.until === null || text(restriction.until)))) return false;
+  }
+  return [summary.blockCount, summary.muteCount, summary.restrictCount].every(n => Number.isSafeInteger(n) && n >= 0)
+    && Array.isArray(accountStates) && accountStates.every(row => text(row?.state) && optionalText(row.reason)
+      && text(row.created_at) && optionalText(row.expires_at))
+    && Array.isArray(moderationActions) && moderationActions.every(row => text(row?.id) && text(row.action_type)
+      && optionalText(row.reason) && text(row.created_at))
+    && [reportsReceived, reportsFiled].every(rows => Array.isArray(rows) && rows.every(row => text(row?.id)
+      && text(row.reason_code) && text(row.status) && text(row.created_at)))
+    && Array.isArray(trustRestrictions) && trustRestrictions.every(row => text(row?.id) && text(row.restriction_type)
+      && optionalText(row.reason));
 }

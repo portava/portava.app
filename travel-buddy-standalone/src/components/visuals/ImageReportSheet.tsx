@@ -129,7 +129,7 @@ export function ImageReportSheet({
             {/* Header */}
             <View style={rs.header}>
               <Text style={rs.title}>{IMAGE_LABEL_STRINGS.report_action_label}</Text>
-              <Pressable onPress={handleClose} hitSlop={8} testID="image-report-close">
+              <Pressable accessibilityRole="button" accessibilityLabel="Close image report" onPress={handleClose} hitSlop={8} testID="image-report-close">
                 <X size={20} color={color.ink} />
               </Pressable>
             </View>

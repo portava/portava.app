@@ -32,6 +32,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  isAbsentInProduction,
   evaluateFlags,
   evaluateRegistry,
   loadProductionSnapshot,
@@ -128,6 +129,61 @@ function loadFixtureSnapshot(over: Parameters<typeof snapshotJson>[0] = {}) {
 
 const NO_REGISTRY: Readonly<Record<string, CapabilityDefinition>> = {};
 
+it("charges a nested rollout branch to its own flag and rechecks it when enabled", () => {
+  const root = mkdtempSync(join(tmpdir(), "schema-branches-"));
+  try {
+    mkdirSync(join(root, "routes")); mkdirSync(join(root, "lib"));
+    writeFileSync(join(root, "lib/featureFlags.ts"), "export async function isFlagEnabled(db:any, flag:string){ return true; }");
+    writeFileSync(join(root, "routes/feed.ts"), `
+      import {isFlagEnabled} from "../lib/featureFlags.js";
+      declare const logger: { info: (...args:any[]) => void };
+      async function deliver(db:any) {
+        if (!await isFlagEnabled(db, "push")) return { sent: 0 };
+        return { sent: 1 };
+      }
+      function tasks(db:any) { return [{ run: () => isFlagEnabled(db, "worker") }]; }
+      function schedule(db:any) { setTimeout(() => tasks(db)[0].run(), 1000); }
+      export async function unrelated(db:any) {
+        schedule(db);
+        const receipt = await deliver(db);
+        logger.info({sent:receipt.sent});
+        await db.rpc("independent");
+      }
+      export async function outer(db:any) {
+        if (await isFlagEnabled(db, "independent_owner")) await unrelated(db);
+      }
+      export async function conditional(db:any) {
+        const result = await deliver(db);
+        if (result.sent) await db.rpc("on_delivery");
+      }
+      async function catalog(db:any) { return db.rpc("catalog"); }
+      export async function feed(db:any, unknown:boolean) {
+        if (!await isFlagEnabled(db, "outer")) return;
+        const enabled = await isFlagEnabled(db, "rollout");
+        const ranked = unknown && enabled;
+        if (ranked) await catalog(db);
+        const slate = enabled ? await db.rpc("slate") : null;
+        if (slate) await db.rpc("page");
+        if (unknown) await db.rpc("always_possible");
+        await db.from("offers").insert({ ...(unknown ? { pilot_plan: 42 } : {}) });
+        if (unknown || enabled) await db.rpc("also_possible");
+      }
+    `);
+    const calls = scanFlagReads(root, []).reads;
+    assert.ok(!calls.some(r => ["worker","push"].includes(r.flag) && r.refs.some(ref => ref.key === "independent()")));
+    assert.ok(calls.some(r => r.flag === "independent_owner" && r.refs.some(ref => ref.key === "independent()")));
+    assert.ok(calls.some(r => r.flag === "push" && r.refs.some(ref => ref.key === "on_delivery()")));
+    const refs = (flags: Map<string, boolean>, flag: string) =>
+      scanFlagReads(root, [], flags).reads.find(read => read.flag === flag)!.refs.map(ref => ref.key).sort();
+    const flags = new Map([["outer", true]]);
+    assert.deepEqual(refs(flags, "outer"), ["also_possible()", "always_possible()", "offers", "offers.pilot_plan"]);
+    const all = ["also_possible()", "always_possible()", "catalog()", "offers", "offers.pilot_plan", "page()", "slate()"];
+    assert.deepEqual(refs(flags, "rollout"), all);
+    flags.set("rollout", true);
+    assert.deepEqual(refs(flags, "outer"), all);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 describe("selectListColumns (pure)", () => {
   it("drops embedded resources whole, resolves aliases, strips casts and modifiers", () => {
     assert.deepEqual(selectListColumns("id, alpha, author:profiles(id, name), beta::text, rel!inner(x), count:beta"), ["id", "alpha", "beta", "beta"]);
@@ -173,15 +229,9 @@ describe("the scan on a fixture tree", () => {
     const fx = findings.find((f) => f.flag === "fx_enabled")!;
     assert.equal(fx.classification, "unguarded");
     assert.equal(fx.production, "on");
-    // fx_table.beta is referenced TWICE in the fixture and both are real: the
-    // direct read's select at routes/fx.ts:8, and writeFx's insert at
-    // lib/fxStore.ts:4 (reached through the isFxOn gate). A missing key is
-    // reported once, at the first reference in scan order, which is the direct
-    // read. Per-READ attribution is asserted separately above and correctly
-    // names lib/fxStore.ts for the viaHelper read.
-    // Worth improving later: listing every referencing site would be strictly
-    // more useful than naming one, since a human fixing this wants both.
-    assert.deepEqual(fx.missing.map((m) => `${m.key} @ ${m.file}:${m.line}`), ["fx_table.beta @ routes/fx.ts:8"]);
+    // Both closures name beta. A physical-column write is the stricter prerequisite.
+    assert.deepEqual(fx.missing.map((m) => [m.key, m.file, m.line, m.writesColumn]),
+      [["fx_table.beta", "lib/fxStore.ts", 4, true]]);
     const other = findings.find((f) => f.flag === "other_enabled")!;
     assert.equal(other.classification, "latent", "off in production: one UPDATE away");
     assert.deepEqual(other.missing.map((m) => m.key), ["other_table.zeta"]);
@@ -219,6 +269,18 @@ describe("the scan on a fixture tree", () => {
     assert.deepEqual(r!.badConsumers, ["lib/fxStore.ts (does not reach lib/capability)", "lib/missing.ts (not found)"]);
     assert.equal(r!.readSites, 3);
   });
+});
+
+it("requires relation-qualified evidence for a computed read and a physical column for a write", () => {
+  const snap = loadFixtureSnapshot({ columns: { hidden_gems: ["id"], places: ["id"] } });
+  const ref = { kind: "column" as const, key: "hidden_gems.roam_gem_place_key", table: "hidden_gems",
+    name: "roam_gem_place_key", file: "fixture.ts", line: 1 };
+  snap.functions.add(ref.name);
+  assert.equal(isAbsentInProduction(snap, ref), true);
+  snap.computedFields = new Set([ref.key]);
+  assert.equal(isAbsentInProduction(snap, ref), false);
+  assert.equal(isAbsentInProduction(snap, { ...ref, writesColumn: true }), true);
+  assert.equal(isAbsentInProduction(snap, { ...ref, table: "places", key: "places.roam_gem_place_key" }), true);
 });
 
 describe("shared RPC guard reachability", () => {

@@ -687,7 +687,7 @@ router.get("/admin/stamps/users/:userId/stamps", asyncHandler(async (req, res) =
   if (!admin) return;
   const { sc } = admin;
 
-  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+  const limit = Math.min(200, Math.max(1, Math.trunc(Number(req.query.limit) || 100)));
   const { data, error, count } = await sc
     .from("user_stamps")
     .select(
@@ -700,6 +700,14 @@ router.get("/admin/stamps/users/:userId/stamps", asyncHandler(async (req, res) =
 
   if (error) { sendError(res, "db_error", error.message); return; }
   void logAdminAccess(sc, admin.userId, "profile", userId, "view", accessReason(req));
-  const stamps = data ?? [];
-  res.json({ stamps, total: typeof count === "number" ? count : stamps.length });
+  // The selected ids are actionable even after revocation. Reject a partial
+  // page or unrelated rows before returning any of the person's record.
+  if (!Array.isArray(data) || count == null || !Number.isSafeInteger(count) || data.length !== Math.min(count, limit)
+    || data.some(row => typeof row?.id !== "string" || !isUuid(row.id) || typeof row.user_id !== "string"
+      || row.user_id.toLowerCase() !== userId.toLowerCase() || typeof row.is_revoked !== "boolean")
+    || new Set(data.map(row => row.id.toLowerCase())).size !== data.length) {
+    sendError(res, "db_error", "The stamp list could not be verified. Try again.");
+    return;
+  }
+  res.json({ stamps: data, total: count });
 }));

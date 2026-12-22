@@ -83,7 +83,7 @@
  * else "Someone") and a CLOSED phrase. Never the label, note or approximate
  * place the sender typed.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { ORIGINAL_EVENT_AT } from "../../lib/noticeEventTime.js";
 
 import { isExcluded, readBlockExclusions, type ExclusionSet } from "../../lib/exclusionSet.js";
 import { actorLabel } from "./coordinationNotifications.js"; import { projectSafetyMode, readSafetySignals, type SafetyInputRow } from "./safetyMode.js"; // the re-drive's "is it still open?" (file foot)
@@ -249,7 +249,7 @@ async function tellConversation(
  */
 async function deliverSafetySignal(
   deps: SafetyNotifyDeps, sc: SupabaseClient,
-  m: { threadId: string; senderId: string; messageId: string; signal: SafetySignal; eventType: typeof SAFETY_ALERT_EVENT | typeof SAFETY_ALL_CLEAR_EVENT; actor: string },
+  m: { threadId: string; senderId: string; messageId: string; signal: SafetySignal; eventType: typeof SAFETY_ALERT_EVENT | typeof SAFETY_ALL_CLEAR_EVENT; actor: string; /** The message's own time, when the notice is written late (the re-drive): owner decision E counts the push's lifetime from it. */ messageAtMs?: number },
   deliverTo: readonly string[],
   log: SafetyNotifyLog | undefined,
 ): Promise<{ notified: string[]; withheld: Array<{ userId: string; reason: string }> }> {
@@ -268,7 +268,7 @@ async function deliverSafetySignal(
         sourceType: SAFETY_NOTIFICATION_SOURCE,
         sourceId: threadId,
         params: { actor, signal: SAFETY_SIGNAL_PHRASES[signal], threadId },
-        metadata: { cause: "SAFETY", signal },
+        metadata: { cause: "SAFETY", signal, ...(typeof m.messageAtMs === "number" && Number.isFinite(m.messageAtMs) ? { [ORIGINAL_EVENT_AT]: new Date(m.messageAtMs).toISOString() } : {}) },
         ...(causalEventId ? { causalEventId } : {}),
       }));
     } catch (err) {
@@ -532,7 +532,7 @@ async function redriveOnce(sc: SupabaseClient, messageId: string, opts: { deps?:
   const actor = await actorLabel(sc, senderId).catch(() => "Someone");
   const deps = opts.deps ?? (await defaultDeps(sc));
   const eventType = signal === "all_clear" ? SAFETY_ALL_CLEAR_EVENT : SAFETY_ALERT_EVENT;
-  const out = await deliverSafetySignal(deps, sc, { threadId, senderId, messageId, signal, eventType, actor }, untold, opts.log);
+  const out = await deliverSafetySignal(deps, sc, { threadId, senderId, messageId, signal, eventType, actor, messageAtMs: atMs }, untold, opts.log);
   if (out.withheld.some((w) => w.reason !== DEDUPED && w.reason !== ALREADY_TOLD)) return retry("deliver", out.notified); // a `deduped` or `already_told` member counts as told (file foot)
   withheld.push(...out.withheld); return settle("complete", out.notified);
 }
@@ -665,6 +665,7 @@ function dedupeCandidate(eventType: string, refusal: NotificationCreateRefusal |
 
 /** `create`, saying why nothing was written when the deps can (NotificationService.createDetailed); a bare null otherwise. */
 async function createSafetyRow(deps: SafetyNotifyDeps, input: CreateNotificationInput): Promise<{ row: NotificationRow | null; refusal: NotificationCreateRefusal | null }> {
+  input = { ...input, claimPush: true }; // every row stored here is routed at once: its push claim is stored before the notice
   if (typeof deps.createDetailed === "function") return deps.createDetailed(input);
   return { row: await deps.create(input), refusal: null };
 }

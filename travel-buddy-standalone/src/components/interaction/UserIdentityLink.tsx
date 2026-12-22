@@ -35,6 +35,7 @@
  */
 import React from 'react';
 import { Pressable, type StyleProp, type ViewStyle } from 'react-native';
+import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { router } from 'expo-router';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { VerifiedBadge } from '../trust/VerifiedBadge.tsx';
@@ -44,6 +45,7 @@ export interface UserIdentityLinkProps {
   userId: string;
   /** Handle without leading @. Null/undefined → no-op unless onProfilePress is provided. */
   handle: string | null | undefined;
+  onDismissBeforeNavigate?: () => void;
   onProfilePress?: () => void;
   /** Not used for routing but kept for future a11y label. */
   displayName?: string | null | undefined;
@@ -58,6 +60,10 @@ export interface UserIdentityLinkProps {
    */
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  /** Only for identity rows without any nested actions. */
+  accessibilityLabel?: string;
+  /** Group a text-only identity row as one link. Leave off if children include actions. */
+  groupIdentityText?: boolean;
   /**
    * census-trust TV-2c — the server's `identityBadge` for this person (the
    * defined CURRENT identity verification, OD-TRUST-3). Drawn after the
@@ -81,11 +87,14 @@ export function stopPropagation(e: { stopPropagation?: () => void }) {
 export function UserIdentityLink({
   userId,
   handle,
+  onDismissBeforeNavigate,
   onProfilePress,
   currentUserId,
   disabled,
   style,
   testID,
+  accessibilityLabel,
+  groupIdentityText = false,
   identityBadge,
   children,
 }: UserIdentityLinkProps) {
@@ -98,18 +107,17 @@ export function UserIdentityLink({
     userId ? (blockedIds.has(userId) || blockerIds.has(userId)) : false;
 
   function handlePress(event?: { stopPropagation?: () => void }) {
-    if (onProfilePress) event?.stopPropagation?.();
+    if (onProfilePress || onDismissBeforeNavigate) event?.stopPropagation?.();
     if (disabled || isBlocked || (!handle && !onProfilePress)) return;
     // If the block list is still loading, navigate anyway — the profile screen
     // itself enforces the block on arrival.
     try {
       if (onProfilePress) {
         onProfilePress();
-      } else if (userId && currentUserId && userId === currentUserId) {
-        // Self-tap → own Passport tab
-        router.push('/(tabs)/passport' as any);
       } else {
-        router.push(`/u/${handle}` as any);
+        const destination = userId && userId === currentUserId ? '/(tabs)/passport' : `/u/${handle}`;
+        if (onDismissBeforeNavigate) closeThenNavigate(onDismissBeforeNavigate, destination);
+        else router.push(destination as any);
       }
     } catch {
       // Navigation errors are silently ignored so a bad route never crashes the UI.
@@ -122,8 +130,10 @@ export function UserIdentityLink({
       disabled={disabled || (!handle && !onProfilePress)}
       testID={testID}
       style={style}
-      // Ensure the pressable doesn't eat pointer events when children are interactive
-      accessible={false}
+      // Interactive descendants remain independent in all other callers.
+      accessible={groupIdentityText || !!accessibilityLabel}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole={groupIdentityText || accessibilityLabel ? (disabled || isBlocked || (!handle && !onProfilePress) ? 'text' : 'link') : undefined}
     >
       {children}
       {identityBadge != null ? <VerifiedBadge badge={identityBadge} /> : null}

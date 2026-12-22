@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -13,11 +13,11 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { fetchReviews, type TrustReview } from '../../src/services/trustAdmin';
-import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
+import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts';
 
-const STATUS_FILTERS = ['all', 'open', 'in_progress'] as const;
-const TYPE_FILTERS   = ['all', 'gaming_suspected', 'appeal', 'admin_flagged'] as const;
+const STATUS_FILTERS = ['all', 'open', 'in_progress', 'resolved', 'dismissed'] as const;
+const TYPE_FILTERS   = ['all', 'gaming_suspected', 'appeal', 'event_review', 'admin_override'] as const;
 
 type StatusFilter = (typeof STATUS_FILTERS)[number];
 type TypeFilter   = (typeof TYPE_FILTERS)[number];
@@ -32,7 +32,8 @@ const STATUS_COLORS: Record<string, string> = {
 const TYPE_LABELS: Record<string, string> = {
   gaming_suspected: '🎮 Gaming',
   appeal:           '📣 Appeal',
-  admin_flagged:    '🚩 Flagged',
+  admin_override:   'Admin override',
+  event_review:     'Event review',
 };
 
 function ReviewRow({ item, onPress }: { item: TrustReview; onPress: () => void }) {
@@ -52,60 +53,33 @@ function ReviewRow({ item, onPress }: { item: TrustReview; onPress: () => void }
 }
 
 export default function TrustReviewsScreen() {
+  return <ReportQueueGate queue={ReviewQueue}/>;
+}
+
+function ReviewQueue({ operator }: ReportQueueProps) {
   const insets = useSafeAreaInsets();
-  const { isAuthed, loading: sessionLoading } = useSession();
-  useRequireAdmin();
-  const [reviews, setReviews]       = useState<TrustReview[]>([]);
-  const [total, setTotal]           = useState(0);
-  const [page, setPage]             = useState(1);
-  const [loading, setLoading]       = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError]           = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [typeFilter, setTypeFilter]     = useState<TypeFilter>('all');
-
-  useEffect(() => {
-    if (!sessionLoading && !isAuthed) { router.replace('/(auth)/sign-in' as any); }
-  }, [isAuthed, sessionLoading]);
-
-  const load = useCallback(async (p = 1, append = false) => {
-    if (!isAuthed) return;
-
-    try {
-      setError(null);
-      const data = await fetchReviews({
-        page:   p,
-        limit:  30,
-        status: statusFilter === 'all' ? undefined : statusFilter,
-        type:   typeFilter   === 'all' ? undefined : typeFilter,
-      });
-      setReviews((prev) => append ? [...prev, ...data.reviews] : data.reviews);
-      setTotal(data.total);
-      setPage(p);
-    } catch (e: any) {
-      setError(e?.message ?? 'Failed to load reviews');
-    }
-  }, [statusFilter, typeFilter]);
-
-  useEffect(() => {
-    if (sessionLoading || !isAuthed) return;
-    setLoading(true);
-    load(1).finally(() => setLoading(false));
-  }, [load, isAuthed, sessionLoading]);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await load(1);
-    setRefreshing(false);
-  };
-
-  const onLoadMore = () => {
-    const totalPages = Math.ceil(total / 30);
-    if (page < totalPages && !loading) load(page + 1, true);
-  };
-
-  const onPressRow = (item: TrustReview) => {
-    router.push({ pathname: '/admin/trust-detail' as any, params: { userId: item.user_id } });
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const category = useRef<TypeFilter>('all');
+  const read = useCallback(async (
+    { page, limit, status }: { page: number; limit: number; status: StatusFilter },
+    context: OwnedApiContext,
+  ) => {
+    const data = await fetchReviews({
+      page, limit,
+      status: status === 'all' ? undefined : status,
+      type: category.current === 'all' ? undefined : category.current,
+    }, context);
+    return { reports: data.reviews, total: data.total };
+  }, []);
+  const { reports: reviews, total, loading, refreshing, error, statusFilter, setStatusFilter,
+    load, onLoadMore, onRefresh, isCurrentRow } = useReportQueue<TrustReview, StatusFilter, never>(operator, read, 'all');
+  function selectCategory(next: TypeFilter) {
+    category.current = next;
+    setTypeFilter(next);
+    void load();
+  }
+  const onPressRow = (item:TrustReview) => {
+    if (isCurrentRow(item)) router.push({pathname:'/admin/trust-detail' as any, params:{userId:item.user_id}});
   };
 
   return (
@@ -115,7 +89,7 @@ export default function TrustReviewsScreen() {
           <ArrowLeft size={20} color="#111827" />
         </Pressable>
         <Text style={styles.title}>Trust Review Queue</Text>
-        <Text style={styles.subtitle}>{total} open item{total !== 1 ? 's' : ''}</Text>
+        <Text style={styles.subtitle}>{total} matching item{total !== 1 ? 's' : ''}</Text>
       </View>
 
       <View style={styles.filters}>
@@ -130,7 +104,7 @@ export default function TrustReviewsScreen() {
               onPress={() => setStatusFilter(f)}
             >
               <Text style={[styles.chipText, statusFilter === f && styles.chipTextActive]}>
-                {f === 'all' ? 'All Status' : f.replace('_', ' ')}
+                {f === 'all' ? 'Active' : f.replace('_', ' ')}
               </Text>
             </TouchableOpacity>
           )}
@@ -147,7 +121,7 @@ export default function TrustReviewsScreen() {
           renderItem={({ item: f }) => (
             <TouchableOpacity
               style={[styles.chip, typeFilter === f && styles.chipActive]}
-              onPress={() => setTypeFilter(f)}
+              onPress={() => selectCategory(f)}
             >
               <Text style={[styles.chipText, typeFilter === f && styles.chipTextActive]}>
                 {f === 'all' ? 'All Types' : TYPE_LABELS[f] ?? f}

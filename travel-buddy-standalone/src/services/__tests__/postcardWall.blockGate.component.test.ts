@@ -51,7 +51,14 @@ import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 // a fetch call, which would cause every test to silently pass.
 process.env.EXPO_PUBLIC_SUPABASE_URL ??= 'https://test.supabase.co';
 process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ??= 'test-anon-key';
-process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
+process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
+
+// A block direction belongs to a signed-in viewer. Keep the actual session
+// observer, request checks and response decoder at the service boundary.
+jest.mock('../../lib/supabase.ts', () => require('./observedAuthStub.ts'));
+import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken } from './observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
+import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
 
 // ── Module under test ─────────────────────────────────────────────────────
 import { getPublicPostcards, type PostcardsSentinel } from '../profile.ts';
@@ -71,9 +78,16 @@ let savedFetch: typeof fetch;
 
 beforeEach(() => {
   savedFetch = globalThis.fetch;
+  setDiscoveryViewerFromSession('viewer');
+  seedObservedOwnerSession('viewer','login');
+  const session = { access_token:observedOwnerAccessToken('viewer','login'), expires_at:Math.floor(Date.now()/1000)+3600 };
+  _setTestSupabase({auth:{getSession:async () => ({data:{session}})}} as any);
 });
 
 afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+  _resetTestSupabase();
   globalThis.fetch = savedFetch;
 });
 

@@ -94,7 +94,7 @@ export default function RentABuddyReview() {
         </View>
         <Text style={styles.successTitle}>Thank you for your review!</Text>
         <Text style={styles.successSub}>
-          Your feedback helps build a safer, better community for all travelers. Reviews are double-blind — your Buddy sees it after they review you.
+          Your feedback helps build a safer, better community for all travelers. Reviews stay private until the disclosure and moderation conditions are met.
         </Text>
         <Pressable
           style={styles.doneBtn}
@@ -124,7 +124,7 @@ export default function RentABuddyReview() {
         <View style={styles.blindNotice}>
           <Lock size={14} color={color.deep} />
           <Text style={styles.blindText}>
-            Reviews are double-blind. Your Buddy won't see your review until they've reviewed you (or 7 days have passed).
+            Reviews are double-blind. Publication requires moderation and the disclosure policy for this service.
           </Text>
         </View>
 

@@ -109,7 +109,7 @@ describe("POST /api/discovery/community — photos field", () => {
   });
 
   afterEach(async () => {
-    _setTestClient(null as any);
+    _setTestClient(null, false);
     await closeServer(server);
   });
 

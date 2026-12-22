@@ -24,8 +24,9 @@
  * / tests) — local-only delivery continues to work.
  */
 
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { createClient } from "@supabase/supabase-js";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
+import { activityBus, type InboxChange } from "../services/notifications/RealtimeActivityService.js";
 import type { Database } from "./database.types";
 import { logger } from "./logger";
 import {
@@ -248,6 +249,7 @@ export function initTelegraphBroadcast(): void {
 
   // ── Channel status ──────────────────────────────────────────────────────────
 
+  wireInboxBroadcast(channel, secret);
   channel.subscribe((status, err) => {
     if (status === "SUBSCRIBED") {
       logger.info(
@@ -398,5 +400,47 @@ function wireScopedTerminate(channel: any, secret: string): void {
       .catch((err: unknown) => {
         logger.warn({ err, userId }, "telegraphBroadcast: scoped terminate send threw");
       });
+  });
+}
+
+// Activity Center shares this private connection. It never forwards notice
+// content across workers. The receiving SSE route still checks each session.
+const INBOX_EVENT = "notification_inbox_v1";
+type InboxFrame = InboxChange & { source: string; nonce: string; at: number };
+function inboxSignature(frame: InboxFrame, secret: string) {
+  return createHmac("sha256", secret).update(JSON.stringify([
+    INBOX_EVENT, frame.source, frame.nonce, frame.at, frame.userId, frame.type, frame.id,
+  ])).digest();
+}
+
+export function wireInboxBroadcast(
+  channel: Pick<RealtimeChannel, "send" | "on">, secret: string, bus = activityBus, instance = INSTANCE_ID,
+): void {
+  const received = new Set<string>();
+  channel.on("broadcast", { event: INBOX_EVENT }, ({ payload }) => {
+    const m = payload as InboxFrame & { sig: string };
+    if (!m || m.source === instance || typeof m.source !== "string" || !m.source || m.source.length > 128 ||
+        typeof m.userId !== "string" || !m.userId || m.userId.length > 128 ||
+        typeof m.nonce !== "string" || m.nonce.length !== 36 || !Number.isSafeInteger(m.at) ||
+        Math.abs(Date.now() - m.at) > 60_000 || typeof m.sig !== "string" || !/^[a-f0-9]{64}$/.test(m.sig)) return;
+    if (m.type === "inbox.invalidated" ? m.id !== null :
+        (m.type !== "notification.read" && m.type !== "notification.dismissed") ||
+        typeof m.id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(m.id)) return;
+    if (received.has(m.sig) || !timingSafeEqual(Buffer.from(m.sig, "hex"), inboxSignature(m, secret))) return;
+    received.add(m.sig);
+    if (received.size > 4096) received.delete(received.values().next().value!);
+    bus.receive({ userId: m.userId, type: m.type, id: m.id });
+  });
+
+  bus.setRelay(async change => {
+    try {
+      const frame = { ...change, source: instance, nonce: randomUUID(), at: Date.now() };
+      const result = await channel.send({
+        type: "broadcast", event: INBOX_EVENT, payload: { ...frame, sig: inboxSignature(frame, secret).toString("hex") },
+      });
+      if (result !== "ok") logger.warn("Inbox refresh unconfirmed. Clients can recover on the next read.");
+    } catch {
+      logger.warn("Inbox refresh unavailable. Clients can recover on the next read.");
+    }
   });
 }

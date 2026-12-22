@@ -120,7 +120,7 @@ const UNAPPLIED_SCHEMA_READS: ReadonlyArray<{ file: string; names: Name[]; verdi
  * 78 after the 2026-10-17 catalog observation (the three story reads above); 76
  * once both 3601 reads answer a stated 503 (rentBuddyFeeScheduleNotDeployed.test.ts).
  */
-const UNGATED_CEILING = 1; // 76 -> 1 at the 2026-10-24 capability refresh: 75 UNGATED names are now in production (shrink-only)
+const UNGATED_CEILING = 0; // Profile analytics now filters by post_impressions.created_at.
 
 /**
  * Sites the scan cannot resolve (a non-static table, column, list, body or
@@ -294,6 +294,13 @@ describe("dated catalog observations: names production HAS that the capture pred
     assert.ok(scan.refs.some((r) => r.file === "src/lib/mediaAccess.ts" && r.table === "stories" && r.name === "deleted_at"),
       "control: the scan still reads mediaAccess's stories.deleted_at");
   });
+});
+
+it("assigns a computed field only to its declared PostgREST row type", () => {
+  const fields = declarationsIn("CREATE FUNCTION public.place_key(public.hidden_gems) RETURNS uuid LANGUAGE sql AS $$ SELECT NULL $$;");
+  assert.ok(fields.columns.get("hidden_gems")?.has("place_key"));
+  assert.equal(fields.columns.has("places"), false);
+  assert.equal(declarationsIn("CREATE FUNCTION public.place_key(public.hidden_gems, text) RETURNS uuid").columns.size, 0);
 });
 
 describe("class A / dropped: a name production lacks that no unapplied migration explains is on a shrink-only ledger", () => {

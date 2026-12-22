@@ -140,6 +140,7 @@ function KillSwitchRow({
         <ActivityIndicator size="small" color={color.signal ?? color.ink} />
       ) : (
         <Switch
+          accessibilityLabel={label}
           value={value}
           onValueChange={handleChange}
           trackColor={{ true: '#10B981', false: color.haze }}

@@ -50,6 +50,9 @@ interface Write { table: string; op: string; payload: any }
 function fakeClient(opts: {
   flagOn?: boolean;
   ruleVersionRows?: any[];
+  responseLimit?: number;
+  cutoffs?: string[];
+  malformedType?: string;
   attributionRows?: any[];
   entryRows?: any[];
   error?: any;
@@ -74,9 +77,12 @@ function fakeClient(opts: {
       eq(c: string, v: any) { this._filters.push([c, v]); return this; },
       in() { return this; },
       neq() { return this; },
-      lte() { return this; },
+      lte(column: string, at: string) {
+        if (column === "effective_from") opts.cutoffs?.push(at);
+        return this;
+      },
       order() { return this; },
-      limit() { return this; },
+      limit(n: number) { this._limit = n; return this; },
       insert(p: any) { this._payload = p; writes.push({ table: t, op: "insert", payload: p }); return this; },
       upsert(p: any) { this._payload = p; writes.push({ table: t, op: "upsert", payload: p }); return this; },
       // PostgREST's .single()/.maybeSingle() UNWRAP a result set to one row or
@@ -113,7 +119,9 @@ function fakeClient(opts: {
             params: {}, effective_from: "2026-01-01T00:00:00Z",
           }));
           const byType = this._filters.find(([c]: any) => c === "creator_type");
-          return emit({ data: byType ? rows.filter((r) => r.creator_type === byType[1]) : rows, error: null });
+          if (byType && byType[1] === opts.malformedType) return emit({ data: null, error: null });
+          const selected = byType ? rows.filter((r) => r.creator_type === byType[1]) : rows;
+          return emit({ data: selected.slice(0, Math.min(this._limit ?? Infinity, opts.responseLimit ?? Infinity)), error: null });
         }
         if (t === "creator_attributions") {
           // An id-filtered read answers from the rows by id, as PostgREST would.
@@ -244,12 +252,22 @@ describe("degrade, not crash, when 2920/2921 are not applied", () => {
 
 // ═══════════════════════════════════════════════════════════════════════════
 describe("`07` §10 property 3 — a rule version in force for ALL SIX types", () => {
-  it("resolveAllActiveRuleVersions reports every type, and names the missing ones", async () => {
-    const { client } = fakeClient();
+  it("a malformed response for one type fails the whole report", async () => {
+    const { client } = fakeClient({ malformedType: "experience_host" });
+    const result = await resolveAllActiveRuleVersions(client);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.reason, "degraded_unavailable");
+  });
+
+  it("reports all six at one cutoff even under a one-row server limit", async () => {
+    const cutoffs: string[] = [];
+    const { client } = fakeClient({ responseLimit: 1, cutoffs });
     const r = await resolveAllActiveRuleVersions(client);
     assert.equal(r.ok, true);
     if (!r.ok) return;
-    assert.deepEqual(Object.keys(r.value).sort(), [...CREATOR_TYPES].sort());
+    assert.deepEqual(Object.keys(r.value), [...CREATOR_TYPES]);
+    assert.equal(cutoffs.length, CREATOR_TYPES.length);
+    assert.equal(new Set(cutoffs).size, 1);
     for (const t of CREATOR_TYPES) {
       assert.equal(r.value[t], creatorTypeFacts(t).defaultRuleVersion, t);
     }

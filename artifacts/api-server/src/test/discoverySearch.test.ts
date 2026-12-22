@@ -82,6 +82,7 @@ interface FakeState {
   circles?: any[];
   stamp_definitions?: any[];
   hidden_gems?: any[];
+  hidden_gem_saves?: { user_id: string; gem_id: string }[];
   discovery_places?: any[];
   trip_plan_items?: any[];
   [key: string]: any[] | undefined;
@@ -1310,6 +1311,28 @@ const GEM_SUSP = "gg000000-0000-4000-a000-000000000032";
 const SUSP_USER = "gg000000-0000-4000-a000-000000000033";
 
 describe("GET /api/discovery/search — hidden gems submitter enforcement", () => {
+  it("uses the viewer's own Gem save on both search pages and distinguishes an unconfirmed read", async () => {
+    const state = {
+      profiles: [{ id: ALICE, handle: 'alice', name: 'Alice', is_private: false, account_status: 'active' }],
+      hidden_gems: [GEM_OK, GEM_AGE].map(id => ({ id, name: 'Cebu market', category: 'food', city: 'Cebu', submitted_by: ALICE,
+        status: 'active', sensitivity_level: 'public', created_at: '2026-01-01T00:00:00Z' })),
+      hidden_gem_saves: [{ user_id: ME, gem_id: GEM_OK }, { user_id: ALICE, gem_id: GEM_AGE }],
+    };
+    for (const type of ['hidden_gems', 'all']) {
+      for (const failed of [false, true]) {
+        setup(state, failed ? ['hidden_gem_saves'] : []);
+        const res = await get('/discovery/search?q=cebu&type=' + type);
+        assert.equal(res.status, 200);
+        const body = await res.json() as { results: { id: string; type: string; actionState: unknown }[] };
+        const gems = body.results.filter(r => r.type === 'hidden_gems');
+        assert.equal(gems.length, 2);
+        for (const gem of gems) {
+          assert.deepEqual(gem.actionState, failed ? { saveUnavailable: true } : { isSaved: gem.id === GEM_OK });
+        }
+      }
+    }
+  });
+
   it("excludes a hidden gem submitted by an age-restricted user", async () => {
     setup({
       profiles: [

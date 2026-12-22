@@ -10,7 +10,21 @@
  *     shared-link preview with that token; without a token it does not.
  */
 import React from 'react';
-import { render, act, waitFor } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
+import { saveEvent, unsaveEvent } from '../../../src/services/events';
+import { recordCardEvidence } from '../../../src/services/eventMenuEvidence';
+import { render, act, waitFor, fireEvent } from '@testing-library/react-native';
+
+// NOTE: switch the same mounted route between two audience generations.
+let mockScope = 'viewer-a';
+jest.mock('../../../src/hooks/usePrivateSurfaceKey', () => ({
+  usePrivateSurfaceKey: () => mockScope,
+}));
+// NOTE: keep a hide pending until the test supplies the server response.
+jest.mock('../../../src/services/eventMenuEvidence', () => ({
+  recordCardEvidence: jest.fn(),
+}));
 
 let mockParams: Record<string, string> = { id: 'event-tm' };
 
@@ -206,7 +220,7 @@ jest.mock('../../../src/components/place/PlaceInfoSection',       () => ({ Place
 // NOTE: intentional stubs — each renders a marker so the mount point is visible.
 jest.mock('../../../src/components/events/EventCheckInCard.tsx', () => {
   const { Text } = require('react-native');
-  return { EventCheckInCard: () => <Text>marker:checkin</Text> };
+  return { EventCheckInCard: ({ onCheckedIn }: { onCheckedIn: () => void }) => <Text onPress={onCheckedIn}>marker:checkin</Text> };
 });
 // NOTE: intentional stub — marker.
 jest.mock('../../../src/components/events/EventCommunitySection.tsx', () => {
@@ -276,5 +290,137 @@ describe('Event detail — testing-mode mounts', () => {
     await act(async () => {});
     await waitFor(() => expect(mockGetEvent).toHaveBeenCalled());
     expect(view.queryByText(/marker:shared/)).toBeNull();
+  });
+});
+
+describe('Private menu actions', () => {
+  const hide = jest.mocked(recordCardEvidence);
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockScope = 'viewer-a';
+    mockParams = { id: 'event-tm', menuResponse: 'menu-a' };
+    mockGetEvent.mockResolvedValueOnce(payload({ myRsvp: 'going' }));
+  });
+
+  it('waits once for acknowledgement, stays on failure and retries only on request', async () => {
+    let finish!: (value: boolean) => void;
+    hide.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValue(true);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      const view = await render(<EventDetailScreen />);
+      const button = await view.findByRole('button', { name: 'Hide from my suggestions' });
+      const pressing = fireEvent.press(button);
+      await waitFor(() => expect(hide).toHaveBeenCalledTimes(1));
+      expect(router.back).not.toHaveBeenCalled();
+      expect(hide).toHaveBeenCalledWith('event-tm', 'menu-a', 'hide');
+      const pending = view.getByRole('button', { name: 'Hiding suggestion…' });
+      expect(pending).toBeDisabled();
+      await fireEvent.press(pending);
+      expect(hide).toHaveBeenCalledTimes(1);
+      await act(async () => { finish(false); await pressing; });
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(router.back).not.toHaveBeenCalled();
+      await fireEvent.press(view.getByText('Hide from my suggestions'));
+      expect(hide).toHaveBeenCalledTimes(2);
+      expect(router.back).toHaveBeenCalledTimes(1);
+    } finally { alert.mockRestore(); }
+  });
+
+  it('drops attendee controls and ignores a late acknowledgement after a viewer switch', async () => {
+    let finish!: (value: boolean) => void;
+    hide.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const view = await render(<EventDetailScreen />);
+    const button = await view.findByRole('button', { name: 'Hide from my suggestions' });
+    const pressing = fireEvent.press(button);
+    await waitFor(() => expect(hide).toHaveBeenCalledTimes(1));
+    expect(view.getByText('marker:community')).toBeTruthy();
+    mockScope = 'viewer-b';
+    mockGetEvent.mockResolvedValueOnce(payload());
+    await view.rerender(<EventDetailScreen />);
+    await act(async () => { finish(true); await pressing; });
+    expect(router.back).not.toHaveBeenCalled();
+    expect(view.queryByText('marker:community')).toBeNull();
+    expect(mockGetEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not pop the next screen after leaving a pending hide', async () => {
+    let finish!: (value: boolean) => void;
+    hide.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const view = await render(<EventDetailScreen />);
+    const button = await view.findByRole('button', { name: 'Hide from my suggestions' });
+    const pressing = fireEvent.press(button);
+    await waitFor(() => expect(hide).toHaveBeenCalledTimes(1));
+    await view.unmount();
+    await act(async () => { finish(true); await pressing; });
+    expect(router.back).not.toHaveBeenCalled();
+  });
+});
+
+describe('Event access corrections', () => {
+  it('exposes host and attendee actions by name only when they are available', async () => {
+    mockGetEvent.mockResolvedValueOnce(payload({ isHost: true })).mockResolvedValueOnce(
+      payload({ myRsvp: 'going', chatThreadId: 't', chatEnabled: true }));
+    const view = await render(<EventDetailScreen />);
+    expect(await view.findByRole('button', {name: 'Open host dashboard'})).toBeTruthy();
+    expect(view.queryByRole('button', {name: 'Event options'})).toBeNull();
+    await fireEvent.press(view.getByText('marker:checkin'));
+    expect(view.queryByRole('button', {name: 'Open host dashboard'})).toBeNull();
+    expect(view.getByRole('button', {name: 'Event options'})).toBeTruthy();
+    expect(view.getByRole('button', {name: 'Open event chat'})).toBeTruthy();
+  });
+  it.each([
+    ['private', { ok: true, data: { isPrivate: true, id: 'event-tm' } }],
+    ['unavailable', { ok: false, message: 'Refresh unavailable' }],
+    ['wrong event', payload({ id: 'different-event', isHost: true })],
+  ])('retires earlier controls when a refresh returns %s', async (_, corrected) => {
+    mockGetEvent.mockResolvedValueOnce(payload({ isHost: true })).mockResolvedValueOnce(corrected);
+    const view = await render(<EventDetailScreen />);
+    expect(await view.findByText('Manage Event')).toBeTruthy();
+    await fireEvent.press(view.getByText('marker:checkin'));
+    expect(view.queryByText('Manage Event')).toBeNull();
+    expect(view.queryByText('marker:checkin')).toBeNull();
+  });
+
+  it('ignores a successful earlier refresh after the later one withdrew access', async () => {
+    let finish!: (value: ReturnType<typeof payload>) => void;
+    mockGetEvent.mockResolvedValueOnce(payload({ myRsvp: 'going' }))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ ok: true, data: { isPrivate: true, id: 'event-tm' } });
+    const view = await render(<EventDetailScreen />);
+    const checkin = await view.findByText('marker:checkin');
+    await act(async () => { checkin.props.onPress(); checkin.props.onPress(); });
+    await act(async () => finish(payload({ isHost: true })));
+    expect(view.queryByText('Manage Event')).toBeNull();
+    expect(view.queryByText('marker:checkin')).toBeNull();
+  });
+});
+
+describe('Viewer bookmark', () => {
+  it('offers a read retry for unknown state, then uses the recovered bookmark', async () => {
+    jest.clearAllMocks();
+    mockGetEvent.mockResolvedValueOnce(payload({ isSaved: null })).mockResolvedValueOnce(payload({ isSaved: true }));
+    const view = await render(<EventDetailScreen />);
+    await fireEvent.press(await view.findByLabelText('Retry saved status'));
+    expect(saveEvent).not.toHaveBeenCalled();
+    expect(unsaveEvent).not.toHaveBeenCalled();
+    expect(await view.findByLabelText('Remove from saved')).toBeTruthy();
+  });
+
+  it('reconciles an uncertain removal with a new read and permits a deliberate retry', async () => {
+    jest.clearAllMocks();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockGetEvent.mockResolvedValueOnce(payload({ isSaved: true })).mockResolvedValueOnce(payload({ isSaved: true }));
+    jest.mocked(unsaveEvent).mockRejectedValueOnce(new Error('response lost'))
+      .mockResolvedValueOnce({ ok: true, data: { ok: true } });
+    try {
+      const view = await render(<EventDetailScreen />);
+      await fireEvent.press(await view.findByLabelText('Remove from saved'));
+      expect(mockGetEvent).toHaveBeenCalledTimes(2);
+      expect(unsaveEvent).toHaveBeenCalledTimes(1);
+      await fireEvent.press(await view.findByLabelText('Remove from saved'));
+      expect(unsaveEvent).toHaveBeenCalledTimes(2);
+      expect(view.getByLabelText('Save event')).toBeTruthy();
+    } finally { alert.mockRestore(); }
   });
 });

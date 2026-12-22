@@ -255,7 +255,7 @@ describe('FullScreenMapScreen — tab-switch stale-selection clear', () => {
     storeSetters.setSelectedEntityId.mockClear();
 
     // Simulate a tab-switch re-focus (hasFocusedOnceRef is now true, no push).
-    act(() => { triggerRefocus(); });
+    await act(async () => { triggerRefocus(); });
 
     // The tab-switch path must clear the stale entity selection.
     expect(storeSetters.setSelectedEntityId).toHaveBeenCalledWith(null);
@@ -298,7 +298,7 @@ describe('FullScreenMapScreen — tab-switch stale-selection clear', () => {
     // entity list refreshing or the user tapping a different card.
     // With empty-deps, useFocusEffect must NOT re-fire, so the tab-switch
     // clear path must not execute.
-    act(() => { rerender(<FullScreenMapScreen />); });
+    await rerender(<FullScreenMapScreen />);
 
     // setSelectedEntityId(null) must NOT be called as a result of the rerender.
     const nullCalls = storeSetters.setSelectedEntityId.mock.calls.filter(

@@ -53,7 +53,7 @@ import { logger as rootLogger } from "../lib/logger.js";
 import { getServiceClient } from "../lib/supabase.js"; import { notifyNewMessage } from "../services/telegraph/messageNotifications.js"; // census-telegraph T256
 import { appStorageUrlInfo } from "../lib/mediaUrl.js";
 import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js";
-import { classifyMemoryMediaUrl } from "../services/memory/memoryMediaOrigin.js";
+import { classifyMemoryMediaUrl } from "../services/memory/memoryMediaOrigin.js"; import { namesAnotherPersonsFile, storedFileAddress } from "../lib/mediaPathOwnership.js";
 import { publishToThread } from "../lib/telegraphEvents.js"; import { publishMessageCreated } from "../lib/telegraphOutboxDrainScheduler.js"; // census-telegraph T154 (V-TR F1)
 import {
   ALLOWED_VOICE_MIME,
@@ -246,10 +246,10 @@ router.post(
     // `unattributable_storage` — one of our objects whose path names no owner —
     // is accepted and logged, because refusing on an inability to attribute
     // turns a naming convention into an outage.
-    const origin = classifyMemoryMediaUrl(payload.url, user.id);
-    if (origin.verdict === "foreign_storage") {
+    const origin = classifyMemoryMediaUrl(storedFileAddress(payload.url), user.id); // every address form of our storage, as one path
+    if (origin.verdict === "foreign_storage" || namesAnotherPersonsFile(payload.url, user.id)) { // also an image the server made for a trip, event or place
       log.error(
-        { threadId, actorUserId: user.id, bucket: origin.bucket, path: origin.path },
+        { threadId, actorUserId: user.id, ...(origin.verdict === "external" ? {} : { bucket: origin.bucket, path: origin.path }) },
         "voice: refused a note whose storage path belongs to another user",
       );
       // Names no other user's id: a refusal that echoed it would turn this

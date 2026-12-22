@@ -16,7 +16,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import type { Tables } from "../lib/database.types.js";
+import type { Tables, TablesInsert, TablesUpdate } from "../lib/database.types.js";
 
 // ── Compile-time assertion ────────────────────────────────────────────────────
 //
@@ -24,7 +24,7 @@ import type { Tables } from "../lib/database.types.js";
 // or null or unknown/any).  If country_code were `string` (non-null), this
 // resolves to `never`, making the assignment below a compile error.
 type _NullIsAssignable =
-  null extends Tables<"universal_stamp_catalog">["Row"]["country_code"]
+  null extends Tables<"universal_stamp_catalog">["country_code"]
     ? true
     : never;
 
@@ -42,13 +42,13 @@ describe("universal_stamp_catalog generated type — country_code nullability", 
     // test documents the intent and gives a clear failure message if the
     // type file is regenerated without the nullable column.
     type RowCountryCode =
-      Tables<"universal_stamp_catalog">["Row"]["country_code"];
+      Tables<"universal_stamp_catalog">["country_code"];
     // At runtime we verify the type constant compiled successfully (true).
     assert.strictEqual(_typeCheck, true);
 
     // Also confirm the Insert type accepts null (optional nullable insert).
     type InsertCountryCode =
-      Tables<"universal_stamp_catalog">["Insert"]["country_code"];
+      TablesInsert<"universal_stamp_catalog">["country_code"];
     type _InsertNullable = null extends InsertCountryCode ? true : never;
     const _insertCheck: _InsertNullable = true;
     assert.strictEqual(_insertCheck, true);
@@ -56,7 +56,7 @@ describe("universal_stamp_catalog generated type — country_code nullability", 
 
   it("Update type accepts null for country_code", () => {
     type UpdateCountryCode =
-      Tables<"universal_stamp_catalog">["Update"]["country_code"];
+      TablesUpdate<"universal_stamp_catalog">["country_code"];
     type _UpdateNullable = null extends UpdateCountryCode ? true : never;
     const _updateCheck: _UpdateNullable = true;
     assert.strictEqual(_updateCheck, true);

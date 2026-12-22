@@ -268,6 +268,7 @@ export type TripTripCommandType =
  * the JOINER holding a claimed slot on an invite link of this trip.
  */
 export type TripParticipantCommandType =
+  | "ORGANIZER_HANDOVER"
   | "INVITE_PARTICIPANT"
   | "ADD_PARTICIPANT"
   | "SET_PARTICIPANT_ROLE"
@@ -301,7 +302,7 @@ export function tripCommandFamily(type: TripCommandType): TripCommandFamily {
   switch (type) {
     case "CREATE_TRIP": case "UPDATE_TRIP": case "CANCEL_TRIP": case "COMPLETE_TRIP": case "ARCHIVE_TRIP":
       return "trip";
-    case "INVITE_PARTICIPANT": case "ADD_PARTICIPANT": case "SET_PARTICIPANT_ROLE":
+    case "ORGANIZER_HANDOVER": case "INVITE_PARTICIPANT": case "ADD_PARTICIPANT": case "SET_PARTICIPANT_ROLE":
     case "REMOVE_PARTICIPANT": case "ACCEPT_INVITE": case "DECLINE_INVITE": case "JOIN_VIA_LINK":
       return "participant";
     case "ADMIN_HIDE_TRIP": case "ADMIN_RESTORE_PARTICIPANT":
@@ -366,6 +367,7 @@ export type TripKernelReason =
   | "TRIP_AUTH_NOT_LINK_HOLDER"
   | "TRIP_AUTH_NOT_ADMIN"
   | "TRIP_AUTH_ROLE_NOT_PERMITTED"
+  | "TRIP_INVITATION_CHANGED"
   | "TRIP_AUTH_IDEMPOTENCY_KEY_FOREIGN"
   | "TRIP_VERSION_CONFLICT"
   // §5.1 stage family (2764).
@@ -706,7 +708,7 @@ function invertedPlanInterval(cmd: TripCommand): { starts: string; ends: string 
   return b < a ? { starts, ends } : null;
 }
 
-export async function executeTripCommand(sc: any, cmd: TripCommand): Promise<TripKernelResult> {
+export async function executeTripCommand(sc: any, cmd: TripCommand, evidence?: {response:string;device:string;actionAt:string}): Promise<TripKernelResult> {
   // §4.4, the plan-item half. The kernel FUNCTION already refuses an inverted
   // range on the TRIP (start_date > end_date, on create and on update, using the
   // merged value). A plan item's interval was never checked anywhere, so
@@ -766,10 +768,18 @@ export async function executeTripCommand(sc: any, cmd: TripCommand): Promise<Tri
   let data: any;
   let error: any;
   try {
-    ({ data, error } = await sc.rpc("trip_kernel_execute", { p_command }));
+    if (evidence) {
+      ({data,error}=await sc.rpc('event_menu_kernel_add',{p_command,b:evidence.response,d:evidence.device,action_at:evidence.actionAt}));
+    } else if (["ACCEPT_INVITE","DECLINE_INVITE","REMOVE_PARTICIPANT"].includes(cmd.type)
+        && (cmd.payload.invitation as {revision?:string} | undefined)?.revision) {
+      ({data,error}=await sc.rpc("trip_invitation_response_once",{p_command,p_kernel:true}));
+    } else {
+      ({ data, error } = await sc.rpc("trip_kernel_execute", { p_command }));
+    }
   } catch (e) {
     error = e;
   }
+  if (evidence && error?.code==='42501') return {ok:false,reason:'TRIP_AUTH_NOT_CREW',detail:'Event list is unavailable',contractVersion:null};
   if (error || !data || typeof data !== "object") {
     countRejection("TRIP_KERNEL_UNAVAILABLE");
     return {
@@ -836,6 +846,9 @@ export function sendKernelRejection(
         from: r.from,
         to: r.to,
       });
+      return;
+    case "TRIP_INVITATION_CHANGED":
+      res.status(409).json({error:"invitation_changed",message:"The invitation changed. Refresh the guest list."});
       return;
     case "TRIP_LIFECYCLE_INVALID_TRANSITION":
       res.status(409).json({

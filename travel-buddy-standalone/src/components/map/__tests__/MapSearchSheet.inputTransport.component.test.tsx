@@ -79,7 +79,7 @@ it('retains the authenticated map.search request, server rows, saved-lane covera
   expect(ui.getByText(/Some of your saved items couldn’t be loaded/)).toBeTruthy();
   await fireEvent.press(ui.getByLabelText('Museum, show on map'));
   expect(onSelect).toHaveBeenLastCalledWith(
-    expect.objectContaining({ id: 'place-1', detailRoute: '/place/place-1' }),
+    expect.objectContaining({ id: 'place-1', detailRoute: '/gems/place-1' }),
     expect.objectContaining({ kind: 'center', center: { lat: 1.3, lng: 103.8 } }),
   );
   await fireEvent.press(ui.getByLabelText('Museum friend, open details'));
@@ -122,4 +122,55 @@ it('offline failure reports the original service error without replaying a prior
   expect(ui.queryByText('Prior saved museum')).toBeNull();
   expect(ui.getByText('Network error — check your connection')).toBeTruthy();
   expect(ui.queryByText(/Nothing matched/)).toBeNull();
+});
+
+describe('saved provider places in Map Search', () => {
+  const row = (id: string, label: string, route: string, lat: number | null, lng: number | null) => ({
+    entityId: id, label,
+    mapResult: { serverType: 'saved', destinationRoute: route, metadata: { savedKind: 'place', lat, lng } },
+  });
+  async function open(suggestions: unknown[], label: string, verb: string) {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ suggestions }) });
+    const onSelect = jest.fn();
+    const ui = await search(onSelect);
+    await fireEvent.press(ui.getByLabelText(`${label}, ${verb}`));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    return onSelect.mock.calls[0] as [{ id: string; detailRoute?: string }, { kind: string }];
+  }
+
+  it.each([
+    ['node/99887766'], ['way/123456'],
+  ])('opens %s without coordinates through the scoped single-segment preview', async (id) => {
+    const [r, frame] = await open([row(id, 'Museum', '/place/' + id, null, null)], 'Museum', 'open details');
+    expect(r.id).toBe(id);
+    expect(frame.kind).toBe('none');
+    expect(r.detailRoute).toBe(`/place/${encodeURIComponent(id)}?savedPlaceId=${encodeURIComponent(id)}`);
+  });
+
+  it('keeps the map camera for a saved provider place with coordinates', async () => {
+    const [r, frame] = await open([row('node/987654', 'Museum', '/place/node/987654', 11.94, 108.44)], 'Museum', 'show on map');
+    expect(frame).toMatchObject({ kind: 'center', center: { lat: 11.94, lng: 108.44 } });
+    expect(r.detailRoute).toBe('/place/node%2F987654?savedPlaceId=node%2F987654');
+  });
+
+  it('drops a route that conflicts with the saved identity instead of opening another place', async () => {
+    const [r] = await open([row('node/1', 'Museum', '/place/way/2', null, null)], 'Museum', 'open details');
+    expect(r.detailRoute).toBeUndefined();
+  });
+
+  it('rejects a malformed provider identity', async () => {
+    const [r] = await open([row('node/abc', 'Museum', '/place/node/abc', null, null)], 'Museum', 'open details');
+    expect(r.detailRoute).toBeUndefined();
+  });
+
+  it.each(['/gems/venue-1', '/place/venue-1?savedPlaceId=venue-1'])('opens a server-selected saved route %s without geometry', async route => {
+    const [r, frame] = await open([row('venue-1', 'Museum', route, null, null)], 'Museum', 'open details');
+    expect(frame.kind).toBe('none');
+    expect(r.detailRoute).toBe(route);
+  });
+
+  it('leaves canonical saved routes verbatim', async () => {
+    const [r] = await open([row('place-1', 'Museum', '/place/place-1', null, null)], 'Museum', 'open details');
+    expect(r.detailRoute).toBe('/place/place-1');
+  });
 });

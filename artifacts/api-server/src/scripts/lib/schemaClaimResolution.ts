@@ -195,3 +195,21 @@ export function isMissing(claim: Claim, live: LiveSchema): boolean {
     }
   }
 }
+
+// Reporting only. The release and PR 827 have different grant histories.
+// A matching name cannot prove which postconditions apply on this target.
+const decisionOneGrants = new Set([
+  "grant:discovery_shadow_serves.service_role.select",
+  "grant:creator_rule_versions.service_role.insert",
+  "grant:recommendations.service_role.select",
+  "grant:discovery_admin_audit_events.service_role.select",
+]);
+
+export function migrationGapAdvice(missingKeys: Iterable<string>): string {
+  const advice = "Check the target ledger, release holds and migration order before making changes. Repeated claims can refer to the same object.";
+  const affected = new Set<string>();
+  for (const key of missingKeys) if (decisionOneGrants.has(key)) affected.add(key);
+  if (!affected.size) return advice;
+  return advice + " Distinct service grants covered by decision D1: " + affected.size +
+    ". Check PR 827 history and its postconditions. Keep 4383 skipped per ORDER_OVERRIDES.json. Do not restore those grants on a mixed target.";
+}

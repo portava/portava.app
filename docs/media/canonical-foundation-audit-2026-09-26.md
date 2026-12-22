@@ -129,7 +129,7 @@ position, cover and a per-attachment visibility override.
   - `artifacts/api-server/src/lib/mediaPipeline.ts:191#export function verifyUploadedBytes(`;
   - `artifacts/api-server/src/lib/mediaPipeline.ts:62#export const MEDIA_SIZE_LIMITS`.
 - **Resumable postcard upload** (lane D, census-media §22):
-  - `artifacts/api-server/src/routes/postcardMediaTransport.ts:212#/postcards/:id/media/:mediaId/upload-session`;
+  - `artifacts/api-server/src/routes/postcardMediaTransport.ts:218#/postcards/:id/media/:mediaId/upload-session`;
   - `artifacts/api-server/src/routes/postcardMediaTransport.ts:259#/postcards/:id/media/:mediaId/upload-session/assemble`;
   - `artifacts/api-server/src/lib/postcardMediaTransport.ts:231#export async function assembleParts(`;
   - `artifacts/api-server/src/lib/postcardMediaTransport.ts:114#export function summarizeParts(`.

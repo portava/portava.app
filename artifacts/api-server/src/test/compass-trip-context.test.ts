@@ -14,6 +14,7 @@
  * Run: node --import tsx/esm --test src/test/compass-trip-context.test.ts
  */
 
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -236,7 +237,7 @@ async function ask(
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
   });
-  return { status: r.status, body: await r.json() };
+  return { status: r.status, body: jsonObject(await r.json()) };
 }
 
 // ── A. Active trip grounding ──────────────────────────────────────────────────

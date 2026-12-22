@@ -128,7 +128,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
                   key={item.id}
                   lngLat={[item.lng!, item.lat!]}
                 >
-                  <Pressable onPress={() => onItemPress(item)}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={item.title?.trim() || "Open itinerary item"} onPress={() => onItemPress(item)}>
                     <View style={[mv.pin, { backgroundColor: CAT_PIN[item.category] ?? '#888' }]}>
                       <MapPin size={10} color="#fff" />
                     </View>

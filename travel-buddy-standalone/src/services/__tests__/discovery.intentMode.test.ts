@@ -162,3 +162,20 @@ describe('the device cache keeps a mode\'s page apart from the no-mode page', ()
     assert.ok(getCachedDiscoveryPlaces('Lisbon', 'food', 10, 1));
   });
 });
+
+it('requires matching query, coordinates and audience for descriptive cache reuse', async () => {
+  const filters = { ...BASE_FILTERS, sortBy: 'nearest' };
+  body = { places: [{ id: 'node/near', isOpenNow: true, avgRating: 5, reviewCount: 1 }],
+    total: 1, destination: 'Lisbon', cached: false };
+  await getDiscoveryPlaces('Lisbon','food',filters,1,'near_me',null,null,null,38,-9,38.1,-9.1);
+  const options = { sortBy: 'nearest', contextMode: 'near_me' as const, lat: 38, lng: -9, userLat: 38.1, userLng: -9.1 };
+  const get = (o: typeof options) => getCachedDiscoveryPlaces('Lisbon','food',10,1,null,o);
+  assert.equal(getCachedDiscoveryPlaces('Lisbon','food',10),null);
+  assert.equal(get({ ...options,userLng: 11 }),null);
+  assert.equal(get(options)?.places[0]?.id,'node/near');
+  assert.equal(get(options)?.places[0]?.isOpenNow,null);
+  assert.equal(get(options)?.places[0]?.reviewCount,null);
+  const { invalidateDiscoveryCaches } = await import('../discoveryViewerScope.ts');
+  invalidateDiscoveryCaches();
+  assert.equal(get(options),null);
+});

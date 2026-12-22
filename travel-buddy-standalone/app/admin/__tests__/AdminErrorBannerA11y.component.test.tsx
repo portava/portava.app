@@ -13,9 +13,24 @@
  */
 
 import React from 'react';
-import { render, waitFor, screen } from '@testing-library/react-native';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+import { cleanup, render, waitFor, screen } from '@testing-library/react-native';
 
 // ── Module mocks ─────────────────────────────────────────────────────────────
+
+// Only the SDK transport is synthetic. Exercise the app's sign-in observer.
+jest.mock('../../../src/lib/supabase.ts', () => {
+  const actual = jest.requireActual('../../../src/lib/supabase.ts');
+  const listeners = new Set();
+  return { ...actual, isSupabaseConfigured: true, supabase: { ...actual.supabase, auth: {
+    ...actual.supabase.auth, listeners,
+    onAuthStateChange: (listener: unknown) => {
+      listeners.add(listener);
+      return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
+    },
+  } } };
+});
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -29,7 +44,7 @@ jest.mock('../../../src/hooks/useRequireAdmin', () => ({
 
 jest.mock('../../../src/context/SessionContext', () => ({
   ...jest.requireActual('../../../src/context/SessionContext'),
-  useSession: () => ({ isAuthed: true, loading: false }),
+  useSession: () => ({ isAuthed: true, loading: false, userId: 'admin-test', roleLoaded: true, role: 'admin' }),
 }));
 
 jest.mock('../../../src/services/trustAdmin', () => ({
@@ -60,6 +75,16 @@ function expectAlertBanner(testID: string) {
   expect(banner.props.accessibilityLiveRegion).toBe('assertive');
 }
 
+beforeEach(() => {
+  setDiscoveryViewerFromSession('admin-test');
+  seedObservedOwnerSession('admin-test', 'session-one');
+});
+afterEach(async () => {
+  await cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
 describe('admin error banners are announced to screen readers', () => {
   beforeEach(() => jest.clearAllMocks());
 
@@ -84,6 +109,7 @@ describe('admin error banners are announced to screen readers', () => {
     await render(<TrustSettingsScreen />);
     await waitFor(() => expect(screen.getByTestId('trust-settings-error')).toBeTruthy());
     expectAlertBanner('trust-settings-error');
-    expect(screen.getByText('settings down')).toBeTruthy();
+    expect(screen.getByText('Unable to load settings. Check your access and try again.')).toBeTruthy();
+    expect(screen.queryByText('settings down')).toBeNull();
   });
 });

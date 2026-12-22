@@ -122,7 +122,7 @@ export function EmergencyHelpSheet({ visible, onClose, tripId, countryCode, onMe
               <Shield size={20} color={color.signal} />
               <Text style={styles.title}>Emergency Help</Text>
             </View>
-            <Pressable onPress={onClose} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close Emergency Help" onPress={onClose} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
           </View>
 
           <Text style={styles.sub}>

@@ -98,7 +98,7 @@ describe("2779 plan lifecycle, MOVED, the §7.2 write-time guard and stage lifec
     // harness found it — so the guard must survive it and the plan's own
     // interval CHECK must be what refuses, as TRIP_COMMAND_MALFORMED.
     refused("TRIP_COMMAND_MALFORMED", { type: "MOVE_PLAN", payload: { item_id: tentative, patch: { starts_at: "2026-10-02T14:00:00Z" } } });
-    assert.equal(scalar(`SELECT starts_at::text FROM public.trip_plan_items WHERE id = '${tentative}'`), "2026-10-02 12:00:00+00");
+    assert.equal(scalar(`SELECT starts_at = TIMESTAMPTZ '2026-10-02T12:00:00Z' FROM public.trip_plan_items WHERE id = '${tentative}'`), "t");
   });
 
   it("§7.2 at the write: a move into a commitment's approach window is TRIP_TEMPORAL_CONFLICT naming the commitment; nothing changes (TR55)", () => {
@@ -107,7 +107,7 @@ describe("2779 plan lifecycle, MOVED, the §7.2 write-time guard and stage lifec
     const plan = addPlan("Coffee", "confirmed", "2026-10-02T15:00:00Z", "2026-10-02T15:30:00Z");
     const r = refused("TRIP_TEMPORAL_CONFLICT", { type: "MOVE_PLAN", payload: { item_id: plan, patch: { starts_at: "2026-10-02T18:30:00Z", ends_at: "2026-10-02T18:50:00Z" } } });
     assert.equal(r.commitment_id, commitment);
-    assert.equal(scalar(`SELECT starts_at::text FROM public.trip_plan_items WHERE id = '${plan}'`), "2026-10-02 15:00:00+00");
+    assert.equal(scalar(`SELECT starts_at = TIMESTAMPTZ '2026-10-02T15:00:00Z' FROM public.trip_plan_items WHERE id = '${plan}'`), "t");
     // A move that ends before the window opens is fine.
     ok({ type: "MOVE_PLAN", payload: { item_id: plan, patch: { starts_at: "2026-10-02T17:30:00Z", ends_at: "2026-10-02T18:10:00Z" } } });
   });

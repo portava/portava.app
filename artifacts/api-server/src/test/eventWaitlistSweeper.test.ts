@@ -445,7 +445,7 @@ describe("sweeper lock lane — a client WITH rpc, the function absent or not es
       const rows = [seat("e1", "expired", 1, PAST), seat("e1", "next", 2, null), seat("e1", "after", 3, null)];
       const c: any = makeClient(rows);
       const rpcs: Array<[string, Record<string, unknown>]> = [];
-      c.rpc = async (fn: string, args: Record<string, unknown>) => { rpcs.push([fn, args]); return answer; };
+      c.rpc = async (fn: string, args: Record<string, unknown>) => { if (fn === "notification_insert_unless_duplicate") return { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } }; rpcs.push([fn, args]); return answer; }; // the promotion notice: NotificationService then makes its plain insert, as today
       const r = await runSweep({ client: c });
       assert.deepEqual(
         { scanned: r.scanned, events: r.events, cleared: r.cleared, promoted: r.promoted, stranded: r.stranded, unreadable: r.unreadable, failed: r.failed, held: r.held },

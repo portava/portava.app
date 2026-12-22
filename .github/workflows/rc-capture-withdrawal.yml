@@ -1,0 +1,145 @@
+# A confirmed withdrawal of a Trail payment against a claimed capture of it (4385), and
+# cancelling a payment and releasing its hold (4395): the revision before 4385, the
+# candidate, and the candidate's database with a real worker of that earlier revision.
+# Both migrations, their rollbacks and the order between them. One throwaway PostgreSQL cluster per run,
+# synthetic people and a synthetic card processor. No secrets, no shared database.
+# Evidence and method: docs/qualification/rc-capture-withdrawal/README.md
+name: Capture and withdrawal
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Seed for the generated schedules (empty uses this run's number)
+        required: false
+        type: string
+      runs:
+        description: How many generated schedules
+        required: false
+        default: '120'
+        type: string
+  push:
+    branches: ['claude/rc-capture-withdrawal', 'claude/rc-capture-decisions', 'claude/rc-capture-decisions-r2', 'claude/rc-trail-shared-fares', 'rumazi/master-v2-upgrade']
+    paths:
+      - '.github/workflows/rc-capture-withdrawal.yml'
+      - 'artifacts/api-server/src/migrations/4385_*'
+      - 'artifacts/api-server/src/migrations/4395_*'
+      - 'artifacts/api-server/src/lib/capability/v2MigrationContracts.ts'
+      - 'artifacts/api-server/src/lib/capability/v2SchemaCapability.ts'
+      - 'artifacts/api-server/src/lib/masterRanking/wholeTrail.ts'
+      - 'artifacts/api-server/src/lib/trailFareReleaseSweep.ts'
+      - 'artifacts/api-server/src/services/payments/trailFareAuthority.ts'
+      - 'artifacts/api-server/src/services/payments/FakePaymentProvider.ts'
+      - 'artifacts/api-server/src/test/db/**'
+      - 'artifacts/api-server/src/test/helpers/**'
+      - 'db/rollback/*4385*'
+      - 'db/rollback/*4395*'
+      - 'docs/qualification/rc-capture-withdrawal/*.sh'
+      - 'docs/qualification/rc-capture-withdrawal/*.sql'
+
+permissions:
+  contents: read
+
+# Keep active evidence runs. Only automatic release pushes share a pending
+# slot. Manual replays and other branches remain independent.
+concurrency:
+  group: rc-capture-withdrawal-${{ github.event_name == 'push' && github.ref == 'refs/heads/rumazi/master-v2-upgrade' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '24'
+  # The last revision without the fence.
+  BEFORE_SHA: f65e455f8db44881cd80e578f44f2b785ead9122
+  PG: postgresql://postgres@127.0.0.1:54329
+  SUPABASE_URL: http://127.0.0.1:9
+  SUPABASE_SERVICE_ROLE_KEY: dummy
+
+jobs:
+  fence:
+    name: before, after and mixed on PostgreSQL 16
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.BEFORE_SHA }}
+          path: before
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install both revisions
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD > evidence/revision.txt
+          echo "$BEFORE_SHA" > evidence/before.txt
+          corepack enable
+          (cd before && pnpm install --frozen-lockfile)
+          pnpm install --frozen-lockfile
+      - name: Build the database as it is before 4385
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-16 postgresql-16-postgis-3 postgresql-16-cron
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+          data="$RUNNER_TEMP/roam-pg" # the one path prepare-ci-template.sh accepts
+          initdb -U postgres -D "$data" --auth=trust --locale=C -E UTF8
+          pg_ctl -D "$data" -l "$RUNNER_TEMP/pg.log" -w start -o "-h 127.0.0.1 -p 54329 -k $RUNNER_TEMP -c shared_preload_libraries=pg_cron -c cron.database_name=portava_local -c cron.launch_active_jobs=off -c max_locks_per_transaction=1024"
+          PORTAVA_TEST_CLUSTER_ID=$(psql -XAt -v ON_ERROR_STOP=1 "$PG/postgres" -c 'SELECT system_identifier FROM pg_control_system()')
+          export PORTAVA_TEST_CLUSTER_ID LOCAL_DB_URL="$PG/portava_local"
+          cd artifacts/api-server
+          LOCAL_DB_TO=4385 bash scripts/local-db/up.sh 2>&1 | tee "$GITHUB_WORKSPACE/evidence/chain.log"
+          bash scripts/local-db/prepare-ci-template.sh
+      - name: Install, repeat, roll back and compare the whole schema
+        run: bash docs/qualification/rc-capture-withdrawal/roundtrip.sh "$PG" "$GITHUB_WORKSPACE/evidence"
+      - name: Before. The earlier revision confirms the withdrawal and then captures
+        run: |
+          bash docs/qualification/rc-capture-withdrawal/suite.sh before "$GITHUB_WORKSPACE/before/artifacts/api-server" \
+            "$PG/fence_before" "$GITHUB_WORKSPACE/evidence"
+      - name: Install what comes between 4385 and 4395
+        run: |
+          set -euo pipefail
+          psql -Xq -v ON_ERROR_STOP=1 "$PG/postgres" -c 'CREATE DATABASE cancel_before TEMPLATE fence_after'
+          for file in artifacts/api-server/src/migrations/*.sql; do
+            name=$(basename "$file")
+            if [[ "$name" > 4386 && "$name" < 4395 ]]; then
+              echo "$name"; psql -Xq -v ON_ERROR_STOP=1 "$PG/cancel_before" -f "$file"
+            fi
+          done 2>&1 | tee evidence/between.log
+      - name: The same for 4395, and the order of the two rollbacks
+        run: bash docs/qualification/rc-capture-withdrawal/roundtrip-4395.sh "$PG" "$GITHUB_WORKSPACE/evidence" cancel_before
+      - name: After. Every case on the candidate
+        run: |
+          bash docs/qualification/rc-capture-withdrawal/suite.sh after "$GITHUB_WORKSPACE/artifacts/api-server" \
+            "$PG/cancel_after" "$GITHUB_WORKSPACE/evidence"
+      - name: Mixed. A worker of the earlier revision on the candidate's database
+        env:
+          PAID_CHANGE_OLDER_WORKER: ${{ github.workspace }}/before/artifacts/api-server/src/test/db/paidChangeWorker.ts
+        run: |
+          bash docs/qualification/rc-capture-withdrawal/suite.sh mixed "$GITHUB_WORKSPACE/artifacts/api-server" \
+            "$PG/cancel_after" "$GITHUB_WORKSPACE/evidence"
+      - name: More generated schedules
+        env:
+          TRAIL_SCHEDULE_SEED: ${{ inputs.seed || github.run_number }}
+          TRAIL_SCHEDULE_RUNS: ${{ inputs.runs || '120' }}
+        run: |
+          echo "seed $TRAIL_SCHEDULE_SEED, $TRAIL_SCHEDULE_RUNS schedules"
+          bash docs/qualification/rc-capture-withdrawal/suite.sh schedules "$GITHUB_WORKSPACE/artifacts/api-server" \
+            "$PG/cancel_after" "$GITHUB_WORKSPACE/evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rc-capture-withdrawal
+          path: evidence
+          retention-days: 14
+          if-no-files-found: error
+      - name: Stop the fixture
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/roam-pg/postmaster.pid"; then
+            /usr/lib/postgresql/16/bin/pg_ctl -D "$RUNNER_TEMP/roam-pg" -m fast -w stop
+          fi

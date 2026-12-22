@@ -26,7 +26,8 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * produces.
  */
 import React from 'react';
-import { render, screen, act, waitFor } from '@testing-library/react-native';
+import { render, screen, act, waitFor, fireEvent } from '@testing-library/react-native';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import { Share, Alert } from 'react-native';
 import FullScreenMapScreen from '../index.tsx';
 import { point, MAP_ACTIONS, type MapObject } from '../../../src/types/mapObjects.ts';
@@ -106,6 +107,12 @@ const GEM: MapObject = {
 
 const mockObjects = [EVENT, ZONE];
 const mockEntities = mapObjectsToEntities(mockObjects);
+let mockArea: string | undefined;
+const mockProtect = jest.fn(async (_category: string, _point: { lat: number; lng: number }) => {});
+jest.mock('../../../src/services/mapPrivacy.ts', () => ({
+  ...jest.requireActual('../../../src/services/mapPrivacy.ts'),
+  saveProtectedPlace: (category: string, point: { lat: number; lng: number }) => mockProtect(category, point),
+}));
 let mockUserId: string | null = 'map-viewer';
 
 jest.mock('../../../src/context/SessionContext', () => ({
@@ -126,7 +133,7 @@ jest.mock('expo-router', () => {
   return {
     router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), navigate: jest.fn(), dismiss: jest.fn() },
     useRouter:            () => ({ push: jest.fn(), back: jest.fn() }),
-    useLocalSearchParams: () => ({}),
+    useLocalSearchParams: () => ({ protectArea: mockArea }),
     usePathname:          () => '/',
     useSegments:          () => [],
     useFocusEffect: (cb: () => (() => void) | void) => {
@@ -312,14 +319,21 @@ jest.mock('../../../src/components/map/MapBottomActions', () => {
 
 // DiscoveryMapView — exposes onSelectEntity so a marker tap can establish the
 // selection the rail acts on.
+type MapCallbacks = {
+  onSelectEntity?: (e: unknown) => void;
+  onCameraChange?: (camera: { zoom: number; center: { lat: number; lng: number } }) => void;
+  onCameraUnsettled?: () => void;
+};
 jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
   const React = require('react');
   const { View } = require('react-native');
-  const holder: { onSelectEntity?: (e: unknown) => void } = {};
+  const holder: MapCallbacks = {};
   return {
     __holder: holder,
-    DiscoveryMapView: (props: { onSelectEntity?: (e: unknown) => void }) => {
+    DiscoveryMapView: (props: MapCallbacks) => {
       holder.onSelectEntity = props.onSelectEntity;
+      holder.onCameraChange = props.onCameraChange;
+      holder.onCameraUnsettled = props.onCameraUnsettled;
       return <View testID="map-view" />;
     },
   };
@@ -769,5 +783,113 @@ describe('FullScreenMapScreen — §25 create_checkpoint', () => {
 
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     expect(alertSpy.mock.calls[0][0]).toBe('No group map active');
+  });
+});
+
+describe('Protected places on the map', () => {
+  const center = { lat: 41.52, lng: -71.54 };
+  const map = () => jest.requireMock('../../../src/components/discovery/DiscoveryMapView').__holder as MapCallbacks;
+  const back = jest.requireMock('expo-router').router.back as jest.Mock;
+  const settle = async (point = center) => {
+    await act(async () => { map().onCameraChange!({ zoom: 14, center: point }); });
+  };
+  const confirm = async () => {
+    await fireEvent.press(screen.getByRole('button', { name: 'Protect this area' }));
+    const buttons = alertSpy.mock.calls.filter(([title]) => title === 'Protect this area?').pop()?.[2];
+    const save = buttons?.find((b: { text: string }) => b.text === 'Protect')?.onPress;
+    expect(save).toBeDefined();
+    return save as () => void;
+  };
+  beforeEach(() => {
+    mockArea = 'home';
+    setDiscoveryViewerFromSession(mockUserId);
+    mockProtect.mockReset().mockResolvedValue(undefined);
+    back.mockClear();
+  });
+  afterEach(async () => {
+    mockArea = undefined;
+    await act(async () => { setDiscoveryViewerFromSession(null); });
+  });
+
+  it.each(['home','work','school'])('opens %s without a pin and saves only after confirmation', async category => {
+    mockArea = category;
+    await render(<FullScreenMapScreen />);
+    expect(screen.getByText('Protect your ' + category + ' area')).toBeTruthy();
+    expect(screen.getByLabelText('Protect this area')).toBeDisabled();
+    await settle();
+    const save = await confirm();
+    expect(mockProtect).not.toHaveBeenCalled();
+    await act(async () => { save(); save(); });
+    expect(mockProtect).toHaveBeenCalledTimes(1);
+    expect(mockProtect).toHaveBeenCalledWith(category, center);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+  it('protects the settled center after panning away from a selected event', async () => {
+    await selectAndGetAction('event:e1');
+    await settle();
+    const save = await confirm();
+    await act(async () => { save(); });
+    expect(mockProtect).toHaveBeenCalledWith('home', center);
+  });
+  it('invalidates a confirmation on movement and rejects unusable coordinates', async () => {
+    await render(<FullScreenMapScreen />);
+    await settle();
+    const save = await confirm();
+    await act(async () => { map().onCameraUnsettled!(); });
+    expect(screen.getByLabelText('Protect this area')).toBeDisabled();
+    for (const point of [{ lat: NaN, lng: 5 }, { lat: 0, lng: 181 }, { lat: -91, lng: 0 }]) {
+      await settle(point);
+      expect(screen.getByLabelText('Protect this area')).toBeDisabled();
+    }
+    await settle({ lat: 0, lng: 0 });
+    await act(async () => { save(); });
+    expect(mockProtect).not.toHaveBeenCalled();
+    const fresh = await confirm();
+    await act(async () => { fresh(); });
+    expect(mockProtect).toHaveBeenCalledWith('home', { lat: 0, lng: 0 });
+  });
+  it('invalidates an old alert on account change, even when the viewer returns', async () => {
+    await render(<FullScreenMapScreen />);
+    await settle();
+    const save = await confirm();
+    await act(async () => {
+      setDiscoveryViewerFromSession('someone-else');
+      setDiscoveryViewerFromSession(mockUserId);
+      save();
+    });
+    expect(mockProtect).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
+  });
+  it('does not submit the previous category after a route change or unmount', async () => {
+    const view = await render(<FullScreenMapScreen />);
+    await settle();
+    const old = await confirm();
+    mockArea = 'work';
+    await view.rerender(<FullScreenMapScreen />);
+    await act(async () => { old(); });
+    const current = await confirm();
+    await view.unmount();
+    await act(async () => { current(); });
+    expect(mockProtect).not.toHaveBeenCalled();
+  });
+  it('offers a fresh confirmation after failure and ignores a late success for another viewer', async () => {
+    mockProtect.mockRejectedValueOnce(new Error('offline'));
+    await render(<FullScreenMapScreen />);
+    await settle();
+    const first = await confirm();
+    await act(async () => { first(); });
+    expect(alertSpy.mock.calls.some(([title]) => title === 'Protection not confirmed')).toBe(true);
+    expect(back).not.toHaveBeenCalled();
+    const retry = await confirm();
+    await act(async () => { retry(); setDiscoveryViewerFromSession('someone-else'); });
+    expect(mockProtect).toHaveBeenCalledTimes(2);
+    expect(back).not.toHaveBeenCalled();
+  });
+  it('leaves normal map actions alone for unknown categories', async () => {
+    mockArea = 'other';
+    await render(<FullScreenMapScreen />);
+    await settle();
+    expect(screen.queryByLabelText('Protect this area')).toBeNull();
+    expect(map().onCameraUnsettled).toBeUndefined();
   });
 });

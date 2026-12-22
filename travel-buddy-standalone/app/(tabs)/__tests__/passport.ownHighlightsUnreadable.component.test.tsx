@@ -114,6 +114,7 @@ jest.mock('../../../src/components/passport/passportSections', () => ({
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/passportTabs', () => ({
+  ...jest.requireActual('../../../src/components/passport/passportTabs'),
   resolveTabOrder: () => ['postcards'],
   TAB_LABELS: { postcards: 'Postcards' },
 }));

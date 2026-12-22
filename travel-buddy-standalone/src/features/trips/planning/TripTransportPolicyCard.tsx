@@ -112,7 +112,8 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
                   style={[s.button, allowed && s.buttonOn, (!isOwner || saving) && { opacity: 0.6 }]}
                   testID={`trip-transport-mode-${m}`}
                   accessibilityRole="switch"
-                  accessibilityState={{ checked: allowed, disabled: !isOwner }}
+                  accessibilityLabel={`Allow ${MODE_LABEL[m]}`}
+                  accessibilityState={{ checked: allowed, disabled: !isOwner || saving, busy: saving }}
                 >
                   <Text style={[s.buttonText, allowed && s.buttonTextOn]}>{MODE_LABEL[m]}</Text>
                 </Pressable>
@@ -121,7 +122,10 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
           </View>
           {!isOwner ? <Text style={s.detail}>Only the trip owner can change these.</Text> : null}
           {isOwner && dirty ? (
-            <Pressable onPress={() => void onSave()} disabled={saving} style={[s.button, s.save]} testID="trip-transport-save" accessibilityRole="button">
+            <Pressable
+              accessibilityLabel="Save transport rules"
+              accessibilityState={{ busy: Boolean(saving) }}
+              onPress={() => void onSave()} disabled={saving} style={[s.button, s.save]} testID="trip-transport-save" accessibilityRole="button">
               {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.buttonTextOn]}>Save transport rules</Text>}
             </Pressable>
           ) : null}

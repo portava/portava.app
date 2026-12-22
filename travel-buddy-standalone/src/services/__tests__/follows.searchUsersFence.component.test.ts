@@ -1,4 +1,4 @@
-import { searchUsers } from '../follows.ts';
+import { followUser, getSuggestedTravelers, clearSuggestionsSeen, searchUsers } from '../follows.ts';
 import { _resetDiscoveryViewerScopeForTests, currentDiscoveryScope, invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
 
 const mockToken = jest.fn();
@@ -107,4 +107,15 @@ it('preserves unauthenticated and network failure results', async () => {
   expect((await searchUsers('alice', 10, request())).errorKind).toBe('unauthenticated');
   mockFetch.mockRejectedValue(new TypeError('Network request failed'));
   expect((await searchUsers('alice', 10, request())).errorKind).toBe('network_unreachable');
+});
+
+it.each(['follow', 'reset suggestions', 'read suggestions'] as const)('retires %s when the viewer changes before dispatch', async operation => {
+  const pending = deferred<string>();
+  mockToken.mockReturnValue(pending.promise);
+  const reply = operation === 'follow' ? followUser(person.id)
+    : operation === 'reset suggestions' ? clearSuggestionsSeen() : getSuggestedTravelers(5);
+  setDiscoveryViewerFromSession('owner-B');
+  pending.resolve(token('owner-B'));
+  expect(await reply).toMatchObject({ ok: false, data: null, errorKind: 'stale_request' });
+  expect(mockFetch).not.toHaveBeenCalled();
 });

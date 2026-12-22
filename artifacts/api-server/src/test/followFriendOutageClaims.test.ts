@@ -408,6 +408,28 @@ describe("mutuality decorations report the unknown rather than asserting false",
   });
 });
 
+// The app's mutual-connections list takes its names from this answer, because a
+// client cannot read another person's show_real_name.
+describe("GET /me/following names only people who opted in", () => {
+  for (const [title, fails, openName] of [
+    ["POSITIVE CONTROL: an opted-in name is served, the other is withheld", [], "Open Name"],
+    ["withholds every name when the setting cannot be read", [{ table: "profile_privacy_settings" }], null],
+  ] as Array<[string, Fail[], string | null]>) {
+    it(title, async () => {
+      const state = baseState();
+      const follow = (id: string, name: string) => ({ follower_id: VIEWER, following_id: id, created_at: "2026-01-01T00:00:00Z", profile: { id, handle: "h", name } });
+      state.user_follows = [follow(TARGET, "Open Name"), follow(OTHER, "Hidden Name")];
+      state.profile_privacy_settings = [{ user_id: TARGET, show_real_name: true }, { user_id: OTHER, show_real_name: false }];
+      const app = await startApp(state, fails);
+      try {
+        const { status, body } = await get(app.baseUrl, "/api/me/following");
+        assert.equal(checked(status), 200);
+        assert.deepEqual(checked(body.users.map((u: { id: string; name: unknown }) => [u.id, u.name])), [[TARGET, openName], [OTHER, null]]);
+      } finally { await app.close(); }
+    });
+  }
+});
+
 describe("the assertion count is non-zero", () => {
   it("inspected a non-vacuous number of assertions", () => {
     assert.ok(inspected >= 33, `expected >=33 checked assertions, got ${inspected}`);

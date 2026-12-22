@@ -17,6 +17,7 @@
  * Runtime: node:test + node:assert (no vitest, no real DB, no network)
  * Run: node --import tsx/esm --test src/test/compass-outcome-learning.test.ts
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -173,7 +174,7 @@ async function api(method: string, path: string, body?: unknown, token = "valid-
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return { status: resp.status, json: await resp.json() };
+  return { status: resp.status, json: jsonObject(await resp.json()) };
 }
 
 /* ── Seed helpers ─────────────────────────────────────────────────────────── */

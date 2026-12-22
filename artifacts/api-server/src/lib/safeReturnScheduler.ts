@@ -20,7 +20,7 @@ import {
   sendMissedCheckIn,
   notifyTrustedCircle,
   notifyHost,
-  notifyTripCrew,
+  notifyTripCrew, CHECKED_IN,
   alertFellShort,
   type AlertOutcome,
 } from "../services/safeReturn/SafeReturnNotificationService";
@@ -138,8 +138,8 @@ export async function processExpiredSessions(client?: ReturnType<typeof getServi
             "processExpiredSessions: contacts unreadable — cannot say who should have been alerted",
           );
         }
-        record("trustedCircle", await notifyTrustedCircle(db, missed, contacts, !contactsRead.ok));
-        const stamps = await Promise.all(contacts.map((c) => markContactNotified(db, c.id)));
+        const tcOutcome = await notifyTrustedCircle(db, missed, contacts, !contactsRead.ok); record("trustedCircle", tcOutcome);
+        const stamps = await Promise.all((tcOutcome.reason === CHECKED_IN.reason ? [] : contacts).map((c) => markContactNotified(db, c.id)));
         if (stamps.some((r) => !r.ok)) {
           logger.error({ sessionId: missed.id }, "processExpiredSessions: notified_at not stamped for every contact");
         }
@@ -273,12 +273,40 @@ export async function processExpiredLiveShares(
   }
 }
 
+// The existing start writer normally publishes the event itself. Recover only
+// committed starts whose writer stopped or whose event insert failed. A failed
+// audit store must never prevent escalation, check-in or live-share expiry.
+export async function publishSafeReturnStarts(client?: ReturnType<typeof getServiceClient>) {
+  return withLayoverSystemAudit("safe-return:start-audit", async () => {
+    const db = auditedLayoverClient(client ?? getServiceClient());
+    if (!db) {
+      logger.warn("SafeReturnScheduler: no service client for start audit recovery");
+      return null;
+    }
+    try {
+      const { data, error } = await db.rpc("publish_safe_return_starts");
+      if (error || !Number.isSafeInteger(data?.published) || !Number.isSafeInteger(data?.failed) ||
+          data.published < 0 || data.failed < 0 || data.published + data.failed > 50) {
+        logger.error("SafeReturnScheduler: start publication outcome unknown");
+        return null;
+      }
+      const result = { published: Number(data.published), failed: Number(data.failed) };
+      if (result.failed) logger.warn(result, "SafeReturnScheduler: start events remain queued");
+      return result;
+    } catch {
+      logger.error("SafeReturnScheduler: start publication unavailable");
+      return null;
+    }
+  });
+}
+
 // ── Ticker ────────────────────────────────────────────────────────────────────
 
 async function tick(): Promise<void> {
   await Promise.allSettled([
     processExpiredSessions(),
     processExpiredLiveShares(),
+    publishSafeReturnStarts(),
   ]);
 }
 

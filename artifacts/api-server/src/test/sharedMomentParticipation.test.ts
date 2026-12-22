@@ -208,6 +208,20 @@ describe("GET /shared-moments/:id/preview — the door an invitation or a reques
     assert.equal(body.moment.joinPolicy, "approval_required");
   }));
 
+  it("shows linked trip and exact place context only in an accepted member's preview", () => withApp(async (base, state) => {
+    const moment = state.shared_moments.find((r: any) => r.id === M_OPEN)!;
+    moment.trip_id = M_INVITE;
+    moment.place_day_id = PLACE;
+    for (const token of ["stranger", "requester", "invitee"]) {
+      const {status, body} = await call(base, "GET", `/api/shared-moments/${M_OPEN}/preview`, token);
+      assert.equal(status, 200);
+      const accepted = body.myStatus === "accepted";
+      assert.equal(body.moment.tripId, accepted ? M_INVITE : null);
+      assert.equal(body.moment.placeDayId, accepted ? PLACE : null);
+      assert.equal(body.moment.placeId, accepted ? PLACE : null);
+    }
+  }));
+
   it("an offered suggestion opens the preview of an invite-only Moment", () => withApp(async (base) => {
     // REQUESTER holds an offered suggestion for M_INVITE in the fixture.
     const { status } = await call(base, "GET", `/api/shared-moments/${M_INVITE}/preview`, "requester");

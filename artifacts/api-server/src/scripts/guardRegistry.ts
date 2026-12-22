@@ -878,12 +878,10 @@ export const GUARDS: readonly GuardEntry[] = [
   {
     checker: "scripts/check-memory-citations.mjs",
     responsibility: "Reports memory/session notes whose cited file:line no longer resolves.",
-    reach: {
-      kind: "manual",
-      reason:
-        "Operates on session memory notes, which are not repository artifacts and are not present in a CI checkout, so " +
-        "in CI it would examine nothing and pass — a vacuous green. check:doc-citations covers the same class for the " +
-        "docs that ARE committed, and that one is wired.",
+    reach: { kind: "workflow", script: "check:memory-citations" },
+    inspects: {
+      countPattern: "entry files \\.+ (\\d+)",
+      unit: "committed memory entries checked against the index",
     },
   },
   {
@@ -1163,6 +1161,16 @@ export const GUARDS: readonly GuardEntry[] = [
       kind: "test-control",
       test: "src/test/blockListFailOpenGuard.test.ts",
       seams: ["BLOCK_FAIL_OPEN_SRC_ROOT", "BLOCK_FAIL_OPEN_BASELINE"],
+    },
+  },
+  {
+    checker: "src/scripts/checkLayoverStoredReplay.ts",
+    responsibility:
+      "Offline Layover replay compares the previous and candidate engines and uses repeatable --replay-engine arguments for historical rows. It verifies deployment records for ambiguous versions and binds split and combined results to the original export. Owner exports require separate authorization.",
+    reach: {
+      kind: "test-control",
+      test: "src/test/layoverStoredCohort.test.ts",
+      seams: ["--candidate-engine", "--previous-engine", "--replay-engine", "--deployment-record", "split", "combine"],
     },
   },
 ];

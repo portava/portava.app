@@ -6,7 +6,8 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
+import { render, screen, fireEvent } from '@testing-library/react-native';
 import { EventDiscoveryCard } from '../EventDiscoveryCard.tsx';
 import type { EventListItem, EventRsvpStatus } from '../../services/events.ts';
 
@@ -28,7 +29,7 @@ jest.mock('expo-linear-gradient', () => {
   };
 });
 
-function makeEvent(myRsvp: EventRsvpStatus): EventListItem {
+function makeEvent(myRsvp: EventRsvpStatus | null): EventListItem {
   return {
     id: 'evt-rsvp',
     hostId: 'host-1',
@@ -85,4 +86,21 @@ describe('EventDiscoveryCard — RSVP status label', () => {
 
     expect(screen.getByText(label)).toBeTruthy();
   });
+});
+it('keeps opening the event, RSVP, save and the host as separate actions', async () => {
+  const open = jest.fn(), save = jest.fn(), host = jest.fn(), reply = jest.fn();
+  await render(<EventDiscoveryCard event={makeEvent(null)} onPress={open} onToggleSave={save} onHostPress={host} onRsvp={reply} />);
+  const button = (name: string) => screen.getByRole('button', { name });
+  for (const name of ['RSVP to event', 'Save event', "View Jane Host's profile", 'Coastal cliff hike']) {
+    expectSeparateAction(button(name));
+  }
+  await fireEvent.press(button('RSVP to event'), { stopPropagation: jest.fn() });
+  expect(reply).toHaveBeenCalledWith('going');
+  await fireEvent.press(button('Save event'), { stopPropagation: jest.fn() });
+  expect(save).toHaveBeenCalledTimes(1);
+  await fireEvent.press(button("View Jane Host's profile"), { stopPropagation: jest.fn() });
+  expect(host).toHaveBeenCalledWith('host-1');
+  expect(open).not.toHaveBeenCalled();
+  await fireEvent.press(button('Coastal cliff hike'));
+  expect(open).toHaveBeenCalledTimes(1);
 });

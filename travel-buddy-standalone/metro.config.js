@@ -1,7 +1,20 @@
 const { getDefaultConfig } = require("expo/metro-config");
 const path = require("path");
+const { createHash } = require("node:crypto");
 
 const config = getDefaultConfig(__dirname);
+
+// Expo inlines public settings into each module. Its CI embed command skips
+// --reset-cache, so changing profiles must invalidate cached transforms.
+const publicSettings = Object.keys(process.env)
+  .filter((name) => name.startsWith("EXPO_PUBLIC_"))
+  .sort()
+  .map((name) => [name, process.env[name]]);
+const publicSettingsHash = createHash("sha256")
+  .update(JSON.stringify(publicSettings))
+  .digest("hex");
+config.cacheVersion = `${config.cacheVersion}:${publicSettingsHash}`;
+
 
 // Block Metro from watching reanimated's temp android build directories
 // (they are created and deleted during install, causing ENOENT crashes)

@@ -306,6 +306,9 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
         <View style={s.promptCard}>
           <Text style={s.promptTitle}>Which passport will you be traveling with?</Text>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Choose passport"
+            accessibilityState={{ busy: Boolean(settingPassport) }}
             style={[s.promptBtn, settingPassport && { opacity: 0.6 }]}
             onPress={() => setPickerOpen(true)}
             disabled={settingPassport}

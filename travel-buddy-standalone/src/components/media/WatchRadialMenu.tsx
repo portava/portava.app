@@ -4,7 +4,7 @@
  * Four actions fanning in an arc:
  *   Save Gem · Add to Trip · Share to Telegraph · Find here
  *
- * Animates in with a scale + opacity spring. Auto-dismisses after 4 s.
+ * Animates in with a scale + opacity spring. Auto-dismisses after 4 s with the screen reader off.
  * Each action tap routes to the appropriate flow and dismisses the menu.
  */
 import React, { useEffect, useRef, useCallback } from 'react';
@@ -15,6 +15,7 @@ import {
   Animated,
   StyleSheet,
   Dimensions,
+  AccessibilityInfo,
 } from 'react-native';
 import { Gem, MapPinned, Megaphone, SearchCheck } from 'lucide-react-native';
 import { radius, type as t, avatar, dot} from '../../theme/tokens.ts';
@@ -67,7 +68,8 @@ function degToRad(deg: number) {
 
 export interface WatchRadialMenuProps {
   visible: boolean;
-  onDismiss: () => void;
+  /** True when the traveler closed the menu without choosing an action. */
+  onDismiss: (returnFocus: boolean) => void;
   onSaveGem: () => void;
   onAddToTrip: () => void;
   onShareTelegraph: () => void;
@@ -86,7 +88,12 @@ export function WatchRadialMenu({
   const opacityAnim = useRef(new Animated.Value(0)).current;
   const autoDismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const dismiss = useCallback(() => {
+  // The buttons stay mounted while the menu animates out. Accept one choice.
+  const closing = useRef(false);
+
+  const dismiss = useCallback((returnFocus: boolean) => {
+    if (closing.current) return;
+    closing.current = true;
     if (autoDismissTimer.current) {
       clearTimeout(autoDismissTimer.current);
       autoDismissTimer.current = null;
@@ -94,11 +101,12 @@ export function WatchRadialMenu({
     Animated.parallel([
       Animated.timing(scaleAnim, { toValue: 0, duration: 160, useNativeDriver: true }),
       Animated.timing(opacityAnim, { toValue: 0, duration: 160, useNativeDriver: true }),
-    ]).start(() => onDismiss());
+    ]).start(() => onDismiss(returnFocus));
   }, [scaleAnim, opacityAnim, onDismiss]);
 
   useEffect(() => {
     if (visible) {
+      closing.current = false;
       Animated.parallel([
         Animated.spring(scaleAnim, {
           toValue: 1,
@@ -112,17 +120,33 @@ export function WatchRadialMenu({
           useNativeDriver: true,
         }),
       ]).start();
-      // Auto-dismiss after 4 s
-      autoDismissTimer.current = setTimeout(() => {
-        dismiss();
-      }, 4000);
+      // Give assistive navigation as much time as it needs. A live change
+      // takes priority over a delayed initial response. Default to manual
+      // dismissal if the platform cannot report the setting.
+      let live = true;
+      let changed = false;
+      function schedule(reader: boolean) {
+        if (!live) return;
+        if (autoDismissTimer.current) clearTimeout(autoDismissTimer.current);
+        autoDismissTimer.current = reader ? null : setTimeout(() => dismiss(false), 4000);
+      }
+      const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', enabled => {
+        changed = true;
+        schedule(enabled);
+      });
+      void AccessibilityInfo.isScreenReaderEnabled().then(enabled => {
+        if (!changed) schedule(enabled);
+      }).catch(() => {});
+      return () => {
+        live = false;
+        subscription.remove();
+        if (autoDismissTimer.current) clearTimeout(autoDismissTimer.current);
+        autoDismissTimer.current = null;
+      };
     } else {
       scaleAnim.setValue(0);
       opacityAnim.setValue(0);
     }
-    return () => {
-      if (autoDismissTimer.current) clearTimeout(autoDismissTimer.current);
-    };
   }, [visible, scaleAnim, opacityAnim, dismiss]);
 
   if (!visible) return null;
@@ -140,12 +164,10 @@ export function WatchRadialMenu({
 
   return (
     // Full-screen backdrop (tap to dismiss)
-    <Pressable
-      style={StyleSheet.absoluteFill}
-      onPress={dismiss}
-      accessibilityRole="button"
-      accessibilityLabel="Close menu"
-    >
+    <View testID="watch-radial-menu" style={StyleSheet.absoluteFill} accessibilityViewIsModal
+      onAccessibilityEscape={() => dismiss(true)}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={() => dismiss(true)}
+        accessibilityRole="button" accessibilityLabel="Close menu" />
       <Animated.View
         style={[
           s.container,
@@ -175,9 +197,9 @@ export function WatchRadialMenu({
                 s.arcBtn,
                 { left: x, top: y, backgroundColor: item.bgColor },
               ]}
-              onPress={(e) => {
-                e.stopPropagation();
-                dismiss();
+              onPress={() => {
+                if (closing.current) return;
+                dismiss(false);
                 callbacks[item.key]?.();
               }}
               accessibilityRole="button"
@@ -189,7 +211,7 @@ export function WatchRadialMenu({
           );
         })}
       </Animated.View>
-    </Pressable>
+    </View>
   );
 }
 

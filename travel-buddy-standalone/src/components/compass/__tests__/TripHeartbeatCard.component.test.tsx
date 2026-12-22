@@ -111,7 +111,10 @@ describe('TripHeartbeatCard', () => {
     expect(screen.getByTestId('autopilot-switch-allowMoveOptional')).toBeTruthy();
     expect(screen.getByTestId('autopilot-switch-allowRemoveOptional')).toBeTruthy();
 
-    fireEvent(screen.getByTestId('autopilot-switch-allowRemoveOptional'), 'valueChange', true);
+    expect(screen.getByRole('switch', {name:'Move flexible plans'}).props.value).toBe(true);
+    const remove = screen.getByRole('switch', {name:'Remove optional plans'});
+    expect(remove.props.value).toBe(false);
+    await fireEvent(remove, 'valueChange', true);
     await waitFor(() =>
       expect(mockPutSettings).toHaveBeenCalledWith('trip-1', { allowRemoveOptional: true }),
     );

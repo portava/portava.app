@@ -12,51 +12,102 @@
  *     because this button assumed it);
  *   - "no longer pending" (they accepted or declined meanwhile) → said, and
  *     the caller re-reads too, so the screen shows the real state;
- *   - anything else → the request is still pending, and the person is told.
+ *   - uncertain outcome → ask the parent to reconcile, without claiming success.
  */
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
 import { Alert, Pressable, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { cancelMessageRequest } from '../../../services/messaging.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 
 export interface CancelRequestButtonProps {
   requestId: string;
-  onCancelled: () => void;
+  refreshing?: boolean;
+  onCancelled: () => void | Promise<unknown>; // a returned promise (the screen's status reread) keeps the control pending
+  onRecheck?: () => void | Promise<unknown>;
+  isCurrent?: () => boolean;
 }
 
-export function CancelRequestButton({ requestId, onCancelled }: CancelRequestButtonProps) {
+export function CancelRequestButton({ requestId, refreshing = false, onCancelled, onRecheck, isCurrent }: CancelRequestButtonProps) {
   const [busy, setBusy] = useState(false);
   const { palette, styles: s } = useTelegraphTheme(makeStyles);
-
-  async function cancel() {
-    setBusy(true);
-    const r = await cancelMessageRequest(requestId);
+  const prompt = useRef<{ refreshed: boolean } | null>(null);
+  const running = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
     setBusy(false);
-    if (r.ok) { onCancelled(); return; }
-    if (r.errorKind === 'invalid_payload') {
-      // The server's "Request is no longer pending": it was answered first.
-      Alert.alert('Already answered', 'They responded to your request before it was cancelled.');
-      onCancelled();
-      return;
+    return () => { prompt.current = running.current = null; };
+  }, [requestId]);
+
+  // A foreground or realtime read can supersede the first reread. Until the
+  // newest one settles, the last known request cannot authorize another tap.
+  const pending = busy || refreshing;
+  useLayoutEffect(() => {
+    if (refreshing && prompt.current) prompt.current.refreshed = true;
+  }, [refreshing]);
+
+  function ask() {
+    if (pending || running.current || isCurrent?.() === false) return;
+    const owner = captureObservedOwnerSnapshot();
+    if (!owner?.isCurrent()) return;
+    const question = { refreshed: false };
+    prompt.current = question;
+    async function confirm() {
+      if (prompt.current !== question || isCurrent?.() === false || !owner?.isCurrent() || running.current) return;
+      prompt.current = null;
+      if (question.refreshed) {
+        Alert.alert('Check request status', 'The app started checking this request again. No cancellation was sent. If the request is still pending, tap Cancel again.');
+        return;
+      }
+      const key = Symbol();
+      running.current = key;
+      setBusy(true);
+      const result = await cancelMessageRequest(requestId).catch(() => null);
+      if (running.current !== key) return;
+      try {
+        if (owner.isCurrent() && isCurrent?.() !== false) await reread(result);
+      } catch {
+        // The request page owns the read error and its explicit Retry action.
+      } finally {
+        if (running.current === key) {
+          running.current = null;
+          setBusy(false);
+        }
+      }
     }
-    Alert.alert('Not cancelled', r.message ?? 'Your request is still pending. Please try again.');
+    function reread(result: Awaited<ReturnType<typeof cancelMessageRequest>> | null) {
+      if (result?.ok && result.data?.requestId === requestId && result.data.status === 'cancelled') {
+        return onCancelled();
+      }
+      if (result && !result.ok && result.errorKind === 'invalid_payload'
+        && /^Request is already (accepted|declined)$/.test(result.message ?? '')) {
+        Alert.alert('Already answered', 'They responded to your request before it was cancelled.');
+        return onCancelled();
+      }
+      if (result && !result.ok && result.errorKind === 'invalid_payload'
+        && ['Request is no longer pending','Request is already cancelled'].includes(result.message ?? '')) {
+        Alert.alert('Request closed', 'This request is no longer pending.');
+        return onCancelled();
+      }
+      Alert.alert('Cancellation not confirmed', 'Check the latest request status before trying again.');
+      return onRecheck?.();
+    }
+    Alert.alert('Cancel request?', 'Your message request will be withdrawn from their requests.', [
+      { text: 'Keep waiting', style: 'cancel', onPress: () => { if (prompt.current === question) prompt.current = null; } },
+      { text: 'Cancel request', style: 'destructive', onPress: () => { void confirm(); } },
+    ]);
   }
 
   return (
     <Pressable
       style={s.btn}
-      disabled={busy}
+      disabled={pending}
+      accessibilityState={{ disabled: pending, busy: pending }}
       hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel="Cancel message request"
       testID="telegraph-cancel-request"
-      onPress={() => {
-        Alert.alert('Cancel request?', 'Your message request will be withdrawn from their requests.', [
-          { text: 'Keep waiting', style: 'cancel' },
-          { text: 'Cancel request', style: 'destructive', onPress: () => { void cancel(); } },
-        ]);
-      }}
+      onPress={ask}
     >
-      {busy ? <ActivityIndicator size="small" color={amberFor(palette)} /> : <Text style={s.label}>Cancel</Text>}
+      {pending ? <ActivityIndicator size="small" color={amberFor(palette)} /> : <Text style={s.label}>Cancel</Text>}
     </Pressable>
   );
 }

@@ -1,0 +1,10 @@
+#!/usr/bin/env node
+// Ask the API to send a refund again that failed at the bank. Run twice, it is still one refund.
+import { UUID, command } from "./financeCall.mjs";
+
+const { positional: [refund, ...rest], options, usage, ask } = command("repeat-refund <refund-uuid>", {});
+if (!UUID.test(refund ?? "") || rest.length || Object.keys(options).length) usage();
+
+const { refundId, state, amount, message } = await ask("/admin/rent-a-buddy/refunds/" + refund + "/repeat", {});
+if (!refundId || !["succeeded", "pending"].includes(state)) { console.error("The answer does not say that the refund was sent. Run this again."); process.exit(1); }
+console.log(JSON.stringify({ refundId, state, amount, message }));

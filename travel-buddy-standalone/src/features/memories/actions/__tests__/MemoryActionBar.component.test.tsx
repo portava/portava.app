@@ -202,7 +202,7 @@ it('Add to trip opens the trip picker with the COMPILED current place', async ()
   await render(<MemoryActionBar memoryId={MEM} />);
   await screen.findByTestId('memory-action-ADD_TO_TRIP');
   await press('memory-action-ADD_TO_TRIP');
-  expect(mockAddToTrip).toHaveBeenCalledWith(MEM);
+  expect(mockAddToTrip).toHaveBeenCalledWith(MEM, undefined);
   expect(await screen.findByText('picker:place-now')).toBeTruthy();
   const last = mockPicker.mock.calls[mockPicker.mock.calls.length - 1]![0];
   expect(last.place).toEqual(payload);
@@ -225,7 +225,7 @@ it('Do this again shows the past and the present as separate claims, the engine\
   await render(<MemoryActionBar memoryId={MEM} />);
   await screen.findByTestId('memory-action-DO_AGAIN');
   await press('memory-action-DO_AGAIN');
-  expect(mockDoAgain).toHaveBeenCalledWith(MEM, null);
+  expect(mockDoAgain).toHaveBeenCalledWith(MEM, null, undefined);
   expect(await screen.findByTestId('do-again-sheet')).toBeTruthy();
   expect(screen.getByTestId('do-again-historical').props.children).toBe('This Memory records being at New Name Cafe on 2026-03-03.');
   expect(screen.getByTestId('do-again-current').props.children).toBe('Portava can\'t say whether it is open right now.');
@@ -261,7 +261,7 @@ it('when no trip goes there it asks which trip, and recompiles on the one picked
   await press('memory-action-DO_AGAIN');
   expect(await screen.findByTestId('do-again-pick-trip')).toBeTruthy();
   await press('do-again-trip-trip-paris');
-  expect(mockDoAgain).toHaveBeenLastCalledWith(MEM, 'trip-paris');
+  expect(mockDoAgain).toHaveBeenLastCalledWith(MEM, 'trip-paris', undefined);
   expect(await screen.findByText('On Paris')).toBeTruthy();
 });
 
@@ -329,4 +329,20 @@ it('an autoAction the server refuses does not start — the menu\'s own refusal 
   await render(<MemoryActionBar memoryId={MEM} autoAction="ADD_TO_TRIP" />);
   expect(await screen.findByText('This place has closed.')).toBeTruthy();
   expect(mockAddToTrip).not.toHaveBeenCalled();
+});
+
+it('does not send late coordinates to Maps after the Memory is closed', async () => {
+  mockGetMenu.mockResolvedValueOnce(menu());
+  let finish!: () => void;
+  const wait = new Promise<void>(resolve => { finish = resolve; });
+  mockTakeMeBack.mockImplementationOnce(async () => {
+    await wait;
+    return { ok: true, navigation: { label: 'Old city', lat: 35, lng: 139 } };
+  });
+  const view = await render(<MemoryActionBar memoryId={MEM} />);
+  await screen.findByTestId('memory-action-TAKE_ME_BACK');
+  await press('memory-action-TAKE_ME_BACK');
+  await view.unmount();
+  await act(async () => { finish(); });
+  expect(linkSpy).not.toHaveBeenCalled();
 });

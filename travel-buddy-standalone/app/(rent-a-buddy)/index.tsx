@@ -17,6 +17,7 @@ import { Stamp } from '../../src/components/ui';
 import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard';
 import { searchBuddies, getLaunchStatus, getAvailableNow, type BuddyProfile, type LaunchStatusResponse } from '../../src/services/rentABuddy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { OfflineMeetingCard } from '../../src/components/rentBuddy/OfflineMeetingCard';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import type { Place } from '../../src/lib/location/placeTypes';
 
@@ -46,7 +47,7 @@ const SAFETY_ITEMS = [
   },
   {
     q: 'What if something goes wrong?',
-    a: 'Every booking includes in-app reporting and our safety team is reachable 24/7. Trusted Circle sharing lets a contact follow your meetup in real time.',
+    a: 'Every booking includes in-app reporting to our safety team. In immediate danger, call the local emergency services first. Trusted Circle sharing lets a contact follow your meetup in real time.',
   },
 ];
 
@@ -183,7 +184,7 @@ const bannerStyles = StyleSheet.create({
 
 // ── Main landing screen ───────────────────────────────────────────────────────
 
-export default function RentABuddyLanding() {
+export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?: number } = {}) {
   const insets = useSafeAreaInsets();
   const [city, setCity] = useState('');
   const [cityCoords, setCityCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -285,14 +286,14 @@ export default function RentABuddyLanding() {
   return (
     <ScrollView
       style={styles.page}
-      contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}
+      contentContainerStyle={{ paddingBottom: tabBottomInset ?? (40 + insets.bottom) }}
       showsVerticalScrollIndicator={false}
     >
       {/* Back nav */}
       <View style={[styles.backRow, { paddingTop: insets.top + 8 }]}>
-        <Pressable onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)} hitSlop={8} style={{ padding: 4 }}>
+        {tabBottomInset === undefined && <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)} hitSlop={8} style={{ padding: 4 }}>
           <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
+        </Pressable>}
       </View>
 
       {/* Hero */}
@@ -300,11 +301,14 @@ export default function RentABuddyLanding() {
         <View style={styles.stampRow}>
           <Stamp label="Rent a Buddy" tone="signal" rotate={-1} />
         </View>
+        <OfflineMeetingCard/>
         <Text style={styles.heroTitle}>Connect with a{'\n'}trusted local Buddy</Text>
         <Text style={styles.heroSub}>
           Verified locals who help you navigate, explore, and experience your destination — safely.
         </Text>
 
+        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=gaps' as any)}><Text>Book into a Trips gap</Text></Pressable>
+        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=introductions' as any)}><Text>Review next-city introductions</Text></Pressable>
         <View style={styles.searchBox}>
           <Search size={16} color={color.mute} />
           <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>

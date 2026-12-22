@@ -54,7 +54,11 @@ jest.mock('../../context/SessionContext', () => ({
 // pull heavy/native dependencies into the jest environment.
 jest.mock('../RouteBuilderSheet', () => ({ RouteBuilderSheet: () => null }));
 jest.mock('../discovery/TripWishlistPicker', () => ({ TripWishlistPicker: () => null }));
-jest.mock('../ReviewsSection', () => ({ ReviewsSection: () => null }));
+const mockReviewProps = jest.fn();
+jest.mock('../ReviewsSection', () => ({ ...jest.requireActual('../ReviewsSection'), ReviewsSection: (props: unknown) => {
+  mockReviewProps(props);
+  return null;
+} }));
 // NOTE: intentionally exhaustive stub — GemMapPreview imports MapLibre native
 // modules that are unavailable in jest and would crash the suite on requireActual.
 jest.mock('../discovery/GemMapPreview', () => ({ GemMapPreview: () => null }));
@@ -154,6 +158,7 @@ jest.setTimeout(20000);
 
 describe('GemDetailScreen — freehand gem (no canonicalPlaceId)', () => {
   beforeEach(() => {
+    mockReviewProps.mockClear();
     mockGetCanonicalPlace.mockClear();
     (useGemDetail as jest.Mock).mockReturnValue({
       gem: freehandGem,
@@ -164,6 +169,31 @@ describe('GemDetailScreen — freehand gem (no canonicalPlaceId)', () => {
       refresh: jest.fn(),
       toggleSave: jest.fn(),
     });
+  });
+
+  it('does not load place reviews with a freehand gem id', async () => {
+    await render(<GemDetailScreen />);
+    expect(screen.getByText('Hidden Waterfall Trail')).toBeTruthy();
+    expect(mockReviewProps).not.toHaveBeenCalled();
+  });
+
+  it('only mounts reviews for the matching destination and retires them on a link change', async () => {
+    const linked = (id: string) => (useGemDetail as jest.Mock).mockReturnValue({
+      gem: { ...freehandGem, canonicalPlaceId: id }, loading: false, refresh: jest.fn(),
+    });
+    linked('place-a');
+    mockGetCanonicalPlace.mockResolvedValueOnce({ id: 'place-a', name: 'Waterfall Park' });
+    const view = await render(<GemDetailScreen />);
+    await waitFor(() => expect(mockReviewProps).toHaveBeenCalledWith(expect.objectContaining({
+      entityType: 'place', entityId: 'place-a', entityName: 'Waterfall Park',
+    })));
+    expect(mockReviewProps.mock.calls.every(([p]) => p.entityId === 'place-a')).toBe(true);
+    mockReviewProps.mockClear();
+    linked('place-b');
+    mockGetCanonicalPlace.mockResolvedValueOnce({ id: 'place-a', name: 'Waterfall Park' });
+    await view.rerender(<GemDetailScreen />);
+    expect(mockReviewProps).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('See Waterfall Park destination page')).toBeNull();
   });
 
   it('renders the gem name and category without crashing when canonicalPlaceId is absent', async () => {

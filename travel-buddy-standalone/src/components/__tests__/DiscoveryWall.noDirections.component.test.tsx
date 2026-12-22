@@ -21,7 +21,9 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { saveCommunityPlace } from '../../services/discovery.ts';
+import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 // ── Service / navigation mocks ──────────────────────────────────────────────
 
@@ -148,4 +150,17 @@ describe('TravelerPickCard — no Navigate chip when coordinates are absent', ()
     expect(screen.queryByText('Directions')).toBeNull();
     expect(screen.queryByLabelText('Navigate to this place')).toBeNull();
   });
+});
+
+it.each(['gem', 'pick'])('names a %s bookmark and disables it after the save is confirmed', async kind => {
+  const name = kind === 'gem' ? gem.name : pick.place;
+  jest.mocked(saveCommunityPlace).mockClear();
+  await render(kind === 'gem' ? <HiddenGemCard gem={gem} /> : <TravelerPickCard pick={pick} />);
+  const save = screen.getByRole('button', { name: `Save ${name}` });
+  expectSeparateAction(save);
+  await fireEvent.press(save);
+  const saved = await screen.findByRole('button', { name: `Saved ${name}`, selected: true });
+  expect(saved).toBeDisabled();
+  await fireEvent.press(saved);
+  expect(saveCommunityPlace).toHaveBeenCalledTimes(1);
 });

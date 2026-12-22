@@ -67,7 +67,7 @@ const CATALOG_ROW = {
   country: "Japan",
   country_code: "JP",
   region: null,
-  city: "Tokyo",
+  city: "Tokyo" as string | null,
   neighborhood: null,
 };
 
@@ -2915,7 +2915,7 @@ describe("runGenerationCycle — cleanup_error_paths accumulates on the queue ro
     //
     // After two cycles the DB column must hold paths from BOTH cycles combined,
     // not just the most recent one.
-    let storedCleanupPaths: string[] | null = null;
+    const persisted: { paths: string[] | null } = { paths: null };
     let uploadCallTotal = 0;
 
     const { sc, storageCalls } = makeFakeClientWithStorage({
@@ -2944,7 +2944,7 @@ describe("runGenerationCycle — cleanup_error_paths accumulates on the queue ro
               eq() { return b; },
               maybeSingle() {
                 return Promise.resolve({
-                  data:  { cleanup_error_paths: storedCleanupPaths },
+                  data:  { cleanup_error_paths: persisted.paths },
                   error: null,
                 });
               },
@@ -2957,7 +2957,7 @@ describe("runGenerationCycle — cleanup_error_paths accumulates on the queue ro
         const originalUpdate = proxy.update.bind(proxy);
         proxy.update = function (payload: any) {
           if ("cleanup_error_paths" in payload) {
-            storedCleanupPaths = payload.cleanup_error_paths;
+            persisted.paths = payload.cleanup_error_paths;
           }
           return originalUpdate(payload);
         };
@@ -2981,19 +2981,19 @@ describe("runGenerationCycle — cleanup_error_paths accumulates on the queue ro
     assert.equal(storageCalls.length, 2, "exactly one upload must have succeeded per cycle");
 
     // The DB column must hold both paths, not just the last cycle's.
-    assert.ok(storedCleanupPaths !== null, "cleanup_error_paths must be persisted on the queue row");
+    assert.ok(persisted.paths !== null, "cleanup_error_paths must be persisted on the queue row");
     assert.equal(
-      storedCleanupPaths!.length,
+      persisted.paths.length,
       2,
       "cleanup_error_paths must accumulate paths from both cycles (not overwrite)",
     );
     assert.ok(
-      storedCleanupPaths!.includes(storageCalls[0].path),
-      `must include cycle 1 path (${storageCalls[0].path}), got: ${JSON.stringify(storedCleanupPaths)}`,
+      persisted.paths.includes(storageCalls[0].path),
+      `must include cycle 1 path (${storageCalls[0].path}), got: ${JSON.stringify(persisted.paths)}`,
     );
     assert.ok(
-      storedCleanupPaths!.includes(storageCalls[1].path),
-      `must include cycle 2 path (${storageCalls[1].path}), got: ${JSON.stringify(storedCleanupPaths)}`,
+      persisted.paths.includes(storageCalls[1].path),
+      `must include cycle 2 path (${storageCalls[1].path}), got: ${JSON.stringify(persisted.paths)}`,
     );
   });
 });
@@ -3002,7 +3002,7 @@ describe("runGenerationCycle — removeErr path persists cleanup_error_paths to 
   it("writes cleanup_error_paths when remove() resolves with an error object (not just when it throws)", async () => {
     // remove() resolves with { error: { message: "..." } } — the silent-error path.
     // The worker must persist cleanup_error_paths to the queue row, not just log.
-    let storedCleanupPaths: string[] | null = null;
+    const persisted: { paths: string[] | null } = { paths: null };
     let uploadCall = 0;
     const removeErrorMessage = "bucket not found";
 
@@ -3026,7 +3026,7 @@ describe("runGenerationCycle — removeErr path persists cleanup_error_paths to 
               eq() { return b; },
               maybeSingle() {
                 return Promise.resolve({
-                  data:  { cleanup_error_paths: storedCleanupPaths },
+                  data:  { cleanup_error_paths: persisted.paths },
                   error: null,
                 });
               },
@@ -3039,7 +3039,7 @@ describe("runGenerationCycle — removeErr path persists cleanup_error_paths to 
         const originalUpdate = proxy.update.bind(proxy);
         proxy.update = function (payload: any) {
           if ("cleanup_error_paths" in payload) {
-            storedCleanupPaths = payload.cleanup_error_paths;
+            persisted.paths = payload.cleanup_error_paths;
           }
           return originalUpdate(payload);
         };
@@ -3058,10 +3058,10 @@ describe("runGenerationCycle — removeErr path persists cleanup_error_paths to 
 
     // cleanup_error_paths must have been written to the DB even though remove()
     // resolved (did not throw).
-    assert.ok(storedCleanupPaths !== null, "cleanup_error_paths must be persisted even when remove() resolves with an error");
-    assert.equal(storedCleanupPaths!.length, 1, "must record exactly one orphaned path");
+    assert.ok(persisted.paths !== null, "cleanup_error_paths must be persisted even when remove() resolves with an error");
+    assert.equal(persisted.paths.length, 1, "must record exactly one orphaned path");
     assert.equal(
-      storedCleanupPaths![0],
+      persisted.paths[0],
       storageCalls[0].path,
       "persisted path must match the orphaned upload",
     );
@@ -3736,7 +3736,7 @@ describe("buildStampPrompt — landmarkHint is suppressed for every non-country 
     country: "Japan",
     country_code: "JP",
     region: "Kanto",
-    city: "Tokyo",
+    city: "Tokyo" as string | null,
     neighborhood: null,
     canonical_location_key: "jp/tokyo",
   };

@@ -75,7 +75,7 @@ describe("B2-RECS-B persisted executable experiences through the actual API", { 
       ["ground_transport", { modes: [{ mode: "rail", name: "Fixture rail", toCity: "City centre", journeyMinutes: { min: 25, max: 35 }, terminalIds: ["T1"] }] }],
       ["timing_assumptions", { domesticBufferMin: 60, domesticBufferMax: 90, internationalBufferMin: 120, internationalBufferMax: 180, immigrationExtraMin: 30, checkedBagsExtraMin: 15, trafficExtraMin: 20, rationale: "Explicit integration-test timing policy" }],
     ] as const) {
-      const proposed = await proposeCuratedFact(db.client, { airportId: airport.id, kind, value, source: { kind: kind === "timing_assumptions" ? "curator_judgment" : "official_airport", note: "Integration-test fixture only", url: "https://example.test/airport", title: "Integration-test airport", retrievedAt: new Date().toISOString() }, proposedVia: "admin", proposedBy: traveler.id }, Date.now());
+      const proposed = await proposeCuratedFact(db.client, { airportId: airport.id, kind, value, source: { kind: kind === "timing_assumptions" ? "curator_judgment" : "official_airport", note: "Integration-test fixture only", url: "https://example.test/airport", title: "Integration-test airport", retrievedAt: new Date(now - 60_000).toISOString() }, proposedVia: "admin", proposedBy: traveler.id }, Date.now());
       assert.ok(proposed.ok, JSON.stringify(proposed)); if (!proposed.ok) return;
       const validated = await validateProposedFact(db.client, proposed.fact.id, traveler.id, Date.now()); assert.ok(validated.ok, JSON.stringify(validated));
       assert.ok((await publishValidatedFact(db.client, proposed.fact.id, traveler.id)).ok);

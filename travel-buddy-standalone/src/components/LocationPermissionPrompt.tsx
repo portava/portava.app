@@ -31,10 +31,10 @@ export function LocationPermissionPrompt() {
       animationType="slide"
       onRequestClose={dismissPermissionPrompt}
     >
-      <Pressable style={s.overlay} onPress={dismissPermissionPrompt}>
-        <Pressable style={s.sheet} onPress={(e) => e.stopPropagation()}>
+      <Pressable accessible={false} style={s.overlay} onPress={dismissPermissionPrompt}>
+        <Pressable accessible={false} style={s.sheet} onPress={(e) => e.stopPropagation()}>
           {/* Close */}
-          <Pressable style={s.closeBtn} onPress={dismissPermissionPrompt} hitSlop={12}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close location options" style={s.closeBtn} onPress={dismissPermissionPrompt} hitSlop={12}>
             <X size={18} color={color.mute} />
           </Pressable>
 
@@ -63,6 +63,8 @@ export function LocationPermissionPrompt() {
             {!isDenied && (
               <Pressable
                 style={[s.btn, s.btnPrimary, isLoading && s.btnDisabled]}
+                accessibilityRole="button" accessibilityLabel="Enable Location"
+                accessibilityState={{busy:isLoading,disabled:isLoading}}
                 onPress={requestLocation}
                 disabled={isLoading}
               >
@@ -73,12 +75,12 @@ export function LocationPermissionPrompt() {
               </Pressable>
             )}
 
-            <Pressable style={[s.btn, s.btnOutline]} onPress={openCityPicker}>
+            <Pressable accessibilityRole="button" style={[s.btn, s.btnOutline]} onPress={openCityPicker}>
               <MapPin size={16} color={color.ink} />
               <Text style={s.btnOutlineText}>Choose City Manually</Text>
             </Pressable>
 
-            <Pressable style={s.notNow} onPress={dismissPermissionPrompt}>
+            <Pressable accessibilityRole="button" style={s.notNow} onPress={dismissPermissionPrompt}>
               <Text style={s.notNowText}>Not Now</Text>
             </Pressable>
           </View>

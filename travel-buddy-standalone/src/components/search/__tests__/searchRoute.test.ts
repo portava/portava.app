@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveRoute, taxonomySearchTerm } from '../searchRoute.ts';
+import { resolveRoute, taxonomySearchTerm, parseDestinationParams, normaliseCountryCode } from '../searchRoute.ts';
 import type { UnifiedSearchResult } from '../../../services/discovery.ts';
 
 function row(type: string, destinationRoute: string | null, title = 'Title'): UnifiedSearchResult {
@@ -43,11 +43,51 @@ test('taxonomySearchTerm uses the title, else the decoded slug, and is null for 
   assert.equal(taxonomySearchTerm(row('languages', null)), null);
 });
 
-test('existing mappings are unchanged', () => {
+test('search resolves profile handles and preserves other supported routes', () => {
   assert.equal(resolveRoute(row('hidden_gems', '/hidden-gem/g1')), '/gems/g1');
   assert.equal(resolveRoute(row('stamps', '/stamps/first-flight')), '/stamp/first-flight');
-  assert.equal(resolveRoute(row('circles', '/circle/u9')), '/circle?ownerId=u9');
-  assert.equal(resolveRoute(row('buddies', '/passport/ana')), '/(rent-a-buddy)/buddy/buddies-1');
+  const legacy = row('circles', '/circle/c9');
+  assert.equal(resolveRoute(legacy), null);
+  assert.equal(resolveRoute({ ...legacy, metadata: { ownerId: 'u9' } }), '/u/u9');
+  assert.equal(resolveRoute(row('circles', '/u/u9')), '/u/u9');
+  assert.equal(resolveRoute(row('buddies', '/passport/ana')), '/u/ana');
   assert.equal(resolveRoute(row('posts', '/post/p1')), '/post/p1');
   assert.equal(resolveRoute(row('posts', null)), null);
+});
+
+// ── Country guides from Search ────────────────────────────────────────────────
+function country(title: string, slug: string, code: unknown): UnifiedSearchResult {
+  return { ...row('countries', `/country/${slug}`, title), metadata: { lat: null, lng: null, source: 'registry', countryCode: code } };
+}
+
+test('a country keeps its kind and authoritative code; the same-named city does not collide with it', () => {
+  assert.equal(resolveRoute(country('Singapore', 'singapore', 'SG')), '/destination/singapore?kind=country&cc=SG&country=Singapore');
+  assert.equal(resolveRoute(country('Iceland', 'iceland', 'IS')), '/destination/iceland?kind=country&cc=IS&country=Iceland');
+  const city = { ...row('cities', '/city/singapore', 'Singapore'), subtitle: 'Singapore' };
+  assert.equal(resolveRoute(city), '/destination/singapore?country=Singapore', 'the city link is exactly what it was');
+  assert.notEqual(resolveRoute(country('Singapore', 'singapore', 'SG')), resolveRoute(city));
+});
+
+test('a country row with no usable code is still a country, with no code — never a guess from its label', () => {
+  for (const bad of [null, undefined, '', 'Philippines', 'PHL', 'P', ['PH'], 7]) {
+    const r = resolveRoute(country('Philippines', 'philippines', bad));
+    assert.equal(r, '/destination/philippines?kind=country&country=Philippines', String(bad));
+  }
+  assert.equal(normaliseCountryCode(' ph '), 'PH');
+});
+
+test('legacy, malformed, repeated and unknown params stay a city page; only kind=country makes a country page', () => {
+  assert.deepEqual(parseDestinationParams({ slug: 'lisbon', country: 'Portugal' }), { kind: 'city', slug: 'lisbon', name: 'Lisbon', country: 'Portugal' });
+  assert.deepEqual(parseDestinationParams({ slug: 'da-nang' }), { kind: 'city', slug: 'da-nang', name: 'Da Nang', country: null });
+  for (const kind of ['Country', 'countries', 'city', '', ['country', 'country'], 'country ']) {
+    const t = parseDestinationParams({ slug: 'iceland', kind, cc: 'IS' });
+    if (kind === 'country ') assert.equal(t.kind, 'country', 'surrounding whitespace is trimmed');
+    else assert.equal(t.kind, 'city', JSON.stringify(kind));
+  }
+  assert.deepEqual(parseDestinationParams({ slug: 'iceland', kind: 'country', cc: 'is', country: 'Iceland' }), { kind: 'country', slug: 'iceland', name: 'Iceland', countryCode: 'IS' });
+  assert.equal((parseDestinationParams({ slug: 'iceland', kind: 'country', cc: 'Iceland' }) as any).countryCode, null);
+  assert.equal((parseDestinationParams({ slug: 'iceland', kind: 'country', cc: ['IS'] }) as any).countryCode, null);
+  assert.equal(parseDestinationParams({ slug: 'côte-d%27ivoire', kind: 'country', cc: 'CI', country: "Côte d'Ivoire" }).name, "Côte d'Ivoire");
+  assert.equal(parseDestinationParams({ slug: ['a', 'b'] }).slug, '', 'a repeated slug is not guessed');
+  assert.equal(parseDestinationParams({}).name, 'Destination');
 });

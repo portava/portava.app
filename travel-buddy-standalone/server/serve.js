@@ -548,7 +548,10 @@ if (require.main === module) {
   const server = http.createServer(createRequestHandler(landingPageTemplate, appName));
 
   const port = parseInt(process.env.PORT || "20682", 10);
-  server.listen(port, "0.0.0.0", () => {
-    console.log(`Serving static Expo build on port ${port}`);
+  const loopback = process.argv.includes("--loopback");
+  server.listen(port, loopback ? "127.0.0.1" : "0.0.0.0", () => {
+    const boundPort = server.address().port;
+    if (loopback && process.send) process.send({ port: boundPort });
+    console.log(`Serving static Expo build on port ${boundPort}`);
   });
 }

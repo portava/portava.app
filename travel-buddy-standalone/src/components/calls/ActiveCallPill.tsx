@@ -14,30 +14,32 @@ function fmtElapsed(sec: number): string {
 }
 
 export function ActiveCallPill({
-  label, elapsedSec, micMuted, reconnecting, onPress, onToggleMute, onHangUp,
+  label, elapsedSec, micMuted, hideMute, reconnecting, onPress, onToggleMute, onHangUp,
 }: {
   /** "Call with Alex" / "Crew Call · 4 people" */
   label: string;
   elapsedSec: number;
   micMuted: boolean;
+  hideMute?: boolean;
   reconnecting?: boolean;
   onPress: () => void;
   onToggleMute: () => void;
   onHangUp: () => void;
 }) {
   return (
-    <Pressable
-      style={s.pill}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Return to call. ${label}`}
-    >
-      <View style={s.liveDot} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={s.label} numberOfLines={1}>{label}</Text>
-        <Text style={s.time}>{reconnecting ? 'Reconnecting…' : fmtElapsed(elapsedSec)}</Text>
-      </View>
-      <Pressable
+    <View style={s.pill}>
+      <Pressable style={s.restore}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`Return to call. ${label}`}
+      >
+        <View style={s.liveDot} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.label} numberOfLines={1}>{label}</Text>
+          <Text style={s.time}>{reconnecting ? 'Reconnecting…' : fmtElapsed(elapsedSec)}</Text>
+        </View>
+      </Pressable>
+      {!hideMute && <Pressable
         style={s.iconBtn}
         onPress={onToggleMute}
         hitSlop={8}
@@ -45,7 +47,7 @@ export function ActiveCallPill({
         accessibilityLabel={micMuted ? 'Unmute' : 'Mute'}
       >
         {micMuted ? <MicOff size={16} color="#fff" /> : <Mic size={16} color="#fff" />}
-      </Pressable>
+      </Pressable>}
       <Pressable
         style={[s.iconBtn, s.endBtn]}
         onPress={onHangUp}
@@ -55,7 +57,7 @@ export function ActiveCallPill({
       >
         <Phone size={16} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
       </Pressable>
-    </Pressable>
+    </View>
   );
 }
 
@@ -67,6 +69,7 @@ const s = StyleSheet.create({
     backgroundColor: '#159447',
     shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 8, elevation: 5,
   },
+  restore: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
   liveDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: '#fff' },
   label: { fontSize: 13.5, fontWeight: '700', color: '#fff' },
   time: { fontSize: 11.5, color: 'rgba(255,255,255,0.85)', fontVariant: ['tabular-nums'] },

@@ -22,7 +22,7 @@
  *   • `DRAWER_TABS` trimmed to four → the seven-tab test RED.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 // NOTE: intentional stub — TESTING.md Rule 6.
 jest.mock('react-native', () => {
@@ -116,13 +116,34 @@ describe('§6.4 — the content drawer', () => {
         results: [{ id: 'm1', senderId: 'u1', createdAt: 'x', msgType: 'text', subtype: null, tab: 'MEDIA', snippet: 'the rooftop' }],
       },
     } as any);
-    await render(<ContentDrawerSheet visible threadId="t1" onClose={() => {}} />);
+    const open = jest.fn();
+    await render(<ContentDrawerSheet visible threadId="t1" onClose={() => {}} onOpenMessage={open} />);
     const input = screen.getByTestId('telegraph-drawer-search-input');
     fireEvent.changeText(input, 'rooftop');
     await waitFor(() => expect(screen.getByTestId('telegraph-drawer-search-input').props.value).toBe('rooftop'));
     fireEvent(screen.getByTestId('telegraph-drawer-search-input'), 'submitEditing');
     await waitFor(() => expect(mockedSearch).toHaveBeenCalledWith('t1', 'rooftop', null));
     await waitFor(() => expect(screen.getByTestId('telegraph-drawer-results')).toBeTruthy());
+    await fireEvent.press(screen.getByText('the rooftop'));
+    expect(open).toHaveBeenCalledWith('m1');
+  });
+
+  it('drops superseded searches and refuses results from another conversation', async () => {
+    mockedFetchDrawer.mockResolvedValue(drawerData as any);
+    let finish!: () => void;
+    mockedSearch.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ok:true,data:{threadId:'t1',query:'first',tab:null,results:[{id:'m1',snippet:'Retired'}]}} as any);
+    })).mockResolvedValueOnce({ok:true,data:{threadId:'wrong',query:'next',tab:null,results:[{id:'m1',snippet:'Wrong'}]}} as any);
+    await render(<ContentDrawerSheet visible threadId="t1" onClose={() => {}} />);
+    for (const term of ['first','next']) {
+      await act(async () => { screen.getByTestId('telegraph-drawer-search-input').props.onChangeText(term); });
+      await waitFor(() => expect(screen.getByTestId('telegraph-drawer-search-input').props.value).toBe(term));
+      await act(async () => { void screen.getByTestId('telegraph-drawer-search-input').props.onSubmitEditing(); });
+      await waitFor(() => expect(mockedSearch).toHaveBeenCalledWith('t1', term, null));
+    }
+    await act(async () => { finish(); });
+    expect(screen.queryByText(/Retired|Wrong/)).toBeNull();
+    expect(screen.getByTestId('telegraph-drawer-failed')).toBeTruthy();
   });
 
   it('renders nothing when closed', async () => {

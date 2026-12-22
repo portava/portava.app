@@ -235,6 +235,7 @@ describe("rule 7 (lib/serverOnlyTables.ts) — fires on every shape that hands m
     ["B13 membership through an EXECUTE literal", "DO $$ BEGIN EXECUTE 'GRANT memreader TO PUBLIC'; END $$;"],
     ["B14 a concatenated template inside a FOREACH-literal loop", "DO $$ DECLARE t text; BEGIN FOREACH t IN ARRAY ARRAY['trips'] LOOP EXECUTE format('GRANT SELECT ON public.%I TO ' || 'authenticated', 'memories'); END LOOP; END $$;"],
     ["B15 a GRANT literal with its grantee concatenated on, no TO in sight", "DO $$ DECLARE suffix text := ' TO authenticated'; BEGIN EXECUTE 'GRANT SELECT ON public.memories' || suffix; END $$;"],
+    ["a standalone GRANT fragment concatenated at execution", "DO $$ BEGIN EXECUTE 'GRANT' || ' SELECT ON public.memories TO anon'; END $$;"],
     ["B16 a dynamic membership grant (no ON)", "DO $$ DECLARE r text := 'memreader'; BEGIN EXECUTE 'GRANT ' || r || ' TO authenticated'; END $$;"],
     ["B17 the table renamed away keeps its client grant", "GRANT SELECT ON public.memories TO authenticated;\nALTER TABLE public.memories RENAME TO memories_old;"],
     // VERIFY-726 delta fix 1: 2762/2763's own FOREACH-literal loop with one common idiom changed — the replay does not expand these.
@@ -253,6 +254,7 @@ describe("rule 7 (lib/serverOnlyTables.ts) — fires on every shape that hands m
     });
   }
   const PLANTED_GREEN: Array<[string, string]> = [
+    ["JSON fields and compared operation names are data", "DO $$ BEGIN IF p_kind='grant' THEN PERFORM jsonb_build_object('seen', EXISTS(SELECT 1), 'grant', p->>'grant'); END IF; END $$;"],
     ["G1 the same grant on another table", "GRANT SELECT ON public.trips TO authenticated;"],
     ["G2 ALTER DEFAULT PRIVILEGES (no existing-table effect)", "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO authenticated;"],
     ["G3 REVOKE GRANT OPTION FOR only", "REVOKE GRANT OPTION FOR SELECT ON public.memories FROM authenticated;"],
@@ -356,7 +358,7 @@ describe("the premise: no client path reads public.memories as a client role", (
     }
     for (const e of entries) {
       const p = join(dir, e);
-      if (SKIP_DIR.test(p)) continue;
+      if (SKIP_DIR.test(p.slice(REPO_ROOT.length + 1))) continue;
       const st = statSync(p);
       if (st.isDirectory()) yield* walk(p);
       else if (/\.(tsx?|jsx?|mjs)$/.test(e) && !/\.test\.|\.spec\./.test(e)) yield p;

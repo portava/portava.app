@@ -286,29 +286,30 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
             </Pressable>
 
             {/* Date picker — shown for all rows; server rows PATCH immediately. */}
-            <Pressable
-              style={styles.datePicker}
-              onPress={() => setCalPickerKey(entry.key)}
-              accessibilityLabel={`Pick dates for stop ${visIdx + 1}`}
-            >
-              <CalendarDays size={12} color={(entry.arrivalDate || entry.departureDate) ? color.signal : color.faint} />
-              <Text style={[styles.dateText, !(entry.arrivalDate || entry.departureDate) && styles.pickerPlaceholder]} numberOfLines={1}>
-                {startD && endD
-                  ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}`
-                  : startD
-                  ? `From ${formatDisplayDate(startD)}`
-                  : 'Dates (optional)'}
-              </Text>
+            <View style={styles.datePicker}>
+              <Pressable style={[styles.datePicker, { flex: 1 }]} accessibilityRole="button"
+                onPress={() => setCalPickerKey(entry.key)}
+                accessibilityLabel={`Pick dates for stop ${visIdx + 1}`}
+              >
+                <CalendarDays size={12} color={(entry.arrivalDate || entry.departureDate) ? color.signal : color.faint} />
+                <Text style={[styles.dateText, !(entry.arrivalDate || entry.departureDate) && styles.pickerPlaceholder]} numberOfLines={1}>
+                  {startD && endD
+                    ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}`
+                    : startD
+                    ? `From ${formatDisplayDate(startD)}`
+                    : 'Dates (optional)'}
+                </Text>
+              </Pressable>
               {(entry.arrivalDate || entry.departureDate) && (
                 <Pressable
                   hitSlop={6}
-                  onPress={(e) => { e.stopPropagation?.(); handleDateChange(entry.key, null, null); }}
-                  accessibilityLabel="Clear dates"
+                  onPress={() => handleDateChange(entry.key, null, null)}
+                  accessibilityRole="button" accessibilityLabel={`Clear dates for stop ${visIdx + 1}`}
                 >
                   <X size={12} color={color.mute} />
                 </Pressable>
               )}
-            </Pressable>
+            </View>
           </View>
 
           {/* Remove button — always shown; fires DELETE in background (optimistic) */}

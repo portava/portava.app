@@ -1,0 +1,19 @@
+# Claude assignment · A guest opens a withdrawn Events offer
+
+Reproduce and repair what a traveler sees when an Events host reduces capacity while an offer is on screen, or the traveler opens an old invitation. This is Events mobile work only.
+
+Use a separate chat and a new private export of `31a22f69b8745ffcebae20fed63e2aaa7c8da57a` from `/Users/areyouok/build/rumazi-pr832` under `/Users/areyouok/build/rumazi-events-offer-refresh-lab`. Record the full revision. Keep the shared checkout and all other labs untouched. Use a fixed test clock, synthetic responses and mounted components. No live traffic, real notifications, device work, shared commits, push or deployment.
+
+## Evidence and ownership
+
+- [Events capacity rules](/Users/areyouok/build/rumazi-pr832/docs/qualification/events-commit-authority.md#capacity-reductions-on-december-17) and [recorded schedules](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/event-capacity-cut/README.md). Migration 4359 is already integrated. A reduction keeps confirmed guests and earlier live offers. A withdrawn guest stays in the queue with no active expiration. A later increase alone cannot restore the old offer.
+- The [detail screen](../../travel-buddy-standalone/app/event/%5Bid%5D.tsx#L276) uses a 60-second refresh interval on focus. [Accept](../../travel-buddy-standalone/src/hooks/useEventRsvp.ts#L192) refreshes on success and returns after an error. [Admission](../../travel-buddy-standalone/src/services/events.ts#L347) distinguishes a seat receipt from an uncertain result. Check the [state helper](../../travel-buddy-standalone/src/lib/waitlistState.ts) and [existing outcome tests](../../travel-buddy-standalone/src/hooks/__tests__/useEventRsvp.outcome.component.test.ts).
+- Limit edits to those four implementation files and focused Events client tests. Keep the API, migrations, notification creation, routing, other sheets, account work, RAB, Payments and performance harnesses untouched. Preserve ranking in shadow mode and live rescue off. Report any dependency outside this boundary.
+
+## Required proof
+
+1. Mount the real screen and hook. Start with one Going, two offers and a reduction from three to two. Cover the later guest returning by a saved invitation, immediate refocus inside 60 seconds, and the existing screen receiving a refusal after Accept. Model the actual response from [cut first](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/event-capacity-cut/combined/A18-cut-first.json). After refresh show the correct queue position and remove both the old expiry text and Accept action. Do not label a generic refusal as a capacity change without evidence.
+2. Run accept first and cut first, the earlier guest still eligible, expiry immediately before, at and after the deadline, closure, re-offer with a new deadline, and a raise without a new offer. Keep historical surplus A19 distinct from new cuts A18. Leave A17 and the frozen verdicts unchanged.
+3. Lose the response after server commitment, fail the next read, retry the read and race a stale refresh against a newer one. An uncertain POST must never be replayed automatically. Hold a pending or unconfirmed state until the current account and event have authoritative evidence. No false success, duplicate join signal, queue removal or actions leaking across navigation or account change.
+4. Keep normal detail caching for unrelated events. Measure requests on rapid focus changes and repeated taps. Exercise accessible error, retry, back and leave controls. Use the real state and admission helpers with the smallest necessary mocks.
+5. Return exact reproduction steps, failing tests before repair, focused test and repair patches, raw reruns, affected Events suites, type and mock checks, file hashes and any limits. If a case already works, record its evidence and leave it alone. Separate mounted results from native push and physical device checks.

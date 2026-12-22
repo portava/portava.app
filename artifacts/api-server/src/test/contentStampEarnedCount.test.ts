@@ -281,7 +281,7 @@ async function startServer(
       const port = (srv.address() as any).port as number;
       resolve({
         url:   `http://127.0.0.1:${port}`,
-        close: () => new Promise((r) => srv.close(r)),
+        close: () => new Promise<void>((resolve, reject) => srv.close(err => err ? reject(err) : resolve())),
       });
     });
   });

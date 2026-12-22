@@ -68,7 +68,7 @@ export interface PulsePost {
   canLike: boolean;
   canComment: boolean;
   canShare: boolean;
-  spanTags: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number }>;
+  spanTags: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number }>;
   spanHashtags: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number }>;
   /** Whether the authenticated viewer has bookmarked this post. */
   savedByMe: boolean;
@@ -90,6 +90,9 @@ export interface PulseResponse {
  */
 export async function getPulseData(opts: {
   city?: string;
+  /** 'destination' makes city and/or countryCode required filters on the posts. */
+  scope?: 'destination';
+  countryCode?: string;
   lat?: number | null;
   lng?: number | null;
   limit?: number;
@@ -114,6 +117,8 @@ export async function getPulseData(opts: {
     limit: String(opts.limit ?? 20),
   });
   if (opts.city) params.set('city', opts.city);
+  if (opts.scope) params.set('scope', opts.scope);
+  if (opts.countryCode) params.set('countryCode', opts.countryCode);
   if (opts.lat != null) params.set('lat', String(opts.lat));
   if (opts.lng != null) params.set('lng', String(opts.lng));
   if (opts.before) params.set('before', opts.before);

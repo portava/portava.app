@@ -370,6 +370,90 @@ describe("POST /rent-a-buddy/offers/:id/withdraw", () => {
   });
 });
 
+// ── 3b. One offer open on two devices (assignment 3, 2026-12-18) ─────────────
+
+describe("an offer answered on another device", () => {
+  const past = () => new Date(Date.now() - 60_000).toISOString(), future = () => new Date(Date.now() + 3_600_000).toISOString();
+  const seed = (status: string, expires_at = future()) => {
+    const request = { id: "req-1", traveler_id: TRAVELER, status: "open", city: "Lisbon", category: "city" };
+    world.tables.rent_buddy_requests = [request];
+    world.tables.blocks = [];
+    world.tables.rent_buddy_offers = [{ id: "off-1", request_id: "req-1", request, buddy_user_id: BUDDY_USER, buddy_profile_id: BUDDY_PROF, proposed_price_usd: 40, status, expires_at, accepted_booking_id: status === "accepted" ? BOOKING : null }];
+  };
+  const stored = () => world.tables.rent_buddy_offers[0];
+  const decline = (token = "t-traveler") => call("POST", "/api/rent-a-buddy/offers/off-1/decline", token, {});
+  const withdraw = () => call("POST", "/api/rent-a-buddy/offers/off-1/withdraw", "t-buddy", {});
+
+  it("declines a pending offer, and a retry after a lost reply is the same answer", async () => {
+    seed("pending");
+    assert.equal((await decline()).status, 200);
+    assert.equal(stored().status, "declined");
+    const again = await decline();
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(stored().status, "declined");
+  });
+
+  for (const status of ["accepted", "withdrawn", "expired"]) {
+    it(`a stale Decline leaves an ${status} offer alone and names its current state`, async () => {
+      seed(status);
+      const r = await decline();
+      assert.equal(stored().status, status);
+      assert.equal(r.status, 409, JSON.stringify(r.body));
+      assert.equal(r.body.error, "invalid_transition");
+      assert.equal(r.body.currentStatus, status);
+    });
+  }
+
+  it("a retried Withdraw after a lost reply is confirmed, not reported as answered", async () => {
+    seed("pending");
+    assert.equal((await withdraw()).status, 200);
+    const again = await withdraw();
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(stored().status, "withdrawn");
+  });
+
+  it("Withdraw after a Decline still refuses", async () => {
+    seed("declined");
+    const r = await withdraw();
+    assert.equal(r.status, 409);
+    assert.equal(r.body.currentStatus, "declined");
+    assert.equal(stored().status, "declined");
+  });
+
+  it("only the traveller may decline", async () => {
+    seed("pending");
+    assert.equal((await decline("t-other")).status, 403);
+    assert.equal(stored().status, "pending");
+  });
+
+  it("an offer past its deadline is never listed as pending, before the sweeper reaches it", async () => {
+    seed("pending", past());
+    const mine = await call("GET", "/api/rent-a-buddy/me/offers", "t-buddy");
+    const theirs = await call("GET", "/api/rent-a-buddy/requests/req-1/offers", "t-traveler");
+    assert.deepEqual([mine.body.offers[0].status, theirs.body.offers[0].status], ["expired", "expired"]);
+    assert.equal(stored().status, "pending", "a read never writes");
+  });
+
+  it("a live or already answered offer keeps its stored status", async () => {
+    for (const [status, at] of [["pending", future()], ["accepted", past()], ["withdrawn", past()]] as const) {
+      seed(status, at);
+      assert.equal((await call("GET", "/api/rent-a-buddy/me/offers", "t-buddy")).body.offers[0].status, status);
+    }
+  });
+
+  it("an unreadable offer, request or block list is never reported as missing, refused or empty", async () => {
+    seed("pending");
+    world.errors.rent_buddy_offers = { select: { message: "simulated" } };
+    assert.equal((await decline()).status, 503);
+    assert.equal((await withdraw()).status, 503);
+    world.errors = { rent_buddy_requests: { select: { message: "simulated" } } };
+    assert.equal((await call("GET", "/api/rent-a-buddy/requests/req-1/offers", "t-traveler")).status, 503);
+    world.errors = { blocks: { select: { message: "simulated" } } };
+    const r = await call("GET", "/api/rent-a-buddy/requests/req-1/offers", "t-traveler");
+    assert.deepEqual([r.status, r.body], [200, { offers: [], unavailable: true }]);
+  });
+});
+
 // ── 4. Admin reads: a failed read is not an empty queue ───────────────────────
 
 describe("admin reads surface a failed read", () => {

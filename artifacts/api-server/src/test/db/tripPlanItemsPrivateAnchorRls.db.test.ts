@@ -210,3 +210,7 @@ describe("3972: a private plan item through plan_items_select, and the grant lif
     assert.equal(grantsAfter(`UPDATE public.trip_plan_items SET title = 'Casa Segreta II' WHERE id = '${stay}';`), "1");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trip_plan_items");

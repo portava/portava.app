@@ -1,4 +1,4 @@
-import { getThreadMessages, resumeThreadMessages, sendTyping } from '../messaging.ts';
+import { getMessagePermission, sendMessageRequest, getIncomingMessageRequests, getOutgoingRequestStatus, acceptMessageRequest, declineMessageRequest, cancelMessageRequest, getMyThreads, getThreadMessages, resumeThreadMessages, sendTyping, retryTranslation } from '../messaging.ts';
 import { realCryptoPort } from '../../lib/e2ee/realPort.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken } from './observedOwnerSessionFixture.ts';
 import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
@@ -50,4 +50,66 @@ it('typing binds the expected viewer and sends no presence for another account',
  await sendTyping('thread',true,'owner-b');expect(global.fetch).not.toHaveBeenCalled();
  await sendTyping('thread',true,'owner-a');expect(global.fetch).toHaveBeenCalledTimes(1);
  expect(global.fetch).toHaveBeenCalledWith('https://api.test/api/threads/thread/typing',expect.objectContaining({method:'POST',body:JSON.stringify({typing:true})}));
+});
+
+it('withholds historical live payloads from inbox, conversation, group chat, replies and reconnect', async () => {
+  const body = JSON.stringify({ type: 'live_reference', subject: { type: 'place', name: 'private venue' }, claims: [] });
+  const live = { ...row, ciphertext: null, msgType: 'card', subtype: 'live_reference', body, originalBody: body, displayBody: body };
+  const reply = { ...row, id: 'two', ciphertext: null, replyToId: 'one', replyToBody: body };
+  global.fetch = jest.fn(async (url) => ({ok:true,status:200,json:async()=>String(url).includes('/me/threads')
+    ? { threads: [{ id:'thread', lastMessagePreview: live }] } : { messages:[live,reply] }} as unknown as Response));
+  const results = await Promise.all([getMyThreads(), getThreadMessages('thread'), getThreadMessages('thread', undefined, 'group_chat'), resumeThreadMessages('thread', 0)]);
+  expect(results.every(r => r.ok)).toBe(true);
+  expect(JSON.stringify(results)).not.toContain('private venue');
+  expect(results[1].data?.messages.map(m => m.id)).toEqual(['one','two']);
+  expect(results[1].data?.messages[0].body).toBe('Shared a live update.');
+});
+
+it('discards an inbox read completed under a different session for the same viewer', async () => {
+  let finish!: () => void;
+  global.fetch = jest.fn(async () => ({
+    ok: true, status: 200,
+    json: () => new Promise(resolve => { finish = () => resolve({ threads: [{ id: 'private' }] }); }),
+  } as unknown as Response));
+  const request = getMyThreads();
+  for (let i = 0; i < 300 && !finish; i++) await Promise.resolve();
+  expect(finish).toBeDefined();
+  seedObservedOwnerSession('owner-a', 'replacement-session');
+  finish();
+  expect(await request).toMatchObject({ ok: false, data: null, errorKind: 'unauthenticated' });
+});
+
+it('never dispatches for another viewer or accepts a retry receipt from a retired login', async () => {
+  expect(await retryTranslation('msg', 'owner-b')).toMatchObject({ ok: false, errorKind: 'unauthenticated' });
+  expect(global.fetch).not.toHaveBeenCalled();
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  let started = false;
+  global.fetch = jest.fn(async () => {
+    started = true;
+    await gate;
+    return { ok: true, status: 202, json: async () => ({ status: 'retry_queued', messageId: 'msg' }) } as Response;
+  });
+  const request = retryTranslation('msg', 'owner-a');
+  for (let i = 0; i < 300 && !started; i++) await Promise.resolve();
+  expect(started).toBe(true);
+  seedObservedOwnerSession('owner-a', 'replacement-session');
+  finish();
+  expect(await request).toMatchObject({ ok: false, data: null, errorKind: 'unauthenticated' });
+});
+
+it.each([
+  ['permission', () => getMessagePermission('peer')], ['send', () => sendMessageRequest('peer','private')],
+  ['incoming', () => getIncomingMessageRequests()], ['outgoing', () => getOutgoingRequestStatus('peer')],
+  ['accept', () => acceptMessageRequest('request')], ['decline', () => declineMessageRequest('request')],
+  ['cancel', () => cancelMessageRequest('request')],
+] as const)('discards %s when the account changes during the response body', async (_label, read) => {
+  let resolve!: (r: unknown) => void;
+  global.fetch = jest.fn(async () => ({ok:true,status:200,json:() => new Promise(r => { resolve = r; })} as unknown as Response));
+  const work = read();
+  for (let i=0; i<100 && !resolve; i++) await Promise.resolve();
+  expect(resolve).toBeDefined();
+  setDiscoveryViewerFromSession('owner-b'); seedObservedOwnerSession('owner-b','session-b');
+  resolve({requestId:'request',threadId:'thread',requests:[{previewText:'private'}]});
+  expect(await work).toMatchObject({ok:false,data:null,errorKind:'unauthenticated'});
 });

@@ -128,6 +128,8 @@ interface StampsTabProps {
   dataTotal?: number;
   /** True while the parent pipeline is fetching the next page. */
   dataLoadingMore?: boolean;
+  dataLoading?: boolean;
+  dataError?: 'initial' | 'more' | null;
   /** Parent pipeline's load-more (guards itself: in-flight + total sentinel). */
   onLoadMore?: () => void;
   /** Propagate a stamp edit (e.g. visibility change) back to the parent store. */
@@ -136,21 +138,30 @@ interface StampsTabProps {
   onRetry?: () => void;
 }
 
-export function StampsTab({
-  stamps: _legacyStamps = [], viewingUsername, viewingUserId, isOwner = false, loadMoreRef,
-  data, dataTotal, dataLoadingMore, onLoadMore, onStampUpdated, onRetry,
+export function StampsTab(props: StampsTabProps) {
+  const { blockedIds, blockerIds } = useBlockedIds();
+  const { viewingUserId, viewingUsername, isOwner, data } = props;
+  if (viewingUserId && (blockedIds.has(viewingUserId) || blockerIds.has(viewingUserId))) return null;
+
+  // Retire the collection, its pending reads and any open detail together.
+  // A returning profile must load again, even if the handle is unchanged.
+  const scope = JSON.stringify([viewingUserId, viewingUsername, !!isOwner, data !== undefined]);
+  return <StampCollection key={scope} {...props} />;
+}
+
+function StampCollection({
+  viewingUsername, isOwner = false, loadMoreRef,
+  data, dataTotal, dataLoadingMore, dataLoading, dataError, onLoadMore, onStampUpdated, onRetry,
 }: StampsTabProps) {
   // External mode: parent owns fetching/pagination; this tab is render-only.
   const external = data !== undefined;
-  // All hooks must be declared before any early return (Rules of Hooks).
   const router = useRouter();
-  const { blockedIds, blockerIds } = useBlockedIds();
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
   const [allStamps, setAllStamps]     = useState<PassportStampNew[]>([]);
   const [loading, setLoading]         = useState(true);
   const [error, setError]             = useState<string | null>(null);
   const [category, setCategory]       = useState<StampCategory>('');
-  const [selected, setSelected]       = useState<PassportStampNew | null>(null);
+  const [selectedId, setSelectedId]   = useState<string | null>(null);
   const [progress, setProgress]       = useState<StampProgress | null>(null);
   const [milestones, setMilestones]   = useState<PassportMilestone[]>([]);
   // Showcase: null = feature flag off (no UI change), [] = flag on but empty,
@@ -163,6 +174,7 @@ export function StampsTab({
   const allStampsRef   = React.useRef<PassportStampNew[]>([]);
   const serverTotalRef = React.useRef(0);
   const loadingMoreRef = React.useRef(false);
+  const endMeasured = React.useRef(false);
 
   const load = useCallback(async () => {
     if (external) return; // parent pipeline owns the data
@@ -229,71 +241,66 @@ export function StampsTab({
         return next;
       });
     }
-    setSelected((prev) => prev?.id === updated.id ? updated : prev);
   }, [external, onStampUpdated]);
 
-  // If either party has blocked the other, hide the section entirely.
-  // Computed after hooks so hook order is stable across renders.
-  const isBlocked = Boolean(viewingUserId && (blockedIds.has(viewingUserId) || blockerIds.has(viewingUserId)));
-
   useEffect(() => {
-    if (isBlocked) return;
     load();
-  }, [load, isBlocked]);
+  }, [load]);
 
   // Expose loadMore to the parent scroll container. In external mode this is
   // the parent pipeline's own load-more, so scrolling triggers exactly one
   // paged request per page (single fetch pipeline).
   useEffect(() => {
-    if (isBlocked) return;
-    if (!loadMoreRef) return;
-    loadMoreRef.current = external ? (onLoadMore ?? null) : loadMore;
+    if (!loadMoreRef || viewingUsername) return;
+    // After a failed page, scrolling must not trigger a retry loop.
+    if (external && (dataError || dataLoading || dataLoadingMore || data.length >= (dataTotal ?? 0))) return;
+    const next = external ? onLoadMore : loadMore;
+    loadMoreRef.current = next ? () => { if (endMeasured.current) next(); } : null;
     return () => { loadMoreRef.current = null; };
-  }, [loadMoreRef, loadMore, external, onLoadMore, isBlocked]);
+  }, [loadMoreRef, loadMore, external, onLoadMore, viewingUsername, dataError, dataLoading, dataLoadingMore, data, dataTotal]);
 
   useEffect(() => {
-    if (isBlocked) return;
     if (!isOwner || viewingUsername) return;
     getMyProgress().then((res) => { if (res.ok) setProgress(res.data); }).catch(() => {});
-  }, [isOwner, viewingUsername, isBlocked]);
+  }, [isOwner, viewingUsername]);
 
   useEffect(() => {
-    if (isBlocked) return;
     if (!isOwner || viewingUsername) return;
     getPassportStats().then((res) => {
       if (res.ok) {
         setMilestones(res.data.milestones ?? []);
       }
     }).catch(() => {});
-  }, [isOwner, viewingUsername, isBlocked]);
+  }, [isOwner, viewingUsername]);
 
   // Fetch showcase on mount for the owner's own passport only.
   // external mode is intentionally NOT excluded — the main passport tab mounts
   // StampsTab with data={stampsNew} (external=true) and still needs showcase.
   useEffect(() => {
-    if (isBlocked) return;
     if (!isOwner || viewingUsername) return;
     getMyShowcase().then((result) => { setShowcase(result); }).catch(() => {});
-  }, [isOwner, viewingUsername, isBlocked]);
-
-  if (isBlocked) return null;
+  }, [isOwner, viewingUsername]);
 
   // Effective values — external mode reads the parent-owned pipeline.
   const effStamps      = external ? data! : allStamps;
-  const effLoading     = external ? false : loading;
-  const effError       = external ? null : error;
+  const effLoading     = external ? !!dataLoading : loading;
+  const effError       = external ? (dataError === 'initial' ? 'Could not load stamps.' : null) : error;
   const effLoadingMore = external ? !!dataLoadingMore : loadingMore;
   const effTotal       = external ? Math.max(dataTotal ?? 0, data!.length) : serverTotal;
 
-  const displayed = effStamps.filter((s) => {
-    if (viewingUsername && (s.isRevoked || s.visibility === 'private')) return false;
-    return matchesCategory(s, category);
-  });
+  // A detail follows the same audience rules as the grid, including after
+  // edits or withdrawal. The owner's showcase can span multiple categories.
+  const available = viewingUsername
+    ? effStamps.filter((s) => !s.isRevoked && s.visibility !== 'private')
+    : effStamps;
+  const selected = selectedId === null ? null : available.find((s) => s.id === selectedId) ?? null;
+  useEffect(() => {
+    if (selectedId !== null && !selected) setSelectedId(null);
+  }, [selectedId, selected]);
+  const displayed = available.filter((s) => matchesCategory(s, category));
 
   // Featured: the most recently earned stamp in the current view, shown as a
   // full-width card above the grid (and excluded from the grid below).
-  // Plain computation (not useMemo): this component has an early return above,
-  // so adding hooks below it would break the Rules of Hooks.
   const featured = displayed.length > 0
     ? displayed.reduce((best, s) => ((s.earnedAt ?? '') > (best.earnedAt ?? '') ? s : best), displayed[0])
     : null;
@@ -304,7 +311,7 @@ export function StampsTab({
   const gridStamps = (featured && displayed.length > 1) ? displayed.filter((s) => s.id !== featured.id) : displayed;
 
   const totalCount = viewingUsername
-    ? effStamps.filter((s) => !s.isRevoked && s.visibility !== 'private').length
+    ? available.length
     : Math.max(effTotal, effStamps.length);
 
   const emptyTitle = category
@@ -394,11 +401,7 @@ export function StampsTab({
         showcase.length > 0 ? (
           <StampShowcaseRow
             items={showcase}
-            onPress={(item) => {
-              // Find the corresponding PassportStampNew to open the detail modal.
-              const match = effStamps.find((s) => s.id === item.userStampId);
-              if (match) setSelected(match);
-            }}
+            onPress={(item) => setSelectedId(item.userStampId)}
             onEdit={() => setShowCuration(true)}
           />
         ) : (
@@ -427,7 +430,7 @@ export function StampsTab({
               if (isPlaceContributor && placeContributorId) {
                 router.push(`/place/${placeContributorId}` as any);
               } else {
-                setSelected(featured);
+                setSelectedId(featured.id);
               }
             }}
             accessibilityRole="button"
@@ -435,6 +438,7 @@ export function StampsTab({
           >
             <UniversalStampArtwork
               activeArtworkUrl={featured.activeArtworkUrl}
+              thumbnailUrl={featured.thumbnailUrl}
               stamp={legacy}
               size={72}
               showPendingLabel={false}
@@ -460,6 +464,7 @@ export function StampsTab({
           page; all other stamps open the detail modal. */}
       <StampGrid
         stamps={gridStamps}
+        endMeasured={loadMoreRef ? endMeasured : undefined}
         loading={effLoading}
         error={effError}
         isOwner={isOwner}
@@ -469,7 +474,7 @@ export function StampsTab({
           if (pid) {
             router.push(`/place/${pid}` as any);
           } else {
-            setSelected(s);
+            setSelectedId(s.id);
           }
         }}
         emptyTitle={emptyTitle}
@@ -483,12 +488,22 @@ export function StampsTab({
         </View>
       )}
 
+      {/* A short filtered collection may have no scroll range. */}
+      {external && isOwner && !viewingUsername && onLoadMore && !effLoading && !effLoadingMore &&
+        !effError && effStamps.length < effTotal && (
+          <Pressable accessibilityRole="button" onPress={onLoadMore} style={styles.loadingMore}>
+            <Text style={{ ...t.bodyStrong, color: color.signal }}>
+              {dataError === 'more' ? 'Retry loading more stamps' : 'Load more stamps'}
+            </Text>
+          </Pressable>
+        )}
+
       {/* Detail modal */}
       <StampDetailModal
         stamp={selected}
         isOwner={isOwner}
         visible={selected !== null}
-        onClose={() => setSelected(null)}
+        onClose={() => setSelectedId(null)}
         onStampUpdated={handleStampUpdated}
         username={viewingUsername ?? null}
       />

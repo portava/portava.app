@@ -19,10 +19,10 @@ import { fileURLToPath } from "node:url";
 import { HAVE_DB, psql } from "./localDb.js";
 import {
   isAssertionOnlyDoBlock,
-  isPreconditionDoBlock,
+  isPreconditionDoBlock, planPostconditionAmendments,
   supersededPostconditionFiles,
   topLevelStatements,
-} from "../../scripts/lib/migrationSqlBlocks.js";
+} from "../../scripts/lib/migrationSqlBlocks.js"; import { POSTCONDITION_AMENDMENTS } from "../../scripts/lib/postconditionAmendments.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIG = resolve(__dir, "../../migrations");
@@ -47,7 +47,10 @@ describe("certify:migrations stage 4 — every supersession declaration, at the 
       const failed = old.map((b) => psql(b)).filter((r) => r.status !== 0);
       assert.ok(failed.length > 0, `every postcondition of ${file} passes at the chain end, so ${by}'s declaration hides nothing; remove it`);
       for (const r of failed) assert.match(r.stderr, /FAILED/, `${file} failed for a reason other than its own assertion:\n${r.stderr}`);
-      const own = postconditions(by);
+      // As certify sends them: 3801's own block is amended in turn by 4399.
+      const plan = planPostconditionAmendments({ files: [by], applied: new Set(readdirSync(MIG)), amendments: POSTCONDITION_AMENDMENTS, sqlOf });
+      assert.deepEqual(plan.refused, []);
+      const own = plan.blocks.map((b) => b.text);
       assert.ok(own.length > 0, `${by} has no re-runnable postcondition`);
       for (const b of own) {
         const r = psql(b);

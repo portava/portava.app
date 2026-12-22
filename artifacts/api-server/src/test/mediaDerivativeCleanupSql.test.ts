@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { retryFailedMediaPurges } from "../services/media/MediaLifecycleService.js";
 import { AdaptiveOrphanReconciler } from "../services/media/AdaptiveOrphanReconciler.js";
-import { AdaptiveArtifacts } from "../lib/media/adaptive/artifacts.js";
+import { AdaptiveArtifacts } from "../lib/media/adaptive/artifacts.js"; import { OBJECT_MISSING, storedKey } from "./helpers/storageAddress.js";
 
 test("offline PostgreSQL cleanup CAS, role boundary, generation trigger and hard-delete FK cascade", { skip: !process.env.MEDIA_CLEANUP_PGLITE_MODULE }, async () => {
   const { PGlite } = await import(process.env.MEDIA_CLEANUP_PGLITE_MODULE!);
@@ -72,10 +72,10 @@ test("offline PostgreSQL cleanup CAS, role boundary, generation trigger and hard
       return database.query(`SELECT public.${identifier(name)}(${entries.map(([key], index) => `${identifier(key)} => $${index + 1}`).join(",")}) AS result`, entries.map(([, value]) => value))
         .then((answer: any) => ({ data: normalize(answer.rows[0].result), error: null }), (error: unknown) => ({ data: null, error }));
     },
-    storage: { from: (bucket: string) => ({
-      async info(path: string) {
+    storage: { getBucket: async (id: string) => ({ data: { id, public: false }, error: null }), from: (bucket: string) => ({
+      async info(given: string) { const path = storedKey(given);
         try {const current=await stat(join(root,path));return {data:{id:asset,version:"synthetic",bucketId:bucket,name:path,size:current.size},error:null};}
-        catch(error:any) {if(error.code!=="ENOENT")throw error;return {data:null,error:{status:404,statusCode:"NoSuchKey"}};}
+        catch(error:any) {if(error.code!=="ENOENT")throw error;return {data:null,error:OBJECT_MISSING};}
       },
       async remove(paths: string[]) {
       removeCalls++;

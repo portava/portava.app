@@ -58,9 +58,9 @@ export async function reportMedia(
   mediaId: string,
   reason: string,
   notes?: string,
-  opts?: { signal?: AbortSignal },
+  opts?: { signal?: AbortSignal; sourceType?: 'post' | 'gem' },
 ): Promise<MediaActionResult> {
-  return call('POST', `/api/media/${encodeURIComponent(mediaId)}/report`, { reason, notes }, opts?.signal);
+  return call('POST', `/api/media/${encodeURIComponent(mediaId)}/report`, { reason, notes, sourceType: opts?.sourceType }, opts?.signal);
 }
 
 // ── Owner: visibility change ──────────────────────────────────────────────────
@@ -88,9 +88,9 @@ export async function deleteMedia(mediaId: string): Promise<MediaActionResult> {
 
 // ── Not Interested / Hide ─────────────────────────────────────────────────────
 
-export async function hideMedia(mediaId: string): Promise<MediaActionResult> {
+export async function hideMedia(mediaId: string, sourceType?: 'post' | 'gem'): Promise<MediaActionResult> {
   return call('POST', `/api/media/${encodeURIComponent(mediaId)}/report`, {
-    reason: 'not_interested',
+    reason: 'not_interested', sourceType,
   });
 }
 

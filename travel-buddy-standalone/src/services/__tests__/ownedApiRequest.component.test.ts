@@ -1,3 +1,4 @@
+import { getCrewCall, getEventRoom, joinCall, endCall, startGroupCall, getActiveCall, leaveCall, removeParticipant, setParticipantRole } from '../calls.ts';
 // NOTE: SDK transport only; real observer, token checks and HTTP implementation run.
 jest.mock('../../lib/supabase.ts', () => {
   const listeners = new Set();
@@ -5,6 +6,14 @@ jest.mock('../../lib/supabase.ts', () => {
 });
 import { addComment, editComment, deleteComment, likeComment } from '../postEngagement.ts';
 import { readLiveComments, readLiveReplies } from '../commentActivity.ts';
+import { acceptRequest, declineRequest, cancelRequest } from '../requests.ts';
+import { acceptTripInvite, declineTripInvite, getPendingTripInvites, updateTrip } from '../trips.ts';
+import { acceptTripInvite as acceptFromFriends } from '../friends.ts';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { usePendingTripInvites } from '../../hooks/useBackend.ts';
+import { rsvpEvent, acceptWaitlistOffer, deleteDraft, listEvents, readEventBookmarks, saveEvent, selfCheckIn, unsaveEvent } from '../events.ts';
+import { blockUser } from '../blocks.ts';
+import { leaveThread } from '../messaging.ts';
 import { fetchOwnedApi } from '../ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
@@ -36,6 +45,76 @@ for (const name of ['account', 'session'] as const) {
     expect(await result).toBeNull(); expect(fetchMock).not.toHaveBeenCalled();
   });
 }
+it.each(['block', 'leave'])('stops a conversation %s if login changes during token lookup', async action => {
+  const pending = deferred<unknown>();
+  sdk(() => pending.promise);
+  const attempt = action === 'block' ? blockUser('other') : leaveThread('thread');
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b', 'session-b'));
+  pending.resolve(tokenReply());
+  expect((await attempt).ok).toBe(false);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it.each(['block', 'leave'])('accepts a conversation %s for the same signed-in owner', async action => {
+  if (action === 'block') fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({
+    blocked: true, userId: 'other', cleanup: { complete: false, residual: ['thread'] },
+  }) });
+  const result = action === 'block' ? await blockUser('other') : await leaveThread('thread');
+  expect(result.ok).toBe(true);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/api/' +
+    (action === 'block' ? 'users/other/block' : 'threads/thread/leave'));
+});
+
+it.each([{ blocked: true, userId: 'stranger' }, { blocked: false, userId: 'other' }, { ok: true }])(
+  'refuses to report a block with the wrong receipt %p', async body => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => body });
+    expect((await blockUser('other')).ok).toBe(false);
+  });
+
+it('does not report departure from an indeterminate response', async () => {
+  fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ok: false }) });
+  expect((await leaveThread('thread')).ok).toBe(false);
+});
+
+it('sends only the changed title and requires an acknowledgement for the edited trip', async () => {
+  const target = { viewerId:'owner-a', isCurrent: () => true };
+  const reply = (id:string) => ({ ok:true, status:200, json: async () => ({ id, title:'Lisboa', owner_id:'owner-a' }) });
+  fetchMock.mockResolvedValueOnce(reply('trip-a')).mockResolvedValueOnce(reply('trip-b'));
+  expect((await updateTrip('trip-a', { title:'Lisboa' }, target))?.id).toBe('trip-a');
+  expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ title:'Lisboa' });
+  expect(await updateTrip('trip-a', { title:'Lisboa' }, target)).toBeNull();
+});
+it.each<[Parameters<typeof updateTrip>[1], string]>([
+  [{ startDate: null, endDate: null }, '{"startDate":null,"endDate":null}'],
+  [{ startDate: '2027-01-10', endDate: null }, '{"startDate":"2027-01-10","endDate":null}'],
+  [{ title: 'Lisboa' }, '{"title":"Lisboa"}'],
+])('an editor save puts cleared trip dates on the wire as null and omits untouched ones: %j', async (patch, wire) => {
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 'trip-a', title: 'Lisboa', owner_id: 'owner-a', start_date: patch.startDate ?? null, end_date: null }) });
+  const saved = await updateTrip('trip-a', patch, { viewerId: 'owner-a' });
+  expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'PATCH', body: wire });
+  expect(saved).toMatchObject({ startDate: patch.startDate ?? null, endDate: null });
+});
+it('a refused clear is not reported as saved, and the retry sends the same nulls', async () => {
+  const clear = { startDate: null, endDate: null };
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 'trip-a', owner_id: 'owner-a', start_date: null, end_date: null }) });
+  expect(await updateTrip('trip-a', clear, { viewerId: 'owner-a' })).toBeNull();
+  expect((await updateTrip('trip-a', clear, { viewerId: 'owner-a' }))?.id).toBe('trip-a');
+  expect(fetchMock.mock.calls.map(call => JSON.parse(call[1].body))).toEqual([clear, clear]);
+});
+it('refuses editor saves for a different viewer or retired form, including changes during refresh', async () => {
+  const patch = { title:'Owner draft' };
+  await expect(updateTrip('trip-a', patch, { viewerId:'owner-b' })).resolves.toBeNull();
+  await expect(updateTrip('trip-a', patch, { viewerId:'owner-a', isCurrent: () => false })).resolves.toBeNull();
+  const pending = deferred<unknown>();
+  sdk(() => pending.promise);
+  const saving = updateTrip('trip-a', patch, { viewerId:'owner-a' }).catch(() => null);
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a', 'session-b'));
+  pending.resolve(tokenReply());
+  expect(await saving).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
 it('rejects response decoding after session replacement', async () => {
   const pending = deferred<unknown>(); fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => pending.promise });
   const response = await fetchOwnedApi('/api/test'); const result = response.json().catch(() => null);
@@ -134,6 +213,416 @@ for (const target of ['comments', 'replies'] as const) {
     for (let i = 0; i < 20; i++) await Promise.resolve();
     active = false; body.resolve({ok: true, [target]: [commentRow]});
     expect(await pending).toEqual({ok: false, denied: false});
+  });
+}
+
+
+describe('recovering trip invitation responses', () => {
+  const rev='a'.repeat(64);
+  const reply=(data:unknown,status=200)=>({ok:status===200,status,json:async()=>data});
+  const headers=()=>fetchMock.mock.lastCall[1].headers;
+  it('uses the same reviewed key after losing a response and moving between screens',async()=>{
+    fetchMock.mockRejectedValueOnce(new Error('Network request failed'));
+    const lost=await acceptRequest('trip_invite','trip',{invitationRevision:rev});
+    expect(lost.ok).toBe(false);
+    const key=headers()['Idempotency-Key'];
+    expect(key).toBe('invitation-accept-'+rev);
+    expect(headers()['X-Trip-Invitation-Revision']).toBe(rev);
+    const accepted=reply({tripId:'trip',status:'accepted',role:'member'});
+    fetchMock.mockResolvedValue(accepted);
+    await acceptTripInvite('trip',rev);
+    expect(headers()['Idempotency-Key']).toBe(key);
+    expect((await acceptFromFriends('trip',rev)).ok).toBe(true);
+    expect(headers()['Idempotency-Key']).toBe(key);
+    await acceptTripInvite('trip','b'.repeat(64));
+    expect(headers()['Idempotency-Key']).not.toBe(key);
+    fetchMock.mockResolvedValue(reply({tripId:'trip',status:'declined'}));
+    await declineTripInvite('trip',rev);
+    const decline=headers()['Idempotency-Key'];
+    expect(decline).not.toBe(key);
+    expect((await declineRequest('trip_invite','trip',{invitationRevision:rev})).ok).toBe(true);
+    expect(headers()['Idempotency-Key']).toBe(decline);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+  it('requires an exact acknowledgement and preserves the expired invitation signal',async()=>{
+    fetchMock.mockResolvedValue(reply({tripId:'other',status:'accepted',role:'member'}));
+    await expect(acceptTripInvite('trip',rev)).rejects.toThrow('confirm');
+    fetchMock.mockResolvedValue(reply({tripId:'trip',status:'accepted',role:'member'}));
+    expect((await acceptRequest('trip_invite','trip',{invitationRevision:rev})).ok).toBe(false);
+    const cancel=()=>cancelRequest('trip_invite','trip',{inviteeId:'guest',invitationRevision:rev});
+    fetchMock.mockResolvedValue(reply({tripId:'trip',status:'cancelled',inviteeId:'other'}));
+    expect((await cancel()).ok).toBe(false);
+    fetchMock.mockResolvedValue(reply({tripId:'trip',status:'cancelled',inviteeId:'guest'}));
+    expect((await cancel()).ok).toBe(true);
+    expect(headers()['Idempotency-Key']).toBe('invitation-cancel-'+rev);
+    expect(JSON.parse(fetchMock.mock.lastCall[1].body)).toEqual({inviteeId:'guest'});
+    expect((await cancelRequest('trip_invite','trip|guest',{invitationRevision:rev})).ok).toBe(true);
+    expect(fetchMock.mock.lastCall[0]).toBe('https://api.test/api/me/requests/trip_invite/trip/cancel');
+    const count=fetchMock.mock.calls.length;
+    for (const id of ['trip|other','trip|','trip|guest|other']) {
+      expect((await cancelRequest('trip_invite',id,{inviteeId:'guest',invitationRevision:rev})).ok).toBe(false);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(count);
+    fetchMock.mockResolvedValue(reply({error:'gone'},410));
+    await expect(acceptTripInvite('trip',rev)).rejects.toMatchObject({code:'gone'});
+  });
+  it('does not start a stale request or publish a pending response after account replacement',async()=>{
+    await expect(acceptTripInvite('trip',rev,()=>false)).rejects.toThrow();
+    await expect(acceptTripInvite('trip','bad')).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+    const decoding=deferred<void>();
+    const pending=deferred<unknown>();
+    fetchMock.mockResolvedValue({ok:true,status:200,json:()=>{decoding.resolve();return pending.promise;}});
+    const accept=acceptTripInvite('trip',rev).then(()=>true,()=>false);
+    await decoding.promise;
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b','session-b'));
+    pending.resolve({tripId:'trip',status:'accepted',role:'member'});
+    expect(await accept).toBe(false);
+  });
+  it('discards a delayed invitation list after a same-account session replacement',async()=>{
+    const pending=deferred<unknown>();
+    const decoding=deferred<void>();
+    fetchMock.mockResolvedValue({ok:true,status:200,json:()=>{decoding.resolve();return pending.promise;}});
+    const list=getPendingTripInvites().catch(()=>null);
+    await decoding.promise;
+    emitObservedAuthEvent('SIGNED_IN',observedOwnerSession('owner-a','session-b'));
+    pending.resolve({invites:[{tripId:'private'}]});
+    expect(await list).toBeNull();
+  });
+});
+
+
+it('keeps the latest trip invitation list and clears it on session change',async()=>{
+  const first=deferred<void>();
+  const prior=deferred<unknown>();
+  fetchMock.mockResolvedValueOnce({ok:true,status:200,json:()=>{first.resolve();return prior.promise;}});
+  const view=await renderHook(()=>usePendingTripInvites());
+  await first.promise;
+  fetchMock.mockResolvedValueOnce({ok:true,status:200,json:async()=>({invites:[{tripId:'replacement'}]})});
+  await act(async()=>{await view.result.current.reload();});
+  const snapshot=view.result.current;
+  expect(snapshot.invites.map(i=>i.tripId)).toEqual(['replacement']);
+  await act(async()=>{prior.resolve({invites:[{tripId:'old'}]});});
+  expect(view.result.current.invites.map(i=>i.tripId)).toEqual(['replacement']);
+  await act(async()=>{emitObservedAuthEvent('SIGNED_OUT',null);});
+  await waitFor(()=>expect(view.result.current.invites).toEqual([]));
+  expect(snapshot.isCurrent()).toBe(false);
+  await view.unmount();
+});
+
+it('binds event saves, removal and draft discard to the initiating session and confirmed response', async () => {
+  const context = { owner: captureMessagingOwnerRequest()! };
+  const updated = '2026-10-01T12:30:00.123456Z';
+  expect((await deleteDraft('one', updated, context)).ok).toBe(true);
+  expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/events/drafts/one', expect.objectContaining({
+    method: 'DELETE', cache: 'no-store', headers: expect.objectContaining({ 'x-event-draft-revision': updated }),
+  }));
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) });
+  expect((await deleteDraft('one', updated, context)).ok).toBe(false);
+  expect((await saveEvent('market', undefined, context)).ok).toBe(true);
+  expect((await unsaveEvent('market', context)).ok).toBe(true);
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a','session-b'));
+  expect((await deleteDraft('one', updated, context)).ok).toBe(false);
+  expect((await saveEvent('market', undefined, context)).ok).toBe(false);
+  expect((await unsaveEvent('market', context)).ok).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+});
+
+it('nearby pagination cannot resend coordinates after a session change during decoding', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => {
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b','session-b'));
+    return { events: Array.from({ length: 50 }, () => ({ startsAt: '2000-01-01T00:00:00Z' })) };
+  } });
+  const result = await listEvents({ nearLat: 12, nearLng: 21 }, { owner });
+  expect(result.ok).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('keeps bookmark batches owner-bound and refuses unexpected, ambiguous or late status replies', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  const read = () => readEventBookmarks(['market', 'fair'], { owner });
+  const row = { id: 'market', saved: true };
+  for (const bookmarks of [[row, row], [{ ...row, id: 'elsewhere' }], [{ ...row, saved: 'false' }], null]) {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ bookmarks }) });
+    expect(await read()).toBeNull();
+  }
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ bookmarks: [row] }) });
+  expect(await read()).toEqual(new Map([['market', true]]));
+  expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/events/saved/status', expect.objectContaining({
+    method: 'POST', cache: 'no-store', body: JSON.stringify({ ids: ['market', 'fair'] }),
+  }));
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => {
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a','session-b'));
+    return { bookmarks: [row] };
+  } });
+  expect(await read()).toBeNull();
+  expect(await read()).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(6);
+});
+
+const arrival = '2026-10-01T18:00:00.123456+00:00';
+const attendance = { event_id: 'market', user_id: 'owner-a', checked_in_at: arrival };
+const attended = { id: 'market', myAttendanceState: attendance };
+it.each([
+  [attended, true],
+  [{ ...attended, locked: true }, false],
+  [{ ...attended, isPrivate: true }, false],
+  [{ ...attended, id: 'fair' }, false],
+  [{ ...attended, myAttendanceState: { ...attendance, user_id: 'owner-b' } }, false],
+  [{ ...attended, myAttendanceState: { ...attendance, event_id: 'other' } }, false],
+  [{ ...attended, myAttendanceState: { ...attendance, checked_in_at: '1' } }, false],
+  [{ ...attended, myAttendanceState: null }, false],
+] as const)('reconciles lost check-in replies with only the initiating attendee and event %#', async (detail, accepted) => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockRejectedValueOnce(new Error('lost reply'))
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => detail });
+  const result = await selfCheckIn('market', { owner });
+  expect(result.ok).toBe(accepted);
+  if (accepted) expect(result.data?.checkedInAt).toBe(arrival);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenNthCalledWith(1, 'https://api.test/api/events/market/checkin', expect.objectContaining({ method: 'POST' }));
+  expect(fetchMock).toHaveBeenNthCalledWith(2, 'https://api.test/api/events/market', expect.objectContaining({ method: 'GET', cache: 'no-store' }));
+});
+
+it('accepts a confirmed arrival and reports a closed window without a second request', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, checkedInAt: arrival }) })
+    .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ message: 'Check-in has closed' }) });
+  expect((await selfCheckIn('market', { owner })).data?.checkedInAt).toBe(arrival);
+  expect(await selfCheckIn('market', { owner })).toEqual({ ok: false, message: 'Check-in has closed' });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('does not reconcile a check-in under a new session after a lost reply', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => {
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a','session-b'));
+    return { ok: true, checkedInAt: arrival };
+  } });
+  expect((await selfCheckIn('market', { owner })).ok).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+const room = { id: 'abc', contextId: 'market', callType: 'group_voice', contextType: 'event', status: 'active', endedAt: null };
+const presence = { session: room, participantCount: 0, canStart: false };
+it.each([
+  { ...presence, session: { ...room, contextId: 'other' } },
+  { ...presence, session: { ...room, contextType: 'trip_crew' } },
+  { ...presence, session: { ...room, callType: 'video' } },
+  { ...presence, session: { ...room, status: 'ended' } },
+  { ...presence, session: { ...room, endedAt: arrival } },
+  { ...presence, participantCount: -1 },
+  { ...presence, canStart: 'true' },
+  { ...presence, session: null, participantCount: 3 },
+  {},
+])('rejects a mismatched or incomplete event room response %#', async data => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => data });
+  expect((await getEventRoom('market', { owner })).data).toBeNull();
+});
+
+it('checks event presence with no stored response and rejects a previous session', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => presence });
+  expect((await getEventRoom('market', { owner })).data).toEqual(presence);
+  expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/calls/group/event/market', expect.objectContaining({
+    method: 'GET', cache: 'no-store',
+  }));
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => {
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b', 'session-b'));
+    return presence;
+  } });
+  expect((await getEventRoom('market', { owner })).ok).toBe(false);
+  expect((await getEventRoom('market', { owner })).ok).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('never dispatches a room start under a replacement account', async () => {
+  const pending = deferred<unknown>();
+  sdk(() => pending.promise);
+  const result = startGroupCall({ contextType: 'event', contextId: 'market' });
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b', 'session-b'));
+  pending.resolve(tokenReply());
+  expect((await result).ok).toBe(false);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('withholds a decoded media grant after the same account signs in again', async () => {
+  const pending = deferred<unknown>();
+  const reading = deferred<void>();
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: () => { reading.resolve(); return pending.promise; } });
+  const result = joinCall('abc');
+  await reading.promise;
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a', 'new-session'));
+  pending.resolve({ session: room, token: 'fixture' });
+  expect((await result).data).toBeNull();
+});
+
+it('requires the exact saved restriction before reporting partial media confirmation', async () => {
+  const partial = (facts: object) => ({ ok:false, status:503, json:async () => ({error:'media_unconfirmed', ...facts}) });
+  fetchMock.mockResolvedValueOnce(partial({})).mockResolvedValueOnce(partial({removed:true}))
+    .mockResolvedValueOnce(partial({role:'listener'})).mockResolvedValueOnce(partial({role:'listener'}));
+  expect((await removeParticipant('room','p')).error).toBe('unavailable');
+  expect((await removeParticipant('room','p')).error).toBe('media_unconfirmed');
+  expect((await setParticipantRole('room','p','speaker')).error).toBe('unavailable');
+  expect((await setParticipantRole('room','p','listener')).error).toBe('media_unconfirmed');
+});
+
+it('keeps call responses private and surfaces only stable denial codes', async () => {
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'call_denied', reason: 'not_crew_member' }) });
+  expect((await endCall('room/7')).error).toBe('not_crew_member');
+  expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/calls/room%2F7/end', expect.objectContaining({
+    method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+  }));
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ message: 'private failure details' }) });
+  expect((await getActiveCall()).error).not.toContain('private');
+});
+
+it('validates crew presence against the requested trip, room type, state and count', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  const crew = { ...room, contextType: 'trip_crew' };
+  for (const payload of [
+    { session: room, participantCount: 2 },
+    { session: { ...crew, contextId: 'other' }, participantCount: 2 },
+    { session: { ...crew, status: 'ended' }, participantCount: 2 },
+    { session: null, participantCount: 1 }, { session: crew, participantCount: -1 },
+  ]) {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => payload });
+    expect((await getCrewCall('market', { owner })).data).toBeNull();
+  }
+  fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ session: crew, participantCount: 0 }) });
+  expect((await getCrewCall('market', { owner })).data?.session?.id).toBe(crew.id);
+});
+
+import { createStory, confirmStoryPublication } from '../stories.ts';
+describe('Story publication receipts', () => {
+  const input = { mediaUrl: 'post-media/owner-a/item.jpg', mediaType: 'image/jpeg', tripId: 'trip',
+    caption: 'My trip', visibility: 'trip_crew' as const, hideViewerList: true };
+  const row = { id: 'story', owner_id: 'owner-a', media_url: input.mediaUrl, media_type: input.mediaType, trip_id: input.tripId,
+    caption: input.caption, event_id: null, place_id: null, hidden_user_ids: [], allowed_user_ids: [],
+    close_friends_only: false, visibility: input.visibility, hide_viewer_list: true, state: 'active', expires_at: '2099-05-01T00:00:00Z' };
+  function response(status: number, body: unknown) {
+    fetchMock.mockResolvedValueOnce({ ok: status < 300, status, json: async () => body });
+  }
+  function mine(stories: unknown[], userId = 'owner-a') { response(200, { author: { userId }, stories }); }
+  it('accepts a matching creation receipt and can recover the same result using only the owner read', async () => {
+    const owner = captureMessagingOwnerRequest()!;
+    response(201, row);
+    expect(await createStory(input, owner)).toEqual({ ok: true, story: row });
+    fetchMock.mockRejectedValueOnce(new Error('dropped connection'));
+    expect(await createStory(input, owner)).toMatchObject({ ok: false, uncertain: true });
+    mine([row]);
+    expect(await confirmStoryPublication(input, owner)).toEqual(row);
+    expect(fetchMock.mock.lastCall[1].headers['X-Story-Upload']).toBe('item.jpg');
+    expect(fetchMock.mock.lastCall[1].cache).toBe('no-store');
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+      ['https://api.test/api/stories', 'POST'], ['https://api.test/api/stories', 'POST'], ['https://api.test/api/me/stories', 'GET'],
+    ]);
+  });
+  it('withholds pending, unreadable, truncated, duplicate, missing and wrong-owner results', async () => {
+    const owner = captureMessagingOwnerRequest()!;
+    response(202, row);
+    expect(await createStory(input, owner)).toMatchObject({ ok: false, uncertain: true });
+    response(400, { error: 'invalid_payload' });
+    expect(await createStory(input, owner)).toMatchObject({ ok: false });
+    response(503, {});
+    mine([row], 'other');
+    mine([row, row]); mine([]); mine([row, ...Array(99).fill({ owner_id: 'owner-a', media_url: 'another' })]);
+    for (let i = 0; i < 5; i++) expect(await confirmStoryPublication(input, owner)).toBeNull();
+    expect(fetchMock.mock.calls.slice(2).every(([, init]) => init.method === 'GET')).toBe(true);
+  });
+  for (const change of [{ owner_id: 'other' }, { media_type: 'video/mp4' }, { trip_id: null }, { visibility: 'public' },
+    { caption: null }, { allowed_user_ids: ['another'] }, { hidden_user_ids: ['someone'] }, { close_friends_only: true },
+    { hide_viewer_list: false }, { media_url: 'post-media/owner-a/different.jpg' }, { expires_at: '2020-01-01T00:00:00Z' }, { state: 'deleted' }]) {
+    it('refuses a different ' + Object.keys(change)[0] + ' on both paths', async () => {
+      const owner = captureMessagingOwnerRequest()!;
+      response(201, { ...row, ...change }); mine([{ ...row, ...change }]);
+      expect(await createStory(input, owner)).toMatchObject({ ok: false, uncertain: true });
+      expect(await confirmStoryPublication(input, owner)).toBeNull();
+    });
+  }
+});
+
+for (const offer of [false,true]) {
+  const submit = () => offer ? acceptWaitlistOffer('market') : rsvpEvent('market','going');
+  it.each([
+    [200, { eventId:'market', status:'going' }, true],
+    [200, { eventId:'other', status:'going' }, false],
+    [200, { eventId:'market', status:'maybe' }, false],
+    [200, {}, false],
+    [202, { status:'waitlisted', message:'Queued' }, !offer],
+    [202, { eventId:'market', status:'going' }, false],
+    [409, { eventId:'market', status:'going' }, false],
+  ] as const)(`validates the event, response and seat state for offer=${offer} %#`, async (status,data,accepted) => {
+    fetchMock.mockResolvedValueOnce({ ok:status<300, status, json:async()=>data });
+    expect((await submit()).ok).toBe(accepted);
+    expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/events/market/'+(offer?'waitlist/accept':'rsvp'),
+      expect.objectContaining({ method:'POST',cache:'no-store',...(offer ? {} : {body:JSON.stringify({status:'going'})}) }));
+  });
+  it(`rejects a new login during admission (offer=${offer})`, async () => {
+    fetchMock.mockResolvedValueOnce({ ok:true, status:200, json:async()=>{
+      emitObservedAuthEvent('SIGNED_IN',observedOwnerSession('owner-a','session-b'));
+      return { status:'going', eventId:'market' };
+    } });
+    expect((await submit()).ok).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+}
+
+it('sends the connection ID only in the authenticated room leave body', async () => {
+  fetchMock.mockResolvedValueOnce({ok:true,status:200,json:async()=>({status:'active'})});
+  const joinId = 'a0000000-0000-4000-8000-000000000001';
+  expect((await leaveCall('room/7',joinId)).ok).toBe(true);
+  expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/calls/room%2F7/leave',
+    expect.objectContaining({method:'POST',body:JSON.stringify({joinId}),cache:'no-store'}));
+});
+
+it('negotiates connection-aware departure for both group room entry paths', async () => {
+  fetchMock.mockResolvedValue({ok:true,status:200,json:async()=>({session:room})});
+  await startGroupCall({contextType:'event',contextId:'market'});
+  await joinCall('abc');
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  for (const [, request] of fetchMock.mock.calls) {
+    expect(JSON.parse(String(request?.body))).toMatchObject({joinVersion:1});
+  }
+});
+
+import { getLifeChapters } from '../memoryChapters.ts';
+import { getTripMemoryRecap } from '../memorySocial.ts';
+
+for (const surface of ['chapters', 'recap'] as const) {
+  const tripId = '11111111-1111-4111-8111-111111111111';
+  const request = () => {
+    const access = { viewerId: 'owner-a', signal: new AbortController().signal, isCurrent: () => true };
+    return surface === 'chapters' ? getLifeChapters(access.signal, access) : getTripMemoryRecap(tripId, access);
+  };
+  const body = surface === 'chapters'
+    ? { graph: { levels: { LIFE_CHAPTER: [] }, truncated: false, momentCount: 0, momentsOnRecordedTime: 0 } }
+    : { recap: { tripId, rows: [], audience: 'TRIP_RECAP', projectionId: 'TripMemoryProjection' } };
+  it(`loads ${surface} privately for the active session`, async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => body });
+    expect((await request()).ok).toBe(true);
+    expect(fetchMock.mock.calls[0][1].cache).toBe('no-store');
+  });
+  it(`does not request ${surface} under a later login of the same owner`, async () => {
+    const pending = deferred<unknown>();
+    sdk(() => pending.promise);
+    const result = request();
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a', 'session-b'));
+    pending.resolve(tokenReply());
+    expect((await result).ok).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it(`withholds ${surface} when the same owner signs in again during decoding`, async () => {
+    const pending = deferred<unknown>();
+    const started = deferred<boolean>();
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => { started.resolve(true); return pending.promise; } });
+    const result = request();
+    await started.promise;
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a', 'session-b'));
+    pending.resolve(body);
+    expect((await result).ok).toBe(false);
   });
 }
 

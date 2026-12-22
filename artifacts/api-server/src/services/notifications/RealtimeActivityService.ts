@@ -14,7 +14,7 @@ import type { NotificationRow } from "./NotificationService.js";
 const logger = rootLogger.child({ service: "RealtimeActivityService" });
 
 // ── In-process event bus (same pattern as telegraph realtime) ─────────────────
-type ActivityEventType = 'notification.created' | 'notification.read' | 'notification.dismissed' | 'unread_count.updated';
+type ActivityEventType = 'notification.created' | 'notification.read' | 'notification.dismissed' | 'unread_count.updated' | 'inbox.invalidated';
 
 interface ActivityBusEvent {
   type: ActivityEventType;
@@ -24,7 +24,34 @@ interface ActivityBusEvent {
 
 type ActivityListener = (event: ActivityBusEvent) => void;
 
-class ActivityBus {
+export type InboxChange = {
+  userId: string;
+  type: "notification.read" | "notification.dismissed" | "inbox.invalidated";
+  id: string | null;
+};
+
+export class ActivityBus {
+  private relay?: (change: InboxChange) => void;
+  setRelay(relay: (change: InboxChange) => void) { this.relay = relay; }
+
+  // Remote hints reach just the receiving worker's subscribers. The sender's
+  // notification, metadata and count never stand in for an authorized reread.
+  receive({ userId, type, id }: InboxChange) {
+    this.emitLocal({ userId, type, payload: id === null ? {} : { id } });
+  }
+
+  invalidateRemote(userId: string) {
+    this.relay?.({ userId, type: "inbox.invalidated", id: null });
+  }
+
+  emit(event: ActivityBusEvent) {
+    this.emitLocal(event);
+    if (event.type === "notification.created") this.invalidateRemote(event.userId);
+    if ((event.type === "notification.read" || event.type === "notification.dismissed") &&
+        typeof event.payload.id === "string") {
+      this.relay?.({ userId: event.userId, type: event.type, id: event.payload.id });
+    }
+  }
   private listeners = new Set<ActivityListener>();
 
   subscribe(listener: ActivityListener): () => void {
@@ -32,7 +59,7 @@ class ActivityBus {
     return () => this.listeners.delete(listener);
   }
 
-  emit(event: ActivityBusEvent): void {
+  private emitLocal(event: ActivityBusEvent): void {
     for (const listener of this.listeners) {
       try { listener(event); } catch {}
     }
@@ -58,6 +85,7 @@ export class RealtimeActivityService {
         body:      notification.body,
         actionUrl: notification.actionUrl,
         createdAt: notification.createdAt,
+        expiresAt: notification.expiresAt,
       },
     });
   }
@@ -102,7 +130,8 @@ export class RealtimeActivityService {
    * user stops looking. When the count is unknown we now emit NOTHING and leave
    * the client showing the last value it was told.
    */
-  async emitUnreadUpdate(userId: string): Promise<void> {
+  async emitUnreadUpdate(userId: string, options?: { readAllChanged: boolean }): Promise<void> {
+    if (options?.readAllChanged) activityBus.invalidateRemote(userId);
     try {
       const now = new Date().toISOString();
       const { count, error } = await (this.db

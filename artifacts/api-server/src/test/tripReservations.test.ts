@@ -13,6 +13,7 @@
  * Runtime: node:test + node:assert/strict. No network / no real DB.
  * Run: node --import tsx/esm --test src/test/tripReservations.test.ts
  */
+import {reservationImportFixture} from './helpers/reservationImportFixture.js';
 import { describe, it, beforeEach, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -134,6 +135,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
       },
     },
     from: (tableName: string) => chain(tableName),
+    rpc:reservationImportFixture(chain),
   };
 
   return { client, db };
@@ -463,6 +465,19 @@ describe("trip reservations routes", () => {
       token: "member-token", body: { addToPlan: true },
     });
     assert.equal(db.trip_plan_items.rows.length, 1, "second confirm must not duplicate the plan item");
+  });
+
+  it('preserves both records when a reviewed reschedule needs the disabled Trips command service',async()=>{
+    const {client,db}=makeFakeClient(baseTables({trip_reservations:{rows:[seedReservation({version:2})]},
+      trip_plan_items:{rows:[{id:RES2_ID,trip_id:TRIP_ID,source_id:RES_ID,source_type:'manual',removed_at:null,
+        starts_at:null,ends_at:null,category:'accommodation'}]}}));
+    _setTestClient(client,true);
+    const before=JSON.stringify(db.trip_reservations.rows);
+    const result=await req('POST',`/trips/${TRIP_ID}/reservations/${RES_ID}/confirm`,{token:'member-token',body:{
+      addToPlan:true,reviewed:{version:2,type:'stay',title:'Hotel Azul',startsAt:'2026-08-16T09:00:00Z',endsAt:null}}});
+    assert.equal(result.status,503);
+    assert.equal(JSON.stringify(db.trip_reservations.rows),before);
+    assert.equal(db.trip_plan_items.rows[0].starts_at,null);
   });
 
   // ── PATCH permission matrix ─────────────────────────────────────────────────

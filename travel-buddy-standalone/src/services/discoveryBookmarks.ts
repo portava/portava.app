@@ -19,7 +19,7 @@
  * storage continue to work unchanged via _setTestStorage().  Tests that want
  * to exercise the API path can call _setTestToken(token) to bypass supabase.
  */
-import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken } from './discoveryViewerScope.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { categoryStorageKey, resolveCategoryStorageKey, type StorageLike } from '../components/savedPlacesMapFilterStorage.ts';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
@@ -157,6 +157,7 @@ async function writeAll(items: BookmarkedPlace[]): Promise<void> {
     const key = await resolveKey();
     if (key === null) return; // flag on, no signed-in account — silently skip (matches this file's existing best-effort contract)
     await _storage.setItem(key, JSON.stringify(items));
+    badgeReads.delete(key);
   } catch {
     // silently fail — non-critical
   }
@@ -411,15 +412,37 @@ export async function listSaved(listId?: string): Promise<BookmarkedPlace[]> {
  * Return the set of list IDs (trip ids or 'global') that already contain the
  * given place id. Used by TripWishlistPicker to pre-populate saved state.
  */
+// A mounted list requests several badges at once. Share just the in-flight
+// storage read and index, then discard both so a later refresh sees edits.
+const badgeReads = new Map<string, Promise<Map<string, Set<string>>>>();
+onDiscoveryScopeChange(() => badgeReads.clear());
+
 export async function getSavedListIds(placeId: string): Promise<Set<string>> {
-  const all = await readAll();
-  const ids = new Set<string>();
-  for (const b of all) {
-    if (b.id === placeId) {
-      ids.add(b.listId ?? 'global');
+  const scope = currentDiscoveryScope();
+  try {
+    const key = await resolveKey();
+    if (key === null || !isCurrentDiscoveryScope(scope)) return new Set();
+    let read = badgeReads.get(key);
+    if (!read) {
+      read = _storage.getItem(key).then(raw => {
+        const byPlace = new Map<string, Set<string>>();
+        const rows: BookmarkedPlace[] = raw ? JSON.parse(raw) : [];
+        for (const row of rows) {
+          let lists = byPlace.get(row.id);
+          if (!lists) byPlace.set(row.id, lists = new Set());
+          lists.add(row.listId ?? 'global');
+        }
+        return byPlace;
+      });
+      badgeReads.set(key, read);
     }
-  }
-  return ids;
+    try {
+      const index = await read;
+      return isCurrentDiscoveryScope(scope) ? new Set(index.get(placeId)) : new Set();
+    } finally {
+      if (badgeReads.get(key) === read) badgeReads.delete(key);
+    }
+  } catch { return new Set(); }
 }
 
 export async function clearAllSaved(): Promise<void> {
@@ -427,7 +450,10 @@ export async function clearAllSaved(): Promise<void> {
   const key = await resolveKey();
   const owner = knownOwner();
   if (owner) for (const place of await readAll()) await withWriteLock(()=>remember(owner,place,false));
-  if (key !== null) await _storage.removeItem(key);
+  if (key !== null) {
+    await _storage.removeItem(key);
+    badgeReads.delete(key);
+  }
   const globalFilterKey = await resolveCategoryStorageKey(_storage, 'global');
   if (globalFilterKey !== null) await _storage.removeItem(globalFilterKey);
   // Also drop the legacy unscoped global filter key so it never lingers
@@ -480,6 +506,7 @@ export async function removeSavedFromList(id: string, listId: string): Promise<v
     (b) => !(b.id === id && (b.listId ?? 'global') === listId),
   );
   await _storage.setItem(key, JSON.stringify(remaining));
+  badgeReads.delete(key);
 
   // When the last place for this list is removed the category-filter key
   // becomes stale. Clear it as a fire-and-forget cleanup.
@@ -519,6 +546,7 @@ export async function removeSaved(id: string): Promise<void> {
   for (const place of all.filter(b=>b.id===id)) await withWriteLock(()=>remember(knownOwner(),place,false));
   const remaining = all.filter((b) => b.id !== id);
   await _storage.setItem(key, JSON.stringify(remaining));
+  badgeReads.delete(key);
 
   // When the last place is removed, the category-filter key for the global
   // bookmark list becomes stale. Clear it as a fire-and-forget cleanup so

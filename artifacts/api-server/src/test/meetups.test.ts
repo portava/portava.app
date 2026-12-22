@@ -19,6 +19,7 @@
  *
  * Run: node --import tsx/esm --test src/test/meetups.test.ts
  */
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -261,7 +262,7 @@ async function get(port: number, path: string, token?: string) {
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function httpPost(port: number, path: string, token: string, body?: unknown) {
@@ -270,7 +271,7 @@ async function httpPost(port: number, path: string, token: string, body?: unknow
     headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function httpDelete(port: number, path: string, token: string) {
@@ -278,7 +279,7 @@ async function httpDelete(port: number, path: string, token: string) {
     method: "DELETE",
     headers: { "Authorization": `Bearer ${token}` },
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // ── POST /api/meetups ─────────────────────────────────────────────────────────
@@ -585,12 +586,12 @@ describe("GET /api/meetups/:meetupId", () => {
     try {
       const r = await get(s.port, `/api/meetups/${MEETUP_ID}`, "alice-tok");
       assert.equal(r.status, 200);
-      assert.equal(r.body.timeOptions.length, 1);
-      const opt = r.body.timeOptions[0];
-      assert.equal(opt.votes.yes, 1);
-      assert.equal(opt.votes.maybe, 1);
-      assert.equal(opt.votes.no, 0);
-      assert.equal(opt.votes.myVote, "yes"); // alice voted yes
+      assert.equal(jsonRows(r.body.timeOptions).length, 1);
+      const opt = jsonRows(r.body.timeOptions)[0];
+      assert.equal(jsonObject(opt.votes).yes, 1);
+      assert.equal(jsonObject(opt.votes).maybe, 1);
+      assert.equal(jsonObject(opt.votes).no, 0);
+      assert.equal(jsonObject(opt.votes).myVote, "yes"); // alice voted yes
     } finally { await s.close(); }
   });
 });
@@ -757,9 +758,9 @@ describe("POST /api/meetups/:id/time-options/:optId/vote", () => {
       const r = await httpPost(s.port, `/api/meetups/${MEETUP_ID}/time-options/${OPT_ID}/vote`, "alice-tok", { vote: "yes" });
       assert.equal(r.status, 200);
       assert.equal(r.body.optionId, OPT_ID);
-      assert.ok("yes" in r.body.votes);
-      assert.ok("maybe" in r.body.votes);
-      assert.ok("no" in r.body.votes);
+      assert.ok("yes" in jsonObject(r.body.votes));
+      assert.ok("maybe" in jsonObject(r.body.votes));
+      assert.ok("no" in jsonObject(r.body.votes));
     } finally { await s.close(); }
   });
 
@@ -774,7 +775,7 @@ describe("POST /api/meetups/:id/time-options/:optId/vote", () => {
     try {
       const r = await httpPost(s.port, `/api/meetups/${MEETUP_ID}/time-options/${OPT_ID}/vote`, "alice-tok", { vote: "maybe" });
       assert.equal(r.status, 200);
-      assert.equal(r.body.votes.maybe, 1);
+      assert.equal(jsonObject(r.body.votes).maybe, 1);
     } finally { await s.close(); }
   });
 });

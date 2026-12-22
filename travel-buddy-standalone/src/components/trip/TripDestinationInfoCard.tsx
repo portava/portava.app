@@ -38,7 +38,7 @@ export function TripDestinationInfoCard({ trip }: TripDestinationInfoCardProps) 
   // The whole card is tappable — the placeholder line previously sat outside
   // the Pressable, so tapping it (as opposed to the heading row) did nothing.
   return (
-    <Pressable style={s.card} onPress={exploreOnMap} disabled={!city} accessibilityRole="button">
+    <Pressable accessibilityLabel={[locationLabel, notes].filter(Boolean).join(", ")} style={s.card} onPress={exploreOnMap} disabled={!city} accessibilityRole="button">
       {/* Destination heading */}
       {locationLabel ? (
         <View style={s.headingRow}>

@@ -154,8 +154,8 @@ describe("Trails · trailLiveIntel filters only on literals the schema admits", 
       /requireTripMember\(/,
       "trailLiveIntel no longer delegates membership — re-point this guard at whatever it filters instead",
     );
-    const m = /row\.status\s*!==\s*"([^"]+)"/.exec(HTTP);
-    assert.ok(m, 'no `row.status !== "<literal>"` found in lib/http.ts — the guard has lost its target');
+    const m = /row\.status\s*==\s*null\s*\|\|\s*row\.status\s*===\s*"([^"]+)"/.exec(HTTP);
+    assert.ok(m, 'no `row.status === "<literal>"` found in lib/http.ts — the guard has lost its target');
     const allowed = checkLiterals("trip_members_status_check");
     assert.ok(
       allowed.has(m![1]!),
@@ -164,8 +164,9 @@ describe("Trails · trailLiveIntel filters only on literals the schema admits", 
   });
 
   it("every role requireTripMember accepts is a real member_role label", () => {
-    const rm = /const\s+acceptedRoles\s*=\s*\[([^\]]+)\]/.exec(HTTP);
-    assert.ok(rm, "no `acceptedRoles` array found in lib/http.ts — the guard has lost its target");
+    assert.match(HTTP, /if \(status === "accepted" && !isAcceptedMembership\(row\)\) return null;/);
+    const rm = /function isAcceptedMembership\([^\n]+\n\s*return \[([^\]]+)\]\.includes\(row\.role\)/.exec(HTTP);
+    assert.ok(rm, "no isAcceptedMembership role check found in lib/http.ts — the guard has lost its target");
     const roles = [...rm![1]!.matchAll(/"([a-z_]+)"/g)].map((x) => x[1]!);
     assert.ok(roles.length > 0, "acceptedRoles parsed empty");
     const labels = enumLabels("member_role");

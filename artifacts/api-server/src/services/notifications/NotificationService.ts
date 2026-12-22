@@ -9,10 +9,14 @@
  *   expire  → cleanup job integration
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { randomUUID } from "node:crypto";
+import { isPostgrestBackedClient } from "../../lib/supabase.js";
+import { retryClassFor } from "../../lib/push.js";
+import { PushRetryQueue, holdPushClaim } from "../../lib/pushRetryQueue.js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationPrivacyGuard, type PrivacyContext } from "./NotificationPrivacyGuard.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
-import { NotificationDeduplicationService, isCausalEventId } from "./NotificationDeduplicationService.js";
+import { NotificationDeduplicationService, isCausalEventId, type NotificationLedgerFence } from "./NotificationDeduplicationService.js";
 import { renderTemplate, getTemplate, type NotificationCategory, type NotificationChannel, type NotificationPriority } from "./NotificationTemplateService.js";
 
 const logger = rootLogger.child({ service: "NotificationService" });
@@ -20,6 +24,14 @@ const logger = rootLogger.child({ service: "NotificationService" });
 export interface CreateNotificationInput {
   /** Internal producer identity only. Never copy from a public request; existing PK makes concurrent inserts atomic. */
   idempotentId?: string;
+  /**
+   * The producer will hand the stored row to NotificationRouter at once. For a safety notice the
+   * push claim is then stored BEFORE the notice, so a process that dies between storing and
+   * routing leaves a claim the retry worker carries out. Never set it for a notice that is
+   * stored and deliberately not routed: the worker would push it two minutes later.
+   * `createDetailed(…, 'send')` implies it.
+   */
+  claimPush?: boolean;
   userId: string;
   eventType: string;
   params?: Record<string, string>;
@@ -75,10 +87,11 @@ export interface ListNotificationsOptions {
   unreadOnly?: boolean;
   limit?: number;
   offset?: number;
+  before?: { createdAt: string; id: string } | null;
   since?: string;
 }
 
-function rowToDto(r: any): NotificationRow {
+export function rowToDto(r: any): NotificationRow {
   return {
     id:           r.id,
     userId:       r.user_id,
@@ -126,7 +139,7 @@ export class NotificationService {
    * (the layover return warning) must not call an insert failure a duplicate:
    * one is "already sent", the other is "lost".
    */
-  async createDetailed(input: CreateNotificationInput): Promise<{ row: NotificationRow; refusal: null } | { row: null; refusal: NotificationCreateRefusal }> {
+  async createDetailed(input: CreateNotificationInput, mode: 'store' | 'send' = 'store'): Promise<{ row: NotificationRow; refusal: null; dispatchQueued?: true } | { row: null; refusal: NotificationCreateRefusal }> {
     // 1. Render template or use override values
     let title    = input.title ?? '';
     let body     = input.body ?? '';
@@ -148,7 +161,7 @@ export class NotificationService {
     }
 
     if (!title || !body || !category) {
-      logger.warn({ eventType: input.eventType }, 'NotificationService.create: missing title/body/category');
+      logger.warn('NotificationService.create: missing title/body/category');
       return { row: null, refusal: 'missing_fields' };
     }
 
@@ -162,7 +175,7 @@ export class NotificationService {
       ...(input.dedupNotBefore !== undefined ? { notBefore: input.dedupNotBefore } : {}), ...(input.causalEventId !== undefined ? { causalEventId: input.causalEventId } : {}), // T397
     });
     if (dedupResult.isDuplicate) {
-      logger.debug({ userId: input.userId, eventType: input.eventType, reason: dedupResult.reason }, 'NotificationService: deduped');
+      logger.debug('NotificationService: deduped');
       return { row: null, refusal: 'duplicate' };
     }
 
@@ -204,7 +217,7 @@ export class NotificationService {
     };
     const sanitised = await this.guard.sanitise(title, body, privacyCtx);
     if (sanitised.blocked) {
-      logger.info({ userId: input.userId, reason: sanitised.blockReason }, 'NotificationService: blocked by privacy guard');
+      logger.info('NotificationService: blocked by privacy guard');
       return { row: null, refusal: 'privacy_blocked' };
     }
 
@@ -212,8 +225,19 @@ export class NotificationService {
     // so the Activity Center and audit trail remain complete.  Channel preferences
     // (in_app/push/email/telegraph) are enforced in NotificationRouter after the
     // row exists, allowing independent per-channel control even when in_app is off.
+    // The claim comes first (review of 2026-12-19, finding 1). The notice's id is fixed here so the claim can name it.
+    const claimsPush = (mode === 'send' || input.claimPush === true) && deliveryChannels.includes('push')
+      && retryClassFor({ category, eventType: input.eventType }) === 'safety';
+    const noticeId = input.idempotentId ?? (claimsPush ? randomUUID() : undefined);
+    const claims = new PushRetryQueue(this.db);
+    const claim = claimsPush && noticeId ? await claims.startEarlyClaim({
+      notificationId: noticeId, userId: input.userId, title: sanitised.title, body: sanitised.body, eventType: input.eventType,
+      category, priority: priority ?? 'normal', actionUrl: actionUrl ?? null, noticeStored: false,
+    }) : null;
+    /** Nothing was stored for certain: the claim goes. After an unconfirmed insert it stays; the worker finds the notice or finds none. */
+    const unclaim = async (): Promise<void> => { if (claim) await claims.endFirstDispatch(claim); };
     const row: Record<string, unknown> = {
-      ...(input.idempotentId ? { id: input.idempotentId } : {}),
+      ...(noticeId ? { id: noticeId } : {}),
       user_id:       input.userId,
       category,
       event_type:    input.eventType,
@@ -230,49 +254,123 @@ export class NotificationService {
       expires_at:    input.expiresAt ?? null,
     };
 
-    const { data, error } = await this.db
-      .from('notifications')
-      .insert(row)
-      .select('*')
-      .single();
+    // Cross-process: the dedup decision above is re-checked and the row written in ONE transaction, under the recipient's
+    // lock (insertUnlessDuplicate, file foot). A concurrent producer that won between our read and this write makes us a duplicate.
+    const { senderId, tripId, isLiveShare } = input;
+    const guarded = await insertUnlessDuplicate(this.db, row, dedupResult.fence ?? [],
+      mode === 'send' ? { senderId, tripId, isLiveShare } : undefined);
+    if (guarded.kind === 'duplicate') { logger.debug({ reason: guarded.reason }, 'NotificationService: deduped at insert'); await unclaim(); return { row: null, refusal: 'duplicate' }; }
+    if (guarded.kind === 'missing' && isPostgrestBackedClient(this.db)) {
+      logger.error({ why: guarded.why }, 'NotificationService: guarded writer unavailable');
+      await unclaim();
+      return { row: null, refusal: 'insert_failed' };
+    }
+    const { data, error } = guarded.kind === 'missing'
+      ? await this.db.from('notifications').insert(row).select('*').single()
+      : guarded;
 
-    if (error) {
-      logger.error({ err: error }, 'NotificationService.create: DB insert failed');
+    if (error || typeof data?.id !== 'string' || !data.id.trim() || data.user_id !== input.userId) {
+      logger.error('NotificationService.create: DB insert unconfirmed');
       return { row: null, refusal: 'insert_failed' };
     }
 
-    logger.info({ id: (data as any).id, userId: input.userId, eventType: input.eventType }, 'NotificationService: created');
-    return { row: rowToDto(data), refusal: null };
+    logger.info('NotificationService: created');
+    const stored = rowToDto(data); warnWhenClocksDiffer(stored.createdAt); // review of 2026-12-19 (low): a server clock ahead of the database's shortens every push lifetime (46 s ahead: every incoming call refused as too old)
+    if (claim) holdPushClaim(stored, claim);
+    return { row: stored, refusal: null, ...(guarded.kind === 'written' && guarded.queued ? { dispatchQueued: true as const } : {}) };
   }
 
-  async list(opts: ListNotificationsOptions): Promise<{ notifications: NotificationRow[]; total: number }> {
-    const limit  = Math.min(opts.limit ?? 20, 100);
+  async list(opts: ListNotificationsOptions): Promise<{ notifications: NotificationRow[]; total: number; hasMore: boolean }> {
+    const limit = Math.min(opts.limit ?? 20, 100);
     const offset = opts.offset ?? 0;
+    const now = new Date().toISOString();
+    const before = opts.before;
+    const filtered = (head = false) => {
+      const counted = head || !before;
+      let query = this.db.from('notifications')
+        .select(head ? 'id' : '*', counted ? { count: 'exact', head } : {})
+        .eq('user_id', opts.userId)
+        .is('dismissed_at', null)
+        .or(`expires_at.is.null,expires_at.gt.${now}`);
+      if (opts.category) query = query.eq('category', opts.category);
+      if (opts.priority) query = query.eq('priority', opts.priority);
+      if (opts.unreadOnly) query = query.is('read_at', null);
+      if (opts.since) query = query.gt('created_at', opts.since);
+      return query;
+    };
+    const graceMs = legacyOffsetGraceMs();
+    if (!before && offset > 0 && graceMs > 0) return this.listOffsetPageWithRetiredRows(opts, limit, offset, graceMs);
+    const rows = filtered().order('created_at', { ascending: false }).order('id', { ascending: false });
+    if (!before) {
+      // Existing offset callers and the first page keep their single read.
+      const { data, error, count } = await rows.range(offset, offset + limit - 1);
+      if (error) throw new Error(error.message);
+      const notifications = (data ?? []).map(rowToDto);
+      const total = count ?? 0;
+      return { notifications, total, hasMore: notifications.length > 0 && offset + notifications.length < total };
+    }
 
-    let query = this.db
-      .from('notifications')
+    // A filtered cursor count would only describe the tail. Keep the full
+    // inbox total via a parallel HEAD and use one lookahead row for progress
+    // so independent count changes never truncate or extend the walk.
+    const { createdAt, id } = before;
+    const [tail, full] = await Promise.all([
+      rows.or(`created_at.lt.${createdAt},and(created_at.eq.${createdAt},id.lt.${id})`).limit(limit + 1),
+      filtered(true),
+    ]);
+    if (tail.error) throw new Error(tail.error.message);
+    if (full.error || full.count == null) throw new Error('Notification count unavailable');
+    const data = tail.data ?? [];
+    return { notifications: data.slice(0, limit).map(rowToDto), total: full.count, hasMore: data.length > limit };
+  }
+
+  /**
+   * A later OFFSET page for a client that cannot send a cursor (mobile builds
+   * before the cursor walk count `offset += limit` and stop at `offset >= total`).
+   * A row that left the inbox after such a walk began moves every older row up
+   * one place, so the next offset steps over a notice the person never saw.
+   *
+   * With the grace window enabled, rows dismissed,
+   * expired or (for an unread list) read inside that many seconds keep their
+   * PLACE in the ordering this page is cut from, and are left out of the answer.
+   * The places before the offset are then the ones the client already counted.
+   * `total` on these pages counts those retired places too, because the client
+   * stops at `offset >= total`; a page can be shorter than `limit`, or empty.
+   * A row that is gone from the table (the expiry sweep) holds no place, and a
+   * walk slower than the window is not protected. First pages and cursor pages
+   * never come here.
+   *
+   * The server cannot tell when an offset walk began, so a row retired inside
+   * the window BEFORE the walk's first page holds a place too. Later pages then
+   * start that many rows early and repeat rows the client already has (it
+   * merges by id). If such a row ages out of the window between two pages of
+   * one walk, the places move up and that walk skips one row: rarer than the
+   * skip this closes, but not zero. A minimum client version is the full fix.
+   */
+  private async listOffsetPageWithRetiredRows(
+    opts: ListNotificationsOptions, limit: number, offset: number, graceMs: number,
+  ): Promise<{ notifications: NotificationRow[]; total: number; hasMore: boolean }> {
+    const nowMs = Date.now();
+    const cutoff = new Date(nowMs - graceMs).toISOString();
+    let query = this.db.from('notifications')
       .select('*', { count: 'exact' })
       .eq('user_id', opts.userId)
-      .is('dismissed_at', null)
-      .order('created_at', { ascending: false })
+      .or(`dismissed_at.is.null,dismissed_at.gt.${cutoff}`)
+      .or(`expires_at.is.null,expires_at.gt.${cutoff}`);
+    if (opts.category) query = query.eq('category', opts.category);
+    if (opts.priority) query = query.eq('priority', opts.priority);
+    if (opts.unreadOnly) query = query.or(`read_at.is.null,read_at.gt.${cutoff}`);
+    if (opts.since) query = query.gt('created_at', opts.since);
+    const { data, error, count } = await query
+      .order('created_at', { ascending: false }).order('id', { ascending: false })
       .range(offset, offset + limit - 1);
-
-    if (opts.category) query = (query as any).eq('category', opts.category);
-    if (opts.priority) query = (query as any).eq('priority', opts.priority);
-    if (opts.unreadOnly) query = (query as any).is('read_at', null);
-    if (opts.since) query = (query as any).gt('created_at', opts.since);
-
-    // Exclude expired
-    const now = new Date().toISOString();
-    query = (query as any).or(`expires_at.is.null,expires_at.gt.${now}`);
-
-    const { data, error, count } = await (query as any);
     if (error) throw new Error(error.message);
-
-    return {
-      notifications: (data ?? []).map(rowToDto),
-      total: count ?? 0,
-    };
+    if (count == null) throw new Error('Notification count unavailable');
+    const placed = data ?? [];
+    const notifications = placed.filter((r: any) => r.dismissed_at == null
+      && (r.expires_at == null || Date.parse(r.expires_at) > nowMs)
+      && (!opts.unreadOnly || r.read_at == null)).map(rowToDto);
+    return { notifications, total: count, hasMore: notifications.length > 0 && offset + placed.length < count };
   }
 
   async getUnreadCount(userId: string): Promise<number> {
@@ -289,52 +387,58 @@ export class NotificationService {
     // table used to be indistinguishable from "nothing unread" in the logs as
     // well as in the response — a traceless zero. It is now recorded.
     if (error) {
-      logger.error({ err: error, userId }, 'NotificationService.getUnreadCount: read failed; reporting 0 unread');
+      logger.error('NotificationService.getUnreadCount: read failed; reporting 0 unread');
       return 0;
     }
     return count ?? 0;
   }
 
   async markRead(userId: string, notificationId: string): Promise<boolean> {
-    // Update + select verifies the row both exists and belongs to the user.
-    // Removing the read_at IS NULL filter makes this idempotent (already-read
-    // notifications still return true instead of a confusing 404).
-    const { data, error } = await (this.db
-      .from('notifications')
-      .update({ read_at: new Date().toISOString() })
-      .eq('id', notificationId)
-      .eq('user_id', userId)
-      .select('id')
-      .maybeSingle() as any);
-    if (error) return false;
-    return data !== null;
+    const outcome = await this.recordReceipt(userId, notificationId, "read");
+    return outcome === "changed" || outcome === "unchanged";
   }
 
-  async markAllRead(userId: string, category?: string): Promise<number> {
+  async markAllRead(userId: string, category?: string): Promise<number | null> {
     let query = this.db
       .from('notifications')
-      .update({ read_at: new Date().toISOString() })
+      .update({ read_at: new Date().toISOString() }, { count: 'exact' })
       .eq('user_id', userId)
       .is('read_at', null)
       .is('dismissed_at', null);
     if (category) query = (query as any).eq('category', category);
-    const { count, error } = await (query as any).select('id', { count: 'exact' });
-    if (error) return 0;
-    return count ?? 0;
+    const { data, count, error } = await query.select('id');
+    if (error) return null;
+    return count ?? data?.length ?? null;
   }
 
   async dismiss(userId: string, notificationId: string): Promise<boolean> {
-    // Update + select verifies the row exists and belongs to the user before
-    // treating the dismiss as successful.
-    const { data, error } = await (this.db
-      .from('notifications')
-      .update({ dismissed_at: new Date().toISOString() })
-      .eq('id', notificationId)
-      .eq('user_id', userId)
-      .select('id')
-      .maybeSingle() as any);
-    if (error) return false;
-    return data !== null;
+    const outcome = await this.recordReceipt(userId, notificationId, "dismiss");
+    return outcome === "changed" || outcome === "unchanged";
+  }
+
+  /** Stamp an owned row once. A missing write receipt is ambiguous until an
+   * owner-scoped read confirms an earlier stamp or a genuinely absent row. */
+  async recordReceipt(
+    userId: string, notificationId: string, action: "read" | "dismiss",
+  ): Promise<"changed" | "unchanged" | "missing" | "unavailable"> {
+    const column = action === "read" ? "read_at" : "dismissed_at";
+    try {
+      const write = await this.db.from("notifications")
+        .update(action === "read" ? { read_at: new Date().toISOString() } : { dismissed_at: new Date().toISOString() })
+        .eq("id", notificationId).eq("user_id", userId)
+        .is(column, null).select("id").maybeSingle();
+      if (write.error) return "unavailable";
+      if (write.data?.id === notificationId) return "changed";
+      if (write.data !== null) return "unavailable";
+
+      const prior = await this.db.from("notifications").select("id, read_at, dismissed_at")
+        .eq("id", notificationId).eq("user_id", userId).maybeSingle();
+      if (prior.error) return "unavailable";
+      if (prior.data === null) return "missing";
+      return prior.data?.id === notificationId && prior.data[column] != null ? "unchanged" : "unavailable";
+    } catch {
+      return "unavailable";
+    }
   }
 
   /** Hard-delete rows that have passed their expiry. Called by cleanup job. */
@@ -345,7 +449,7 @@ export class NotificationService {
       .delete()
       .lt('expires_at', now) as any).select('id', { count: 'exact' });
     if (error) {
-      logger.error({ err: error }, 'NotificationService.expireOldNotifications: failed');
+      logger.error('NotificationService.expireOldNotifications: failed');
       return 0;
     }
     const deleted = count ?? 0;
@@ -353,3 +457,77 @@ export class NotificationService {
     return deleted;
   }
 }
+
+/**
+ * ── THE INSERT THAT RE-CHECKS ITS OWN DECISION ──────────────────────────────
+ * `notification_insert_unless_duplicate(p_row, p_fence)` takes the recipient's
+ * transaction-scoped advisory lock, re-evaluates every ledger rule the decision
+ * passed (NotificationLedgerFence, NotificationDeduplicationService.ts foot) and
+ * inserts only if all still pass, in the same transaction. Its answers:
+ *   { outcome: 'created', row }       the stored row, exactly as `insert().select('*')` returns it
+ *   { outcome: 'duplicate', reason }  a committed row now matches a rule: a suppressed duplicate
+ * Any error is a STORAGE failure (`insert_failed`), never a duplicate: the
+ * caller can retry it, and the retry is then judged by the same ledger.
+ *
+ * Production service clients require the writer and both receipts. Only
+ * unversioned adapters can use a plain insert after a definite missing RPC.
+ * Never repeat a write after an ambiguous response.
+ */
+const GUARDED_INSERT_FN = 'notification_insert_unless_duplicate';
+type GuardedInsert = { kind: 'missing'; why: string } | { kind: 'duplicate'; reason: string } | { kind: 'written'; data: any; error: unknown; queued?: boolean };
+
+function guardedInsertMissing(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  // A missing function *inside* the guard must never downgrade the write.
+  return code === 'PGRST202' || (code === '42883' &&
+    /^function (?:public\.)?notification_insert_unless_duplicate\(/i.test(String((error as { message?: string }).message)));
+}
+
+async function insertUnlessDuplicate(db: SupabaseClient, row: Record<string, unknown>, fence: NotificationLedgerFence[],
+  dispatch?: Pick<CreateNotificationInput, 'senderId' | 'tripId' | 'isLiveShare'>): Promise<GuardedInsert> {
+  let answer: { data: any; error: unknown };
+  if (typeof (db as { rpc?: unknown }).rpc !== 'function') return { kind: 'missing', why: 'client has no rpc' };
+  try {
+    answer = await db.rpc(GUARDED_INSERT_FN, { p_row: row, p_fence: fence, ...(dispatch ? { p_dispatch: dispatch } : {}) });
+  } catch (err) {
+    return { kind: 'written', data: null, error: err };
+  }
+  if (answer.error && guardedInsertMissing(answer.error)) return { kind: 'missing', why: 'function not installed' };
+  if (answer.error) return { kind: 'written', data: null, error: answer.error };
+  const out = answer.data as { outcome?: unknown; reason?: unknown; row?: unknown; queued?: unknown } | null;
+  if (out?.outcome === 'duplicate') return { kind: 'duplicate', reason: typeof out.reason === 'string' ? out.reason : 'duplicate' };
+  if (out?.outcome === 'created' && (!dispatch || out.queued === true)) {
+    return { kind: 'written', data: out.row ?? null, error: null, queued: !!dispatch };
+  }
+  return { kind: 'written', data: null, error: new Error('guarded insert: unrecognised answer') };
+}
+
+/**
+ * NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: how long a retired row keeps its
+ * place for offset walkers (listOffsetPageWithRetiredRows). Default five minutes.
+ * Zero or invalid disables the window. Capped at one hour.
+ */
+export function legacyOffsetGraceMs(env: Record<string, string | undefined> = process.env): number {
+  const seconds = Number(env['NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS']?.trim() || '300');
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 3600) * 1000 : 0;
+}
+
+/**
+ * A push's age is this server's clock minus the notice's `created_at`, which the DATABASE set.
+ * The row was stored a moment ago, so the two should agree to within the request's own time.
+ * When they differ by more than CLOCK_DIFFERENCE_WARN_MS a warning says so, at most once a
+ * minute: lifetimes are then too short (server ahead) or too long (server behind) by that much.
+ */
+export const CLOCK_DIFFERENCE_WARN_MS = 5_000;
+let lastClockWarningMs = 0;
+export function warnWhenClocksDiffer(createdAt: string, nowMs: number = Date.now(), warn: (fields: Record<string, unknown>, message: string) => void = logger.warn.bind(logger)): boolean {
+  const stored = Date.parse(createdAt);
+  if (!Number.isFinite(stored)) return false;
+  const aheadMs = nowMs - stored;
+  if (Math.abs(aheadMs) <= CLOCK_DIFFERENCE_WARN_MS || nowMs - lastClockWarningMs < 60_000) return false;
+  lastClockWarningMs = nowMs;
+  warn({ serverAheadMs: aheadMs }, 'NotificationService: this server\'s clock and the database\'s differ; every push lifetime is off by that much');
+  return true;
+}
+/** @internal Only call from tests. */
+export function _resetClockWarning(): void { lastClockWarningMs = 0; }

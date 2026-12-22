@@ -116,17 +116,20 @@ function fixtureTables(): Record<string, any[]> {
  */
 function makeFakeClient(
   tables: Record<string, any[]>,
+  reads: Map<string, number>,
   opts: { failTables?: Set<string>; zeroRowUpdate?: Set<string> } = {},
 ) {
   const failTables = opts.failTables ?? new Set<string>();
   const zeroRowUpdate = opts.zeroRowUpdate ?? new Set<string>();
   function chain(table: string) {
+    reads.set(table, (reads.get(table) ?? 0) + 1);
     const filters: Array<(r: any) => boolean> = [];
-    let single = false, head = false, isUpdate = false, selectedAfterWrite = false;
+    let single = false, head = false, counted = false, isUpdate = false, selectedAfterWrite = false;
     let updatePatch: any = null;
     const obj: any = {
       select(_c?: string, o?: any) {
         if (o?.head) head = true;
+        if (o?.count) counted = true;
         if (isUpdate) selectedAfterWrite = true;
         return obj;
       },
@@ -164,7 +167,9 @@ function makeFakeClient(
         return { data: rows, error: null, count: null };
       }
       if (single) return { data: rows[0] ?? null, error: null, count: null };
-      return { data: rows, error: null, count: head ? rows.length : null };
+      // Model a gateway page cap without falsifying the exact database count.
+      const data = counted && table === "trip_members" && tables.capCrewPage?.length ? rows.slice(0, 1) : rows;
+      return { data, error: null, count: head || counted ? rows.length : null };
     }
     return obj;
   }
@@ -177,6 +182,7 @@ function makeFakeClient(
 }
 
 type App = {
+  reads: Map<string, number>;
   baseUrl: string;
   close: () => Promise<void>;
   errors: Array<{ obj: any; msg: string }>;
@@ -185,14 +191,16 @@ type App = {
 
 async function startApp(opts: { failTables?: Set<string>; zeroRowUpdate?: Set<string> } = {}): Promise<App> {
   const tables = fixtureTables();
-  _setTestClient(makeFakeClient(tables, opts) as any, true);
+  const reads = new Map<string, number>();
+  _setTestClient(makeFakeClient(tables, reads, opts) as any, true);
   const errors: Array<{ obj: any; msg: string }> = [];
   const app = express();
   app.use(express.json());
   // Without this shim the routes CRASH on req.log and a 500-from-crash would
   // masquerade as a deliberate refusal.
   app.use((req: any, _r: any, n: any) => {
-    req.log = { error: (obj: any, msg: string) => errors.push({ obj, msg }), info: () => {}, warn: () => {} };
+    req.log = { error: (obj: any, msg: string) => errors.push({ obj, msg }), info: () => {},
+      warn: (msg: string) => errors.push({ obj: null, msg }) };
     n();
   });
   app.use("/api", storiesRouter);
@@ -203,7 +211,7 @@ async function startApp(opts: { failTables?: Set<string>; zeroRowUpdate?: Set<st
       const { port } = srv.address() as { port: number };
       srv.unref();
       resolve({
-        baseUrl: `http://127.0.0.1:${port}`, errors, tables,
+        baseUrl: `http://127.0.0.1:${port}`, errors, tables, reads,
         close: () => new Promise<void>((r) => srv.close(() => r())),
       });
     });
@@ -393,6 +401,164 @@ describe("stories writes: a zero-row UPDATE is not a success", () => {
         "a story left unmarked will mint a second highlight on the next call");
       assert.equal(app.tables.stories.find((s) => s.id === S_PUBLIC)?.saved_to_highlight_id, null);
       assert.ok(app.errors.some((e) => /link update did not take/.test(e.msg)));
+    } finally { await app.close(); }
+  });
+});
+
+describe("Story publication and feed share the linked trip boundary", () => {
+  for (const [viewer, visible, hidden] of [[U.ACC, S_CREW, S_CREW2], [U.T2_MEMBER, S_CREW2, S_CREW]]) {
+    it("one shared trip does not authorize the other trip for " + viewer, async () => {
+      const app = await startApp();
+      try {
+        const feed = await call(app, "GET", "/api/stories/feed", viewer);
+        assert.equal(feed.status, 200);
+        assert.ok(feedStoryIds(feed.body).has(visible));
+        assert.equal((await call(app, "GET", "/api/stories/" + hidden, viewer)).status, 404);
+        assert.ok(!feedStoryIds(feed.body).has(hidden));
+      } finally { await app.close(); }
+    });
+  }
+  it("applies removals even if both people still share another trip", async () => {
+    const app = await startApp();
+    try {
+      app.tables.trip_members.push({ trip_id: T2, user_id: U.ACC, role: "viewer", status: "accepted" });
+      const ids = async () => feedStoryIds((await call(app, "GET", "/api/stories/feed", U.ACC)).body);
+      assert.ok((await ids()).has(S_CREW2));
+      app.tables.trip_members.push({ trip_id: T2, user_id: U.OWNER, role: "owner", status: "removed" });
+      assert.ok(!(await ids()).has(S_CREW2));
+      assert.ok((await ids()).has(S_CREW));
+    } finally { await app.close(); }
+  });
+  it("limits membership queries while checking the same 41 trips", async () => {
+    const app = await startApp();
+    try {
+      for (let i = 0; i < 40; i++) {
+        const id = "20000000-0000-4000-8000-" + String(i+100).padStart(12,"0");
+        app.tables.trips.push({ id, owner_id: U.OWNER });
+        app.tables.trip_members.push({ trip_id: id, user_id: U.ACC, role: "viewer", status: "accepted" });
+      }
+      const feed = await call(app, "GET", "/api/stories/feed", U.ACC);
+      const lookups = (app.reads.get("trip_members") ?? 0) + (app.reads.get("trips") ?? 0);
+      console.log("Story feed, 41 trips, membership and owner reads", lookups);
+      assert.equal(feed.status, 200);
+      assert.ok(feedStoryIds(feed.body).has(S_CREW));
+      assert.ok(lookups > 0 && lookups <= 6);
+      assert.ok(!feedStoryIds(feed.body).has(S_CREW2));
+    } finally { await app.close(); }
+  });
+  for (const [viewer, tripId, expected] of [[U.ACC, null, 400], [U.ACC, T2, 403],
+    [U.PEND, T1, 403], [U.REMOVED, T1, 403], [U.ACC, T1, 201], [U.OWNER, T2, 201]] as const) {
+    it("checks trip before publication " + [viewer, tripId, expected].join(" "), async () => {
+      const app = await startApp();
+      try {
+        const count = app.tables.stories.length;
+        const r = await call(app, "POST", "/api/stories", viewer, {
+          mediaUrl: "post-media/" + viewer + "/item.jpg", mediaType: "image/jpeg", visibility: "trip_crew", tripId,
+        });
+        assert.equal(r.status, expected, JSON.stringify(r.body));
+        assert.equal(app.tables.stories.length, count + Number(expected === 201));
+      } finally { await app.close(); }
+    });
+  }
+});
+
+it("a partial crew page cannot approve publication, return a feed or prove owner fallback", async () => {
+  const app = await startApp();
+  try {
+    app.tables.capCrewPage = [true];
+    const count = app.tables.stories.length;
+    assert.equal((await call(app, "GET", "/api/stories/feed", U.ACC)).status, 503);
+    assert.equal((await call(app, "GET", "/api/stories/" + S_CREW, U.ACC)).status, 404);
+    assert.equal((await call(app, "POST", "/api/stories", U.OWNER, {
+      mediaUrl: "post-media/" + U.OWNER + "/item.jpg", mediaType: "image/jpeg", visibility: "trip_crew", tripId: T1,
+    })).status, 503);
+    assert.equal(app.tables.stories.length, count);
+  } finally { await app.close(); }
+});
+
+it("the legacy restriction narrows public and trip stories on both reads", async () => {
+  const app = await startApp();
+  try {
+    for (const row of app.tables.stories) row.close_friends_only = true;
+    const check = async (expected: string[]) => {
+      const feed = await call(app, "GET", "/api/stories/feed", U.ACC);
+      assert.equal(feed.status, 200);
+      assert.deepEqual(feedStoryIds(feed.body), new Set(expected));
+      for (const id of [S_PUBLIC, S_CREW, S_CREW2]) {
+        const detail = await call(app, "GET", "/api/stories/" + id, U.ACC);
+        assert.equal(detail.status, expected.includes(id) ? 200 : 404);
+      }
+    };
+    await check([]);
+    app.tables.close_friends.push({ owner_id: U.OWNER, friend_user_id: U.ACC });
+    await check([S_PUBLIC, S_CREW]);
+  } finally { await app.close(); }
+});
+
+describe("Private audience data stays with the Story owner", () => {
+  for (const surface of ["feed", "detail"] as const) {
+    it(`redacts both lists on the ${surface} while keeping the authorized story`, async () => {
+      const app = await startApp();
+      try {
+        const row = app.tables.stories.find(s => s.id === S_PUBLIC)!;
+        Object.assign(row, { visibility: "custom", allowed_user_ids: [U.ACC, U.COHOST], hidden_user_ids: [U.PEND] });
+        const result = await call(app, "GET", "/api/stories/" + (surface === "feed" ? "feed" : S_PUBLIC), U.ACC);
+        assert.equal(result.status, 200);
+        const viewed = surface === "feed" ? result.body.users.flatMap((u:any) => u.stories).find((s:any) => s.id === S_PUBLIC) : result.body;
+        assert.equal(viewed.id, S_PUBLIC);
+        assert.ok(!("allowed_user_ids" in viewed));
+        assert.ok(!("hidden_user_ids" in viewed));
+        const own = await call(app, "GET", "/api/stories/" + S_PUBLIC, U.OWNER);
+        assert.equal(own.status, 200);
+        assert.deepEqual(own.body.allowed_user_ids, [U.ACC, U.COHOST]);
+        assert.deepEqual(own.body.hidden_user_ids, [U.PEND]);
+      } finally { await app.close(); }
+    });
+  }
+
+  for (const [name,id] of [["public", S_PUBLIC], ["accepted crew", S_CREW], ["custom", S_PUBLIC]] as const) {
+    it(`respects a named exclusion on the ${name} feed, detail, reaction and reply`, async () => {
+      const app = await startApp();
+      try {
+        const row = app.tables.stories.find(s => s.id === id)!;
+        row.hidden_user_ids = [U.ACC];
+        if (name === "custom") Object.assign(row,{visibility:"custom", allowed_user_ids:[U.ACC,U.COHOST]});
+        const feed = await call(app,"GET","/api/stories/feed",U.ACC);
+        assert.equal(feed.status,200);
+        const path = "/api/stories/" + id;
+        const detail = await call(app,"GET",path,U.ACC);
+        const react = await call(app,"POST",path+"/react",U.ACC,{emoji:"🔥"});
+        const reply = await call(app,"POST",path+"/reply",U.ACC,{message:"hello"});
+        assert.deepEqual([feedStoryIds(feed.body).has(id),detail.status,react.status,reply.status,app.tables.story_replies.length],
+          [false,404,404,404,0]);
+        assert.equal((await call(app,"GET",path,U.COHOST)).status,200);
+        assert.equal((await call(app,"GET",path,U.OWNER)).status,200);
+      } finally { await app.close(); }
+    });
+  }
+
+  it("returns an exact sender, story and message receipt and acknowledges a reaction", async () => {
+    const app = await startApp();
+    try {
+      const path = "/api/stories/" + S_CREW;
+      const reply = await call(app,"POST",path+"/reply",U.ACC,{message:"Private reply"});
+      assert.equal(reply.status,201);
+      assert.ok(reply.body.id);
+      assert.deepEqual([reply.body.story_id,reply.body.user_id,reply.body.message],[S_CREW,U.ACC,"Private reply"]);
+      const reaction = await call(app,"POST",path+"/react",U.ACC,{emoji:"🔥"});
+      assert.equal(reaction.status,200);
+      assert.deepEqual(reaction.body,{ok:true});
+    } finally { await app.close(); }
+  });
+
+  it("keeps a readable story available without claiming a failed view write succeeded", async () => {
+    const app = await startApp({failTables:new Set(["story_views"])});
+    try {
+      const result = await call(app,"GET","/api/stories/"+S_PUBLIC,U.ACC);
+      assert.equal(result.status,200);
+      assert.equal(result.body.id,S_PUBLIC);
+      assert.equal(result.body.viewedByMe,false);
+      assert.deepEqual(app.errors, [{ obj:null, msg:'story view write unconfirmed' }]);
     } finally { await app.close(); }
   });
 });

@@ -113,10 +113,11 @@ describe("B1-P decision ledger retention (P13)", { skip: PRESSED_SKIP_REASON }, 
       await db.setFlag("layover_events_post_session_pseudonymisation_enabled", PRESS_ARM === "pressed");
     });
 
-    it("A2 a client sees only its OWN named ledger rows, never a pseudonymised one", async () => {
-      const u = await db.seedUser("reader");
-      const rows = await db.asUser(u.id, `SELECT user_id FROM public.layover_events`);
-      assert.ok(rows.every((r: any) => r.user_id === u.id));
+    it("A2 a client reads no ledger row (4399); the policy behind that shows only its OWN named rows, never a pseudonymised one", async () => {
+      const u = await db.seedUser("reader"), read = () => db.asUser(u.id, `SELECT user_id FROM public.layover_events`);
+      await assert.rejects(read(), { code: "42501" });
+      await db.exec("GRANT SELECT ON public.layover_events TO authenticated");
+      try { assert.ok((await read()).every((r: any) => r.user_id === u.id)); } finally { await db.exec("REVOKE SELECT ON public.layover_events FROM authenticated"); }
     });
 
     it("A3 the bridge saw no unmodelled request shape", () => { assert.deepEqual(db.bridge.unmodelled, []); });

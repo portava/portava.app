@@ -1,6 +1,8 @@
 import React from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
+import { holdAnnouncements } from './menuAnnouncements.ts';
 
 interface Props {
   visible: boolean;
@@ -8,22 +10,33 @@ interface Props {
   isRestricted: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  onDismiss?: () => void;
   loading?: boolean;
+  failed?: boolean;
 }
 
-export function RestrictUserSheet({ visible, displayName, isRestricted, onConfirm, onCancel, loading }: Props) {
+export function RestrictUserSheet({ visible, displayName, isRestricted, onConfirm, onCancel, onDismiss, loading, failed }: Props) {
+  const sheet = useSheetFocus(holdAnnouncements);
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Text style={styles.title}>{isRestricted ? 'Unrestrict' : 'Restrict'} {displayName}?</Text>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} onShow={sheet.onShow} onDismiss={onDismiss}>
+      <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+          <Text ref={sheet.title} accessibilityRole="header" style={styles.title}>{isRestricted ? 'Unrestrict' : 'Restrict'} {displayName}?</Text>
           <Text style={styles.body}>
             {isRestricted
               ? 'Their interactions with you will be visible to others again.'
               : 'Their comments and messages will be hidden from others. They won\'t know they\'re restricted.'}
           </Text>
+          {failed && !loading ? (
+            <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.body}>
+              Could not confirm the change. Check your settings or try again.
+            </Text>
+          ) : null}
           <Pressable
             style={[styles.btn, styles.action, loading && styles.btnDisabled]}
+            accessibilityRole="button"
+            accessibilityLabel={isRestricted ? 'Unrestrict' : 'Restrict'}
+            accessibilityState={{ busy: !!loading, disabled: !!loading }}
             onPress={onConfirm}
             disabled={loading}
           >
@@ -33,8 +46,8 @@ export function RestrictUserSheet({ visible, displayName, isRestricted, onConfir
                 : (isRestricted ? 'Unrestrict' : 'Restrict')}
             </Text>
           </Pressable>
-          <Pressable style={styles.btn} onPress={onCancel}>
-            <Text style={styles.cancelText}>Cancel</Text>
+          <Pressable accessibilityRole="button" style={styles.btn} onPress={onCancel}>
+            <Text style={styles.cancelText}>{loading ? 'Close' : 'Cancel'}</Text>
           </Pressable>
         </Pressable>
       </Pressable>

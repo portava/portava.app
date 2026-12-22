@@ -331,7 +331,7 @@ export async function createSession(
       escalationLevel: session.escalationLevel,
       timerMinutes: input.timerMinutes ?? null,
       contactsRequested,
-      contactsSaved,
+      contactsSaved, tripId: input.tripId ?? null, // the route checked the trip: it counts there also after the traveller leaves it (trips-expansion.ts, sessionsOfTrip)
     });
 
     return {
@@ -347,31 +347,78 @@ export async function createSession(
   }
 }
 
-/** Start the timer (status pending → active, sets timer_start_at). */
+/**
+ * What a start achieved. `replayed` is the ORIGINAL receipt of a timer that was
+ * already started (a lost reply, a retry, or a duplicate press on another
+ * worker): nothing was written and the deadline is unchanged.
+ */
+export type SafeReturnStart =
+  | { outcome: "ok"; session: SafeReturnSession; replayed?: true }
+  | { outcome: "no_match" }
+  | { outcome: "unavailable"; reason: string };
+
+type SetupReview = Pick<SafeReturnSession,
+  "updatedAt" | "timerEndAt" | "tripId" | "planItemId" | "escalationLevel" |
+  "trustedCircleEnabled" | "liveShareEnabled" | "notifyHostEnabled" | "notifyTripCrewEnabled"> & {
+  contacts: Pick<SafeReturnContact, "id" | "canReceiveLiveLocation">[];
+};
+
+// The setup receipt is written after the contact insert. Without it an empty
+// contact list can mean the worker stopped halfway through creating the timer.
+async function checkSetupReceipt(db: SupabaseClient, sessionId: string, userId: string, review: SetupReview) {
+  const { data, error } = await db.from("safe_return_events").select("metadata")
+    .eq("session_id", sessionId).eq("user_id", userId).eq("event_type", "session_created").maybeSingle();
+  if (error) throw error;
+  if (data?.metadata?.contactsSaved !== review.contacts.length ||
+      data.metadata.contactsRequested !== review.contacts.length) return false;
+  const contacts = await db.from("safe_return_contacts").select("id, can_receive_live_location").eq("session_id", sessionId);
+  if (contacts.error) throw contacts.error;
+  const expected = new Map(review.contacts.map(c => [c.id, c.canReceiveLiveLocation]));
+  return expected.size === review.contacts.length && contacts.data?.length === expected.size &&
+    contacts.data.every(c => expected.has(c.id) && expected.get(c.id) === c.can_receive_live_location);
+}
+
+/** Start the timer (status pending → active, sets timer_start_at). The deadline never moves. */
 export async function startSession(
   db: SupabaseClient,
   sessionId: string,
   userId: string,
-): Promise<SafeReturnMutation> {
+  review?: SetupReview,
+  scope?: { tripId: string | null; subgroupId: string | null; creatorId?: string | null; privacy?: string },
+): Promise<SafeReturnStart> {
   try {
-    const now = new Date().toISOString();
-    const { data, error } = await db
-      .from("safe_return_sessions")
-      .update({ status: "active", timer_start_at: now, updated_at: now })
-      .eq("id", sessionId)
-      .eq("user_id", userId)
-      .eq("status", "pending")
-      .select("*")
-      .single();
-
+    if (review && !await checkSetupReceipt(db, sessionId, userId, review)) return { outcome: "no_match" };
+    const now = new Date(Date.now()).toISOString();
+    // The API checks Trips and plan permissions. The reviewed writer must
+    // still see those exact sources and contacts when the timer changes.
+    // Missing RPC support is unavailable, never a retry as a legacy start.
+    const { data, error } = review
+      ? await db.rpc("start_reviewed_safe_return", {
+          p_session: sessionId, p_user: userId, p_review: review, p_scope: scope ?? null, p_now: now,
+        })
+      : await db.from("safe_return_sessions")
+          .update({ status: "active", timer_start_at: now, updated_at: now })
+          .eq("id", sessionId).eq("user_id", userId).eq("status", "pending")
+          .select("*").single();
     const result = settleMutation(data, error, "startSession");
-    if (result.outcome === "ok") await writeEvent(db, sessionId, userId, "session_started");
-    return result;
+    if (result.outcome === "ok") { await writeEvent(db, sessionId, userId, "session_started"); return result; }
+    if (result.outcome === "unavailable") return result;
+    // Zero rows. A start whose reply was lost is retried; if this timer is
+    // already running, the retry gets its ORIGINAL receipt (same start time,
+    // same deadline, no second event) instead of a 404 that reads as "your
+    // timer does not exist". Reading costs one statement and changes nothing.
+    const current = await getSessionById(db, sessionId, userId);
+    if (!current.ok) return { outcome: "unavailable", reason: current.reason };
+    const row = current.value;
+    if (row?.status === "active" && row.timerStartAt) return { outcome: "ok", session: row, replayed: true };
+    return { outcome: "no_match" };
   } catch (err) {
     logger.error({ err, sessionId }, "startSession: threw — session state UNKNOWN");
     return { outcome: "unavailable", reason: describeError(err) };
   }
 }
+
+type ReviewedTimer = { status: "active" | "pending"; endsAt: string };
 
 /** Extend timer_end_at by `minutes`. */
 export async function extendTimer(
@@ -379,6 +426,7 @@ export async function extendTimer(
   sessionId: string,
   userId: string,
   minutes: number,
+  review?: ReviewedTimer,
 ): Promise<SafeReturnMutation> {
   try {
     // Fetch current timer_end_at first.
@@ -404,17 +452,23 @@ export async function extendTimer(
     if (cur.status !== "active" && cur.status !== "missed") return { outcome: "no_match" };
 
     const nowMs = Date.now();
+    if (review && (review.status !== "active" || cur.status !== review.status ||
+        Date.parse(review.endsAt) !== Date.parse(cur.timer_end_at ?? "") || Date.parse(review.endsAt) <= nowMs)) {
+      return { outcome: "no_match" };
+    }
     const base = cur.timer_end_at ? new Date(cur.timer_end_at) : new Date(nowMs);
     const newEnd = new Date(Math.max(base.getTime(), nowMs) + minutes * 60_000).toISOString();
     const now = new Date(nowMs).toISOString();
 
-    const { data, error } = await db
-      .from("safe_return_sessions")
+    // Never reopen a session that closed between the read and the update,
+    // or overwrite another device's extension. Manual timers have a null end.
+    let write = db.from("safe_return_sessions")
       .update({ timer_end_at: newEnd, status: "active", updated_at: now })
       .eq("id", sessionId)
       .eq("user_id", userId)
-      .select("*")
-      .single();
+      .eq("status", cur.status);
+    write = cur.timer_end_at == null ? write.is("timer_end_at", null) : write.eq("timer_end_at", cur.timer_end_at);
+    const { data, error } = await write.select("*").single();
 
     const result = settleMutation(data, error, "extendTimer");
     if (result.outcome === "ok") await writeEvent(db, sessionId, userId, "timer_extended", { minutes, newEnd });
@@ -430,11 +484,13 @@ export async function confirmSafe(
   db: SupabaseClient,
   sessionId: string,
   userId: string,
+  review?: ReviewedTimer,
 ): Promise<SafeReturnMutation> {
   try {
-    const now = new Date().toISOString();
-    const { data, error } = await db
-      .from("safe_return_sessions")
+    const confirmedAt = Date.now();
+    if (review && !(Date.parse(review.endsAt) > confirmedAt)) return { outcome: "no_match" };
+    const now = new Date(confirmedAt).toISOString();
+    let write = db.from("safe_return_sessions")
       .update({
         status: "safe",
         last_safe_confirmation_at: now,
@@ -443,9 +499,9 @@ export async function confirmSafe(
       })
       .eq("id", sessionId)
       .eq("user_id", userId)
-      .in("status", ["active", "missed", "pending"])
-      .select("*")
-      .single();
+      .in("status", ["active", "missed", "pending"]);
+    if (review) write = write.eq("status", review.status).eq("timer_end_at", review.endsAt);
+    const { data, error } = await write.select("*").single();
 
     const result = settleMutation(data, error, "confirmSafe");
     if (result.outcome !== "ok") return result;
@@ -473,6 +529,7 @@ export async function cancelSession(
   db: SupabaseClient,
   sessionId: string,
   userId: string,
+  pendingOnly = false,
 ): Promise<SafeReturnMutation> {
   try {
     const now = new Date().toISOString();
@@ -481,7 +538,7 @@ export async function cancelSession(
       .update({ status: "cancelled", closed_at: now, updated_at: now })
       .eq("id", sessionId)
       .eq("user_id", userId)
-      .in("status", ["pending", "active"])
+      .in("status", pendingOnly ? ["pending"] : ["pending", "active"])
       .select("*")
       .single();
 

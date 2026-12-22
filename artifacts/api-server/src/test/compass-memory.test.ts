@@ -133,6 +133,23 @@ function makeClient(seed: Record<string, Row[]> = {}, callerUserId = ALICE) {
 
   return {
     from: (table: string) => builder(table),
+    // Exercise the service contract here. The real transaction and locks run
+    // in docs/qualification/compass-circle-commit/replay.mjs.
+    rpc: async (fn: string, args: Row) => {
+      assert.equal(fn, "compass_commit_memory");
+      const rows = db.compass_memories;
+      if (args.p_duplicate) {
+        return { data: { state: "existing", memory: rows.find(r => r.id === args.p_duplicate) }, error: null };
+      }
+      for (const change of args.p_changes) {
+        const i = rows.findIndex(r => r.user_id === args.p_actor && r.id === change.id && r.updated_at === change.updated_at);
+        assert.ok(i >= 0);
+        if (change.next_confidence == null) rows.splice(i, 1);
+        else rows[i]!.confidence = change.next_confidence;
+      }
+      const { data } = await builder("compass_memories").insert({ user_id: args.p_actor, ...args.p_item }).single();
+      return { data: { state: "created", memory: data }, error: null };
+    },
     auth: {
       getUser: async (token: string) => {
         const map: Record<string, string> = { "test-token": callerUserId, "bob-token": BOB };
@@ -199,14 +216,166 @@ async function api(
   path: string,
   body?: Record<string, unknown>,
   token = "test-token",
+  headers: Record<string, string> = {},
 ): Promise<{ status: number; body: any }> {
   const r = await fetch(`http://127.0.0.1:${port}/api${path}`, {
     method,
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...headers },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   return { status: r.status, body: await r.json() };
 }
+
+describe("Memory control receipts", () => {
+  const path = "/compass/me/memories";
+  const reviewedAt = "2026-12-01T10:00:00.123456+00:00";
+  const ifMatch = { "If-Match": `"${reviewedAt}"` };
+  function fixture() {
+    const row = { id: randomUUID(), user_id: ALICE, scope: "long_term", updated_at: reviewedAt,
+      content: "Synthetic original", source: "taught", category: "general" };
+    const client = makeClient({ compass_memories: [row, { ...row, id: randomUUID(), user_id: BOB }] });
+    _setTestClient(client, true as any);
+    return { url: path + "/" + row.id, client, row };
+  }
+  it("distinguishes an unreadable list from an empty list and stops an unverified dedupe", async () => {
+    const { client } = fixture();
+    const original = client.from;
+    client.from = (table: string) => {
+      const q = original(table);
+      if (table === "compass_memories") q.limit = () => Promise.resolve({ data: [], error: { message: "offline" } });
+      return q;
+    };
+    const result = await api("GET", path);
+    assert.ok(result.status >= 500);
+    assert.equal(result.body.memories, undefined);
+    _setTestOpenAI(makeOpenAIMock({ content: "Synthetic new" }));
+    assert.ok((await api("POST", path + "/teach", { statement: "Synthetic new" })).status >= 500);
+    assert.equal(client._db.compass_memories.length, 2);
+  });
+  for (const action of ["PATCH", "DELETE"]) {
+    const patch = action === "PATCH" ? { content: "Synthetic update" } : undefined;
+    it(`${action} compares the reviewed row revision in the write itself`, async () => {
+      const { url, client, row } = fixture();
+      const original = client.from;
+      client.from = (table: string) => {
+        const q = original(table);
+        for (const operation of ["update", "delete"]) {
+          const mutate = q[operation];
+          q[operation] = (...args: unknown[]) => {
+            row.updated_at = "2026-12-01T10:00:00.123457+00:00";
+            row.content = "Synthetic newer";
+            return mutate(...args);
+          };
+        }
+        return q;
+      };
+      const response = await api(action, url, patch, "test-token", ifMatch);
+      assert.equal(response.status, 409);
+      assert.equal(client._db.compass_memories.length, 2);
+      assert.equal(row.content, "Synthetic newer");
+      assert.equal(client._db.compass_memories[1].content, "Synthetic original");
+    });
+    it(`${action} refuses malformed revisions and accepts the current row only for its owner`, async () => {
+      const { url, client } = fixture();
+      assert.equal((await api(action, url, patch, "test-token", { "If-Match": "*" })).status, 400);
+      const rounded = { "If-Match": '"2026-12-01T10:00:00.1234561+00:00"' };
+      assert.equal((await api(action, url, patch, "test-token", rounded)).status, 400);
+      assert.ok((await api(action, url, patch, "bob-token", ifMatch)).status >= 400);
+      const result = await api(action, url, patch, "test-token", ifMatch);
+      assert.equal(result.status, 200);
+      if (action === "DELETE") assert.equal(result.body.forgotten, true);
+      else assert.equal(result.body.memory.content, patch!.content);
+      assert.equal(client._db.compass_memories.at(-1).user_id, BOB);
+    });
+  }
+  it("a membership read with an error cannot authorize teaching even if it carries a stale row", async () => {
+    const client = makeClient();
+    const original = client.from;
+    client.from = (table: string) => {
+      const q = original(table);
+      if (table === "circle_memberships") {
+        q.limit = () => Promise.resolve({ data: [{ other_id: ALICE }], error: { message: "unavailable" } });
+      }
+      return q;
+    };
+    _setTestClient(client, true as any);
+    _setTestOpenAI(makeOpenAIMock({ content: "Synthetic" }));
+    const response = await api("POST", path + "/teach", { statement: "Synthetic", circleOwnerId: CIRCLE_A_OWNER });
+    assert.equal(response.status, 403);
+    assert.equal(client._db.compass_memories.length, 0);
+  });
+  it("does not send a teaching to interpretation without a current membership stamp", async () => {
+    const client = makeClient({ circle_memberships: [{ user_id: CIRCLE_A_OWNER, other_id: ALICE }] });
+    _setTestClient(client, true as any);
+    let calls = 0;
+    _setTestOpenAI(makeOpenAIMock(() => { calls++; return { content: "Synthetic" }; }));
+    const response = await api("POST", path + "/teach", { statement: "Synthetic", circleOwnerId: CIRCLE_A_OWNER });
+    assert.equal(response.status, 403);
+    assert.equal(calls, 0);
+    assert.equal(client._db.compass_memories.length, 0);
+  });
+
+  it("sends exact revisions and the same circle to one commit after interpretation", async () => {
+    const prior = { id: randomUUID(), user_id: ALICE, scope: "circle", circle_owner_id: CIRCLE_A_OWNER,
+      category: "food", content: "Old", source: "taught", confidence: 1, updated_at: reviewedAt };
+    const client = makeClient({
+      circle_memberships: [{ user_id: CIRCLE_A_OWNER, other_id: ALICE, created_at: reviewedAt }],
+      compass_memories: [prior],
+    });
+    _setTestClient(client, true as any);
+    _setTestOpenAI(makeOpenAIMock((o: any) => o.messages.at(-1).content.startsWith("NEW:")
+      ? [prior.id] : { category: "food", content: "Synthetic" }));
+    const sent: Row[] = [];
+    client.rpc = async (name: string, args: Row) => {
+      sent.push({ name, args });
+      return { data: { state: "membership_changed" }, error: null };
+    };
+    const response = await api("POST", path + "/teach", { statement: "Synthetic", circleOwnerId: CIRCLE_A_OWNER });
+    assert.equal(response.status, 403);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0]!.name, "compass_commit_memory");
+    const command = sent[0]!.args;
+    assert.equal(command.p_actor, ALICE);
+    assert.equal(command.p_member_since, reviewedAt);
+    assert.equal(command.p_item.circle_owner_id, CIRCLE_A_OWNER);
+    assert.deepEqual(command.p_changes, [{ id: prior.id, updated_at: reviewedAt, next_confidence: null }]);
+    assert.deepEqual(client._db.compass_memories, [prior]);
+  });
+
+  for (const reason of ["missing procedure", "other traveler", "other circle", "other content", "no receipt"]) {
+    it(`refuses an uncertain teach outcome with ${reason} without falling back to table writes`, async () => {
+      const client = makeClient();
+      _setTestClient(client, true as any);
+      _setTestOpenAI(openAIError);
+      let attempts = 0;
+      client.rpc = async (_name: string, args: Row) => {
+        attempts++;
+        const memory = { ...args.p_item, id: randomUUID(), updated_at: reviewedAt, user_id: ALICE };
+        if (reason === "other traveler") memory.user_id = BOB;
+        if (reason === "other circle") memory.circle_owner_id = CIRCLE_A_OWNER;
+        if (reason === "other content") memory.content = "Old";
+        return { data: reason === "no receipt" ? null : { state: "created", memory },
+          error: reason === "missing procedure" ? { message: "not installed" } : null };
+      };
+      const response = await api("POST", path + "/teach", { statement: "Synthetic" });
+      assert.ok(response.status >= 500);
+      assert.equal(response.body.memory, undefined);
+      assert.equal(attempts, 1);
+      assert.equal(client._db.compass_memories.length, 0);
+    });
+  }
+  it("membership lost while interpreting a teaching prevents a circle write", async () => {
+    const client = makeClient({ circle_memberships: [{ user_id: CIRCLE_A_OWNER, other_id: ALICE, created_at: "2026-12-01T10:00:00.123456+00:00" }] });
+    _setTestClient(client, true as any);
+    _setTestOpenAI(makeOpenAIMock(() => {
+      client._db.circle_memberships.length = 0;
+      return { category: "food", content: "Synthetic preference" };
+    }));
+    const response = await api("POST", path + "/teach", { statement: "Synthetic", circleOwnerId: CIRCLE_A_OWNER });
+    assert.equal(response.status, 403);
+    assert.equal(client._db.compass_memories.length, 0);
+  });
+});
 
 // ── A. Persistence across sessions ───────────────────────────────────────────
 
@@ -313,7 +482,7 @@ describe("C. Circle isolation", () => {
   function circleSeed() {
     return {
       circle_memberships: [
-        { user_id: CIRCLE_A_OWNER, other_id: ALICE }, // Alice ∈ circle A only
+        { user_id: CIRCLE_A_OWNER, other_id: ALICE, created_at: "2026-12-01T10:00:00.123456+00:00" }, // Alice ∈ circle A only
       ],
     };
   }

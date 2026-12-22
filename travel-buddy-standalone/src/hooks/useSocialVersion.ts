@@ -13,6 +13,7 @@
 import { useState, useEffect } from 'react';
 
 let _version = 0;
+export function currentSocialVersion(): number { return _version; }
 const _listeners = new Set<() => void>();
 
 /** Call after any successful follow / unfollow / friend-remove write. */

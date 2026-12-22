@@ -314,6 +314,7 @@ export function mapMediaProjection(raw: unknown): MediaProjection {
     height: asNumber(o.height),
     durationMs,
     capturedAt: asString(o.capturedAt),
+    ...(Object.hasOwn(o,'observedAt') ? {observedAt:asString(o.observedAt),publishedAt:asString(o.publishedAt)} : {}),
     // The server does not label an evidence class on projected media; a captured
     // photo/video is 'observed'. Honour an explicit value when present (fixtures).
     observationClass: oneOf<ObservationClass>(o.observationClass, OBSERVATION_CLASSES, 'observed'),
@@ -548,9 +549,17 @@ export function mapPlaceCurrentView(raw: unknown, nowMs: number = Date.now()): P
       .filter((g): g is { group: PerspectiveGroup; media: MediaProjection[] } => g !== null);
     const groups = mappedGroups.map((g) => g.group);
     // Hero list = all group media, newest-first (each already stamped with its key).
+    const time = (value?: string | null) => {
+      const parsed = Date.parse(value ?? "");
+      return Number.isFinite(parsed) ? parsed : -Infinity;
+    };
     const heroMedia = mappedGroups
       .flatMap((g) => g.media)
-      .sort((a, b) => Date.parse(b.capturedAt ?? '') - Date.parse(a.capturedAt ?? ''));
+      .sort((a,b) => {
+        const observation = (m: MediaProjection) => time(m.observedAt === undefined ? m.capturedAt : m.observedAt);
+        const release = (m: MediaProjection) => time(m.publishedAt ?? m.capturedAt);
+        return observation(b)-observation(a) || release(b)-release(a) || a.id.localeCompare(b.id);
+      });
 
     const allAgesSources = asNumber(perspectivesObj.independentSourceCount) ?? 0;
     const updatedAt = newestCapturedAt(heroMedia);
@@ -1041,7 +1050,7 @@ async function getJson<T>(
       signal: opts?.signal,
     });
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, data: null, errorKind: 'auth', message: 'Unauthorized' };
+      return { ok: false, data: null, errorKind: 'auth', accessDenied: true, message: 'Unauthorized' };
     }
     if (res.status === 404) {
       // Route not present (parallel backend PR not deployed) → treat as empty.
@@ -1303,6 +1312,7 @@ export function mapMediaSearchResults(raw: unknown): MediaSearchResultsView {
   const strings = (v: unknown) => asArray(v).filter((s): s is string => typeof s === 'string');
   return {
     generatedAt: asString(o.generatedAt),
+    ...(typeof o.nextCursor === 'string' ? {nextCursor:o.nextCursor} : {}),
     criteriaUsed: strings(o.criteriaUsed),
     media: mapMediaList(o.media),
     places: asArray(o.places)

@@ -1,3 +1,5 @@
+import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
+import { actionPreview, replyQuoteText } from '../../src/features/telegraph/inbox/typedPreviewLabels.ts';
 import { useConversationViewport } from '../../src/features/telegraph/lifecycle/useConversationViewport.ts';
 import { gifProviderKey } from '../../src/features/telegraph/gifs/giphyApi.ts';
 import { GifPickerSheet } from '../../src/features/telegraph/gifs/GifPickerSheet.tsx';
@@ -22,7 +24,7 @@ import {
 import { closeThenNavigate } from '../../src/lib/deferredNavigate.ts';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { localDateKey, localTodayKey } from '../../src/utils/localDate';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useThreadPreferences } from '../../src/features/telegraph/translation/useThreadPreferences.ts';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import { PortavaTripShareSheet, usePortavaTripComposer } from '../../src/features/telegraph/composer/PortavaTripShareSheet.tsx';
@@ -54,13 +56,12 @@ import { supabase } from '../../src/lib/supabase';
 import { getMeetup, rsvpMeetup } from '../../src/services/meetups';
 import type { MeetupCounts, MeetupCreator, RsvpStatus, MeetupTimeOption, AttendeePreview } from '../../src/services/meetups';
 import type { Message } from '../../src/services/messaging';
-import { deleteMessage, muteThread, leaveThread, reportThread, retryTranslation, saveMessage } from '../../src/services/messaging';
+import { deleteMessage, muteThread, leaveThread, reportThread, saveMessage } from '../../src/services/messaging';
 import { DiscoveryCardMessage } from '../../src/components/DiscoveryCardMessage';
 import { PostCardMessage } from '../../src/components/PostCardMessage';
 import { ThreadSafetySheet } from '../../src/components/ThreadSafetySheet';
 import { SharedContextRail, shouldCollapseOnScroll } from '../../src/features/telegraph/index.ts';
-import { ConversationContext, currentSharedObjectLink } from '../../src/features/telegraph/sharedContext/ConversationContext.tsx';
-import type { SharedContextItem } from '../../src/features/telegraph/sharedContext/types.ts';
+import { ConversationContext, useOpenSharedObject } from '../../src/features/telegraph/sharedContext/ConversationContext.tsx';
 import { PortavaObjectMessage } from '../../src/features/telegraph/sharing/PortavaObjectMessage.tsx'; import { OriginalAlongside } from '../../src/features/telegraph/translation/OriginalAlongside.tsx';
 import { TypedMessageRenderer, rendersTypedKind } from '../../src/features/telegraph/kinds/TypedMessageRenderer.tsx';
 import { rendersKnownMessageType, safeUnknownBody } from '../../src/features/telegraph/kinds/unsupportedPayload.ts';
@@ -78,14 +79,16 @@ import {
   type MessageReceipt,
 } from '../../src/features/telegraph/lifecycle/lifecycleApi.ts';
 import { useThreadReadState } from '../../src/features/telegraph/lifecycle/useThreadReadState.ts';
-import { OwnMessageStatusRow, MessageMetadata } from '../../src/features/telegraph/lifecycle/OwnMessageStatusRow.tsx';
+import { OwnMessageStatusRow, MessageMetadata, MessageTimeActions } from '../../src/features/telegraph/lifecycle/OwnMessageStatusRow.tsx';
 import { useReaderAvatars } from '../../src/features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../../src/features/telegraph/lifecycle/readState.ts'; import { TelegraphConnectionBanner } from '../../src/features/telegraph/connection/TelegraphConnectionBanner.tsx';
 import { headerSubtitle } from '../../src/features/telegraph/header/headerAxes.ts';
+import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 import { useConversationHeader } from '../../src/features/telegraph/header/useConversationHeader.ts';
 import { ComposerPlusMenu } from '../../src/features/telegraph/composer/ComposerPlusMenu.tsx'; import { VoiceRecorderSheet } from '../../src/features/telegraph/voice/VoiceRecorderSheet.tsx'; // one line: census-telegraph cites this file at :253, :270, :844, :869, :1624, :1831, :1947, :1958, :2089, :2094, :2114, :2172, :2227, :2269 and :2376.
 import { TypedComposePrompt, type TypedComposeKind } from '../../src/features/telegraph/composer/TypedComposePrompt.tsx'; import { MeetAtActionBar } from '../../src/platform/input-assistance/social/MeetAtActionBar.tsx'; import type { TelegraphLocationDraft } from '../../src/platform/input-assistance/social/telegraphMeetAt.ts'; import { confirmShareObject } from '../../src/platform/input-assistance/social/confirmShareObject.ts'; // §54 GII-F10; G303 share_entity; one line: this file is cited by line
 import { sendTypedMessage, type SendableKind } from '../../src/features/telegraph/kinds/kindsApi.ts';
 import { TelegraphRecommendationCard } from '../../src/components/TelegraphRecommendationCard';
+import { loadOwnedTripChoices, type PortavaTripIntent, type OwnedTripChoice } from '../../src/features/telegraph/composer/portavaTripPickerApi.ts';
 import type { TelegraphSuggestion, MeetupPrefill } from '../../src/services/telegraphChat';
 import { blockUser } from '../../src/services/blocks';
 import { sendFeedback } from '../../src/services/intelligence';
@@ -120,10 +123,7 @@ import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingT
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-}
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 
 /** "YYYY-MM-DD" or full ISO → "Fri Jun 27" */
 function fmtDate(isoDate: string): string {
@@ -178,7 +178,7 @@ function LongPressActionSheet({
   message,
   mine,
   threadId,
-  onClose,
+  onClose, onCancel, onDismiss,
   onDeleteForMe,
   onReply,
   onSave,
@@ -194,6 +194,8 @@ function LongPressActionSheet({
    */
   receipt: MessageReceipt | null;
   onClose: () => void;
+  onCancel: () => void;
+  onDismiss: () => void;
   onDeleteForMe: (id: string) => Promise<void>;
   onReply: (msg: Message) => void;
   onSave: (msg: Message) => void;
@@ -204,13 +206,13 @@ function LongPressActionSheet({
   const [showReport, setShowReport] = useState(false);
   const [busy, setBusy] = useState<null | 'unsend' | 'memory'>(null);
 
-  if (!message) return null;
-  const text = message.displayBody ?? message.body ?? '';
+  const preview = message && actionPreview(message);
+  const text = preview ?? message?.displayBody ?? message?.body ?? '';
   return (
     <>
-      <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-        <Pressable style={las.overlay} onPress={onClose} />
-        <View style={[las.sheet, { paddingBottom: plainInsetForSheets }]}>
+      <Modal visible={!!message} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
+        <Pressable style={las.overlay} onPress={onCancel} accessibilityRole="button" accessibilityLabel="Close message actions" />
+        {message && <View style={[las.sheet, { paddingBottom: plainInsetForSheets }]} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
           {text.length > 0 && (
             <Text style={las.preview} numberOfLines={2}>{text}</Text>
@@ -219,14 +221,14 @@ function LongPressActionSheet({
             // 'translate' removed — translations are automatic per language
             // settings; a menu item that only explained that was a dead end.
             ['reply',     'Reply',         Reply        ],
-            ['copy',      'Copy text',     Copy         ],
+            ...(!preview && text ? [['copy', 'Copy text', Copy]] : []),
             ['save',      'Save message',  BookmarkPlus ], ...(canEdit ? [['edit', 'Edit', Pencil]] : []), ...(threadId && canViewEditHistory(message) ? [['history', 'Edit history', History]] : []),
             ...(onForward ? [['forward', 'Forward', ArrowRight]] : []),
             ...(mine && onForwardPermission ? [['permission', 'Forwarding permission', Lock]] : []),
             ...(!mine ? [['report', 'Report', Flag]] : []),
           ] as [string, string, React.ComponentType<{ size: number; color: string }>][]).map(([key, label, Icon]) => (
             <Pressable
-              key={key}
+              key={key} accessibilityRole="button" accessibilityLabel={label}
               style={las.row}
               onPress={async () => {
                 if (key === 'copy') {
@@ -258,7 +260,7 @@ function LongPressActionSheet({
               draft. Singular by construction: there is no "save this
               conversation" anywhere, on either side of the wire. */}
           <Pressable
-            style={las.row}
+            style={las.row} accessibilityRole="button" accessibilityState={{ busy: busy === 'memory' }}
             testID="telegraph-save-to-memory"
             disabled={busy !== null}
             onPress={async () => {
@@ -296,7 +298,7 @@ function LongPressActionSheet({
 
           {mine && threadId && canOfferUnsend(receipt) && (
             <Pressable
-              style={las.row}
+              style={las.row} accessibilityRole="button" accessibilityState={{ busy: busy === 'unsend' }}
               testID="telegraph-unsend-message"
               disabled={busy !== null}
               onPress={async () => {
@@ -320,7 +322,7 @@ function LongPressActionSheet({
 
           {mine && threadId && ( /* The traveller was offered "Delete for me — others will still see it", but DELETE /messages/:id (groupChat.ts) redacts the shared row for EVERYONE and there is no per-user hide on the server. The row now says what it does, under Unsend's sender-only guard. */
             <Pressable
-              style={las.row} testID="telegraph-delete-for-everyone"
+              style={las.row} accessibilityRole="button" testID="telegraph-delete-for-everyone"
               onPress={() => {
                 onClose();
                 Alert.alert('Delete for everyone', 'Delete this message for everyone in this conversation? It disappears from their screens too, and they will see that a message was deleted.', [
@@ -333,11 +335,11 @@ function LongPressActionSheet({
               <Text style={[las.rowLabel, { color: '#EF4444' }]}>Delete for everyone</Text>
             </Pressable>
           )}
-        </View>
+        </View>}
       </Modal>
 
       {/* Unified report sheet for non-mine messages */}
-      {!mine && (
+      {message && !mine && (
         <MessageReportSheet
           visible={showReport}
           onClose={() => { setShowReport(false); onClose(); }}
@@ -621,11 +623,12 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
           : dateOnlyFallback)
     : pendingWhen;
   const showRsvpButtons = isAuthed && !isCancelled;
+  const openMeetup = () => router.push(`/meetup/${payload.meetupId}` as any);
 
   return (
     <Pressable
       style={[mc.card, mine && mc.cardMine, isConfirmed && mc.cardConfirmed]}
-      onPress={() => router.push(`/meetup/${payload.meetupId}` as any)}
+      accessible={false} onPress={openMeetup}
     >
       <View style={mc.row}>
         <View style={[mc.icon, isConfirmed && mc.iconConfirmed]}>
@@ -646,7 +649,7 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
       {/* Creator row — shown once getMeetup() resolves */}
       {creator !== undefined ? (
         <Pressable
-          style={mc.creatorRow}
+          style={mc.creatorRow} accessibilityRole="button"
           onPress={() => { if (creator?.handle) router.push(`/u/${creator.handle}` as any); }}
           disabled={!creator?.handle}
         >
@@ -657,7 +660,9 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
         </Pressable>
       ) : null}
 
-      <Text style={[mc.title, mine && mc.titleMine]} numberOfLines={2}>{fetchedLive?.title ?? payload.title}</Text>
+      <Pressable accessibilityRole="button" onPress={openMeetup}>
+        <Text style={[mc.title, mine && mc.titleMine]} numberOfLines={2}>{fetchedLive?.title ?? payload.title}</Text>
+      </Pressable>
       {goingAttendees.length > 0 && (
         <AvatarStack attendees={goingAttendees} totalGoing={counts?.going ?? totalGoing} />
       )}
@@ -692,6 +697,8 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
               <Pressable
                 key={opt.key}
                 style={[mc.rsvpBtn, isActive && mc.rsvpBtnActive]}
+                accessibilityRole="button" accessibilityLabel={opt.label}
+                accessibilityState={{ selected: isActive, busy: isBusy }}
                 onPress={() => handleRsvp(opt.key)}
                 disabled={rsvping !== null}
               >
@@ -760,7 +767,7 @@ function MessageBubble({
   autoTranslate,
   defaultShowOriginal,
   isGroupThread,
-  onLongPress,
+  onLongPress: openActions,
   receiptState,
   // (receiptSeenBy is folded into receiptState: an OwnMessageStatus carries its own count)
   readerAvatars,
@@ -768,7 +775,7 @@ function MessageBubble({
   onDismissAiCard,
   deliveryStatus, sendFailure, linkPreview = null,
   onRetry, onCancelPending,
-  onRetryTranslation,
+  onRetryTranslation, translationRetry,
   currentUserId,
   isCircleMember,
   onCircleCardPress,
@@ -782,7 +789,7 @@ function MessageBubble({
   autoTranslate: boolean;
   defaultShowOriginal: boolean;
   isGroupThread: boolean;
-  onLongPress?: () => void;
+  onLongPress?: (opener: React.RefObject<View | null>) => void;
   /** §7.3 / §30A.15 — Sent, Delivered (observed live), Seen / Seen by N, "they were offline" or
    *  "read status unavailable"; see useThreadReadState. The count travels inside the status. */
   receiptState?: OwnMessageStatus | null;
@@ -794,6 +801,7 @@ function MessageBubble({
   onRetry?: () => void;
   onCancelPending?: () => void;
   onRetryTranslation?: () => void;
+  translationRetry?: 'pending' | 'failed';
   currentUserId?: string;
   isCircleMember?: boolean | null;
   onCircleCardPress?: () => void;
@@ -801,7 +809,10 @@ function MessageBubble({
   threadId?: string | null; /** census T404: the stored preview for this message, or null (flag off ⇒ always null). */ linkPreview?: LinkPreview | null;
 }) { const { palette, styles } = useTelegraphTheme(makeStyles);
   const [pickerPayload, setPickerPayload] = useState<AddToTripPayload | null>(null);
+  const actionsRef = useRef<View>(null);
+  const onLongPress = () => openActions?.(actionsRef);
   const [showOriginal, setShowOriginal] = useState(defaultShowOriginal || !autoTranslate);
+  useEffect(() => { setShowOriginal(defaultShowOriginal || !autoTranslate); }, [item.id, defaultShowOriginal, autoTranslate]);
 
   // Telegraph §19 — an ANNOUNCEMENT that asks to be acknowledged. Computed
   // before the early returns because the hook below cannot be conditional; it
@@ -849,13 +860,23 @@ function MessageBubble({
     );
   }
 
-  const metadata = <MessageMetadata createdAt={item.createdAt} editedAt={item.editedAt} status={mine ? receiptState : null} isGroup={isGroupThread} />;
+  const timestamp = <MessageMetadata createdAt={item.createdAt} editedAt={item.editedAt} status={mine ? receiptState : null} isGroup={isGroupThread} />;
+
+  const metadata = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: mine ? 'flex-end' : 'flex-start' }}>
+      {timestamp}
+      {openActions && <Pressable ref={actionsRef} accessibilityRole="button" accessibilityLabel="Message actions"
+        style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} onPress={onLongPress}>
+        <MoreVertical size={16} color={palette.mute} />
+      </Pressable>}
+    </View>
+  );
 
   // A canonical link pasted into plaintext chat uses the same revocable source as a typed share.
   // Never send a decrypted URL or an optimistic encrypted send to a projection endpoint.
   const linked = !item.e2eeFailed && item.msgType === 'text'
     ? canonicalMediaLink(item.body) : null;
-  if (linked) return <Pressable onLongPress={onLongPress} delayLongPress={300}>
+  if (linked) return <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
     <LinkedMessageMedia key={`${threadId}:${item.id}:${linked.objectId}`} refInfo={linked} encrypted={!plainThread || Boolean(item.ciphertext || item.pendingIsE2ee)} mine={mine} threadId={threadId ?? null} messageId={item.id} />
   {metadata}</Pressable>;
 
@@ -863,7 +884,7 @@ function MessageBubble({
   const meetupPayload = parseMeetupCard(item.body ?? '', item);
   if (meetupPayload) {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <MeetupCard payload={meetupPayload} mine={mine} />
       {metadata}</Pressable>
     );
@@ -873,7 +894,7 @@ function MessageBubble({
   // MEMORY_NOTE and VOICE. Each carries a validated envelope in the body; VOICE renders here although it is sent through its own route, because a bubble follows the STORED envelope.
   if (rendersTypedKind(item.msgType)) {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <TypedMessageRenderer
           msgType={item.msgType ?? null}
           body={item.body ?? null}
@@ -895,7 +916,7 @@ function MessageBubble({
   // viewer at render (§5.2 layer three) and degraded when revoked (§5.3).
   if (item.msgType === 'portava_object') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <PortavaObjectMessage
           body={item.body ?? null}
           mine={mine}
@@ -909,7 +930,7 @@ function MessageBubble({
   // Discovery card — §5.3: threadId makes the snapshot revocable.
   if (item.msgType === 'system' && item.subtype === 'discovery_card') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <DiscoveryCardMessage body={item.body ?? ''} mine={mine} threadId={threadId ?? null} messageId={item.id} serverCard={item.card ?? null} />
       {metadata}</Pressable>
     );
@@ -918,7 +939,7 @@ function MessageBubble({
   // Shared post card — sent from a post's ShareSheet. §5.3 as above.
   if (item.msgType === 'system' && item.subtype === 'post_card') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <PostCardMessage body={item.body ?? ''} mine={mine} threadId={threadId ?? null} messageId={item.id} serverCard={item.card ?? null} />
       {metadata}</Pressable>
     );
@@ -927,7 +948,7 @@ function MessageBubble({
   // Compass card — shared from the Ask Compass tray
   if (item.msgType === 'system' && item.subtype === 'compass_card') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <CompassCardMessage body={item.body ?? ''} mine={mine} threadId={threadId ?? null} messageId={item.id} serverCard={item.card ?? null} />
       {metadata}</Pressable>
     );
@@ -947,7 +968,7 @@ function MessageBubble({
           isCircleMember={isCircleMember}
           onPress={onCircleCardPress}
         />
-      {metadata}</Pressable>
+      {timestamp}</Pressable>
     );
   }
 
@@ -958,7 +979,7 @@ function MessageBubble({
     if (recPayload?.title) {
       return (
         <>
-          <Pressable onLongPress={onLongPress} delayLongPress={300}>
+          <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
             <TelegraphRecommendationCard
               rec={recPayload}
               onAddToTrip={() => setPickerPayload({
@@ -1020,6 +1041,7 @@ function MessageBubble({
         </Text>
       )}
       <Pressable
+        accessible={false}
         onLongPress={onLongPress}
         delayLongPress={300}
         style={[
@@ -1039,7 +1061,7 @@ function MessageBubble({
               {item.replyToSenderName ? (
                 <Text style={styles.replyQuoteSender}>{item.replyToSenderName}</Text>
               ) : null}
-              <Text style={styles.replyQuoteBody} numberOfLines={2}>{item.replyToBody}</Text>
+              <Text style={styles.replyQuoteBody} numberOfLines={2}>{replyQuoteText(item.replyToBody)}</Text>
             </View>
           </View>
         ) : null}
@@ -1057,12 +1079,8 @@ function MessageBubble({
           hashtagColor={mine ? 'rgba(255,255,255,0.80)' : palette.operational}
         /><OriginalAlongside item={item} view={{ mine, autoTranslate, showingOriginal: showOriginal }} />{linkPreview ? <LinkPreviewCard preview={linkPreview} mine={mine} /> : null}
 
-        {(groupEnd || item.editedAt) ? (
-          <Text style={[styles.bubbleTime, mine && styles.bubbleTimeMine]}>
-            {formatTime(item.createdAt)}
-            {item.editedAt ? '  ·  edited' : ''}
-          </Text>
-        ) : null}
+        <MessageTimeActions opener={actionsRef} onPress={onLongPress} createdAt={item.createdAt}
+          editedAt={item.editedAt} showTime={groupEnd} textStyle={[styles.bubbleTime, mine && styles.bubbleTimeMine]} />
 
         {showLabel && (
           <View style={styles.translationRow}>
@@ -1080,7 +1098,7 @@ function MessageBubble({
             ) : null}
 
             {item.canShowOriginal && autoTranslate && (
-              <Pressable onPress={() => setShowOriginal((v) => !v)} hitSlop={8}>
+              <Pressable accessibilityRole="button" onPress={() => setShowOriginal((v) => !v)} hitSlop={8}>
                 <Text style={[styles.transToggle, mine && styles.transToggleMine]}>
                   {showOriginal ? 'Show translation' : 'Show original'}
                 </Text>
@@ -1092,9 +1110,11 @@ function MessageBubble({
         {/* Translation unavailable — shown when translation was attempted but failed */}
         {!mine && item.translationStatus === 'failed' && autoTranslate && (
           <View style={styles.transRetryRow}>
-            <Text style={styles.transUnavailable}>Translation unavailable.</Text>
-            {onRetryTranslation && (
-              <Pressable onPress={onRetryTranslation} hitSlop={8}>
+            <Text style={styles.transUnavailable} accessibilityLiveRegion="polite">
+              {translationRetry === 'pending' ? 'Requesting translation…' : translationRetry === 'failed' ? 'Couldn’t confirm the retry.' : 'Translation unavailable.'}
+            </Text>
+            {onRetryTranslation && translationRetry !== 'pending' && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Retry translation" onPress={onRetryTranslation} hitSlop={8}>
                 <Text style={styles.transRetry}>Retry</Text>
               </Pressable>
             )}
@@ -1161,24 +1181,41 @@ function MessageBubble({
 
 // ── Add-to-Plan sheet ─────────────────────────────────────────────────────────
 
+interface SuggestionChoice {
+  suggestion: TelegraphSuggestion;
+  intent: PortavaTripIntent;
+  finish: (tripId: string | null) => void;
+}
+
 function AddToPlanSheet({
-  visible,
+  intent,
   suggestion,
   onClose,
   onConfirm,
 }: {
-  visible: boolean;
-  suggestion: TelegraphSuggestion | null;
+  intent: PortavaTripIntent;
+  suggestion: TelegraphSuggestion;
   onClose: () => void;
   onConfirm: (tripId: string) => void;
 }) { const { palette, styles: sheetStyles } = useTelegraphTheme(makeAddToPlanStyles);
   const plainInsetForSheets = usePlainBottomInset();
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
 
-  if (!suggestion) return null;
+  const [choices, setChoices] = useState<OwnedTripChoice[] | null>(null);
+  const [failure, setFailure] = useState('');
+  useEffect(() => {
+    let mounted = true;
+    void loadOwnedTripChoices(intent).then(result => {
+      if (!mounted || !intent.isCurrent()) return;
+      if (result.ok) setChoices(result.trips);
+      else setFailure(result.message);
+    });
+    return () => { mounted = false; };
+  }, [intent]);
 
   function handleConfirm() {
-    if (!selectedTripId) {
+    if (!intent.isCurrent()) return;
+    if (!selectedTripId || !choices?.some(trip => trip.id === selectedTripId)) {
       Alert.alert('Select a trip', 'Please choose a trip to add this to.');
       return;
     }
@@ -1187,7 +1224,7 @@ function AddToPlanSheet({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={intent.isCurrent()} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={sheetStyles.overlay} onPress={onClose} />
       <View style={[sheetStyles.sheet, { paddingBottom: plainInsetForSheets }]}>
         <View style={sheetStyles.handle} />
@@ -1197,27 +1234,23 @@ function AddToPlanSheet({
         </Text>
 
         <Text style={sheetStyles.sectionLabel}>Choose your trip</Text>
-        <View style={sheetStyles.tripOption}>
-          <Text style={sheetStyles.tripName}>My Trip</Text>
-          <Pressable
-            style={[
-              sheetStyles.radioBtn,
-              selectedTripId === 'current' && sheetStyles.radioBtnSelected,
-            ]}
-            onPress={() => setSelectedTripId('current')}
-          >
-            {selectedTripId === 'current' && <Check size={12} color={palette.operationalOn} />}
-          </Pressable>
-        </View>
-
-        <Text style={sheetStyles.hint}>
-          To add to a specific trip, open the trip chat and use the suggestion there.
-        </Text>
-
-        <Pressable style={sheetStyles.confirmBtn} onPress={handleConfirm}>
+        {failure ? <Text accessibilityRole="alert" style={sheetStyles.hint}>{failure}</Text>
+          : !choices ? <ActivityIndicator accessibilityLabel="Loading your trips" />
+          : !choices.length ? <Text style={sheetStyles.hint}>No trips you own are available.</Text>
+          : <FlatList data={choices} style={{maxHeight:240}} keyExtractor={item => item.id}
+              renderItem={({item}) => (
+                <Pressable accessibilityRole="radio" accessibilityState={{selected:item.id === selectedTripId}}
+                  style={sheetStyles.tripOption} onPress={() => setSelectedTripId(item.id)}>
+                  <Text style={sheetStyles.tripName}>{item.title}</Text>
+                  <View style={[sheetStyles.radioBtn, item.id === selectedTripId && sheetStyles.radioBtnSelected]}>
+                    {item.id === selectedTripId && <Check size={12} color={palette.operationalOn} />}
+                  </View>
+                </Pressable>
+              )} />}
+        <Pressable style={sheetStyles.confirmBtn} accessibilityRole="button" onPress={handleConfirm} disabled={!selectedTripId}>
           <Text style={sheetStyles.confirmLabel}>Add to Plan</Text>
         </Pressable>
-        <Pressable style={sheetStyles.cancelBtn} onPress={onClose}>
+        <Pressable style={sheetStyles.cancelBtn} accessibilityRole="button" onPress={onClose}>
           <Text style={sheetStyles.cancelLabel}>Cancel</Text>
         </Pressable>
       </View>
@@ -1235,11 +1268,40 @@ interface MeetupSheetCtx {
   initialLocation?: string;
 }
 
-export default function TelegraphThread() { const { palette, styles } = useTelegraphTheme(makeStyles); // census T123: every colour on this screen is the scheme's
-  const { id, title, threadType, contextId, otherUserId, muted } = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; otherUserId?: string; muted?: string }>();
+export default function TelegraphThread() {
+  const params = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; muted?: string }>();
+  const { userId, sessionRevision } = useSession();
+  // Do not retain drafts, open sheets or pending prompts across navigations or logins.
+  return <ThreadContent key={JSON.stringify([params.id, userId, sessionRevision])}
+    params={params} userId={userId} sessionRevision={sessionRevision} />;
+}
+
+function ThreadContent({ params, userId, sessionRevision }: {
+  params: { id: string; title?: string; threadType?: string; contextId?: string; muted?: string };
+  userId: string | null;
+  sessionRevision: number;
+}) {
+  const { palette, styles } = useTelegraphTheme(makeStyles);
+  const { id, muted } = params;
   const insets = useSafeAreaInsets();
-  const { userId } = useSession();
-  const { messages, loading, error, sending, send, reload, typingUserIds, notifyTyping, retrySend, cancelSend } = useThreadMessages(id ?? null);
+  const telegraphHeader = useConversationHeader(id);
+  const activeRoute = useRef(false);
+  useFocusEffect(useCallback(() => {
+    activeRoute.current = true;
+    return () => { activeRoute.current = false; };
+  }, []));
+  const threadType = telegraphHeader.response?.threadType;
+  const otherUserId = telegraphHeader.other?.userId;
+  const isDirect = threadType === 'direct' || threadType === 'rent_buddy_booking';
+  const { blockedIds, blockerIds, isLoading: checkingBlocks, loadFailed } = useBlockedIds();
+  const isDmBlocked = !!otherUserId && (blockedIds.has(otherUserId) || blockerIds.has(otherUserId));
+  const dmProfile = isDmBlocked ? null : telegraphHeader.other?.identity ?? null;
+  // Never fall back to a stale URL name when a direct identity is withheld.
+  const sameContext = !!threadType && threadType === params.threadType;
+  const contextId = sameContext ? params.contextId : undefined;
+  const title = isDirect ? (dmProfile ? primaryIdentityText(dmProfile) : undefined)
+    : sameContext ? params.title : undefined;
+  const { messages, loading, error, sending, send, reload, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
   const { data: langSettings } = useLanguageSettings();
   const [input, setInput] = useState('');
   const [lastSentMessage, setLastSentMessage] = useState<string | undefined>(undefined);
@@ -1248,9 +1310,9 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   const [mentionSuggestions, setMentionSuggestions] = useState<AnyMentionSuggestion[]>([]);
   const [mentionLoading, setMentionLoading] = useState(false);
   const [mentionVisible, setMentionVisible] = useState(false);
-  const [addToPlanSuggestion, setAddToPlanSuggestion] = useState<TelegraphSuggestion | null>(null);
+  const [addToPlanSuggestion, setAddToPlanSuggestion] = useState<SuggestionChoice | null>(null);
+  const [suggestionMessageId, setSuggestionMessageId] = useState<string>();
   const [meetupSheetCtx, setMeetupSheetCtx] = useState<MeetupSheetCtx | null>(null);
-  const isDirect = threadType === 'direct' || threadType === 'rent_buddy_booking';
   // §24 / census T295: the plan control, the E2EE badge/edit affordance and the member count come
   // from GET /threads/:id/capabilities (server-built), not from message_thread_members / message_threads.
   const conversationProjection = useConversationProjection(id ?? null);
@@ -1262,7 +1324,9 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   const [plannedByName, setPlannedByName] = useState<string | undefined>(undefined);
   const [blockingUser, setBlockingUser] = useState(false);
   const [showSafetySheet, setShowSafetySheet] = useState(false); const [layeredIds, setLayeredIds] = useState<ReadonlySet<string>>(() => new Set()); const [panelDrawnIds, setPanelDrawnIds] = useState<ReadonlySet<string>>(() => new Set()); // §2.3: ids drawn in the PLAN/NOW strip leave the stream; the panel says which decisions it draws
-  const [hideAiSuggestions, setHideAiSuggestions] = useState(false); const [safetyQuiet, setSafetyQuiet] = useState(false); // §15.2: held for the whole of a raised safety mode
+  const preferences = useThreadPreferences(id);
+  const { hideAiSuggestions } = preferences;
+  const [safetyQuiet, setSafetyQuiet] = useState(false); // §15.2: held for the whole of a raised safety mode
   const [threadIsMuted, setThreadIsMuted] = useState(muted === '1'); const [showNotificationSheet, setShowNotificationSheet] = useState(false); // §30A.6: long-press the mute icon for ALL / MENTIONS / IMPORTANT / temporary mute // the inbox passes the server's mutedAt; it used to start "unmuted" always
   const [showCompassTray, setShowCompassTray] = useState(false);
   const [compassTelegraphEnabled, setCompassTelegraphEnabled] = useState<null | boolean>(null);
@@ -1270,17 +1334,13 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   // Long-press action sheet state
   const [actionMsg, setActionMsg] = useState<Message | null>(null);
   const [actionMsgMine, setActionMsgMine] = useState(false);
+  const actionFocus = useMenuFocusReturn(!!actionMsg);
+  const actionTrigger = useRef<React.RefObject<View | null> | null>(null);
   /** §7.3's receipt for the long-pressed message, built from measured reads. */
-  const [actionMsgReceipt, setActionMsgReceipt] = useState<MessageReceipt | null>(null);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
-  // Per-thread translation overrides (null = fall back to global langSettings)
-  const [threadAutoTranslate, setThreadAutoTranslate] = useState<boolean | null>(null);
-  const [threadShowOriginal, setThreadShowOriginal] = useState<boolean | null>(null);
   // Fetch trip end date so TelegraphSuggestionTray can expire cached suggestions
   const { data: tripData } = useTrip(threadType === 'trip' ? contextId : undefined);
   const [showTranslationSheet, setShowTranslationSheet] = useState(false);
-  // DM profile for richer header
-  const [dmProfile, setDmProfile] = useState<{ name: string | null; avatarUrl: string | null; handle: string | null } | null>(null);
   // DM receipts come from useThreadReadState (server receipts, re-read when a read lands); this
   // used to hold the other party's last_read_at, read once when the thread opened and never again.
   // Member count for trip/circle threads — measured by the server, or null (never a guess).
@@ -1293,6 +1353,10 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   // Telegraph §16.2 / §17.4 — the degradation ladder. Consulted here for
   // media; the AI tray consults it for `ai`.
   const dataSaver = useDataSaver(); const { isEnabled: flagEnabled } = useFeatureFlags(); const linkPreviews = useLinkPreviews(id ?? null, messages, flagEnabled(LINK_PREVIEWS_FLAG) && !safetyQuiet && dataSaver.mayLoad('mediaPreview')); // census T404: off (the seed), a raised safety mode or data saver ⇒ no request and no preview (Q-LP6)
+  const canSuggest = isAcceptedMember && !treatAsE2eeForEdit(conversationProjection)
+    && !hideAiSuggestions && !safetyQuiet && dataSaver.mayLoad('ai')
+    && !isDmBlocked && !checkingBlocks && !loadFailed;
+  useEffect(() => { if (!canSuggest) setSuggestionMessageId(undefined); }, [canSuggest]);
   const sharedPlayback = useThreadSharePlayback(dataSaver.mayLoad('mediaPreview') && !safetyQuiet && !actionMsg && !showSafetySheet);
   const [showMediaPickerSheet, setShowMediaPickerSheet] = useState(false);
 
@@ -1307,8 +1371,9 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
           text: 'Block',
           style: 'destructive',
           onPress: async () => {
+            if (!telegraphHeader.isCurrent()) return;
             setBlockingUser(true);
-            const blocked = await blockUser(otherUserId); // a block that failed must not look like one
+            const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; // a block that failed must not look like one
             setBlockingUser(false);
             if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error));
           },
@@ -1316,34 +1381,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
       ],
     );
   }
-
-  // Load per-thread translation prefs from AsyncStorage
-  useEffect(() => {
-    if (!id) return;
-    AsyncStorage.getItem(`thread_translation:${id}`)
-      .then((raw) => {
-        if (!raw) return;
-        try {
-          const parsed = JSON.parse(raw) as { autoTranslate?: boolean; showOriginal?: boolean };
-          if (typeof parsed.autoTranslate === 'boolean') setThreadAutoTranslate(parsed.autoTranslate);
-          if (typeof parsed.showOriginal === 'boolean') setThreadShowOriginal(parsed.showOriginal);
-        } catch { /* ignore corrupt entries */ }
-      })
-      .catch(() => {});
-  }, [id]);
-
-  async function saveThreadTranslationPrefs(at: boolean, so: boolean) {
-    if (!id) return;
-    await AsyncStorage.setItem(`thread_translation:${id}`, JSON.stringify({ autoTranslate: at, showOriginal: so }));
-  }
-
-  // Load per-thread hide-AI-suggestions pref from AsyncStorage
-  useEffect(() => {
-    if (!id) return;
-    AsyncStorage.getItem(`thread_ai_hidden:${id}`)
-      .then((v) => { if (v === '1') setHideAiSuggestions(true); })
-      .catch(() => {});
-  }, [id]);
 
   // Feature-flag gate: check if COMPASS_TELEGRAPH is enabled for this thread.
   // Chip is hidden until the check resolves (null → false → true).
@@ -1401,11 +1438,8 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     // 'loading' and 'noop': do nothing
   }, [threadType, contextId, isCircleMember, tripData, title]);
 
-  async function toggleHideAiSuggestions() {
-    if (!id) return;
-    const next = !hideAiSuggestions;
-    setHideAiSuggestions(next);
-    await AsyncStorage.setItem(`thread_ai_hidden:${id}`, next ? '1' : '0').catch(() => {});
+  function toggleHideAiSuggestions() {
+    preferences.save('hideAiSuggestions', !hideAiSuggestions);
   }
 
   // Resolve display name once (for the planned-by label in meetup cards)
@@ -1428,12 +1462,10 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   // This replaced a direct `message_thread_members` read of the other party's last_read_at taken
   // once on open (never refreshed, and "Sent" whenever it failed) and a mount-time markThreadRead
   // (so a message that arrived while you watched stayed unread, and its sender saw "Sent").
-  const readState = useThreadReadState({ threadId: id ?? null, messages, viewerId: userId, visibleMessageIds: viewport.visibleMessageIds });
+  const readState = useThreadReadState({ threadId: id ?? null, messages, viewerId: userId, sessionRevision, visibleMessageIds: viewport.visibleMessageIds });
   // Faces for the reader chips. Decorative: a failed profile read draws no chips and never
   // changes what the receipt says.
-  const readerAvatarUrl = useReaderAvatars(
-    isDirect ? [] : messages.flatMap((m) => readState.readersFor(m)),
-  );
+  const readerAvatarUrl = useReaderAvatars(readState.readerFaces);
 
 
 
@@ -1444,18 +1476,19 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   // (TELEGRAPH lane, 2026-10-03.)
 
   // Merge: per-thread override takes precedence over global langSettings
-  const autoTranslate = threadAutoTranslate ?? langSettings?.auto_translate_messages ?? true;
-  const defaultShowOriginal = threadShowOriginal ?? langSettings?.show_original_messages ?? false;
+  const autoTranslate = preferences.autoTranslate ?? langSettings?.auto_translate_messages ?? true;
+  const defaultShowOriginal = preferences.showOriginal ?? langSettings?.show_original_messages ?? false;
   const isGroupThread = threadType === 'trip' || threadType === 'circle' || threadType === 'group';
 
   // Sender-side rate-limit: "Waiting for reply" = the current user has a
   // PENDING outgoing message request to this person. We check the server so
   // that normal friends/followers who simply haven't replied yet are never
   // blocked. The status clears automatically once the recipient accepts.
-  const { pending: hasOutgoingRequest, requestId: outgoingRequestId, reload: reloadOutgoingRequest } = useOutgoingRequestStatus(
+  const { pending: hasOutgoingRequest, requestId: outgoingRequestId, loading: refreshingRequest, reload: reloadOutgoingRequest, error: requestError, isCurrent: currentRequest } = useOutgoingRequestStatus(
     isDirect ? (otherUserId ?? null) : null,
   );
-  const isWaitingForReply = isDirect && hasOutgoingRequest === true;
+  const checkingRequest = isDirect && !!otherUserId && hasOutgoingRequest == null;
+  const isWaitingForReply = isDirect && (checkingRequest || hasOutgoingRequest === true);
 
   const headerTitle = title && title.trim() ? title : 'Chat';
 
@@ -1482,47 +1515,47 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     return () => { alive = false; };
   }, [threadType, contextId, bookingTransitionKey]);
   const callContextType = threadCallContextType(threadType);
-  const canShowCallButtons = canShowThreadCallButtons({
+  const canShowCallButtons = !isDmBlocked && !checkingBlocks && !loadFailed && canShowThreadCallButtons({
     threadType, otherUserId, isWaitingForReply, rabBookingStatus,
     rabStayConnectedTraveler: rabStayConnected.traveler,
     rabStayConnectedBuddy: rabStayConnected.buddy,
   });
 
-  const startThreadCall = useCallback(async (requested: 'voice' | 'video') => {
-    if (!id || !otherUserId) return;
-    // Multiple-call prevention (§23) — never silently terminate a call.
-    if (callState.phase !== 'idle') {
-      Alert.alert(
-        "You're already in a call.",
-        'What would you like to do?',
-        [
-          { text: 'Return to current call', onPress: () => callActions.setMinimized(false) },
-          {
-            text: 'Leave and join new call',
-            style: 'destructive',
-            onPress: async () => {
-              await callActions.hangUp();
-              const allowed = await ensureCallMediaPermissions(requested);
-              if (allowed === null) return;
-              await callActions.startDirectCall({
-                threadId: id, calleeId: otherUserId, contextType: callContextType, callType: allowed,
-                peer: { id: otherUserId, name: dmProfile?.name ?? headerTitle, handle: dmProfile?.handle ?? null, avatarUrl: dmProfile?.avatarUrl ?? null },
-              });
-            },
-          },
-          { text: 'Cancel', style: 'cancel' },
-        ],
-      );
-      return;
-    }
-    const allowed = await ensureCallMediaPermissions(requested);
-    if (allowed === null) return; // mic denied — explained by the permission alert
-    await callActions.startDirectCall({
-      threadId: id, calleeId: otherUserId, contextType: callContextType, callType: allowed,
-      peer: { id: otherUserId, name: dmProfile?.name ?? headerTitle, handle: dmProfile?.handle ?? null, avatarUrl: dmProfile?.avatarUrl ?? null },
-    });
-  }, [id, otherUserId, callState.phase, callActions, callContextType, dmProfile?.name, dmProfile?.handle, dmProfile?.avatarUrl, headerTitle]);
+  // Permission sheets and leave confirmations can outlive this conversation.
+  const callPrompt = useRef(0);
+  useFocusEffect(useCallback(() => () => { callPrompt.current++; },
+    [id, userId, otherUserId, callContextType, canShowCallButtons]));
 
+  const startThreadCall = useCallback(async (requested: 'voice' | 'video') => {
+    const owner = captureMessagingOwnerRequest();
+    if (!id || !otherUserId || !owner || owner.ownerId !== userId || !canShowCallButtons || !telegraphHeader.isCurrent()) return;
+    const prompt = ++callPrompt.current;
+    const current = () => callPrompt.current === prompt && owner.isCurrent() && telegraphHeader.isCurrent();
+    const start = async () => {
+      if (!current()) return;
+      const allowed = await ensureCallMediaPermissions(requested, current);
+      if (!allowed || !current()) return;
+      await callActions.startDirectCall({
+        threadId: id, calleeId: otherUserId, contextType: callContextType, callType: allowed,
+        peer: { id: otherUserId, name: dmProfile?.name ?? headerTitle, handle: dmProfile?.handle ?? null, avatarUrl: dmProfile?.avatarUrl ?? null },
+      });
+    };
+    if (callState.phase === 'idle') return start();
+
+    Alert.alert("You're already in a call.", 'What would you like to do?', [
+      { text: 'Return to current call', onPress: () => { if (current()) callActions.setMinimized(false); } },
+      {
+        text: 'Leave and join new call', style: 'destructive',
+        onPress: async () => {
+          if (!current()) return;
+          await callActions.hangUp();
+          await start();
+        },
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }, [id, userId, otherUserId, callState.phase, callActions, callContextType, canShowCallButtons,
+    dmProfile?.name, dmProfile?.handle, dmProfile?.avatarUrl, headerTitle, telegraphHeader.isCurrent]);
 
   // Build list items with day separators interspersed. Consecutive messages
   // from the same sender (within the same day) are visually grouped:
@@ -1552,6 +1585,37 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   }, [messages, layeredIds]);
 
   // Scroll-to-bottom FAB — shown when the user has scrolled away from newest
+  // Search indexes messages, while this list also includes day separators
+  // and omits rows owned by a different layer. Re-find the ID on a retry.
+  const currentRows = useRef(listItems);
+  currentRows.current = listItems;
+  const requestedJump = useRef<{ messageId: string; retried: boolean } | null>(null);
+  useFocusEffect(useCallback(() => () => { requestedJump.current = null; }, []));
+  const unavailable = () => {
+    requestedJump.current = null;
+    Alert.alert('Message unavailable', 'This message is not in the loaded conversation.');
+  };
+  function jumpToDrawerMessage(messageId: string) {
+    const index = currentRows.current.findIndex(row => row._t === 'msg' && row.data.threadId === id &&
+      row.data.id === messageId && !row.data.deleted);
+    if (index < 0 || !listRef.current) return unavailable();
+    listRef.current.scrollToIndex({index, animated:true, viewPosition:0.5});
+  }
+  function openDrawerMessage(messageId: string) {
+    setShowContentDrawer(false);
+    requestedJump.current = {messageId, retried:false};
+    jumpToDrawerMessage(messageId);
+  }
+  function retryDrawerJump({index, averageItemLength}: {index:number; averageItemLength:number}) {
+    const jump = requestedJump.current;
+    if (!jump) return;
+    if (jump.retried || !averageItemLength) return unavailable();
+    jump.retried = true;
+    listRef.current?.scrollToOffset({offset:index * averageItemLength, animated:false});
+    requestAnimationFrame(() => {
+      if (requestedJump.current === jump && activeRoute.current) jumpToDrawerMessage(jump.messageId);
+    });
+  }
   const showJumpFab = viewport.away || viewport.newMessageCount > 0;
   // Telegraph §11.2 row 4: "User scrolls down → Rail collapses/sticks
   // minimally; messages get priority."
@@ -1566,14 +1630,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
    */
   const [showRecap, setShowRecap] = useState(false);
   const threadRecap = useThreadRecap(id ?? null);
-  /** §2.2's availability + safe presence axes for the header. One read. */
-  const telegraphHeader = useConversationHeader(id ?? null);
-  useEffect(() => {
-    if ((threadType !== 'direct' && threadType !== 'rent_buddy_booking') || !otherUserId) { setDmProfile(null); return; }
-    const who = telegraphHeader.other && telegraphHeader.other.userId === otherUserId ? telegraphHeader.other.identity ?? null : null;
-    // A failed or absent projection discloses nothing: the header shows the thread title alone.
-    setDmProfile(who ? { name: who.name, handle: who.handle, avatarUrl: who.avatarUrl } : null);
-  }, [threadType, otherUserId, telegraphHeader.other]);
   // Telegraph §6.1: the composer's + menu, and the two typed-compose sheets.
   const [showPlusMenu, setShowPlusMenu] = useState(false);
   const [showGifPicker,setShowGifPicker]=useState(false);
@@ -1747,41 +1803,35 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     setReplyingTo(null);
     const res = await send(text, { isE2ee: conversationProjection.isE2ee, ...(currentReply ? {
       replyToId: currentReply.id,
-      replyToBody: currentReply.displayBody ?? currentReply.body ?? null,
+      replyToBody: actionPreview(currentReply) ?? currentReply.displayBody ?? currentReply.body ?? null,
       replyToSenderName: currentReply.senderName ?? null,
     } : {}) });
+    if (res?.ok && res.data?.threadId === id && res.data.senderId === userId && !res.data.deleted
+      && activeRoute.current && canSuggest && telegraphHeader.isCurrent()) {
+      setSuggestionMessageId(res.data.id);
+    }
     if (!res?.ok) setSendFailed(true); reportThreadSend(id, !!res?.ok); // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
     listRef.current?.scrollToEnd({ animated: true });
   }
 
   const handleAddToPlan = useCallback(
-    async (suggestion: TelegraphSuggestion): Promise<string | null> => {
-      return new Promise((resolve) => {
-        setAddToPlanSuggestion(suggestion);
-        // The sheet calls resolve via onConfirm; we store the resolver to call later
-        // Simplified: we use inline Alert for trip selection in DM threads
-        if (threadType !== 'trip') {
-          Alert.alert(
-            'Add to Trip Plan',
-            `Add "${suggestion.title}" to your trip plan?`,
-            [
-              { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
-              {
-                text: 'Add',
-                onPress: () => {
-                  setAddToPlanSuggestion(null);
-                  resolve('current');
-                },
-              },
-            ],
-          );
-        } else {
-          resolve(id ?? null);
-          setAddToPlanSuggestion(null);
-        }
-      });
-    },
-    [threadType, id],
+    (suggestion: TelegraphSuggestion, intent: PortavaTripIntent) => new Promise<string | null>(resolve => {
+      if (!intent.isCurrent()) { resolve(null); return; }
+      let closed = false;
+      const cancel = () => finish(null);
+      const finish = (tripId: string | null) => {
+        if (closed) return;
+        closed = true;
+        clearTimeout(expiry);
+        intent.signal.removeEventListener('abort', cancel);
+        setAddToPlanSuggestion(previous => previous?.intent === intent ? null : previous);
+        resolve(intent.isCurrent() ? tripId : null);
+      };
+      const expiry = setTimeout(cancel, Math.max(0, Date.parse(suggestion.expires_at) - Date.now()));
+      intent.signal.addEventListener('abort', cancel, {once:true});
+      setAddToPlanSuggestion({suggestion, intent, finish});
+    }),
+    [],
   );
 
   const handleCreateMeetup = useCallback((prefill: MeetupPrefill) => {
@@ -1793,11 +1843,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   }, []);
 
   const [showConversationContext, setShowConversationContext] = useState(false);
-  const openSharedContextItem = useCallback(async (item: SharedContextItem) => {
-    if (!id) return;
-    try { const link = await currentSharedObjectLink(id, item); if (link) router.push(link as never); }
-    catch (error) { Alert.alert('Shared item', error instanceof Error ? error.message : 'This item could not be opened. Try again.'); }
-  }, [id]);
+  const openSharedContextItem = useOpenSharedObject(id);
   const handlePlanMeetupButton = useCallback(() => {
     setMeetupSheetCtx({
       tripId: threadType === 'trip' ? contextId : undefined,
@@ -1820,8 +1866,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
 
   // Shared back + title header element (used in loading/error states too)
   function ThreadHeader({ compact }: { compact?: boolean }) {
-    const { blockedIds: dmBlockedIds, blockerIds: dmBlockerIds } = useBlockedIds();
-    const isDmBlocked = isDirect && !!otherUserId && (dmBlockedIds.has(otherUserId) || dmBlockerIds.has(otherUserId));
     const displayName = isDirect
       ? (dmProfile?.name ?? headerTitle)
       : headerTitle;
@@ -1836,8 +1880,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     // it. The presence claim is now the server's two consent-gated axes, and says
     // nothing when they say nothing. The city went with the raw profiles read
     // (census-telegraph T295 §45c): no server identity projection carries it.
-    const directSubtitle =
-      headerSubtitle(telegraphHeader.other, []);
+    const directSubtitle = isDmBlocked ? null : headerSubtitle(telegraphHeader.other, []);
     const subtitle = threadType === 'trip'
       ? (memberCount !== null ? `${memberCount} members` : 'Trip Chat')
       : threadType === 'circle'
@@ -1846,7 +1889,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
 
     return (
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable style={styles.backBtn} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
           <ArrowLeft size={20} color={palette.recvText} />
         </Pressable>
 
@@ -1877,7 +1920,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
           </View>
         )}
 
-        <Pressable
+        <Pressable accessibilityRole={isDirect && dmProfile?.handle && !isDmBlocked ? "button" : "header"} accessibilityLabel={displayName || "Conversation"}
           style={styles.headerMeta}
           onPress={isDirect && dmProfile?.handle && !isDmBlocked ? () => router.push(`/u/${dmProfile!.handle}` as any) : undefined}
           disabled={!isDirect || !dmProfile?.handle || isDmBlocked}
@@ -1991,7 +2034,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                 </Pressable>
               </>
             )}
-            <Pressable hitSlop={8} style={styles.headerIconBtn} onPress={() => setShowTranslationSheet(true)}>
+            <Pressable hitSlop={8} style={styles.headerIconBtn} onPress={() => setShowTranslationSheet(true)} accessibilityRole="button" accessibilityLabel="Translation settings">
               <Languages size={18} color={autoTranslate ? palette.operational : palette.mute} />
             </Pressable>
             <Pressable
@@ -2008,7 +2051,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
             >
               <VolumeX size={18} color={threadIsMuted ? palette.operational : palette.mute} />
             </Pressable>
-            <Pressable style={styles.headerIconBtn} onPress={() => setShowSafetySheet(true)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Conversation safety and settings" style={styles.headerIconBtn} onPress={() => setShowSafetySheet(true)} hitSlop={8}>
               <MoreVertical size={18} color={palette.mute} />
             </Pressable>
           </View>
@@ -2082,14 +2125,17 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   return (
     <KeyboardSafeScrollView style={styles.screen}>
       <ThreadHeader />
+      {!telegraphHeader.loading && !threadType && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Retry conversation details"
+          onPress={telegraphHeader.retry} style={styles.waitingBanner}>
+          <Text style={styles.waitingBannerText}>Conversation details unavailable. Tap to retry.</Text>
+        </Pressable>
+      )}
       {threadType === 'rent_buddy_booking' && contextId && (
         <RentABuddyThreadHeader key={bookingTransitionKey ?? 'booking'}
           bookingId={contextId}
           autoTranslate={autoTranslate}
-          onTranslateToggle={(v) => {
-            setThreadAutoTranslate(v);
-            saveThreadTranslationPrefs(v, threadShowOriginal ?? langSettings?.show_original_messages ?? false);
-          }}
+          onTranslateToggle={v => preferences.save('autoTranslate', v)}
         />
       )}
       <QuickActionBar />
@@ -2120,6 +2166,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         initialNumToRender={18}
         maxToRenderPerBatch={12}
         ref={listRef}
+        onScrollToIndexFailed={retryDrawerJump}
         data={listItems}
         keyExtractor={(item) => item._t === 'day' ? item.key : item.data.id}
         keyboardShouldPersistTaps="handled"
@@ -2238,11 +2285,11 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                 autoTranslate={autoTranslate}
                 defaultShowOriginal={defaultShowOriginal}
                 isGroupThread={isGroupThread}
-                onLongPress={() => {
+                onLongPress={(opener) => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  actionTrigger.current = opener;
                   setActionMsg(m);
                   setActionMsgMine(mine);
-                  setActionMsgReceipt(mine ? receiptForLongPress(m) : null);
                 }}
                 receiptState={mine ? receiptForMsg(m) : null}
                 /* receiptSeenBy: the count travels inside receiptState (an OwnMessageStatus) now */
@@ -2252,7 +2299,8 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                 deliveryStatus={mine ? (m.deliveryStatus ?? null) : null} sendFailure={mine ? (m.sendFailure ?? null) : null}
                 onRetry={mine && m.clientId ? () => retrySend(m.clientId!) : undefined}
                 onCancelPending={mine && m.clientId ? () => { void cancelSend(m.clientId!).catch(() => Alert.alert('Could not stop retrying', 'Try again when secure storage is available.')); } : undefined}
-                onRetryTranslation={!mine && m.id ? () => { retryTranslation(m.id).catch(() => {}); } : undefined}
+                translationRetry={translationRetryState(m)}
+                onRetryTranslation={!mine && m.id ? () => { void retry(m.id); } : undefined}
                 currentUserId={userId ?? undefined}
                 isCircleMember={isCircleMember}
                 onCircleCardPress={m.msgType === 'circle_status_card' ? onCircleCardPress : undefined} linkPreview={linkPreviews.previewFor(m.id)}
@@ -2266,7 +2314,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
               <MessageSafetyBanner
                 messageId={m.id}
                 signals={m.safetySignals ?? null}
-                onReport={() => { setActionMsg(m); setActionMsgMine(false); }}
+                onReport={() => { actionTrigger.current = null; setActionMsg(m); setActionMsgMine(false); }}
               />
             </MessageEntrance>
           );
@@ -2306,8 +2354,11 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         <View style={styles.waitingBanner}>
           <Clock size={14} color={palette.scheme === 'dark' ? '#F2C66D' : '#92400E'} />
           <Text style={styles.waitingBannerText}>
-            Waiting for reply — your message is in their requests.
-          </Text>{outgoingRequestId ? <CancelRequestButton requestId={outgoingRequestId} onCancelled={() => { void reloadOutgoingRequest(); }} /> : null}
+            {checkingRequest ? requestError ?? 'Checking request status…' : 'Waiting for reply — your message is in their requests.'}
+          </Text>
+          {requestError ? <Pressable accessibilityRole="button" onPress={reloadOutgoingRequest}><Text style={styles.waitingBannerText}>Retry</Text></Pressable> : null}
+          {outgoingRequestId ? <CancelRequestButton requestId={outgoingRequestId} refreshing={refreshingRequest} isCurrent={currentRequest}
+            onCancelled={reloadOutgoingRequest} onRecheck={reloadOutgoingRequest} /> : null}
         </View>
       )}
 
@@ -2340,10 +2391,15 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         the person's own hide-AI preference is still the other condition — it is
         simply not fetched, which is where the bytes are.
       */}
-      {id && !hideAiSuggestions && !safetyQuiet && dataSaver.mayLoad('ai') && (
+      {addToPlanSuggestion && canSuggest && (
+        <AddToPlanSheet key={addToPlanSuggestion.suggestion.id}
+          intent={addToPlanSuggestion.intent} suggestion={addToPlanSuggestion.suggestion}
+          onClose={() => addToPlanSuggestion.finish(null)} onConfirm={addToPlanSuggestion.finish} />
+      )}
+      {id && canSuggest && (
         <TelegraphSuggestionTray
           threadId={id}
-          lastSentMessage={lastSentMessage}
+          messageId={suggestionMessageId}
           tripEndDate={tripData?.endDate}
           onAddToPlan={handleAddToPlan}
           onCreateMeetup={handleCreateMeetup}
@@ -2376,7 +2432,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                 : mediaPicker.media.mediaType === 'video' ? 'Video attached' : 'Image attached'}
             </Text>
           </View>
-          <Pressable onPress={mediaPicker.clearMedia} hitSlop={8}>
+          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel="Remove attachment" hitSlop={8}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -2390,10 +2446,10 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
               {replyingTo.senderName ?? 'Someone'}
             </Text>
             <Text style={styles.replyBarBody} numberOfLines={1}>
-              {replyingTo.displayBody ?? replyingTo.body ?? ''}
+              {actionPreview(replyingTo) ?? replyingTo.displayBody ?? replyingTo.body ?? ''}
             </Text>
           </View>
-          <Pressable onPress={() => setReplyingTo(null)} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyingTo(null)} hitSlop={8}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -2454,6 +2510,8 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
       />
 
       <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => { void reload(); }} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)} /><ContentDrawerSheet
+        key={showContentDrawer ? 'open' : 'closed'}
+        onOpenMessage={openDrawerMessage}
         visible={showContentDrawer}
         threadId={id ?? ''}
         onClose={() => setShowContentDrawer(false)} onAsk={() => { setShowContentDrawer(false); setShowAsk(true); }}
@@ -2491,7 +2549,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
 
         {/* Plan meetup button */}
         {isAcceptedMember && (
-          <Pressable style={styles.composeIconBtn} onPress={handlePlanMeetupButton} hitSlop={6}>
+          <Pressable style={styles.composeIconBtn} onPress={handlePlanMeetupButton} accessibilityRole="button" accessibilityLabel="Plan a meetup" hitSlop={6}>
             <CalendarClock size={18} color={palette.operational} />
           </Pressable>
         )}
@@ -2516,7 +2574,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         <MentionInput
           ref={mentionRef}
           style={[styles.inputField, isWaitingForReply && { opacity: 0.45 }]}
-          placeholder={isWaitingForReply ? 'Waiting for reply…' : 'Write a Telegraph…'}
+          placeholder={checkingRequest ? 'Request status unavailable' : isWaitingForReply ? 'Waiting for reply…' : 'Write a Telegraph…'}
           placeholderTextColor={palette.faint}
           value={input}
           onChangeText={(text) => { setInput(text); notifyTyping(text.trim().length > 0 && dataSaver.mayLoad('typing')); }}
@@ -2541,6 +2599,8 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
           <Pressable
             style={[styles.sendBtn, (hasInput && !sending && !isWaitingForReply) ? styles.sendBtnActive : styles.sendBtnDisabled]}
             onPress={handleSend}
+            accessibilityRole="button" accessibilityLabel="Send message"
+            accessibilityState={{ busy: sending }}
             disabled={!hasInput || sending || isWaitingForReply}
           >
             {sending ? (
@@ -2585,7 +2645,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
       <ThreadSafetySheet
         visible={showSafetySheet}
         onClose={() => setShowSafetySheet(false)}
-        threadType={(threadType as 'direct' | 'trip' | 'circle' | 'group' | 'rent_buddy_booking') ?? 'direct'}
+        threadType={threadType}
         onAddPeople={threadType === 'direct' && !isE2ee && flagEnabled('telegraph_dm_group_formation_enabled') ? () => closeThenNavigate(() => setShowSafetySheet(false), { pathname: '/messages/conversation-tools', params: { threadId: id, mode: 'add' } } as never) : undefined}
         onManageGroup={isGroupThread && flagEnabled('telegraph_group_controls_enabled') ? () => closeThenNavigate(() => setShowSafetySheet(false), { pathname: '/messages/conversation-tools', params: { threadId: id, mode: 'manage' } } as never) : undefined}
         otherUserId={otherUserId}
@@ -2598,23 +2658,30 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         hideAiSuggestions={hideAiSuggestions}
         onToggleHideAi={toggleHideAiSuggestions}
         onBlock={isDirect && otherUserId ? async () => {
+          if (!telegraphHeader.isCurrent()) return;
           setShowSafetySheet(false);
           setBlockingUser(true);
-          const blocked = await blockUser(otherUserId); // a block that failed must not look like one
+          const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; // a block that failed must not look like one
           setBlockingUser(false);
           if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error));
         } : undefined}
-        onLeave={!isDirect ? async () => {
+        onLeave={isGroupThread ? async () => {
+          if (!telegraphHeader.isCurrent()) return;
           await clearTelegraphSuggestionsCache(id ?? '');
-          const left = await leaveThread(id ?? ''); // leave the screen only once the server has let you go
+          if (!telegraphHeader.isCurrent()) return;
+          const left = await leaveThread(id ?? '');
+          if (!telegraphHeader.isCurrent()) return; // leave the screen only once the server has let you go
           if (left.ok) router.replace('/messages'); else Alert.alert('Could not leave', left.message ?? 'You are still in this conversation. Please try again.');
         } : undefined}
         onDeleteForMe={isDirect ? async () => {
           // Direct threads only: leaving a DM removes it from your inbox
           // without affecting the other person. Group threads already have
           // "Leave group" — a second identical destructive item was misleading.
+          if (!telegraphHeader.isCurrent()) return;
           await clearTelegraphSuggestionsCache(id ?? '');
-          const left = await leaveThread(id ?? ''); // remove it only once the server has
+          if (!telegraphHeader.isCurrent()) return;
+          const left = await leaveThread(id ?? '');
+          if (!telegraphHeader.isCurrent()) return; // remove it only once the server has
           if (left.ok) router.replace('/messages'); else Alert.alert('Could not delete', left.message ?? 'The conversation is still in your inbox. Please try again.');
         } : undefined}
         onReport={async (reason: string) => {
@@ -2628,6 +2695,11 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         mine={actionMsgMine}
         threadId={id ?? undefined}
         onClose={() => setActionMsg(null)}
+        onCancel={() => {
+          if (actionTrigger.current) actionFocus.request(actionTrigger.current);
+          setActionMsg(null);
+        }}
+        onDismiss={actionFocus.onDismiss}
         onDeleteForMe={handleDeleteForMe}
         onReply={(msg) => { setReplyingTo(msg); setActionMsg(null); }}
         onSave={(msg) => {
@@ -2637,10 +2709,10 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
             else Alert.alert('Error', r.message ?? 'Could not save message.');
           });
         }}
-        onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { setBlockingUser(true); const blocked = await blockUser(otherUserId); setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
+        onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
         onForward={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'forward' } } as never) : undefined}
         onForwardPermission={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'permission' } } as never) : undefined}
-        receipt={actionMsgReceipt}
+        receipt={actionMsgMine && actionMsg ? receiptForLongPress(actionMsg) : null}
       />
 
       {/* Per-thread translation settings */}
@@ -2648,14 +2720,9 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         visible={showTranslationSheet}
         autoTranslate={autoTranslate}
         showOriginalFirst={defaultShowOriginal}
-        onChangeAutoTranslate={(v) => {
-          setThreadAutoTranslate(v);
-          saveThreadTranslationPrefs(v, threadShowOriginal ?? langSettings?.show_original_messages ?? false);
-        }}
-        onChangeShowOriginalFirst={(v) => {
-          setThreadShowOriginal(v);
-          saveThreadTranslationPrefs(threadAutoTranslate ?? langSettings?.auto_translate_messages ?? true, v);
-        }}
+        saveFailed={preferences.saveFailed}
+        onChangeAutoTranslate={v => preferences.save('autoTranslate', v)}
+        onChangeShowOriginalFirst={v => preferences.save('showOriginal', v)}
         onClose={() => setShowTranslationSheet(false)}
       />
 

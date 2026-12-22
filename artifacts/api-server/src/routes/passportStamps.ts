@@ -47,9 +47,9 @@ import { measureStampsEarned } from "../services/stamps/ContentStampService.js";
 import { countUserTrips } from "../domain/trips/services/tripCounts.js";
 import { recordContribution } from "../services/passport/PassportContributionService.js";
 import type { VisibilityTier, CallerContext } from "../services/passport/PassportPrivacyGuard.js";
-import { filterStamps, filterMemories } from "../services/passport/PassportPrivacyGuard.js";
+import { filterStamps, filterMemories, mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { storedMediaRef } from "../lib/storedMediaRef.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 
 const router = Router();
 
@@ -327,7 +327,7 @@ router.post("/me/passport/memories", async (req, res) => {
   if (!parsed.success) {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message);
     return;
-  }
+  } if (namesAnotherPersonsFile(parsed.data.photoUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
 
   const id = await createMemory(sc, {
     userId: user.id,
@@ -377,7 +377,7 @@ router.patch("/me/passport/memories/:id", async (req, res) => {
   if (Object.keys(parsed.data).length === 0) {
     sendError(res, "invalid_payload", "At least one field must be provided");
     return;
-  }
+  } if (await refuseOtherPersonsPhoto(res, client, req.params.id, user.id, parsed.data.photoUrl)) return;
 
   const ok = await updateMemory(client, req.params.id, user.id, {
     title: parsed.data.title,
@@ -808,6 +808,10 @@ router.get("/users/:username/passport/stamps", async (req, res) => {
     }
   }
 
+  if (callerCtx !== "owner" && !await mayShowCollectedStamps(sc, (profile as any).id)) {
+    res.json({ stamps: [] });
+    return;
+  }
   const rows = await loadStamps(sc, (profile as any).id);
   const { filterStamps } = await import("../services/passport/PassportPrivacyGuard.js");
   const visible = filterStamps(rows, callerCtx);
@@ -958,3 +962,21 @@ export default router;
 
 import { PASSPORT_MEMORY_SOURCES } from "../lib/capability/registry.js";
 import { probeSchemaReadiness } from "../lib/capability/schemaCapability.js";
+
+/**
+ * A photo whose path names another person may not be put on a passport memory.
+ * The photo already on this memory may be sent back with an edit of the other
+ * fields, so the stored one is read before refusing. True: the answer was sent.
+ */
+async function refuseOtherPersonsPhoto(
+  res: Parameters<typeof sendError>[0], db: SupabaseClient, memoryId: string, userId: string, photoUrl: string | null | undefined,
+): Promise<boolean> {
+  if (!namesAnotherPersonsFile(photoUrl, userId)) return false;
+  const { data, error } = await db.from("passport_memories").select("photo_url").eq("id", memoryId).eq("user_id", userId).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", "We could not read this memory right now. Please try again shortly."); return true; }
+  if (!namesAnotherPersonsFile(photoUrl, userId, (data as { photo_url?: string | null } | null)?.photo_url)) return false;
+  sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL);
+  return true;
+}
+
+import type { SupabaseClient } from "@supabase/supabase-js";

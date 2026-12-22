@@ -1,12 +1,17 @@
 /**
- * Off-app solicitation SUSPENSION THRESHOLD — failure-visibility and counting tests.
+ * Off-app solicitation ALERT THRESHOLD — failure-visibility and counting tests.
+ *
+ * Owner, 2026-12-19: at the threshold an administrator is alerted and decides.
+ * The server suspends nobody: after EVERY test below the Buddy's profile is as it
+ * was. The case and the notices on the real schema are in
+ * db/rentBuddyOffAppCase.db.test.ts.
  *
  * These cover the three ways the threshold computation was wrong. Each one is a
  * way for an abuse control to switch itself off without saying so:
  *
  *   (1a) the offense-count read dropped its `.error`. supabase-js RESOLVES on a
  *        database error, so an unreadable buddy_booking_events yielded
- *        `count: null` -> `(count ?? 0)` -> zero offenses -> nobody suspended,
+ *        `count: null` -> `(count ?? 0)` -> zero offenses -> nobody alerted,
  *        and not one line of log said the control had stopped working.
  *   (1b) the booking-id list feeding `.in(...)` was UNBOUNDED. PostgREST caps an
  *        unbounded collection at db-max-rows (Supabase ships 1000), so a busy
@@ -25,7 +30,7 @@
  *
  * Run: node --import tsx/esm --test src/test/messagingOffAppThreshold.test.ts
  */
-import { describe, it, before, after, beforeEach } from "node:test";
+import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
@@ -33,14 +38,15 @@ import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import messagingRouter, {
   BUDDY_BOOKING_SCAN_CAP,
-  offAppSuspensionThreshold,
-  OFF_APP_SUSPENSION_THRESHOLD_DEFAULT,
+  offAppAlertThreshold,
+  OFF_APP_ALERT_THRESHOLD_DEFAULT,
 } from "../routes/messaging.js";
 
 const BUDDY_TOKEN = "offapp-threshold-buddy-token";
 const BUDDY_USER = "buddy-threshold-user-1";
 const TRAVELER_ID = "traveler-threshold-1";
 const BUDDY_PROF = "buddy-threshold-profile-1";
+const ADMIN_ID = "admin-threshold-1";
 const BOOKING_ID = "booking-threshold-1";
 const THREAD_ID = "b1c2d3e4-f5a6-7890-bcde-f12345678901";
 
@@ -66,6 +72,8 @@ interface State {
   bookingEvents: any[];
   messages: any[];
   blocks: any[];
+  policyFlags: any[];
+  notifications: any[];
   /** table -> forced error for SELECTs against it. */
   selectErrors: Record<string, { message: string } | undefined>;
   /** table -> forced error for INSERTs against it. */
@@ -83,6 +91,7 @@ function freshState(): State {
     profiles: {
       [BUDDY_USER]: { id: BUDDY_USER, preferred_language: "en" },
       [TRAVELER_ID]: { id: TRAVELER_ID, preferred_language: "en" },
+      [ADMIN_ID]: { id: ADMIN_ID, preferred_language: "en", role: "admin", account_status: "active", user_account_states: [] },
     },
     buddyProfiles: {
       [BUDDY_PROF]: { id: BUDDY_PROF, user_id: BUDDY_USER, status: "active", admin_status: "active" },
@@ -97,6 +106,8 @@ function freshState(): State {
     bookingEvents: [],
     messages: [],
     blocks: [],
+    policyFlags: [],
+    notifications: [],
     selectErrors: {},
     insertErrors: {},
     queries: [],
@@ -127,6 +138,7 @@ function makeClient() {
       in(c: string, v: any[]) { this._filters.push(["in", c, v]); return this; },
       is(c: string, v: any) { this._filters.push(["eq", c, v]); return this; },
       or() { return this; },
+      gt() { return this; },
       order() { return this; },
       limit(n: number) { this._limit = n; return this; },
       range() { return this; },
@@ -158,6 +170,8 @@ function makeClient() {
           const made = rows.map((r: any) => ({ id: `gen-${state.queries.length}-${Math.random().toString(36).slice(2)}`, ...r }));
           if (this._t === "buddy_booking_events") made.forEach((r) => state.bookingEvents.push(r));
           if (this._t === "messages") made.forEach((r) => state.messages.push(r));
+          if (this._t === "rent_buddy_policy_flags") made.forEach((r) => state.policyFlags.push(r));
+          if (this._t === "notifications") made.forEach((r) => state.notifications.push(r));
           return this._single ? { data: made[0] ?? null, error: null } : { data: null, error: null };
         }
 
@@ -185,6 +199,8 @@ function makeClient() {
         else if (this._t === "rent_buddy_bookings") rows = state.bookings.slice();
         else if (this._t === "buddy_booking_events") rows = state.bookingEvents.slice();
         else if (this._t === "rent_buddy_profiles") rows = Object.values(state.buddyProfiles);
+        else if (this._t === "rent_buddy_policy_flags") rows = state.policyFlags.slice();
+        else if (this._t === "notifications") rows = state.notifications.slice();
         else return this._single ? { data: null, error: null } : { data: [], count: 0, error: null };
 
         for (const [op, c, v] of this._filters) {
@@ -273,8 +289,13 @@ async function settle(idleMs = 60, maxMs = 4000): Promise<void> {
 const errorLogs = () => logs.filter((l) => l.level === "error");
 const loggedMatching = (re: RegExp) => logs.filter((l) => re.test(l.msg));
 const warningRows = () => state.bookingEvents.filter((e) => e.event === "off_app_solicitation_warning");
-const suspendEvents = () => state.bookingEvents.filter((e) => e.event === "buddy_auto_suspended");
-const isSuspended = () => state.buddyProfiles[BUDDY_PROF]?.status === "suspended";
+/** One open case about the Buddy, and the administrator told of it. */
+const isAlerted = () => state.policyFlags.length === 1 && state.policyFlags[0].flagged_user_id === BUDDY_USER
+  && state.policyFlags[0].status === "open" && state.notifications.filter((n) => n.user_id === ADMIN_ID && n.source_id === state.policyFlags[0].id).length === 1;
+/** Neither a case nor a notice. */
+const nothingOpened = () => state.policyFlags.length === 0 && !state.notifications.some((n) => n.event_type === "rent_buddy.off_app_case_open");
+/** The number the administrator is told. */
+const toldCount = () => Number(/^(\d+) messages/.exec(state.notifications.find((n) => n.event_type === "rent_buddy.off_app_case_open")?.body ?? "")?.[1]);
 
 function seedPriorWarnings(n: number, bookingIds?: string[]): void {
   for (let i = 0; i < n; i++) {
@@ -316,12 +337,21 @@ after(() => {
   server.close();
   _setTestClient(null as any, false);
   _setTestServiceClient(null);
+  delete process.env["OFF_APP_ALERT_THRESHOLD"];
   delete process.env["OFF_APP_SUSPENSION_THRESHOLD"];
+});
+
+/** The owner's decision, after every test: the server changes nothing about the Buddy. */
+afterEach(() => {
+  assert.deepEqual(state.buddyProfiles[BUDDY_PROF], freshState().buddyProfiles[BUDDY_PROF]);
+  assert.deepEqual(state.queries.filter((q) => q.table === "rent_buddy_profiles" && q.kind !== "select"), []);
+  assert.deepEqual(state.bookingEvents.filter((e) => e.event === "buddy_auto_suspended"), []);
 });
 
 beforeEach(() => {
   state = freshState();
   logs = [];
+  delete process.env["OFF_APP_ALERT_THRESHOLD"];
   delete process.env["OFF_APP_SUSPENSION_THRESHOLD"];
   const c = makeClient();
   _setTestClient(c as any, true);
@@ -330,7 +360,7 @@ beforeEach(() => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe("off-app suspension threshold — the control cannot switch itself off silently", () => {
+describe("off-app alert threshold — the control cannot switch itself off silently", () => {
   it("harness sanity: a flagged buddy message reaches the solicitation handler", async () => {
     const r = await send(FLAGGED);
     assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -341,7 +371,7 @@ describe("off-app suspension threshold — the control cannot switch itself off 
   });
 
   // ── (1a) dropped .error on the offense count ───────────────────────────────
-  it("(1a) an unreadable buddy_booking_events LOGS the lost suspension decision", async () => {
+  it("(1a) an unreadable buddy_booking_events LOGS the lost alert", async () => {
     seedPriorWarnings(5);
     state.selectErrors["buddy_booking_events"] = { message: "57014 statement timeout" };
 
@@ -351,10 +381,10 @@ describe("off-app suspension threshold — the control cannot switch itself off 
 
     const lost = loggedMatching(/offense count read FAILED/i);
     assert.equal(lost.length, 1, `expected exactly one 'offense count read FAILED' log, saw ${JSON.stringify(logs.map((l) => l.msg))}`);
-    assert.equal(lost[0]!.level, "error", "a skipped suspension decision is an error, not a debug line");
+    assert.equal(lost[0]!.level, "error", "a skipped alert is an error, not a debug line");
     assert.ok(lost[0]!.obj?.err, "the log must carry the database error it swallowed");
     // And it must not have pretended the count was zero and moved on quietly.
-    assert.equal(suspendEvents().length, 0, "no suspension may be recorded on an unknown count");
+    assert.equal(nothingOpened(), true, "no case may be opened on an unknown count");
   });
 
   it("(1a) an unreadable rent_buddy_bookings LOGS that the flagged message went unattributed", async () => {
@@ -381,7 +411,8 @@ describe("off-app suspension threshold — the control cannot switch itself off 
     await settle();
 
     assert.equal(loggedMatching(/warning insert FAILED/i).length, 1, "the unaudited offense must be reported");
-    assert.equal(isSuspended(), true, "third offense still suspends even when its audit row could not be written");
+    assert.equal(isAlerted(), true, "third offense still alerts even when its audit row could not be written");
+    assert.equal(toldCount(), 3);
   });
 
   it("(1a) a healthy read produces NO failure logs (positive control)", async () => {
@@ -393,9 +424,9 @@ describe("off-app suspension threshold — the control cannot switch itself off 
     // the translation pipeline logs its own (expected) error on every send.
     const solicitationErrors = errorLogs()
       .map((l) => l.msg)
-      .filter((m) => /off-app|solicitation|auto-suspension|buddy_auto_suspended/i.test(m));
+      .filter((m) => /off-app|solicitation/i.test(m));
     assert.deepEqual(solicitationErrors, [], "clean path must be quiet");
-    assert.equal(isSuspended(), true);
+    assert.equal(isAlerted(), true);
   });
 
   // ── (1b) unbounded booking-id list / PostgREST row cap ────────────────────
@@ -429,7 +460,7 @@ describe("off-app suspension threshold — the control cannot switch itself off 
     );
   });
 
-  it("(1b) TRUNCATION: 1200 bookings with the old offenses beyond the row cap still suspends", async () => {
+  it("(1b) TRUNCATION: 1200 bookings with the old offenses beyond the row cap still alerts", async () => {
     // The shape that made this defect invisible in production: the offending
     // buddy is the BUSY one. Their oldest bookings -- which is where the old
     // warnings sit -- fall off the end of a 1000-row PostgREST response, so a
@@ -461,110 +492,103 @@ describe("off-app suspension threshold — the control cannot switch itself off 
     assert.equal(loggedMatching(/hit the scan cap/i).length, 1,
       "hitting the cap must be REPORTED -- a truncated count that says nothing is the whole defect");
 
-    assert.equal(isSuspended(), true,
-      "4 cumulative offenses must suspend even though the booking-scoped count is truncated to ~1");
-    assert.equal(suspendEvents().length, 1, "the suspension must be audited");
-    assert.equal((suspendEvents()[0]!.metadata as any).offense_count, OLD + 1,
-      "the audited offense count must be the untruncated one");
+    assert.equal(isAlerted(), true,
+      "4 cumulative offenses must alert even though the booking-scoped count is truncated to ~1");
+    assert.equal(toldCount(), OLD + 1,
+      "the number the administrator is told must be the untruncated one");
   });
 
   // ── (1c) off-by-one: three strikes, pinned from both sides ────────────────
-  it("(1c) the SECOND offense does NOT suspend", async () => {
+  it("(1c) the SECOND offense does NOT alert", async () => {
     seedPriorWarnings(1);
     const r = await send(FLAGGED);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     await settle();
     assert.equal(warningRows().length, 2, "fixture check: this is the second offense");
-    assert.equal(isSuspended(), false, "two strikes must not suspend");
-    assert.equal(suspendEvents().length, 0);
+    assert.equal(nothingOpened(), true, "two strikes must not alert");
   });
 
-  it("(1c) the THIRD offense DOES suspend, and the audited count includes it", async () => {
+  it("(1c) the THIRD offense DOES alert, and the number told includes it", async () => {
     seedPriorWarnings(2);
     const r = await send(FLAGGED);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     await settle();
     assert.equal(warningRows().length, 3, "fixture check: this is the third offense");
-    assert.equal(isSuspended(), true, "three strikes suspends");
-    assert.equal(state.buddyProfiles[BUDDY_PROF]?.admin_status, "under_review");
-    assert.equal((suspendEvents()[0]!.metadata as any).offense_count, 3,
-      "the recorded count is CUMULATIVE and includes the offense being handled -- which is what 'three strikes' means");
+    assert.equal(isAlerted(), true, "three strikes alerts");
+    assert.equal(toldCount(), 3,
+      "the number is CUMULATIVE and includes the offense being handled -- which is what 'three strikes' means");
   });
 
-  it("(1c) the FIRST offense does NOT suspend", async () => {
+  it("(1c) the FIRST offense does NOT alert", async () => {
     const r = await send(FLAGGED);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     await settle();
     assert.equal(warningRows().length, 1);
-    assert.equal(isSuspended(), false);
+    assert.equal(nothingOpened(), true);
   });
 
   // ── threshold parsing ─────────────────────────────────────────────────────
-  it("a malformed OFF_APP_SUSPENSION_THRESHOLD falls back instead of disabling suspension", () => {
+  it("a malformed OFF_APP_ALERT_THRESHOLD falls back instead of disabling the alert", () => {
     const seen: string[] = [];
     const log = { error: (_o: unknown, m: string) => seen.push(m) };
-    process.env["OFF_APP_SUSPENSION_THRESHOLD"] = "three";
-    assert.equal(offAppSuspensionThreshold(log), OFF_APP_SUSPENSION_THRESHOLD_DEFAULT);
+    process.env["OFF_APP_ALERT_THRESHOLD"] = "three";
+    assert.equal(offAppAlertThreshold(log), OFF_APP_ALERT_THRESHOLD_DEFAULT);
     assert.equal(seen.length, 1, "a misconfigured abuse threshold must be reported");
     // Number('three') is NaN and `n >= NaN` is false for every n, so the old
-    // expression disabled suspension permanently and silently.
+    // expression disabled the control permanently and silently.
     assert.equal(Number.isNaN(Number("three")), true);
 
-    process.env["OFF_APP_SUSPENSION_THRESHOLD"] = "0";
-    assert.equal(offAppSuspensionThreshold(log), OFF_APP_SUSPENSION_THRESHOLD_DEFAULT);
-    process.env["OFF_APP_SUSPENSION_THRESHOLD"] = "5";
-    assert.equal(offAppSuspensionThreshold(log), 5);
-    delete process.env["OFF_APP_SUSPENSION_THRESHOLD"];
-    assert.equal(offAppSuspensionThreshold(log), OFF_APP_SUSPENSION_THRESHOLD_DEFAULT);
+    process.env["OFF_APP_ALERT_THRESHOLD"] = "0";
+    assert.equal(offAppAlertThreshold(log), OFF_APP_ALERT_THRESHOLD_DEFAULT);
+    process.env["OFF_APP_ALERT_THRESHOLD"] = "5";
+    assert.equal(offAppAlertThreshold(log), 5);
+    delete process.env["OFF_APP_ALERT_THRESHOLD"];
+    assert.equal(offAppAlertThreshold(log), OFF_APP_ALERT_THRESHOLD_DEFAULT);
   });
 
-  it("a malformed threshold still suspends at the default through the live route", async () => {
-    process.env["OFF_APP_SUSPENSION_THRESHOLD"] = "not-a-number";
+  it("a value set under the old name OFF_APP_SUSPENSION_THRESHOLD still counts, and the new name wins", () => {
+    process.env["OFF_APP_SUSPENSION_THRESHOLD"] = "7";
+    assert.equal(offAppAlertThreshold(), 7);
+    process.env["OFF_APP_ALERT_THRESHOLD"] = "2";
+    assert.equal(offAppAlertThreshold(), 2);
+    process.env["OFF_APP_ALERT_THRESHOLD"] = ""; // as .env.example leaves it
+    assert.equal(offAppAlertThreshold(), 7);
+  });
+
+  it("a malformed threshold still alerts at the default through the live route", async () => {
+    process.env["OFF_APP_ALERT_THRESHOLD"] = "not-a-number";
     seedPriorWarnings(2);
     const r = await send(FLAGGED);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     await settle();
-    assert.equal(isSuspended(), true, "a typo in an env var must not silently disable the control");
+    assert.equal(isAlerted(), true, "a typo in an env var must not silently disable the control");
   });
 
   it("a raised threshold is honoured (the control is tunable, not hardcoded)", async () => {
-    process.env["OFF_APP_SUSPENSION_THRESHOLD"] = "5";
+    process.env["OFF_APP_ALERT_THRESHOLD"] = "5";
     seedPriorWarnings(2);
     const r = await send(FLAGGED);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     await settle();
-    assert.equal(isSuspended(), false, "3 offenses must not suspend when the threshold is 5");
+    assert.equal(nothingOpened(), true, "3 offenses must not alert when the threshold is 5");
   });
 
-  // ── enforcement writes stay checked ───────────────────────────────────────
-  it("a failed suspension UPDATE is reported rather than assumed to have worked", async () => {
+  // ── the write that alerts stays checked ───────────────────────────────────
+  it("a case that cannot be stored is reported rather than assumed to be there, and the next message opens it", async () => {
     seedPriorWarnings(2);
-    // Route the update through a client whose rent_buddy_profiles update fails.
-    const c: any = makeClient();
-    const origFrom = c.from.bind(c);
-    c.from = (t: string) => {
-      const b = origFrom(t);
-      if (t === "rent_buddy_profiles") {
-        const origResolve = b._resolve.bind(b);
-        b._resolve = async () => {
-          if (b._update !== null) {
-            state.queries.push({ table: t, kind: "update", filters: b._filters.slice(), limit: null, count: false, head: false });
-            return { data: null, error: { message: "42501 permission denied" } };
-          }
-          return origResolve();
-        };
-      }
-      return b;
-    };
-    _setTestClient(c as any, true);
-    _setTestServiceClient(c as any);
-
+    state.insertErrors["rent_buddy_policy_flags"] = { message: "42501 permission denied" };
     const r = await send(FLAGGED);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     await settle();
 
-    assert.equal(isSuspended(), false, "fixture check: the update really did fail");
-    assert.equal(loggedMatching(/auto-suspension UPDATE failed/i).length, 1,
-      "a repeat offender left active must not be a silent outcome");
+    assert.equal(nothingOpened(), true, "fixture check: the insert really did fail");
+    const lost = loggedMatching(/NOT CONFIRMED that the case is stored, and this message told no administrator/i);
+    assert.deepEqual(lost.map((l) => l.level), ["error"], "a repeat offender nobody knows of must not be a silent outcome");
+
+    state.insertErrors = {};
+    assert.equal((await send(FLAGGED)).status, 201);
+    await settle();
+    assert.equal(isAlerted(), true);
+    assert.equal(toldCount(), 4);
   });
 });

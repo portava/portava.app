@@ -19,6 +19,11 @@ jest.mock('expo-router', () => {
   return { router: { back: jest.fn(), push: jest.fn() }, useFocusEffect: (cb: () => void) => R.useEffect(cb, [cb]) };
 });
 
+// These isolated service spies use one synthetic login. The recovery suite exercises the real observer.
+jest.mock('../../src/services/messagingOwnerRequest', () => ({
+  ...jest.requireActual('../../src/services/messagingOwnerRequest'),
+  captureMessagingOwnerRequest: () => ({ ownerId: 'synthetic-user', isCurrent: () => true }),
+}));
 const mockFetch = jest.fn();
 // NOTE: intentional stub — the real service does an authed fetch.
 jest.mock('../../src/services/compass', () => ({
@@ -29,6 +34,11 @@ jest.mock('../../src/services/compass', () => ({
 jest.mock('../../src/services/circles', () => ({ getMyCircles: async () => [] }));
 // NOTE: intentional stub — the bottom filler reads safe-area insets.
 jest.mock('../../src/hooks/useBottomInset', () => ({ PlainBottomFiller: () => null }));
+
+// NOTE: Simulate the phone's asymmetric safe area without a native provider.
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 37, bottom: 22, left: 9, right: 16 }),
+}));
 
 import CompassMemoriesScreen from '../compass-memories.tsx';
 
@@ -45,6 +55,9 @@ describe('Compass Remembers — read failures', () => {
     await render(<CompassMemoriesScreen />);
     await act(async () => {});
     expect(screen.getByTestId('memories-error')).toBeTruthy();
+    const root = screen.getByTestId('compass-memories-screen');
+    expect(root).toHaveStyle({ paddingTop: 37, paddingLeft: 9, paddingRight: 16 });
+    expect(root).not.toHaveStyle({ paddingBottom: 22 }); // The scroll filler owns the lower inset.
     expect(screen.queryByTestId('memories-empty')).toBeNull();
   });
 

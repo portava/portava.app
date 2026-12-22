@@ -23,7 +23,8 @@
  *     onClose={() => setReactionSheetOpen(false)}
  *   />
  */
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useLayoutEffect, useRef, useState, useCallback } from 'react';
+import { useSession } from '../context/SessionContext.tsx';
 import {
   View,
   Text,
@@ -51,17 +52,35 @@ interface LikerRowProps {
 }
 
 function LikerRow({ user, onClose }: LikerRowProps) {
-  const [isFollowing, setIsFollowing] = useState(user.isFollowing);
+  const [relationship, setRelationship] = useState<'following' | 'outgoing_pending' | 'friends' | 'none'>(
+    user.isFollowing ? 'following' : user.isRequestSent ? 'outgoing_pending' : 'none',
+  );
+  const isFollowing = relationship === 'following';
+  const connected = relationship === 'friends' || relationship === 'outgoing_pending';
   const [toggling, setToggling] = useState(false);
+  const pending = useRef(false);
 
   async function handleToggle() {
-    if (toggling) return;
-    const was = isFollowing;
+    if (pending.current || connected) return;
+    pending.current = true;
     setToggling(true);
-    setIsFollowing(!was);
-    const res = was ? await unfollowUser(user.id) : await followUser(user.id);
-    if (!res.ok) setIsFollowing(was);
-    setToggling(false);
+    try {
+      const { ok, data } = await (isFollowing ? unfollowUser(user.id) : followUser(user.id));
+      if (!ok || !data || (data.userId !== undefined && data.userId !== user.id)) return;
+      if (data.friendRequest) {
+        if (!isFollowing && data.following === false &&
+            (data.status === 'outgoing_pending' || data.status === 'friends')) {
+          setRelationship(data.status);
+        }
+      } else if (typeof data.following === 'boolean') {
+        setRelationship(data.following ? 'following' : 'none');
+      }
+    } catch {
+      // Without an acknowledgement, keep the last confirmed relationship.
+    } finally {
+      pending.current = false;
+      setToggling(false);
+    }
   }
 
   function handlePress() {
@@ -70,45 +89,74 @@ function LikerRow({ user, onClose }: LikerRowProps) {
     closeThenNavigate(onClose, `/u/${user.handle}`);
   }
 
-  return (
-    <Pressable style={s.row} onPress={handlePress} android_ripple={{ color: color.haze }}>
-      <Avatar
-        uri={user.avatarUrl}
-        name={primaryIdentityText({ displayName: user.displayName, handle: user.handle }).replace(/^@/, '')}
-        size={AVATAR_SIZE}
-      />
+  const identity = { displayName: user.isPrivate ? null : user.displayName, handle: user.handle };
+  const name = primaryIdentityText(identity);
+  const secondary = secondaryIdentityText(identity);
+  const showsFollowsYou = user.followsYou && !isFollowing;
+  // Only what the row shows: name, verified mark, handle and "Follows you".
+  const profileLabel = [user.handle ? `Open ${name}'s profile` : name, user.verified ? 'Verified traveler' : null, secondary, showsFollowsYou ? 'Follows you' : null]
+    .filter(Boolean).join(', ');
+  const followLabel = relationship === 'friends' ? `Friends with ${name}`
+    : relationship === 'outgoing_pending' ? `Request sent to ${name}`
+    : isFollowing ? `Unfollow ${name}`
+    : user.isPrivate ? `Request to connect with ${name}`
+    : user.followsYou ? `Follow ${name} back` : `Follow ${name}`;
 
-      <View style={s.info}>
-        <View style={s.nameRow}>
-          <Text style={s.name} numberOfLines={1}>{primaryIdentityText({ displayName: user.displayName, handle: user.handle })}</Text>
-          {user.verified ? <VerifiedStamp size="sm" /> : null}
-        </View>
-        <View style={s.handleRow}>
-          {secondaryIdentityText({ displayName: user.displayName, handle: user.handle }) ? <Text style={s.handle} numberOfLines={1}>{secondaryIdentityText({ displayName: user.displayName, handle: user.handle })}</Text> : null}
-          {user.followsYou && !isFollowing && (
-            <View style={s.followsYouBadge}>
-              <Text style={s.followsYouText}>Follows you</Text>
-            </View>
-          )}
+  return (
+    // The row keeps its whole-row touch target and ripple, but is not itself an
+    // accessibility element: a screen reader reaches Profile and Follow as two stops.
+    <Pressable style={s.row} onPress={handlePress} android_ripple={{ color: color.haze }} accessible={false}>
+      <View
+        style={s.identity}
+        accessible
+        accessibilityRole={user.handle ? 'button' : undefined}
+        accessibilityLabel={profileLabel}
+        accessibilityActions={user.handle ? [{ name: 'activate' }] : undefined}
+        onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === 'activate') handlePress(); }}
+      >
+        <Avatar
+          uri={user.isPrivate ? null : user.avatarUrl}
+          name={name.replace(/^@/, '')}
+          size={AVATAR_SIZE}
+        />
+
+        <View style={s.info}>
+          <View style={s.nameRow}>
+            <Text style={s.name} numberOfLines={1}>{name}</Text>
+            {user.verified ? <VerifiedStamp size="sm" /> : null}
+          </View>
+          <View style={s.handleRow}>
+            {secondary ? <Text style={s.handle} numberOfLines={1}>{secondary}</Text> : null}
+            {showsFollowsYou && (
+              <View style={s.followsYouBadge}>
+                <Text style={s.followsYouText}>Follows you</Text>
+              </View>
+            )}
+          </View>
         </View>
       </View>
 
       <Pressable
-        style={[s.followBtn, isFollowing && s.followingBtn]}
+        style={[s.followBtn, (isFollowing || connected) && s.followingBtn]}
         onPress={handleToggle}
-        disabled={toggling}
         hitSlop={4}
+        accessibilityRole="button"
+        accessibilityLabel={followLabel}
+        // Keep ownership of the touch so a second tap cannot open the row.
+        accessibilityState={{ selected: Boolean(isFollowing || connected), busy: toggling, disabled: toggling || connected }}
       >
         {toggling ? (
           <ActivityIndicator
             size="small"
             color={isFollowing ? color.mute : color.onInk}
           />
-        ) : isFollowing ? (
-          <Text style={s.followingText}>Following</Text>
+        ) : connected || isFollowing ? (
+          <Text style={s.followingText}>
+            {relationship === 'friends' ? 'Friends' : isFollowing ? 'Following' : 'Requested'}
+          </Text>
         ) : (
           <Text style={s.followText}>
-            {user.followsYou ? 'Follow back' : 'Follow'}
+            {user.isPrivate ? 'Request' : user.followsYou ? 'Follow back' : 'Follow'}
           </Text>
         )}
       </Pressable>
@@ -147,7 +195,12 @@ export function EngagementUserListSheet({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(false);
 
+  const { userId, sessionRevision } = useSession();
+  const generation = useRef(0);
+
   const reset = useCallback(() => {
+    setLoading(false);
+    setLoadingMore(false);
     setUsers([]);
     setNextCursor(null);
     setHasMore(false);
@@ -155,10 +208,12 @@ export function EngagementUserListSheet({
   }, []);
 
   const loadFirst = useCallback(async () => {
-    if (!targetId) return;
+    if (!targetId || !visible) return;
+    const request = ++generation.current;
     setLoading(true);
     setError(false);
-    const page = await getLikers(targetType, targetId, { reactionType });
+    const page = await getLikers(targetType, targetId, { reactionType }).catch(() => null);
+    if (request !== generation.current) return;
     if (page) {
       setUsers(page.users);
       setNextCursor(page.nextCursor);
@@ -167,26 +222,27 @@ export function EngagementUserListSheet({
       setError(true);
     }
     setLoading(false);
-  }, [targetType, targetId, reactionType]);
-
-  useEffect(() => {
-    if (visible) {
-      reset();
-      loadFirst();
-    }
   }, [visible, targetType, targetId, reactionType]);
 
+  useLayoutEffect(() => {
+    reset();
+    if (visible) void loadFirst();
+    return () => { generation.current++; };
+  }, [visible, loadFirst, reset, userId, sessionRevision]);
+
   const loadMore = useCallback(async () => {
-    if (!hasMore || !nextCursor || loadingMore) return;
+    if (!visible || !hasMore || !nextCursor || loadingMore) return;
+    const request = generation.current;
     setLoadingMore(true);
-    const page = await getLikers(targetType, targetId, { reactionType, cursor: nextCursor });
+    const page = await getLikers(targetType, targetId, { reactionType, cursor: nextCursor }).catch(() => null);
+    if (request !== generation.current) return;
     if (page) {
       setUsers((prev) => [...prev, ...page.users]);
       setNextCursor(page.nextCursor);
       setHasMore(page.hasMore);
     }
     setLoadingMore(false);
-  }, [hasMore, nextCursor, loadingMore, targetType, targetId, reactionType]);
+  }, [visible, hasMore, nextCursor, loadingMore, targetType, targetId, reactionType]);
 
   const displayTitle = title ?? (targetType === 'post_reaction' ? 'Reactions' : 'Likes');
   const titleWithCount =
@@ -208,7 +264,7 @@ export function EngagementUserListSheet({
 
         <View style={s.head}>
           <Text style={s.title}>{titleWithCount}</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn}>
+          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close list">
             <X size={18} color={color.ink} />
           </Pressable>
         </View>
@@ -331,6 +387,13 @@ const s = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: space.lg,
     paddingVertical: space.sm,
+    gap: space.md,
+  },
+  // Avatar and name block: same spacing the row gave them, so the layout is unchanged.
+  identity: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: space.md,
   },
   nameRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 3 },

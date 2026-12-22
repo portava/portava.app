@@ -39,15 +39,18 @@
  * applied here) stays `ledger_unavailable`, so the webhook answers 503 and the
  * provider retries — this tree still never acknowledges money it did not book.
  */
+import { captureKeys, type FirstCapture } from "./ledgerPostings.js";
 import {
   ensurePaymentAccount,
+  paymentTransactionPayload,
   postPaymentTransaction,
   type PaymentAccountOwner,
   type PaymentAccountType,
   type PaymentEntryReason,
   type PaymentTransactionKind,
+  type PostPaymentTransactionInput,
 } from "../PaymentLedger.js";
-import type { LedgerEntry, LedgerPostResult, LedgerPosting, PaymentLedgerPort } from "./ledgerPostings.js";
+import type { LedgerEntry, LedgerPostResult, LedgerPosting, LedgerRefusal, PaymentLedgerPort } from "./ledgerPostings.js";
 
 export const PLATFORM_PARTY_LABEL = "portava";
 export const LEDGER_SCOPE = "rab_payments";
@@ -75,6 +78,7 @@ const REASON: Record<LedgerEntry["reason"], PaymentEntryReason> = {
   chargeback: "chargeback",
   payout: "payout",
   payout_return: "payout_return",
+  adjustment: "adjustment",
 };
 
 export interface LedgerAdapterDeps {
@@ -127,16 +131,20 @@ export function paymentLedgerAdapter(sc: any, options: LedgerAdapterOptions = {}
 export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, options: LedgerAdapterOptions = {}): PaymentLedgerPort {
   const scope = options.scope ?? LEDGER_SCOPE;
   const platformLabel = options.platformLabel ?? PLATFORM_PARTY_LABEL;
-  const ensure = async (owner: PaymentAccountOwner, accountType: PaymentAccountType, currency: string): Promise<string | LedgerPostResult> => {
+  const ensure = async (owner: PaymentAccountOwner, accountType: PaymentAccountType, currency: string): Promise<string | LedgerRefusal> => {
     const r = await ensurePaymentAccount(sc, { owner, accountType, currency });
     if (r.ok) return r.accountId;
-    return r.reason === "ledger_unavailable"
+    // As for a posting below: these say nothing about the account, and the same call is made again.
+    return r.reason === "ledger_unavailable" || r.reason === "db_error" || r.reason === "retryable_contention"
       ? { ok: false, reason: "ledger_unavailable", detail: r.detail }
       : { ok: false, reason: "rejected", detail: `payment_account_ensure: ${r.reason}` };
   };
 
-  const accountFor = async (e: LedgerEntry, posting: LedgerPosting): Promise<string | LedgerPostResult> => {
+  const accountFor = async (e: LedgerEntry, posting: LedgerPosting): Promise<string | LedgerRefusal> => {
     switch (e.account) {
+      case "user_receivable":
+        return posting.fare ? ensure({kind:"user",profileId:posting.fare.payer},"user_receivable",posting.currency)
+          : {ok:false,reason:"rejected",detail:"Missing fare payer"};
       case "processor_clearing":
         return ensure({ kind: "processor", label: posting.processor }, "processor_clearing", posting.currency);
       case "platform_revenue":
@@ -157,36 +165,69 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
     }
   };
 
-  return Object.freeze({
-    async post(posting: LedgerPosting): Promise<LedgerPostResult> {
-      const entries: Array<{ accountId: string; amountMinor: number; entryReason: PaymentEntryReason }> = [];
-      const netByAccount = new Map<string, number>();
-      for (const e of posting.entries) {
-        const acct = await accountFor(e, posting);
-        if (typeof acct !== "string") return acct;
-        const credit = -e.amountMinor; // 3822: credit positive
-        entries.push({ accountId: acct, amountMinor: credit, entryReason: REASON[e.reason] });
-        netByAccount.set(acct, (netByAccount.get(acct) ?? 0) + credit);
-      }
-      const original = entries.filter((x) => x.amountMinor > 0).reduce((n, x) => n + x.amountMinor, 0);
-      const beneficiary = [...netByAccount.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])[0]?.[0];
-      if (!beneficiary || original <= 0) return { ok: false, reason: "unbalanced", detail: "the posting credits no account" };
+  /** The planned posting in 3822's terms: its accounts found or opened, its signs turned, its credits added up. */
+  const translate = async (posting: LedgerPosting): Promise<{ ok: true; input: PostPaymentTransactionInput } | LedgerRefusal> => {
+    const entries: Array<{ accountId: string; amountMinor: number; entryReason: PaymentEntryReason }> = [];
+    const netByAccount = new Map<string, number>();
+    for (const e of posting.entries) {
+      const acct = await accountFor(e, posting);
+      if (typeof acct !== "string") return acct;
+      const credit = -e.amountMinor; // 3822: credit positive
+      entries.push({ accountId: acct, amountMinor: credit, entryReason: REASON[e.reason] });
+      netByAccount.set(acct, (netByAccount.get(acct) ?? 0) + credit);
+    }
+    const original = entries.filter((x) => x.amountMinor > 0).reduce((n, x) => n + x.amountMinor, 0);
+    const beneficiary = [...netByAccount.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (!beneficiary || original <= 0) return { ok: false, reason: "unbalanced", detail: "the posting credits no account" };
 
-      const isPayout = posting.bookingId === null;
-      const r = await postPaymentTransaction(sc, {
-        scope,
-        idempotencyKey: posting.key,
-        kind: KIND[posting.kind],
-        currency: posting.currency,
-        originalCurrency: posting.currency,
-        originalAmountMinor: original,
-        attribution: isPayout
-          ? { causeKind: "adjustment", causeId: `rab_payout:${posting.subjectId}`, subjectKind: "experience", subjectId: "rent_a_buddy", beneficiaryAccountId: beneficiary, attributionVersion: ATTRIBUTION_VERSION }
-          : { causeKind: "booking", causeId: posting.bookingId as string, subjectKind: "booking", subjectId: posting.bookingId as string, beneficiaryAccountId: beneficiary, attributionVersion: ATTRIBUTION_VERSION },
-        externalRef: posting.externalRef && EXTERNAL_REF.test(posting.externalRef) ? posting.externalRef : null,
-        occurredAt: posting.occurredAt,
-        entries,
-      });
+    const isPayout = posting.bookingId === null;
+    return { ok: true, input: {
+      scope: posting.fare ? "trail_fare" : scope,
+      idempotencyKey: posting.key,
+      kind: KIND[posting.kind],
+      currency: posting.currency,
+      originalCurrency: posting.currency,
+      originalAmountMinor: original,
+      attribution: posting.fare
+        ? {causeKind:"booking",causeId:posting.subjectId,subjectKind:"trip",subjectId:posting.fare.trip,beneficiaryAccountId:beneficiary,attributionVersion:"trail_fare_v1"}
+        : isPayout
+        ? { causeKind: "adjustment", causeId: `rab_payout:${posting.subjectId}`, subjectKind: "experience", subjectId: "rent_a_buddy", beneficiaryAccountId: beneficiary, attributionVersion: ATTRIBUTION_VERSION }
+        : { causeKind: "booking", causeId: posting.bookingId as string, subjectKind: "booking", subjectId: posting.bookingId as string, beneficiaryAccountId: beneficiary, attributionVersion: ATTRIBUTION_VERSION },
+      externalRef: posting.externalRef && EXTERNAL_REF.test(posting.externalRef) ? posting.externalRef : null,
+      occurredAt: posting.occurredAt,
+      entries,
+    } };
+  };
+
+  return Object.freeze({
+    async booked(key: string): Promise<{ ok: true; value: boolean; externalRef: string | null } | { ok: false }> {
+      try {
+        const { data, error } = await sc.from("payment_transactions").select("id, external_ref").eq("scope", scope).eq("idempotency_key", key).maybeSingle();
+        if (error) return { ok: false };
+        // A booking somebody has reversed no longer stands, until that reversal is itself reversed. The journal takes one
+        // reversal of a transaction, so this is a chain.
+        let stands = data !== null;
+        for (let last = data?.id; last; stands = !stands) {
+          const next = await sc.from("payment_transactions").select("id").eq("reverses_transaction_id", last).maybeSingle();
+          if (next.error) return { ok: false };
+          last = next.data?.id;
+          if (!last) break;
+        }
+        return { ok: true, value: stands, externalRef: data?.external_ref ?? null };
+      } catch {
+        return { ok: false };
+      }
+    },
+    async prepare(posting: LedgerPosting): Promise<{ ok: true; posting: Record<string, unknown> } | LedgerRefusal> {
+      const ready = await translate(posting);
+      if (!ready.ok) return ready;
+      const built = paymentTransactionPayload(ready.input);
+      return built.ok ? { ok: true, posting: built.payload } : { ok: false, reason: "rejected", detail: `${built.reason}: ${built.detail}` };
+    },
+    async post(posting: LedgerPosting): Promise<LedgerPostResult> {
+      const ready = await translate(posting);
+      if (!ready.ok) return ready;
+      const r = await postPaymentTransaction(sc, ready.input, posting.fare && posting.kind === "chargeback" ? "trail_post_fare_chargeback" : "payment_post_transaction");
       if (r.ok) return { ok: true, replayed: r.replayed };
       switch (r.reason) {
         case "ledger_unavailable":
@@ -194,6 +235,8 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
         case "db_error":
           // Not an answer about this posting: the provider re-delivers and the same key is posted again.
           return { ok: false, reason: "ledger_unavailable", detail: `${r.reason}: ${r.detail}` };
+        case "held":
+          return { ok: false, reason: "held", detail: r.detail };
         case "idempotency_conflict":
           return { ok: false, reason: "idempotency_conflict", detail: r.detail };
         case "transaction_unbalanced":
@@ -202,6 +245,17 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
           // insufficient_balance (a refund or payout larger than what is payable — #598 owner question 2),
           // invalid_request, live_mode_refused, …: kept by name in the detail.
           return { ok: false, reason: "rejected", detail: `${r.reason}: ${r.detail}` };
+      }
+    },
+    async firstCapture(payment: { readonly id: string; readonly bookingId: string }): Promise<{ ok: true; value: FirstCapture | null } | { ok: false }> {
+      try {
+        const { data, error } = await sc.from("payment_transactions").select("idempotency_key, occurred_at, created_at")
+          .eq("cause_kind", "booking").eq("cause_id", payment.bookingId).eq("scope", scope).eq("kind", KIND.capture).order("occurred_at", { ascending: true });
+        if (error || !Array.isArray(data)) return { ok: false };
+        const first = data.find((r: { idempotency_key: string }) => r.idempotency_key.startsWith(captureKeys(payment.id)));
+        return { ok: true, value: first ? { takenAt: first.occurred_at, bookedAt: first.created_at } : null };
+      } catch {
+        return { ok: false };
       }
     },
   });

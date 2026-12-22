@@ -181,7 +181,7 @@ export function GeofenceSettingsSheet({
           <View style={s.header}>
             <Shield size={18} color={color.deep} />
             <Text style={s.headerTitle}>Meetup Location Settings</Text>
-            <Pressable onPress={onClose} hitSlop={8} style={{ marginLeft: 'auto' }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close geofence settings" onPress={onClose} hitSlop={8} style={{ marginLeft: 'auto' }}>
               <X size={20} color={color.mute} />
             </Pressable>
           </View>
@@ -191,7 +191,7 @@ export function GeofenceSettingsSheet({
             {/* Enable/disable toggle */}
             <View style={s.row}>
               <Text style={s.label}>Enable geofence for this trip</Text>
-              <Switch value={hostEnabled} onValueChange={setHostEnabled} trackColor={{ true: color.deep }} />
+              <Switch accessibilityLabel="Enable geofence for this trip" value={hostEnabled} onValueChange={setHostEnabled} trackColor={{ true: color.deep }} />
             </View>
 
             {hostEnabled && (
@@ -251,6 +251,8 @@ export function GeofenceSettingsSheet({
                   <Text style={[s.fieldLabel, { marginTop: space.md }]}>Preview level for non-accepted guests</Text>
                   {PREVIEW_OPTIONS.map((opt) => (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(publicPreviewLevel === opt.value) }}
                       key={opt.value}
                       style={[s.optionRow, publicPreviewLevel === opt.value && s.optionRowActive]}
                       onPress={() => setPublicPreviewLevel(opt.value)}
@@ -274,6 +276,8 @@ export function GeofenceSettingsSheet({
                   </View>
                   {EXACT_VIS_OPTIONS.map((opt) => (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(exactVisibility === opt.value) }}
                       key={opt.value}
                       style={[s.optionRow, exactVisibility === opt.value && s.optionRowActive]}
                       onPress={() => setExactVisibility(opt.value)}
@@ -310,7 +314,7 @@ export function GeofenceSettingsSheet({
                       <Text style={s.optionLabel}>Require check-in</Text>
                       <Text style={s.optionDesc}>Members must check in to confirm attendance</Text>
                     </View>
-                    <Switch value={checkInRequired} onValueChange={setCheckInRequired} trackColor={{ true: color.deep }} />
+                    <Switch accessibilityLabel="Require check-in" value={checkInRequired} onValueChange={setCheckInRequired} trackColor={{ true: color.deep }} />
                   </View>
 
                   {checkInRequired && (
@@ -319,6 +323,8 @@ export function GeofenceSettingsSheet({
                       <View style={s.presetRow}>
                         {RADIUS_PRESETS.map((r) => (
                           <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: Boolean(radiusM === r) }}
                             key={r}
                             style={[s.presetChip, radiusM === r && s.presetChipActive]}
                             onPress={() => setRadiusM(r)}
@@ -344,7 +350,7 @@ export function GeofenceSettingsSheet({
                       <Text style={s.optionLabel}>Show arrival status to attendees</Text>
                       <Text style={s.optionDesc}>Attendees see each other's status (Arrived, On the way, etc.) — no map pins</Text>
                     </View>
-                    <Switch value={arrivalStatusVisible} onValueChange={setArrivalStatusVisible} trackColor={{ true: color.deep }} />
+                    <Switch accessibilityLabel="Show arrival status to attendees" value={arrivalStatusVisible} onValueChange={setArrivalStatusVisible} trackColor={{ true: color.deep }} />
                   </View>
 
                   <View style={[s.row, { marginTop: space.md }]}>
@@ -352,7 +358,7 @@ export function GeofenceSettingsSheet({
                       <Text style={s.optionLabel}>Record late / no-show</Text>
                       <Text style={s.optionDesc}>No-shows are recorded for future reliability features (never auto-penalised now)</Text>
                     </View>
-                    <Switch value={noShowAffectsReliability} onValueChange={setNoShowAffectsReliability} trackColor={{ true: color.deep }} />
+                    <Switch accessibilityLabel="Record late or no-show" value={noShowAffectsReliability} onValueChange={setNoShowAffectsReliability} trackColor={{ true: color.deep }} />
                   </View>
                 </View>
               </>

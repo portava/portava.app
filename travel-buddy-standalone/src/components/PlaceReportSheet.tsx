@@ -3,16 +3,11 @@
  *
  * Step 1: Category picker (7 place-specific reasons)
  * Step 2: Optional detail text input (500 char)
- * Step 3: Confirmation ("report received" — even when the server rejects)
- *
- * Posts via submitModerationReport with subjectType: 'place'.
- *
- * Server endpoint: POST /api/moderation/report accepts subjectType:'place'
- * and place-specific category values (migration 2029). This component catches
- * all non-OK API responses gracefully and always shows the step-3 confirmation
- * — it never crashes on a server rejection.
+ * Step 3: Result. Keep the dismissal controls available even if the
+ * place report could not be confirmed.
  */
 import React, { useState } from 'react';
+import { useReportOpening } from '../hooks/useReportOpening.ts';
 import {
   View, Text, Pressable, Modal, StyleSheet, TextInput,
   ActivityIndicator, ScrollView,
@@ -61,40 +56,42 @@ export function PlaceReportSheet({
   const [category, setCategory]   = useState<PlaceReportCategory | null>(null);
   const [details, setDetails]     = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [received, setReceived] = useState(false);
+  const { dismiss, begin } = useReportOpening(visible, placeId, reset);
 
   function reset() {
     setStep(1);
     setCategory(null);
     setDetails('');
+    setReceived(false);
     setSubmitting(false);
   }
 
   function handleClose() {
+    dismiss();
     onClose();
-    reset();
   }
 
   async function handleSubmit() {
     if (!category || submitting) return;
+    const opening = begin();
+    if (!opening) return;
     setSubmitting(true);
 
-    // Post the report — catch all failures gracefully and always show confirmation.
-    // Endpoint: POST /api/moderation/report with subjectType:'place'.
-    // Any network or server error is swallowed so UX stays consistent.
-    try {
-      await submitModerationReport({
-        subjectType: 'place',
-        subjectId:   placeId,
-        category,
-        details:     details.trim() || undefined,
-      });
-    } catch {
-      // Swallow — step 3 always shows confirmation regardless.
-    }
+    const result = await submitModerationReport({
+      subjectType: 'place',
+      subjectId: placeId,
+      category,
+      details: details.trim() || undefined,
+    }, opening.canSend).catch(() => ({ ok: false }));
 
-    setSubmitting(false);
-    setStep(3);
-    onReported?.();
+    opening.finish();
+    if (opening.active()) {
+      setSubmitting(false);
+      setReceived(result.ok);
+      setStep(3);
+    }
+    if (result.ok && opening.same()) onReported?.();
   }
 
   const charCount = details.length;
@@ -116,7 +113,7 @@ export function PlaceReportSheet({
             <>
               <View style={rs.header}>
                 <Text style={rs.title}>Report place</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-close">
+                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -127,6 +124,9 @@ export function PlaceReportSheet({
                     key={cat}
                     testID={`place-report-cat-${cat}`}
                     style={[rs.optionRow, category === cat && rs.optionRowSelected]}
+                    accessibilityRole="button"
+                    accessibilityLabel={PLACE_REPORT_CATEGORY_LABELS[cat]}
+                    accessibilityState={{ selected: category === cat }}
                     onPress={() => setCategory(cat)}
                   >
                     <Text style={[rs.optionLabel, category === cat && rs.optionLabelSelected]}>
@@ -139,6 +139,7 @@ export function PlaceReportSheet({
               <Pressable
                 testID="place-report-sheet-next"
                 style={[rs.primaryBtn, !category && rs.btnDisabled]}
+                accessibilityRole="button"
                 onPress={() => setStep(2)}
                 disabled={!category}
               >
@@ -151,10 +152,11 @@ export function PlaceReportSheet({
           {step === 2 && (
             <>
               <View style={rs.header}>
-                <Pressable onPress={() => setStep(1)} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Back"
+                  disabled={submitting} onPress={() => setStep(1)} hitSlop={8}>
                   <Text style={rs.backLabel}>← Back</Text>
                 </Pressable>
-                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-close-2">
+                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
@@ -165,6 +167,8 @@ export function PlaceReportSheet({
                 style={rs.detailInput}
                 placeholder="Describe the issue…"
                 placeholderTextColor={color.mute}
+                accessibilityLabel="Additional report details (optional)"
+                editable={!submitting}
                 value={details}
                 onChangeText={setDetails}
                 multiline
@@ -175,6 +179,9 @@ export function PlaceReportSheet({
               <Pressable
                 testID="place-report-sheet-submit"
                 style={[rs.primaryBtn, submitting && rs.btnDisabled]}
+                accessibilityRole="button"
+                accessibilityLabel="Submit report"
+                accessibilityState={{ busy: submitting, disabled: submitting }}
                 onPress={handleSubmit}
                 disabled={submitting}
               >
@@ -185,22 +192,24 @@ export function PlaceReportSheet({
             </>
           )}
 
-          {/* Step 3 — Confirmation (always shown, even on API error) */}
+          {/* Step 3 — Result */}
           {step === 3 && (
             <>
               <View style={rs.header}>
-                <Text style={rs.title}>Report received</Text>
-                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-done-close">
+                <Text style={rs.title} accessibilityRole="alert">{received ? 'Report received' : 'Report not confirmed'}</Text>
+                <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
               <View style={rs.doneRow}>
-                <Text style={rs.doneIcon}>✓</Text>
+                {received && <Text style={rs.doneIcon}>✓</Text>}
                 <Text style={rs.doneSub}>
-                  Thanks — our team will review this and update the listing if needed.
+                  {received
+                    ? 'Thanks — our team will review this and update the listing if needed.'
+                    : 'We couldn’t confirm your report. Check your connection and try again.'}
                 </Text>
               </View>
-              <Pressable style={rs.doneBtn} onPress={handleClose} testID="place-report-sheet-done-btn">
+              <Pressable accessibilityRole="button" style={rs.doneBtn} onPress={handleClose} testID="place-report-sheet-done-btn">
                 <Text style={rs.doneBtnLabel}>Done</Text>
               </Pressable>
             </>

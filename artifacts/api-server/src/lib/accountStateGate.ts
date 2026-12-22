@@ -395,8 +395,13 @@ export async function optionalUserFromToken(
  * when the state cannot be read. One body, so optionalUserFromToken and
  * getGatedUser cannot drift apart.
  */
-async function admitVerifiedOptionalUser(client: SupabaseClient, user: User, log?: any): Promise<User | null> {
-  const read = await resolveGateAccountRestriction(client, user.id); // resolveAccountRestriction; an unrestricted answer is remembered <=30s (foot of this file)
+async function admitVerifiedOptionalUser(
+  client: SupabaseClient,
+  user: User,
+  log?: any,
+  freshness: "cached" | "current" = "cached",
+): Promise<User | null> {
+  const read = await resolveGateAccountRestriction(client, user.id, new Date(), freshness); // resolveAccountRestriction; an unrestricted answer is remembered <=30s (foot of this file)
   if (read.state === "unavailable") {
     log?.error?.(
       { userId: user.id, reason: read.reason },
@@ -431,12 +436,12 @@ async function admitVerifiedOptionalUser(client: SupabaseClient, user: User, log
 export async function getGatedUser(
   client: SupabaseClient,
   token: string,
-  opts: { log?: any } = {},
+  opts: { log?: any; freshness?: "cached" | "current" } = {},
 ): Promise<{ data: { user: User | null }; error: any }> {
-  const { data, error } = await verifiedBearerUser(client, token); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
+  const { data, error } = await verifiedBearerUser(client, token, opts.freshness); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
   if (isAuthUserBannedError(error)) throw new AccountRestrictedError(AUTH_BANNED_REFUSAL.reason, AUTH_BANNED_REFUSAL.message);
   if (error || !data?.user) return { data: { user: null }, error: error ?? null }; if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token); return { data: { user: null }, error: { message: REVOKED_DEVICE_MESSAGE, code: "session_not_found", status: 403, name: "AuthApiError" } }; } // §30A.7 T401 (a 4xx AuthApiError: routes/discovery.ts authServiceUnreachable reads a status-less error as an auth OUTAGE)
-  const user = await admitVerifiedOptionalUser(client, data.user as User, opts.log);
+  const user = await admitVerifiedOptionalUser(client, data.user as User, opts.log, opts.freshness);
   return { data: { user }, error: null };
 }
 
@@ -599,14 +604,17 @@ import { restrictionGuidance } from "./restrictedAccountAccess.js";
  * user (this is the path that ends the session in GoTrue): another token of the
  * same session, remembered before the revocation, must not outlive it here.
  */
-export async function verifiedBearerUser(client: SupabaseClient, token: string): Promise<{ data: { user: User | null }; error: any }> {
+export async function verifiedBearerUser(client: SupabaseClient, token: string, freshness: "cached" | "current" = "cached"): Promise<{ data: { user: User | null }; error: any }> {
   const cacheable = isHotPathCacheableClient(client);
-  if (cacheable) {
+  if (cacheable && freshness === "cached") {
     const remembered = rememberedVerifiedUser(token);
     if (remembered) return { data: { user: remembered }, error: null };
   }
   const generation = authCacheGeneration();
   const answer: any = await client.auth.getUser(token);
+  if (cacheable && freshness === "current" && (answer?.error || !answer?.data?.user)) {
+    invalidateUserAuthCache(rememberedVerifiedUser(token)?.id);
+  }
   if (cacheable && answer && typeof answer === "object" && !answer.error && answer.data?.user) {
     const user = answer.data.user as User;
     if (isRevokedDeviceSession(user, token)) invalidateUserAuthCache(user.id);
@@ -626,17 +634,17 @@ export async function verifiedBearerUser(client: SupabaseClient, token: string):
 export async function resolveGateAccountRestriction(
   client: SupabaseClient,
   userId: string,
-  now: Date = new Date(),
+  now: Date = new Date(), freshness: "cached" | "current" = "cached",
 ): Promise<AccountRestrictionRead> {
   const cacheable = isHotPathCacheableClient(client);
-  if (cacheable && isAccountStateRememberedActive(userId)) { // the cache keeps time by Date.now(), as every cache in lib/hotPathCache.ts does
+  if (cacheable && freshness === "cached" && isAccountStateRememberedActive(userId)) { // the cache keeps time by Date.now(), as every cache in lib/hotPathCache.ts does
     return { state: "ok", accountStatus: "active", restriction: { kind: "none" } };
   }
   const generation = authCacheGeneration();
   const read = await resolveAccountRestriction(client, userId, now);
   if (cacheable && read.state === "ok" && read.restriction.kind === "none" && read.accountStatus === "active") {
     rememberAccountStateActive(userId, generation);
-  }
+  } else if (cacheable && freshness === "current") invalidateUserAuthCache(userId);
   return read;
 }
 

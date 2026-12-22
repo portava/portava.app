@@ -11,7 +11,8 @@
  * backend PR (a 404 → empty state, never a crash). Map mode is the one Media
  * Map (census-media §19): the lens's places positioned by the canonical Map.
  */
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { COMPASS_UNAVAILABLE_NOTICE, createPressGuard, placeCompassHandoff, type MediaCompassHandoff } from '../state/compassHandoff.ts';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { ChevronLeft, MapPin, Compass, ChevronRight, Camera } from 'lucide-react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
@@ -44,6 +45,8 @@ export interface MediaPlacesScreenProps {
    */
   onOpenPerspective?: (args: { media: MediaProjection; view: PlaceCurrentView }) => void;
   onAskCompass?: (placeId: string) => void;
+  /** Preferred over onAskCompass: carries a prompt built from the live, visible place (nothing else). */
+  onCompassHandoff?: (handoff: MediaCompassHandoff) => void;
   /** Map mode: coarse city scope and viewport centre (census-media §19). */
   city?: string | null;
   center?: { lat: number; lng: number } | null;
@@ -59,6 +62,7 @@ export function MediaPlacesScreen({
   onOpenMedia,
   onOpenPerspective,
   onAskCompass,
+  onCompassHandoff,
   city = null,
   center = null,
   onOpenCluster,
@@ -76,6 +80,7 @@ export function MediaPlacesScreen({
         onOpenMedia={onOpenMedia}
         onOpenPerspective={onOpenPerspective}
         onAskCompass={onAskCompass}
+        onCompassHandoff={onCompassHandoff}
         city={city}
         center={center}
         onOpenCluster={onOpenCluster}
@@ -138,6 +143,7 @@ function PlaceDetail({
   onOpenMedia,
   onOpenPerspective,
   onAskCompass,
+  onCompassHandoff,
   city,
   center,
   onOpenCluster,
@@ -150,6 +156,7 @@ function PlaceDetail({
   onOpenMedia?: (media: MediaProjection) => void;
   onOpenPerspective?: (args: { media: MediaProjection; view: PlaceCurrentView }) => void;
   onAskCompass?: (placeId: string) => void;
+  onCompassHandoff?: (handoff: MediaCompassHandoff) => void;
   city: string | null;
   center: { lat: number; lng: number } | null;
   onOpenCluster?: (cluster: MediaMapCluster) => void;
@@ -184,7 +191,20 @@ function PlaceDetail({
     [placeId],
   );
 
-  const view = state.data ?? null;
+  const view = state.status === 'ready' ? state.data ?? null : null;
+  const [compassNotice, setCompassNotice] = useState<string | null>(null);
+  const latest = useRef({ placeId, view, cachedLabel });
+  latest.current = { placeId, view, cachedLabel };
+  const guard = useRef(createPressGuard()).current;
+  const askCompass = () => {
+    // Bind at tap time; the press is the one that happened on THIS place's live view.
+    const l = latest.current;
+    if (!onCompassHandoff) { onAskCompass?.(placeId); return; }
+    const h = placeCompassHandoff({ placeId: l.placeId, view: l.view, cachedLabel: l.cachedLabel });
+    if (!h) { setCompassNotice(COMPASS_UNAVAILABLE_NOTICE); return; }
+    setCompassNotice(null);
+    if (guard(l.placeId + '|' + h.prompt)) onCompassHandoff(h);
+  };
 
   return (
     <View style={styles.detail}>
@@ -207,9 +227,9 @@ function PlaceDetail({
             <Camera size={22} color={color.onInk} strokeWidth={2} />
           </Pressable>
         ) : null}
-        {onAskCompass ? (
+        {onAskCompass || onCompassHandoff ? (
           <Pressable
-            onPress={() => onAskCompass(placeId)}
+            onPress={askCompass}
             hitSlop={10}
             accessibilityLabel="Ask Compass about this place"
           >
@@ -220,6 +240,7 @@ function PlaceDetail({
         )}
       </View>
 
+      {compassNotice ? <Text style={styles.coverage} accessibilityLiveRegion="polite">{compassNotice}</Text> : null}
       {mode === 'time' ? (
         // The §17 Time rail is its own place-scoped projection (GET /media/timeline),
         // independent of the current-picture load, so it renders even when this
@@ -265,6 +286,10 @@ function PlaceDetail({
 
           {view.heroMedia[0] ? (
             <View style={styles.heroStripBlock}>
+              {view.heroMedia[0].publishedAt && <Text style={styles.coverage}>
+                {view.heroMedia[0].observedAt ? "Observed " + new Date(view.heroMedia[0].observedAt).toLocaleString() : "Observation time unknown"}
+                {" · Published " + new Date(view.heroMedia[0].publishedAt).toLocaleString()}
+              </Text>}
               <IntelligenceStrip
                 observationClass={view.heroMedia[0].observationClass}
                 freshness={view.heroMedia[0].freshness}

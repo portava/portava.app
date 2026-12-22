@@ -17,7 +17,7 @@ import React, {
   useCallback,
   useRef,
   useState,
-  useEffect,
+  useEffect, useLayoutEffect,
   useMemo,
 } from 'react';
 import {
@@ -27,10 +27,11 @@ import {
   StyleSheet,
   Dimensions,
   Text,
-  Image,
   Animated,
   type ViewToken, AppState, Platform,
 } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
+import { imageHydrationRef } from '../../lib/displayMedia.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Volume2, VolumeX, Play } from 'lucide-react-native';
@@ -41,7 +42,7 @@ import { WatchVideoCell, type WatchVideoCellHandle } from './WatchVideoCell.tsx'
 import { WatchItemOverlay } from './WatchItemOverlay.tsx';
 import { StampItBurst, type StampItBurstHandle } from './StampItBurst.tsx';
 import { RouteItPlaceSheet } from './RouteItPlaceSheet.tsx';
-import { WatchRadialMenu } from './WatchRadialMenu.tsx';
+import { WatchRadialMenu } from './WatchRadialMenu.tsx'; import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { useWatchPlayback } from '../../hooks/useWatchPlayback.ts'; import { useMediaSurfaceDecisions } from '../../features/media/hooks/useMediaSurfaceDecisions.ts'; import { mediaEvents } from '../../lib/mediaEvents.ts';
 import { useWatchStamp } from '../../hooks/useWatchStamp.ts';
 import type { MediaFeedItem } from '../../types/media.ts';
@@ -67,6 +68,7 @@ interface CellWrapperProps {
   sessionId?: string;
   item: MediaFeedItem;
   isActive: boolean;
+  observed: boolean;
   playbackEligible: boolean;
   isMuted: boolean;
   currentUserId?: string;
@@ -84,6 +86,7 @@ const CellWrapper = React.memo(function CellWrapper({
   sessionId,
   item,
   isActive,
+  observed,
   playbackEligible,
   isMuted,
   currentUserId,
@@ -165,8 +168,8 @@ const CellWrapper = React.memo(function CellWrapper({
   }, [showSwipeHint, isActive, swipeHintOpacity]);
 
   // ── Radial menu state ────────────────────────────────────────────────────
-  const [showRadialMenu, setShowRadialMenu] = useState(false);
-  const { open: openPlanPicker } = usePlanPicker();
+  const [showRadialMenu, setShowRadialMenu] = useState(false); const { opener: videoControl, request: requestMenuFocus, onDismiss: returnMenuFocus } = useMenuFocusReturn(showRadialMenu);
+  const { open: openPlanPicker } = usePlanPicker(); useLayoutEffect(() => { if (!showRadialMenu) returnMenuFocus(); }, [showRadialMenu, returnMenuFocus]); // A plain overlay: UIKit never reports its dismissal.
 
   // Reset user-pause and scrub when the cell becomes active/inactive.
   useEffect(() => {
@@ -232,14 +235,14 @@ const CellWrapper = React.memo(function CellWrapper({
   }, [item.caption]);
 
   const handleFindHere = useCallback(() => {
-    const query = item.place?.name ?? item.place?.city ?? '';
-    router.push((`/discover?q=${encodeURIComponent(query)}`) as any);
+    const query = item.place?.name?.trim() || item.place?.city?.trim();
+    router.push(query ? { pathname: '/search', params: { q: query } } : '/search');
   }, [item.place]);
 
-  const handleRadialDismiss = useCallback(() => {
-    setShowRadialMenu(false);
+  const handleRadialDismiss = useCallback((returnFocus: boolean) => {
+    if (returnFocus) requestMenuFocus(); setShowRadialMenu(false);
     restoreAfterHold();
-  }, [restoreAfterHold]);
+  }, [requestMenuFocus, restoreAfterHold]);
 
   // ── Main gesture (full-screen layer) ──────────────────────────────────────
 
@@ -249,24 +252,29 @@ const CellWrapper = React.memo(function CellWrapper({
     .runOnJS(true)
     .onEnd((e) => { handleDoubleTapStamp(e.absoluteX, e.absoluteY); });
 
+  function toggleVideo() {
+    if (!isActive) return;
+    setPlaybackState(current => ({ ...current, userPaused: !current.userPaused, pausedBeforeHold: null }));
+  }
+
+  function openVideoActions() {
+    if (!isActive || showRadialMenu) return;
+    setPlaybackState(current => ({ ...current, pausedBeforeHold: current.userPaused, userPaused: true }));
+    setShowRadialMenu(true);
+  }
+
   const singleTap = Gesture.Tap()
     .numberOfTaps(1)
     .maxDuration(250)
     .requireExternalGestureToFail(doubleTap)
     .runOnJS(true)
-    .onEnd(() => {
-      if (!isActive) return;
-      setPlaybackState((current) => ({ ...current, userPaused: !current.userPaused, pausedBeforeHold: null }));
-    });
+    .onEnd(toggleVideo);
 
   // Long-press: pause video AND open radial quick-menu.
   const longPress = Gesture.LongPress()
     .minDuration(400)
     .runOnJS(true)
-    .onStart(() => {
-      setPlaybackState((current) => ({ ...current, pausedBeforeHold: current.userPaused, userPaused: true }));
-      setShowRadialMenu(true);
-    })
+    .onStart(openVideoActions)
     .onEnd(restoreAfterHold)
     .onFinalize(restoreAfterHold);
 
@@ -367,7 +375,7 @@ const CellWrapper = React.memo(function CellWrapper({
         ref={cellVideoHandle}
         id={item.id}
         sessionId={sessionId}
-        observationEligible={!isScrubbing}
+        observationEligible={observed && !isScrubbing}
         videoUrl={item.videoUrl}
         posterUrl={item.posterUrl}
         isActive={effectiveActive}
@@ -381,7 +389,17 @@ const CellWrapper = React.memo(function CellWrapper({
 
       {/* Full-screen gesture layer (tap / double-tap / long press / swipe right) */}
       <GestureDetector gesture={composed}>
-        <View style={StyleSheet.absoluteFill} />
+        <View ref={videoControl} style={StyleSheet.absoluteFill}
+          accessible={isActive && !showRadialMenu}
+          accessibilityRole="button"
+          accessibilityLabel={userPaused ? 'Play video' : 'Pause video'}
+          accessibilityActions={[{name:'activate'}, {name:'showMenu', label:'Video actions'}]}
+          onAccessibilityAction={({nativeEvent}) => {
+            if (!isActive || showRadialMenu) return;
+            if (nativeEvent.actionName === 'activate') toggleVideo();
+            if (nativeEvent.actionName === 'showMenu') openVideoActions();
+          }}
+        />
       </GestureDetector>
 
       {/* Overlay (creator info, captions, actions) */}
@@ -402,7 +420,24 @@ const CellWrapper = React.memo(function CellWrapper({
 
       {/* ── Progress bar with scrub gesture ──────────────────────────── */}
       <GestureDetector gesture={scrubGesture}>
-        <View style={[s.progressHitArea, isScrubbing && s.progressHitAreaActive]}>
+        <View
+          style={[s.progressHitArea, isScrubbing && s.progressHitAreaActive]}
+          accessible={isActive && !showRadialMenu}
+          accessibilityRole="adjustable"
+          accessibilityLabel="Video position"
+          accessibilityValue={{ min: 0, max: 100, now: Math.round(displayProgress * 100) }}
+          accessibilityActions={[{ name: 'increment', label: 'Forward 10 seconds' }, { name: 'decrement', label: 'Back 10 seconds' }]}
+          onAccessibilityAction={({ nativeEvent }) => {
+            const duration = durationMsRef.current;
+            const video = cellVideoHandle.current?.videoRef.current;
+            if (!isActive || showRadialMenu || isScrubbingRef.current || !video || !duration || duration <= 0) return;
+            const { actionName } = nativeEvent;
+            if (actionName !== 'increment' && actionName !== 'decrement') return;
+            const delta = actionName === 'increment' ? 10000 : -10000;
+            const position = Math.max(0, Math.min(duration, progress * duration + delta));
+            void video.setPositionAsync(position).catch(() => {});
+          }}
+        >
           <View style={[s.progressTrack, isScrubbing && s.progressTrackActive]}>
             <View
               style={[
@@ -501,7 +536,14 @@ export function WatchFeedList({
   savedSet,
 }: WatchFeedListProps) {
   const insets = useSafeAreaInsets();
-  const [hasVisibleItem, setHasVisibleItem] = useState(true);
+  // Autoplay can start before native layout. Only a matching token permits credit.
+  // undefined is initial playback, null is a confirmed empty viewport.
+  const [visible, setVisible] = useState<{ index: number; key: string } | null>();
+  const [start, setStart] = useState({ sessionId, index: activeIndex });
+  if (start.sessionId !== sessionId) {
+    setStart({ sessionId, index: activeIndex });
+    setVisible(undefined);
+  }
   const tapToPlayPolicy = useMediaSurfaceDecisions().tapToPlay;
   const tapToPlay = !autoplayOnView && tapToPlayPolicy;
   const playback = useWatchPlayback({ autoplay: !tapToPlay, cellOwnsPlayback: autoplayOnView }); // census-media §34 (F2): tapToPlay false — the seed — is today's autoplaying manager and cells
@@ -530,31 +572,47 @@ export function WatchFeedList({
   // ── Poster prefetch — preload upcoming items so they start fast ────────────
 
   useEffect(() => {
-    // Prefetch poster images for the next 2 items whenever the active item changes.
+    // Warm only public posters in the cache used by the mounted image.
+    // Private references need the visible cell's current viewer and no disk cache.
     const nextItems = items.slice(activeIndex + 1, activeIndex + 3);
-    for (const ni of nextItems) {
-      if (ni.posterUrl && !isPrivateMediaRefOf(ni.posterUrl) && hydratedMediaSource(ni.posterUrl)) {
-        Image.prefetch(ni.posterUrl).catch(() => {});
-      }
+    let warmed: string | undefined;
+    for (const item of nextItems) {
+      const poster = imageHydrationRef(item.posterUrl);
+      if (poster === warmed) continue;
+      if (!poster?.startsWith('https://') || isPrivateMediaRefOf(poster) || !hydratedMediaSource(poster)) continue;
+      warmed = poster;
+      ExpoImage.prefetch(poster, 'disk').catch(() => {});
     }
   }, [activeIndex, items]);
 
   // ── Viewability ────────────────────────────────────────────────────────────
 
-  const onActiveIndexChangeRef = useRef(onActiveIndexChange);
-  useEffect(() => {
-    onActiveIndexChangeRef.current = onActiveIndexChange;
-  }, [onActiveIndexChange]);
+  const keyExtractor = useCallback((item: MediaFeedItem) => item.id, []);
+  const latest = useRef({ sessionId, items, onActiveIndexChange });
+  React.useLayoutEffect(() => {
+    latest.current = { sessionId, items, onActiveIndexChange };
+    if (visible && items[visible.index]?.id !== visible.key) setVisible(undefined);
+  }, [sessionId, items, onActiveIndexChange, visible]);
 
-  const onViewableItemsChanged = useRef(
+  const { setActiveId } = playback;
+  const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
-      setHasVisibleItem(viewableItems.length > 0);
-      if (viewableItems.length === 0) { void playback.setActiveId(null); return; }
+      const current = latest.current;
+      if (current.sessionId !== sessionId) return;
+      if (viewableItems.length === 0) {
+        setVisible(null);
+        void setActiveId(null);
+        return;
+      }
+      // A delayed callback after a hide cannot select the replacement at this index.
       const first = viewableItems[0];
-      const idx = first.index ?? 0;
-      onActiveIndexChangeRef.current(idx);
-      const item = first.item as MediaFeedItem;
-      playback.setActiveId(item.id);
+      const idx = first.index;
+      if (!first.isViewable || idx == null) return;
+      const item = current.items[idx];
+      if (!item || first.item?.id !== item.id || first.key !== item.id) return;
+      setVisible({ index: idx, key: first.key });
+      current.onActiveIndexChange(idx);
+      void setActiveId(item.id);
 
       // Increment seen-video counter for swipe hint discovery
       videoSeenCountRef.current += 1;
@@ -562,7 +620,8 @@ export function WatchFeedList({
         setShowSwipeHint(true);
       }
     },
-  ).current;
+    [sessionId, setActiveId],
+  );
 
   // ── Render item ────────────────────────────────────────────────────────────
 
@@ -571,7 +630,8 @@ export function WatchFeedList({
       <CellWrapper
         sessionId={sessionId}
         item={item}
-        isActive={hasVisibleItem && index === activeIndex}
+        isActive={visible !== null && index === activeIndex}
+        observed={visible?.index === index && visible.key === item.id}
         playbackEligible={playback.playbackEligible}
         isMuted={isMuted}
         currentUserId={currentUserId}
@@ -584,12 +644,10 @@ export function WatchFeedList({
         showSwipeHint={showSwipeHint} tapToPlay={tapToPlay}
       />
     ),
-    [sessionId, activeIndex, hasVisibleItem, isMuted, currentUserId, onComment, onSave, onMore,
+    [sessionId, activeIndex, visible, isMuted, currentUserId, onComment, onSave, onMore,
       playback.registerRef, playback.unregisterRef, playback.playbackEligible, savedSet,
       showSwipeHint, tapToPlay],
   );
-
-  const keyExtractor = useCallback((item: MediaFeedItem) => item.id, []);
 
   const getItemLayout = useCallback(
     (_: unknown, index: number) => ({
@@ -602,7 +660,10 @@ export function WatchFeedList({
 
   return (
     <View style={s.root}>
+      {/* Retire native minimumViewTime timers on feed switches only. */}
       <FlatList
+        key={sessionId}
+        initialScrollIndex={sessionId && start.index > 0 && start.index < items.length ? start.index : undefined}
         data={items}
         style={s.list}
         renderItem={renderItem}

@@ -1,13 +1,15 @@
+import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
 import { router } from 'expo-router';
-import { MapPin, ChevronRight } from 'lucide-react-native';
+import { MapPin } from 'lucide-react-native';
 import type { CityEvent } from '../types/models.ts';
 import { color, space, radius, type as t, shadow, icon } from '../theme/tokens.ts';
 import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
+import { useVisibleEvent } from '../features/eventMenu/useVisibleEvent.ts';
 import { eventHref } from '../lib/feedAttribution.ts';
 
 /* avatar stack for attendees — shows count without fixture data */
@@ -40,6 +42,7 @@ function HostAvatar({ host }: { host: NonNullable<CityEvent['host']> }) {
         size={20}
         ringWidth={1.5}
         gap={1.5}
+        accessibilityLabel={host.name ? `Open highlights for ${host.name}` : undefined}
         onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined}
       >
         <Avatar uri={host.avatarUrl} name={host.name} size={20} />
@@ -69,20 +72,30 @@ export function FitsCard({
    */
   sessionId?: string | null;
 }) {
+  const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
   const time = new Date(ev.startAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const joinLabel = (ev.attendeeCount ?? 0) >= (ev.capacity ?? 99) ? 'Full' : ev.kind === 'meetup' ? 'Request to Join' : 'Join Plan';
+  const joinLabel = ev.capacity != null && (ev.attendeeCount ?? 0) >= ev.capacity ? 'Full' : 'View event';
   return (
-    <Pressable style={styles.card} onPress={() => router.push(eventHref(ev.id, sessionId) as any)}>
+    <Pressable ref={visibleRef} accessible={false} collapsable={false} style={styles.card} onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}>
       <View style={styles.media}>
         <View style={styles.timePill}><Text style={styles.timeText}>{time}</Text></View>
-        <View style={styles.matchPill}><Text style={styles.matchText}>Great match</Text></View>
       </View>
       <View style={styles.body}>
         <View style={styles.locRow}>
           <MapPin size={12} color={color.mute} />
           <Text style={styles.loc} numberOfLines={1}>{ev.city}</Text>
         </View>
-        <Text style={styles.title} numberOfLines={2}>{ev.title}</Text>
+        <Text
+          style={styles.title}
+          numberOfLines={2}
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={`${ev.title}, ${time}, ${ev.city}, ${joinLabel}`}
+          accessibilityActions={[{ name: 'activate' }]}
+          onAccessibilityAction={({ nativeEvent }) => {
+            if (nativeEvent.actionName === 'activate') router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any);
+          }}
+        >{ev.title}</Text>
         {ev.host && (
           <View style={styles.hostRow}>
             <HostAvatar host={ev.host} />
@@ -97,61 +110,31 @@ export function FitsCard({
         <View style={styles.vibes}>
           <View style={styles.vibe}><Text style={styles.vibeText}>{VIBE[ev.category] ?? ev.category}</Text></View>
         </View>
-        <Pressable
-          style={[styles.joinBtn, joinLabel === 'Full' && styles.joinBtnFull]}
-          onPress={joinLabel !== 'Full' ? () => router.push(eventHref(ev.id, sessionId) as any) : undefined}
-        >
+        <View style={[styles.joinBtn, joinLabel === 'Full' && styles.joinBtnFull]}>
           <Text style={[styles.joinText, joinLabel === 'Full' && styles.joinTextFull]}>{joinLabel}</Text>
-        </Pressable>
+        </View>
       </View>
     </Pressable>
   );
 }
 
-/** Horizontal "When you're flexible" buckets (Tonight/Tomorrow/...). */
-export function FlexibleStrip({ events }: { events: CityEvent[] }) {
-  const [open, setOpen] = useState(true);
+export function FlexibleStrip({ events, sessionId }: { events: CityEvent[]; sessionId?: string | null }) {
   if (!events.length) return null;
-  const buckets = [
-    { label: 'Tonight', n: events.filter((e) => e.block === 'evening' || e.block === 'late').length },
-    { label: 'Tomorrow', n: Math.min(2, events.length) },
-    { label: 'This Week', n: events.length },
-    { label: 'This Weekend', n: Math.max(1, events.length - 1) },
-  ].filter((b) => b.n > 0);
-
   return (
     <View style={fx.wrap}>
-      <View style={fx.head}>
-        <Text style={fx.title}>When you're flexible</Text>
-        <View style={fx.badge}><Text style={fx.badgeText}>Outside your availability</Text></View>
-        <View style={{ flex: 1 }} />
-        <Pressable onPress={() => router.push('/(tabs)/trips')} style={fx.viewAll}>
-          <Text style={fx.viewAllText}>View all ({events.length})</Text>
-          <ChevronRight size={14} color={color.deep} />
-        </Pressable>
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fx.strip}>
-        {buckets.map((b) => (
-          <Pressable key={b.label} style={fx.bucket} onPress={() => router.push('/(tabs)/trips')}>
-            <View style={fx.bucketThumb} />
-            <View>
-              <Text style={fx.bucketLabel}>{b.label}</Text>
-              <Text style={fx.bucketCount}>{b.n} plans</Text>
-            </View>
-          </Pressable>
-        ))}
-      </ScrollView>
+      <View style={fx.head}><Text style={fx.title}>When you’re flexible</Text></View>
+      <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fx.strip}>
+        {events.map(event => <FitsCard key={event.id} ev={event} sessionId={sessionId} />)}
+      </EventMenuScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: { width: 240, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, overflow: 'hidden', ...shadow.card },
-  media: { height: 130, backgroundColor: color.deep, justifyContent: 'space-between', flexDirection: 'row', padding: space.sm },
+  media: { minHeight: 40, backgroundColor: color.deep, justifyContent: 'space-between', flexDirection: 'row', padding: space.sm },
   timePill: { alignSelf: 'flex-start', backgroundColor: 'rgba(17,17,15,0.6)', paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
   timeText: { ...t.stamp, fontFamily: 'Courier', color: color.onInk },
-  matchPill: { alignSelf: 'flex-start', backgroundColor: color.success, paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
-  matchText: { ...t.stamp, color: color.onInk, fontFamily: 'Courier' },
   body: { padding: space.md, gap: 6 },
   locRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   loc: { ...t.small, color: color.mute },
@@ -177,13 +160,5 @@ const fx = StyleSheet.create({
   wrap: { marginTop: space.xl },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, marginBottom: space.md, flexWrap: 'wrap' },
   title: { ...t.title, color: color.ink, fontSize: 20 },
-  badge: { backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 3 },
-  badgeText: { ...t.small, color: color.mute, fontSize: 11 },
-  viewAll: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  viewAllText: { ...t.small, color: color.deep, fontWeight: '700' },
   strip: { gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.sm },
-  bucket: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.sm, paddingRight: space.lg },
-  bucketThumb: { width: 40, height: 40, borderRadius: radius.sm, backgroundColor: color.deep },
-  bucketLabel: { ...t.bodyStrong, color: color.ink },
-  bucketCount: { ...t.small, color: color.mute },
 });

@@ -1264,7 +1264,7 @@ export type LayoverOverviewFailure = 'gone' | 'unavailable' | 'unreachable' | 'r
 
 export type LayoverOverviewRead =
   | { ok: true; overview: LayoverOverview }
-  | { ok: false; reason: LayoverOverviewFailure; message: string; retryable: boolean };
+  | { ok: false; reason: LayoverOverviewFailure; message: string; retryable: boolean; accessDenied?: boolean };
 
 /** The only sentence in this module not written by the server — see `unreachable`. */
 const OVERVIEW_UNREACHABLE = "We couldn't reach Portava. Check your connection and try again.";
@@ -1300,6 +1300,9 @@ export async function getLayoverOverview(sessionId: string): Promise<LayoverOver
     if (res.status === 404 || json.error === 'not_found') {
       return { ok: false, reason: 'gone', message, retryable: json.retryable === true };
     }
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, reason: 'refused', message, retryable: json.retryable === true, accessDenied: true };
+    }
     if (json.error === 'degraded_unavailable') {
       return { ok: false, reason: 'unavailable', message, retryable: json.retryable === true };
     }
@@ -1312,6 +1315,9 @@ export async function getLayoverOverview(sessionId: string): Promise<LayoverOver
       message: typeof json.message === 'string' ? json.message : OVERVIEW_UNREACHABLE,
       retryable: false,
     };
+  }
+  if (json.session?.id !== sessionId || (json.offlineBundle?.sessionId != null && json.offlineBundle.sessionId !== sessionId)) {
+    return { ok: false, reason: 'unavailable', message: 'Could not verify this layover. Please refresh.', retryable: true };
   }
   // The cast below is the only thing standing between this type and the wire.
   // A screen that renders a field ONLY when it is present looks perfectly fine

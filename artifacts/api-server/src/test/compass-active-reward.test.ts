@@ -8,6 +8,7 @@
  * Runtime: node:test (no vitest, no real DB)
  * Run: node --import tsx/esm --test src/test/compass-active-reward.test.ts
  */
+import { jsonArray, jsonObject, jsonString } from "./helpers/jsonResponse.js";
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -148,7 +149,7 @@ async function getReward(port: number) {
   const res = await fetch(`http://127.0.0.1:${port}/api/compass/me/active-reward`, {
     headers: { Authorization: "Bearer alice-tok" },
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 describe("GET /api/compass/me/active-reward — badge derivation", () => {
@@ -165,11 +166,11 @@ describe("GET /api/compass/me/active-reward — badge derivation", () => {
     }));
     const { status, body } = await getReward(port);
     assert.equal(status, 200);
-    assert.deepEqual([...body.badges].sort(), ["safety_champion", "trusted_guide"]);
+    assert.deepEqual([...jsonArray(body.badges)].sort(), ["safety_champion", "trusted_guide"]);
     assert.equal(body.tier, "local_guide");
     assert.equal(body.tierLabel, "Local Guide");
     // visibilityMessage should reflect the highest-priority badge
-    assert.match(body.visibilityMessage, /safety-first/);
+    assert.match(jsonString(body.visibilityMessage), /safety-first/);
   });
 
   it("excludes ineligible, expired, and other users' badge rows", async () => {
@@ -188,7 +189,7 @@ describe("GET /api/compass/me/active-reward — badge derivation", () => {
     assert.equal(status, 200);
     assert.deepEqual(body.badges, []);
     // Falls back to tier-based message
-    assert.match(body.visibilityMessage, /reaching more travelers/);
+    assert.match(jsonString(body.visibilityMessage), /reaching more travelers/);
   });
 
   it("dedupes duplicate badge_type rows", async () => {
@@ -253,7 +254,7 @@ describe("GET /api/compass/me/active-reward — badge derivation", () => {
     }));
     const { status, body } = await getReward(port);
     assert.equal(status, 200);
-    assert.ok(!body.badges.includes("trusted_guide"));
+    assert.ok(!jsonArray(body.badges).includes("trusted_guide"));
   });
 
   it("keeps still-qualifying badges eligible while revoking only the lapsed ones", async () => {

@@ -16,12 +16,13 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { contributeNavigationIntent, saveProtectedPlace, type ProtectedCategory } from '../../src/services/mapPrivacy.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForUser } from '../../src/services/discoveryViewerScope.ts';
 import { useIsFocused } from '@react-navigation/native';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import type { CameraRef } from '@maplibre/maplibre-react-native';
 import {
   View, Text, Pressable, StyleSheet, Platform, ActivityIndicator, AppState, BackHandler,
-  useWindowDimensions, Share, Alert,
+  useWindowDimensions, Share, Alert, Linking,
 } from 'react-native';
 import { useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { router } from 'expo-router';
@@ -75,7 +76,7 @@ import { LivePulseCard } from '../../src/components/map/LivePulseCard.tsx';
 import { MapHeader, mapHeaderStackOffset } from '../../src/components/map/MapHeader.tsx';
 import { MapFilterChips, MAP_FILTER_CHIPS_HEIGHT } from '../../src/components/map/MapFilterChips.tsx';
 import { homeVisibleObjects, homeChipCounts } from '../../src/features/map/home/homeFilters.ts';
-import { getLivePulseItems, type LivePulseItem } from '../../src/services/livePulse.ts';
+import { useLivePulse } from '../../src/hooks/useLivePulse.ts';
 import { OptimizeTodaySheet } from '../../src/components/map/OptimizeTodaySheet.tsx';
 import {
   tripToMapObjects,
@@ -286,9 +287,14 @@ function zoomForEntity(type: MapEntity['type']): number {
 /** Parse a query param string to a finite number, or return null. */
 function parseCoord(v: string | string[] | undefined): number | null {
   const raw = Array.isArray(v) ? v[0] : v;
-  if (!raw) return null;
-  const n = parseFloat(raw);
+  if (!raw || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw.trim())) return null;
+  const n = Number(raw);
   return Number.isFinite(n) ? n : null;
+}
+
+function mapPoint(lat?: number | null, lng?: number | null) {
+  return lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng)
+    && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
 
 function parseZoom(v: string | string[] | undefined): number {
@@ -369,9 +375,11 @@ function savePayloadForObject(obj: MapObject): AddToTripPayload {
  * are byte-identical rather than two builders drifting apart.
  */
 async function shareMapObject(obj: MapObject): Promise<void> {
+  const path = obj.interaction?.detailRoute;
+  if (!path) return;
   try {
     await Share.share({
-      message: `Check out ${obj.title} on Portava!\n${canonicalUrl(obj.interaction?.detailRoute ?? '')}`,
+      message: `Check out ${obj.title} on Portava!\n${canonicalUrl(path)}`,
     });
   } catch {
     // Cancelled, or sharing unavailable — silent, exactly as the action row.
@@ -607,22 +615,72 @@ const p = StyleSheet.create({
 
 // ── Permission prompt ─────────────────────────────────────────────────────────
 
-function PermissionPrompt({ onRequest }: { onRequest: () => void }) {
+function PermissionPrompt({ onBrowse }: { onBrowse: () => void }) {
+  const { refreshLocation, isLoading } = useLocationContext();
+  const focused = useIsFocused();
+  const pending = useRef<{ left: boolean; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const generation = useRef(0);
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  React.useLayoutEffect(() => {
+    if (!focused) return;
+    setOpening(false);
+    const subscription = AppState.addEventListener('change', state => {
+      const attempt = pending.current;
+      if (!attempt) return;
+      if (state === 'background') {
+        attempt.left = true;
+        clearTimeout(attempt.timer);
+      }
+      if (state !== 'active' || !attempt.left) return;
+      pending.current = null;
+      setOpening(false);
+      const current = generation.current;
+      void refreshLocation().catch(() => {
+        if (current !== generation.current) return;
+        setError('Could not refresh your location. Try again or browse without location.');
+      });
+    });
+    return () => {
+      generation.current++;
+      if (pending.current) clearTimeout(pending.current.timer);
+      pending.current = null;
+      subscription.remove();
+    };
+  }, [focused, refreshLocation]);
+
+  async function openSettings() {
+    if (pending.current || !focused || isLoading) return;
+    const current = ++generation.current;
+    // If Settings never opens, an unrelated later resume must not acquire GPS.
+    function failed() {
+      if (current !== generation.current || !pending.current || pending.current.left) return;
+      clearTimeout(pending.current.timer);
+      pending.current = null;
+      setOpening(false);
+      setError('Could not open Settings. Try again or browse without location.');
+    }
+    pending.current = { left: false, timer: setTimeout(failed, 5000) };
+    setOpening(true);
+    setError(null);
+    try { await Linking.openSettings(); } catch { failed(); }
+  }
+
   return (
     <View style={pp.root}>
       <View style={pp.iconCircle}>
         <MapPin size={28} color={color.signal} />
       </View>
-      <Text style={pp.title}>Location access needed</Text>
-      <Text style={pp.body}>
-        Allow location access so the map can center on where you are.
-        You can still browse the map without it.
-      </Text>
-      <Pressable style={pp.btn} onPress={onRequest}>
-        <Text style={pp.btnText}>Allow location</Text>
+      <Text style={pp.title} accessibilityRole="header">Explore the map</Text>
+      <Text style={pp.body}>To see your position, allow location access in Settings. You can also browse and search without it.</Text>
+      {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={pp.body}>{error}</Text>}
+      <Pressable style={pp.btn} onPress={openSettings} accessibilityRole="button"
+        accessibilityState={{ busy: opening || !!isLoading }} disabled={opening || isLoading}>
+        <Text style={pp.btnText}>Open location settings</Text>
       </Pressable>
-      <Pressable style={pp.skip} onPress={() => router.back()} hitSlop={8}>
-        <Text style={pp.skipText}>Not now</Text>
+      <Pressable style={pp.skip} onPress={onBrowse} accessibilityRole="button" hitSlop={8}>
+        <Text style={pp.skipText}>Browse without location</Text>
       </Pressable>
     </View>
   );
@@ -701,6 +759,9 @@ function parseCategory(v: string | string[] | undefined): DiscoveryCategory {
  */
 export default function FullScreenMapScreen() {
   const ownerEpoch = useInputAccountEpoch();
+  const { sessionRevision } = useSession();
+  // A retained camera and its projections may be derived from a revoked fix.
+  const { locationState: { permissionStatus } } = useLocationContext();
   const params = useLocalSearchParams<{ mode?: string }>();
   const mode = firstParam(params.mode);
 
@@ -709,7 +770,7 @@ export default function FullScreenMapScreen() {
   const initialLayers = mode === 'circle' ? (['friends'] as const) : undefined;
 
   return (
-    <MapStoreProvider key={ownerEpoch} initialEnabledLayers={initialLayers as any}>
+    <MapStoreProvider key={`${ownerEpoch}:${sessionRevision}:${permissionStatus === 'granted'}`} initialEnabledLayers={initialLayers as any}>
       <FullScreenMapScreenInner />
     </MapStoreProvider>
   );
@@ -718,9 +779,6 @@ export default function FullScreenMapScreen() {
 /** Inner implementation — reads map state from the store via useMapStore(). */
 function FullScreenMapScreenInner() {
   const screenFocused = useIsFocused();
-  const privacyActive = useRef(true); const privacySaving = useRef(false);
-  privacyActive.current = screenFocused;
-  useEffect(() => () => { privacyActive.current = false; }, []);
   const insets = useSafeAreaInsets();
   // §22's eighth prompt needs a camera, and this screen is where one lives.
   // The shared picker is used rather than a map-specific one so the capture
@@ -777,6 +835,20 @@ function FullScreenMapScreenInner() {
     tripId?: string;
     protectArea?: string;
   }>();
+  const areaParam = firstParam(params.protectArea);
+  const protectArea: ProtectedCategory | null =
+    areaParam === 'home' || areaParam === 'work' || areaParam === 'school' ? areaParam : null;
+  const privacyEpoch = useRef(0);
+  const savingArea = useRef(false);
+  const [protectBusy, setProtectBusy] = useState(false);
+  const [moving, setMoving] = useState(false);
+  React.useLayoutEffect(() => () => {
+    privacyEpoch.current++;
+  }, [screenFocused, protectArea, userId]);
+  const invalidateCenter = useCallback(() => {
+    privacyEpoch.current++;
+    setMoving(true);
+  }, []);
 
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
 
@@ -837,10 +909,12 @@ function FullScreenMapScreenInner() {
   // inside is the same ref that MapTopControls calls easeTo on.
   // Typed as CameraRef (maplibre-react-native v11 imperative handle); null until Camera mounts.
   const cameraRef = useRef<CameraRef | null>(null);
-  const { locationState, requireLocation, resolvedLocation } = useLocationContext();
-  // Parse query params — invalid / missing values are silently ignored.
-  const paramLat = parseCoord(params.lat);
-  const paramLng = parseCoord(params.lng);
+  const { locationState, resolvedLocation } = useLocationContext();
+  const [browseWithoutLocation, setBrowseWithoutLocation] = useState(false);
+  // A single axis from a link must never be combined with a private coordinate.
+  const destinationPoint = mapPoint(parseCoord(params.lat), parseCoord(params.lng));
+  const paramLat = destinationPoint?.lat ?? null;
+  const paramLng = destinationPoint?.lng ?? null;
   const paramZoom = parseZoom(params.zoom);
   const title = firstParam(params.title);
   const entityTypes = firstParam(params.entityTypes) ?? '';
@@ -870,11 +944,18 @@ function FullScreenMapScreenInner() {
 
   // Resolved camera position: prefer explicit params, then fall back through the
   // full 3-tier cascade (GPS → last-known session → profile home) via resolvedLocation.
-  const fallbackLat = paramLat ?? (resolvedLocation.coords?.lat ?? null);
-  const fallbackLng = paramLng ?? (resolvedLocation.coords?.lng ?? null);
-  // userLat/userLng = actual live GPS position (for proximity sorting only).
-  const userLat = locationState.coords?.lat ?? null;
-  const userLng = locationState.coords?.lng ?? null;
+  const granted = locationState.permissionStatus === 'granted';
+  const canUsePlace = granted || ['home', 'manual_city', 'trip_context', 'post_tag'].includes(resolvedLocation.source);
+  const origin = destinationPoint ?? (canUsePlace
+    ? mapPoint(resolvedLocation.coords?.lat, resolvedLocation.coords?.lng) : null);
+  const fallbackLat = origin?.lat ?? null;
+  const fallbackLng = origin?.lng ?? null;
+  // A destination, home, approximate grid or previous session is not a device fix.
+  const position = granted && ['gps', 'gps_fresh', 'gps_cached'].includes(locationState.source)
+    && locationState.coordsPrecision !== 'approximate'
+    ? mapPoint(locationState.coords?.lat, locationState.coords?.lng) : null;
+  const userLat = position?.lat ?? null;
+  const userLng = position?.lng ?? null;
 
 
   // ── Passport stamp entities ────────────────────────────────────────────────
@@ -977,14 +1058,44 @@ function FullScreenMapScreenInner() {
     useState<{ zoom: number; lat: number; lng: number } | null>(null);
   const handleCameraChange = useCallback(
     (cam: { zoom: number; center: { lat: number; lng: number } }) => {
+      if (protectArea) {
+        if (!Number.isFinite(cam.center.lat) || !Number.isFinite(cam.center.lng) ||
+            Math.abs(cam.center.lat) > 90 || Math.abs(cam.center.lng) > 180) {
+          invalidateCenter();
+          return;
+        }
+        privacyEpoch.current++;
+        setMoving(false);
+      }
       setLiveCamera((prev) =>
         prev && prev.zoom === cam.zoom && prev.lat === cam.center.lat && prev.lng === cam.center.lng
           ? prev
           : { zoom: cam.zoom, lat: cam.center.lat, lng: cam.center.lng },
       );
     },
-    [],
+    [protectArea, invalidateCenter],
   );
+
+  function confirmProtectedArea() {
+    if (!screenFocused || !protectArea || !liveCamera || moving || savingArea.current || !userId) return;
+    const owner = currentDiscoveryScope();
+    if (owner.viewer !== viewerKeyForUser(userId)) return;
+    const epoch = privacyEpoch.current;
+    const point = { lat: liveCamera.lat, lng: liveCamera.lng };
+    const current = () => epoch === privacyEpoch.current && isCurrentDiscoveryScope(owner);
+    Alert.alert('Protect this area?', 'Only the rounded map center and protective radius will be stored. No address is saved.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Protect', onPress: () => {
+        if (!current() || savingArea.current) return;
+        savingArea.current = true;
+        setProtectBusy(true);
+        void saveProtectedPlace(protectArea, point)
+          .then(() => { if (current()) router.back(); })
+          .catch(() => { if (current()) Alert.alert('Protection not confirmed', 'Please try again.'); })
+          .finally(() => { savingArea.current = false; setProtectBusy(false); });
+      } },
+    ]);
+  }
 
   /**
    * §36 Phase 7 World Intelligence through the gateway.
@@ -1332,31 +1443,13 @@ function FullScreenMapScreenInner() {
   // card itself decides WHICH item is most important, via the pure
   // selectHeadlinePulseItem, so that choice is deterministic and testable rather
   // than baked into this screen.
-  const [pulseItems, setPulseItems] = useState<LivePulseItem[]>([]);
-  useEffect(() => {
-    if (mode === 'passport') return;
-    let cancelled = false;
-    void (async () => {
-      // §26 Map → Pulse: the narrative feed follows the geographic state. The
-      // reverse of the deep-link tap — mapStateToPulseQuery, via pulseQueryForMap
-      // — turns "where the map is looking" into "which Pulse context/coords to
-      // ask for", so the bottom card summarises the change near what the user is
-      // actually looking at rather than a fixed default.
-      const query = pulseQueryForMap({
-        mode: machine.mode as MapMode,
-        center: cameraCenter ?? null,
-        citySlug: null,
-      });
-      const res = await getLivePulseItems({
-        context: query.context,
-        lat: query.lat,
-        lng: query.lng,
-        citySlug: query.citySlug,
-      }).catch(() => null);
-      if (!cancelled && res && res.ok) setPulseItems(res.items);
-    })();
-    return () => { cancelled = true; };
-  }, [mode, machine.mode, cameraCenter]);
+  const pulseQuery = pulseQueryForMap({
+    mode: machine.mode as MapMode, center: cameraCenter ?? null, citySlug: null,
+  });
+  const { items: pulseItems, dismiss: dismissPulse } = useLivePulse({
+    context: pulseQuery.context, lat: pulseQuery.lat, lng: pulseQuery.lng, citySlug: pulseQuery.citySlug,
+    mapMode: machine.mode, paused: !screenFocused || mode === 'passport',
+  });
 
   // ── §35 telemetry ───────────────────────────────────────────────────────────
   // Retries survive map unmounts only within the same authenticated owner epoch.
@@ -1467,26 +1560,26 @@ function FullScreenMapScreenInner() {
         headers: { 'User-Agent': 'TravelBuddyApp/1.0 (map-search)' },
       });
       if (!res.ok) {
-        console.debug('[Map] geocode: HTTP', res.status, 'for', query);
+        console.debug('[Map] geocode: HTTP', res.status);
         return;
       }
       const hits: Array<{ lat: string; lon: string; display_name: string }> = await res.json();
       if (!hits[0]) {
-        console.debug('[Map] geocode: no results for', query);
+        console.debug('[Map] geocode: no results');
         return;
       }
       const lat = parseFloat(hits[0].lat);
       const lng = parseFloat(hits[0].lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-      console.debug('[Map] geocode succeeded', { query, lat, lng, place: hits[0].display_name });
+      console.debug('[Map] geocode succeeded');
       if (cameraRef.current && typeof cameraRef.current.easeTo === 'function') {
-        console.debug('[Map] geocode: calling easeTo → center', [lng, lat]);
+        console.debug('[Map] geocode: calling easeTo');
         cameraRef.current.easeTo({ center: [lng, lat], zoom: 11, duration: 700 });
       } else {
         console.debug('[Map] geocode: camera ref not ready');
       }
     } catch (err) {
-      console.debug('[Map] geocode error', err);
+      console.debug('[Map] geocode error', err instanceof TypeError ? 'TypeError' : 'Error');
     }
     // cameraRef is a stable React ref — intentionally excluded from deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1589,7 +1682,8 @@ function FullScreenMapScreenInner() {
   // written when the screen COMMANDS a camera move (a carousel swipe, a marker
   // tap) and describe where the camera was SENT. When the two disagree the
   // camera is the authority.
-  const activeZoom = liveCamera?.zoom ?? cameraZoom ?? paramZoom;
+  const worldView = browseWithoutLocation && !origin && !position;
+  const activeZoom = liveCamera?.zoom ?? cameraZoom ?? (worldView ? 1 : paramZoom);
   const zoomBand = zoomRenderBand(activeZoom);
 
   const layerContext = useMemo(
@@ -2597,10 +2691,10 @@ function FullScreenMapScreenInner() {
   }
 
   // Permission denied with no coords at all: show prompt card.
-  const permDenied = locationState.permissionStatus === 'denied';
-  const hasNoCoords = fallbackLat == null && fallbackLng == null;
-  if (permDenied && hasNoCoords) {
-    return <PermissionPrompt onRequest={() => requireLocation('map')} />;
+  const permDenied = locationState.permissionStatus === 'denied' || locationState.permissionStatus === 'unavailable';
+  const hasNoCoords = !origin && !position;
+  if (permDenied && hasNoCoords && !browseWithoutLocation) {
+    return <PermissionPrompt onBrowse={() => setBrowseWithoutLocation(true)} />;
   }
 
   // Permission denied but we have city/destination coords — show an inline banner
@@ -2621,6 +2715,7 @@ function FullScreenMapScreenInner() {
         fallbackLat={cameraCenter?.lat ?? fallbackLat}
         fallbackLng={cameraCenter?.lng ?? fallbackLng}
         fallbackZoom={cameraZoom ?? paramZoom}
+        allowWorldView={worldView}
         userLat={userLat}
         userLng={userLng}
         externalCameraRef={cameraRef}
@@ -2630,6 +2725,7 @@ function FullScreenMapScreenInner() {
         onSelectEntity={handleSelectEntity}
         selectedEntityId={selectedEntityId}
         onCameraChange={handleCameraChange}
+        onCameraUnsettled={protectArea ? invalidateCenter : undefined}
         // §30: a user drag/pinch hands the camera to the machine (FREE_EXPLORE).
         // Gated inside DiscoveryMapView on the SDK's userInteraction flag, so a
         // programmatic easeTo (recenter, carousel, focus) never lands here.
@@ -2835,7 +2931,7 @@ function FullScreenMapScreenInner() {
               });
             }
           }}
-          onDismiss={(item) => setPulseItems((prev) => prev.filter((i) => i.id !== item.id))}
+          onDismiss={(item) => dismissPulse(item.id, item)}
         />
       ) : null}
 
@@ -3168,16 +3264,20 @@ function FullScreenMapScreenInner() {
         }}
       />
 
-      {(['home', 'work', 'school'] as string[]).includes(firstParam(params.protectArea) ?? '') && cameraCenter ? (
-        <View style={[s2.ttlChooser, { bottom: insets.bottom + 200 }]}>
-          <Text style={s2.ttlChooserTitle}>Protect your {firstParam(params.protectArea)} area</Text>
-          <Text>Move the map to choose its center. A rounded center and 1.5 km radius will be protected.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Protect this area" style={s2.optimizeChip} onPress={() => {
-            const area = firstParam(params.protectArea) as ProtectedCategory;
-            const point = cameraCenter;
-            Alert.alert('Protect this area?', 'Only the rounded map center and protective radius will be stored. No address is saved.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Protect', onPress: () => { if (!privacyActive.current || privacySaving.current) return; privacySaving.current = true; void saveProtectedPlace(area, point).then(() => { if (privacyActive.current) router.back(); }).catch(() => { if (privacyActive.current) Alert.alert('Protection not confirmed', 'Please try again.'); }).finally(() => { privacySaving.current = false; }); } }]);
-          }}><Text style={s2.optimizeChipText}>Protect this area</Text></Pressable>
-        </View>
+      {protectArea && screenFocused && userId ? (
+        <>
+          <View pointerEvents="none" style={s2.protectCenter} />
+          <View style={[s2.ttlChooser, s2.protectPanel, { bottom: insets.bottom + 80 }]}>
+            <Text style={s2.ttlChooserTitle}>Protect your {protectArea} area</Text>
+            <Text style={s2.optimizeChipText}>Move the map under the dot. We protect a 1.5 km radius around the rounded center.</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Protect this area"
+              accessibilityState={{ busy: protectBusy, disabled: protectBusy || moving || !liveCamera }}
+              disabled={protectBusy || moving || !liveCamera}
+              style={[s2.optimizeChip, s2.protectButton]} onPress={confirmProtectedArea}>
+              <Text style={s2.optimizeChipText}>{protectBusy ? 'Saving…' : moving || !liveCamera ? 'Waiting for map…' : 'Protect this area'}</Text>
+            </Pressable>
+          </View>
+        </>
       ) : null}
 
       {/* ── §12 Locate My Friends ───────────────────────────────────────────
@@ -3421,6 +3521,14 @@ const s2 = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: 'rgba(14,18,22,0.88)',
   },
+  protectCenter: {
+    position: 'absolute', left: '50%', top: '50%',
+    marginLeft: -icon.s16 / 2, marginTop: -icon.s16 / 2,
+    width: icon.s16, height: icon.s16, borderRadius: icon.s16 / 2, borderWidth: 3,
+    borderColor: '#FAF9F6', backgroundColor: '#0A3D4A',
+  },
+  protectPanel: { width: '90%', maxWidth: 360 },
+  protectButton: { position: 'relative', minHeight: 44, justifyContent: 'center' },
   optimizeChip: {
     position: 'absolute',
     alignSelf: 'center',

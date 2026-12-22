@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# roundtrip-4395.sh <server url> <evidence dir> <template: 4385 installed, 4395 not>
+# Install 4395, refuse a repeat, roll back, refuse a repeat, and compare the whole schema with the
+# template's. Then the order with 4385: neither comes off under the other, and 4395 does not go on
+# without it. Leaves cancel_after (has both) for the suites. Throwaway servers only: it creates
+# databases and refuses a server that already has them.
+set -euo pipefail
+PG=${1:?server url}; OUT=${2:?evidence directory}; TEMPLATE=${3:?template}
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+FENCE=$ROOT/artifacts/api-server/src/migrations/4385_trail_capture_withdrawal_fence.sql
+INSTALL=$ROOT/artifacts/api-server/src/migrations/4395_trail_payment_cancellation.sql
+FENCE_OFF=$ROOT/db/rollback/2026-12-18-4385-trail-capture-withdrawal-fence-rollback.sql
+ROLLBACK=$ROOT/db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql
+PREFLIGHT=$ROOT/docs/qualification/rc-capture-withdrawal/preflight.sql
+case "$PG" in postgresql://postgres@127.0.0.1:*) ;; *) echo "roundtrip: only a local throwaway server" >&2; exit 2 ;; esac
+mkdir -p "$OUT"
+LOG=$OUT/roundtrip-4395.log; : > "$LOG"
+sql() { psql -Xq -v ON_ERROR_STOP=1 "$PG/$1" "${@:2}"; }
+accepted() { sql "$1" -f "$2" >> "$LOG" 2>&1 || { echo "::error::$3 failed"; tail -5 "$LOG"; exit 1; }; echo "ok        $3" | tee -a "$LOG"; }
+refused() {
+  if sql "$1" -f "$2" > "$OUT/refusal.tmp" 2>&1; then echo "::error::$3 was accepted"; exit 1; fi
+  grep -q "$4" "$OUT/refusal.tmp" || { echo "::error::$3: not the expected refusal"; cat "$OUT/refusal.tmp"; exit 1; }
+  echo "refused   $3: $(grep -m1 -o 'ERROR.*' "$OUT/refusal.tmp")" | tee -a "$LOG"; rm "$OUT/refusal.tmp"
+}
+dump() { pg_dump --schema-only "$PG/$1" | grep -vE '^.(un)?restrict ' > "$2"; }
+says() { grep -qx "$2" <<< "$(sql "$1" -At -f "$PREFLIGHT")" || { echo "::error::the preflight does not say: $2"; exit 1; }; echo "ok        preflight: $2" | tee -a "$LOG"; }
+
+for name in cancel_after cancel_roundtrip; do sql postgres -c "CREATE DATABASE $name TEMPLATE $TEMPLATE"; done
+says cancel_roundtrip '4385 is installed'
+accepted cancel_after "$INSTALL" "install 4395"
+says cancel_after '4385 and 4395 are installed: 4395 has to be rolled back first'
+accepted cancel_roundtrip "$INSTALL" "install 4395 (round trip)"
+refused  cancel_roundtrip "$INSTALL" "install 4395 again" "already installed"
+refused  cancel_roundtrip "$FENCE_OFF" "roll back 4385 while 4395 is installed" "4385"
+accepted cancel_roundtrip "$ROLLBACK" "roll back 4395"
+refused  cancel_roundtrip "$ROLLBACK" "roll back 4395 again" "unexpected installed definition"
+dump "$TEMPLATE" "$OUT/schema-before.sql"; dump cancel_roundtrip "$OUT/schema-rolled-back.sql"
+diff "$OUT/schema-before.sql" "$OUT/schema-rolled-back.sql" > "$OUT/left-by-rollback-4395.diff" || true
+# Everything the rollback leaves: the thirteen kept columns and their nine comments.
+left=$(grep -E '^[<>]' "$OUT/left-by-rollback-4395.diff" | grep -vE '^> *$|^> --' || true)
+expected=$(printf '%s\n' ">     cancel_requested_at timestamp with time zone," \
+  ">     operator_canceled_at timestamp with time zone," \
+  ">     operator_canceled_by uuid," \
+  ">     operator_case text," \
+  ">     release_tried_at timestamp with time zone," \
+  ">     release_tries integer DEFAULT 0 NOT NULL," \
+  ">     payer_told_at timestamp with time zone," \
+  ">     carrier_terms jsonb," \
+  ">     carrier_until bigint," \
+  ">     carrier_said_at timestamp with time zone," \
+  ">     activity jsonb," \
+  ">     hold_read_at timestamp with time zone," \
+  ">     news_told text," \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.cancel_requested_at IS 'When the payer or an operator first asked to cancel a payment already sent to the processor. A request, never an outcome.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.operator_case IS 'The operator''s opaque case reference. Never a name, a message or card details.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.payer_told_at IS 'When the notice was stored that this payment goes on although the trip, or the payer''s place on it, has ended.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.carrier_terms IS 'What the carrier last confirmed for this fare, as [issuer, booking, receipt, settlement], whichever payer asked. Empty when it confirmed another price or other terms than the review has. Null: not asked yet.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.carrier_until IS 'Until when this payer could pay by that answer. Only from their own review: the same fare can end earlier for another payer.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.carrier_said_at IS 'When the carrier last answered about this fare, whichever payer asked, to the minute. Null: not since the permission was given.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.activity IS 'What this pays for, kept because the review can be deleted with its trip: a digest of issuer and occurrence, and for a ride also when it may leave. Null: it could not be worked out.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.hold_read_at IS 'When this payment was last taken to be read at the processor while it waits.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.news_told IS 'The last thing about this payment that its payer was told although they did nothing (trail_fare_news).';")
+if [ "$left" != "$expected" ]; then echo "::error::the rollback leaves something else behind"; cat "$OUT/left-by-rollback-4395.diff"; exit 1; fi
+echo "same      the whole schema after a rollback, except the thirteen kept columns" | tee -a "$LOG"
+rm "$OUT/schema-before.sql" "$OUT/schema-rolled-back.sql"
+# The order, in full: 4395 off, 4385 off; then 4395 refuses to go on first.
+accepted cancel_roundtrip "$FENCE_OFF" "roll back 4385 after 4395"
+refused  cancel_roundtrip "$INSTALL" "install 4395 without 4385" "PRECONDITION FAILED (4395)"
+accepted cancel_roundtrip "$FENCE" "install 4385 again"
+accepted cancel_roundtrip "$INSTALL" "install 4395 again after both rollbacks"
+says cancel_roundtrip '4385 and 4395 are installed: 4395 has to be rolled back first'

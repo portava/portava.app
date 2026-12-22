@@ -84,6 +84,15 @@ fi
 psql -X -tA "$ADMIN_URL" -c "SELECT 1 FROM pg_database WHERE datname = '$DBNAME'" | grep -q 1 \
   || psql -X -q -v ON_ERROR_STOP=1 "$ADMIN_URL" -c "CREATE DATABASE \"$DBNAME\"" >/dev/null
 
+# The exception ledger describes PostgreSQL 16. On 17+ MAINTAIN
+# exists, so 2490 must succeed in order and must never run a second time.
+SERVER_NUM=$(psql -X -v ON_ERROR_STOP=1 -tA "$URL" -c 'SHOW server_version_num')
+if [ "$SERVER_NUM" -ge 170000 ]; then
+  node -e 'const known = require(process.argv[1]); delete known.files["2490_destructive_privilege_boundary.sql"]; process.stdout.write(JSON.stringify(known))' \
+    "$KNOWN" > "$WORK/known-pg17.json"
+  KNOWN="$WORK/known-pg17.json"
+fi
+
 # ── 1. shim ───────────────────────────────────────────────────────────────────
 psql -X -q -v ON_ERROR_STOP=1 "$URL" -f "$HERE/shim.sql" >"$WORK/shim.out" 2>&1 || { cat "$WORK/shim.out"; die "shim failed"; }
 psql -X -q -v ON_ERROR_STOP=1 "$ADMIN_URL" -c "ALTER DATABASE \"$DBNAME\" SET search_path = \"\$user\", public, extensions" >/dev/null
@@ -106,6 +115,19 @@ TABLES=$(psql -X -tA "$URL" -c "SELECT count(*) FROM pg_tables WHERE schemaname 
 # CI/production deployments. This is a disposable fixture, not a Storage API
 # emulator or a change to any existing bucket's visibility.
 psql -X -q -v ON_ERROR_STOP=1 "$URL" -c "INSERT INTO storage.buckets(id,name,public) VALUES ('post-media','post-media',false) ON CONFLICT(id) DO NOTHING" >/dev/null
+
+# Restore the reference rows assumed by the structure-only baseline. Use
+# only the stamp data from 0081 and 0179, which also contain earlier DDL.
+# 0198 names a column absent here. Its replacement belongs to 4076.
+if [ "$FROM" = 2093 ]; then
+  psql -X -q -v ON_ERROR_STOP=1 "$URL" -f "$HERE/baseline-reference-data.sql"
+  {
+    sed -n '/^INSERT INTO stamp_definitions$/,/^ON CONFLICT (slug) DO NOTHING;/p' "$MIGRATIONS/0081_stamp_system_v2.sql"
+    cat "$MIGRATIONS/0082_stamp_definitions_v2.sql" "$MIGRATIONS/0145_event_first_stamp_definitions.sql"
+    sed -n '/^UPDATE stamp_definitions SET criteria/,$p' "$MIGRATIONS/0179_stamp_criteria_engine.sql"
+    cat "$MIGRATIONS/0189_globe_trotter_stamp_definitions.sql"
+  } | psql -X -q -v ON_ERROR_STOP=1 "$URL"
+fi
 
 # ── 3. the chain ──────────────────────────────────────────────────────────────
 # In the APPLIER'S order: byte order, then the declared overrides in src/migrations/ORDER_OVERRIDES.json
@@ -152,6 +174,10 @@ if [ -z "$TO" ]; then
 MISSING=$(psql -X -tA "$URL" -c "SELECT string_agg(t, ', ') FROM unnest(ARRAY['trip_stages','trip_legs','trip_commitments','trip_goals','trip_decision_tasks','trip_risks','trip_presence','trip_proposals','trip_proposal_votes','trip_snapshots','trip_outcomes','trip_plan_participants','trip_events','trip_outbox','trip_command_receipts','trip_map_projections']) t WHERE to_regclass('public.' || t) IS NULL")
 [ -z "$MISSING" ] || die "trip-domain tables missing after replay: $MISSING"
 psql -X -tA "$URL" -c "SELECT 1 FROM pg_proc WHERE proname = 'trip_kernel_execute'" | grep -q 1 || die "trip_kernel_execute missing after replay"
+fi
+
+if [ -n "${PORTAVA_FIXTURE_CONTAINER:-}" ]; then
+  bash "$HERE/prepare-ci-template.sh"
 fi
 
 printf 'LOCAL_DB_URL=%s\nLOCAL_DB_MODE=%s\n' "$URL" "$MODE" > "$ENV_OUT"

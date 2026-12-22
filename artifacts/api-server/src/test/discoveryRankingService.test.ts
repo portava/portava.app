@@ -349,7 +349,7 @@ describe("per-candidate analytics switch", () => {
    */
 
   /** Records rank_events inserts; reads resolve empty. */
-  function recordingDb() {
+  function recordingDb(onInsert?: (payload: any) => { code: string } | null) {
     const events: string[] = [];
     const client: any = {
       from(table: string) {
@@ -359,7 +359,7 @@ describe("per-candidate analytics switch", () => {
           maybeSingle: async () => ({ data: null, error: null }),
           insert: (row: any) => {
             if (table === "rank_events" && row?.event_type) events.push(row.event_type);
-            return { then: (ok: any) => Promise.resolve({ data: null, error: null }).then(ok) };
+            return Promise.resolve({ data: null, error: onInsert?.(row) ?? null });
           },
           then: (ok: any) => Promise.resolve({ data: [], error: null }).then(ok),
         };
@@ -380,6 +380,44 @@ describe("per-candidate analytics switch", () => {
       events.filter((e) => e === "ranking_item_eligible").length, 0,
       "ITEM_ELIGIBLE was removed in #202 and the switch must not resurrect it",
     );
+  });
+
+  it("records full-catalog scores in bounded batches and records rejections separately", async () => {
+    const writes: any[][] = [];
+    const { client } = recordingDb(payload => {
+      writes.push(Array.isArray(payload) ? payload : [payload]);
+      return null;
+    });
+    const candidates = Array.from({ length: 259 }, (_, i) =>
+      makeItem(String(i), { authorIsBlockedByViewer: i === 0 }));
+    await rankItems(candidates, "compass", makeViewer(), client, {
+      activityScores: new Map(), fatiguedCreators: new Set(), flags: {},
+    }, { batchScoredAnalytics: true });
+    assert.deepEqual(writes.map(group => group.length), [1, 128, 128, 2]);
+    assert.equal(writes[0][0].event_type, "ranking_item_ineligible");
+    const scores = writes.slice(1).flat();
+    assert.ok(scores.every(row => row.event_type === "ranking_item_scored" && row.outcome === "analytics"));
+    assert.deepEqual(scores.map(row => row.item_id), candidates.slice(1).map(item => item.itemId));
+  });
+
+  it("isolates a row rejected by PostgreSQL and leaves an uncertain write alone", async () => {
+    for (const code of ["23514", ""]) {
+      const committed: string[] = [];
+      const attempts: string[][] = [];
+      const { client } = recordingDb(payload => {
+        const ids = payload.map((row: { item_id: string }) => row.item_id);
+        attempts.push(ids);
+        if (ids.includes("bad")) return { code };
+        committed.push(...ids);
+        return null;
+      });
+      await rankItems(["one", "bad", "two"].map(id => makeItem(id)), "compass", makeViewer(), client, {
+        activityScores: new Map(), fatiguedCreators: new Set(), flags: {},
+      }, { batchScoredAnalytics: true });
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (code === "23514") assert.deepEqual(committed, ["one", "two"]);
+      else assert.deepEqual(attempts, [["one", "bad", "two"]]);
+    }
   });
 
   it("emits neither when the caller opts out", async () => {

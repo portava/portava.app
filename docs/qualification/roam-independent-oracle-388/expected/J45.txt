@@ -1,0 +1,71 @@
+J45  A meeting moved on the later outing makes the grant and the filed application stale
+scoring: scored   tags: early-backup, meeting-move, changed-consent, ordering   requirements: R-13, R-55, R-56, R-58
+
+   1. t=10  P request @S party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | P:2:pending
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+   2. t=11  host approve @S target="P" [intent h1]
+      -> ok | approved for 2
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats)
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   3. t=12  A request @S party=2 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 2 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   4. t=13  B request @S party=2 checkpoint=1 [intent b1]
+      -> rejected:no_whole_party_fit | capacity_denied for 2 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   5. t=50  host grant_backup @T
+      -> ok
+      S upcoming/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   6. t=111  A file_backup source="S" target="T" revision=1 tapped=true [intent a2]
+      -> ok | backup_state filed
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      backups A->T:2:filed
+   7. t=120  host move_meeting @T meet_until=179 [intent m1]
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 2 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      backups A->T:2:filed
+   8. t=121  B show_backup source="S" opened=true
+      -> ok | options []
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 2 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      backups A->T:2:filed
+      note: The grant was given for revision 1. Until the host grants again, the moved outing is not offered.
+   9. t=122  host grant_backup @T
+      -> ok
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 2 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      backups A->T:2:filed
+  10. t=123  B show_backup source="S" opened=true
+      -> ok | options [T]
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 2 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      backups A->T:2:filed
+  11. t=124  B file_backup source="S" target="T" revision=1 tapped=true [intent b2]
+      -> rejected:stale_revision
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 2 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      backups A->T:2:filed
+      note: An application made from the old card cannot attach to the moved meeting.
+  12. t=125  B file_backup source="S" target="T" revision=2 tapped=true [intent b3]
+      -> ok | backup_state filed
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 2 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      backups A->T:2:filed B->T:2:filed
+  13. t=158  host release_backup @T accept=["A","B"] [intent t1]
+      -> ok | results {"A":"not_approved","B":"approved"}
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats) A:2:capacity_denied B:2:capacity_denied
+      T upcoming/open rev 2 seats 2/8 free 6 | pending [] waitlist [] | B:2:approved(2 seats)
+      calendar B@T:confirmed
+      backups A->T:2:not_approved B->T:2:approved
+      note: A applied to revision 1 and is not approved against revision 2, although A filed first and there is room.

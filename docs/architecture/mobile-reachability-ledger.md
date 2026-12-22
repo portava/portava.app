@@ -118,7 +118,7 @@ served by `router.post("/v1/intel/observations/:id/claims:action")`
 76 `/api/...` mentions in the client sit in comments. Excluding them cuts the legacy list
 from 114 to 39. The canonical case, verified at the call site:
 
-- `app/map/index.tsx:1054` and `app/map/__tests__/projectedPlaces.component.test.tsx:7`
+- `app/map/index.tsx:1163` and `app/map/__tests__/projectedPlaces.component.test.tsx:7`
   both name `GET /api/discovery/places`. **No such route exists on the server.**
 - The real call is `getDiscoveryPlaces()` at `src/services/discovery.ts:474`, which fetches
   `` `${base}/api/discovery?${params}` `` at **`src/services/discovery.ts:521`**.
@@ -136,7 +136,7 @@ Seven comment-only mentions name no route that exists:
 | `/api/threads/:threadId/telegraph` | `src/services/telegraphChat.ts:3` |
 | `/api/admin/trust` | `src/services/trustAdmin.ts:4` |
 | `/api/visuals` | `src/services/visuals.ts:2` |
-| `/api/discovery/places` | `app/map/index.tsx:1054` |
+| `/api/discovery/places` | `app/map/index.tsx:1163` |
 
 ### Reading a chain in the JSON
 
@@ -146,10 +146,10 @@ an empty `screens` while `consumers` names the component - worked example:
 
 ```
 POST /api/threads/:threadId/telegraph/suggestions/:suggestionId/dismiss
-  server   artifacts/api-server/src/routes/telegraphChat.ts:151
+  server   artifacts/api-server/src/routes/telegraphChat.ts:255
   client   dismissSuggestion()  src/services/telegraphChat.ts:139 (fetch at :144)
-  compnt   src/components/TelegraphSuggestionTray.tsx:260
-  screen   app/messages/[id].tsx:1994          <- second hop, not in `screens`
+  compnt   src/components/TelegraphSuggestionTray.tsx:262
+  screen   app/messages/[id].tsx:2355          <- second hop, not in `screens`
 ```
 
 So `screens: []` means "not reached in one hop", never "unreachable". 402 of the 849
@@ -163,7 +163,7 @@ component, as above.
 `src/context/AvailabilityStore.tsx` seeded `useState` from `mockAvailability`
 (`src/__fixtures__/events.ts`, re-exported through `src/data/events.ts`, whose header
 reads "not live user data. Do not use as primary data source in authenticated flows").
-`AvailabilityProvider` is mounted app-wide at `app/_layout.tsx:250`, so that seed was the
+`AvailabilityProvider` is mounted app-wide at `app/_layout.tsx:331`, so that seed was the
 live value for:
 
 - **signed-out viewers**, permanently - the mount fetch is gated on `isAuthed`
@@ -184,30 +184,46 @@ Guard: `src/context/__tests__/availabilityStore.noMockSeed.component.test.tsx`.
 
 | Site | Gate | Why it stays |
 | --- | --- | --- |
-| `src/hooks/useCityPulse.ts:83,99,113` | `__DEV__` | Stripped from production bundles; documented at `useCityPulse.ts:4`. |
 | `src/hooks/usePassport.ts:197` | `!isSupabaseConfigured` | Only reachable with no backend configured, where there is no real user to misrepresent. |
 
-### NEVER-MOUNTED COMPONENT with a live backend
+City Pulse clears the event list when the authenticated fetch fails. See `src/hooks/useCityPulse.ts:80#if (!cancelled) setBatch`.
 
-`src/components/safeReturn/LiveShareRecipientView.tsx` is complete and calls
-`GET /api/safe-return/live-share/:shareId` at line 50. That route is served
-(`artifacts/api-server/src/routes/safeReturn.ts:879`). The component is imported by
-nothing - production or test.
+### Safe Return entry points
 
-The **sender** half of the feature is fully wired:
-`startLiveShare`/`stopLiveShare` (`src/services/safeReturn.ts:143,162`) are driven from
-`app/(rent-a-buddy)/active.tsx:187`. Only the **recipient** half is unreachable, because a
-trusted contact would arrive by deep link and no such screen or route exists under `app/`.
+The earlier finding about the missing recipient screen is resolved in the current checkout.
+`travel-buddy-standalone/app/safe-return/[shareId].tsx:28` mounts `LiveShareRecipientView`.
+The server checks the recipient before serving the share
+(`artifacts/api-server/src/routes/safeReturn.ts:1052#requireSafeReturnRecipient`).
+The local renderer covers active, ended, forbidden and retry responses.
+Opening a real notification on a phone still needs verification.
 
-Not wired here: mounting it means inventing a screen and a deep-link route, which is a new
-product surface rather than an engineering gap.
+The sender uses `startLiveShare` and `stopLiveShare` in
+`travel-buddy-standalone/src/services/safeReturn.ts:219#startLiveShare` and
+`travel-buddy-standalone/src/services/safeReturn.ts:378#stopLiveShare`.
+The full card and expanded banner share one session list in
+`travel-buddy-standalone/src/components/safeReturn/ActiveSafeReturnCard.tsx:291#SessionShares`.
+The list restores individual stop buttons via
+`travel-buddy-standalone/src/services/safeReturn.ts:469#getSenderShares`.
+Reopening the screen and an unconfirmed start or stop trigger a read.
+Local renderer tests simulate fresh mounts. Native process restart still needs a device.
+The Buddy screen calls them in `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:296`
+and `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:278`.
 
-### UI ACTION WITH NO BACKEND
+The Live Pulse card asks for confirmation and reads the current timer in
+`travel-buddy-standalone/src/components/LivePulseCard.tsx:286#reviewSafety`.
+A personal check-in or 15-minute extension uses the reviewed session, status and deadline.
+An airport return opens its Layover dashboard for the checkpoint.
+The rail supplies the refresh callback at
+`travel-buddy-standalone/src/components/LivePulseRail.tsx:176#onActionDone`.
 
-`app/(auth)/sign-in.tsx:184` - the "Remember me" checkbox renders and toggles
-(`sign-in.tsx:622-625`) but `rememberMe` is never read: no persistence, no effect on the
-session. The file says so itself at line 183. Left alone deliberately - session lifetime is
-auth behaviour, and there is no route to wire it to.
+### Sign-in persistence
+
+The "Remember me" checkbox starts unchecked (`travel-buddy-standalone/app/(auth)/sign-in.tsx:218#const [rememberMe, setRememberMe]`).
+The screen passes that choice to the password, Google and Apple sign-in services
+and disables the checkbox during submission (`travel-buddy-standalone/app/(auth)/sign-in.tsx:724#checked: rememberMe`).
+The [existing client](../../travel-buddy-standalone/src/lib/supabase.ts#L27)
+keeps a temporary login and its refreshes in the app process. A remembered login
+uses the existing platform store. Server expiry and revocation still apply.
 
 ### The two map leads
 
@@ -215,7 +231,7 @@ auth behaviour, and there is no route to wire it to.
 `POST /api/map/compass-command` (`mapSearch.ts:230`) genuinely have no client caller.
 
 **`/api/map/search` was NOT wired, on purpose.** `MapSearchSheet` is not unmounted - it is
-mounted at `app/map/index.tsx:3201` - and it already searches, via `searchUnified()`
+mounted at `app/map/index.tsx:3317` - and it already searches, via `searchUnified()`
 (`src/services/discovery.ts:793`) against `GET /api/discovery/search`
 (`discovery.ts:825`). Re-pointing it would be a regression on two counts:
 
@@ -291,7 +307,7 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | --- | --- | --- |
 | GET | `/api/airport/pulse` | `artifacts/api-server/src/routes/airport.ts:1648` |
 | POST | `/api/airport/sessions/:id/plan` | `artifacts/api-server/src/routes/airport.ts:812` |
-| GET | `/api/appeals/restorations/pending` | `artifacts/api-server/src/routes/appeals.ts:157` |
+| GET | `/api/appeals/restorations/pending` | `artifacts/api-server/src/routes/appeals.ts:158` |
 | POST | `/api/auth/signup` | `artifacts/api-server/src/routes/auth.ts:170` |
 | GET | `/api/buddies` | `artifacts/api-server/src/routes/rentABuddy.ts:1059` |
 | POST | `/api/circle/contexts/:type/:id/need-help` | `artifacts/api-server/src/routes/circle.ts:1519` |
@@ -315,34 +331,34 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/compass/sense/nudges` | `artifacts/api-server/src/routes/compassSense.ts:122` |
 | GET | `/api/compass/value-delivered` | `artifacts/api-server/src/routes/compassOutcomes.ts:67` |
 | GET | `/api/discovery/people/:userId/passport` | `artifacts/api-server/src/routes/discoverySearch.ts:575` |
-| GET | `/api/events/:id/activity` | `artifacts/api-server/src/routes/events.ts:5956` |
-| GET | `/api/events/:id/attendees` | `artifacts/api-server/src/routes/events.ts:3710` |
-| DELETE | `/api/events/:id/attendees/:userId` | `artifacts/api-server/src/routes/events.ts:4930` |
-| PATCH | `/api/events/:id/attendees/:userId/status` | `artifacts/api-server/src/routes/events.ts:4896` |
-| POST | `/api/events/:id/block-user/:userId` | `artifacts/api-server/src/routes/events.ts:5919` |
-| POST | `/api/events/:id/cancel` | `artifacts/api-server/src/routes/events.ts:4574` |
-| POST | `/api/events/:id/chat` | `artifacts/api-server/src/routes/events.ts:3824` |
-| GET, POST | `/api/events/:id/cohosts` | `artifacts/api-server/src/routes/events.ts:5296` |
-| DELETE | `/api/events/:id/cohosts/:userId` | `artifacts/api-server/src/routes/events.ts:5371` |
-| PATCH | `/api/events/:id/cohosts/:userId/permissions` | `artifacts/api-server/src/routes/events.ts:5395` |
-| GET, POST | `/api/events/:id/comments` | `artifacts/api-server/src/routes/events.ts:5738` |
-| POST | `/api/events/:id/complete` | `artifacts/api-server/src/routes/events.ts:4678` |
-| POST | `/api/events/:id/join` | `artifacts/api-server/src/routes/events.ts:2837` |
-| POST | `/api/events/:id/join-request` | `artifacts/api-server/src/routes/events.ts:4970` |
-| POST | `/api/events/:id/join-requests/:requestId/approve` | `artifacts/api-server/src/routes/events.ts:5015` |
-| POST | `/api/events/:id/join-requests/:requestId/cancel` | `artifacts/api-server/src/routes/events.ts:5117` |
-| POST | `/api/events/:id/join-requests/:requestId/decline` | `artifacts/api-server/src/routes/events.ts:5090` |
-| POST | `/api/events/:id/leave` | `artifacts/api-server/src/routes/events.ts:2925` |
-| POST | `/api/events/:id/link-circle` | `artifacts/api-server/src/routes/events.ts:6313` |
-| GET, POST | `/api/events/:id/media` | `artifacts/api-server/src/routes/events.ts:5639` |
-| GET, POST | `/api/events/:id/posts` | `artifacts/api-server/src/routes/events.ts:5530` |
-| POST | `/api/events/:id/publish` | `artifacts/api-server/src/routes/events.ts:4445` |
-| POST | `/api/events/:id/report-user/:userId` | `artifacts/api-server/src/routes/events.ts:5876` |
-| GET | `/api/events/:id/safety-summary` | `artifacts/api-server/src/routes/events.ts:5987` |
-| DELETE | `/api/events/:id/share-link/:linkId` | `artifacts/api-server/src/routes/events.ts:5509` |
-| POST | `/api/events/:id/telegraph-thread` | `artifacts/api-server/src/routes/events.ts:6359` |
-| GET | `/api/events/city/:city` | `artifacts/api-server/src/routes/events.ts:1177` |
-| GET | `/api/events/share-link/:token/preview` | `artifacts/api-server/src/routes/events.ts:2048` |
+| GET | `/api/events/:id/activity` | `artifacts/api-server/src/routes/events.ts:5957` |
+| GET | `/api/events/:id/attendees` | `artifacts/api-server/src/routes/events.ts:3711` |
+| DELETE | `/api/events/:id/attendees/:userId` | `artifacts/api-server/src/routes/events.ts:4931` |
+| PATCH | `/api/events/:id/attendees/:userId/status` | `artifacts/api-server/src/routes/events.ts:4897` |
+| POST | `/api/events/:id/block-user/:userId` | `artifacts/api-server/src/routes/events.ts:5920` |
+| POST | `/api/events/:id/cancel` | `artifacts/api-server/src/routes/events.ts:4575` |
+| POST | `/api/events/:id/chat` | `artifacts/api-server/src/routes/events.ts:3825` |
+| GET, POST | `/api/events/:id/cohosts` | `artifacts/api-server/src/routes/events.ts:5297` |
+| DELETE | `/api/events/:id/cohosts/:userId` | `artifacts/api-server/src/routes/events.ts:5372` |
+| PATCH | `/api/events/:id/cohosts/:userId/permissions` | `artifacts/api-server/src/routes/events.ts:5396` |
+| GET, POST | `/api/events/:id/comments` | `artifacts/api-server/src/routes/events.ts:5739` |
+| POST | `/api/events/:id/complete` | `artifacts/api-server/src/routes/events.ts:4679` |
+| POST | `/api/events/:id/join` | `artifacts/api-server/src/routes/events.ts:2838` |
+| POST | `/api/events/:id/join-request` | `artifacts/api-server/src/routes/events.ts:4971` |
+| POST | `/api/events/:id/join-requests/:requestId/approve` | `artifacts/api-server/src/routes/events.ts:5016` |
+| POST | `/api/events/:id/join-requests/:requestId/cancel` | `artifacts/api-server/src/routes/events.ts:5118` |
+| POST | `/api/events/:id/join-requests/:requestId/decline` | `artifacts/api-server/src/routes/events.ts:5091` |
+| POST | `/api/events/:id/leave` | `artifacts/api-server/src/routes/events.ts:2926` |
+| POST | `/api/events/:id/link-circle` | `artifacts/api-server/src/routes/events.ts:6314` |
+| GET, POST | `/api/events/:id/media` | `artifacts/api-server/src/routes/events.ts:5640` |
+| GET, POST | `/api/events/:id/posts` | `artifacts/api-server/src/routes/events.ts:5531` |
+| POST | `/api/events/:id/publish` | `artifacts/api-server/src/routes/events.ts:4446` |
+| POST | `/api/events/:id/report-user/:userId` | `artifacts/api-server/src/routes/events.ts:5877` |
+| GET | `/api/events/:id/safety-summary` | `artifacts/api-server/src/routes/events.ts:5988` |
+| DELETE | `/api/events/:id/share-link/:linkId` | `artifacts/api-server/src/routes/events.ts:5510` |
+| POST | `/api/events/:id/telegraph-thread` | `artifacts/api-server/src/routes/events.ts:6360` |
+| GET | `/api/events/city/:city` | `artifacts/api-server/src/routes/events.ts:1178` |
+| GET | `/api/events/share-link/:token/preview` | `artifacts/api-server/src/routes/events.ts:2049` |
 | GET | `/api/healthz` | `artifacts/api-server/src/routes/health.ts:16` |
 | GET | `/api/healthz/cleanup` | `artifacts/api-server/src/routes/health.ts:21` |
 | GET | `/api/healthz/delayed-publish` | `artifacts/api-server/src/routes/health.ts:53` |
@@ -380,18 +396,18 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/me/preferences/summary` | `artifacts/api-server/src/routes/preferences.ts:199` |
 | PUT | `/api/me/push-token` | `artifacts/api-server/src/routes/profile.ts:1197` |
 | GET | `/api/me/reports` | `artifacts/api-server/src/routes/reports.ts:239` |
-| GET | `/api/me/safe-return/contacts/:userId/passport` | `artifacts/api-server/src/routes/safeReturn.ts:1124` |
-| POST | `/api/me/safe-return/sessions/:id/trigger-missed` | `artifacts/api-server/src/routes/safeReturn.ts:638` |
+| GET | `/api/me/safe-return/contacts/:userId/passport` | `artifacts/api-server/src/routes/safeReturn.ts:1295#router.get("/me/safe-return/contacts/:userId/passport"` |
+| POST | `/api/me/safe-return/sessions/:id/trigger-missed` | `artifacts/api-server/src/routes/safeReturn.ts:788#router.post("/me/safe-return/sessions/:id/trigger-missed"` |
 | GET | `/api/me/saved-messages` | `artifacts/api-server/src/routes/messaging.ts:2820` |
 | GET | `/api/me/saves` | `artifacts/api-server/src/routes/saves.ts:124` |
 | GET | `/api/me/stamps` | `artifacts/api-server/src/routes/passport.ts:1393` |
 | GET | `/api/media/:id/comments` | `artifacts/api-server/src/routes/mediaFeed.ts:2305` |
 | POST | `/api/media/:id/view` | `artifacts/api-server/src/routes/mediaFeed.ts:1849` |
 | GET | `/api/media/file/:bucket/*path` | `artifacts/api-server/src/routes/mediaFile.ts:139` |
-| DELETE, POST | `/api/memories/:id/save` | `artifacts/api-server/src/routes/memories.ts:1185` |
-| POST | `/api/memories/:id/share` | `artifacts/api-server/src/routes/memories.ts:1244` |
-| GET | `/api/memories/:id/tags` | `artifacts/api-server/src/routes/memories.ts:1025` |
-| PATCH | `/api/memories/:id/tags/:userId` | `artifacts/api-server/src/routes/memories.ts:1071` |
+| DELETE, POST | `/api/memories/:id/save` | `artifacts/api-server/src/routes/memories.ts:1186` |
+| POST | `/api/memories/:id/share` | `artifacts/api-server/src/routes/memories.ts:1245` |
+| GET | `/api/memories/:id/tags` | `artifacts/api-server/src/routes/memories.ts:1026` |
+| PATCH | `/api/memories/:id/tags/:userId` | `artifacts/api-server/src/routes/memories.ts:1072` |
 | GET | `/api/og/:type/:id` | `artifacts/api-server/src/routes/og.ts:373` |
 | GET | `/api/og/:type/:id/image.png` | `artifacts/api-server/src/routes/og.ts:462` |
 | GET | `/api/passport/:userId/journeys` | `artifacts/api-server/src/routes/passport.ts:1554` |
@@ -404,20 +420,20 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | POST | `/api/place-recaps/:id/remove` | `artifacts/api-server/src/routes/placeRecaps.ts:150` |
 | POST | `/api/place-recaps/:id/restore` | `artifacts/api-server/src/routes/placeRecaps.ts:149` |
 | POST | `/api/place-recaps/:id/review` | `artifacts/api-server/src/routes/placeRecaps.ts:109` |
-| GET | `/api/places/:id/dedup-groups` | `artifacts/api-server/src/routes/places.ts:1576` |
+| GET | `/api/places/:id/dedup-groups` | `artifacts/api-server/src/routes/places.ts:1575` |
 | GET | `/api/places/:id/thin-buckets` | `artifacts/api-server/src/routes/placesCanonical.ts:147` |
 | GET | `/api/places/:placeId/recaps` | `artifacts/api-server/src/routes/placeRecaps.ts:152` |
 | GET | `/api/places/photo/media` | `artifacts/api-server/src/routes/places.ts:739` |
-| PUT | `/api/postcards/:id/event-link` | `artifacts/api-server/src/routes/postcards.ts:1261` |
-| POST | `/api/postcards/sweep-orphans` | `artifacts/api-server/src/routes/postcards.ts:1373` |
-| POST | `/api/posts/:postId/location-event` | `artifacts/api-server/src/routes/posts.ts:2194` |
-| POST | `/api/rent-a-buddy/bookings/:bookingId/change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7338` |
+| PUT | `/api/postcards/:id/event-link` | `artifacts/api-server/src/routes/postcards.ts:1225` |
+| POST | `/api/postcards/sweep-orphans` | `artifacts/api-server/src/routes/postcards.ts:1337` |
+| POST | `/api/posts/:postId/location-event` | `artifacts/api-server/src/routes/posts.ts:2203` |
+| POST | `/api/rent-a-buddy/bookings/:bookingId/change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7341` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/pay-deposit` | `artifacts/api-server/src/routes/rentABuddy.ts:2151` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/pay-full` | `artifacts/api-server/src/routes/rentABuddy.ts:2161` |
 | GET | `/api/rent-a-buddy/bookings/:bookingId/refund-eligibility` | `artifacts/api-server/src/routes/rentABuddy.ts:3793` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/report-no-show` | `artifacts/api-server/src/routes/rentABuddySpec.ts:802` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/reschedule` | `artifacts/api-server/src/routes/rentABuddy.ts:3652` |
-| POST | `/api/rent-a-buddy/bookings/:bookingId/respond-change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7458` |
+| POST | `/api/rent-a-buddy/bookings/:bookingId/respond-change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7461` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/route-change/:changeId/approve` | `artifacts/api-server/src/routes/rentABuddy.ts:3307` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/route-change/:changeId/decline` | `artifacts/api-server/src/routes/rentABuddy.ts:3355` |
 | GET | `/api/rent-a-buddy/bookings/:bookingId/safety-checkins` | `artifacts/api-server/src/routes/rentABuddySpec.ts:728` |
@@ -434,7 +450,7 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/shared-moments/suggestions/mine` | `artifacts/api-server/src/routes/sharedMoments.ts:91` |
 | POST | `/api/tags` | `artifacts/api-server/src/routes/tags.ts:47` |
 | GET | `/api/telegraph/commands/:commandId` | `artifacts/api-server/src/routes/telegraphCommands.ts:371` |
-| GET | `/api/telegraph/threads/:threadId/header/:userId` | `artifacts/api-server/src/routes/telegraph.ts:370` |
+| GET | `/api/telegraph/threads/:threadId/header/:userId` | `artifacts/api-server/src/routes/telegraph.ts:376` |
 | PATCH | `/api/threads/:threadId/messages/:messageId` | `artifacts/api-server/src/routes/messaging.ts:2462` |
 | GET | `/api/trips/:tripId/activity` | `artifacts/api-server/src/routes/trips-expansion.ts:2770` |
 | POST | `/api/trips/:tripId/archive` | `artifacts/api-server/src/routes/trips-expansion.ts:615` |
@@ -450,7 +466,7 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | POST | `/api/trips/:tripId/join-requests/:requestId/approve` | `artifacts/api-server/src/routes/trips-expansion.ts:843` |
 | POST | `/api/trips/:tripId/join-requests/:requestId/cancel` | `artifacts/api-server/src/routes/trips-expansion.ts:1043` |
 | POST | `/api/trips/:tripId/join-requests/:requestId/decline` | `artifacts/api-server/src/routes/trips-expansion.ts:965` |
-| GET | `/api/trips/:tripId/members/:userId/passport` | `artifacts/api-server/src/routes/trips.ts:522` |
+| GET | `/api/trips/:tripId/members/:userId/passport` | `artifacts/api-server/src/routes/trips.ts:523` |
 | GET | `/api/trips/:tripId/nearby-places` | `artifacts/api-server/src/routes/trips-expansion.ts:1612` |
 | GET, POST | `/api/trips/:tripId/notes` | `artifacts/api-server/src/routes/trips-expansion.ts:2166` |
 | DELETE, PATCH | `/api/trips/:tripId/notes/:noteId` | `artifacts/api-server/src/routes/trips-expansion.ts:2238` |
@@ -552,17 +568,17 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | POST | `/api/admin/local-guides/:userId/status` | `artifacts/api-server/src/routes/hiddenGems.ts:1667` |
 | POST | `/api/admin/media/backfill-dimensions` | `artifacts/api-server/src/routes/adminMedia.ts:405` |
 | GET | `/api/admin/moderation/reports` | `artifacts/api-server/src/routes/admin.ts:2039` |
-| PUT | `/api/admin/notification-defaults` | `artifacts/api-server/src/routes/notifications.ts:675` |
-| GET | `/api/admin/notification-delivery-attempts` | `artifacts/api-server/src/routes/notifications.ts:623` |
-| GET | `/api/admin/notification-templates` | `artifacts/api-server/src/routes/notifications.ts:526` |
-| POST | `/api/admin/notifications/account-notice` | `artifacts/api-server/src/routes/notifications.ts:540` |
+| PUT | `/api/admin/notification-defaults` | `artifacts/api-server/src/routes/notifications.ts:661` |
+| GET | `/api/admin/notification-delivery-attempts` | `artifacts/api-server/src/routes/notifications.ts:609` |
+| GET | `/api/admin/notification-templates` | `artifacts/api-server/src/routes/notifications.ts:512` |
+| POST | `/api/admin/notifications/account-notice` | `artifacts/api-server/src/routes/notifications.ts:526` |
 | GET | `/api/admin/passport/stamps/preview` | `artifacts/api-server/src/routes/passportStamps.ts:817` |
 | POST | `/api/admin/places/:id/merge` | `artifacts/api-server/src/routes/placesCanonical.ts:94` |
 | POST | `/api/admin/places/:id/unmerge` | `artifacts/api-server/src/routes/placesCanonical.ts:125` |
 | POST | `/api/admin/places/ingest` | `artifacts/api-server/src/routes/placesCanonical.ts:63` |
 | GET, POST | `/api/admin/price-baselines` | `artifacts/api-server/src/routes/tripBudgetIntel.ts:207` |
 | DELETE | `/api/admin/price-baselines/:id` | `artifacts/api-server/src/routes/tripBudgetIntel.ts:318` |
-| GET | `/api/admin/push-retry-health` | `artifacts/api-server/src/routes/notifications.ts:590` |
+| GET | `/api/admin/push-retry-health` | `artifacts/api-server/src/routes/notifications.ts:576` |
 | GET, PUT | `/api/admin/ranking/config` | `artifacts/api-server/src/routes/adminRankingConfig.ts:113` |
 | GET | `/api/admin/ranking/debug-samples` | `artifacts/api-server/src/routes/adminRankingConfig.ts:555` |
 | GET | `/api/admin/ranking/fatigue-summary` | `artifacts/api-server/src/routes/adminRankingConfig.ts:408` |
@@ -606,15 +622,15 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/admin/venues/pending` | `artifacts/api-server/src/routes/admin.ts:376` |
 | GET | `/api/admin/venues/reported` | `artifacts/api-server/src/routes/admin.ts:438` |
 | PATCH | `/api/admin/visuals/feature-flags/:flag` | `artifacts/api-server/src/routes/adminVisuals.ts:525` |
-| POST | `/api/internal/activity-events` | `artifacts/api-server/src/routes/notifications.ts:473` |
-| POST | `/api/internal/buddy-requests/expire` | `artifacts/api-server/src/routes/rentABuddy.ts:7183` |
+| POST | `/api/internal/activity-events` | `artifacts/api-server/src/routes/notifications.ts:459` |
+| POST | `/api/internal/buddy-requests/expire` | `artifacts/api-server/src/routes/rentABuddy.ts:7186` |
 | POST | `/api/internal/deletion-requests/execute-due` | `artifacts/api-server/src/routes/profile.ts:1627` |
-| POST | `/api/internal/notifications` | `artifacts/api-server/src/routes/notifications.ts:400` |
-| POST | `/api/internal/notifications/digest` | `artifacts/api-server/src/routes/notifications.ts:454` |
-| POST | `/api/internal/notifications/expire` | `artifacts/api-server/src/routes/notifications.ts:510` |
-| POST | `/api/internal/notifications/send` | `artifacts/api-server/src/routes/notifications.ts:424` |
+| POST | `/api/internal/notifications` | `artifacts/api-server/src/routes/notifications.ts:386` |
+| POST | `/api/internal/notifications/digest` | `artifacts/api-server/src/routes/notifications.ts:440` |
+| POST | `/api/internal/notifications/expire` | `artifacts/api-server/src/routes/notifications.ts:496` |
+| POST | `/api/internal/notifications/send` | `artifacts/api-server/src/routes/notifications.ts:410` |
 | POST | `/api/rent-a-buddy/admin/bookings/:bookingId/resolve-dispute` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1800` |
-| GET | `/api/rent-a-buddy/admin/bookings/:bookingId/sensitive` | `artifacts/api-server/src/routes/rentABuddy.ts:6769` |
+| GET | `/api/rent-a-buddy/admin/bookings/:bookingId/sensitive` | `artifacts/api-server/src/routes/rentABuddy.ts:6772` |
 | GET | `/api/rent-a-buddy/admin/buddies/pending` | `artifacts/api-server/src/routes/rentABuddySpec.ts:991` |
 | GET | `/api/rent-a-buddy/admin/buddy-reports` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2162` |
 | GET, POST | `/api/rent-a-buddy/admin/category-status` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1739` |
@@ -632,7 +648,7 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/rent-a-buddy/admin/reviews` | `artifacts/api-server/src/routes/rentABuddy.ts:5342` |
 | POST | `/api/rent-a-buddy/admin/reviews/:reviewId/approve` | `artifacts/api-server/src/routes/rentABuddy.ts:5224` |
 | POST | `/api/rent-a-buddy/admin/reviews/:reviewId/reject` | `artifacts/api-server/src/routes/rentABuddy.ts:5284` |
-| POST | `/api/rent-a-buddy/admin/run-risk-scan` | `artifacts/api-server/src/routes/rentABuddy.ts:6552` |
+| POST | `/api/rent-a-buddy/admin/run-risk-scan` | `artifacts/api-server/src/routes/rentABuddy.ts:6553` |
 | GET | `/api/rent-a-buddy/admin/safety/events` | `artifacts/api-server/src/routes/rentABuddy.ts:5643` |
 | POST | `/api/rent-a-buddy/admin/users/:userId/force-full-in-app` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2689` |
 | POST | `/api/rent-a-buddy/admin/users/:userId/force-public-meetup` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2667` |

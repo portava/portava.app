@@ -85,6 +85,8 @@ function FilterBar({ active, onChange, counts }: FilterBarProps) {
         if (value !== 'all' && count === 0) return null;
         return (
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: Boolean(isActive) }}
             key={value}
             style={[f.chip, isActive && f.chipActive]}
             onPress={() => onChange(value)}
@@ -184,7 +186,10 @@ interface PinBadgeProps {
 
 function DestinationPinBadge({ label, selected, onPress }: PinBadgeProps) {
   return (
-    <Pressable onPress={onPress} hitSlop={12}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: Boolean(selected) }}
+      onPress={onPress} hitSlop={12}>
       <View style={[pin.wrap, selected && pin.selected]}>
         <MapPin size={selected ? 14 : 12} color="#fff" />
         <Text style={[pin.label, selected && pin.labelSelected]} numberOfLines={1}>
@@ -240,7 +245,7 @@ function DestinationCallout({ group, activeFilter, onClose, onOpen }: CalloutPro
       <Pressable onPress={onOpen} style={s.calloutOpen}>
         <Text style={s.calloutOpenText}>View</Text>
       </Pressable>
-      <Pressable onPress={onClose} hitSlop={8} style={s.calloutClose}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close destination details" onPress={onClose} hitSlop={8} style={s.calloutClose}>
         <Text style={s.calloutCloseText}>✕</Text>
       </Pressable>
     </View>
@@ -413,6 +418,8 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
       </Text>
       <View style={s.toggleBtns}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: Boolean(viewMode === 'list') }}
           style={[s.toggleBtn, viewMode === 'list' && s.toggleBtnActive]}
           onPress={() => setViewMode('list')}
           hitSlop={6}
@@ -423,6 +430,8 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
           </Text>
         </Pressable>
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: Boolean(viewMode === 'map') }}
           style={[s.toggleBtn, viewMode === 'map' && s.toggleBtnActive]}
           onPress={() => setViewMode('map')}
           hitSlop={6}

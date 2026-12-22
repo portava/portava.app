@@ -183,7 +183,7 @@ async function call(
   const text = await res.text();
   let parsed: any = null;
   try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
-  return { status: res.status, body: parsed };
+  return { status: res.status, body: parsed, headers: res.headers };
 }
 
 let app: App | null = null;
@@ -299,5 +299,81 @@ describe("POST /trips/:tripId/memory — one live trip Memory per trip", () => {
     assert.equal(r.body?.error, "degraded_unavailable");
     assert.equal(app.store.memories.length, 0, "no Memory may be written when the existing one could not be looked for");
     assert.equal(app.store.memory_tags.length, 0);
+  });
+});
+
+describe("Trip Memory — current tag eligibility and moderation", () => {
+  const path = `/api/trips/${TRIP}/memory`;
+  for (const status of ['invited','declined','removed']) {
+    it(`does not tag a member with status ${status}`, async () => {
+      app=await startApp();
+      app.store.trip_members[1].status=status;
+      const result=await call(app,'POST',path,OWNER);
+      assert.equal(result.status,201);
+      assert.equal(result.body.taggedCount,0);
+      assert.deepEqual(app.store.memory_tags,[]);
+    });
+  }
+  for (const [blocker_id, blocked_id] of [[OWNER,CREW],[CREW,OWNER]]) {
+    it(`does not retag when ${blocker_id} has blocked the other traveler`, async () => {
+      app=await startApp();
+      app.store.blocks.push({blocker_id,blocked_id});
+      const result=await call(app,'POST',path,OWNER);
+      assert.equal(result.status,201);
+      assert.equal(result.body.taggedCount,0);
+      assert.deepEqual(app.store.memory_tags,[]);
+    });
+  }
+  it('retains the existing member-only tag audience with legacy accepted membership', async () => {
+    app=await startApp();
+    app.store.trip_members[1].status=null;
+    for(const role of ['viewer','co_host']) app.store.trip_members.push({
+      trip_id: TRIP, role, status:'accepted', user_id:'11111111-1111-4111-8111-111111111111',
+    });
+    const result=await call(app,'POST',path,OWNER);
+    assert.equal(result.status,201);
+    assert.deepEqual(app.store.memory_tags.map(row=>row.tagged_user_id),[CREW]);
+  });
+  it('refuses before creating if block status cannot be established', async () => {
+    app=await startApp(new Set(['blocks']));
+    const result=await call(app,'POST',path,OWNER);
+    assert.equal(result.status,503);
+    assert.equal(app.store.memories.length,0);
+    assert.equal(app.store.memory_tags.length,0);
+  });
+  it('does not return or replace a moderator-removed Memory on a retry', async () => {
+    app=await startApp();
+    app.store.memories.push({id:'11111111-1111-4111-8111-111111111111',title:'Unavailable',owner_id:OWNER,trip_id:TRIP,state:'removed'});
+    const result=await call(app,'POST',path,OWNER);
+    assert.equal(result.status,403);
+    assert.equal(result.body.memory,undefined);
+    assert.equal(app.store.memories.length,1);
+    assert.equal(app.store.memory_tags.length,0);
+  });
+});
+
+describe("Trip Memory creation permission", () => {
+  const path = `/api/trips/${TRIP}/memory`;
+  it("only signals a genuinely empty trip to the current owner", async () => {
+    app = await startApp();
+    const owner = await call(app, "GET", path, OWNER);
+    assert.equal(owner.status, 404);
+    assert.equal(owner.body.reason, "trip_memory_absent");
+    const crew = await call(app, "GET", path, CREW);
+    assert.equal(crew.status, 404);
+    assert.equal(crew.body.reason, undefined);
+    app.store.trips[0].owner_id = CREW;
+    const former = await call(app, "GET", path, OWNER);
+    assert.equal(former.status, 404);
+    assert.equal(former.body.reason, undefined);
+    const denied = await call(app, "POST", path, OWNER);
+    assert.equal(denied.status, 403);
+    assert.equal(app.store.memories.length, 0);
+    const created = await call(app, "POST", path, CREW);
+    assert.equal(created.status, 201);
+    for (const response of [owner, crew, former, denied, created]) {
+      assert.match(response.headers.get("cache-control") ?? "", /private, no-store/);
+      assert.match(response.headers.get("vary") ?? "", /Authorization/i);
+    }
   });
 });

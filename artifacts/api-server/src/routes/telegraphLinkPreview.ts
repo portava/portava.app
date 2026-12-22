@@ -296,12 +296,11 @@ export function linkPreviewGetHandler() {
     if (!(await isFlagEnabled(client, "telegraph_link_previews_enabled"))) { res.json({ previews: [] }); return; }
 
     const boundOn = await historyBoundEnabled(client);
-    // Two literal column lists rather than `membershipSelect(...)` (telegraphForward.ts's reason):
-    // check:write-path-columns resolves literals only, and `visible_from_at` must not be named on a
-    // database without 2400 (bound flag OFF).
+    // Literal projections keep both the general window and the required
+    // 4329 return floor visible to check:write-path-columns.
     const members = boundOn
       ? client.from("message_thread_members").select("user_id, left_at, visible_from_at")
-      : client.from("message_thread_members").select("user_id, left_at");
+      : client.from("message_thread_members").select("user_id, left_at, trip_return_from_at");
     const { data: membership, error: membershipErr } = await members
       .eq("thread_id", threadId)
       .eq("user_id", user.id)

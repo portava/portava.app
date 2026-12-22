@@ -41,7 +41,7 @@ export type ReportTargetAccess =
 async function readMembership(sc: any, threadId: string, userId: string, boundOn: boolean) {
   const q = boundOn
     ? sc.from("message_thread_members").select("user_id, left_at, visible_from_at")
-    : sc.from("message_thread_members").select("user_id, left_at");
+    : sc.from("message_thread_members").select("user_id, left_at, trip_return_from_at");
   return q.eq("thread_id", threadId).eq("user_id", userId).maybeSingle();
 }
 

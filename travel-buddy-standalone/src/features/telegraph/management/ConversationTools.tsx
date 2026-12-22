@@ -93,6 +93,22 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
     } catch { if (owner.isCurrent()) setError('Connection interrupted. Try again.'); }
     finally { if (ownerRef.current === owner) { busyRef.current = false; if (owner.isCurrent()) setBusy(false); } }
   }
+  // A forward is confirmed only by an acknowledgement naming a message and the
+  // very conversation the person chose. Anything else stays on the picker; the
+  // request id is kept, so a retry cannot send a second copy.
+  function confirmForward(thread: ThreadSummary, receipt: { id?: unknown; threadId?: unknown } | null | undefined) {
+    if (typeof receipt?.id !== 'string' || !receipt.id.trim() || receipt.threadId !== thread.id) {
+      setError('The forward could not be confirmed. Check the conversation before trying again.');
+      return;
+    }
+    // Context comes only from the selected row, and only the field its own type owns.
+    const contextId = thread.threadType === 'trip' && thread.tripId && !thread.circleOwnerId ? thread.tripId
+      : thread.threadType === 'circle' && thread.circleOwnerId && !thread.tripId ? thread.circleOwnerId : undefined;
+    setNotice('Message forwarded.');
+    router.replace({ pathname: '/messages/[id]', params: { id: thread.id, threadType: thread.threadType, title: thread.title ?? undefined,
+      otherUserId: thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking' ? thread.otherMembers[0]?.id : undefined,
+      ...(contextId ? { contextId } : {}), ...(thread.mutedAt ? { muted: '1' } : {}) } } as never);
+  }
   const text = { color: p.recvText };
   const secondary = { color: p.mute };
   function button(label: string, onPress: () => void, disabled = false, key = label) {
@@ -129,7 +145,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       </>}
       {!loading && mode === 'forward' && <>
         <Text style={[s.body, secondary]}>Choose a conversation. The original message’s forwarding and access rules still apply.</Text>
-        {threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').map((thread) => button(thread.title ?? (thread.otherMembers.map((member) => member.name || member.handle).join(', ') || 'Conversation'), () => void run((owner) => forwardThreadMessage(thread.id, messageId ?? '', owner, forwardRequestId(thread.id)), () => { setNotice('Message forwarded.'); router.replace({ pathname: '/messages/[id]', params: { id: thread.id, threadType: thread.threadType, title: thread.title ?? undefined, otherUserId: thread.threadType === 'direct' ? thread.otherMembers[0]?.id : undefined } } as never); }), !messageId, thread.id))}
+        {threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').map((thread) => button(thread.title ?? (thread.otherMembers.map((member) => member.name || member.handle).join(', ') || 'Conversation'), () => void run((owner) => forwardThreadMessage(thread.id, messageId ?? '', owner, forwardRequestId(thread.id)), (receipt) => confirmForward(thread, receipt)), !messageId, thread.id))}
         {!error && threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').length === 0 && <Text style={secondary}>No eligible conversations. Start a chat first.</Text>}
       </>}
       {!loading && mode === 'permission' && <>

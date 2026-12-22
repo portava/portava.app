@@ -31,6 +31,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { router } from 'expo-router';
+import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
@@ -141,7 +142,7 @@ function Chip({ label }: { label: string }) {
   );
 }
 
-function FeaturedJourney({ journey }: { journey: JourneyProjection }) {
+function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; selected?: boolean }) {
   const range = dateRange(journey);
   const place = placeLabel(journey);
   const route = deriveRoute(journey);
@@ -151,10 +152,10 @@ function FeaturedJourney({ journey }: { journey: JourneyProjection }) {
   const recommendations = journey.recommendations ?? [];
 
   return (
-    <View style={s.featuredCard} accessibilityLabel={`Featured journey: ${journey.title}`}>
+    <View style={s.featuredCard} accessibilityLabel={`${selected ? 'Selected' : 'Featured'} journey: ${journey.title}`}>
       <View style={s.featuredBadge}>
         <Star size={icon.s14} color={color.warn} />
-        <Text style={s.featuredBadgeText}>Featured Journey</Text>
+        <Text style={s.featuredBadgeText}>{selected ? 'Selected Journey' : 'Featured Journey'}</Text>
       </View>
 
       <Text style={s.featuredTitle}>{journey.title}</Text>
@@ -434,14 +435,21 @@ function EmptyView() {
 export interface JourneysScreenProps {
   /** The traveler whose journeys to show (a UUID or @handle). Omitted → owner's own. */
   targetUserId?: string | null;
+  focusTripId?: string | null;
   /** Test seam: inject a prebuilt projection to bypass the data hook. */
   journeysOverride?: JourneysProjection;
   /** Test seam: force the restricted (blocked/unavailable) state. */
   restrictedOverride?: boolean;
 }
 
-export default function JourneysScreen({
+export default function JourneysScreen(props: JourneysScreenProps = {}) {
+  const viewer = usePrivateSurfaceKey();
+  return <JourneyContent key={JSON.stringify([viewer, props.targetUserId])} {...props} />;
+}
+
+function JourneyContent({
   targetUserId,
+  focusTripId,
   journeysOverride,
   restrictedOverride,
 }: JourneysScreenProps = {}) {
@@ -453,7 +461,19 @@ export default function JourneysScreen({
   const loading = journeysOverride ? false : hook.loading;
   const error = journeysOverride ? null : hook.error;
 
-  const featured = journeys?.featured ?? null;
+  // Match only rows returned for this viewer. A link supplies no authority.
+  const featured = useMemo(() => {
+    if (!focusTripId || journeys?.featured?.tripId === focusTripId) return journeys?.featured ?? null;
+    for (const year of journeys?.years ?? []) {
+      for (const country of year.countries) {
+        for (const city of country.cities) {
+          const match = city.journeys.find(j => j.tripId === focusTripId);
+          if (match) return match;
+        }
+      }
+    }
+    return null;
+  }, [journeys, focusTripId]);
   const isEmpty = useMemo(
     () => !journeys || (journeys.totalJourneys === 0 && journeys.years.length === 0),
     [journeys],
@@ -512,7 +532,8 @@ export default function JourneysScreen({
               </Text>
             </View>
 
-            {featured ? <FeaturedJourney journey={featured} /> : null}
+            {featured ? <FeaturedJourney journey={featured} selected={!!focusTripId} /> :
+              focusTripId ? <Text accessibilityRole="alert" style={s.centerText}>This journey is unavailable.</Text> : null}
 
             {journeys ? <Hierarchy journeys={journeys} /> : null}
           </>

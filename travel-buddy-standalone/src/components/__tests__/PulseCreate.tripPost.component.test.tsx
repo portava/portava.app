@@ -33,18 +33,7 @@ jest.mock('../ui/KeyboardSafeView.tsx', () => ({
   KeyboardSafeView: ({ children }: any) => children,
 }));
 
-// NOTE: intentionally exhaustive — a plain text field standing in for the mention editor.
-jest.mock('../MentionInput.tsx', () => {
-  const R = require('react');
-  const { TextInput } = require('react-native');
-  return {
-    MentionInput: R.forwardRef((props: any, _ref: unknown) =>
-      R.createElement(TextInput, { testID: 'composer-text', value: props.value, onChangeText: props.onChangeText })),
-  };
-});
-
-// NOTE: intentionally exhaustive — the suggestion list renders nothing here.
-jest.mock('../MentionSuggestionList.tsx', () => ({ MentionSuggestionList: () => null }));
+import * as tagging from '../../services/tagging.ts';
 // NOTE: intentionally exhaustive — the place picker is a full modal.
 jest.mock('../selectors/GlobalPlacePicker.tsx', () => ({ GlobalPlacePicker: () => null }));
 // NOTE: intentionally exhaustive — the highlight composer is a separate flow.
@@ -65,8 +54,8 @@ import { UnifiedPostComposer } from '../PulseCreate.tsx';
 
 async function postUpdate(view: Awaited<ReturnType<typeof render>>) {
   fireEvent.press(view.getByText('Post Update'));
-  await waitFor(() => expect(view.getByTestId('composer-text')).toBeTruthy());
-  await act(async () => { fireEvent.changeText(view.getByTestId('composer-text'), 'Ferry at 9'); });
+  await waitFor(() => expect(view.getByPlaceholderText('Share a tip, story, or update…')).toBeTruthy());
+  await act(async () => { fireEvent.changeText(view.getByPlaceholderText('Share a tip, story, or update…'), 'Ferry at 9'); });
   await act(async () => { fireEvent.press(view.getAllByText('Post Update').slice(-1)[0]!); });
   await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
   return mockCreate.mock.calls[0]![0] as Record<string, unknown>;
@@ -93,12 +82,64 @@ describe('posting to a trip', () => {
   it('opens a shared link as an editable profile draft and only publishes on submit', async () => {
     const link = 'https://rumazi.com/posts/11111111-1111-4111-8111-111111111111';
     const view = await render(<UnifiedPostComposer onClose={() => {}} initialText={link} />);
-    expect(view.getByTestId('composer-text').props.value).toBe(link);
+    expect(view.getByPlaceholderText('Share a tip, story, or update…').props.value).toBe(link);
     expect(mockCreate).not.toHaveBeenCalled();
-    await fireEvent.changeText(view.getByTestId('composer-text'), `Worth a visit\n${link}`);
+    await fireEvent.changeText(view.getByPlaceholderText('Share a tip, story, or update…'), `Worth a visit\n${link}`);
     await fireEvent.press(view.getAllByText('Post Update').slice(-1)[0]!);
     await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
     expect(mockCreate.mock.calls[0]![0]).toMatchObject({ content: `Worth a visit\n${link}` });
     expect((mockCreate.mock.calls[0]![0] as Record<string, unknown>).tripId).toBeUndefined();
   });
+});
+
+it('posts the two selected occurrences after trimming and editing the beginning', async () => {
+  const event = { type: 'event' as const, id: '33333333-3333-4333-8333-000000000001', name: 'Harbor 1' };
+  const place = { type: 'place' as const, id: '33333333-3333-4333-8333-000000000002', name: 'Community 2' };
+  const fetch = jest.spyOn(tagging, 'fetchMentionSuggestions').mockResolvedValueOnce([event]).mockResolvedValueOnce([place]);
+  try {
+    mockCreate.mockClear();
+    const view = await render(<UnifiedPostComposer onClose={() => {}} />);
+    await fireEvent.press(view.getByText('Post Update'));
+    const input = () => view.getByPlaceholderText('Share a tip, story, or update…');
+    for (const [caption, choice] of [['@Har', 'Harbor 1'], ['@Harbor 1 by @Com', 'Community 2']] as const) {
+      await fireEvent.changeText(input(), caption);
+      await fireEvent.press(await view.findByText(choice));
+    }
+    expect(input().props.value).toBe('@Harbor 1 by @Community 2 ');
+    await fireEvent.changeText(input(), '   🌅 ' + input().props.value);
+    await fireEvent.press(view.getAllByText('Post Update').slice(-1)[0]!);
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    expect(mockCreate.mock.calls[0]![0]).toMatchObject({
+      content: '🌅 @Harbor 1 by @Community 2',
+      entityMentions: [{ type: 'event', id: event.id, startChar: 3, endChar: 12 },
+        { type: 'place', id: place.id, startChar: 16, endChar: 28 }],
+    });
+  } finally { fetch.mockRestore(); }
+});
+
+it('retains the same selection and publication key when retrying a post after reopening the draft', async () => {
+  const event = { type: 'event' as const, id: '33333333-3333-4333-8333-000000000001', name: 'Harbor 1' };
+  const suggestions = jest.spyOn(tagging, 'fetchMentionSuggestions').mockResolvedValueOnce([event]);
+  try {
+    mockCreate.mockClear();
+    mockCreate.mockResolvedValueOnce({ ok: false, data: null, message: 'Response lost' } as any);
+    const first = await render(<UnifiedPostComposer onClose={jest.fn()} />);
+    await fireEvent.press(first.getByText('Post Update'));
+    const title = 'Share a tip, story, or update…';
+    await fireEvent.changeText(first.getByPlaceholderText(title), '@Har');
+    await fireEvent.press(await first.findByText('Harbor 1'));
+    await fireEvent.press(first.getAllByText('Post Update').slice(-1)[0]!);
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    const payload = mockCreate.mock.calls[0]![0] as Record<string, unknown>;
+    expect(payload).toMatchObject({ composerPublicationOperationId: expect.any(String),
+      entityMentions: [{ type: 'event', id: event.id, startChar: 0, endChar: 9 }] });
+    await first.unmount();
+    const second = await render(<UnifiedPostComposer onClose={jest.fn()} />);
+    await waitFor(() => expect(second.getByPlaceholderText(title).props.value).toBe('@Harbor 1 '));
+    await fireEvent.press(second.getAllByText('Post Update').slice(-1)[0]!);
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+    expect(mockCreate.mock.calls[1]![0]).toMatchObject({ composerPublicationOperationId: payload.composerPublicationOperationId,
+      entityMentions: payload.entityMentions });
+    expect(suggestions).toHaveBeenCalledTimes(1);
+  } finally { suggestions.mockRestore(); }
 });

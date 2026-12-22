@@ -503,11 +503,15 @@ async function detectMutualReviewRings(
 ): Promise<DetectorOutcome> {
   const flags: AbuseFlag[] = [];
   try {
-    const since = new Date(Date.now() - RING_WINDOW_DAYS * 24 * 60 * 60 * 1_000).toISOString();
+    const evaluatedAt = Date.now();
+    const since = new Date(evaluatedAt - RING_WINDOW_DAYS * 24 * 60 * 60 * 1_000).toISOString();
     const q = db
       .from("rent_buddy_reviews")
       .select("reviewer_id, reviewee_id, rating, created_at")
       .eq("rating", 5)
+      .eq("is_public", true)
+      .in("moderation_status", ["approved", "auto_approved"])
+      .lte("blind_until", new Date(evaluatedAt).toISOString())
       .gte("created_at", since);
 
     if (userId) q.or(`reviewer_id.eq.${userId},reviewee_id.eq.${userId}`);
@@ -566,7 +570,8 @@ async function detectBookingLoops(
 ): Promise<DetectorOutcome> {
   const flags: AbuseFlag[] = [];
   try {
-    const since = new Date(Date.now() - BOOKING_LOOP_WINDOW_DAYS * 24 * 60 * 60 * 1_000).toISOString();
+    const evaluatedAt = Date.now();
+    const since = new Date(evaluatedAt - BOOKING_LOOP_WINDOW_DAYS * 24 * 60 * 60 * 1_000).toISOString();
     // rent_buddy_bookings has no rating column — ratings live on
     // rent_buddy_reviews (keyed by booking_id). Fetch bookings and 5★
     // reviews separately, then count only bookings with a 5★ review.
@@ -589,6 +594,9 @@ async function detectBookingLoops(
       .from("rent_buddy_reviews")
       .select("booking_id, rating")
       .eq("rating", 5)
+      .eq("is_public", true)
+      .in("moderation_status", ["approved", "auto_approved"])
+      .lte("blind_until", new Date(evaluatedAt).toISOString())
       .gte("created_at", since);
     if (reviewErr) return failed("booking_loop", reviewErr.message);
     const fiveStarBookingIds = new Set(

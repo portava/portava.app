@@ -39,6 +39,13 @@ import { verifiedPlacePhotoKey, foursquarePhotoUrl } from "../lib/placePhotoIden
 const router = Router();
 const logger = rootLogger.child({ route: "places" });
 
+// The response reason helps the client distinguish refusal from no results.
+// A provider can also echo free text in that field. Log only known categories.
+function googleLogReason(reason: string): string {
+  return /^google_places_new_(?:service_disabled|api_key_invalid|invalid_argument|permission_denied|resource_exhausted|unavailable|not_found|http_[1-5][0-9]{2})$/.test(reason)
+    ? reason : "google_places_new_other";
+}
+
 /** In-process rate limiter for Nominatim (1 req/sec per TOS) */
 let nominatimLastCall = 0;
 async function nominatimRateLimit() {
@@ -295,7 +302,7 @@ router.get("/places/search", async (req, res) => {
     setSearchCached(cacheKey, places);
     res.json({ places });
   } catch (err) {
-    logger.warn({ err, q }, "place search failed — returning empty");
+    logger.warn({ err, qLength: q.length }, "place search failed — returning empty");
     res.json({ places: [] });
   }
 });
@@ -337,7 +344,7 @@ async function runUniversalSearch(
       : Promise.resolve([] as any[]),
   ]);
 
-  if (nom.status === "rejected") logger.warn({ err: nom.reason, q }, "nominatim search failed");
+  if (nom.status === "rejected") logger.warn({ err: nom.reason, qLength: q.length }, "nominatim search failed");
   const nomPlaces =
     nom.status === "fulfilled" && Array.isArray(nom.value) ? nom.value.map(normalizeNominatim) : [];
   const fsqPlaces = fsq.status === "fulfilled" ? fsq.value : [];
@@ -489,7 +496,7 @@ router.get("/places/google-autocomplete", async (req, res) => {
   );
   if (!rate.allowed) {
     logger.warn(
-      { rateKey, retryAfterMs: rate.retryAfterMs, limit: GOOGLE_AUTOCOMPLETE_LIMIT },
+      { retryAfterMs: rate.retryAfterMs, limit: GOOGLE_AUTOCOMPLETE_LIMIT },
       "google autocomplete rate limit hit",
     );
     // Same shape as every other failure on this route: 200 with a machine
@@ -530,13 +537,7 @@ router.get("/places/google-autocomplete", async (req, res) => {
         logger.warn(
           {
             httpStatus: gRes.status,
-            reason,
-            // Google puts the actionable sentence here, including which API to
-            // enable and where.
-            message: (errBody as any)?.error?.message as string | undefined,
-            activationUrl: (errBody as any)?.error?.details?.find(
-              (d: any) => typeof d?.metadata?.activationUrl === "string",
-            )?.metadata?.activationUrl as string | undefined,
+            reason: googleLogReason(reason),
           },
           "Google Places (New) Autocomplete failed",
         );
@@ -578,7 +579,7 @@ router.get("/places/google-autocomplete", async (req, res) => {
 
     return { places };
     } catch (err) {
-      logger.warn({ err, input }, "Google Places (New) Autocomplete failed — returning empty");
+      logger.warn({ err, inputLength: input.length }, "Google Places (New) Autocomplete failed — returning empty");
       return { places: [], reason: "request_failed" };
     }
   })().finally(() => inFlightGoogleAutocomplete.delete(cacheKey));
@@ -667,9 +668,7 @@ router.get("/places/google-details", async (req, res) => {
         logger.warn(
           {
             httpStatus: gRes.status,
-            reason,
-            message: (errBody as any)?.error?.message as string | undefined,
-            placeId,
+            reason: googleLogReason(reason),
           },
           "Google Places (New) Place Details failed",
         );
@@ -696,7 +695,7 @@ router.get("/places/google-details", async (req, res) => {
       },
     });
   } catch (err) {
-    logger.warn({ err, placeId }, "Google Places (New) Place Details failed");
+    logger.warn({ err }, "Google Places (New) Place Details failed");
     res.json({ details: null, reason: "request_failed" });
   }
 });
@@ -767,7 +766,7 @@ router.get("/places/photo/media", async (req, res) => {
     res.setHeader("Cache-Control", "public, max-age=604800, immutable");
     res.send(buf);
   } catch (err) {
-    logger.warn({ err, ref }, "Google photo media proxy failed");
+    logger.warn({ err }, "Google photo media proxy failed");
     res.status(502).json({ error: "upstream_error" });
   }
 });
@@ -851,7 +850,7 @@ router.get("/places/photo", async (req, res) => {
       if (reason === "SERVICE_DISABLED" && Date.now() - GOOGLE_PHOTO_DISABLED_LOGGED.at > 10 * 60 * 1000) {
         GOOGLE_PHOTO_DISABLED_LOGGED.at = Date.now();
         logger.warn(
-          { reason, activationUrl: errBody?.error?.details?.[0]?.metadata?.activationUrl },
+          { reason, httpStatus: gRes.status },
           "Places API (New) is disabled on this Google Cloud project — enable it to get real Discovery place photos",
         );
       }
@@ -891,7 +890,7 @@ router.get("/places/photo", async (req, res) => {
 
     res.json({ photoUrl, source: "google" });
   } catch (err) {
-    logger.warn({ err, name }, "Google Places (New) photo lookup failed");
+    logger.warn({ err }, "Google Places (New) photo lookup failed");
     res.json({ photoUrl: null, reason: "request_failed" });
   }
 });
@@ -1153,7 +1152,7 @@ router.get("/places/fsq-photo", async (req, res) => {
       // Positive result — verified loadable photo URL, cache for 24 h.
       return { photoUrl, cacheable: true };
     } catch (err) {
-      logger.warn({ err, name }, "Foursquare photo proxy lookup failed");
+      logger.warn({ err }, "Foursquare photo proxy lookup failed");
       return { photoUrl: null, reason: "request_failed", cacheable: false };
     } finally {
       fsqPhotoInFlight.delete(cKey);
@@ -1374,7 +1373,7 @@ router.get("/places/nearby-venue", async (req, res) => {
     }
 
     if (!fsqRes.ok) {
-      logger.warn({ status: fsqRes.status, lat, lng }, "nearby-venue FSQ lookup failed");
+      logger.warn({ status: fsqRes.status }, "nearby-venue FSQ lookup failed");
       nearbyVenueCache.set(cacheKey, { venue: null, cachedAt: nowMs });
       res.json({ venue: null });
       return;
@@ -1399,7 +1398,7 @@ router.get("/places/nearby-venue", async (req, res) => {
     nearbyVenueCache.set(cacheKey, { venue, cachedAt: nowMs });
     res.json({ venue });
   } catch (err) {
-    logger.warn({ err, lat, lng }, "nearby-venue lookup error");
+    logger.warn({ err }, "nearby-venue lookup error");
     nearbyVenueCache.set(cacheKey, { venue: null, cachedAt: nowMs });
     res.json({ venue: null });
   }

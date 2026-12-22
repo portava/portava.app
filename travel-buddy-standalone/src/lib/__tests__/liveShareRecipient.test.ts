@@ -12,7 +12,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyRecipientResponse, liveShareNoticeCopy } from '../liveShareRecipient.ts';
+import { areaAgeCopy, classifyRecipientResponse, liveShareNoticeCopy } from '../liveShareRecipient.ts';
 
 const share = {
   shareId: 's1', status: 'active', sharingUserName: 'Ana', approximateArea: 'Lisbon, Portugal',
@@ -64,5 +64,26 @@ describe('liveShareNoticeCopy — what the sharer is told', () => {
       assert.match(copy, /Ana wasn't notified/);
       assert.doesNotMatch(copy, /block/i);
     }
+  });
+});
+
+describe('areaAgeCopy', () => {
+  const now = Date.parse('2026-10-01T18:00:00Z');
+  const aged = (minutes: number | null, areaFreshness?: 'LIVE' | 'RECENT' | 'LAST_KNOWN' | 'OFFLINE') => areaAgeCopy({
+    ...share, status: 'active', areaStatus: 'known', areaFreshness,
+    areaObservedAt: minutes === null ? null : new Date(now - minutes * 60_000).toISOString(),
+  }, now);
+  it('a current area carries no label; an older one says how old, and when it is no longer live', () => {
+    assert.equal(aged(5, 'LIVE'), null);
+    assert.equal(aged(30, 'RECENT'), 'Seen here 30 min ago');
+    assert.equal(aged(180, 'LAST_KNOWN'), 'Last seen here 3 hr ago · not a live location');
+    assert.equal(aged(3 * 1440, 'LAST_KNOWN'), 'Last seen here 3 days ago · not a live location');
+  });
+  it('a card left open ages: the label follows the clock, not the class the server answered with', () => {
+    assert.equal(aged(61, 'LIVE'), 'Last seen here 1 hr ago · not a live location');
+  });
+  it('a city the phone never confirmed is not a live location; an older server makes no claim', () => {
+    assert.match(aged(null, 'OFFLINE') ?? '', /Not a live location/);
+    assert.equal(aged(null), null);
   });
 });

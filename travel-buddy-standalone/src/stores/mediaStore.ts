@@ -27,6 +27,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { captureObservedOwnerSnapshot, type MessagingOwnerRequest } from '../services/observedOwnerSnapshot.ts';
+import { captureGridAudience } from '../lib/viewerContext.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -77,6 +79,7 @@ interface AllModeState {
   watch: MediaModeState;
   grid: MediaModeState;
   gems: GemsModeState; world?: MediaModeState;
+  gemsOwner?: MessagingOwnerRequest;
 }
 
 const makeAllModeState = (): AllModeState => ({
@@ -87,7 +90,15 @@ const makeAllModeState = (): AllModeState => ({
 
 // ── Context ───────────────────────────────────────────────────────────────────
 
+type PreferenceSource = 'post' | 'gem';
+interface Dismissals {
+  owner: MessagingOwnerRequest;
+  ids: ReadonlySet<string>;
+}
+
 interface MediaStoreContextValue {
+  dismissals?: Dismissals;
+  dismissMedia: (owner: MessagingOwnerRequest, source: PreferenceSource, id: string) => void;
   selectedMode: MediaMode;
   /** Switch to a different mode. Persists to AsyncStorage. */
   setMode: (mode: MediaMode) => void;
@@ -103,6 +114,7 @@ interface MediaStoreContextValue {
 
 const MediaStoreContext = createContext<MediaStoreContextValue>({
   selectedMode: 'watch',
+  dismissMedia: () => {},
   setMode: () => {},
   getModeState: () => DEFAULT_MODE_STATE,
   setModeState: () => {},
@@ -205,13 +217,17 @@ export function MediaStoreProvider({
     AsyncStorage.setItem(STORAGE_KEY, mode).catch(() => {});
   }, []);
 
+  const gridAudience = useRef<ReturnType<typeof captureGridAudience> | null>(null);
   const getModeState = useCallback(
-    (mode: MediaMode): MediaModeState => modeStates[mode] ?? DEFAULT_MODE_STATE,
+    (mode: MediaMode): MediaModeState =>
+      (mode === 'grid' && !gridAudience.current?.()) || (mode === 'gems' && !modeStates.gemsOwner?.isCurrent())
+        ? DEFAULT_MODE_STATE : modeStates[mode] ?? DEFAULT_MODE_STATE,
     [modeStates],
   );
 
   const setModeState = useCallback(
     (mode: MediaMode, partial: Partial<MediaModeState>) => {
+      if (mode === 'grid') gridAudience.current = captureGridAudience();
       setModeStates((prev) => ({
         ...prev,
         [mode]: { ...prev[mode], ...partial },
@@ -221,23 +237,37 @@ export function MediaStoreProvider({
   );
 
   const getGemsModeState = useCallback(
-    (): GemsModeState => modeStates.gems,
+    (): GemsModeState => modeStates.gemsOwner?.isCurrent() ? modeStates.gems : DEFAULT_GEMS_STATE,
     [modeStates],
   );
 
   const setGemsModeState = useCallback(
     (partial: Partial<GemsModeState>) => {
-      setModeStates((prev) => ({
-        ...prev,
-        gems: { ...prev.gems, ...partial },
+      const owner = captureObservedOwnerSnapshot();
+      if (!owner) return;
+      setModeStates(prev => !owner.isCurrent() ? prev : ({
+        ...prev, gemsOwner: owner,
+        gems: { ...(prev.gemsOwner?.isCurrent() ? prev.gems : DEFAULT_GEMS_STATE), ...partial },
       }));
     },
     [],
   );
 
+  // A post receipt protects against retained and in-flight pages. Gem
+  // dismissals last only for this viewer's Media session. Never persist either.
+  const [dismissals, setDismissals] = useState<Dismissals>();
+  const dismissMedia = useCallback((owner: MessagingOwnerRequest, source: PreferenceSource, id: string) => {
+    setDismissals(previous => {
+      if (!owner.isCurrent()) return previous;
+      const ids = new Set(previous?.owner.isCurrent() ? previous.ids : []);
+      ids.add(`${source}:${id}`);
+      return { owner, ids };
+    });
+  }, []);
+
   const value = useMemo<MediaStoreContextValue>(
-    () => ({ selectedMode, setMode, getModeState, setModeState, getGemsModeState, setGemsModeState, restored }),
-    [selectedMode, setMode, getModeState, setModeState, getGemsModeState, setGemsModeState, restored],
+    () => ({ dismissals, dismissMedia, selectedMode, setMode, getModeState, setModeState, getGemsModeState, setGemsModeState, restored }),
+    [dismissals, dismissMedia, selectedMode, setMode, getModeState, setModeState, getGemsModeState, setGemsModeState, restored],
   );
 
   return (
@@ -249,4 +279,16 @@ export function MediaStoreProvider({
 
 export function useMediaStore(): MediaStoreContextValue {
   return useContext(MediaStoreContext);
+}
+
+/** Keep the original row identities, page cursors and order for the visible remainder. */
+export function useVisibleMedia<T extends { id: string; gemId?: string | null }>(
+  source: PreferenceSource, items: T[],
+): T[] {
+  const { dismissals } = useMediaStore();
+  const ids = dismissals?.owner.isCurrent() ? dismissals.ids : undefined;
+  return useMemo(() => {
+    if (!ids) return items;
+    return items.filter(item => !ids.has(`${source}:${source === 'gem' ? item.gemId ?? item.id : item.id}`));
+  }, [ids, source, items]);
 }

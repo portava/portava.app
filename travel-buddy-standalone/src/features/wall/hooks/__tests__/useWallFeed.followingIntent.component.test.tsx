@@ -20,7 +20,7 @@ jest.mock('../../services/wallApi', () => ({
   fetchWall: jest.fn(),
 }));
 
-const fetchWallMock = fetchWall as jest.Mock;
+const fetchWallMock = jest.mocked(fetchWall);
 
 function okResult(mode: WallMode): FetchWallResult {
   return {
@@ -29,7 +29,7 @@ function okResult(mode: WallMode): FetchWallResult {
     data: {
       mode,
       liveForYou: [],
-      items: [] as never,
+      items: [],
       caughtUp: false,
       generatedAt: '2026-01-01T00:00:00.000Z',
     },
@@ -67,7 +67,72 @@ describe('useWallFeed — intent steer is For You only', () => {
 
     // A new steer in Following resolves to the same effective value (null), so no
     // new session/fetch is started — the trust anchor is never re-ordered.
-    await act(async () => { rerender({ intent: 'nightlife' }); });
+    await rerender({ intent: 'nightlife' });
     expect(fetchWallMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('returning from a Roam detail', () => {
+  const page = (ids: string[], nextCursor?: string): FetchWallResult => ({
+    ok: true,
+    degraded: false,
+    data: {
+      mode: 'following',
+      liveForYou: [],
+      items: ids.map((id) => ({
+        canonicalObjectId: id,
+        projectionId: id,
+        objectType: 'shared_moment',
+        publishedAt: '2026-01-01T00:00:00Z',
+        visibility: 'public',
+        actions: [],
+      })),
+      generatedAt: '2026-01-01T00:00:00Z',
+      resumeCursor: 'signed-start',
+      nextCursor,
+    },
+  });
+  it('walks the signed session again before revealing the previously loaded pages', async () => {
+    fetchWallMock
+      .mockResolvedValueOnce(page(['old', 'revoked'], 'old-next'))
+      .mockResolvedValueOnce(page(['later']))
+      .mockResolvedValueOnce(page(['old', 'later'], 'new-next'))
+      .mockResolvedValueOnce(page(['last']));
+    const { result, rerender } = await renderHook(
+      ({ visible }: { visible: boolean }) => useWallFeed('following', null, visible),
+      { initialProps: { visible: true } },
+    );
+    await waitFor(() => expect(result.current.items).toHaveLength(2));
+    await act(async () => result.current.loadMore());
+    await waitFor(() => expect(result.current.items).toHaveLength(3));
+    await act(async () => rerender({ visible: false }));
+    expect(result.current.restoring).toBe(true);
+    await act(async () => rerender({ visible: true }));
+    await waitFor(() => expect(result.current.restoring).toBe(false));
+    expect(result.current.items.map((p) => p.canonicalObjectId)).toEqual([
+      'old',
+      'later',
+      'last',
+    ]);
+    expect(fetchWallMock.mock.calls.map(([arg]) => arg.cursor)).toEqual([
+      null,
+      'old-next',
+      'signed-start',
+      'new-next',
+    ]);
+  });
+  it('withdraws previously shown content when current access cannot be checked', async () => {
+    fetchWallMock
+      .mockResolvedValueOnce(page(['restricted']))
+      .mockResolvedValueOnce({ ok: false, error: 'unavailable' });
+    const { result, rerender } = await renderHook(
+      ({ visible }: { visible: boolean }) => useWallFeed('following', null, visible),
+      { initialProps: { visible: true } },
+    );
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    await act(async () => rerender({ visible: false }));
+    await act(async () => rerender({ visible: true }));
+    await waitFor(() => expect(result.current.items).toHaveLength(0));
+    expect(result.current.error).toBe('unavailable');
   });
 });

@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MapPin, Plane, CalendarClock, Bookmark, Sparkles } from 'lucide-react-native';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
+import { ReminderSession } from '../../src/components/ReminderSession.tsx';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import { createReminder, type ReminderTargetType } from '../../src/services/reminders.ts';
@@ -42,10 +43,14 @@ function combineDateAndTime(date: Date, time: Date): Date {
 }
 
 export default function NewReminderScreen() {
+  return <ReminderSession>{current => <OpenedScreen current={current} />}</ReminderSession>;
+}
+
+function OpenedScreen({ current }: { current: () => boolean }) {
   const insets = useSafeAreaInsets();
   const { isAuthed, configured } = useSession();
   const params = useLocalSearchParams<{
-    targetType?: string; targetId?: string; tripId?: string; targetLabel?: string;
+    targetType?: string; targetId?: string; tripId?: string; targetLabel?: string; savedPlaceKind?: string;
   }>();
 
   const presetTargetType = (params.targetType as ReminderTargetType | undefined) ?? null;
@@ -53,6 +58,8 @@ export default function NewReminderScreen() {
   const [targetType, setTargetType] = useState<ReminderTargetType>(presetTargetType ?? 'custom');
   const [targetId, setTargetId] = useState<string | null>(params.targetId ?? null);
   const [tripId, setTripId] = useState<string | null>(params.tripId ?? null);
+  const [savedPlaceKind, setSavedPlaceKind] = useState<'hidden_gem' | 'place' | undefined>(
+    params.savedPlaceKind === 'hidden_gem' || params.savedPlaceKind === 'place' ? params.savedPlaceKind : undefined);
   const [targetLabel, setTargetLabel] = useState<string | null>(params.targetLabel ?? null);
 
   const [title, setTitle] = useState(params.targetLabel ?? '');
@@ -72,7 +79,7 @@ export default function NewReminderScreen() {
   const locked = !!presetTargetType; // came in preselected from a contextual entry point
 
   useEffect(() => {
-    if (locked) return;
+    if (!current() || locked) return;
     if (targetType === 'trip' || targetType === 'plan_item') {
       setTripsLoading(true);
       listMyTrips().then(setTrips).catch(() => setTrips([])).finally(() => setTripsLoading(false));
@@ -81,7 +88,7 @@ export default function NewReminderScreen() {
       setPlacesLoading(true);
       listSaved().then(setPlaces).catch(() => setPlaces([])).finally(() => setPlacesLoading(false));
     }
-  }, [targetType, locked]);
+  }, [targetType, locked, current]);
 
   const loadPlanItems = useCallback((forTripId: string) => {
     setPlanItemsLoading(true);
@@ -96,6 +103,7 @@ export default function NewReminderScreen() {
     setTargetId(null);
     setTripId(null);
     setTargetLabel(null);
+    setSavedPlaceKind(undefined);
     setPlanItems([]);
   }
 
@@ -120,11 +128,14 @@ export default function NewReminderScreen() {
 
   function selectPlace(place: BookmarkedPlace) {
     setTargetId(place.id);
+    setSavedPlaceKind(place.type === 'hidden_gem' ? 'hidden_gem' : 'place');
     setTargetLabel(place.name);
     if (!title) setTitle(place.name);
   }
 
+  const creating = React.useRef(false);
   async function handleCreate() {
+    if (!current() || saving || creating.current) return;
     if (!title.trim()) {
       Alert.alert('Add a title', 'Give this reminder a title first.');
       return;
@@ -147,9 +158,10 @@ export default function NewReminderScreen() {
       return;
     }
 
+    creating.current = true;
     setSaving(true);
     try {
-      await createReminder({
+      const saved = await createReminder({
         title: title.trim(),
         note: note.trim() || null,
         remindAt: remindAt.toISOString(),
@@ -157,12 +169,19 @@ export default function NewReminderScreen() {
         targetId,
         tripId: targetType === 'plan_item' ? tripId : null,
         targetLabel,
+        ...(savedPlaceKind ? { savedPlaceKind } : {}),
       });
+      if (!current()) return;
+      if (!saved.notificationId) {
+        Alert.alert('Reminder saved without an alert', 'Check notification permissions and choose a future time.');
+      }
       router.back();
-    } catch (e: any) {
-      Alert.alert('Could not create reminder', e?.message ?? 'Something went wrong.');
-    } finally {
-      setSaving(false);
+    } catch {
+      creating.current = false;
+      if (current()) {
+        setSaving(false);
+        Alert.alert('Could not create reminder', 'Check your reminders before trying again.');
+      }
     }
   }
 
@@ -325,7 +344,7 @@ export default function NewReminderScreen() {
         <DatePickerField value={time} onChange={setTime} placeholder="Pick a time" mode="time" />
 
         <Text style={styles.disclaimer}>
-          This reminder lives on this device only. It won't sync to your other devices or survive a reinstall.
+          This reminder lives on this device only. Alerts hide your title and notes. Reinstalling the app removes your reminders.
         </Text>
 
         <Pressable style={[styles.createBtn, saving && styles.createBtnDisabled]} onPress={handleCreate} disabled={saving}>

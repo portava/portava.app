@@ -1,8 +1,9 @@
 /**
  * Hashtag mobile service — fetch metadata, follow/unfollow, feed, and user preview.
  */
-import { supabase } from '../lib/supabase.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken } from './messagingOwnerRequest.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryRequest, VIEWER_CHANGED_ERROR } from './discoveryViewerScope.ts';
 import { serviceFailure, thrownFailure } from './serviceFailure.ts';
 
 function apiBase(): string {
@@ -17,8 +18,10 @@ async function freshToken(): Promise<string | null> {
   }
 }
 
-async function apiGet<T>(path: string): Promise<{ ok: boolean; data?: T; error?: string }> {
+async function apiGet<T>(path: string): Promise<{ ok: boolean; data?: T; error?: string; status?: number }> {
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
   if (!token) return { ok: false, error: 'Not authenticated' };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
@@ -26,16 +29,18 @@ async function apiGet<T>(path: string): Promise<{ ok: boolean; data?: T; error?:
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: serviceFailure('hashtag', res, (body as any)?.message, 'Could not complete that request.') };
+      return { ok: false, status: res.status, error: serviceFailure('hashtag', res, (body as any)?.message, 'Could not complete that request.') };
     }
-    return { ok: true, data: (await res.json()) as T };
+    const data = await res.json() as T;
+    return isCurrentDiscoveryRequest(scope, token) ? { ok: true, data } : { ok: false, error: VIEWER_CHANGED_ERROR };
   } catch (err) {
     return { ok: false, error: thrownFailure('hashtag', err) };
   }
 }
 
 async function apiPost<T>(path: string): Promise<{ ok: boolean; data?: T; error?: string }> {
-  const token = await freshToken();
+  const owner = captureMessagingOwnerRequest();
+  const token = owner && await messagingOwnerToken(owner);
   if (!token) return { ok: false, error: 'Not authenticated' };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
@@ -53,7 +58,8 @@ async function apiPost<T>(path: string): Promise<{ ok: boolean; data?: T; error?
 }
 
 async function apiPostJson<T>(path: string, body: unknown): Promise<{ ok: boolean; data?: T; error?: string }> {
-  const token = await freshToken();
+  const owner = captureMessagingOwnerRequest();
+  const token = owner && await messagingOwnerToken(owner);
   if (!token) return { ok: false, error: 'Not authenticated' };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
@@ -72,7 +78,8 @@ async function apiPostJson<T>(path: string, body: unknown): Promise<{ ok: boolea
 }
 
 async function apiDelete<T>(path: string): Promise<{ ok: boolean; data?: T; error?: string }> {
-  const token = await freshToken();
+  const owner = captureMessagingOwnerRequest();
+  const token = owner && await messagingOwnerToken(owner);
   if (!token) return { ok: false, error: 'Not authenticated' };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
@@ -110,7 +117,7 @@ export interface FeedPostItem {
   createdAt: string; likeCount: number; commentCount: number;
   author: { id: string; handle: string; name: string; avatarUrl: string | null } | null;
   /** Saved @mention annotations — whitelist for RichText rendering. */
-  tags: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
+  tags: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
   /** Saved #hashtag annotations — whitelist for RichText rendering. */
   hashtagUsages: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number; isBlocked?: boolean }>;
 }
@@ -150,24 +157,38 @@ export interface UserPreview {
 
 // ── API calls ──────────────────────────────────────────────────────────────────
 
-export async function getHashtag(slug: string) {
-  return apiGet<HashtagMeta>(`/api/hashtags/${encodeURIComponent(slug)}`);
+type HashtagTarget = string | { slug: string; id: string };
+
+export function savedHashtagTarget(slug: unknown, id: unknown) {
+  if (typeof slug !== 'string' || !/^[a-z0-9]{2,64}$/.test(slug)) return null;
+  if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  return { slug, id };
 }
 
-export async function followHashtag(slug: string) {
+function hashtagPath(target: HashtagTarget) {
+  return typeof target === 'string'
+    ? `/api/hashtags/${encodeURIComponent(target)}`
+    : `/api/hashtags/${encodeURIComponent(target.slug)}/by-id/${encodeURIComponent(target.id)}`;
+}
+
+export async function getHashtag(target: HashtagTarget) {
+  return apiGet<HashtagMeta>(hashtagPath(target));
+}
+
+export async function followHashtag(target: HashtagTarget) {
   return apiPost<{ ok: boolean; following: boolean }>(
-    `/api/hashtags/${encodeURIComponent(slug)}/follow`,
+    `${hashtagPath(target)}/follow`,
   );
 }
 
-export async function unfollowHashtag(slug: string) {
+export async function unfollowHashtag(target: HashtagTarget) {
   return apiDelete<{ ok: boolean; following: boolean }>(
-    `/api/hashtags/${encodeURIComponent(slug)}/follow`,
+    `${hashtagPath(target)}/follow`,
   );
 }
 
 export async function getHashtagFeed(
-  slug: string,
+  target: HashtagTarget,
   tab: FeedTab,
   scope: FeedScope,
   city?: string | null,
@@ -178,7 +199,7 @@ export async function getHashtagFeed(
   if (city) qs.set('city', city);
   if (before) qs.set('before', before);
   return apiGet<HashtagFeedResponse>(
-    `/api/hashtags/${encodeURIComponent(slug)}/feed?${qs}`,
+    `${hashtagPath(target)}/feed?${qs}`,
   );
 }
 
@@ -211,9 +232,9 @@ export async function getTrendingHashtags(
 
 export type HashtagReportReason = 'spam' | 'misleading' | 'abusive';
 
-export async function reportHashtag(slug: string, reason: HashtagReportReason) {
+export async function reportHashtag(target: HashtagTarget, reason: HashtagReportReason) {
   return apiPostJson<{ ok: boolean }>(
-    `/api/hashtags/${encodeURIComponent(slug)}/report`,
+    `${hashtagPath(target)}/report`,
     { reason },
   );
 }

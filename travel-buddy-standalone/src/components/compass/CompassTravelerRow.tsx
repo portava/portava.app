@@ -25,10 +25,13 @@
  * see. A refusal, a failure and a person with nothing to say all render
  * identically here — nothing — so the client never infers from a silence.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, Alert,
+  AccessibilityInfo, View, Text, ScrollView, Pressable, StyleSheet, Alert,
 } from 'react-native';
+import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
+import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, isCurrentDiscoveryRequest } from '../../services/discoveryViewerScope.ts';
 import { Avatar } from '../ui/Avatar.tsx';
 import { router } from 'expo-router';
 import { Users, Sparkles, CheckCircle, MapPin, MoreHorizontal } from 'lucide-react-native';
@@ -39,7 +42,7 @@ import {
   fetchCompassTravelerMatches,
   type CompassTravelerResult,
 } from '../../services/compass.ts';
-import { followUser } from '../../services/follows.ts';
+import { confirmedFollowStatus, followUser } from '../../services/follows.ts';
 import { reportContent } from '../../services/reports.ts';
 import { blockUser } from '../../services/blocks.ts';
 
@@ -65,15 +68,17 @@ interface CompassPersonCard {
  */
 async function fetchCompassPersonCard(userId: string): Promise<CompassPersonCard | null> {
   try {
+    const owner = currentDiscoveryScope();
     const { freshToken } = await import('../../services/apiToken.ts');
     const token = (await freshToken()) ?? '';
     const base  = (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').replace(/\/$/, '');
-    if (!token || !base) return null;
+    if (!token || !base || !isCurrentDiscoveryRequest(owner, token)) return null;
     const res = await fetch(`${base}/api/compass/people/${userId}/passport`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return null;
     const body = await res.json();
+    if (!isCurrentDiscoveryScope(owner)) return null;
     const passport = (body as { passport?: CompassPersonCard } | null)?.passport;
     return passport ?? null;
   } catch {
@@ -103,8 +108,16 @@ function TravelerSkeleton() {
 
 function TravelerCard({ item }: { item: CompassTravelerResult }) {
   const d = item.data;
-  const [followed, setFollowed] = useState(d.followStatus === 'following');
-  const [requested, setRequested] = useState(d.followStatus === 'requested');
+  const [relationship, setRelationship] = useState<'following' | 'friends' | 'outgoing_pending' | null>(
+    d.followStatus === 'following' ? 'following' : d.followStatus === 'requested' ? 'outgoing_pending' : null,
+  );
+  const followed = relationship === 'following';
+  const requested = relationship === 'outgoing_pending';
+  const friends = relationship === 'friends';
+  const [failed, setFailed] = useState(false);
+  const pending = useRef(false);
+  const generation = useRef(0);
+  useLayoutEffect(() => () => { generation.current++; }, [d.userId]);
   const [inFlight, setInFlight] = useState(false);
   const [hidden, setHidden] = useState(false);
   // CP-02 — the Passport person card for this traveler. Null until it answers,
@@ -127,13 +140,28 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
   const initials = displayName.replace(/^@/, '').slice(0, 2).toUpperCase();
 
   const handleFollow = async () => {
-    if (followed || requested || inFlight) return;
+    if (relationship || pending.current) return;
+    const scope = currentDiscoveryScope();
+    const issued = generation.current;
+    pending.current = true;
+    setFailed(false);
     setInFlight(true);
-    const res = await followUser(d.userId);
+    let receipt = null;
+    try {
+      receipt = await followUser(d.userId);
+    } catch {
+      // Leave the last confirmed status intact on a failed token refresh.
+    }
+    if (issued !== generation.current) return;
     setInFlight(false);
-    if (res.ok) {
-      if (d.isPrivate) setRequested(true);
-      else setFollowed(true);
+    const status = confirmedFollowStatus(d.userId, receipt);
+    if (!isCurrentDiscoveryScope(scope)) { pending.current = false; return; }
+    if (status) {
+      setRelationship(status);
+    } else {
+      pending.current = false;
+      setFailed(true);
+      AccessibilityInfo.announceForAccessibility?.(`${displayName}. Could not confirm. Try again.`);
     }
   };
 
@@ -200,15 +228,26 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
     );
   };
 
-  const btnLabel = followed ? 'Following' : requested ? 'Requested' : d.isPrivate ? 'Request' : 'Follow';
-  const btnDisabled = followed || requested || inFlight;
+  const btnLabel = friends ? 'Friends' : followed ? 'Following' : requested ? 'Requested' : d.isPrivate ? 'Request' : 'Follow';
+  const btnDisabled = relationship !== null || inFlight;
+  // What each control says: only what the card shows, never an id.
+  const canOpenProfile = !d.isPrivate || followed;
+  const identity = d.verified ? `${displayName}, verified` : displayName;
+  const followA11yLabel = friends ? `Friends with ${displayName}`
+    : followed ? `Following ${displayName}`
+    : requested ? `Requested to follow ${displayName}`
+    : d.isPrivate ? `Request to follow ${displayName}` : `Follow ${displayName}`;
 
   if (hidden) return null;
 
   return (
+    // The card keeps its whole-card touch target, but is not one accessibility
+    // stop: the name opens the profile, and Follow and More options are reached
+    // separately.
     <Pressable
       style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}
       onPress={handlePress}
+      accessible={false}
     >
       {/* Avatar */}
       <View style={s.avatarWrap}>
@@ -221,7 +260,15 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
       </View>
 
       {/* Name */}
-      <Text style={s.name} numberOfLines={1}>{displayName}</Text>
+      <Text
+        style={s.name}
+        numberOfLines={1}
+        accessible
+        accessibilityRole={canOpenProfile ? 'button' : undefined}
+        accessibilityLabel={canOpenProfile ? `Open ${displayName}'s profile${d.verified ? ', verified' : ''}` : identity}
+        accessibilityActions={canOpenProfile ? [{ name: 'activate' }] : undefined}
+        onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') handlePress(); }}
+      >{displayName}</Text>
 
       {/* Username — hidden for unfollowed private profiles */}
       {usernameSubline && !d.isPrivate ? (
@@ -261,24 +308,31 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
       <Pressable
         style={({ pressed }) => [
           s.followBtn,
-          (followed || requested) && s.followedBtn,
+          relationship && s.followedBtn,
           (inFlight || btnDisabled) && { opacity: 0.7 },
-          pressed && { opacity: 0.6 },
+          pressed && !btnDisabled && { opacity: 0.6 },
         ]}
         onPress={handleFollow}
-        disabled={btnDisabled}
+        // Not `disabled`: a disabled Pressable declines the touch and the card
+        // underneath would open the profile. handleFollow ignores these taps.
+        accessibilityRole="button"
+        accessibilityLabel={followA11yLabel}
+        accessibilityState={{ disabled: btnDisabled, busy: inFlight }}
       >
-        <Text style={[s.followText, (followed || requested) && s.followedText]}>
+        <Text style={[s.followText, relationship && s.followedText]}>
           {btnLabel}
         </Text>
       </Pressable>
 
+      {failed ? <Text style={s.followError}>Could not confirm. Try again.</Text> : null}
+
       {/* Overflow — report / block */}
       <Pressable
         style={({ pressed }) => [s.overflowBtn, pressed && { opacity: 0.6 }]}
-        hitSlop={8}
+        hitSlop={12}
         onPress={handleOverflow}
-        accessibilityLabel="More options"
+        accessibilityRole="button"
+        accessibilityLabel={`More options for ${displayName}`}
       >
         <MoreHorizontal size={14} color={color.faint} />
       </Pressable>
@@ -287,6 +341,12 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
 }
 
 export function CompassTravelerRow({ city, limit = 6 }: Props) {
+  const audience = useInputAccountEpoch();
+  const { active, epoch } = useMediaSurfaceActivity(() => {});
+  return active ? <TravelerMatches key={JSON.stringify([city, limit, audience, epoch])} city={city} limit={limit} /> : null;
+}
+
+function TravelerMatches({ city, limit }: Props) {
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<CompassTravelerResult[]>([]);
 
@@ -296,7 +356,8 @@ export function CompassTravelerRow({ city, limit = 6 }: Props) {
       setLoading(true);
       // Settings gate — skip traveler API call if setting is off
       const settingsRes = await fetchCompassSettings();
-      if (!cancelled && settingsRes.ok && settingsRes.data?.show_people_recommendations === false) {
+      if (cancelled) return;
+      if (!settingsRes.ok || settingsRes.data?.show_people_recommendations !== true) {
         setLoading(false);
         return;
       }
@@ -463,6 +524,11 @@ const s = StyleSheet.create({
     fontSize: 11,
     color: color.onInk,
     fontWeight: '600',
+  },
+  followError: {
+    ...t.small,
+    color: color.ink,
+    textAlign: 'center',
   },
   followedText: {
     color: color.mute,

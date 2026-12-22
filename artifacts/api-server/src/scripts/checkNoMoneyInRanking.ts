@@ -172,6 +172,8 @@ export interface ScopeEntry {
 
 export const SCOPE: readonly ScopeEntry[] = [
   // ── the central ranker and everything that hands it a candidate or a term ──
+  { path: "lib/masterRanking/rank.ts", group: "ranker", why: "the v2 shadow ordering of suggestions by traveler fit and timing" },
+  { path: "services/roam/FeedRanking.ts", group: "ranker", why: "the Roam discovery feed orders and diversifies eligible outings" },
   { path: "lib/portavaRank.ts", group: "ranker", why: "the central ranker: scoreCandidate and DEFAULT_WEIGHTS (`06`)" },
   { path: "lib/discoveryPde.ts", group: "ranker", why: "the Discovery serve path, and the impression feature vector it records (`06`)" },
   { path: "lib/discoveryModifiers.ts", group: "ranker", why: "the per-request modifier inputs handed to portavaRank (`06`)" },
@@ -256,6 +258,10 @@ export interface AllowEntry {
 }
 
 export const ALLOWLIST: readonly AllowEntry[] = [
+  ...(["currency", "CURRENCY_MISMATCH"] as const).map((identifier) => ({
+    file: "lib/masterRanking/rank.ts", identifier,
+    why: "The v2 eligibility check refuses a quote denominated differently from the traveler's reviewed budget. Matching monetary units guard comparability and do not measure provider earnings or influence the score.",
+  })),
   ...(["readBuddyPaymentReadiness", "payments", "bookingPayments", "payout", "payment", "layoverBuddyPaymentReadiness", "payment_parties", "rent_buddy_payment_recipients"] as const).map((identifier) => ({
     file: "services/airport/LayoverBuddyBooking.ts", identifier,
     why: "ENFORCES eligibility for the owner-authorized L273 specialist booking: current identity, trust and payout readiness may only refuse an offer or booking. The narrow adapter reads party identity and recipient eligibility, never price, revenue, commission or ranking weight. The existing Buddy list-price ban remains unchanged.",

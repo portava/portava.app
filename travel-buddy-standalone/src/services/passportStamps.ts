@@ -3,6 +3,7 @@
  * Calls the API server endpoints for the new stamp/memory/map system.
  * Uses the same fetch + freshToken pattern as other mobile services.
  */
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase } from '../lib/supabase.ts';
 
 export type StampVisibility = 'public' | 'circle_only' | 'friends_only' | 'trip_crew' | 'private';
@@ -46,6 +47,8 @@ export interface PassportStampNew {
   activeArtworkUrl: string | null;
   /** Thumbnail (≈256px) for small render targets — null when no premium composited version */
   thumbnailUrl?: string | null;
+  /** Same-version catalog rendition, valid only while full matches the definition. */
+  chipArtwork?: { full: string; thumb: string };
 }
 
 export interface PassportMemory {
@@ -182,7 +185,14 @@ async function freshToken(): Promise<string | null> {
   return freshApiToken();
 }
 
-async function apiGet<T>(path: string): Promise<ApiResult<T>> {
+async function apiGet<T>(path: string, context?: OwnedApiContext): Promise<ApiResult<T>> {
+  if (context) {
+    try {
+      const res = await fetchOwnedApi('/api' + path, context);
+      if (res.ok) return {ok:true, data:await res.json() as T};
+    } catch { /* The account or the request may have ended. */ }
+    return {ok:false, message:'Could not verify this read.'};
+  }
   const token = await freshToken();
   if (!token) return { ok: false, message: 'Not authenticated' };
   try {
@@ -219,7 +229,15 @@ async function apiPost<T>(path: string, body: unknown): Promise<ApiResult<T>> {
   }
 }
 
-async function apiPatch<T>(path: string, body: unknown): Promise<ApiResult<T>> {
+async function apiPatch<T>(path: string, body: object, context?: OwnedApiContext): Promise<ApiResult<T>> {
+  if (context) {
+    try {
+      const res = await fetchOwnedApi('/api' + path, { ...context, method:'PATCH', body });
+      if (res.ok) return {ok:true, data:await res.json() as T};
+      if ([400,401,403,404,409,422].includes(res.status)) return {ok:false, message:'refused'};
+    } catch { /* A lost reply does not tell us who can see the item. */ }
+    return {ok:false, message:'unconfirmed'};
+  }
   const token = await freshToken();
   if (!token) return { ok: false, message: 'Not authenticated' };
   try {
@@ -277,15 +295,28 @@ export async function getMyPassportStamps(filters?: {
   type?: string;
   /** Pagination offset — pages are 100 stamps (server default). */
   offset?: number;
-}): Promise<StampsPageResult> {
+}, context?: OwnedApiContext): Promise<StampsPageResult> {
   const params = new URLSearchParams();
   if (filters?.country) params.set('country', filters.country);
   if (filters?.city) params.set('city', filters.city);
   if (filters?.type) params.set('type', filters.type);
   if (filters?.offset) params.set('offset', String(filters.offset));
   const qs = params.toString();
-  const res = await apiGet<{ stamps: any[]; total?: number }>(`/stamps/me${qs ? `?${qs}` : ''}`);
+  const res = await apiGet<{ stamps: any[]; total?: number }>(`/stamps/me${qs ? `?${qs}` : ''}`, context);
   if (!res.ok) return { ok: false, message: res.message };
+  // The public display mapper has legacy fallbacks. They cannot establish
+  // the audience of a user's stamp after a lost update acknowledgement.
+  if (context) {
+    const rows = res.data?.stamps;
+    const seen = new Set<string>();
+    const invalid = {ok:false as const, message:'Could not verify stamp visibility.'};
+    if (!Array.isArray(rows) || rows.length > 100) return invalid;
+    for (const row of rows) {
+      if (typeof row?.id !== 'string' || !row.id.trim() || seen.has(row.id) ||
+          !['public','friends_only','private','circle_only','trip_crew'].includes(row.visibility)) return invalid;
+      seen.add(row.id);
+    }
+  }
   const stamps = ((res.data as any)?.stamps ?? []).map(mapStamp);
   const rawTotal = (res.data as any)?.total;
   return { ok: true, data: stamps, total: typeof rawTotal === 'number' ? rawTotal : stamps.length };
@@ -319,9 +350,27 @@ export type SettableStampVisibility = 'public' | 'friends_only' | 'private';
 export async function updateStampVisibility(
   stampId: string,
   visibility: SettableStampVisibility,
+  context: OwnedApiContext = {},
 ): Promise<ApiResult<void>> {
-  const res = await apiPatch<void>(`/stamps/${encodeURIComponent(stampId)}/visibility`, { visibility });
-  return res;
+  const res = await apiPatch<{id:string; visibility:string}>(
+    `/stamps/${encodeURIComponent(stampId)}/visibility`, {visibility}, context,
+  );
+  if (!res.ok) return res;
+  return res.data?.id === stampId && res.data.visibility === visibility
+    ? {ok:true,data:undefined} : {ok:false,message:'unconfirmed'};
+}
+
+export async function toggleDisplayOnPassport(
+  stampId: string,
+  displayOnPassport: boolean,
+  context: OwnedApiContext = {},
+): Promise<ApiResult<void>> {
+  const res = await apiPatch<{id:string; displayOnPassport:boolean}>(
+    `/stamps/${encodeURIComponent(stampId)}/display`, { displayOnPassport }, context,
+  );
+  if (!res.ok) return res;
+  return res.data?.id === stampId && res.data.displayOnPassport === displayOnPassport
+    ? {ok:true,data:undefined} : {ok:false,message:'unconfirmed'};
 }
 
 // ── Memories ───────────────────────────────────────────────────────────────
@@ -359,8 +408,14 @@ export async function updatePassportMemory(
     photoUrl?: string | null;
     mediaType?: 'image' | 'video' | null;
   },
+  context?: OwnedApiContext,
 ): Promise<ApiResult<void>> {
-  return apiPatch<void>(`/me/passport/memories/${memoryId}`, patch);
+  const path = `/me/passport/memories/${encodeURIComponent(memoryId)}`;
+  if (patch.visibility === undefined) return apiPatch<void>(path, patch);
+  const res = await apiPatch<{id:string;updated:boolean}>(path, patch, context ?? {});
+  if (!res.ok) return res;
+  return res.data?.id === memoryId && res.data.updated === true
+    ? {ok:true,data:undefined} : {ok:false,message:'unconfirmed'};
 }
 
 // ── Suggestions ────────────────────────────────────────────────────────────

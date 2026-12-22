@@ -4,9 +4,11 @@
  * in words; none is drawn as "nothing is trending"; rows carry no number.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
 import { TrendingView } from '../TrendingView.tsx';
 import { DiscoveryExploreLinks, exploreHref } from '../../DiscoveryExploreLinks.tsx';
+
+import { noteDiscoveryViewer } from '../../../../services/discoveryViewerScope.ts';
 
 const reason = { code: 'gaining_independent_groups', text: 'More separate groups are visiting than before.' };
 const list = (over: Record<string, unknown> = {}) => ({
@@ -76,3 +78,17 @@ it('the Discovery tab links carry the city into both screens', async () => {
 jest.mock('../../../../context/FeatureFlagsContext', () => ({
   useFeatureFlags: () => ({ isEnabled: (k: string) => k === 'discovery_trending_api_enabled' || k === 'discovery_trend_lists_enabled', loading: false }),
 }));
+
+it('drops an in-flight personalized result when the viewer changes', async()=>{
+  noteDiscoveryViewer('u:first');
+  let finish!: (v: unknown)=>void;
+  const load=jest.fn().mockResolvedValueOnce(list()).mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}))
+    .mockResolvedValueOnce({state:'off'});
+  await render(<TrendingView initialDestination="Lisbon" onNavigate={()=>{}} load={load} loadPlaceName={placeName}/>);
+  await screen.findByText('Time Out Market');
+  await fireEvent.press(screen.getByText('For you'));
+  await act(()=>noteDiscoveryViewer('u:second'));
+  await act(()=>finish(list({action:'for-you',basis:'affinity'})));
+  expect(await screen.findByText("Trending isn't available yet.")).toBeTruthy();
+  expect(screen.queryByText('Time Out Market')).toBeNull();
+});

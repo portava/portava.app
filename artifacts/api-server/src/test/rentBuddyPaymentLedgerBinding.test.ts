@@ -85,6 +85,15 @@ describe("LB — the planner's postings as 3822 payloads", () => {
     assert.equal(post["external_ref"], "fake_pi_000001");
   });
 
+  it("LB1 an account lookup that timed out or met a lock is not the ledger's refusal: nobody asked it to post", async () => {
+    const [p] = planPaymentPostings(payment(), zero, { ...zero, capturedMinor: 5400, feeCollectedMinor: 800 }, "2026-08-10T12:00:00.000Z");
+    for (const code of ["57014", "40P01"]) {
+      const { sc, calls } = recorder({ ensureError: { code, message: "scripted" } });
+      const r = await paymentLedgerAdapterWith(sc, lookups("acct:payable")).post(p!);
+      assert.deepEqual([r.ok, !r.ok && r.reason, calls.some((c) => c.fn === "payment_post_transaction")], [false, "ledger_unavailable", false], code);
+    }
+  });
+
   it("LB2 no person in any text the ledger stores: no profile id, no party id in scope / key / cause / subject", async () => {
     const { sc, calls } = recorder();
     const port = paymentLedgerAdapterWith(sc, lookups(null)); // first posting for this buddy: the account is ensured by profile
@@ -223,4 +232,40 @@ describe("F1 supabaseBookingPaymentStore.updatePaymentIfUnchanged is a compare-a
     const w = await supabaseBookingPaymentStore(sc).updatePaymentIfUnchanged("x", held, { state: "succeeded" });
     assert.deepEqual([w.ok, !w.ok && w.conflict], [false, true]);
   });
+});
+
+it("reconciles a replacement correction to the original recipient across split updates and reversals", () => {
+  const original = payment({
+    amount:{currency:"USD",amountMinor:4225},
+    components:{serviceMinor:3700,payerFeeMinor:0,tipMinor:225,taxMinor:300},
+    platformFee:{commissionMinor:370,payerFeeMinor:0,taxMinor:300},
+    refundAllocation:{commissionCreditMinor:260,taxCreditMinor:212},
+  });
+  const balances = new Map<string,number>();
+  const capture = {...zero,capturedMinor:4225,feeCollectedMinor:670};
+  const partial = {...capture,refundedMinor:35,feeRefundedMinor:11};
+  const final = {...capture,refundedMinor:2805,feeRefundedMinor:472};
+  let previous = zero;
+  let revision=0;
+  const keys=new Set<string>();
+  for (const next of [{...zero,capturedMinor:19,feeCollectedMinor:3},capture,partial,capture,partial,final,final]) {
+    const source={...original,updatedAt:new Date(1800000000000+revision++).toISOString()};
+    const planned=planPaymentPostings(source,previous,next,"fixture");
+    assert.deepEqual(planned,planPaymentPostings(source,previous,next,"fixture"));
+    for (const posting of planned) {
+      assert.equal(keys.has(posting.key),false,"distinct economic transitions must post independently");
+      keys.add(posting.key);
+      assert.equal(posting.entries.reduce((n,e)=>n+e.amountMinor,0),0);
+      for(const e of posting.entries){
+        if(e.account==="user_payable") assert.equal(e.partyId,PARTY);
+        balances.set(e.account,(balances.get(e.account)??0)+e.amountMinor);
+      }
+    }
+    previous=next;
+  }
+  assert.equal(balances.get("user_payable"),-1222); // 1107 service less 110 commission, plus the original 225 tip
+  assert.equal(balances.get("platform_revenue"),-110);
+  assert.equal(balances.get("tax_withheld"),-88);
+  assert.equal(balances.get("processor_clearing"),1420);
+  assert.deepEqual(planPaymentPostings(original,final,final,"replay"),[]);
 });

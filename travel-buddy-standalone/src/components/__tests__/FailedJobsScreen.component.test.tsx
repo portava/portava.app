@@ -198,52 +198,26 @@ describe('FailedJobsScreen — pull-to-refresh', () => {
  *
  * React Native's Alert.alert is mocked via jest.spyOn.  The spy captures the
  * button array, and the helper `pressAlertButton` finds the button by label
- * and invokes its onPress handler synchronously inside act() — the same
- * technique used by other admin-screen component tests in this project.
+ * and awaits its asynchronous handler. The pending-state case below
+ * controls the network response and settles it in a separate act scope.
  */
-
-/**
- * Invoke the first Alert button whose `text` matches `label`.
- *
- * ## Why btn.onPress is called WITHOUT any act() wrapper
- *
- * RNTL's `act(callback)` always wraps as `async () => await callback()`.
- * Because an async function always returns a Promise (a thenable), RNTL's
- * `withGlobalActEnvironment` always takes the async path and defers
- * `setIsReactActEnvironment(previousActEnvironment)` to a floating thenable
- * that resolves asynchronously.  Any microtasks that fire before that thenable
- * resolves run with IS_REACT_ACT_ENVIRONMENT still true; but microtasks that
- * fire AFTER the thenable resolves (e.g. during RNTL's flushMicroTasks in the
- * next afterEach) see IS_REACT_ACT_ENVIRONMENT restored to whatever it was
- * before act() was called — which may be `undefined` if an earlier act() had
- * already restored it.  This produces "not configured to support act()"
- * warnings and, worse, "overlapping act()" errors during RNTL's cleanup that
- * corrupt actScopeDepth for all subsequent tests.
- *
- * The fix mirrors how `fireEvent` works internally: call the handler directly,
- * outside any act() scope.  With IS_REACT_ACT_ENVIRONMENT = true set globally
- * at module level (above), React routes all state updates to the act queue and
- * suppresses "not configured" warnings.  The subsequent waitFor() in each test
- * drains the act queue safely within its own act() scope.  No floating
- * thenables, no restore races, no overlapping act() errors.
- */
-function pressAlertButton(alertSpy: jest.SpyInstance, label: string) {
+async function pressAlertButton(alertSpy: jest.SpyInstance, label: string) {
   const calls = alertSpy.mock.calls;
   if (calls.length === 0) throw new Error('Alert.alert was never called');
   const buttons: Array<{ text: string; onPress?: () => void | Promise<void> }> =
     calls[calls.length - 1][2];
   const btn = buttons.find((b) => b.text === label);
   if (!btn) throw new Error(`No Alert button labelled "${label}"`);
-  btn.onPress?.();
+  await act(async () => { await btn.onPress?.(); });
 }
 
 describe('FailedJobsScreen — re-queue flow', () => {
   let alertSpy: jest.SpyInstance;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     // Tear down any leftover renders first so leaked async effects from the
     // previous test don't call into the freshly-reset mock state.
-    cleanup();
+    await cleanup();
     // Full reset — clears queued mockResolvedValueOnce values AND implementations
     // left over from the pull-to-refresh suite above, preventing state leakage.
     mockGetQueue.mockReset();
@@ -253,10 +227,10 @@ describe('FailedJobsScreen — re-queue flow', () => {
     mockGetQueue.mockResolvedValue(queueOk([JOB_A, JOB_B]));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     alertSpy.mockRestore();
     jest.clearAllMocks();
-    cleanup();
+    await cleanup();
   });
 
   it('calls requeueFailedJob with the correct job id when the admin confirms', async () => {
@@ -270,7 +244,7 @@ describe('FailedJobsScreen — re-queue flow', () => {
 
     // Press the Re-queue button for JOB_A.
     const buttons = screen.getAllByText('Re-queue');
-    fireEvent.press(buttons[0]);
+    await fireEvent.press(buttons[0]);
 
     // Confirm in the Alert dialog.
     await pressAlertButton(alertSpy, 'Re-queue');
@@ -297,7 +271,7 @@ describe('FailedJobsScreen — re-queue flow', () => {
 
     // Re-queue JOB_A (first button = first job row).
     const buttons = screen.getAllByText('Re-queue');
-    fireEvent.press(buttons[0]);
+    await fireEvent.press(buttons[0]);
     await pressAlertButton(alertSpy, 'Re-queue');
 
     // JOB_A must be gone; JOB_B must still be present.
@@ -312,7 +286,7 @@ describe('FailedJobsScreen — re-queue flow', () => {
     await screen.findByText('Paris Eiffel');
 
     const buttons = screen.getAllByText('Re-queue');
-    fireEvent.press(buttons[0]);
+    await fireEvent.press(buttons[0]);
     await pressAlertButton(alertSpy, 'Re-queue');
 
     // Job must still be in the list after the failed API call.
@@ -330,7 +304,7 @@ describe('FailedJobsScreen — re-queue flow', () => {
     await screen.findByText('Paris Eiffel');
 
     const buttons = screen.getAllByText('Re-queue');
-    fireEvent.press(buttons[0]);
+    await fireEvent.press(buttons[0]);
     await pressAlertButton(alertSpy, 'Re-queue');
 
     // Wait for the error Alert to be shown (second Alert call after the confirmation one).
@@ -355,7 +329,7 @@ describe('FailedJobsScreen — re-queue flow', () => {
 
     // Re-queue JOB_A (first Re-queue button = first job row).
     const buttons = screen.getAllByText('Re-queue');
-    fireEvent.press(buttons[0]);
+    await fireEvent.press(buttons[0]);
     await pressAlertButton(alertSpy, 'Re-queue');
 
     // JOB_A is removed from state; count badge must now read 1.
@@ -395,19 +369,16 @@ describe('FailedJobsScreen — re-queue flow', () => {
     expect(screen.getAllByText('Re-queue')).toHaveLength(2);
 
     // Open the confirmation Alert for JOB_A (first button).
-    fireEvent.press(screen.getAllByText('Re-queue')[0]);
+    await fireEvent.press(screen.getAllByText('Re-queue')[0]);
 
-    // Retrieve the Alert confirmation button and start its onPress without any
-    // act() wrapper — same pattern as pressAlertButton() — so IS_REACT_ACT_ENVIRONMENT
-    // is not saved/restored by a floating thenable during RNTL cleanup.
+    // Keep the request pending to observe the busy row.
     const alertCalls = alertSpy.mock.calls;
     const alertButtons: Array<{ text: string; onPress?: () => void | Promise<void> }> =
       alertCalls[alertCalls.length - 1][2];
     const confirmBtn = alertButtons.find((b) => b.text === 'Re-queue')!;
 
-    // Direct call: setBusyId(job.id) fires synchronously, goes to the act queue
-    // (IS_REACT_ACT_ENVIRONMENT = true globally), and is committed by the next waitFor.
-    confirmBtn.onPress?.();
+    let completion: void | Promise<void> = undefined;
+    await act(async () => { completion = confirmBtn.onPress?.(); });
 
     // ── In-flight assertion ────────────────────────────────────────────────────
     // JOB_A's Pressable now has disabled={true}.  The label is replaced by an
@@ -419,10 +390,7 @@ describe('FailedJobsScreen — re-queue flow', () => {
     });
 
     // ── Post-resolution assertion ──────────────────────────────────────────────
-    // Resolve the deferred promise without an act() wrapper — the onPress
-    // continuation (setBusyId(null) + setJobs(filter)) fires as a microtask that
-    // the subsequent waitFor drains safely within its own act() scope.
-    resolveRequeue({ ok: true });
+    await act(async () => { resolveRequeue({ ok: true }); await completion; });
 
     // JOB_A's row (and its now-resolved button) must be gone.
     await waitFor(() => expect(screen.queryByText('Paris Eiffel')).toBeNull());
@@ -479,10 +447,10 @@ const JOB_WITHOUT_CLEANUP_ERROR = {
 describe('FailedJobsScreen — orphaned-files badge', () => {
   let alertSpy: jest.SpyInstance;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     // Tear down any leftover renders before resetting mocks so that leaked
     // async effects from the previous test don't call into the new mock state.
-    cleanup();
+    await cleanup();
     mockGetQueue.mockReset();
     mockRequeue.mockReset();
     alertSpy = jest.spyOn(Alert, 'alert');
@@ -511,7 +479,7 @@ describe('FailedJobsScreen — orphaned-files badge', () => {
     };
     mockGetQueue.mockResolvedValue(queueOk([jobWithErrorButNoPaths]));
 
-    render(<FailedJobsScreen />);
+    await render(<FailedJobsScreen />);
     await waitFor(() => screen.getByText('Rome Colosseum'));
 
     expect(screen.getByText('Orphaned storage files need manual removal')).toBeTruthy();
@@ -530,11 +498,11 @@ describe('FailedJobsScreen — orphaned-files badge', () => {
     mockGetQueue.mockResolvedValue(queueOk([JOB_WITH_CLEANUP_ERROR]));
     mockRequeue.mockResolvedValueOnce({ ok: true });
 
-    render(<FailedJobsScreen />);
+    await render(<FailedJobsScreen />);
     await waitFor(() => screen.getByText('2 orphaned files need manual removal'));
 
     // Trigger the requeue flow.
-    fireEvent.press(screen.getByText('Re-queue'));
+    await fireEvent.press(screen.getByText('Re-queue'));
     await pressAlertButton(alertSpy, 'Re-queue');
 
     // The row (and therefore the badge) must be gone after a successful requeue.
@@ -551,7 +519,7 @@ describe('FailedJobsScreen — orphaned-files badge', () => {
       .mockResolvedValueOnce(queueOk([JOB_WITH_CLEANUP_ERROR]))
       .mockResolvedValue(queueOk([clearedJob]));
 
-    render(<FailedJobsScreen />);
+    await render(<FailedJobsScreen />);
     await waitFor(() => screen.getByText('2 orphaned files need manual removal'));
 
     // Admin pulls to refresh after ops cleared cleanup_error.
@@ -579,7 +547,7 @@ describe('FailedJobsScreen — orphaned-files badge', () => {
     };
     mockGetQueue.mockResolvedValue(queueOk([jobWithManyPaths]));
 
-    render(<FailedJobsScreen />);
+    await render(<FailedJobsScreen />);
     await waitFor(() => screen.getByText('Rome Colosseum'));
 
     // All 5 orphaned files must be reflected in the count label — not just the first.
@@ -594,7 +562,7 @@ describe('FailedJobsScreen — orphaned-files badge', () => {
     };
     mockGetQueue.mockResolvedValue(queueOk([jobWithOnePath]));
 
-    render(<FailedJobsScreen />);
+    await render(<FailedJobsScreen />);
     await waitFor(() => screen.getByText('Rome Colosseum'));
 
     expect(screen.getByText('1 orphaned file need manual removal')).toBeTruthy();
@@ -602,8 +570,8 @@ describe('FailedJobsScreen — orphaned-files badge', () => {
 });
 
 describe('FailedJobsScreen — cleanup warning badge is announced to screen readers', () => {
-  beforeEach(() => {
-    cleanup();
+  beforeEach(async () => {
+    await cleanup();
     mockGetQueue.mockReset();
     mockGetQueue.mockResolvedValue(queueOk([JOB_WITH_CLEANUP_ERROR]));
   });
@@ -613,7 +581,7 @@ describe('FailedJobsScreen — cleanup warning badge is announced to screen read
   });
 
   it('exposes the cleanup badge via alert role and assertive live region', async () => {
-    render(<FailedJobsScreen />);
+    await render(<FailedJobsScreen />);
     await waitFor(() => screen.getByTestId('row-cleanup-badge'));
 
     const badge = screen.getByTestId('row-cleanup-badge');

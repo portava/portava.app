@@ -62,12 +62,14 @@ function suggestionFor(entityType: EntityType, withServerRoute = false): InputSu
     entityType,
     entityId: `${entityType}-123`,
     ...(withServerRoute
-      ? { destination: { route: `/${entityType}/${entityType}-123`, entityType, entityId: `${entityType}-123` } }
+      ? { destination: { route: entityType === 'plan' || entityType === 'circle' ? parentRoutes[entityType] : `/${entityType}/${entityType}-123`, entityType, entityId: `${entityType}-123` } }
       : {}),
   } as InputSuggestion;
 }
 
-function rowFor(entityType: EntityType, withServerRoute = false) {
+const parentRoutes = { plan: '/trip/trip-42/plan', circle: '/u/owner-42' };
+
+function rowFor(entityType: EntityType, withServerRoute = entityType in parentRoutes) {
   const groups = mapSuggestionsToGroups([suggestionFor(entityType, withServerRoute)], '');
   const entityGroups = groups.filter((g) => g.type !== 'query');
   if (entityGroups.length === 0) return null;
@@ -76,7 +78,14 @@ function rowFor(entityType: EntityType, withServerRoute = false) {
 }
 
 describe('G340 — every navigable entity class produces a row', () => {
-  it('the navigable classes ALL produce a row, with no server-supplied route', () => {
+  it('requires an authoritative destination when the entity ID cannot identify the screen', () => {
+    for (const type of ['plan', 'circle'] as const) {
+      assert.equal(rowFor(type, false), null);
+      assert.equal(rowFor(type, true)?.item.destinationRoute, parentRoutes[type]);
+    }
+  });
+
+  it('all navigable classes produce a row with the necessary identifiers', () => {
     const dropped: string[] = [];
     for (const et of AUTHORITY_ENTITY_TYPES) {
       if (NOT_NAVIGABLE.has(et)) continue;

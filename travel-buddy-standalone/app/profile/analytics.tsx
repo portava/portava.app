@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getProfileAnalytics, type ProfileAnalytics } from '../../src/services/profile';
 import { PP, PP_LABEL, fmtMonthYear } from '../../src/theme/passportTokens';
 import { space, type as t, radius, avatar, dot} from '../../src/theme/tokens';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProfileViewersSheet } from '../../src/components/ProfileViewersSheet';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -96,6 +97,11 @@ function SingleStatCard({
 // ─── screen ───────────────────────────────────────────────────────────────────
 
 export default function ProfileAnalyticsScreen() {
+  const owner = usePrivateSurfaceKey();
+  return <PrivateAnalytics key={owner}/>;
+}
+
+function PrivateAnalytics() {
   const insets = useSafeAreaInsets();
   const [data, setData] = useState<ProfileAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -130,7 +136,9 @@ export default function ProfileAnalyticsScreen() {
           <ChevronLeft size={22} color={PP.ink} strokeWidth={2} />
         </Pressable>
         <Text style={s.title}>Profile Analytics</Text>
-        <View style={s.headerRight} />
+        <Pressable accessibilityRole="button" onPress={() => router.push('/profile/earnings' as never)}>
+          <Text style={s.cardLabel}>My earnings</Text>
+        </Pressable>
       </View>
 
       {loading ? (

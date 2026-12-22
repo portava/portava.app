@@ -105,6 +105,8 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
           testID="telegraph-ask-input"
         />
         <Pressable
+          accessibilityLabel="Ask"
+          accessibilityState={{ busy: Boolean(busy) }}
           style={[sheet.primaryBtn, !canAsk && sheet.btnDisabled]}
           disabled={!canAsk}
           onPress={() => { void ask(); }}

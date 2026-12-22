@@ -306,7 +306,7 @@ describe('PostDetailCard — Edited label on re-focus', () => {
     fireFocus = () => {};
     // Override useFocusEffect on the mocked expo-router module so we can
     // capture and re-trigger the fetch callback without a real navigator.
-    const routerMod = require('expo-router');
+    const routerMod = require('expo-router') as typeof import('expo-router');
     // EVERY focus callback on the screen is kept (the video's focus gate
     // registers one too, 2026-11-04), so a second focus re-runs them all.
     const registered = new Set<() => void>();

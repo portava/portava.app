@@ -730,9 +730,13 @@ describe("F-12 — source object revoked while a cached share card is open (ENFO
 
   it("ENFORCED: a mounted card hears its source through the thread's bounded poll (census T359)", () => {
     const src = hook().replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-    assert.match(src, /\}, \[threadId, objectType, objectId, messageId, serverKey\]\);/, "the first resolve's dependencies changed — re-read this fixture");
-    assert.match(src, /shareRevocationPoller\.subscribe\(threadId, \{ objectType, objectId, messageId \}/, "a mounted card no longer subscribes to its thread's poll");
-    assert.match(src, /const heard = polled && polled\.after === serverKey \? polled\.value : null;/, "a poll answer no longer reaches the card, or outranks a newer thread read");
+    assert.match(src, /\}, \[threadId, objectType, objectId, messageId, serverCard\]\);/, "the source must change on a newer thread read");
+    assert.match(src, /const target = threadId && objectType && objectId \? \{ objectType, objectId, messageId \} : null;/);
+    assert.match(src, /shareRevocationPoller\.subscribe\(threadId, target, value =>/);
+    assert.match(src, /if \(cancelled \|\| heardPoll\) return;/, "a delayed legacy read must yield to a newer poll");
+    assert.match(src, /heardPoll = true;\s*setAnswer\(\{ source, value \}\);/);
+    assert.match(src, /cancelled = true; unsubscribe\(\);/);
+    assert.match(src, /if \(answer\?\.source === source\) return answer\.value;/, "a poll for an older page must never win");
     const poller = readFileSync(resolve(process.cwd(), "../../travel-buddy-standalone/src/features/telegraph/sharing/shareRevocationPoller.ts"), "utf8");
     assert.match(poller, /export const POLL_BASE_MS = 60_000;/, "the poll is no longer bounded at 60 s");
     assert.match(poller, /export const POLL_MAX_MS = 15 \* 60_000;/, "the back-off ceiling changed");

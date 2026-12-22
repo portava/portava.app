@@ -248,6 +248,17 @@ export interface PrivateTripPreview {
   showHeaderPublicly: boolean;
 }
 
+/** A trip open to this visitor; see toVisitorTripView. */
+export interface VisitorTripView extends PrivateTripPreview {
+  visitorView: true;
+  coverMediaType: "image" | "video" | null;
+  allowJoinRequests: boolean;
+  /** Null for a visitor who is not signed in. The name only with the host's show_real_name. */
+  ownerId: string | null;
+  ownerHandle: string | null;
+  ownerDisplayName: string | null;
+}
+
 /**
  * Full trip detail for the owner, an accepted member, or an admin.
  */

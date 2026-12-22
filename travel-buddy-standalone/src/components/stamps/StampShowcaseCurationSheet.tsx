@@ -36,6 +36,7 @@ export function StampShowcaseCurationSheet({
 }: Props) {
   // Selected IDs in display order (draft state while sheet is open).
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   // Drag state (for the selected list reorder section).
   const [dragId, setDragId] = useState<string | null>(null);
@@ -44,6 +45,7 @@ export function StampShowcaseCurationSheet({
   // Reset draft on open.
   useEffect(() => {
     if (visible) {
+      setSaveFailed(false);
       setSelectedIds(currentIds.slice(0, MAX_SHOWCASE));
       setDragId(null);
       dragY.setValue(0);
@@ -107,15 +109,37 @@ export function StampShowcaseCurationSheet({
   }, []);
 
   const handleSave = useCallback(async () => {
+    if (saving) return;
     setSaving(true);
-    const ok = await saveShowcase(selectedIds);
-    setSaving(false);
-    if (ok) {
-      onSaved(selectedIds);
-      onClose();
+    setSaveFailed(false);
+    let ok = false;
+    try {
+      ok = await saveShowcase(selectedIds);
+    } catch {
+      // A rejected request leaves the same draft available to retry.
+    } finally {
+      setSaving(false);
     }
-    // on failure: silently stay open so user can retry
-  }, [selectedIds, onSaved, onClose]);
+    if (!ok) {
+      setSaveFailed(true);
+      return;
+    }
+    onSaved(selectedIds);
+    onClose();
+  }, [saving, selectedIds, onSaved, onClose]);
+
+  function moveStamp(id: string, offset: number) {
+    if (saving || dragId) return;
+    setSelectedIds(current => {
+      const from = current.indexOf(id);
+      const to = from + offset;
+      if (from < 0 || to < 0 || to >= current.length) return current;
+      const next = [...current];
+      next.splice(from, 1);
+      next.splice(to, 0, id);
+      return next;
+    });
+  }
 
   // Derived: map stamp id → stamp for quick lookup.
   const stampById = React.useMemo(() => {
@@ -212,7 +236,16 @@ export function StampShowcaseCurationSheet({
                   <View
                     {...makeResponder(id).panHandlers}
                     style={cs.grip}
-                    accessibilityLabel={`Drag to reorder ${name}`}
+                    accessible
+                    accessibilityRole="adjustable"
+                    accessibilityLabel={`Reorder ${name}`}
+                    accessibilityValue={{ min: 1, max: selectedIds.length, now: index + 1 }}
+                    accessibilityState={{ disabled: saving || selectedIds.length < 2 }}
+                    accessibilityActions={[{ name: 'decrement', label: 'Move up' }, { name: 'increment', label: 'Move down' }]}
+                    onAccessibilityAction={({ nativeEvent }) => {
+                      if (nativeEvent.actionName === 'decrement') moveStamp(id, -1);
+                      if (nativeEvent.actionName === 'increment') moveStamp(id, 1);
+                    }}
                   >
                     <GripVertical size={20} color={color.faint} />
                   </View>
@@ -271,6 +304,7 @@ export function StampShowcaseCurationSheet({
         </ScrollView>
 
         {/* ── Footer ────────────────────────────────────────────────────── */}
+        {saveFailed && <Text accessibilityRole="alert">Could not save your showcase. Please try again.</Text>}
         <View style={cs.footer}>
           <Pressable style={cs.cancelBtn} onPress={onClose} disabled={saving}>
             <Text style={cs.cancelText}>Cancel</Text>

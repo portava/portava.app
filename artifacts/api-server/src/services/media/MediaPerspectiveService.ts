@@ -16,7 +16,7 @@
  */
 
 import type { MediaProjection } from "../../lib/media/mediaProjection.js";
-import { aggregateFreshness, countFresh, type FreshnessState } from "../../lib/media/mediaFreshness.js";
+import { aggregateFreshness, observationTime, countFresh, type FreshnessState } from "../../lib/media/mediaFreshness.js";
 import {
   clusterByIndependence,
   type IndependenceObservation,
@@ -78,7 +78,10 @@ function bucketKey(p: MediaProjection): string {
   return c.length > 0 ? c : "general";
 }
 
+import { comparePlaceObservations } from "../../lib/media/mediaProjection.js";
+
 export interface PerspectiveSummaryOptions {
+  sortByObservation?: boolean;
   samplePerGroup?: number;
   /**
    * §18 ACTOR-RELATIONSHIP side channel: projection id → party token
@@ -161,19 +164,19 @@ export function buildPerspectiveSummary(
 
   const groups: PerspectiveGroup[] = [];
   for (const [key, items] of byKey.entries()) {
-    const sorted = [...items].sort(
-      (a, b) => new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime(),
-    );
-    const capturedAts = sorted.map((m) => m.capturedAt);
-    const contributors = new Set(sorted.map((m) => m.contributor?.id).filter(Boolean));
+    const capturedAts = items.map(observationTime);
+    const contributors = new Set(items.map(m => m.contributor?.id).filter(Boolean));
     groups.push({
       key,
       label: PERSPECTIVE_VANTAGE_LABELS[key] ?? labelFor(key),
-      perspectiveCount: sorted.length,
+      perspectiveCount: items.length,
       freshCount: countFresh(capturedAts, nowMs),
       freshness: aggregateFreshness(capturedAts, nowMs),
       contributorCount: contributors.size,
-      media: items.slice(0, samplePerGroup).sort((a, b) => new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime()),
+      // Ranking selects the sample. Place observations order that sample for display.
+      media: items.slice(0, samplePerGroup).sort(opts.sortByObservation
+        ? comparePlaceObservations
+        : (a, b) => new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime()),
     });
   }
 
@@ -183,7 +186,7 @@ export function buildPerspectiveSummary(
     return b.freshCount - a.freshCount;
   });
 
-  const allCapturedAts = media.map((m) => m.capturedAt);
+  const allCapturedAts = media.map(observationTime);
   const contributors = new Set(media.map((m) => m.contributor?.id).filter(Boolean));
 
   return {
@@ -214,7 +217,7 @@ export function buildCategoryBuckets(media: MediaProjection[], nowMs: number): C
   }
   const buckets: CategoryBucket[] = [];
   for (const [key, items] of byKey.entries()) {
-    const capturedAts = items.map((m) => m.capturedAt);
+    const capturedAts = items.map(observationTime);
     buckets.push({
       category: key,
       label: labelFor(key),

@@ -147,7 +147,7 @@ export default function CircleContextSettingsScreen() {
 
   const pageHeader = (
     <View style={s.header}>
-      <Pressable
+      <Pressable accessibilityRole="button" accessibilityLabel="Back"
         onPress={() => {
           if (router.canGoBack()) {
             router.back();
@@ -226,6 +226,8 @@ export default function CircleContextSettingsScreen() {
 
             {VISIBILITY_OPTIONS.map((opt) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(current === opt.value) }}
                 key={opt.value}
                 style={[s.radioRow, current === opt.value && s.radioRowActive]}
                 onPress={() => handleModeSelect(opt.value as VisibilityMode | 'off')}
@@ -260,6 +262,8 @@ export default function CircleContextSettingsScreen() {
                 </Text>
               </View>
               <Switch
+                accessibilityState={{ checked: settings.paused, disabled: saving }}
+                accessibilityLabel="Pause sharing in this circle"
                 value={settings.paused}
                 onValueChange={handlePauseToggle}
                 trackColor={{ true: color.warn }}

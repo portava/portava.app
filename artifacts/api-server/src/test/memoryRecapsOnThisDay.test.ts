@@ -156,6 +156,10 @@ async function api(
     method,
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   });
+  if (path.startsWith("/compass/me/")) {
+    assert.match(r.headers.get("cache-control") ?? "", /private, no-store/, path);
+    assert.match(r.headers.get("vary") ?? "", /Authorization/i, path);
+  }
   let parsed: any = null;
   try { parsed = await r.json(); } catch { parsed = null; }
   return { status: r.status, body: parsed };

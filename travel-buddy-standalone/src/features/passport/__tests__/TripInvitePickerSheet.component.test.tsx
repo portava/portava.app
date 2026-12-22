@@ -14,13 +14,28 @@
  *   5. Empty state when the viewer hosts nothing.
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { TripInvitePickerSheet, selectInvitableTrips } from '../TripInvitePickerSheet.tsx';
 import {
   resetPassportTelemetrySink,
   setPassportTelemetrySink,
   type PassportTelemetryEvent,
 } from '../passportTelemetry.ts';
+// NOTE: intentionally exhaustive — control SDK events and freeze the trip calendar.
+jest.mock('../../../lib/supabase.ts', () => require('../../../services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerSession, emitObservedAuthEvent } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+beforeEach(() => {
+  jest.spyOn(Date,'now').mockReturnValue(Date.parse('2026-09-15T00:00:00Z'));
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me','first');
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+import { getTripMembers } from '../../../services/friends.ts';
 import type { TripRow } from '../../../services/trips.ts';
 
 // NOTE: intentionally exhaustive — trips.ts reaches Supabase/the API; the
@@ -30,6 +45,8 @@ jest.mock('../../../services/trips', () => ({
 }));
 // NOTE: intentionally exhaustive — friends.ts reaches the API; injected here.
 jest.mock('../../../services/friends', () => ({
+  ...jest.requireActual('../../../services/friends'),
+  getTripMembers: jest.fn(),
   sendTripInvite: jest.fn(async () => ({ ok: false, data: null })),
 }));
 
@@ -80,6 +97,7 @@ describe('selectInvitableTrips', () => {
   it('keeps only owned, open trips; nothing without a viewer', () => {
     const trips = [
       trip({ id: 'own-open' }),
+      trip({ id: 'past', status:'planning', endDate:'2026-09-13' }),
       trip({ id: 'own-done', status: 'completed' as TripRow['status'] }),
       trip({ id: 'theirs', ownerId: 'someone-else' }),
     ];
@@ -98,7 +116,7 @@ describe('TripInvitePickerSheet', () => {
 
   it('lists the viewer-owned trips and sends an invite through the seam, emitting once', async () => {
     const loadTrips = jest.fn(async () => [trip({ id: 'trip-1' }), trip({ id: 'theirs', ownerId: 'x' })]);
-    const invite = jest.fn(async (_tripId: string, _userId: string) => ({ ok: true, data: { status: 'invited' } }));
+    const invite = jest.fn(async (_tripId: string, _userId: string) => ({ ok: true, data: { status: 'invited', tripId:'trip-1',userId:'them-1' } }));
 
     await render(
       <TripInvitePickerSheet
@@ -130,7 +148,7 @@ describe('TripInvitePickerSheet', () => {
   });
 
   it('reads "Already on trip" for the idempotent server answer and still counts the invite', async () => {
-    const invite = jest.fn(async () => ({ ok: true, data: { status: 'already_member' } }));
+    const invite = jest.fn(async () => ({ ok: true, data: { status: 'already_member', role:'member' } }));
     await render(
       <TripInvitePickerSheet
         visible
@@ -146,8 +164,8 @@ describe('TripInvitePickerSheet', () => {
     expect(events.map((e) => e.type)).toEqual(['trip_invite_from_passport']);
   });
 
-  it('a failed send emits nothing and offers Retry', async () => {
-    const invite = jest.fn(async () => ({ ok: false, data: null }));
+  it('a refused send emits nothing and offers Retry', async () => {
+    const invite = jest.fn(async () => ({ ok: false, data: null, errorKind: 'invalid_payload' as const }));
     await render(
       <TripInvitePickerSheet
         visible
@@ -161,6 +179,54 @@ describe('TripInvitePickerSheet', () => {
     fireEvent.press(await screen.findByTestId('trip-invite-btn-trip-1'));
     expect(await screen.findByText("Couldn't send — try again")).toBeTruthy();
     expect(screen.getByText('Retry')).toBeTruthy();
+    expect(events).toEqual([]);
+  });
+
+  it('withholds duplicate taps and a late success for a replacement SDK session', async () => {
+    let resolve!: () => void;
+    const reply = new Promise<void>(r => {resolve=r;});
+    const invite = jest.fn(async () => {
+      await reply;
+      return {ok:true, data:{status:'invited',tripId:'trip-1',userId:'them-1'}};
+    });
+    await render(<TripInvitePickerSheet visible onClose={() => {}} subjectId="them-1" viewerUserId="me"
+      loadTrips={async () => [trip({})]} invite={invite}/>);
+    const btn = await screen.findByTestId('trip-invite-btn-trip-1');
+    await act(async () => { void fireEvent.press(btn); void fireEvent.press(btn); });
+    expect(invite).toHaveBeenCalledTimes(1);
+    await act(async () => {emitObservedAuthEvent('SIGNED_IN',observedOwnerSession('me','new'));});
+    await act(async () => {resolve();});
+    expect(events).toEqual([]);
+    expect(screen.queryByText('Invited')).toBeNull();
+    expect(screen.queryByText('Bangkok week')).toBeNull();
+  });
+
+  it.each(['mismatch','missing','pending'])('checks the %s receipt before displaying an invite', async kind => {
+    const data = kind === 'pending' ? {status:'already_member',role:'invited'}
+      : kind === 'mismatch' ? {status:'invited',tripId:'wrong',userId:'them-1'} : {status:'invited'};
+    await render(<TripInvitePickerSheet visible onClose={() => {}} subjectId="them-1" viewerUserId="me"
+      loadTrips={async () => [trip({})]} invite={async () => ({ok:true,data})}/>);
+    await fireEvent.press(await screen.findByTestId('trip-invite-btn-trip-1'));
+    expect(screen.queryByText('Invited')).toBeNull();
+    expect(screen.queryByText('Already on trip')).toBeNull();
+    if (kind === 'pending') expect(screen.getByText('Already invited')).toBeTruthy();
+    else expect(screen.getByText('Check guest list')).toBeTruthy();
+    expect(events).toHaveLength(kind === 'pending' ? 1 : 0);
+  });
+
+  it('checks incomplete and conflicting lists before reconciling a lost reply without a second send',async () => {
+    const person = {id:'them-1',name:'Mai',handle:'mai',avatarUrl:null};
+    const invite = jest.fn(async () => ({ok:false, data:null, errorKind:'network_unreachable' as const}));
+    jest.mocked(getTripMembers)
+      .mockResolvedValueOnce({ok:true,data:{members:[]}})
+      .mockResolvedValueOnce({ok:true,data:{members:[person],invited:[person]}})
+      .mockResolvedValueOnce({ok:true,data:{members:[],invited:[person]}});
+    await render(<TripInvitePickerSheet visible onClose={() => {}} subjectId="them-1" viewerUserId="me"
+      loadTrips={async () => [trip({})]} invite={invite}/>);
+    await fireEvent.press(await screen.findByTestId('trip-invite-btn-trip-1'));
+    for (let i=0; i<3; i++) await fireEvent.press(screen.getByText('Check guest list'));
+    expect(screen.getByText('Already invited')).toBeTruthy();
+    expect(invite).toHaveBeenCalledTimes(1);
     expect(events).toEqual([]);
   });
 

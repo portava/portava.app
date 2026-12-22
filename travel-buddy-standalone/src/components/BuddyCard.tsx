@@ -121,7 +121,7 @@ export function BuddyCard({
       {/* Body */}
       <View style={styles.body}>
         <View style={styles.nameRow}>
-          <UserIdentityLink
+          <UserIdentityLink groupIdentityText
             userId={buddy.userId}
             handle={null}
             onProfilePress={onPress ?? handleViewProfile}

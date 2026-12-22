@@ -40,16 +40,16 @@ export function currentDatabaseUrl(): string {
 }
 
 /** One psql invocation over stdin. `single` wraps the script in one transaction (-1). */
-export function psql(script: string, opts: { single?: boolean } = {}): PsqlResult {
+export function psql(script: string, opts: { single?: boolean; timeoutMs?: number } = {}): PsqlResult {
   if (!HAVE_DB) throw new Error("localDb: LOCAL_DB_URL is not set");
   const args = ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", currentDatabaseUrl()];
   if (opts.single) args.splice(1, 0, "-1");
-  const r = spawnSync("psql", args, { input: script, encoding: "utf8", timeout: 60_000 });
-  return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  const r = spawnSync("psql", args, { input: script, encoding: "utf8", timeout: opts.timeoutMs ?? 60_000 });
+  return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr || r.error?.message || "" };
 }
 
 /** Run a script; throw with psql's stderr on failure. Returns stdout lines. */
-export function exec(script: string, opts: { single?: boolean } = {}): string[] {
+export function exec(script: string, opts: { single?: boolean; timeoutMs?: number } = {}): string[] {
   const r = psql(script, opts);
   if (r.status !== 0) throw new Error(`psql exited ${r.status}:\n${r.stderr.trim()}\n--- script ---\n${script}`);
   return r.stdout.split("\n").filter((l) => l.length > 0);
@@ -178,13 +178,16 @@ export function cleanupSyntheticMedia(userIds: readonly string[]): void {
 }
 
 /** Remove this synthetic owner's reservations before trips: the append-only event guard
- * permits cascade only after its reservation parent is gone. Keep that guard active. */
+ * permits cascade only after its reservation parent is gone. Keep that guard active.
+ * A linked reservation is cancelled instead of deleted (4307), and whether the trip's own
+ * cascade then reaches it before its history depends on constraint trigger names, which
+ * carry OIDs. Unlink first, as the harness owner: no client role can write the links. */
 export function deleteUser(id: string): void {
   // service_role owns the public rows; auth.users is GoTrue's and the service
   // role has no privilege on it (true on Supabase too), so that one delete runs
   // as the harness superuser after RESET ROLE.
   exec(
-    `SET LOCAL ROLE service_role;\nDELETE FROM public.trip_reservations WHERE trip_id IN (SELECT id FROM public.trips WHERE owner_id = '${id}');\nDELETE FROM public.trips WHERE owner_id = '${id}';\nDELETE FROM public.profiles WHERE id = '${id}';\nRESET ROLE;\nDELETE FROM auth.users WHERE id = '${id}';`,
+    `DELETE FROM public.trip_reservation_links WHERE reservation IN (SELECT r.id FROM public.trip_reservations r JOIN public.trips t ON t.id = r.trip_id WHERE t.owner_id = '${id}');\nSET LOCAL ROLE service_role;\nDELETE FROM public.trip_reservations WHERE trip_id IN (SELECT id FROM public.trips WHERE owner_id = '${id}');\nDELETE FROM public.trips WHERE owner_id = '${id}';\nDELETE FROM public.profiles WHERE id = '${id}';\nRESET ROLE;\nDELETE FROM auth.users WHERE id = '${id}';`,
     { single: true },
   );
 }
@@ -209,4 +212,12 @@ export function creatorLedgerPurgeSql(beneficiaryIds: readonly string[], booking
     `DELETE FROM public.rent_buddy_earnings_entries WHERE beneficiary_user_id IN (${who}) OR booking_id IN (${ids(bookingIds)}); ` +
     "SET session_replication_role = origin;"
   );
+}
+
+/** Fixture flags are scoped to this test, including on assertion failure. */
+export function setFlag(t:import('node:test').TestContext,flag:'trip_kernel_enabled'|'reservation_import_enabled'|'roam_activity_enabled'|'roam_public_live_plans_enabled'|'telegraph_history_bound_enabled',enabled:boolean) {
+  const previous=scalar(`SELECT enabled::text FROM feature_flags WHERE flag='${flag}'`);
+  t.after(()=>{exec(previous===null ? `DELETE FROM feature_flags WHERE flag='${flag}'`
+    : `UPDATE feature_flags SET enabled=${previous} WHERE flag='${flag}'`);});
+  exec(`INSERT INTO feature_flags(flag,enabled) VALUES('${flag}',${enabled}) ON CONFLICT(flag) DO UPDATE SET enabled=excluded.enabled`);
 }

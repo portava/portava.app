@@ -1,0 +1,127 @@
+order,when,line
+release,1-release,REVIEW | rows: trail_open events that 4055 deletes | 2
+release,1-release,REVIEW | rows: Trail audit rows whose detail 4053 reduces for good | 1
+release,1-release,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
+release,1-release,REVIEW | rows: debug samples that still name a viewer | 1
+release,1-release,"RESULT | REVIEW | 0 stop, 4 review"
+pr827,1-pr827,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is pending"
+pr827,1-pr827,REVIEW | rows: public reviews that 4213 hides | 1
+pr827,1-pr827,REVIEW | rows: debug samples that still name a viewer | 1
+pr827,1-pr827,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 2
+pr827,1-pr827,"RESULT | STOP | 1 stop, 3 review"
+pr827-first,2-release,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is left out"
+pr827-first,2-release,REVIEW | rows: debug samples that still name a viewer | 1
+pr827-first,2-release,"RESULT | REVIEW | 0 stop, 2 review"
+shared-ci,base,REVIEW | rows: public reviews that 4213 hides | 1
+shared-ci,base,REVIEW | rows: trail_open events that 4055 deletes | 2
+shared-ci,base,REVIEW | rows: Trail audit rows whose detail 4053 reduces for good | 1
+shared-ci,base,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
+shared-ci,base,REVIEW | rows: debug samples that still name a viewer | 1
+shared-ci,base,"RESULT | REVIEW | 0 stop, 5 review"
+shared-ci,1-release,REVIEW | rows: trail_open events that 4055 deletes | 2
+shared-ci,1-release,REVIEW | rows: Trail audit rows whose detail 4053 reduces for good | 1
+shared-ci,1-release,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
+shared-ci,1-release,REVIEW | rows: debug samples that still name a viewer | 1
+shared-ci,1-release,"RESULT | REVIEW | 0 stop, 4 review"
+shared-ci,2-pr827,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is pending"
+shared-ci,2-pr827,REVIEW | rows: debug samples that still name a viewer | 1
+shared-ci,2-pr827,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 2
+shared-ci,2-pr827,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,3-release,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is left out"
+shared-ci,3-release,REVIEW | rows: debug samples that still name a viewer | 1
+shared-ci,3-release,"RESULT | REVIEW | 0 stop, 2 review"
+release-first,2-pr827,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is left out"
+release-first,2-pr827,REVIEW | rows: debug samples that still name a viewer | 1
+release-first,2-pr827,STOP | 4399 media access | post_media requires service updates and no direct client access
+release-first,2-pr827,"RESULT | STOP | 1 stop, 2 review"
+merged,6-release,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is left out"
+merged,6-release,REVIEW | rows: debug samples that still name a viewer | 1
+merged,6-release,"RESULT | REVIEW | 0 stop, 2 review"
+shared-ci-4383,base,REVIEW | rows: public reviews that 4213 hides | 1
+shared-ci-4383,base,REVIEW | rows: trail_open events that 4055 deletes | 2
+shared-ci-4383,base,REVIEW | rows: Trail audit rows whose detail 4053 reduces for good | 1
+shared-ci-4383,base,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
+shared-ci-4383,base,REVIEW | rows: debug samples that still name a viewer | 1
+shared-ci-4383,base,"RESULT | REVIEW | 0 stop, 5 review"
+shared-ci-4383,1-release,REVIEW | rows: trail_open events that 4055 deletes | 2
+shared-ci-4383,1-release,REVIEW | rows: Trail audit rows whose detail 4053 reduces for good | 1
+shared-ci-4383,1-release,REVIEW | rows: undismissed tag and mention notices that 4067 and 4071 re-check | 5
+shared-ci-4383,1-release,REVIEW | rows: debug samples that still name a viewer | 1
+shared-ci-4383,1-release,"RESULT | REVIEW | 0 stop, 4 review"
+shared-ci-4383,2-pr827,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is pending"
+shared-ci-4383,2-pr827,REVIEW | rows: debug samples that still name a viewer | 1
+shared-ci-4383,2-pr827,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | 2
+shared-ci-4383,2-pr827,"RESULT | STOP | 1 stop, 2 review"
+shared-ci-4383,3-merged,"STOP | service_role SELECT on public.discovery_admin_audit_events | granted; 4053 is proven, 4383 is proven. Decision D1 keeps this limit: see proposal A"
+shared-ci-4383,3-merged,"REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is proven"
+shared-ci-4383,3-merged,"STOP | service_role SELECT on public.recommendations | granted; 4059 is proven, 4383 is proven. Decision D1 keeps this limit: see proposal A"
+shared-ci-4383,3-merged,"STOP | service_role SELECT on public.discovery_shadow_serves | granted; 4075 is proven, 4383 is proven. Decision D1 keeps this limit: see proposal A"
+shared-ci-4383,3-merged,"STOP | service_role INSERT on public.creator_rule_versions | granted; 4076 is proven, 4383 is proven. Decision D1 keeps this limit: see proposal A"
+shared-ci-4383,3-merged,REVIEW | rows: debug samples that still name a viewer | 1
+shared-ci-4383,3-merged,"RESULT | STOP | 4 stop, 2 review"
+shared-ci,control: untouched,"RESULT | REVIEW | 0 stop, 2 review"
+shared-ci,control: a receipt whose checksum differs,"STOP | receipts: PR 827 | 52 of 53 proven, 0 pending"
+shared-ci,control: a receipt whose checksum differs,"STOP | history | not a recognised state: part,all,all"
+shared-ci,control: a receipt whose checksum differs,STOP | receipt drifted | 4046_rent_buddy_host_trip_sharing.sql
+shared-ci,control: a receipt whose checksum differs,"STOP | trigger present, but the receipts say it should not be | protect_rent_buddy_trip_decision on public.trip_join_requests (no recorded file)"
+shared-ci,control: a receipt whose checksum differs,"STOP | trigger present, but the receipts say it should not be | restrict_rent_buddy_trip_sharing on public.trips (no recorded file)"
+shared-ci,control: a receipt whose checksum differs,"RESULT | STOP | 5 stop, 15 review"
+shared-ci,control: a receipt from an unknown branch,STOP | receipt for a file in neither tree | 4365_unknown.sql
+shared-ci,control: a receipt from an unknown branch,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: a disabled trigger,STOP | trigger not enabled | mention_notice_consent on public.notifications (4071_mention_notification_consent.sql)
+shared-ci,control: a disabled trigger,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: a function body changed outside the ledger,"STOP | function body is not the expected one | public.trip_kernel_execute(jsonb) (expected from release 4075, 4076, 4318-4406)"
+shared-ci,control: a function body changed outside the ledger,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: a grant changed outside the ledger,"STOP | service_role SELECT on public.recommendations | granted; 4059 is proven, 4383 is left out. Decision D1 keeps this limit: see proposal A"
+shared-ci,control: a grant changed outside the ledger,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: a PR 827 feature switched on,STOP | PR 827 feature flag rab_verified_booking_commission | ON; release-only servers do not support it
+shared-ci,control: a PR 827 feature switched on,"RESULT | STOP | 1 stop, 2 review"
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | ledger is fully visible to this role | 0 receipts
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | feature flags are fully visible to this role | 0 flags
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: Trail audit rows whose detail 4053 reduces for good | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: trail_open events that 4055 deletes | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: undismissed tag and mention notices that 4067 and 4071 re-check | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,"STOP | rows: unsent payouts older than 23 hours, which PR 827 code will not send after 4082 | this role cannot count them"
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: booked chargebacks; 4344 compares each with its payment and may change that payment's state | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: disputed payments recorded before 4344 can hold their evidence | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,"STOP | rows: open Roam requests; 4330, 4343 and 4363 may withdraw their consent or delegation | this role cannot count them"
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: repeated reviewer credits; 4380 refuses to apply while there are any | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: copies of a stamp that a person may hold only once; 4381 refuses to apply while there are any | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: refused Roam requests that also have an admission; 4384 refuses to apply while there are any | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: Trail payments claimed for capture with no outcome on record; 4385 refuses to apply while there are any | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,"STOP | rows: active bookings of one host that overlap, or last no time; 4200 refuses to apply while there are any | this role cannot count them"
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: public reviews that 4213 hides | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: debug samples that still name a viewer | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: tour photos that only PR 827's server removes | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: tour routes in PR 827's store | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: pending host-trip requests; a release-only server approves them without the share checks | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,"STOP | rows: bookings carrying PR 827 rate, allocation or held-commission terms; a release-only server cannot charge or settle them | this role cannot count them"
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: disputed payments without evidence | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: refunds marked requested with no provider reference; check each with the provider before a server starts | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | this role cannot count them
+shared-ci,control: a role that can read neither the receipts nor the rows,RESULT | STOP | count left out
+shared-ci,control: a role that reads the receipts but not the rows,"STOP | rows: active bookings of one host that overlap, or last no time; 4200 refuses to apply while there are any | this role cannot count them"
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: public reviews that 4213 hides | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: Trail audit rows whose detail 4053 reduces for good | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: trail_open events that 4055 deletes | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: undismissed tag and mention notices that 4067 and 4071 re-check | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,"STOP | rows: unsent payouts older than 23 hours, which PR 827 code will not send after 4082 | this role cannot count them"
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: booked chargebacks; 4344 compares each with its payment and may change that payment's state | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: disputed payments recorded before 4344 can hold their evidence | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,"STOP | rows: open Roam requests; 4330, 4343 and 4363 may withdraw their consent or delegation | this role cannot count them"
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: repeated reviewer credits; 4380 refuses to apply while there are any | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: copies of a stamp that a person may hold only once; 4381 refuses to apply while there are any | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: refused Roam requests that also have an admission; 4384 refuses to apply while there are any | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: Trail payments claimed for capture with no outcome on record; 4385 refuses to apply while there are any | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: debug samples that still name a viewer | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: tour photos that only PR 827's server removes | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: tour routes in PR 827's store | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: pending host-trip requests; a release-only server approves them without the share checks | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,"STOP | rows: bookings carrying PR 827 rate, allocation or held-commission terms; a release-only server cannot charge or settle them | this role cannot count them"
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: disputed payments without evidence | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: refunds marked requested with no provider reference; check each with the provider before a server starts | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | rows: unsent payouts that one branch's server reads as possibly sent and the other as never sent | this role cannot count them
+shared-ci,control: a role that reads the receipts but not the rows,STOP | readiness public.postcard_canonical_lifecycle_ready() | this role cannot ask
+shared-ci,control: a role that reads the receipts but not the rows,STOP | readiness public.memory_item_source_ready() | this role cannot ask
+shared-ci,control: a role that reads the receipts but not the rows,"RESULT | STOP | 23 stop, 1 review"
+shared-ci,control: after undoing every change,"RESULT | REVIEW | 0 stop, 2 review"

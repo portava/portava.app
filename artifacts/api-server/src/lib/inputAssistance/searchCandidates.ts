@@ -1467,7 +1467,7 @@ async function searchSaved(
         actionState: { isSaved: true },
         privacyState: null,
         accessState: { canAccess: true },
-        destinationRoute: `/place/${v.id}`,
+        destinationRoute: `/gems/${v.id}`,
         metadata: {
           // The client's SavedSearchResult discriminant. Stated by the server
           // rather than assumed by the adapter, so a future saved Trip or Area
@@ -1487,7 +1487,7 @@ async function searchSaved(
     // A wishlist save whose served id reaches no discovery_places row is still
     // a save the person made, and dropping it would make the heading lie about
     // its own contents. It is matched against the snapshot the save recorded
-    // and placed from the snapshot's coordinates — never from anywhere else.
+    // and placed from its coordinates. Only the library key goes in the route.
     for (const s of snapshotOnly) {
       if (!matchesQuery(q, s.snap.name, s.snap.city)) continue;
       const name = s.snap.name ?? "";
@@ -1505,7 +1505,7 @@ async function searchSaved(
         actionState: { isSaved: true },
         privacyState: null,
         accessState: { canAccess: true },
-        destinationRoute: `/place/${s.servedId}`,
+        destinationRoute: `/place/${encodeURIComponent(s.servedId.replace(/^db\//, ""))}?savedPlaceId=${encodeURIComponent(s.servedId)}`,
         metadata: {
           savedKind: "place",
           lat: s.snap.lat,
@@ -1807,7 +1807,7 @@ async function searchCircles(
         actionState: null,
         privacyState: { isPublic: true },
         accessState: { canAccess: true },
-        destinationRoute: `/circle/${c.id as string}`,
+        destinationRoute: `/u/${encodeURIComponent(c.owner_id as string)}`,
         metadata: { ownerId: c.owner_id },
         createdAt: (c.created_at as string | null) ?? null,
         startsAt: null,

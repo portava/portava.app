@@ -4,7 +4,7 @@
  * syncTripChatMembers(tripId, sc)
  *   • Ensures a 'trip' thread exists for the trip (create if absent, idempotent).
  *   • Reads currently-accepted members from trip_members (role owner | member).
- *   • Upserts them as thread members (left_at = NULL, role mirrors trip role).
+ *   • Adds missing members and updates roles only on active rows.
  *   • Sets left_at = now() for any thread members no longer in the accepted set.
  *
  * syncCircleChatMembers(circleOwnerId, sc)
@@ -163,7 +163,7 @@ export async function syncTripChatMembers(
     ((currentMembers ?? []) as any[]).map((m) => [m.user_id, m]),
   );
 
-  // 4. Upsert accepted members (restore if they had left_at set).
+  // 4. A closed chat row stays closed. Only a reviewed return can resume it (4329).
   //
   // Telegraph §13.2 `member.joined` (census T185): this loop already KNOWS who
   // is new — `currentById` is the roster as it was before any write — so the
@@ -190,17 +190,16 @@ export async function syncTripChatMembers(
         type: 'member.joined',
         payload: { userId: user_id, source: 'trip_sync', tripId, joinedAt: now },
       });
-    } else if (existing.role !== role) {
-      // Only restore (clear left_at) when the trip role actually changed.
-      // A member whose role is unchanged but who has left_at set chose to leave
-      // the chat themselves — do NOT force-rejoin them on every sync.
+    } else if (existing.left_at === null && existing.role !== role) {
+      // A concurrent voluntary exit takes precedence over a role change.
       const { error: updErr } = await sc
         .from('message_thread_members')
-        .update({ left_at: null, role })
+        .update({ role })
         .eq('thread_id', threadId)
-        .eq('user_id', user_id);
+        .eq('user_id', user_id)
+        .is('left_at', null);
       if (updErr) {
-        console.error(`syncTripChatMembers: member restore failed for trip ${tripId}: ${updErr.message}`);
+        console.error(`syncTripChatMembers: role update failed for trip ${tripId}: ${updErr.message}`);
         return null;
       }
     }
@@ -213,7 +212,8 @@ export async function syncTripChatMembers(
         .from('message_thread_members')
         .update({ left_at: now })
         .eq('thread_id', threadId)
-        .eq('user_id', user_id);
+        .eq('user_id', user_id)
+        .is('left_at', null);
       if (leaveErr) {
         console.error(`syncTripChatMembers: member removal failed for trip ${tripId}: ${leaveErr.message}`);
         return null;
@@ -338,8 +338,8 @@ export async function syncCircleChatMembers(
     ((currentMembers ?? []) as any[]).map((m) => [m.user_id, m]),
   );
 
-  // 4. Upsert accepted members.
-  for (const { user_id, role } of allAccepted) {
+  const mayJoin = await maySitInCircleChat(sc, circleOwnerId, [...acceptedSet], new Set([...currentById.values()].filter((m) => m.left_at === null).map((m) => m.user_id))); if (!mayJoin.ok) { console.error(`syncCircleChatMembers: invitation read failed for circle ${circleOwnerId}: ${mayJoin.message}`); return null; } // a newcomer must have accepted (lib/circleConsent.ts)
+  for (const { user_id, role } of allAccepted.filter((m) => mayJoin.ids.has(m.user_id))) { // 4. Upsert them.
     const ex = currentById.get(user_id);
     if (!ex) {
       const { error: insErr } = await sc.from('message_thread_members').insert({
@@ -421,3 +421,4 @@ export function withTripOwner<T extends { user_id: string; role: "admin" | "memb
   const rest = accepted.filter((r) => r.user_id !== ownerId);
   return [{ user_id: ownerId, role: "admin" as const }, ...rest];
 }
+import { maySitInCircleChat } from './circleConsent.js';

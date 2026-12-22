@@ -8,6 +8,7 @@
  */
 import { Router } from 'express';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
+import { BROWSE_STATES, visibleMentionEvents } from './events.js';
 import { z } from 'zod';
 import { requireUser, sendError } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
@@ -145,17 +146,17 @@ router.post('/tags', async (req, res) => {
     .single();
 
   if (error) {
-    // Unique constraint violation → already tagged (idempotent)
-    if ((error as any).code === '23505') {
-      // supabase-js RESOLVES on a DB error, so an unbound `error` here fell
-      // back to the `?? 'approved'` default and told the tagger their tag on
-      // another user is LIVE (200, status approved) when the row it could not
-      // read may still be 'pending' — i.e. awaiting that user's consent under
-      // approval_required. Reporting someone else's pending consent as granted
-      // is the one answer this branch must never guess at.
+    // Consent may have changed since the permission check. Only map the
+    // recipient policy refusals, leaving unrelated database failures visible.
+    if (error.code === '42501' && ['Recipient does not allow tagging', 'Recipient requires mutual follows',
+      'Recipient requires an interaction', 'Recipient requires approval', 'Unknown recipient choice'].includes(error.message)) {
+      sendError(res, 'forbidden', 'This tag is not allowed');
+      return;
+    }
+    if (error.code === '23505') {
       const { data: existing, error: existingErr } = await sc
         .from('tags')
-        .select('id, status')
+        .select('id, status, suppressed')
         .eq('source_type', source_type)
         .eq('source_id', source_id)
         .eq('tagged_user_id', tagged_user_id)
@@ -165,9 +166,15 @@ router.post('/tags', async (req, res) => {
         sendError(res, 'db_error', 'Could not confirm the status of the existing tag');
         return;
       }
-      const existingStatus = (existing as any)?.status ?? 'approved';
+      // A duplicate may have been removed or suppressed before this read.
+      if (!existing || typeof existing.id !== 'string' || !existing.id.trim() || existing.suppressed !== false ||
+          (existing.status !== 'approved' && existing.status !== 'pending')) {
+        sendError(res, 'conflict', 'This tag is unavailable');
+        return;
+      }
+      const existingStatus = existing.status;
       res.status(existingStatus === 'pending' ? 202 : 200).json({
-        tagId: (existing as any)?.id ?? null,
+        tagId: existing.id,
         alreadyTagged: true,
         status: existingStatus,
       });
@@ -185,7 +192,7 @@ router.post('/tags', async (req, res) => {
 
 /**
  * Returns up to 20 ranked suggestions matching the query prefix.
- * Entity types returned: user, trip, circle, place.
+ * Entity types returned: user, trip, circle, place, event.
  *
  * User ranking: mutual-follows (friends) first → circle members → one-way follow → everyone else.
  * tag_permission enforcement at suggestion time:
@@ -200,6 +207,7 @@ router.post('/tags', async (req, res) => {
  *   limit    (optional, max 20)
  */
 router.get('/tags/suggestions', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -223,20 +231,13 @@ router.get('/tags/suggestions', async (req, res) => {
 
   // ── Block-list (both directions) ────────────────────────────────────────────
   //
-  // FAIL-CLOSED, shape 2 (lib/exclusionSet.ts): this set gates only the USER
-  // half of the suggestion list. Trips, circles, places and events are not
-  // block-scoped, so an unreadable `blocks` table costs the caller the @mention
-  // suggestions and nothing else — a narrower and more honest answer than
-  // refusing the whole picker, and a far better one than the old
-  // `(blockRows ?? [])`, which read a resolved DB error as "nobody is blocked"
-  // and offered a blocked user as a mention target. `isExcluded` reports every
-  // candidate as excluded when the set is unreadable, so `profiles` below
-  // filters to empty and `userSuggestions` is [] with no further branching.
+  // A failed block read withholds both people and hosted event suggestions.
+  // The remaining entity groups still run their own audience checks.
   const blockedSet = await readBlockExclusions(sc, user.id);
   if (!blockedSet.ok) {
     req.log.error(
       { reason: blockedSet.reason },
-      'tags/suggestions: block list unreadable — omitting user suggestions',
+      'tags/suggestions: block list unreadable — omitting user and event suggestions',
     );
   }
 
@@ -406,20 +407,27 @@ router.get('/tags/suggestions', async (req, res) => {
       }
     } catch { /* discovery_places may not exist on all deployments */ }
 
-    // Events matching query
-    try {
-      const { data: eventRows } = await sc
-        .from('events')
-        .select('id, title, location_name, starts_at')
-        .ilike('title', `%${qLike}%`)
-        .limit(10);
-      for (const e of (eventRows ?? []) as any[]) {
-        entitySuggestions.push({
-          id: e.id, type: 'event',
-          name: e.title, location: e.location_name ?? null, startAt: e.starts_at ?? null,
-        });
+    // Shortlist before applying the same batched access decision as saved Events.
+    if (blockedSet.ok) {
+      try {
+        const { data: eventRows, error } = await sc
+          .from('events')
+          .select('id, title, location_name, starts_at, host_id, visibility, state, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max')
+          .in('state', BROWSE_STATES)
+          .ilike('title', `%${qLike}%`)
+          .limit(10);
+        if (error || !Array.isArray(eventRows)) throw new Error('Event candidates unavailable');
+        const allowed = await visibleMentionEvents(req, sc, user, eventRows, blockedSet);
+        for (const e of allowed) {
+          entitySuggestions.push({
+            id: e.id, type: 'event',
+            name: e.title, location: e.location_name ?? null, startAt: e.starts_at ?? null,
+          });
+        }
+      } catch {
+        req.log.warn('tags/suggestions: event access unreadable — omitting event suggestions');
       }
-    } catch { /* events table may not exist on all deployments */ }
+    }
   }
 
   // Cap each entity type at PER_TYPE_CAP before merging
@@ -687,3 +695,22 @@ router.get('/me/tags/pending', async (req, res) => {
 });
 
 export default router;
+
+import { currentMentionPlaces } from './postEntityMentions.js';
+
+// Resolve a community mention by the same ID and audience as its picker.
+// A canonical place or Gem with the same UUID cannot substitute for it.
+router.get('/tags/places/:id', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const id = req.params.id;
+  if (!isUuid(id)) { sendError(res, 'invalid_payload', 'Invalid place ID'); return; }
+  try {
+    const [place] = await currentMentionPlaces(auth.client, [id]);
+    if (!place || place.id !== id) { sendError(res, 'not_found', 'Place unavailable'); return; }
+    res.json({ id, name: place.name, city: place.city ?? null, placeType: place.place_type ?? null });
+  } catch {
+    sendError(res, 'degraded_unavailable', 'Could not check this place. Try again.');
+  }
+});

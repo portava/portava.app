@@ -9,6 +9,18 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
+// NOTE: intentionally exhaustive — use the real observer with a synthetic signed-in owner.
+jest.mock('../../src/lib/supabase.ts', () => require('../../src/services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../src/services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../src/services/__tests__/observedOwnerSessionFixture.ts';
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me', 'picker');
+});
+afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
 import { render, screen, fireEvent } from '@testing-library/react-native';
 
 // NOTE: intentionally exhaustive — no trip param; router is a stub.

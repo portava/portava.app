@@ -21,6 +21,7 @@
  * No server-side DM write was added: a second write path into threads would
  * skip the message-request and E2EE rules the send route already owns.
  */
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { replyToStory } from './stories.ts';
 import { openDirectThread, sendMessage } from './messaging.ts';
 
@@ -33,10 +34,15 @@ export async function sendStoryReply(input: { storyId: string; ownerId: string; 
   if (!text) return { ok: false, message: 'Write a reply first.' };
   if (text.length > REPLY_MAX) return { ok: false, message: `Replies can be up to ${REPLY_MAX} characters.` };
 
-  const gated = await replyToStory(input.storyId, text);
+  const changed = { ok: false as const, message: 'Your sign-in changed. Reopen Stories before replying.' };
+  const owner = captureMessagingOwnerRequest();
+  if (!owner?.isCurrent()) return changed;
+  const gated = await replyToStory(input.storyId, text, owner);
+  if (!owner.isCurrent()) return changed;
   if (!gated.ok) return { ok: false, message: 'This story is no longer available to reply to.' };
 
   const thread = await openDirectThread(input.ownerId);
+  if (!owner.isCurrent()) return changed;
   if (!thread.ok || !thread.data?.threadId) {
     return { ok: false, message: (!thread.ok && thread.message) || 'Could not open a chat with this person. Please try again.' };
   }
@@ -44,14 +50,16 @@ export async function sendStoryReply(input: { storyId: string; ownerId: string; 
   const body = `Replied to your story: ${text}`;
 
   try {
-    const plain = await sendMessage(threadId, body);
+    const plain = await sendMessage(threadId, body, undefined, owner);
+    if (!owner.isCurrent()) return changed;
     if (plain.ok) return { ok: true, threadId };
     if (plain.errorKind !== 'invalid_payload') {
       return { ok: false, message: plain.message || 'Your reply could not be sent. Please try again.' };
     }
     // The thread is end-to-end encrypted: the server refused the plaintext and
     // stored none. Send it the way that thread requires.
-    const sealed = await sendMessage(threadId, body, { isE2ee: true });
+    const sealed = await sendMessage(threadId, body, { isE2ee: true }, owner);
+    if (!owner.isCurrent()) return changed;
     if (sealed.ok) return { ok: true, threadId };
     return { ok: false, message: sealed.message || 'Your reply could not be sent. Please try again.' };
   } catch {

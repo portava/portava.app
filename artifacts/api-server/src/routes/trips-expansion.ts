@@ -25,14 +25,14 @@ import {
   canViewTrip, canManageJoinRequests, canEditTrip, canHostTrip, canAccessTripContent, canContributeToTrip,
   canEditOwnOrAsOwner, canSeePrivateContributions, isTripOwner,
 } from "../domain/trips/policies/tripPolicy.js";
-import { isFlagEnabled } from "../lib/featureFlags.js";
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { absenceDisclosure } from "../lib/privacy/absenceDisclosure.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
-import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor, presentedName } from "../lib/publicIdentity.js";
+import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
+import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor, presentedName, resolveHandle } from "../lib/publicIdentity.js"; import { resolveAccountRestriction } from "../lib/accountStateGate.js";
 import { truncateDisplayName } from "../lib/displayName.js";
 import {
-  toPrivateTripPreview,
+  toVisitorTripView,
   toAuthorizedTripView,
 } from "../lib/privacy/tripSerializers.js";
 import { computeTripStatus, tripStatusAtRead, tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
@@ -41,7 +41,7 @@ import {
   TRIP_LIFECYCLE_STATES,
   type LifecycleInputs,
 } from "../domain/trips/services/TripLifecycle.js";
-import { operationalState } from "../domain/trips/projections/TripSafetyProjection.js"; import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseIfInviterCannotHost } from "../lib/tripTrustGate.js";
+import { operationalState } from "../domain/trips/projections/TripSafetyProjection.js"; import { loadAcceptedMemberIds } from "../domain/trips/services/tripReadiness.js"; import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseIfInviterCannotHost } from "../lib/tripTrustGate.js"; import { refuseIfLinkCreatorMayNotInvite } from "../domain/trips/policies/inviteLinkAuthority.js";
 import {
   isTripKernelEnabled,
   readCommandEnvelope,
@@ -486,7 +486,7 @@ router.patch("/trips/:tripId/settings", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   const t = trip as any;
   const editTrip = await canEditTrip(sc, { userId: user.id }, tripId, { trip: t });
-  if (!editTrip.allowed) { sendTripRefusal(res, "forbidden", editTrip.reason, "Only the trip owner can update this trip"); return; }
+  if (!editTrip.allowed) { sendTripRefusal(res, "forbidden", editTrip.reason, "Only the trip owner can update this trip"); return; } if (namesAnotherPersonsFile(b.coverUrl, user.id, t.cover_url, { type: "trip", id: tripId })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // same rule as PATCH /trips/:tripId
 
   // Date conflict check
   const newStart = b.startDate !== undefined ? b.startDate : t.start_date;
@@ -589,7 +589,7 @@ router.patch("/trips/:tripId/settings", async (req, res) => {
 
   await logActivity(sc, tripId, user.id, "trip_updated", { fields: Object.keys(patch) });
 
-  res.json(toAuthorizedTripView(updated as any));
+  await tellIfEnded(res, sc, tripId, user.id, t.status, patch.status); res.json(toAuthorizedTripView(updated as any));
 });
 
 // ===========================================================================
@@ -613,7 +613,7 @@ router.post("/trips/:tripId/cancel", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   const cancelAuth = await canEditTrip(sc, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: (trip as any).owner_id } });
   if (!cancelAuth.allowed) { sendTripRefusal(res, "forbidden", cancelAuth.reason, "Only the owner can cancel a trip"); return; }
-  if ((trip as any).status === "cancelled") { res.json({ status: "cancelled", idempotent: true }); return; }
+  if ((trip as any).status === "cancelled") { await tellTripEnded(res, sc, tripId, user.id, true); res.json({ status: "cancelled", idempotent: true }); return; }
   if ((trip as any).status === "archived")  { sendError(res, "invalid_state_transition", "Cannot cancel an archived trip"); return; }
 
   // Trip Kernel path (CANCEL_TRIP, contract v2). The owner and terminal-state
@@ -687,7 +687,7 @@ router.post("/trips/:tripId/cancel", async (req, res) => {
     } catch { /* best-effort */ }
   })();
 
-  res.json({ status: "cancelled", tripId });
+  await tellTripEnded(res, sc, tripId, user.id); res.json({ status: "cancelled", tripId });
 });
 
 // POST /api/trips/:tripId/complete
@@ -774,7 +774,7 @@ router.post("/trips/:tripId/archive", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   const archiveAuth = await canEditTrip(sc, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: (trip as any).owner_id } });
   if (!archiveAuth.allowed) { sendTripRefusal(res, "forbidden", archiveAuth.reason, "Only the owner can archive a trip"); return; }
-  if ((trip as any).status === "archived") { res.json({ status: "archived", idempotent: true }); return; }
+  if ((trip as any).status === "archived") { await tellTripEnded(res, sc, tripId, user.id, true); res.json({ status: "archived", idempotent: true }); return; }
 
   // Trip Kernel path (ARCHIVE_TRIP, contract v2). Off => the direct update below.
   const kernelArchive = await tripKernel();
@@ -845,7 +845,7 @@ router.post("/trips/:tripId/archive", async (req, res) => {
     } catch { /* best-effort */ }
   })();
 
-  res.json({ status: "archived", tripId });
+  await tellTripEnded(res, sc, tripId, user.id); res.json({ status: "archived", tripId });
 });
 
 // DELETE /api/trips/:tripId  — soft-delete (archive unless already completed/cancelled)
@@ -922,7 +922,7 @@ router.delete("/trips/:tripId", async (req, res) => {
     if ((deleteRows ?? []).length === 0) { sendError(res, "not_found", "Trip not found"); return; }
   }
   await logActivity(sc, tripId, user.id, "trip_deleted");
-  res.status(204).send();
+  await tellTripEnded(res, sc, tripId, user.id, deleteWrite === "already_archived"); res.status(204).send();
 });
 
 // ===========================================================================
@@ -1551,7 +1551,7 @@ router.get("/trips/invite-link/:token/preview", async (req, res) => {
     .maybeSingle();
   if (tripErr) throw readUnavailable("trips", tripErr);
 
-  if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
+  if (!trip) { sendError(res, "not_found", "Trip not found"); return; } if (await refuseIfLinkCreatorMayNotInvite(res, sc, lk, (trip as any).owner_id ?? null, { id: user.id, joining: false })) return; // before anything about the trip is said
 
   const tripStatus = (trip as any).status as string | null;
   const endDate    = (trip as any).end_date as string | null;
@@ -1649,12 +1649,12 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
   // Block check against owner
   const { data: trip, error: tripErr } = await sc.from("trips").select("owner_id, status, end_date, timezone, max_members").eq("id", tripId).maybeSingle();
   if (tripErr) throw readUnavailable("trips", tripErr);
-  if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
+  if (!trip) { sendError(res, "not_found", "Trip not found"); return; } if (await refuseIfLinkCreatorMayNotInvite(res, sc, lk, (trip as any).owner_id ?? null, { id: user.id, joining: true })) return; // the create route's rule, asked of the creator
   const blocked = await isBlocked(sc, user.id, (trip as any).owner_id);
   if (blocked) { sendError(res, "forbidden", "Blocked"); return; }
 
   if (tripHasEnded(trip)) {
-    res.status(410).json({ error: "gone", message: "This trip is no longer active" });
+    res.status(410).json({ error: "gone", reason: "trip_inactive", message: "This trip is no longer active" });
     return;
   }
 
@@ -3191,7 +3191,7 @@ export async function readTripLifecycleFacts(
   sc: any,
   tripId: string,
   viewerId: string,
-  now: Date,
+  now: Date, ownerId: string | null,
 ): Promise<Pick<LifecycleInputs, "confirmedBookings" | "travelLegs" | "completedPlanItems" | "recordedMemories" | "activeDisruptions">> {
   const [reservations, plans, memories, sessions] = await Promise.all([
     sc.from("trip_reservations").select("id, type, starts_at, ends_at").eq("trip_id", tripId).eq("status", "confirmed"),
@@ -3208,7 +3208,7 @@ export async function readTripLifecycleFacts(
   const planRows = rows(plans) === null ? null : withholdPrivatePlanItems(rows(plans)!, await planItemAccessFor(sc, tripId, viewerId)); // census-trips §96: the viewer's lifecycle counts only plans they may see
   const memoryRows = rows(memories);
   const sessionRows = rows(sessions);
-
+  const tripSessions = sessionRows?.length ? await sessionsOfTrip(sc, tripId, ownerId, sessionRows) : sessionRows; // null: not readable, so the fact is not known
   return {
     confirmedBookings: resRows === null ? null : resRows.length,
     // §3.1's TRAVELING and RETURNING are about the journey, so only the two
@@ -3218,7 +3218,7 @@ export async function readTripLifecycleFacts(
       .map((r) => ({ id: String(r.id), startsAt: r.starts_at ?? null, endsAt: r.ends_at ?? null })),
     completedPlanItems: planRows === null ? null : planRows.length,
     recordedMemories: memoryRows === null ? null : memoryRows.length,
-    activeDisruptions: sessionRows === null ? null : sessionRows.filter((s) => {
+    activeDisruptions: tripSessions === null ? null : tripSessions.filter((s) => {
       const visible = String(s.user_id) === viewerId || s.notify_trip_crew_enabled === true;
       return visible && operationalState(s, now.getTime()) === "NEEDS_HELP";
     }).length,
@@ -3280,7 +3280,7 @@ router.get("/trips/:tripId/lifecycle", async (req, res) => {
   if (!access.allowed) { sendTripRefusal(res, "forbidden", access.reason, "Only the trip owner or crew may read the trip's lifecycle"); return; }
 
   const now = new Date();
-  const facts = await readTripLifecycleFacts(sc, tripId, user.id, now);
+  const facts = await readTripLifecycleFacts(sc, tripId, user.id, now, t.owner_id ?? null);
   const storedStatus = computeTripStatus(
     t.title ?? null, t.destination_city ?? null, t.start_date ?? null, t.end_date ?? null,
     String(t.status ?? "planning"), t.timezone ?? null,
@@ -3383,7 +3383,7 @@ router.get("/trips/:tripId", async (req, res) => {
     // show_exact_dates says, and says why (lib/privacy/absenceDisclosure.ts).
     // Off — the seeded state — the preview is byte-for-byte what it was.
     const absence = absenceDisclosure(t, Date.now(), await isFlagEnabled(sc, "trip_absence_guard_enabled"));
-    res.json(toPrivateTripPreview(t, await getJoinRequestStatus(), { withholdFutureDates: absence.withholdDates }));
+    await sendVisitorTripView(sc, res, user?.id ?? null, t, await getJoinRequestStatus(), absence.withholdDates);
     return;
   }
 
@@ -3395,3 +3395,41 @@ router.get("/trips/:tripId", async (req, res) => {
 });
 
 export default router;
+
+/**
+ * A public trip (or a buddies trip, to a mutual follow) as a visitor sees it.
+ * The app reads another person's trip only from here, never from the
+ * database, so this answer is the whole page. A trip whose owner is banned,
+ * suspended, deactivated or deleted is not shown, and an account state that
+ * cannot be read is an error. Who organises it goes to signed-in viewers only.
+ */
+async function sendVisitorTripView(sc: any, res: any, viewerId: string | null, t: any, joinRequest: string | null, withholdFutureDates: boolean): Promise<void> {
+  const account = await resolveAccountRestriction(sc, t.owner_id);
+  if (account.state !== "ok") throw readUnavailable("profiles", { message: account.reason });
+  if (account.accountStatus !== "active" || account.restriction.kind !== "none") { sendError(res, "not_found", "Trip not found"); return; }
+  let host: Parameters<typeof toVisitorTripView>[2]["host"] = null;
+  if (viewerId) {
+    const { data: p, error } = await sc.from("profiles").select("id, handle, username, name, display_name").eq("id", t.owner_id).maybeSingle();
+    if (error) throw readUnavailable("profiles", error);
+    host = { id: t.owner_id, handle: resolveHandle(p), name: presentedName(p, await nameVisibleFor(sc, t.owner_id)) };
+  }
+  res.json(toVisitorTripView(t, joinRequest, { withholdFutureDates, host }));
+}
+
+/**
+ * The Safe Return sessions that belong to this trip: those of its crew, and those that the server
+ * started for this trip, so a traveller who left or was removed while the timer runs still counts.
+ * A session row alone does not show that its owner was ever on the trip. The record of its start
+ * does: createSession writes it, after the route checked the trip. Null when either is unreadable.
+ */
+async function sessionsOfTrip(sc: any, tripId: string, ownerId: string | null, sessions: any[]): Promise<any[] | null> {
+  const crew = await loadAcceptedMemberIds(sc, tripId, ownerId);
+  if (crew === null) return null;
+  const others = sessions.filter((s) => !crew.includes(String(s.user_id)));
+  if (others.length === 0) return sessions;
+  const { data, error } = await sc.from("safe_return_events").select("session_id, user_id, metadata")
+    .eq("event_type", "session_created").in("session_id", others.map((s) => s.id));
+  if (error || !Array.isArray(data)) return null;
+  const started = new Set(data.filter((e: any) => String(e.metadata?.tripId).toLowerCase() === tripId.toLowerCase()).map((e: any) => `${e.session_id} ${e.user_id}`));
+  return sessions.filter((s) => crew.includes(String(s.user_id)) || started.has(`${s.id} ${s.user_id}`));
+}

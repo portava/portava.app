@@ -3,11 +3,12 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { MemoryPeopleView } from '../MemoryPeopleView.tsx';
 import { loadPassportPeople, setPassportMemorySource } from '../../../services/passportMemoryPeople.ts';
 import { listPostDestinationMemories } from '../../../services/postDestinations.ts';
+const mockPush = jest.fn();
 let mockUser:string|null='owner';let mockFocus:()=>void;let mockBlur:(()=>void)|undefined;
 // NOTE: account and navigation lifetimes are driven explicitly; the actual
 // component handles cancellation and renders both grouping and source choices.
 jest.mock('../../../context/SessionContext.tsx',()=>({useSession:()=>({userId:mockUser})}));
-jest.mock('expo-router',()=>({useRouter:()=>({push:jest.fn()}),useFocusEffect:(cb:()=>void|(()=>void))=>{
+jest.mock('expo-router',()=>({useRouter:()=>({push:mockPush}),useFocusEffect:(cb:()=>void|(()=>void))=>{
  const R=jest.requireActual('react') as typeof import('react');R.useEffect(()=>{mockFocus=()=>{mockBlur?.();mockBlur=cb()||undefined;};mockFocus();return()=>mockBlur?.();},[cb]);
 }}));
 // NOTE: network results are controlled; privacy derivation itself has actual
@@ -45,4 +46,52 @@ it('late responses from the previous account cannot restore private people',asyn
  let finish!:(v:any)=>void;jest.mocked(loadPassportPeople).mockReturnValueOnce(new Promise(done=>{finish=done;}));
  const view=await render(<MemoryPeopleView/>);mockUser='next';jest.mocked(loadPassportPeople).mockResolvedValue({ok:true,data:[]});await view.rerender(<MemoryPeopleView/>);
  await act(async()=>finish({ok:true,data:[row(ready)]}));expect(screen.queryByText('traveller')).toBeNull();
+});
+
+// NOTE: retain the callback from this render to simulate a delayed native tap.
+// Normal presses still use React Native's real Pressable.
+jest.mock('react-native', () => {
+ const native = jest.requireActual('react-native');
+ const R = jest.requireActual('react') as typeof import('react');
+ const Pressable = R.forwardRef((props: React.ComponentProps<typeof native.Pressable>, ref) =>
+  R.createElement(native.Pressable, {...props, ref, testOnly_savedPress: props.onPress}));
+ return new Proxy(native, {get(target, key, receiver) {
+  return key === 'Pressable' ? Pressable : Reflect.get(target, key, receiver);
+ }});
+});
+
+function retainedPress(button: ReturnType<typeof screen.getByRole>): () => void {
+ const press = button.props.testOnly_savedPress;
+ expect(press).toEqual(expect.any(Function));
+ return press;
+}
+
+it('opens only the current resolved album and retires the old press on refresh', async () => {
+ const first = '00000000-0000-4000-8000-000000000001';
+ const merged = '00000000-0000-4000-8000-000000000002';
+ const current = '00000000-0000-4000-8000-000000000003';
+ const source = (resolvedSourceId: string) => row({...ready, sourceId:first, resolvedSourceId});
+ jest.mocked(loadPassportPeople).mockResolvedValueOnce({ok:true,data:[source(merged)]});
+ await render(<MemoryPeopleView/>);
+ const button = await screen.findByRole('button', {name:'Kyoto'});
+ const stale = retainedPress(button);
+ await fireEvent.press(button);
+ expect(mockPush.mock.calls).toEqual([['/memory/' + merged]]);
+ jest.mocked(loadPassportPeople).mockResolvedValueOnce({ok:true,data:[source(current)]});
+ await act(async () => mockFocus());
+ await act(async () => { stale(); });
+ expect(mockPush).toHaveBeenCalledTimes(1);
+ await fireEvent.press(await screen.findByRole('button', {name:'Kyoto'}));
+ expect(mockPush.mock.calls).toEqual([['/memory/' + merged], ['/memory/' + current]]);
+ expect(setPassportMemorySource).not.toHaveBeenCalled();
+});
+
+it('does not follow a retained album press after the account stops viewing People', async () => {
+ const view = await render(<MemoryPeopleView/>);
+ const press = retainedPress(await screen.findByRole('button', {name:'Kyoto'}));
+ mockUser = null;
+ await view.rerender(<MemoryPeopleView/>);
+ await act(async () => { press(); });
+ expect(mockPush).not.toHaveBeenCalled();
+ expect(screen.queryByText('traveller')).toBeNull();
 });

@@ -185,6 +185,8 @@ function makeFakeSc(opts: { postRows: PostFixture[]; captured: Captured }) {
 }
 
 interface AwardCall { userId: string; definitionSlug: string; placeId: string; threshold: number }
+/** Every award is per place: the engine's idempotency key and repeatable rule read the source. */
+const sourcesSeen: Array<{ sourceType?: string; sourceId?: string }> = [];
 
 async function runWith(postRows: PostFixture[]): Promise<{
   captured: Captured;
@@ -192,7 +194,9 @@ async function runWith(postRows: PostFixture[]): Promise<{
 }> {
   const captured: Captured = { upserts: [], deletes: [], selects: [] };
   const awardCalls: AwardCall[] = [];
+  sourcesSeen.length = 0;
   _setTestAwardStamp(async (_sc, input) => {
+    sourcesSeen.push({ sourceType: input.sourceType, sourceId: input.sourceId });
     awardCalls.push({
       userId:         input.userId,
       definitionSlug: input.definitionSlug,
@@ -414,6 +418,7 @@ describe("D. the split does not disturb the rest of processPlace", () => {
  * Group E asserts the live worker's awardStamp calls are deep-equal to this.
  */
 const STAMP_THRESHOLDS = [10, 50, 100] as const;
+const TIER_SLUG = { 10: "place_contributor_bronze", 50: "place_contributor_silver", 100: "place_contributor_gold" } as const;
 function legacyStampCalls(all: PostFixture[]): AwardCall[] {
   const counts = new Map<string, number>();
   for (const row of all) {
@@ -425,7 +430,7 @@ function legacyStampCalls(all: PostFixture[]): AwardCall[] {
   for (const [userId, count] of top3) {
     for (const threshold of STAMP_THRESHOLDS) {
       if (count >= threshold) {
-        out.push({ userId, definitionSlug: "place_contributor", placeId: PLACE_ID, threshold });
+        out.push({ userId, definitionSlug: TIER_SLUG[threshold], placeId: PLACE_ID, threshold });
       }
     }
   }
@@ -463,10 +468,15 @@ describe("E. place_contributor stamp thresholds still count the FULL active set"
     // Stamps: full counts (a=60, b=12, c=3), unchanged order and thresholds.
     assert.deepStrictEqual(awardCalls, legacyStampCalls(fixture));
     assert.deepStrictEqual(awardCalls, [
-      { userId: "author-a", definitionSlug: "place_contributor", placeId: PLACE_ID, threshold: 10 },
-      { userId: "author-a", definitionSlug: "place_contributor", placeId: PLACE_ID, threshold: 50 },
-      { userId: "author-b", definitionSlug: "place_contributor", placeId: PLACE_ID, threshold: 10 },
+      { userId: "author-a", definitionSlug: "place_contributor_bronze", placeId: PLACE_ID, threshold: 10 },
+      { userId: "author-a", definitionSlug: "place_contributor_silver", placeId: PLACE_ID, threshold: 50 },
+      { userId: "author-b", definitionSlug: "place_contributor_bronze", placeId: PLACE_ID, threshold: 10 },
     ]);
+
+    assert.ok(
+      sourcesSeen.length === 3 && sourcesSeen.every((x) => x.sourceType === "place" && x.sourceId === PLACE_ID),
+      "each award must name its place as the source, so a tier is earned once per place",
+    );
 
     // Rail: public counts only (b=12 outranks a=10; c is absent entirely).
     assert.deepStrictEqual(railRows(captured), [

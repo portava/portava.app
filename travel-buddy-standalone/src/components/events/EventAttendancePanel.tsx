@@ -112,7 +112,7 @@ export function EventAttendancePanel({ event }: Props) {
           <View key={r.userId} style={s.row} testID={`attendance-row-${r.userId}`}>
             <Avatar uri={r.avatarUrl ?? ''} size={36} />
             <View style={{ flex: 1 }}>
-              <UserIdentityLink userId={r.userId} handle={r.handle} style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <UserIdentityLink groupIdentityText userId={r.userId} handle={r.handle} style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={s.name} numberOfLines={1}>{r.displayName ?? (r.handle ? `@${r.handle}` : 'Traveler')}</Text>
                 <VerifiedBadge badge={r.identityBadge} size={12} />
               </UserIdentityLink>
@@ -127,6 +127,7 @@ export function EventAttendancePanel({ event }: Props) {
             {open && (busy ? <ActivityIndicator size="small" color={color.signal} /> : (
               <View style={s.actions}>
                 <Pressable
+                  accessibilityState={{ selected: Boolean(m === 'confirmed') }}
                   style={[s.actBtn, m === 'confirmed' && s.actBtnOn]}
                   onPress={() => mark(r, 'confirm')}
                   accessibilityRole="button"
@@ -136,6 +137,7 @@ export function EventAttendancePanel({ event }: Props) {
                   <UserCheck size={15} color={m === 'confirmed' ? color.onInk : color.success} />
                 </Pressable>
                 <Pressable
+                  accessibilityState={{ selected: Boolean(m === 'no_show') }}
                   style={[s.actBtn, m === 'no_show' && s.actBtnNoShow]}
                   onPress={() => mark(r, 'no_show')}
                   accessibilityRole="button"

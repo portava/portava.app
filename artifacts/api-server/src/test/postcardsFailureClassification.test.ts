@@ -101,10 +101,10 @@ function reset() {
   media = [
     { id: IMG_ID, user_id: OWNER_ID, post_id: POST_ID, media_type: 'image',
       storage_bucket: 'post-media', storage_path: `${OWNER_ID}/${POST_ID}/${IMG_ID}.jpg`,
-      processing_status: 'uploading' },
+      processing_status: 'pending', moderation_status: 'pending' },
     { id: VID_ID, user_id: OWNER_ID, post_id: POST_ID, media_type: 'video',
       storage_bucket: 'post-media', storage_path: `${OWNER_ID}/${POST_ID}/${VID_ID}.mp4`,
-      processing_status: 'uploading' },
+      processing_status: 'pending', moderation_status: 'pending' },
   ];
   postcards = [];
   signFails = false; downloadFails = false; uploadFails = false;

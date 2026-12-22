@@ -56,6 +56,9 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
     <>
       <Pressable
         style={mp.chip}
+        accessibilityRole={ringState?.hasActive ? 'button' : 'text'}
+        accessibilityLabel={ringState?.hasActive ? `Open highlights for ${user.name}` : user.name}
+        disabled={!ringState?.hasActive}
         onPress={() => { if (ringState?.hasActive) setViewerOpen(true); }}
       >
         <HighlightRing
@@ -64,7 +67,6 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
           size={44}
           ringWidth={2}
           gap={2}
-          onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined}
         >
           <Avatar uri={user.avatarUrl} name={user.name} size={44} />
         </HighlightRing>
@@ -91,7 +93,10 @@ interface CountryPinBadgeProps {
 
 function CountryPinBadge({ count, selected, onPress }: CountryPinBadgeProps) {
   return (
-    <Pressable onPress={onPress} hitSlop={12}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: Boolean(selected) }}
+      onPress={onPress} hitSlop={12}>
       <View style={[pin.wrap, selected && pin.selected]}>
         <Text style={[pin.label, selected && pin.labelSelected]}>
           {count > 99 ? '99+' : String(count)}
@@ -306,7 +311,7 @@ export function MapTab({ postcards, currentCity, currentUserId, sentinel }: MapT
                 : ''}
             </Text>
           </View>
-          <Pressable onPress={() => setSelectedCountry(null)} hitSlop={8} style={mp.calloutClose}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close country details" onPress={() => setSelectedCountry(null)} hitSlop={8} style={mp.calloutClose}>
             <Text style={mp.calloutCloseText}>✕</Text>
           </Pressable>
         </View>

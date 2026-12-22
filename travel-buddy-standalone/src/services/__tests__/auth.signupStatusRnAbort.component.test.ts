@@ -12,11 +12,12 @@
 
 // NOTE: exhaustive — the real client opens a Supabase connection on import; the
 // status read touches none of it.
-jest.mock('../../lib/supabase.ts', () => ({ isSupabaseConfigured: true, supabase: { auth: {} } }));
+jest.mock('../../lib/supabase.ts', () => ({ isSupabaseConfigured: true, supabase: { auth: { signUp: jest.fn() } } }));
 // NOTE: exhaustive — the real token helper reaches the Supabase client.
 jest.mock('../apiToken.ts', () => ({ freshToken: async () => 'tok' }));
 
-import { getSignupStatus } from '../auth.ts';
+import { supabase } from '../../lib/supabase.ts';
+import { getSignupStatus, signUp } from '../auth.ts';
 
 const RN = jest.requireActual('abort-controller') as { AbortController: unknown; AbortSignal: { timeout?: unknown } };
 const ORIGIN = 'https://portava.test';
@@ -48,4 +49,11 @@ test('premise: React Native\'s AbortSignal has no static timeout', () => {
 test('the status read reaches the API and reports invite-only under React Native\'s AbortSignal', async () => {
   await expect(getSignupStatus()).resolves.toEqual({ signupsEnabled: true, inviteOnly: true });
   expect(calls).toEqual([`${ORIGIN}/api/auth/signup-status`]);
+});
+
+it('a signup receipt with a user ID and no session never starts authenticated onboarding', async () => {
+  g.fetch.mockResolvedValueOnce(new Response(JSON.stringify({ signupsEnabled: true, inviteOnly: false }), { status: 200 }));
+  (supabase.auth.signUp as jest.Mock).mockResolvedValueOnce({ data: { user: { id: 'new-user' }, session: null }, error: null });
+  expect(await signUp('tester@example.com', 'fixture-password')).toEqual({ userId: null, error: null });
+  expect(g.fetch).toHaveBeenCalledTimes(1);
 });

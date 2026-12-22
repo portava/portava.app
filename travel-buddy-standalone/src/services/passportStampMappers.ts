@@ -79,6 +79,8 @@ export function toLegacyStamp(s: PassportStampNew): PassportStamp {
     locked: s.isRevoked,
     verification: deriveStampVerification(s.sourceType, s.verificationLevel),
     universalArtworkUrl: s.definition?.universalArtworkUrl ?? undefined,
+    ...(s.chipArtwork && s.chipArtwork.full === s.definition?.universalArtworkUrl
+      ? { chipArtwork: s.chipArtwork } : {}),
     city: s.city ?? null,
   };
 }
@@ -119,6 +121,13 @@ export function mapStamp(r: any): PassportStampNew {
     earnedAt:           r.earned_at ?? r.earnedAt ?? new Date().toISOString(),
     createdAt:          r.created_at ?? r.createdAt ?? new Date().toISOString(),
     catalogId:          r.catalog_id ?? r.catalogId ?? null,
+    // /stamps/me resolves this pair from one active version. Do not mix
+    // aliases, infer equality from filenames, or discard signed query strings.
+    ...(typeof r.activeArtworkUrl === 'string' && r.activeArtworkUrl.startsWith('https://')
+      && r.activeArtworkUrl === def?.universalArtworkUrl
+      && typeof r.thumbnailUrl === 'string' && r.thumbnailUrl.startsWith('https://')
+      && r.thumbnailUrl !== r.activeArtworkUrl
+      ? { chipArtwork: { full: r.activeArtworkUrl, thumb: r.thumbnailUrl } } : {}),
     // Active artwork URL sourced from joined catalog row or pre-fetched batch map
     activeArtworkUrl:   r.activeArtworkUrl ?? r.active_artwork_url ?? r.universal_stamp_catalog?.active_artwork_url ?? null,
     thumbnailUrl:       r.thumbnailUrl ?? r.thumbnail_url ?? r.universal_stamp_catalog?.thumbnail_url ?? null,

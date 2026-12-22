@@ -26,9 +26,13 @@
  * word, the applicability and the `basis` are all the server's answers, and the
  * capability-derived rows are a fallback for a server that predates TABLE 12.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
+import { currentSocialVersion, useSocialVersion } from '../../hooks/useSocialVersion.ts';
+import { VOLATILE_TTL_MS } from '../../hooks/passportProjectionCache.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { freshToken } from '../../services/apiToken.ts';
+import { readPassportProjection } from '../../services/passportProjection.ts';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Backend projection contract (the subset the Trust surface consumes).
@@ -512,36 +516,17 @@ export function deriveTrustView(p: TrustProjectionEnvelope): TrustView {
 
 type ApiResult<T> = { ok: true; data: T } | { ok: false; message: string };
 
-function apiBase(): string {
-  return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-}
-
-/**
- * Fetch the PassportProjection aggregate for `userId` (a profile UUID or
- * @handle). Returns the trust-relevant envelope, unwrapped from `{ projection }`.
- * Fails soft with a message the screen can surface with a retry affordance.
- */
-export async function getPassportProjection(
-  userId: string,
-): Promise<ApiResult<TrustProjectionEnvelope>> {
-  const token = await freshToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
-  try {
-    const res = await fetch(
-      `${apiBase()}/api/passport/${encodeURIComponent(userId)}/projection`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return { ok: false, message: (body as any)?.message ?? `API ${res.status}` };
-    }
-    const json = await res.json();
-    const projection = (json as any)?.projection ?? null;
-    if (!projection) return { ok: false, message: 'Trust summary unavailable' };
-    return { ok: true, data: projection as TrustProjectionEnvelope };
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
-  }
+export async function getPassportProjection(userId: string): Promise<ApiResult<TrustProjectionEnvelope>> {
+  const result = await readPassportProjection(userId, (p): TrustProjectionEnvelope | null => {
+    if (p.capabilities?.actions?.can_view_trust !== true) return null;
+    const { userId, viewerContext, credentials, capabilities, stats } = p;
+    // Even a malformed non-owner payload cannot supply recovery advice or a score.
+    const trust = !p.trust || viewerContext === 'self' ? p.trust
+      : { ...p.trust, score: null, recoveryHints: undefined };
+    return { userId, viewerContext, trust, credentials, capabilities, stats };
+  });
+  return result.ok && result.data ? { ok: true, data: result.data }
+    : { ok: false, message: 'Trust summary unavailable' };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -561,35 +546,43 @@ export interface UseTrustProjectionResult {
  * `projection` is null and `error` carries a message for the retry affordance.
  */
 export function useTrustProjection(userId?: string): UseTrustProjectionResult {
-  const session = useSession();
-  const targetId = userId ?? session.userId ?? null;
-
-  const [projection, setProjection] = useState<TrustProjectionEnvelope | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
+  const { userId: viewer } = useSession();
+  const targetId = userId ?? viewer;
+  const scope = usePrivateSurfaceKey();
+  const social = useSocialVersion();
+  const key = JSON.stringify([scope, social, viewer, targetId]);
+  const [state, setState] = useState<Omit<UseTrustProjectionResult, 'reload'> & { key: string }>();
+  const revision = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const load = useCallback(async () => {
-    if (!targetId) {
-      setProjection(null);
-      setError('Sign in to view your trust summary');
-      setLoading(false);
+    clearTimeout(timer.current);
+    const version = ++revision.current;
+    const owner = captureMessagingOwnerRequest();
+    const empty = { key, projection: null, error: null, loading: false };
+    if (!targetId || !owner || owner.ownerId !== viewer) {
+      setState({ ...empty, error: 'Sign in to view your trust summary' });
       return;
     }
-    setLoading(true);
-    setError(null);
+    setState({ ...empty, loading: true });
     const res = await getPassportProjection(targetId);
-    if (res.ok) {
-      setProjection(res.data);
-    } else {
-      setError(res.message);
-      setProjection(null);
+    if (version !== revision.current || !owner.isCurrent() || currentSocialVersion() !== social) return;
+    if (!res.ok) {
+      setState({ ...empty, error: res.message });
+      return;
     }
-    setLoading(false);
-  }, [targetId]);
+    setState({ ...empty, projection: res.data });
+    timer.current = setTimeout(() => { if (version === revision.current) void load(); }, VOLATILE_TTL_MS);
+  }, [targetId, viewer, social, key]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  usePrivateFocusEffect(useCallback(() => {
+    void load();
+    return () => {
+      revision.current++;
+      clearTimeout(timer.current);
+      setState(undefined);
+    };
+  }, [load]));
 
-  return { projection, loading, error, reload: load };
+  return state?.key === key ? { ...state, reload: load }
+    : { projection: null, error: null, loading: true, reload: load };
 }

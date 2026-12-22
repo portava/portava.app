@@ -220,6 +220,16 @@ describe("§12 stamp types — Contributor exists, Place does not (census-passpo
     );
   });
 
+  it("migration 4076 seeds the tier definitions the worker awards, on columns that exist", () => {
+    // 0198 names a `metadata` column stamp_definitions does not have, so on a
+    // database built from the baseline its rows were never written.
+    const sql = fs.readFileSync(path.join(MIGRATIONS, "4076_place_contributor_stamp_tiers.sql"), "utf8");
+    for (const slug of ["place_contributor_bronze", "place_contributor_silver", "place_contributor_gold"]) {
+      assert.ok(sql.includes(`'${slug}'`), `4076 must seed ${slug}`);
+    }
+    assert.equal([...sql.matchAll(/'place_contributor', 'location'/g)].length, 3);
+  });
+
   it("a shipped worker awards them, so the type has a producer and not only a seed", () => {
     const worker = fs.readFileSync(
       path.join(API_SERVER, "src/lib/places/placeCollectionsWorker.ts"),
@@ -227,7 +237,7 @@ describe("§12 stamp types — Contributor exists, Place does not (census-passpo
     );
     assert.match(
       worker,
-      /definitionSlug:\s*"place_contributor"/,
+      /definitionSlug:\s*PLACE_CONTRIBUTOR_TIER_SLUG\[threshold\]/,
       "placeCollectionsWorker must still award the Contributor stamp — a seeded definition " +
         "with no producer is the unproduced-vocabulary defect this repo already tracks",
     );

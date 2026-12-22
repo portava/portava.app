@@ -140,9 +140,11 @@ function assertPermissionDenied(error: any, what: string): void {
 // ── 0. Negative control ───────────────────────────────────────────────────────
 
 describe("0. control: the fixture is real and the owner CAN edit content", { skip: !CREDS_AVAILABLE }, () => {
-  it("owner edits bio — proves the suite is not passing vacuously", async () => {
-    const { error } = await userClient(buddyToken).from(TABLE).update({ bio: "control write" }).eq("user_id", buddyId);
-    assert.ifError(error);
+  it("the service role edits bio and the owner does not — proves the row is there to change (4399)", async () => {
+    const { error } = await userClient(buddyToken).from(TABLE).update({ bio: "direct write" }).eq("user_id", buddyId);
+    assert.equal(error?.code, "42501", error?.message);
+    const { error: svcErr } = await adminClient().from(TABLE).update({ bio: "control write" }).eq("user_id", buddyId);
+    assert.ifError(svcErr);
     assert.equal((await readBuddy(buddyId))?.bio, "control write");
   });
 });
@@ -211,21 +213,13 @@ describe("2. the high-risk booking gate's inputs cannot be forged", { skip: !CRE
 // ── 3. Legitimate profile editing still works ─────────────────────────────────
 
 describe("3. legitimate buddy profile edits still work", { skip: !CREDS_AVAILABLE }, () => {
-  it("owner can edit content / pricing / scheduling fields", async () => {
-    const { error } = await userClient(buddyToken).from(TABLE).update({
-      bio: "I run food walks in Cebu",
-      hourly_rate_usd: 45,
-      vibe_tags: ["chill", "foodie"],
-      available_now: true,
-      max_group_size: 6,
-      languages: ["en", "ceb"],
-    }).eq("user_id", buddyId);
-    assert.ifError(error);
-    const after = await readBuddy(buddyId);
-    assert.equal(after?.bio, "I run food walks in Cebu");
-    assert.equal(Number(after?.hourly_rate_usd), 45);
-    assert.deepEqual(after?.vibe_tags, ["chill", "foodie"]);
-    assert.equal(after?.available_now, true);
+  it("owner cannot edit content / pricing / scheduling fields directly: the API does (4399)", async () => {
+    const before = await readBuddy(buddyId);
+    for (const change of [{ bio: "I run food walks in Cebu" }, { hourly_rate_usd: 45 }, { vibe_tags: ["chill", "foodie"] }, { available_now: true }, { max_group_size: 6 }, { languages: ["en", "ceb"] }]) {
+      const { error } = await userClient(buddyToken).from(TABLE).update(change).eq("user_id", buddyId);
+      assert.equal(error?.code, "42501", error?.message);
+    }
+    assert.deepEqual(await readBuddy(buddyId), before);
   });
 
   it("a mixed update (content + authority) is refused ATOMICALLY", async () => {
@@ -245,9 +239,9 @@ describe("3. legitimate buddy profile edits still work", { skip: !CREDS_AVAILABL
 // ── 4. Read paths + service-role preserved ────────────────────────────────────
 
 describe("4. reads and backend writes still work", { skip: !CREDS_AVAILABLE }, () => {
-  it("anon can read the public buddy directory", async () => {
+  it("anon reads the buddy directory through the API only (4399)", async () => {
     const { error } = await anonClient().from(TABLE).select("id, city, display_name").limit(1);
-    assert.ifError(error);
+    assert.equal(error?.code, "42501", error?.message);
   });
 
   it("the service role can still verify + approve a buddy (the admin path)", async () => {

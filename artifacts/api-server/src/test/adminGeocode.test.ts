@@ -1981,7 +1981,7 @@ describe("PUT /admin/geocode-cache/:city_key with repair_catalog: true", () => {
     let queueEntryDeleted = false;
 
     // Track artwork repointing
-    let artworkRepointed: { newCatalogId: string; filteredOnXxId: string | null } | null = null;
+    const artwork: { repointed?: { newCatalogId: string; filteredOnXxId: string | null } } = {};
 
     const client: any = {
       auth: {
@@ -2077,7 +2077,7 @@ describe("PUT /admin/geocode-cache/:city_key with repair_catalog: true", () => {
           return {
             update: (fields: Record<string, unknown>) => ({
               eq: (_col: string, val: string) => {
-                artworkRepointed = {
+                artwork.repointed = {
                   newCatalogId: fields.catalog_id as string,
                   filteredOnXxId: val,
                 };
@@ -2140,10 +2140,10 @@ describe("PUT /admin/geocode-cache/:city_key with repair_catalog: true", () => {
     assert.ok(queueEntryDeleted, "stamp_generation_queue rows for the XX entry should have been deleted");
 
     // Artwork rows were repointed to the survivor
-    assert.ok(artworkRepointed !== null, "stamp_artwork_versions rows should have been repointed");
-    assert.equal(artworkRepointed?.newCatalogId, SURVIVOR_ID,
+    assert.ok(artwork.repointed, "stamp_artwork_versions rows should have been repointed");
+    assert.equal(artwork.repointed.newCatalogId, SURVIVOR_ID,
       "artwork rows should be repointed to the survivor catalog id");
-    assert.equal(artworkRepointed?.filteredOnXxId, XX_ID,
+    assert.equal(artwork.repointed.filteredOnXxId, XX_ID,
       "artwork repoint should filter on the XX catalog id so no orphaned rows remain");
   });
 

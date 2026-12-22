@@ -34,7 +34,7 @@ export function ExperienceMosaic({ experiences, onOpen }: ExperienceMosaicProps)
       {experiences.map((exp) => {
         const heroes = exp.heroMedia.slice(0, 3);
         return (
-          <Pressable
+          <Pressable disabled={!onOpen}
             key={exp.id}
             style={({ pressed }) => [styles.card, pressed && styles.pressed]}
             onPress={onOpen ? () => onOpen(exp) : undefined}

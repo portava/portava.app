@@ -115,20 +115,31 @@ const RSVP_OPTION_KEYS: { key: EventRsvpStatus; label: string; desc: string }[] 
 
 // (JoinMode removed — the server has no join_mode; who may join is the Privacy step's visibility. See the Capacity step.)
 
+type WizardParams = { draftId?: string; preLocation?: string; preCircleId?: string; preTripId?: string; preTitle?: string };
+
 export default function CreateEventScreen() {
+  const params = useLocalSearchParams<WizardParams>();
+  const epoch = useInputAccountEpoch();
+  return <EventWizard key={JSON.stringify([epoch, params.draftId])} params={params} locationAccountEpoch={epoch} />;
+}
+
+function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; locationAccountEpoch: number }) {
   const { pickMedia } = useMediaPicker();
   const insets = useSafeAreaInsets();
-  const { draftId: draftIdParam, preLocation, preCircleId, preTripId, preTitle } =
-    useLocalSearchParams<{ draftId?: string; preLocation?: string; preCircleId?: string; preTripId?: string; preTitle?: string }>();
+  const { draftId: draftIdParam, preLocation, preCircleId, preTripId, preTitle } = params;
 
   const [step, setStep] = useState<Step>('basics');
   const [saving, setSaving] = useState(false);
   const [drafting, setDrafting] = useState(false);
+  const draftingRef = useRef(false); // a second press can land before `drafting` disables the button, and would create a second draft
   const [error, setError] = useState<string | null>(null);
-  const [draftId, setDraftId] = useState<string | null>(draftIdParam ?? null);
+  const draft = useRef({
+    id: draftIdParam, active: true, publishing: false, version: 0, saved: '',
+    ready: !draftIdParam, creationUnconfirmed: false, pending: null as Promise<string | null> | null,
+  });
+  const currentDraft = useCallback(() => draft.current.active && currentDiscoveryScope().epoch === locationAccountEpoch, [locationAccountEpoch]);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
-  const locationAccountEpoch = useInputAccountEpoch();
   const locationLifetime = useRef({ generation: 0, open: false });
   const locationGeneration = locationLifetime.current.generation;
   const locationSelectionCurrent = () => locationLifetime.current.generation === locationGeneration
@@ -255,11 +266,6 @@ export default function CreateEventScreen() {
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === STEPS.length - 1;
 
-  // ── Load draft on mount ─────────────────────────────────────────────────────
-  useEffect(() => {
-    if (draftIdParam) loadDraft(draftIdParam);
-  }, [draftIdParam]);
-
   // ── Compass category hints — debounced on title change ───────────────────────
   useEffect(() => {
     if (compassSuggestTimer.current) clearTimeout(compassSuggestTimer.current);
@@ -279,13 +285,12 @@ export default function CreateEventScreen() {
     };
   }, [title]);
 
-  async function loadDraft(id: string) {
-    const res = await getDraft(id);
-    if (!res.ok || !res.data) return;
-    const d = res.data;
+  const applyDraft = useCallback((d: EventDraft) => {
+    draft.current.ready = true;
     if (d.title) setTitle(d.title);
     if (d.description) setDescription(d.description);
     if (d.category) setCategory(d.category);
+    if (d.vibe) setVibe(d.vibe);
     if (d.startsAt) {
       const p = splitIso(d.startsAt);
       setStartDateStr(p.dateStr); setStartTime(p.timeStr);
@@ -295,13 +300,18 @@ export default function CreateEventScreen() {
       setEndDateStr(p.dateStr); setEndTime(p.timeStr);
     }
     if (d.locationName) setLocationName(d.locationName);
+    if (d.locationLat != null) setLocationLat(d.locationLat);
+    if (d.locationLng != null) setLocationLng(d.locationLng);
+    if (d.timezone) setLocationTimezone(d.timezone);
     if (d.city) setCity(d.city);
     if (d.country) setCountry(d.country);
     if (d.maxAttendees != null) setMaxAttendees(String(d.maxAttendees));
+    if (d.rsvpOptions?.length) setRsvpOptions(d.rsvpOptions);
     if (d.ageMin != null) setAgeMin(String(d.ageMin));
     if (d.ageMax != null) setAgeMax(String(d.ageMax));
     if (d.trustScoreMin != null) setTrustScoreMin(String(d.trustScoreMin));
     if (d.verifiedOnly != null) setVerifiedOnly(d.verifiedOnly);
+    if (d.safetyNotes) setSafetyNotes(d.safetyNotes);
     if (d.visibility) setVisibility(d.visibility);
     if (d.circleId) setCircleId(d.circleId);
     if (d.tripId) setTripId(d.tripId);
@@ -332,13 +342,38 @@ export default function CreateEventScreen() {
     // Step 8 — invite: optional step; skip to preview if already reached tickets.
     // Step 9 — preview: default landing if all prior steps are satisfied.
     setStep('preview');
-  }
+  }, []);
+
+  // ── Load draft on mount ─────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!draftIdParam) return;
+    let active = true;
+    void getDraft(draftIdParam).then(res => {
+      if (!active || !currentDraft()) return;
+      if (res.ok && res.data?.id === draftIdParam) applyDraft(res.data);
+      else setError('Could not load this draft. Reopen it from My Events.');
+    });
+    return () => { active = false; };
+  }, [draftIdParam, currentDraft, applyDraft]);
 
   // ── Autosave ────────────────────────────────────────────────────────────────
-  const scheduleSave = useCallback(() => {
-    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
-    autosaveTimer.current = setTimeout(() => saveDraftSilent(), 2500);
+  const latestSave = useRef<() => void>(() => {});
+  useEffect(() => { latestSave.current = saveDraftSilent; });
+  const cancelTimer = useCallback(() => {
+    if (autosaveTimer.current !== null) clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = null;
   }, []);
+  useEffect(() => {
+    const state = draft.current;
+    state.active = true;
+    return () => { state.active = false; cancelTimer(); };
+  }, [cancelTimer]);
+  const scheduleSave = useCallback(() => {
+    cancelTimer();
+    draft.current.version++;
+    setDraftSavedAt(null);
+    autosaveTimer.current = setTimeout(() => latestSave.current(), 2500);
+  }, [cancelTimer]);
 
   // ── Load circles + trips when entering the Privacy step ─────────────────────
   useEffect(() => {
@@ -478,21 +513,50 @@ export default function CreateEventScreen() {
     };
   }
 
-  async function saveDraftSilent() {
-    if (!title.trim()) return;
+  // Timer, Next and explicit Save share the first creation receipt. Snapshot the
+  // form now, but select POST or PATCH only once the preceding write has settled.
+  async function persistDraft() {
+    cancelTimer();
+    const state = draft.current;
     const payload = buildPayload();
-    try {
-      if (draftId) {
-        const res = await updateDraft(draftId, payload);
-        if (res.ok) setDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    const key = JSON.stringify(payload);
+    const revision = state.version;
+    const prior = state.pending;
+    const unconfirmed = 'Could not confirm the draft. Check My Events before retrying.';
+    const write = async (): Promise<string | null> => {
+      const failure = prior && await prior;
+      if (failure || !currentDraft() || !state.ready) return failure || unconfirmed;
+      if (state.saved === key) return null;
+      if (state.id) {
+        const res = await updateDraft(state.id, payload);
+        if (!res.ok) return res.message ?? 'Failed to save draft';
+        if (!res.data || (res.data.id !== undefined ? res.data.id !== state.id : res.data.ok !== true)) return unconfirmed;
       } else {
+        state.creationUnconfirmed = true;
         const res = await createDraft(payload);
-        if (res.ok && res.data) {
-          setDraftId(res.data.id);
-          setDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-        }
+        if (!res.ok) return res.message ?? 'Failed to save draft';
+        if (typeof res.data?.id !== 'string' || !res.data.id.trim()) return unconfirmed;
+        state.id = res.data.id;
+        state.creationUnconfirmed = false;
       }
-    } catch { }
+      state.saved = key;
+      return null;
+    };
+    const pending = write().catch(() => unconfirmed);
+    state.pending = pending;
+    const failure = await pending;
+    if (state.pending === pending) state.pending = null;
+    if (!currentDraft() || state.version !== revision) return false;
+    if (failure) { setError(failure); return false; }
+    setDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    return true;
+  }
+
+  function saveDraftSilent() {
+    const state = draft.current;
+    if (!title.trim() || !currentDraft() || state.publishing || !state.ready) return;
+    // After a lost creation response, wait for an explicit retry instead of posting on every edit.
+    if (!state.creationUnconfirmed || state.pending) void persistDraft();
   }
 
   // ── Navigation ──────────────────────────────────────────────────────────────
@@ -534,27 +598,20 @@ export default function CreateEventScreen() {
 
   // ── Save as draft ───────────────────────────────────────────────────────────
   async function handleSaveDraft() {
+    if (!title.trim() || draftingRef.current || draft.current.publishing || !currentDraft()) return;
+    draftingRef.current = true;
     setDrafting(true);
     setError(null);
-    const payload = buildPayload();
-    let ok = false;
-    if (draftId) {
-      const res = await updateDraft(draftId, payload);
-      ok = res.ok;
-      if (!ok) setError(res.message ?? 'Failed to save draft');
-    } else {
-      const res = await createDraft(payload);
-      ok = res.ok;
-      if (ok && res.data) setDraftId(res.data.id);
-      else if (!ok) setError(res.message ?? 'Failed to save draft');
-    }
+    const ok = await persistDraft();
+    draftingRef.current = false;
+    if (!currentDraft()) return;
     setDrafting(false);
     if (ok) {
       const inviteNote = invitees.length > 0
         ? ' The people you picked to invite are not kept with the draft, so pick them again before you publish.'
         : '';
       Alert.alert('Draft saved', `You can resume this draft from My Events in your Passport menu.${inviteNote}`, [
-        { text: 'OK', onPress: () => router.back() },
+        { text: 'OK', onPress: () => { if (currentDraft()) router.back(); } },
       ]);
     }
   }
@@ -590,34 +647,55 @@ export default function CreateEventScreen() {
       return;
     }
 
+    const state = draft.current;
+    if (!currentDraft() || state.publishing || draftingRef.current || !state.ready) return;
+    cancelTimer();
+    state.publishing = true;
     setSaving(true);
     setError(null);
     const payload = buildPayload();
     let eventId: string | undefined;
     const served = eventCreationServed({ locationPicked: outcomeServed.current.location, structuredValueApplied: outcomeServed.current.title }); // §45 G320
+    const pendingError = state.pending && await state.pending;
+    if (!currentDraft()) return;
+    if (pendingError || state.creationUnconfirmed) {
+      setError(pendingError ?? 'Check My Events and save the draft before publishing.');
+      state.publishing = false; setSaving(false);
+      return;
+    }
+    const draftId = state.id;
     if (draftId) {
       const res = await publishDraft(draftId, { ...payload, publishNow: true });
-      if (res.ok && res.data) {
+      if (!currentDraft()) return;
+      if (res.ok && typeof res.data?.id === 'string' && res.data.id.trim()) {
         eventId = res.data.id;
       } else if (/not.?found|no longer|unavailable|does not exist/i.test(res.message ?? '')) {
         // Only fall back to direct creation when the draft itself is gone or the
         // drafts backend is unavailable — never for validation/business-rule
         // failures, which must surface to the user instead of being bypassed.
         const fallback = await createEvent({ ...payload, title: title.trim() || 'Untitled', publishNow: true });
-        if (!fallback.ok || !fallback.data) { setError(fallback.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); setSaving(false); return; }
+        if (!fallback.ok || !fallback.data) { setError(fallback.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
         eventId = fallback.data.id;
       } else {
         setError(res.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false);
-        setSaving(false);
+        state.publishing = false; setSaving(false);
         return;
       }
     } else {
       const res = await createEvent({ ...payload, title: title.trim() || 'Untitled', publishNow: true });
-      if (!res.ok || !res.data) { setError(res.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); setSaving(false); return; }
+      if (!res.ok || !res.data) { setError(res.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
       eventId = res.data.id;
     }
 
+    if (!currentDraft()) return;
+    if (typeof eventId !== 'string' || !eventId.trim()) {
+      state.publishing = false;
+      setSaving(false);
+      setError('Could not confirm publication. Check My Events.');
+      return;
+    }
     const failedInvites = eventId && invitees.length > 0 ? await sendPendingInvites(eventId) : 0;
+    if (!currentDraft()) return;
     setSaving(false);
     reportServedTask(served, 'event_created', true); router.replace(`/event/${eventId}` as any); // §45 G320: a no-op without outcome-learning consent
     if (failedInvites > 0) {
@@ -629,16 +707,23 @@ export default function CreateEventScreen() {
   }
 
   function handleDiscard() {
-    // Nothing to lose yet (no draft autosaved, no title typed) — leave immediately,
-    // no confirmation needed.
-    if (!draftId && !title.trim()) {
+    const state = draft.current;
+    if (state.publishing || !currentDraft()) return;
+    const scheduled = autosaveTimer.current !== null;
+    cancelTimer();
+    const leave = () => {
+      if (!currentDraft()) return;
+      state.active = false;
+      cancelTimer();
       router.back();
-      return;
-    }
-
-    const msg = draftId
-      ? 'Your unsaved changes will be lost. The saved draft will remain in your drafts.'
-      : 'Your unsaved changes will be lost. No draft will be created.';
+    };
+    const stay = () => { if (scheduled && currentDraft()) scheduleSave(); };
+    if (!state.id && !state.pending && !state.creationUnconfirmed && !title.trim()) { leave(); return; }
+    const msg = state.pending || state.creationUnconfirmed
+      ? 'A draft may have been saved. Check My Events before starting another.'
+      : state.id
+        ? 'Your unsaved changes will be lost. The saved draft will remain in your drafts.'
+        : 'Your unsaved changes will be lost. No draft will be created.';
 
     // Alert.alert has no native counterpart on web (react-native's Alert module
     // is a no-op there), which made this header button appear completely dead
@@ -647,20 +732,14 @@ export default function CreateEventScreen() {
     // already used in app/layover/[id].tsx for web.
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm(`Discard changes?\n\n${msg}`)) {
-        router.back();
-      }
+        leave();
+      } else stay();
       return;
     }
 
     Alert.alert('Discard changes?', msg, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Discard', style: 'destructive',
-        onPress: async () => {
-          // If no draft exists yet (never autosaved), just leave without creating one
-          router.back();
-        },
-      },
+      { text: 'Cancel', style: 'cancel', onPress: stay },
+      { text: 'Discard', style: 'destructive', onPress: leave },
     ]);
   }
 
@@ -669,7 +748,7 @@ export default function CreateEventScreen() {
       <View style={[styles.container, { paddingTop: insets.top }]}>
         {/* Header */}
         <View style={styles.header}>
-          <Pressable onPress={handleDiscard} hitSlop={8} style={styles.headerBtn}>
+          <Pressable onPress={handleDiscard} hitSlop={8} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Leave event creation">
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <View style={styles.headerMid}>
@@ -680,6 +759,9 @@ export default function CreateEventScreen() {
             style={styles.headerBtn}
             onPress={handleSaveDraft}
             disabled={drafting || !title.trim()}
+            accessibilityRole="button"
+            accessibilityLabel="Save draft"
+            accessibilityState={{ disabled: drafting || !title.trim(), busy: drafting }}
           >
             {drafting
               ? <ActivityIndicator size="small" color={color.mute} />
@@ -707,36 +789,42 @@ export default function CreateEventScreen() {
           {/* ── Step 1: Basics ── */}
           {step === 'basics' && (
             <>
-              {/* Cover photo picker */}
+              {/* Cover photo picker — Remove sits beside the picker, not inside it: a press
+                  target is one accessibility element, so a nested button is unreachable. */}
               <Text style={styles.label}>Cover photo</Text>
-              <Pressable
-                style={[styles.coverPicker, coverUri && styles.coverPickerFilled]}
-                onPress={coverUploading ? undefined : handlePickCoverPhoto}
-                disabled={coverUploading}
-              >
-                {coverUri ? (
-                  <>
-                    <Image source={{ uri: coverUri }} style={styles.coverPickerImage} resizeMode="cover" />
-                    {coverUploading && (
-                      <View style={styles.coverPickerOverlay}>
-                        <ActivityIndicator color="#fff" />
-                        <Text style={styles.coverUploadingText}>Uploading…</Text>
-                      </View>
-                    )}
-                    {!coverUploading && (
-                      <Pressable style={styles.coverRemoveBtn} onPress={handleRemoveCoverPhoto} hitSlop={10}>
-                        <X size={14} color="#fff" />
-                      </Pressable>
-                    )}
-                  </>
-                ) : (
-                  <View style={styles.coverPickerEmpty}>
-                    <Camera size={28} color={color.mute} />
-                    <Text style={styles.coverPickerHint}>Tap to add a cover photo</Text>
-                    <Text style={styles.coverPickerSub}>16:9 ratio looks best</Text>
-                  </View>
+              <View style={[styles.coverPicker, coverUri && styles.coverPickerFilled]}>
+                <Pressable
+                  style={styles.coverPickerAction}
+                  onPress={coverUploading ? undefined : handlePickCoverPhoto}
+                  disabled={coverUploading}
+                  accessibilityRole="button"
+                  accessibilityLabel={coverUri ? 'Replace cover photo' : 'Add cover photo'}
+                  accessibilityState={{ disabled: coverUploading, busy: coverUploading }}
+                >
+                  {coverUri ? (
+                    <>
+                      <Image source={{ uri: coverUri }} style={styles.coverPickerImage} resizeMode="cover" />
+                      {coverUploading && (
+                        <View style={styles.coverPickerOverlay}>
+                          <ActivityIndicator color="#fff" />
+                          <Text style={styles.coverUploadingText}>Uploading…</Text>
+                        </View>
+                      )}
+                    </>
+                  ) : (
+                    <View style={styles.coverPickerEmpty}>
+                      <Camera size={28} color={color.mute} />
+                      <Text style={styles.coverPickerHint}>Tap to add a cover photo</Text>
+                      <Text style={styles.coverPickerSub}>16:9 ratio looks best</Text>
+                    </View>
+                  )}
+                </Pressable>
+                {coverUri && !coverUploading && (
+                  <Pressable style={styles.coverRemoveBtn} onPress={handleRemoveCoverPhoto} hitSlop={10} accessibilityRole="button" accessibilityLabel="Remove cover photo">
+                    <X size={14} color="#fff" />
+                  </Pressable>
                 )}
-              </Pressable>
+              </View>
               {coverUrl && !coverUploading && (
                 <View style={styles.coverUploadedRow}>
                   <Text style={styles.coverUploadedText}>✓ Cover photo uploaded</Text>
@@ -793,6 +881,8 @@ export default function CreateEventScreen() {
                           </Pressable>
                           <Pressable
                             hitSlop={6}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Dismiss ${s.category} suggestion`}
                             onPress={() => {
                               setDismissedSuggestions((prev) => {
                                 const next = new Set(prev);
@@ -1110,7 +1200,7 @@ export default function CreateEventScreen() {
                   <Text style={styles.toggleLabel}>Enable waitlist</Text>
                   <Text style={styles.toggleSub}>Allow people to queue when capacity is full</Text>
                 </View>
-                <Switch value={waitlistEnabled} onValueChange={(v) => { setWaitlistEnabled(v); scheduleSave(); }} />
+                <Switch accessibilityLabel="Enable waitlist" value={waitlistEnabled} onValueChange={(v) => { setWaitlistEnabled(v); scheduleSave(); }} />
               </View>
 
               <View style={styles.toggleRow}>
@@ -1118,7 +1208,7 @@ export default function CreateEventScreen() {
                   <Text style={styles.toggleLabel}>Enable group chat</Text>
                   <Text style={styles.toggleSub}>Creates a chat for confirmed attendees</Text>
                 </View>
-                <Switch value={chatEnabled} onValueChange={(v) => { setChatEnabled(v); scheduleSave(); }} />
+                <Switch accessibilityLabel="Enable group chat" value={chatEnabled} onValueChange={(v) => { setChatEnabled(v); scheduleSave(); }} />
               </View>
 
               <Text style={styles.label}>RSVP options for attendees</Text>
@@ -1126,6 +1216,8 @@ export default function CreateEventScreen() {
                 const active = rsvpOptions.includes(opt.key);
                 return (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(active) }}
                     key={opt.key}
                     style={[styles.rsvpOptRow, active && styles.rsvpOptRowActive]}
                     onPress={() => {
@@ -1199,7 +1291,7 @@ export default function CreateEventScreen() {
                   <Text style={styles.toggleLabel}>Require verified identity</Text>
                   <Text style={styles.toggleSub}>Only users who verified their ID can join</Text>
                 </View>
-                <Switch value={verifiedOnly} onValueChange={(v) => { setVerifiedOnly(v); scheduleSave(); }} />
+                <Switch accessibilityLabel="Require verified identity" value={verifiedOnly} onValueChange={(v) => { setVerifiedOnly(v); scheduleSave(); }} />
               </View>
 
               <Text style={styles.label}>Safety notes (optional)</Text>
@@ -1231,6 +1323,8 @@ export default function CreateEventScreen() {
                 const Icon = v.icon;
                 return (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(visibility === v.key) }}
                     key={v.key}
                     style={[styles.optRow, visibility === v.key && styles.optRowActive]}
                     onPress={() => handleSetVisibility(v.key)}
@@ -1259,6 +1353,8 @@ export default function CreateEventScreen() {
                   ) : (
                     circles.map((c) => (
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: Boolean(circleId === c.id) }}
                         key={c.id}
                         style={[styles.optRow, circleId === c.id && styles.optRowActive]}
                         onPress={() => { setCircleId(c.id); scheduleSave(); }}
@@ -1307,6 +1403,8 @@ export default function CreateEventScreen() {
                   ) : (
                     trips.map((trip) => (
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: Boolean(tripId === trip.id) }}
                         key={trip.id}
                         style={[styles.optRow, tripId === trip.id && styles.optRowActive]}
                         onPress={() => { setTripId(trip.id); scheduleSave(); }}
@@ -1332,6 +1430,8 @@ export default function CreateEventScreen() {
               <View style={styles.row}>
                 {(['free', 'external'] as const).map((p) => (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(priceType === p) }}
                     key={p}
                     style={[styles.priceBtn, priceType === p && styles.priceBtnActive]}
                     onPress={() => { setPriceType(p); scheduleSave(); }}
@@ -1524,6 +1624,9 @@ export default function CreateEventScreen() {
               {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Publish event"
+                accessibilityState={{ busy: Boolean(saving) }}
                 style={[styles.publishBtn, saving && { opacity: 0.6 }]}
                 onPress={handlePublish}
                 disabled={saving}
@@ -1625,6 +1728,7 @@ const styles = StyleSheet.create({
   inviteBtnText:     { ...t.small, color: color.onInk, fontWeight: '700' },
   coverPicker:          { width: '100%', aspectRatio: aspect.wide, borderRadius: radius.md, borderWidth: 1.5, borderColor: color.haze, borderStyle: 'dashed', overflow: 'hidden', backgroundColor: color.paperRaised },
   coverPickerFilled:    { borderStyle: 'solid', borderColor: color.haze },
+  coverPickerAction:    { ...StyleSheet.absoluteFillObject },
   coverPickerImage:     { width: '100%', height: '100%' },
   coverPickerOverlay:   { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', gap: 8 },
   coverUploadingText:   { ...t.small, color: '#fff', fontWeight: '600' },

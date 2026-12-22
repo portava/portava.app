@@ -108,6 +108,30 @@ function makeSc(rows: Rows, failTables: string[] = []) {
   return { sc: { from } as any, reads: () => selectCount };
 }
 
+describe("Group room reads", () => {
+  it("only restores invited, ringing or joined participants and distinguishes read failures", async () => {
+    const rows = fixture();
+    const store = makeCallStore(makeSc(rows).sc);
+    for (const status of ["invited", "ringing", "joined", "left", "removed", "missed", "declined"]) {
+      rows.call_participants[1].status = status;
+      const active = await store.findActiveSessionForUser(USER_B);
+      assert.equal(active?.id ?? null, ["invited", "ringing", "joined"].includes(status) ? "call-1" : null, status);
+    }
+    for (const table of ["call_participants", "call_sessions"]) {
+      await assert.rejects(makeCallStore(makeSc(rows, [table]).sc).findActiveSessionForUser(USER_A));
+    }
+  });
+
+  it("distinguishes absence from an unread room or roster", async () => {
+    const store = makeCallStore(makeSc({}).sc);
+    assert.equal(await store.findOpenGroupSession("event", "one"), null);
+    assert.deepEqual(await store.getParticipants("one"), []);
+    const fault = makeCallStore(makeSc({}, ["call_sessions","call_participants"]).sc);
+    await assert.rejects(fault.findOpenGroupSession("event", "one"));
+    await assert.rejects(fault.getParticipants("one"));
+  });
+});
+
 /** One open direct call between A and B, ringing long enough to be overdue. */
 function fixture(overdue = false): Rows {
   const startedAt = new Date(overdue ? NOW - CALL_CONFIG.RING_TIMEOUT_MS - 5_000 : NOW).toISOString();

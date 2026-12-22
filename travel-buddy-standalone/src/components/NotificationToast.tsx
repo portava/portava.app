@@ -10,13 +10,17 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Animated, Pressable, StyleSheet, Text, View, Platform,
+  Animated, Pressable, StyleSheet, Text, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { X } from 'lucide-react-native';
 import { color, space, type as t, radius, shadow } from '../theme/tokens.ts';
-import type { AppNotification } from '../services/notifications.ts';
+import { useNotificationScope, useNotificationState } from '../hooks/useNotificationScope.ts';
+import { subscribeNotificationChanges } from '../services/notificationEvents.ts';
+import { normalizeNotificationRoute } from '../lib/notificationRoute.ts';
+import { featuredEntryRoute } from '../lib/featuredPermissionEntry.ts';
+import { visibleNotification, type AppNotification } from '../services/notifications.ts';
 
 const DISPLAY_DURATIONS: Record<string, number> = {
   urgent:    8000,
@@ -53,15 +57,10 @@ interface ToastItem {
   notification: AppNotification;
 }
 
-interface NotificationToastProps {
-  notification: AppNotification | null;
-  onDismiss?: () => void;
-}
-
 function SingleToast({
   notification,
-  onDismiss,
-}: { notification: AppNotification; onDismiss: () => void }) {
+  onDismiss, isCurrent,
+}: { notification: AppNotification; onDismiss: () => void; isCurrent: () => boolean }) {
   const insets = useSafeAreaInsets();
   const translateY = useRef(new Animated.Value(-120)).current;
   const opacity = useRef(new Animated.Value(0)).current;
@@ -81,7 +80,8 @@ function SingleToast({
     ]).start();
 
     const duration = DISPLAY_DURATIONS[notification.priority] ?? 4000;
-    timerRef.current = setTimeout(dismiss, duration);
+    const untilExpiry = notification.expiresAt ? Date.parse(notification.expiresAt) - Date.now() : Infinity;
+    timerRef.current = untilExpiry <= duration ? setTimeout(onDismiss, untilExpiry) : setTimeout(dismiss, duration);
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
   }, []);
 
@@ -89,11 +89,11 @@ function SingleToast({
   const icon = CATEGORY_ICONS[notification.category] ?? '🔔';
 
   const handlePress = useCallback(() => {
+    if (!isCurrent()) return;
     dismiss();
-    if (notification.actionUrl) {
-      router.push(notification.actionUrl as any);
-    }
-  }, [notification, dismiss]);
+    const target = featuredEntryRoute(notification) ?? normalizeNotificationRoute(notification.actionUrl);
+    if (target) router.push(target as never);
+  }, [notification, dismiss, isCurrent]);
 
   return (
     <Animated.View
@@ -108,54 +108,54 @@ function SingleToast({
         },
       ]}
     >
-      <Pressable style={styles.toastInner} onPress={handlePress}>
-        <Text style={styles.toastIcon}>{icon}</Text>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[styles.toastTitle, { color: style.titleColor }]} numberOfLines={1}>
-            {notification.title}
-          </Text>
-          <Text style={styles.toastBody} numberOfLines={2}>{notification.body}</Text>
-        </View>
-        <Pressable style={styles.closeBtn} onPress={dismiss} hitSlop={8}>
+      <View style={styles.toastInner}>
+        <Pressable accessible style={styles.content} accessibilityRole="button" onPress={handlePress}>
+          <Text style={styles.toastIcon}>{icon}</Text>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[styles.toastTitle, { color: style.titleColor }]} numberOfLines={1}>
+              {notification.title}
+            </Text>
+            <Text style={styles.toastBody} numberOfLines={2}>{notification.body}</Text>
+          </View>
+        </Pressable>
+        <Pressable accessible accessibilityRole="button" accessibilityLabel={`Dismiss notification: ${notification.title}`} style={styles.closeBtn} onPress={dismiss} hitSlop={8}>
           <X size={14} color={color.mute} />
         </Pressable>
-      </Pressable>
+      </View>
     </Animated.View>
   );
 }
 
 // ── ToastQueue: manages up to 2 concurrent toasts ─────────────────────────────
 
-const toastQueue: Array<() => void> = [];
+const EMPTY_TOASTS: ToastItem[] = [];
 let globalShowToast: ((notification: AppNotification) => void) | null = null;
 
 export function showNotificationToast(notification: AppNotification) {
-  if (globalShowToast) {
-    globalShowToast(notification);
-  } else {
-    toastQueue.push(() => globalShowToast?.(notification));
-  }
+  // The provider lives at the root. Do not keep a private banner alive between mounts.
+  globalShowToast?.(notification);
 }
 
 export function NotificationToastProvider({ children }: { children: React.ReactNode }) {
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
-
+  const scope = useNotificationScope();
+  const [toasts, update] = useNotificationState(scope, EMPTY_TOASTS);
+  const active = useRef(toasts);
+  active.current = toasts;
   const show = useCallback((notification: AppNotification) => {
-    const id = `${notification.id}_${Date.now()}`;
-    setToasts((prev) => [...prev.slice(-1), { id, notification }]);
-  }, []);
-
+    if (!scope.isCurrent() || !visibleNotification(notification, scope.owner!.ownerId)) return;
+    const id = notification.id;
+    update(prev => [...prev.filter(t => t.id !== id).slice(-1), { id, notification }]);
+  }, [scope, update]);
+  const dismiss = useCallback((id: string) => {
+    update(prev => prev.filter(t => t.id !== id));
+  }, [update]);
   useEffect(() => {
     globalShowToast = show;
-    // Drain any queued toasts
-    const drained = toastQueue.splice(0);
-    drained.forEach((fn) => fn());
-    return () => { if (globalShowToast === show) globalShowToast = null; };
-  }, [show]);
-
-  const dismiss = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
+    const stop = subscribeNotificationChanges(change => {
+      if (change.id && change.kind !== 'refresh') dismiss(change.id);
+    });
+    return () => { stop(); if (globalShowToast === show) globalShowToast = null; };
+  }, [show, dismiss]);
 
   return (
     <>
@@ -164,6 +164,8 @@ export function NotificationToastProvider({ children }: { children: React.ReactN
         <SingleToast
           key={item.id}
           notification={item.notification}
+          isCurrent={() => scope.isCurrent() && active.current.includes(item)
+            && visibleNotification(item.notification, scope.owner!.ownerId)}
           onDismiss={() => dismiss(item.id)}
         />
       ))}
@@ -188,6 +190,7 @@ const styles = StyleSheet.create({
     gap: space.md,
     padding: space.md,
   },
+  content: { flex: 1, flexDirection: "row", alignItems: "flex-start", gap: space.md },
   toastIcon: {
     fontSize: 20,
     lineHeight: 24,

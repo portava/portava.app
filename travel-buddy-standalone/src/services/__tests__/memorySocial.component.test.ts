@@ -160,14 +160,14 @@ describe('owner browse projections (HM-F11)', () => {
   });
 
   it('place history reads GET /memories/places/:placeId', async () => {
-    responses.push({ status: 200, json: { history: { rows: [], truncated: false } } });
+    responses.push({ status: 200, json: { history: { placeId: UID, rows: [], truncated: false } } });
     const r = await getMemoryPlaceHistory(UID);
     expect(calls[0].url).toBe(`http://api.test/api/memories/places/${UID}`);
     expect(r).toEqual({ ok: true, rows: [], truncated: false });
   });
 
   it('shared history reads GET /memories/people/:personId', async () => {
-    responses.push({ status: 200, json: { sharedHistory: { rows: [{ memory_id: MID }], truncated: true } } });
+    responses.push({ status: 200, json: { sharedHistory: { personId: UID, rows: [{ memory_id: MID }], truncated: true } } });
     const r = await getMemoryPeopleHistory(UID);
     expect(calls[0].url).toBe(`http://api.test/api/memories/people/${UID}`);
     expect(r).toEqual({ ok: true, rows: [{ memory_id: MID }], truncated: true });
@@ -209,4 +209,16 @@ describe('share gate (HM-F13)', () => {
     const r = await prepareMemoryShare(MID);
     expect(r.ok).toBe(false);
   });
+});
+
+it('rejects wrong-trip, duplicate and malformed Trip recap rows before display', async () => {
+  const row = { memory_id:MID, occurred_at:'2026-09-01T00:00:00Z', people:[UID], media_count:1 };
+  for(const recap of [
+    {tripId:MID,rows:[row]},{tripId:UID,rows:[row,row]},
+    ...[{memory_id:'../new'},{title:{}},{occurred_at:'no date'},{people:[UID,UID]},{media_count:-1},{state:'removed'}]
+      .map(change=>({tripId:UID,rows:[{...row,...change}]})),
+  ]) {
+    responses.push({status:200,json:{recap}});
+    expect((await getTripMemoryRecap(UID)).ok).toBe(false);
+  }
 });

@@ -17,11 +17,12 @@ import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import * as Clipboard from 'expo-clipboard';
 import { StampArtwork } from '../../src/components/StampArtwork';
 import { StampShareCard } from '../../src/components/StampShareCard';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
+import { useStampSettings } from '../../src/hooks/useStampSettings.ts';
 import { useStampShare } from '../../src/hooks/useStampShare';
 import {
   getStampById,
-  updateStampVisibility,
-  toggleDisplayOnPassport,
 } from '../../src/services/stamps';
 import type { PassportStampNew, NewStampVisibility } from '../../src/services/stamps';
 import { stampToLegacy, makeStampShareLinks } from '../../src/services/stampShareUtils';
@@ -59,16 +60,13 @@ const VISIBILITY_OPTIONS: { value: NewStampVisibility; label: string }[] = [
 ];
 
 function StampDetailContent({
-  stamp,
-  isOwner,
-  onStampUpdated,
+  stamp, isOwner, onStampUpdated,
 }: {
   stamp: PassportStampNew;
   isOwner: boolean;
   onStampUpdated: (updated: PassportStampNew) => void;
 }) {
-  const [visUpdating, setVisUpdating] = useState(false);
-  const [displayUpdating, setDisplayUpdating] = useState(false);
+  const { pending, change, locked, notice, retry } = useStampSettings(stamp, isOwner, onStampUpdated);
   const [copied, setCopied] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
   const { cardRef, share, sharing } = useStampShare(stamp, null);
@@ -84,20 +82,6 @@ function StampDetailContent({
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }, [stamp]);
-
-  async function handleVisChange(vis: NewStampVisibility) {
-    setVisUpdating(true);
-    const res = await updateStampVisibility(stamp.id, vis);
-    setVisUpdating(false);
-    if (res.ok) onStampUpdated({ ...stamp, visibility: vis });
-  }
-
-  async function handleDisplayToggle(val: boolean) {
-    setDisplayUpdating(true);
-    const res = await toggleDisplayOnPassport(stamp.id, val);
-    setDisplayUpdating(false);
-    if (res.ok) onStampUpdated({ ...stamp, displayOnPassport: val });
-  }
 
   return (
     <>
@@ -178,12 +162,15 @@ function StampDetailContent({
                   style={[
                     styles.visBtn,
                     stamp.visibility === opt.value && styles.visBtnActive,
-                    visUpdating && styles.visBtnDisabled,
+                    locked && styles.visBtnDisabled,
                   ]}
-                  onPress={() => handleVisChange(opt.value)}
-                  disabled={visUpdating}
+                  accessibilityRole="button"
+                  accessibilityLabel={opt.label}
+                  accessibilityState={{ selected: stamp.visibility === opt.value, busy: !!pending }}
+                  onPress={() => change({key:'visibility',value:opt.value})}
+                  disabled={locked}
                 >
-                  {visUpdating && stamp.visibility === opt.value ? (
+                  {pending?.key === 'visibility' && pending.value === opt.value ? (
                     <ActivityIndicator size="small" color={color.signal} />
                   ) : (
                     <Text style={[styles.visBtnText, stamp.visibility === opt.value && styles.visBtnTextActive]}>
@@ -199,12 +186,14 @@ function StampDetailContent({
                 <Text style={styles.toggleLabel}>Show on Passport</Text>
                 <Text style={styles.toggleSub}>Display this stamp on your public profile</Text>
               </View>
-              {displayUpdating ? (
+              {pending?.key === 'displayOnPassport' ? (
                 <ActivityIndicator size="small" color={color.signal} />
               ) : (
                 <Switch
+                  accessibilityLabel="Show on Passport"
                   value={stamp.displayOnPassport}
-                  onValueChange={handleDisplayToggle}
+                  disabled={locked}
+                  onValueChange={value => change({key:'displayOnPassport',value})}
                   trackColor={{ false: color.haze, true: color.signal }}
                   thumbColor="#fff"
                 />
@@ -213,7 +202,11 @@ function StampDetailContent({
           </>
         )}
 
-        {stamp.visibility === 'public' && !stamp.isRevoked && (
+        {notice && <Text accessibilityRole="alert" style={styles.errorText}>{notice}</Text>}
+        {retry && <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={retry}>
+          <Text style={styles.retryBtnText}>Check settings again</Text>
+        </Pressable>}
+        {!locked && stamp.visibility === 'public' && !stamp.isRevoked && (
           <View style={styles.shareRow}>
             <Pressable
               style={[styles.shareBtn, sharing && styles.shareBtnDisabled, { flex: 1 }]}
@@ -253,34 +246,56 @@ function StampDetailContent({
 
 export default function StampDeepLinkScreen() {
   const { stampId } = useLocalSearchParams<{ stampId: string }>();
-  const insets = useSafeAreaInsets();
+  const scope = usePrivateSurfaceKey();
+  return <StampDocument key={JSON.stringify([scope, stampId])} stampId={stampId} />;
+}
 
+function StampDocument({ stampId }: { stampId: string }) {
+  const insets = useSafeAreaInsets();
+  const [owner] = useState(captureMessagingOwnerRequest);
   const [stamp, setStamp] = useState<PassportStampNew | null>(null);
   const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const sequence = useRef(0);
+  const active = useRef(false);
+  React.useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; sequence.current++; };
+  }, []);
 
   const load = useCallback(async () => {
-    if (!stampId) { setError('No stamp ID provided'); setLoading(false); return; }
-    setLoading(true);
+    const ticket = ++sequence.current;
+    setStamp(null);
+    setIsOwner(false);
     setError(null);
-    const res = await getStampById(stampId);
+    if (!stampId || !owner?.isCurrent()) {
+      setError(!stampId ? 'No stamp ID provided' : 'Sign in to view this stamp.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    const current = () => active.current && ticket === sequence.current && owner.isCurrent();
+    const result = await getStampById(stampId, {owner, isCurrent: current});
+    if (!current()) return;
     setLoading(false);
-    if (!res.ok) { setError(res.message); return; }
-    setStamp(res.data.stamp);
-    setIsOwner(res.data.isOwner);
-  }, [stampId]);
+    if (!result.ok) { setError(result.message); return; }
+    const { stamp: verified, isOwner: mine } = result.data;
+    setStamp(verified);
+    setIsOwner(mine);
+  }, [stampId, owner]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   function goBack() {
-    router.replace('/(tabs)/passport' as any);
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/passport' as any);
   }
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={goBack} hitSlop={8}>
+        <Pressable style={styles.backBtn} onPress={goBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Stamp</Text>
@@ -296,10 +311,10 @@ export default function StampDeepLinkScreen() {
       {!loading && error && (
         <View style={styles.centered}>
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable style={styles.retryBtn} onPress={load}>
+          <Pressable style={styles.retryBtn} accessibilityRole="button" onPress={() => load()}>
             <Text style={styles.retryBtnText}>Try again</Text>
           </Pressable>
-          <Pressable style={[styles.retryBtn, { marginTop: space.sm, backgroundColor: color.haze }]} onPress={goBack}>
+          <Pressable style={[styles.retryBtn, { marginTop: space.sm, backgroundColor: color.haze }]} onPress={goBack} accessibilityRole="button">
             <Text style={[styles.retryBtnText, { color: color.mute }]}>Go back</Text>
           </Pressable>
         </View>

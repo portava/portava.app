@@ -82,7 +82,7 @@ function makeClient(tables: Store) {
         return b;
       },
       update(patch: any) { pendingUpdate = patch; return b; },
-      eq(col: string, val: any) { filters.push((r) => r[col] === val); return b; },
+      eq(col: string, val: any) { filters.push((r) => r[col] === val); return b; }, neq(col: string, val: any) { filters.push((r) => r[col] !== val); return b; },
       in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return b; },
       is(col: string, val: any) { filters.push((r) => (val === null ? r[col] == null : r[col] === val)); return b; },
       gt(col: string, val: any) { filters.push((r) => r[col] != null && r[col] > val); return b; },

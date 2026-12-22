@@ -181,12 +181,17 @@
  * Agenda items                   | events.ts GET+POST /events/:id/agenda-items | event_agenda_items                       | complete      | Host/cohost or RSVP'd attendee; GET lists ordered items
  */
 
+import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js";
+import { readCountryScope, countryPatterns } from "../lib/destinationScope.js";
+import { sessionIdFromAccessToken } from "../lib/deviceSessionGate.js";
+import { legacyPage, recordCardAction, evidenceResponse, menuWriteContext } from "../lib/masterRanking/legacyEvidence.js";
+import { sendEventMenu } from "../lib/masterRanking/sendEventMenu.js";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
+import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -208,9 +213,9 @@ import {
 } from "../lib/gateAge.js";
 import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
-import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion } from "../lib/exclusionSet.js";
-import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
-import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
+import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js";
+import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile, isOwnStoredRef, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { COHOST_COVER_ACTION } from "../lib/sharedCover.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
+import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
   recordTrustEvent,
@@ -226,7 +231,9 @@ import {
   toAuthorizedEventView,
 } from "../lib/privacy/eventSerializers.js";
 
+import { publishReviewedSource } from "../lib/masterRanking/publish.js";
 const router = Router();
+router.post("/events/:eventId/reviewed-menu-source", publishReviewedSource);
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
 /**
@@ -239,7 +246,7 @@ const UUID_RE = /^[0-9a-f-]{36}$/i;
  * `state` filter from it — an unvalidated value used to reach the query
  * directly.
  */
-const BROWSE_STATES = ["open", "full", "waitlist", "started", "completed"];
+export const BROWSE_STATES = ["open", "full", "waitlist", "started", "completed"];
 function isUuid(s: string) { return UUID_RE.test(s); }
 
 // ── Permission helpers ────────────────────────────────────────────────────────
@@ -319,9 +326,18 @@ async function isHostOrCoHost(sc: any, eventId: string, userId: string): Promise
   return role === "host" || role === "co_host";
 }
 
-async function canManageAttendance(sc: any, eventId: string, userId: string): Promise<boolean> {
+async function canManageAttendance(
+  sc: any, eventId: string, userId: string, permission: "manage_rsvps" | "post_updates" | null = "manage_rsvps",
+): Promise<boolean> {
   const role = await getEventRole(sc, eventId, userId);
-  return role === "host" || role === "co_host" || role === "moderator";
+  if (role === "host" || role === "moderator") return true;
+  if (role !== "co_host") return false;
+  if (permission === null) return true; // activity log uses the role alone
+  const { data, error } = await sc.from("event_cohosts").select("permissions")
+    .eq("event_id", eventId).eq("user_id", userId).maybeSingle();
+  if (error) throw new EventAccessUnavailableError("event_cohosts", error);
+  // /roles also assigns co_host without a companion permissions row.
+  return data === null || data?.permissions?.[permission] === true;
 }
 
 /**
@@ -435,7 +451,7 @@ async function hasActiveWaitlistOffer(sc: any, eventId: string): Promise<boolean
  */
 type WaitlistAdd =
   | { ok: true; position: number; alreadyPresent: boolean }
-  | { ok: false };
+  | { ok: false; error?: { code?: string } };
 
 async function addToEventWaitlist(sc: any, eventId: string, userId: string): Promise<WaitlistAdd> {
   const { data: existing, error: existingErr } = await sc
@@ -460,9 +476,60 @@ async function addToEventWaitlist(sc: any, eventId: string, userId: string): Pro
   const { error: insertErr } = await sc
     .from("event_waitlist")
     .insert({ event_id: eventId, user_id: userId, position: nextPos });
-  if (insertErr) return { ok: false };
+  if (insertErr) return { ok: false, error: insertErr };
 
   return { ok: true, position: nextPos, alreadyPresent: false };
+}
+
+/**
+ * A queue insert the database refused because the person was banned after the
+ * door's own checks (P4339, the standing guard) is a definite answer, not an
+ * outage: it is answered as the other admission refusals are. Anything else is
+ * sendWaitlistUnavailable, as before.
+ */
+function sendWaitlistFailure(req: any, res: any, eventId: string, where: string, seated: WaitlistAdd, recorded = ""): void {
+  if (!seated.ok && (seated.error?.code === "P4339" || seated.error?.code === "P4356")) { sendAdmissionFailure(res, seated.error, recorded); return; }
+  sendWaitlistUnavailable(req, res, eventId, where);
+}
+
+/**
+ * A door read the event as full or waitlisted and queued its person. A seat
+ * freed between that read and the queue insert was already released by its
+ * own request (the queue was empty then, so the event reopened), and nobody
+ * offers it to the person just queued. Offer it now through the same
+ * flag-aware claim the doors use; the claim counts Going rows and live offers
+ * under the event lock, so it offers nothing when no seat is free.
+ */
+async function offerSeatFreedBeforeQueueing(sc: any, eventId: string, req?: any): Promise<void> {
+  const { data: ev, error } = await sc.from("events").select("state").eq("id", eventId).maybeSingle();
+  if (error) { req?.log?.warn?.({ err: error, eventId }, "queue insert: event state unreadable — a seat freed meanwhile is offered by the next sync"); return; }
+  if ((ev as any)?.state !== "open") return;
+  await offerFreedSeatToQueue(sc, eventId);
+}
+
+/**
+ * A retry, or a duplicate delivery, of an admission whose seat is already
+ * committed: complete what a lost reply skipped that is still stale — the
+ * count, and the open -> full/waitlist move of a seat that filled the event.
+ * A consistent event is not written (a retry stays a no-op), nothing is logged
+ * twice, and an unreadable event leaves everything as it is.
+ */
+async function settleCommittedSeat(sc: any, eventId: string): Promise<void> {
+  const going = await getGoingCount(sc, eventId);
+  const { data: ev, error } = await sc.from("events").select("state, going_count, max_attendees").eq("id", eventId).maybeSingle();
+  if (error) { logger.warn({ err: error, eventId }, "admission retry: event unreadable — its count and state are left as they are"); return; }
+  if (!ev || going === null) return;  // census-trust §30.8: an unread count is not stamped
+  if ((ev as any).going_count !== going) await sc.from("events").update({ going_count: going }).eq("id", eventId);
+  if ((ev as any).state === "open" && (ev as any).max_attendees != null && going >= (ev as any).max_attendees) await syncEventState(sc, eventId);
+}
+
+/** The release a removed Going RSVP owes, run again where it may have been skipped: count, then the flag-aware sync. */
+async function settleReleasedSeat(sc: any, eventId: string): Promise<void> {
+  const going = await getGoingCount(sc, eventId);
+  const { data: ev, error } = await sc.from("events").select("going_count").eq("id", eventId).maybeSingle();
+  if (error) logger.warn({ err: error, eventId }, "release retry: event unreadable — the count is left as it is; the sync below decides the seat");
+  else if (ev && going !== null && (ev as any).going_count !== going) await sc.from("events").update({ going_count: going }).eq("id", eventId);  // census-trust §30.8: an unread count is not stamped
+  await syncEventState(sc, eventId);  // writes only a changed state, and offers only a seat really free
 }
 
 /** The refusal every caller of addToEventWaitlist sends when it returns !ok. */
@@ -880,7 +947,7 @@ router.post("/events", async (req, res) => {
 
   const parsed = CreateEventSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; }
-  const b = parsed.data;
+  const b = parsed.data; if (namesAnotherPersonsFile(b.coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // the share image shows the cover to anyone; a new event has no generated image yet
 
   if (b.ageMin != null && b.ageMax != null && b.ageMax < b.ageMin) {
     sendError(res, "invalid_payload", "ageMax must be >= ageMin"); return;
@@ -984,74 +1051,18 @@ router.post("/events", async (req, res) => {
   res.status(201).json(formatEvent(ev as any, user.id, { goingRsvp: true }));
 });
 
-// ── GET /api/events ───────────────────────────────────────────────────────────
-
-router.get("/events", async (req, res) => {
-  const ctx = await requireUser(req, res);
-  if (!ctx) return;
-  const { user } = ctx;
-
-  const sc = getServiceClient();
-  if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-
-  const sessionId = randomUUID();
-
-  const page   = Math.max(1, parseInt((req.query.page as string) ?? "1"));
-  const limit  = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
-  const offset = (page - 1) * limit;
-
-  // Browse states only. `state` is caller-supplied and is spliced straight into
-  // the PostgREST .in() filter below, so without an allowlist `?state=draft`
-  // (or cancelled, or archived) turned this feed into a reader for other hosts'
-  // unpublished events — precisely the states every sibling browse route
-  // hard-excludes, and which canViewEvent refuses on the detail endpoint.
-  // An unrecognised value falls back to the default rather than 400ing, so no
-  // existing client breaks on a typo.
-  const stateParam = (req.query.state as string) ?? "open";
-  const state    = (stateParam === "all" || BROWSE_STATES.includes(stateParam)) ? stateParam : "open";
-  const city     = (req.query.city as string | undefined) ?? null;
-  const category = (req.query.category as string) ?? null;
-
-  const dateFrom = (req.query.dateFrom as string) ?? null;
-  const dateTo   = (req.query.dateTo as string) ?? null;
-
-  // Fetch a larger candidate pool so the ranker has meaningful diversity to
-  // work with — the final page slice happens after rankCandidates().
-  // starts_at is kept as a secondary sort so the DB returns chronologically
-  // sensible rows before ranking applies the actionability kernel.
-  const RANK_POOL_SIZE = 200;
-  let query = sc
-    // perf-trim: explicit column list replaces SELECT * — only columns consumed by formatEvent
-    // and the ranking pipeline are fetched; unused DB columns stay server-side
-    .from("events")
-    .select(
-      "id, host_id, title, description, location_name, location_lat, location_lng, " +
-      "starts_at, ends_at, cover_url, cover_media_type, max_attendees, age_min, age_max, " +
-      "trust_score_min, verified_only, visibility, state, chat_enabled, chat_thread_id, " +
-      "waitlist_enabled, price_type, price_url, safety_notes, rsvp_options, going_count, " +
-      "waitlist_count, category, city, country, show_exact_location, rsvp_closed, " +
-      "tags, created_at, updated_at",
-    )
-    .in("state", state === "all" ? BROWSE_STATES : [state])
-    .in("visibility", ["public", "friends_only"])
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .limit(RANK_POOL_SIZE);
-
-  if (city)     query = query.ilike("city", `%${city}%`);
-  if (category) query = query.eq("category", category);
-  if (dateFrom) query = query.gte("starts_at", dateFrom);
-  if (dateTo)   query = query.lte("starts_at", dateTo);
-
-  const { data: events, error } = await query;
-
-  if (error) { req.log.error({ err: error }, "list events"); sendError(res, "db_error", error.message); return; }
-
+// Saved cards and browse cards share the host, ban and eligibility checks.
+// A saved card can also have a private invitation or a scoped membership.
+async function filterEventCards(
+  req: import("express").Request, res: import("express").Response | null,
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string },
+  rows: any[], saved?: Map<string, string>, knownBlocks?: ExclusionSet,
+) {
   // ── Batched visibility filtering ────────────────────────────────────────────
   // Same rules as the old per-row loop (block → friends_only → eligibility with
   // staff bypass, ban, and trust/age/verified gates) but with a fixed number of
   // queries regardless of page size — important now that city is optional and
   // the default feed can return a full unfiltered page.
-  const rows = (events as any[]) ?? [];
   const otherHostIds = [...new Set(rows.map((e: any) => e.host_id as string))].filter((h) => h !== user.id);
 
   // Blocks in either direction. Both queries discarded `error`, so an
@@ -1064,9 +1075,9 @@ router.get("/events", async (req, res) => {
   // the page unfiltered leaks, and showing an empty page is a false statement
   // ("there are no events") that the client renders and caches as fact. This is
   // shape 3 in lib/exclusionSet — refuse, retryably.
-  const blockExclusions = await readBlockExclusions(sc, user.id, { among: otherHostIds });
+  const blockExclusions = knownBlocks ?? await readBlockExclusions(sc, user.id, { among: otherHostIds });
   if (!blockExclusions.ok) {
-    sendExclusionsUnavailable(req, res, blockExclusions, "GET /events feed host filter");
+    if (res) sendExclusionsUnavailable(req, res, blockExclusions, saved ? "GET /events/saved host filter" : "GET /events feed host filter");
     return;
   }
   const blockedHosts = blockExclusions.ids;
@@ -1097,7 +1108,7 @@ router.get("/events", async (req, res) => {
   // — otherwise the Pulse card and the detail screen can show two different
   // numbers for the same event. Overwrite the cached column with a live
   // per-event count before ranking/formatting.
-  if (allEventIds.length > 0) {
+  if (!saved && allEventIds.length > 0) {
     const { data: liveGoingRows, error: liveGoingErr } = await sc
       .from("event_rsvps")
       .select("event_id")
@@ -1113,20 +1124,22 @@ router.get("/events", async (req, res) => {
     }
   }
 
-  const staffEvents  = new Set<string>();
-  const bannedEvents = new Set<string>();
+  const eventRoles = new Map<string,string>();
   if (allEventIds.length > 0) {
-    const { data: roles, error: rolesErr } = await sc
-      .from("event_roles")
-      .select("event_id, role")
-      .eq("user_id", user.id)
-      .in("event_id", allEventIds)
-      .in("role", ["co_host", "moderator", "banned"]); if (rolesErr) { req.log?.error({ err: rolesErr }, "list events: event_roles unreadable — refusing"); sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again."); return; }  // census-trust §30: a failed read is not "banned from nothing"
-    for (const r of ((roles as any[]) ?? [])) {
-      if ((r as any).role === "banned") bannedEvents.add((r as any).event_id as string);
-      else staffEvents.add((r as any).event_id as string);
+    const { data: roles, error: rolesErr } = await sc.from("event_roles")
+      .select("event_id, role").eq("user_id", user.id).in("event_id", allEventIds);
+    if (rolesErr || !Array.isArray(roles)) {
+      req.log?.error({ err: rolesErr }, "list events: event_roles unreadable — refusing");
+      if (res) sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again.");
+      return;
+    }
+    for (const r of roles) {
+      if (!r.event_id || typeof r.role !== "string" || !r.role || eventRoles.has(r.event_id))
+        throw new EventAccessUnavailableError("event_roles", "ambiguous role");
+      eventRoles.set(r.event_id, r.role);
     }
   }
+  const visible = saved ? await savedEventIds(sc, rows, user.id, eventRoles, friendHosts, saved) : undefined;
 
   // Viewer gate inputs — fetched once, only when some event actually has gates
   const needsGates = rows.some((e: any) =>
@@ -1166,7 +1179,7 @@ router.get("/events", async (req, res) => {
       //
       // The three now agree: unreadable is refused, absent is 50.
       if (tpRes.state === "unavailable") {
-        sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again.");
+        if (res) sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again.");
         return;
       }
       viewerTrust = (tpRes.state === "ok" ? tpRes.profile.overall_score : null) ?? TRUST_SCORE_WHEN_NO_PROFILE;
@@ -1178,12 +1191,13 @@ router.get("/events", async (req, res) => {
     }
   }
 
-  const filtered: any[] = rows.filter((ev: any) => {
+  return rows.filter((ev: any) => {
     if (ev.host_id === user.id) return true;
     if (blockedHosts.has(ev.host_id as string)) return false;
-    if (ev.visibility === "friends_only" && !friendHosts.has(ev.host_id as string)) return false;
-    if (staffEvents.has(ev.id as string)) return true;   // co-hosts/moderators bypass viewer gates
-    if (bannedEvents.has(ev.id as string)) return false;
+    if (visible ? !visible.has(ev.id) : ev.visibility === "friends_only" && !friendHosts.has(ev.host_id)) return false;
+    const role = eventRoles.get(ev.id);
+    if (role === "co_host" || role === "moderator") return true;
+    if (role === "banned") return false;
     if (trustGatesEnabled) {
       if (ev.verified_only && !viewerVerified) return false;
       if (ev.trust_score_min != null && viewerTrust < ev.trust_score_min) return false;
@@ -1195,6 +1209,75 @@ router.get("/events", async (req, res) => {
     }
     return true;
   });
+}
+
+// ── GET /api/events ───────────────────────────────────────────────────────────
+
+router.get("/events", async (req, res) => {
+  const ctx = await requireUser(req, res);
+  if (!ctx) return;
+  const { user } = ctx;
+
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
+
+  const sessionId = randomUUID();
+
+  const page   = Math.max(1, parseInt((req.query.page as string) ?? "1"));
+  const limit  = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
+  const offset = (page - 1) * limit;
+
+  // Browse states only. `state` is caller-supplied and is spliced straight into
+  // the PostgREST .in() filter below, so without an allowlist `?state=draft`
+  // (or cancelled, or archived) turned this feed into a reader for other hosts'
+  // unpublished events — precisely the states every sibling browse route
+  // hard-excludes, and which canViewEvent refuses on the detail endpoint.
+  // An unrecognised value falls back to the default rather than 400ing, so no
+  // existing client breaks on a typo.
+  const stateParam = (req.query.state as string) ?? "open";
+  const state    = (stateParam === "all" || BROWSE_STATES.includes(stateParam)) ? stateParam : "open";
+  const city     = (req.query.city as string | undefined) ?? null;
+  const countryScope = readCountryScope(req.query.countryCode); // opt-in destination scope; refused when malformed, never ignored (that would widen it)
+  if (!countryScope.ok) { sendError(res, "invalid_payload", "countryCode must be an ISO 3166-1 alpha-2 code"); return; }
+  const category = (req.query.category as string) ?? null;
+
+  const dateFrom = (req.query.dateFrom as string) ?? null;
+  const dateTo   = (req.query.dateTo as string) ?? null;
+
+  // Fetch a larger candidate pool so the ranker has meaningful diversity to
+  // work with — the final page slice happens after rankCandidates().
+  // starts_at is kept as a secondary sort so the DB returns chronologically
+  // sensible rows before ranking applies the actionability kernel.
+  const RANK_POOL_SIZE = 200;
+  let query = sc
+    // perf-trim: explicit column list replaces SELECT * — only columns consumed by formatEvent
+    // and the ranking pipeline are fetched; unused DB columns stay server-side
+    .from("events")
+    .select(
+      "id, host_id, title, description, location_name, location_lat, location_lng, " +
+      "starts_at, ends_at, cover_url, cover_media_type, max_attendees, age_min, age_max, " +
+      "trust_score_min, verified_only, visibility, state, chat_enabled, chat_thread_id, " +
+      "waitlist_enabled, price_type, price_url, safety_notes, rsvp_options, going_count, " +
+      "waitlist_count, category, city, country, show_exact_location, rsvp_closed, " +
+      "tags, created_at, updated_at",
+    )
+    .in("state", state === "all" ? BROWSE_STATES : [state])
+    .in("visibility", ["public", "friends_only"])
+    .order("starts_at", { ascending: true, nullsFirst: false })
+    .limit(RANK_POOL_SIZE);
+
+  if (city)     query = query.ilike("city", `%${city}%`);
+  if (countryScope.code) query = query.or(`country.ilike.${countryPatterns(countryScope.code).join(",country.ilike.")}`);
+  if (category) query = query.eq("category", category);
+  if (dateFrom) query = query.gte("starts_at", dateFrom);
+  if (dateTo)   query = query.lte("starts_at", dateTo);
+
+  const { data: events, error } = await query;
+
+  if (error) { req.log.error({ err: error }, "list events"); sendError(res, "db_error", error.message); return; }
+
+  const filtered = await filterEventCards(req, res, sc, user, events ?? []);
+  if (!filtered) return;
 
   // Fetch user RSVPs and waitlist positions for these events
   const eventIds = filtered.map((e: any) => e.id as string);
@@ -1322,10 +1405,16 @@ router.get("/events", async (req, res) => {
 
   // Paginate the ranked result — log only what is actually served
   const pagedEvents = rankedEvents.slice(offset, offset + limit);
-  void logImpression(rankedScored.slice(offset, offset + limit), user.id, "events", sessionId);
+  const delivered = req.query.surface === 'pulse'
+    ? await legacyPage(req,res,user.id,'pulse',null,city,pagedEvents)
+    : {events:pagedEvents};
+  if (!delivered) return;
+  const deliveredIds = new Set(delivered.events.map(e=>e.id));
+  void logImpression(rankedScored.slice(offset, offset + limit).filter(s=>deliveredIds.has(s.candidate.id)), user.id, "events", sessionId);
 
-  res.json({
-    events: pagedEvents.map((ev: any) => ({
+  sendEventMenu(res, {
+    ...delivered,
+    events: delivered.events.map((ev: any) => ({
       ...formatEvent(ev, user.id, { hostProfile: hostProfileMap[ev.host_id as string] }),
       myRsvp:              rsvpMap[ev.id] ?? null,
       myWaitlistPosition:  waitlistPositionMap[ev.id] ?? null,
@@ -1334,7 +1423,11 @@ router.get("/events", async (req, res) => {
     page,
     limit,
     sessionId,
-  });
+  }, req.query.surface === "pulse" ? req.app.locals.masterRankingShadow : undefined, () => ({
+    viewerId: user.id, surface: "pulse", city, tripId: null, eventIds: eventCandidates.map(row => row.id),
+    deviceSession: sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim()),
+    eventVersions: Object.fromEntries(filtered.map(e => [e.id, e.updated_at])),
+  }));
 });
 
 // ── GET /api/events/city/:city ───────────────────────────────────────────────
@@ -1784,6 +1877,7 @@ router.get("/events/circles", async (req, res) => {
 // ── GET /api/events/saved ─────────────────────────────────────────────────────
 
 router.get("/events/saved", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const ctx = await requireUser(req, res);
   if (!ctx) return;
   const { user } = ctx;
@@ -1797,32 +1891,86 @@ router.get("/events/saved", async (req, res) => {
 
   const { data: saves, error: savesErr } = await sc.from("event_saves").select("event_id")
     .eq("user_id", user.id)
-    .order("saved_at", { ascending: false })
+    .order("saved_at", { ascending: false }).order("event_id", { ascending: true })
     .range(offset, offset + limit - 1); if (savesErr) { req.log.error({ err: savesErr }, "saved events"); sendError(res, "db_error", savesErr.message); return; } // wave 5 (event reads): was "nothing saved"
 
-  const ids = ((saves as any[]) ?? []).map((r: any) => r.event_id as string);
-  if (ids.length === 0) { res.json({ events: [], page, limit }); return; }
+  if (!Array.isArray(saves)) throw new EventAccessUnavailableError("event_saves", "missing saved page");
+  const ids = saves.map(row => row.event_id as string);
+  if (ids.length === 0) { res.json({ events: [], page, limit, complete: page === 1 }); return; }
 
-  const { data: events, error } = await sc.from("events").select("*").in("id", ids);
-  if (error) { req.log.error({ err: error }, "saved events"); sendError(res, "db_error", error.message); return; }
-
-  // For saved events, determine per-event whether viewer is a participant (going/maybe or host)
-  const { data: savedRsvps, error: savedRsvpsErr } = await sc.from("event_rsvps").select("event_id, status")
-    .eq("user_id", user.id).in("event_id", ids); if (savedRsvpsErr) throw new EventAccessUnavailableError("event_rsvps", savedRsvpsErr);
-  const savedRsvpSet = new Set<string>(
-    ((savedRsvps as any[]) ?? [])
-      .filter((r: any) => r.status === "going" || r.status === "maybe")
-      .map((r: any) => r.event_id as string),
-  );
-
+  const cards = await readBookmarkCards(req, res, sc, user, ids, false);
+  if (!cards) return;
+  const { filtered, rsvps } = cards;
   res.json({
-    events: ((events as any[]) ?? []).map((e: any) =>
-      formatEvent(e, user.id, { goingRsvp: savedRsvpSet.has(e.id as string) }),
-    ),
+    events: filtered.map(e => formatEvent(e, user.id, { goingRsvp: ["going", "maybe"].includes(rsvps.get(e.id) ?? "") })),
     page,
     limit,
+    // A full page or even one withheld card cannot establish absence.
+    complete: page === 1 && ids.length < limit && filtered.length === ids.length,
   });
 });
+
+// Check only visible IDs beyond the known saved page. Keep private candidate
+// IDs out of query strings. This read does not mutate saves or emit outcomes.
+const bookmarkBatch = z.object({
+  ids: z.array(z.string().uuid().toLowerCase()).min(1).max(50).refine(ids => new Set(ids).size === ids.length),
+}).strict();
+router.post("/events/saved/status", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const ctx = await requireUser(req, res);
+  if (!ctx) return;
+  const parsed = bookmarkBatch.safeParse(req.body);
+  if (!parsed.success) { sendError(res, "invalid_payload", "Expected 1 to 50 distinct event IDs."); return; }
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
+  const { ids } = parsed.data;
+  const cards = await readBookmarkCards(req, res, sc, ctx.user, ids, true);
+  if (!cards) return;
+  const allowed = cards.filtered.map(event => event.id as string);
+  if (!allowed.length) { res.json({ bookmarks: [] }); return; }
+  const { data, error } = await sc.from("event_saves").select("event_id")
+    .eq("user_id", ctx.user.id).in("event_id", allowed);
+  if (error || !Array.isArray(data)) throw new EventAccessUnavailableError("event_saves", error);
+  const saved = new Set(data.map(row => row.event_id));
+  if (saved.size !== data.length || data.some(row => !allowed.includes(row.event_id)))
+    throw new EventAccessUnavailableError("event_saves", "ambiguous saved events");
+  res.json({ bookmarks: allowed.map(id => ({ id, saved: saved.has(id) })) });
+});
+
+export async function visibleMentionEvents(
+  req: import("express").Request, sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  user: { id: string }, rows: Array<{ id: string }>, blocks: ExclusionSet) {
+  if (!rows.length || !blocks.ok) return [];
+  const rsvps = await readViewerEventRsvps(sc, user, rows.map(row => row.id));
+  return await filterEventCards(req, null, sc, user, rows, rsvps, blocks) ?? [];
+}
+
+async function readBookmarkCards(
+  req: import("express").Request, res: import("express").Response,
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string },
+  ids: string[], statusOnly: boolean,
+) {
+  let events;
+  if (statusOnly) {
+    const { data, error } = await sc.from("events")
+      .select("id,host_id,state,visibility,circle_id,trip_id,verified_only,trust_score_min,age_min,age_max").in("id", ids);
+    if (error) throw new EventAccessUnavailableError("events", error);
+    events = data;
+  } else {
+    const { data, error } = await sc.from("events").select("*").in("id", ids);
+    if (error) { req.log.error({ err: error }, "saved events"); sendError(res, "db_error", error.message); return; }
+    events = data;
+  }
+  if (!Array.isArray(events)) throw new EventAccessUnavailableError("events", "missing event page");
+
+  // For saved events, determine per-event whether viewer is a participant (going/maybe or host)
+  const rsvps = await readViewerEventRsvps(sc, user, ids);
+  // IN does not preserve bookmark order. A withdrawn item leaves a gap in
+  // this page, never an extra unbounded scan or a shift into the next page.
+  const byId = new Map((events ?? []).map(event => [event.id, event]));
+  const filtered = await filterEventCards(req, res, sc, user, ids.map(id => byId.get(id)).filter(Boolean), rsvps);
+  return filtered ? { filtered, rsvps } : undefined;
+}
 
 // ── GET /api/events/invites ───────────────────────────────────────────────────
 
@@ -1863,7 +2011,7 @@ router.get("/events/invites", async (req, res) => {
   }
 
   res.json({
-    invites: inviteRows.map((inv: any) => ({
+    invites: (await authorizedInvites(sc, inviteRows)).map((inv: any) => ({
       id:        inv.id,
       eventId:   inv.event_id,
       status:    inv.status,
@@ -1930,8 +2078,8 @@ router.get("/events/requests", async (req, res) => {
 function toClientDraft(row: Record<string, any>): Record<string, any> {
   const { data, last_saved_at, host_id, ...rest } = row;
   return {
-    ...rest,
     ...(data && typeof data === "object" ? data : {}),
+    ...rest,
     updatedAt: last_saved_at,
   };
 }
@@ -1939,6 +2087,7 @@ function toClientDraft(row: Record<string, any>): Record<string, any> {
 // ── GET /api/events/drafts ────────────────────────────────────────────────────
 
 router.get("/events/drafts", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const ctx = await requireUser(req, res);
   if (!ctx) return;
   const { user } = ctx;
@@ -1986,6 +2135,7 @@ router.post("/events/drafts", async (req, res) => {
 // ── GET /api/events/drafts/:draftId ──────────────────────────────────────────
 
 router.get("/events/drafts/:draftId", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const ctx = await requireUser(req, res);
   if (!ctx) return;
   const { user } = ctx;
@@ -2050,11 +2200,22 @@ router.delete("/events/drafts/:draftId", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: existing, error: draftErr } = await sc.from("event_drafts").select("host_id").eq("id", draftId).maybeSingle(); if (draftErr) throw new EventAccessUnavailableError("event_drafts", draftErr); // wave 5 (event reads): was 404
+  const { data: existing, error: draftErr } = await sc.from("event_drafts").select("host_id, last_saved_at").eq("id", draftId).maybeSingle(); if (draftErr) throw new EventAccessUnavailableError("event_drafts", draftErr); // wave 5 (event reads): was 404
   if (!existing) { sendError(res, "not_found", "Draft not found"); return; }
   if ((existing as any).host_id !== user.id) { sendError(res, "forbidden", "Not your draft"); return; }
 
-  await sc.from("event_drafts").delete().eq("id", draftId);
+  // Bind the destructive write to the reviewed draft. Older clients still
+  // protect the version read above against edits during this request.
+  const revision = req.get("x-event-draft-revision") ?? existing.last_saved_at;
+  if (!z.string().datetime({ offset: true }).safeParse(revision).success) {
+    sendError(res, "invalid_payload", "Invalid draft revision"); return;
+  }
+  const { data: removed, error } = await sc.from("event_drafts").delete()
+    .eq("id", draftId).eq("host_id", user.id).eq("last_saved_at", revision).select("id");
+  if (error) { sendError(res, "db_error", "Could not confirm draft removal"); return; }
+  if (removed?.length !== 1 || removed[0]?.id !== draftId) {
+    sendError(res, "conflict", "The draft changed. Refresh before discarding it."); return;
+  }
   res.json({ ok: true });
 });
 
@@ -2103,7 +2264,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
     return;
   }
 
-  const b = parsed.data;
+  const b = parsed.data; if (namesAnotherPersonsFile(b.coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // the share image shows the cover to anyone; a new event has no generated image yet
   if (b.endsAt && b.startsAt && new Date(b.endsAt) <= new Date(b.startsAt)) {
     sendError(res, "invalid_payload", "endsAt must be after startsAt"); return;
   }
@@ -2222,7 +2383,7 @@ router.get("/events/share-link/:token/preview", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: link, error: linkErr } = await sc.from("event_share_links").select("*").eq("token", token).maybeSingle(); if (linkErr) throw new EventAccessUnavailableError("event_share_links", linkErr); // wave 5 (event reads): was 404
-  if (!link) { sendError(res, "not_found", "Share link not found or expired"); return; }
+  if (!link || !await isHostOrCoHost(sc, (link as any).event_id, (link as any).creator_id)) { sendError(res, "not_found", "Share link not found or expired"); return; } // a link is worth what its creator may do now
 
   if ((link as any).expires_at && new Date((link as any).expires_at) < new Date()) {
     sendError(res, "not_found", "Share link has expired"); return;
@@ -2321,7 +2482,14 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
     filtered.push(ev);
   }
 
-  res.json({ events: filtered.map((e) => formatEvent(e, user.id)), tripId, city });
+  const delivered = await legacyPage(req,res,user.id,'trip_planning',tripId,city,filtered);
+  if (!delivered) return;
+  sendEventMenu(res, { ...delivered, events: delivered.events.map((e) => formatEvent(e, user.id)), tripId, city },
+    req.app.locals.masterRankingShadow, () => ({
+      viewerId: user.id, surface: "trip_planning", city, tripId, eventIds: filtered.map(row => row.id),
+      deviceSession: sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim()),
+      eventVersions: Object.fromEntries(filtered.map(e => [e.id, e.updated_at])),
+    }));
 });
 
 // ── GET /api/events/:id ───────────────────────────────────────────────────────
@@ -2397,6 +2565,7 @@ router.get("/events/following", async (req, res) => {
 });
 
 router.get("/events/:id", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const ctx = await requireUser(req, res);
   if (!ctx) return;
   const { user } = ctx;
@@ -2440,7 +2609,7 @@ router.get("/events/:id", async (req, res) => {
     if (readElig.unavailable) throw new EventAccessUnavailableError("eligibility", readElig.message); sendError(res, "not_found", "Event not found or access denied"); return;
   }
 
-  const [rsvpResult, waitlistResult, roleResult, attendeeResult, goingResult, hostResult, joinReqResult] = await Promise.all([
+  const [rsvpResult, waitlistResult, roleResult, attendeeResult, goingResult, hostResult, joinReqResult, bookmark] = await Promise.all([
     sc.from("event_rsvps").select("status").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
     sc.from("event_waitlist").select("position, offer_expires_at").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
     sc.from("event_roles").select("role").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
@@ -2448,6 +2617,7 @@ router.get("/events/:id", async (req, res) => {
     sc.from("event_rsvps").select("user_id, status").eq("event_id", id).in("status", ["going", "maybe"]),
     sc.from("profiles").select("id, handle, name, avatar_url").eq("id", (ev as any).host_id).maybeSingle(),
     sc.from("event_join_requests").select("status").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
+    sc.from("event_saves").select("event_id").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
   ]); { const unread = ([["event_rsvps", rsvpResult], ["event_waitlist", waitlistResult], ["event_roles", roleResult], ["event_attendee_states", attendeeResult], ["event_rsvps", goingResult], ["event_join_requests", joinReqResult]] as Array<[string, any]>).find(([, r]) => r?.error); if (unread) throw new EventAccessUnavailableError(unread[0], unread[1].error); if ((hostResult as any).error) req.log?.warn({ err: (hostResult as any).error, eventId: id }, "event detail: host profile unreadable — served without the host card"); } // wave 5 (event reads): each was served as "none" / 0
 
   const goingData = (goingResult as any).data ?? [];
@@ -2501,6 +2671,16 @@ router.get("/events/:id", async (req, res) => {
 
   const myRole = (ev as any).host_id === user.id ? "host" : ((roleResult as any).data?.role ?? null);
 
+  if (bookmark.error) req.log?.warn("event detail: bookmark unreadable");
+  const responseId = evidenceResponse(req);
+  const device = sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
+  const shadow = req.app.locals.masterRankingShadow as import("../lib/masterRanking/shadow.js").MasterRankingShadow | undefined;
+  if (shadow?.reviewSelection && responseId && device) {
+    void shadow.reviewSelection({ viewer: user.id, device, response: responseId, item: id })
+      .then(result => req.log?.info({ mode: "SHADOW", served: false,
+        outcome: "status" in result ? result.status : result.error }, "Trips proposal review"))
+      .catch(() => req.log?.warn("Trips shadow review unavailable"));
+  }
   // Use the explicit AuthorizedEventView serializer — field gates for coords,
   // priceUrl, and safetyNotes are applied server-side, not client-side.
   res.json({
@@ -2508,6 +2688,7 @@ router.get("/events/:id", async (req, res) => {
     host,
     counts,
     waitlistCount,
+    isSaved: bookmark.error ? null : !!bookmark.data,
     myRsvp: (rsvpResult as any).data?.status ?? null,
     myJoinRequestStatus: (joinReqResult as any).data?.status ?? null,
     myWaitlistPosition: (waitlistResult as any).data?.position ?? null,
@@ -2554,7 +2735,7 @@ router.patch("/events/:id", async (req, res) => {
   // Fetch current event to detect key-detail changes for notifications
   const { data: current, error: currentErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (currentErr) { sendError(res, "degraded_unavailable", "The event could not be read right now, so nothing was changed. Please try again."); return; } // a failed read answered 404 (wave 5)
   if (!current) { sendError(res, "not_found", "Event not found"); return; }
-  if (refuseTicketUrlOnUpdate(res, b, current)) return; const visTo = b.visibility !== undefined && b.visibility !== (current as any).visibility ? b.visibility : null; const stateChanges = b.state !== undefined && b.state !== (current as any).state; const held = await refuseHostWriteUnderModeration(sc, id, { visibility: visTo !== null, stateFrom: stateChanges ? (current as any).state : null }); if (!held.ok) { sendError(res, held.code, held.message); return; } // REV-020: before the state write, so a refusal changes nothing (helper at the end of this file); so is the moderation hold (wave 5: a host un-hid a moderator-hidden event here)
+  if (namesAnotherPersonsFile(b.coverUrl, user.id, (current as any).cover_url, { type: "event", id })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } if (refuseTicketUrlOnUpdate(res, b, current)) return; const visTo = b.visibility !== undefined && b.visibility !== (current as any).visibility ? b.visibility : null; const stateChanges = b.state !== undefined && b.state !== (current as any).state; const held = await refuseHostWriteUnderModeration(sc, id, { visibility: visTo !== null, stateFrom: stateChanges ? (current as any).state : null }); if (!held.ok) { sendError(res, held.code, held.message); return; } // REV-020: before the state write, so a refusal changes nothing (helper at the end of this file); so is the moderation hold (wave 5: a host un-hid a moderator-hidden event here)
   // ── the state transition, through the one authority ───────────────────────
   // `started` is refused here by NAME rather than by the table: the table says
   // open|full|waitlist -> started is a structurally legal pair, but WHO may
@@ -2612,7 +2793,7 @@ router.patch("/events/:id", async (req, res) => {
   const visGuard: HostVisibilityGuard | null = visTo !== null ? { from: (current as any).visibility, ...(stateChanges ? {} : { updatedAt: (current as any).updated_at }) } : null; const { data: updated, error } = await guardHostVisibilityWrite(sc // a visibility change is conditional on what was read: a moderator's hide (it stamps updated_at) landing since the hold read wins
     .from("events").update(patch).eq("id", id), visGuard).select("*").single();
   if (error && visGuard && (error as any).code === "PGRST116") { sendError(res, "conflict", "The event changed while this request was in flight (it may have been moderated) — reload and try again"); return; } // the guarded write matched no row: nothing written by it
-  if (error) { req.log.error({ err: error }, "update event"); sendError(res, "db_error", error.message); return; } if (b.maxAttendees !== undefined) await syncEventState(sc, id); // wave 5 follow-up B2: a capacity edit runs the capacity cycle — a raised capacity is offered to the queue first (offerFreedSeatToQueue), never straight to walk-ins
+  if (error) { req.log.error({ err: error }, "update event"); sendError(res, "db_error", error.message); return; } if (role === "co_host" && isOwnStoredRef(b.coverUrl, user.id)) await logEventActivity(sc, id, user.id, COHOST_COVER_ACTION); /* the share image shows a co-host's upload only with this record (lib/sharedCover.ts) */ if (b.maxAttendees !== undefined) { await syncEventState(sc, id); void pushOfferWithdrawals(sc, id); } // wave 5 follow-up B2: a capacity edit runs the capacity cycle — a raised capacity is offered to the queue first (offerFreedSeatToQueue), never straight to walk-ins
   if (visGuard) { const rec = await recordHostVisibilityChange(sc, { eventId: id, actorId: user.id, from: visGuard.from, to: visTo, via: "edit" }); if (rec.error) req.log.error({ err: rec.error, eventId: id }, "host visibility change: its record (visibility_changed) could not be written — the change stands unrecorded"); } // from / to: what a later restore reads as the host's own value (wave 5)
   // Notify attendees if key details changed (fire-and-forget)
   const changed = KEY_FIELDS.some((f) => {
@@ -2674,7 +2855,7 @@ router.patch("/events/:id", async (req, res) => {
           // Insert in-app notifications (fire and forget each)
           await Promise.allSettled(
             (confirmed as any[]).map((r: any) =>
-              sc.from("notifications").insert({
+              insertInAppNotice(sc, {
                 user_id:    r.user_id,
                 actor_id:   user.id,
                 event_type: "event.review_prompt",
@@ -2686,7 +2867,7 @@ router.patch("/events/:id", async (req, res) => {
                   entityId:   id,
                   entityName: eventTitle,
                 },
-              }),
+              }).then(({ error }) => { if (error) req.log?.warn({ err: error, eventId: id }, "review prompt: in-app notice not stored"); }),
             ),
           );
         }
@@ -2797,15 +2978,9 @@ router.post("/events/:id/rsvp", async (req, res) => {
   const elig = await checkEventEligibility(sc, ev as any, user.id);
   if (!elig.ok) { sendError(res, elig.errorCode as any, elig.message); return; }
 
-  // Invite-only: require approved join request
+  // Invite-only: require an approved join request or an accepted invitation
   if ((ev as any).visibility === "invite_only") {
-    const { data: req_, error: reqErr } = await sc
-      .from("event_join_requests")
-      .select("status")
-      .eq("event_id", id)
-      .eq("user_id", user.id)
-      .maybeSingle(); if (reqErr) throw new EventAccessUnavailableError("event_join_requests", reqErr); // wave 5 (event reads): was "requires host approval"
-    if (!(req_ as any) || (req_ as any).status !== "approved") {
+    if (!await hasInviteOnlyAdmission(sc, id, user.id)) {
       sendError(res, "forbidden", "This event requires host approval to join"); return;
     }
   }
@@ -2825,15 +3000,18 @@ router.post("/events/:id/rsvp", async (req, res) => {
 
   // If status is 'going' and event is full/waitlist, redirect to waitlist
   if (status === "going" && ["full", "waitlist"].includes((ev as any).state)) {
+    // A retry can arrive after our own last seat changed the event to full.
+    if (await isGoingAttendee(sc, id, user.id)) { res.json({ status, eventId: id }); return; }
     // Waitlist disabled → hard reject
     if (!(ev as any).waitlist_enabled) {
       sendError(res, "forbidden", "This event is full and waitlist is not available"); return;
     }
     // Auto-add to waitlist
     const seated = await addToEventWaitlist(sc, id, user.id);
-    if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "rsvp"); return; }
+    if (!seated.ok) { sendWaitlistFailure(req, res, id, "rsvp", seated); return; }
     if (!seated.alreadyPresent) {
       await sc.from("events").update({ waitlist_count: seated.position, updated_at: new Date().toISOString() }).eq("id", id);
+      await offerSeatFreedBeforeQueueing(sc, id, req);
     }
 
     res.status(202).json({ status: "waitlisted", message: "Event is full — you have been added to the waitlist" }); return;
@@ -2844,7 +3022,7 @@ router.post("/events/:id/rsvp", async (req, res) => {
     { onConflict: "event_id,user_id" },
   );
 
-  if (error) { req.log.error({ err: error }, "rsvp event"); sendError(res, "db_error", error.message); return; }
+  if (error) { req.log.error({ err: error }, "rsvp event"); sendAdmissionFailure(res, error); return; }
 
   // Update going_count + sync state + attendees table
   await syncEventState(sc, id);
@@ -2996,7 +3174,8 @@ router.delete("/events/:id/rsvp", async (req, res) => {
 
   if (!existing) { sendError(res, "not_found", "No RSVP found"); return; }
 
-  await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", user.id);
+  const { error: removalError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", user.id);
+  if (removalError) { sendAdmissionFailure(res, removalError); return; }
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -3061,13 +3240,15 @@ router.post("/events/:id/join", async (req, res) => {
 
   // Capacity enforcement: if full/waitlist, redirect to waitlist (same logic as RSVP POST)
   if (["full", "waitlist"].includes(evData.state)) {
+    if (await isGoingAttendee(sc, id, user.id)) { await settleCommittedSeat(sc, id); res.json({ ok: true }); return; }
     if (!evData.waitlist_enabled) {
       sendError(res, "forbidden", "This event is full and the waitlist is not available"); return;
     }
     const seated = await addToEventWaitlist(sc, id, user.id);
-    if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "join:state_full"); return; }
+    if (!seated.ok) { sendWaitlistFailure(req, res, id, "join:state_full", seated); return; }
     if (!seated.alreadyPresent) {
       await sc.from("events").update({ waitlist_count: seated.position, updated_at: new Date().toISOString() }).eq("id", id);
+      await offerSeatFreedBeforeQueueing(sc, id, req);
     }
     res.status(202).json({ status: "waitlisted", message: "Event is full — you have been added to the waitlist" }); return;
   }
@@ -3076,22 +3257,25 @@ router.post("/events/:id/join", async (req, res) => {
   if (evData.max_attendees != null) {
     const currentGoing = await getGoingCount(sc, id); if (currentGoing === null) { sendCapacityUnavailable(req, res, id, "join"); return; }  // census-trust §30.8
     if (currentGoing >= evData.max_attendees) {
+      if (await isGoingAttendee(sc, id, user.id)) { await settleCommittedSeat(sc, id); res.json({ ok: true }); return; } // a retry after a lost reply: the seat is committed, the count and state it skipped are not
       if (!evData.waitlist_enabled) {
         sendError(res, "forbidden", "This event is full and the waitlist is not available"); return;
       }
       const seated2 = await addToEventWaitlist(sc, id, user.id);
-      if (!seated2.ok) { sendWaitlistUnavailable(req, res, id, "join:capacity"); return; }
+      if (!seated2.ok) { sendWaitlistFailure(req, res, id, "join:capacity", seated2); return; }
       if (!seated2.alreadyPresent) {
         await recountEventWaitlist(sc, id, req, { updated_at: new Date().toISOString() });
+        await offerSeatFreedBeforeQueueing(sc, id, req);
       }
       res.status(202).json({ status: "waitlisted", message: "Event is full — you have been added to the waitlist" }); return;
     }
   }
 
-  await sc.from("event_rsvps").upsert(
+  const { error: seatError } = await sc.from("event_rsvps").upsert(
     { event_id: id, user_id: user.id, status: "going", updated_at: new Date().toISOString() },
     { onConflict: "event_id,user_id" },
   );
+  if (seatError) { sendAdmissionFailure(res, seatError); return; }
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -3127,9 +3311,22 @@ router.post("/events/:id/leave", async (req, res) => {
     .eq("event_id", id).eq("user_id", user.id)
     .maybeSingle(); if (existingErr) throw new EventAccessUnavailableError("event_rsvps", existingErr); // wave 5 (event reads): was 404 "No active RSVP found"
 
-  if (!existing) { sendError(res, "not_found", "No active RSVP found"); return; }
+  if (!existing) {
+    // A retry whose first delivery removed the RSVP and then lost its reply (a
+    // worker that died) skipped the release: the count, the offer to the queue
+    // and the state. The sync is idempotent and offers only a seat really free.
+    await settleReleasedSeat(sc, id);
+    sendError(res, "not_found", "No active RSVP found"); return;
+  }
 
-  await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", user.id);
+  const { data: removed, error: removalError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", user.id).select("user_id");
+  if (removalError) { sendAdmissionFailure(res, removalError); return; }
+  if (Array.isArray(removed) && removed.length === 0) {
+    // A duplicate delivery: another request removed this RSVP after our read.
+    // That request owns the release effects and the "left" entry.
+    await settleReleasedSeat(sc, id);
+    res.json({ ok: true }); return;
+  }
   await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id);
 
   const going = await getGoingCount(sc, id);
@@ -3162,10 +3359,7 @@ async function checkEventJoinVisibility(
   sc: any, ev: any, eventId: string, userId: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   if ((ev as any).visibility === "invite_only") {
-    const { data: req_, error: reqErr } = await sc
-      .from("event_join_requests")
-      .select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle(); if (reqErr) throw new EventAccessUnavailableError("event_join_requests", reqErr); // wave 5 (event reads): was "requires host approval" — and at accept that refusal DELETED the queue place
-    if (!(req_ as any) || (req_ as any).status !== "approved") {
+    if (!await hasInviteOnlyAdmission(sc, eventId, userId)) {
       return { ok: false, message: "This event requires host approval to join" };
     }
   }
@@ -3180,6 +3374,24 @@ async function checkEventJoinVisibility(
     }
   }
   return { ok: true };
+}
+
+/**
+ * Admission to an invite_only event: an approved join request or an accepted
+ * invitation. The invitation route records acceptance before it seats or
+ * queues; when the event was full it answers "waitlisted" or "Seat availability
+ * changed", so the queue, the offer and a later RSVP must honour it too.
+ * Unreadable is refused upstream (EventAccessUnavailableError), never "no".
+ */
+async function hasInviteOnlyAdmission(sc: any, eventId: string, userId: string): Promise<boolean> {
+  const { data: req_, error: reqErr } = await sc
+    .from("event_join_requests")
+    .select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle(); if (reqErr) throw new EventAccessUnavailableError("event_join_requests", reqErr); // wave 5 (event reads): was "requires host approval" — and at accept that refusal DELETED the queue place
+  if ((req_ as any)?.status === "approved") return true;
+  const { data: inv, error: invErr } = await sc
+    .from("event_invites")
+    .select("status, event_id, inviter_id, invitee_id").eq("event_id", eventId).eq("invitee_id", userId).maybeSingle(); if (invErr) throw new EventAccessUnavailableError("event_invites", invErr);
+  return (inv as any)?.status === "accepted" && await inviterHadAuthority(sc, inv);
 }
 
 router.post("/events/:id/waitlist", async (req, res) => {
@@ -3267,8 +3479,9 @@ router.post("/events/:id/waitlist", async (req, res) => {
     }
   }
 
+  if (await isGoingAttendee(sc, id, user.id)) { sendError(res, "conflict", "You already have a place at this event."); return; }
   const seated = await addToEventWaitlist(sc, id, user.id);
-  if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "waitlist"); return; }
+  if (!seated.ok) { sendWaitlistFailure(req, res, id, "waitlist", seated); return; }
   if (seated.alreadyPresent) { res.json({ position: seated.position, message: "Already on waitlist" }); return; }
 
   await sc.from("events").update({ waitlist_count: seated.position, updated_at: new Date(nowMsWl).toISOString() }).eq("id", id);
@@ -3297,13 +3510,18 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
     .eq("user_id", user.id)
     .maybeSingle(); if (wlEntryErr) throw new EventAccessUnavailableError("event_waitlist", wlEntryErr); // wave 5 (event reads): was 404 "Not on waitlist"
 
-  if (!wlEntry) { sendError(res, "not_found", "Not on waitlist for this event"); return; }
+  if (!wlEntry) {
+    // Retrying the last seat returns the existing Going status: the accept that
+    // seated them removed the queue row, and its reply may have been lost.
+    if (await isGoingAttendee(sc, id, user.id)) { await settleCommittedSeat(sc, id); res.json({ status: "going", eventId: id }); return; }
+    sendError(res, "not_found", "Not on waitlist for this event"); return;
+  }
 
   const offerExpiresAt = (wlEntry as any).offer_expires_at;
   if (!offerExpiresAt) {
     sendError(res, "forbidden", "No spot offer is pending for you"); return;
   }
-  if (new Date(offerExpiresAt) < new Date()) {
+  if (!Number.isFinite(Date.parse(offerExpiresAt)) || Date.parse(offerExpiresAt) <= Date.now()) {
     // Expired — remove user from queue entirely, then the capacity cycle releases the seat their offer reserved.
     // Nulling offer_expires_at would cause promoteNextWaitlisted to re-offer
     // this same user (it queries IS NULL), so we delete instead.
@@ -3340,13 +3558,13 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
       sendError(res, "forbidden", "This spot was filled before you accepted. You have been returned to the waitlist queue."); return;
     }
   }
-
-  // Accept: create Going RSVP and remove from waitlist
+  const acceptedAt = Date.now(); // Recheck only the fallback. The locked RPC already decided.
+  if (lockedAccept !== "seated" && Date.parse(offerExpiresAt) <= acceptedAt) return sendError(res, "forbidden", "Your spot offer has expired");
   const { error: rsvpErr } = lockedAccept === "seated" ? { error: null as any } : await sc.from("event_rsvps").upsert(
-    { event_id: id, user_id: user.id, status: "going", updated_at: new Date().toISOString() },
+    { event_id: id, user_id: user.id, status: "going", updated_at: new Date(acceptedAt).toISOString() },
     { onConflict: "event_id,user_id" },
   );
-  if (rsvpErr) { req.log.error({ err: rsvpErr }, "waitlist accept rsvp"); sendError(res, "db_error", rsvpErr.message); return; }
+  if (rsvpErr) { req.log.error({ err: rsvpErr }, "waitlist accept rsvp"); sendAdmissionFailure(res, rsvpErr); return; }
 
   if (lockedAccept !== "seated") await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id); // wave 5 follow-up B4: the locked accept deleted the queue row together with the RSVP
   await syncEventState(sc, id);
@@ -3432,7 +3650,12 @@ router.delete("/events/:id/waitlist", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id);
+  const { error: removalError } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id);
+  if (removalError) {
+    req.log?.warn({ code: removalError.code, eventId: id }, "waitlist leave: deletion unconfirmed");
+    sendError(res, "degraded_unavailable", "We could not confirm that you left the waitlist. Check the event again.");
+    return;
+  }
   // Recompute waitlist_count so UI stays accurate
   const { data: wlRemaining, error: wlRemainingErr } = await sc.from("event_waitlist").select("user_id").eq("event_id", id); if (wlRemainingErr) req.log?.warn({ err: wlRemainingErr, eventId: id }, "waitlist leave: recount unreadable — waitlist_count left as it was");
   if (!wlRemainingErr) await sc
@@ -3597,7 +3820,7 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
       reviewed_by: user.id,
       reviewed_at: new Date().toISOString(),
     }).eq("event_id", id).eq("user_id", userId).select("user_id");
-    if (approveErr) { sendError(res, "db_error", approveErr.message); return; }
+    if (approveErr) { sendAdmissionFailure(res, approveErr); return; }
     if (affectedRows(approvedReq) === 0) {
       req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: approve matched no join request — no RSVP created");
       sendError(res, "not_found", "No pending join request from this user"); return;
@@ -3610,7 +3833,7 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
       if ((evFull as any).waitlist_enabled) {
         // Add to waitlist if not already there
         const seated = await addToEventWaitlist(sc, id, userId);
-        if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "requests:approve"); return; }
+        if (!seated.ok) { sendWaitlistFailure(req, res, id, "requests:approve", seated); return; }
         if (!seated.alreadyPresent) await recountEventWaitlist(sc, id, req);
         res.json({ ok: true, action, status: "waitlisted" }); return;
       }
@@ -3619,10 +3842,11 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
     }
 
     // Capacity OK — create Going RSVP
-    await sc.from("event_rsvps").upsert(
+    const { error: seatError } = await sc.from("event_rsvps").upsert(
       { event_id: id, user_id: userId, status: "going", updated_at: new Date().toISOString() },
       { onConflict: "event_id,user_id" },
     );
+    if (seatError) { sendAdmissionFailure(res, seatError, "Request approved. "); return; }
     await syncEventState(sc, id);
     const going = await getGoingCount(sc, id);
     if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -3641,7 +3865,7 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
       reviewed_by: user.id,
       reviewed_at: new Date().toISOString(),
     }).eq("event_id", id).eq("user_id", userId).select("user_id");
-    if (denyErr) { sendError(res, "db_error", denyErr.message); return; }
+    if (denyErr) { sendAdmissionFailure(res, denyErr); return; }
     if (affectedRows(deniedReq) === 0) {
       req.log?.warn?.({ eventId: id, targetUserId: userId }, "events: deny matched no join request");
       sendError(res, "not_found", "No pending join request from this user"); return;
@@ -3693,11 +3917,22 @@ router.post("/events/:id/roles", async (req, res) => {
 
   if (targetId === user.id) { sendError(res, "invalid_payload", "Cannot change your own role"); return; }
 
+  // The role first. A ban recorded after its cleanup let an admission that
+  // committed in between keep its seat (seat cleared, then a /join, then the
+  // role). Recorded first, the standing guard refuses any later admission of
+  // the banned person under the event lock, and the cleanup below removes one
+  // that committed before it.
+  const { error } = await sc.from("event_roles").upsert(
+    { event_id: id, user_id: targetId, role },
+    { onConflict: "event_id,user_id" },
+  );
+  if (error) { sendError(res, "db_error", error.message); return; }
+
   // If banning: remove RSVP and waitlist entry, remove from chat, recompute counts
-  let banWlDelErr: unknown = null; let banChatErr: unknown = null; if (role === "banned") {  // census-trust §30.7: the waitlist delete's error is bound and answered below
-    await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", targetId);
+  let banSeatError: unknown = null; let banWlDelErr: unknown = null; let banChatErr: unknown = null; if (role === "banned") {  // census-trust §30.7: the waitlist delete's error is bound and answered below
+    ({ error: banSeatError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", targetId));
     ({ error: banWlDelErr } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", targetId)); if (banWlDelErr) req.log?.error({ err: banWlDelErr, eventId: id, targetId }, "ban: waitlist row could not be removed");
-    await syncEventState(sc, id, Boolean(banWlDelErr)); // wave 5 follow-up B2: their queue row survived and the ban is written only below — the sync must not offer them the seat, so it is HELD on this pass
+    await syncEventState(sc, id, Boolean(banWlDelErr)); // wave 5 follow-up B2: their queue row survived — the sync must not offer them the seat, so it is HELD on this pass
     const going = await getGoingCount(sc, id);
     const { data: wlAfterBan, error: wlAfterBanErr } = await sc.from("event_waitlist").select("user_id").eq("event_id", id); if (wlAfterBanErr) req.log?.warn({ err: wlAfterBanErr, eventId: id }, "ban: queue recount unreadable — waitlist_count left as it was");
     await sc.from("events").update({
@@ -3712,12 +3947,7 @@ router.post("/events/:id/roles", async (req, res) => {
     }
   }
 
-  const { error } = await sc.from("event_roles").upsert(
-    { event_id: id, user_id: targetId, role },
-    { onConflict: "event_id,user_id" },
-  );
-  if (error) { sendError(res, "db_error", error.message); return; }
-
+  if (banSeatError) { sendBanSeatUnremoved(res); return; }
   if (banWlDelErr) { sendBanWaitlistUnremoved(res); return; } if (banChatErr) { sendError(res, "degraded_unavailable", "The ban was recorded, but they could not be removed from the event chat. Please try again."); return; } res.json({ ok: true, userId: targetId, role });  // census-trust §30.7: not "ok" over a failed delete
 });
 
@@ -3765,12 +3995,35 @@ router.post("/events/:id/checkin", async (req, res) => {
   if (!(rsvp as any) || (rsvp as any).status !== "going") {
     sendError(res, "forbidden", "You must have a Going RSVP to check in"); return;
   }
-  const checkInGate = await checkInGateFor(sc, id); if (checkInGate) { sendError(res, checkInGate.code, checkInGate.message); return; }
-  const checkedInAt = new Date().toISOString(); const { error: checkInErr } = await sc.from("event_attendee_states").upsert(
-    { event_id: id, user_id: user.id, checked_in_at: checkedInAt, updated_at: checkedInAt },
-    { onConflict: "event_id,user_id" },
-  ); if (checkInErr) { req.log?.error({ err: checkInErr, eventId: id }, "event check-in write failed"); sendError(res, "db_error", checkInErr.message); return; }
+  const gate = await checkInGateFor(sc, id, user.id);
+  if (gate) { sendError(res, gate.code, gate.message); return; }
 
+  // The first arrival wins, including when a successful reply was lost.
+  // A host may already have created this row without a self-reported time.
+  const now = new Date().toISOString();
+  const { data: inserted, error: insertError } = await sc.from("event_attendee_states").upsert(
+    { event_id: id, user_id: user.id, checked_in_at: now, updated_at: now },
+    { onConflict: "event_id,user_id", ignoreDuplicates: true },
+  ).select("checked_in_at");
+  if (insertError) { sendAdmissionFailure(res, insertError); return; }
+  let checkedInAt = inserted?.[0]?.checked_in_at;
+  if (Array.isArray(inserted) && inserted.length === 0) {
+    const { data: filled, error: fillError } = await sc.from("event_attendee_states")
+      .update({ checked_in_at: now, updated_at: now })
+      .eq("event_id", id).eq("user_id", user.id).is("checked_in_at", null).select("checked_in_at");
+    if (fillError) { sendAdmissionFailure(res, fillError); return; }
+    checkedInAt = filled?.[0]?.checked_in_at;
+    if (!checkedInAt) {
+      const { data: prior, error } = await sc.from("event_attendee_states").select("checked_in_at")
+        .eq("event_id", id).eq("user_id", user.id).maybeSingle();
+      if (error) throw new EventAccessUnavailableError("event_attendee_states", error);
+      checkedInAt = prior?.checked_in_at;
+    }
+  }
+  if (typeof checkedInAt !== "string" || !Number.isFinite(Date.parse(checkedInAt))) {
+    sendError(res, "degraded_unavailable", "Could not confirm check-in. Please retry."); return;
+  }
+  res.set("Cache-Control", "private, no-store");
   res.json({ ok: true, checkedInAt });
 });
 
@@ -3805,13 +4058,13 @@ router.post("/events/:id/attendance/:userId", async (req, res) => {
   }
 
   const now = new Date().toISOString();
-  // supabase-js resolves rather than throws — unchecked, a failed upsert
-  // returned {ok:true} while the attendance confirmation was never recorded.
-  const { error: confirmErr } = await sc.from("event_attendee_states").upsert(
-    { event_id: id, user_id: userId, confirmed_at: now, confirmed_by: user.id, updated_at: now },
-    { onConflict: "event_id,user_id" },
-  );
-  if (confirmErr) { sendError(res, "db_error", confirmErr.message); return; }
+  // The first confirmation is the receipt: a second confirmation (another
+  // staff member, a retry, a duplicate delivery) returns it unchanged, as the
+  // self check-in keeps its first arrival. supabase-js resolves rather than
+  // throws, so each write's error is checked.
+  const kept = await keepFirstAttendanceReceipt(sc, id, userId, now, user.id, "confirmed_at");
+  if ("error" in kept) { sendAdmissionFailure(res, kept.error); return; }
+  if (!kept.created) { res.json({ ok: true, confirmedAt: kept.at }); return; }
 
   // Trust Score event (fire-and-forget)
   void (async () => {
@@ -3832,7 +4085,7 @@ router.post("/events/:id/attendance/:userId", async (req, res) => {
     }
   })();
 
-  res.json({ ok: true, confirmedAt: now });
+  res.json({ ok: true, confirmedAt: kept.at });
 });
 
 // ── POST /api/events/:id/noshow/:userId ───────────────────────────────────────
@@ -3866,13 +4119,11 @@ router.post("/events/:id/noshow/:userId", async (req, res) => {
   }
 
   const now = new Date().toISOString();
-  // supabase-js resolves rather than throws — unchecked, a failed upsert
-  // returned {ok:true} while the no-show was never recorded.
-  const { error: noShowErr } = await sc.from("event_attendee_states").upsert(
-    { event_id: id, user_id: userId, no_show_at: now, no_show_by: user.id, updated_at: now },
-    { onConflict: "event_id,user_id" },
-  );
-  if (noShowErr) { sendError(res, "db_error", noShowErr.message); return; }
+  // The first mark is the receipt (see the confirmation above); supabase-js
+  // resolves rather than throws, so each write's error is checked.
+  const kept = await keepFirstAttendanceReceipt(sc, id, userId, now, user.id, "no_show_at");
+  if ("error" in kept) { sendAdmissionFailure(res, kept.error); return; }
+  if (!kept.created) { res.json({ ok: true, noShowAt: kept.at }); return; }
 
   // Trust Score penalty (fire-and-forget)
   void (async () => {
@@ -3894,8 +4145,39 @@ router.post("/events/:id/noshow/:userId", async (req, res) => {
     }
   })();
 
-  res.json({ ok: true, noShowAt: now });
+  res.json({ ok: true, noShowAt: kept.at });
 });
+
+/**
+ * Record a staff attendance decision only where none is recorded yet, and
+ * answer the receipt that stands. The row may not exist (insert, duplicates
+ * ignored), may exist without this decision (a check-in: fill it where still
+ * null) or may already carry it (read it back). `created` is true only when
+ * this call wrote the receipt; the trust event follows only then.
+ */
+async function keepFirstAttendanceReceipt(
+  sc: any, eventId: string, userId: string,
+  now: string, staffId: string, column: "confirmed_at" | "no_show_at",
+): Promise<{ created: boolean; at: string } | { error: { code?: string } }> {
+  const decision = column === "confirmed_at" ? { confirmed_at: now, confirmed_by: staffId } : { no_show_at: now, no_show_by: staffId };
+  const { data: inserted, error: insertError } = await sc.from("event_attendee_states").upsert(
+    { event_id: eventId, user_id: userId, ...decision, updated_at: now },
+    { onConflict: "event_id,user_id", ignoreDuplicates: true },
+  ).select("confirmed_at, no_show_at");
+  if (insertError) return { error: insertError };
+  // Answered in the ISO form these routes always sent (the value is the same instant).
+  if (Array.isArray(inserted) && inserted.length === 1) return { created: true, at: new Date(inserted[0][column]).toISOString() };
+  const { data: filled, error: fillError } = await sc.from("event_attendee_states")
+    .update({ ...decision, updated_at: now })
+    .eq("event_id", eventId).eq("user_id", userId).is(column, null).select("confirmed_at, no_show_at");
+  if (fillError) return { error: fillError };
+  if (Array.isArray(filled) && filled.length === 1) return { created: true, at: new Date(filled[0][column]).toISOString() };
+  const { data: prior, error: priorError } = await sc.from("event_attendee_states").select("confirmed_at, no_show_at")
+    .eq("event_id", eventId).eq("user_id", userId).maybeSingle();
+  if (priorError) throw new EventAccessUnavailableError("event_attendee_states", priorError);
+  if (typeof (prior as any)?.[column] !== "string") throw new EventAccessUnavailableError("event_attendee_states", { message: `${column} unconfirmed` });
+  return { created: false, at: new Date((prior as any)[column]).toISOString() };
+}
 
 // ── GET /api/events/:id/attendees ─────────────────────────────────────────────
 // Host/moderator endpoint — returns full attendee list with attendance state
@@ -4116,7 +4398,7 @@ router.post("/events/:id/updates", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  if (!await canManageAttendance(sc, id, user.id)) {
+  if (!await canManageAttendance(sc, id, user.id, "post_updates")) {
     sendError(res, "forbidden", "Only host/moderator can post updates"); return;
   }
 
@@ -4598,8 +4880,8 @@ async function logEventActivity(
   actorId: string | null,
   action: string,
   metadata: Record<string, unknown> = {},
-): Promise<void> {
-  // non-fatal — activity log failures never block the main operation
+): Promise<boolean> {
+  // non-fatal unless the caller needs the record: only an invitation asks whether it was written
   try {
     const { error } = await sc.from("event_activity_log").insert({
       event_id: eventId,
@@ -4607,10 +4889,10 @@ async function logEventActivity(
       action,
       metadata,
     });
-    if (error) console.warn("logEventActivity insert failed (non-fatal):", error.message ?? error);
+    if (error) console.warn("logEventActivity insert failed (non-fatal):", error.message ?? error); return !error;
   } catch (err) {
     // partial/fake clients may throw on missing methods
-    console.warn("logEventActivity threw (non-fatal):", err);
+    console.warn("logEventActivity threw (non-fatal):", err); return false;
   }
 }
 
@@ -5092,10 +5374,13 @@ router.patch("/events/:id/attendees/:userId/status", async (req, res) => {
 
   const status = z.enum(["going","maybe","interested","cant_go"]).parse(req.body.status);
 
-  const { error } = await sc.from("event_rsvps")
-    .upsert({ event_id: id, user_id: userId, status, updated_at: new Date().toISOString() }, { onConflict: "event_id,user_id" });
-
-  if (error) { req.log.error({ err: error }, "patch attendee status"); sendError(res, "db_error", error.message); return; }
+  const { data: receipt, error } = await settledLockedSeatRpc(() => sc.rpc("event_manage_rsvp", {
+    p_event_id: id, p_actor_id: user.id, p_user_id: userId, p_action: "status", p_status: status,
+  }));
+  if (error) { sendAdmissionFailure(res, error); return; }
+  if (!z.object({ action: z.literal("status"), status: z.literal(status) }).safeParse(receipt).success) {
+    sendError(res, "degraded_unavailable", "The attendee status could not be confirmed. Refresh the event."); return;
+  }
 
   await syncEventState(sc, id);
   const going = await getGoingCount(sc, id);
@@ -5123,8 +5408,20 @@ router.delete("/events/:id/attendees/:userId", async (req, res) => {
   if (!await canManageAttendance(sc, id, user.id)) {
     sendError(res, "forbidden", "Only host/moderator can remove attendees"); return;
   }
-  const { data: removedRsvp, error: removedRsvpErr } = await sc.from("event_rsvps").select("status").eq("event_id", id).eq("user_id", userId).maybeSingle(); if (removedRsvpErr) throw new EventAccessUnavailableError("event_rsvps", removedRsvpErr); // wave 5 follow-up B2: only a removed GOING seat promotes or holds; an unread prior status is 503, never a default
-  await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", userId);
+  // DELETE has no actor column. Decide authority and return the status of
+  // the actual deleted row in one transaction, including on a repeated call.
+  const { data: receipt, error: removalError } = await settledLockedSeatRpc(() => sc.rpc("event_manage_rsvp", {
+    p_event_id: id, p_actor_id: user.id, p_user_id: userId, p_action: "remove", p_status: null,
+  }));
+  if (removalError) { sendAdmissionFailure(res, removalError); return; }
+  const result = z.discriminatedUnion("removed", [
+    z.object({ action: z.literal("remove"), removed: z.literal(true), prior_status: z.string() }),
+    z.object({ action: z.literal("remove"), removed: z.literal(false), prior_status: z.null() }),
+  ]).safeParse(receipt);
+  if (!result.success) {
+    sendError(res, "degraded_unavailable", "Attendee removal could not be confirmed. Refresh the event."); return;
+  }
+  if (!result.data.removed) { res.json({ ok: true }); return; }
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -5132,7 +5429,7 @@ router.delete("/events/:id/attendees/:userId", async (req, res) => {
 
   // Promote BEFORE syncing state so the freed seat is reserved by an active
   // offer (see DELETE /rsvp) — otherwise syncEventState reopens to a walk-in.
-  const waitlistFlag = (removedRsvp as any)?.status === "going" ? await readWaitlistFlagForFreedSeat(sc, id, req) : null; let seatHeld: boolean | "offered" = waitlistFlag === "unknown";
+  const waitlistFlag = result.data.prior_status === "going" ? await readWaitlistFlagForFreedSeat(sc, id, req) : null; let seatHeld: boolean | "offered" = waitlistFlag === "unknown";
   if (waitlistFlag === "on") seatHeld = freedSeatAfterPromotion(await promoteNextWaitlisted(sc, id, req), id, req);
   await syncEventState(sc, id, seatHeld);
 
@@ -5221,8 +5518,10 @@ router.post("/events/:id/join-requests/:requestId/approve", async (req, res) => 
   const approveElig = await checkEventEligibility(sc, evFull as any, targetId);
   if (!approveElig.ok) { sendError(res, approveElig.errorCode as any, `Cannot approve: ${approveElig.message}`); return; }
 
-  await sc.from("event_join_requests").update({ status: "approved", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
-    .eq("id", requestId);
+  const { data: approved, error: approvalError } = await sc.from("event_join_requests").update({ status: "approved", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
+    .eq("id", requestId).eq("event_id", id).eq("user_id", targetId).eq("status", "pending").select("user_id");
+  if (approvalError) { sendAdmissionFailure(res, approvalError); return; }
+  if (approved?.length !== 1 || approved[0].user_id !== targetId) { sendError(res, "conflict", "This request changed. Refresh the event."); return; }
 
   const maxAtt = (evFull as any).max_attendees ?? null;
   const currentGoing = maxAtt != null ? await getGoingCount(sc, id) : 0; if (currentGoing === null) { sendCapacityUnavailable(req, res, id, "join-requests:approve"); return; }  // census-trust §30.8
@@ -5235,7 +5534,8 @@ router.post("/events/:id/join-requests/:requestId/approve", async (req, res) => 
   if (maxAtt != null && (currentGoing >= maxAtt || freeSeatHeldForQueue(evFull))) { // wave 5 follow-up B3: a seat a live offer reserves, or one held for the queue, is not free to an approval (freeSeatHeldForQueue)
     if ((evFull as any).waitlist_enabled) {
       const seated = await addToEventWaitlist(sc, id, targetId);
-      if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "join-requests:approve"); return; }
+      if (!seated.ok) { sendWaitlistFailure(req, res, id, "join-requests:approve", seated, "Request approved. "); return; }
+      if (!seated.alreadyPresent) await offerSeatFreedBeforeQueueing(sc, id, req);
       await logEventActivity(sc, id, user.id, "join_request_approved", { targetUserId: targetId, outcome: "waitlisted" });
       res.json({ ok: true, status: "waitlisted" }); return;
     }
@@ -5253,10 +5553,11 @@ router.post("/events/:id/join-requests/:requestId/approve", async (req, res) => 
     res.json({ ok: true, status: "approved_pending_capacity" }); return;
   }
 
-  await sc.from("event_rsvps").upsert(
+  const { error: seatError } = await sc.from("event_rsvps").upsert(
     { event_id: id, user_id: targetId, status: "going", updated_at: new Date().toISOString() },
     { onConflict: "event_id,user_id" },
   );
+  if (seatError) { sendAdmissionFailure(res, seatError, "Request approved. "); return; }
   await syncEventState(sc, id);
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -5286,8 +5587,13 @@ router.post("/events/:id/join-requests/:requestId/decline", async (req, res) => 
 
   const { data: jr, error: jrErr } = await sc.from("event_join_requests").select("user_id, status").eq("id", requestId).eq("event_id", id).maybeSingle(); if (jrErr) throw new EventAccessUnavailableError("event_join_requests", jrErr); // wave 5 (event reads): was 404
   if (!jr) { sendError(res, "not_found", "Join request not found"); return; }
+  if ((jr as any).status !== "pending") { sendError(res, "invalid_payload", "Request is no longer pending"); return; }
 
-  await sc.from("event_join_requests").update({ status: "denied", reviewed_by: user.id, reviewed_at: new Date().toISOString() }).eq("id", requestId);
+  // Conditional, like the approval: an approval that landed after the read keeps its decision.
+  const { data: declined, error: declineError } = await sc.from("event_join_requests").update({ status: "denied", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
+    .eq("id", requestId).eq("event_id", id).eq("status", "pending").select("user_id");
+  if (declineError) { sendAdmissionFailure(res, declineError); return; }
+  if (declined?.length !== 1) { sendError(res, "conflict", "This request changed. Refresh the event."); return; }
 
   await logEventActivity(sc, id, user.id, "join_request_declined", { targetUserId: (jr as any).user_id });
 
@@ -5313,7 +5619,11 @@ router.post("/events/:id/join-requests/:requestId/cancel", async (req, res) => {
   if ((jr as any).user_id !== user.id) { sendError(res, "forbidden", "Can only cancel your own request"); return; }
   if ((jr as any).status !== "pending") { sendError(res, "invalid_payload", "Only pending requests can be cancelled"); return; }
 
-  await sc.from("event_join_requests").delete().eq("id", requestId);
+  // Conditional: an approval or decline that landed after the read is history, not a cancellable request.
+  const { data: cancelled, error: cancelError } = await sc.from("event_join_requests").delete()
+    .eq("id", requestId).eq("event_id", id).eq("user_id", user.id).eq("status", "pending").select("id");
+  if (cancelError) { sendError(res, "db_error"); return; }
+  if (cancelled?.length !== 1) { sendError(res, "conflict", "This request changed. Refresh the event."); return; }
   res.json({ ok: true });
 });
 
@@ -5334,7 +5644,7 @@ router.post("/events/:id/invite", async (req, res) => {
     sendError(res, "forbidden", "Only host or co-host can invite users"); return;
   }
 
-  const inviteeId = z.string().uuid().parse(req.body.userId);
+  const inviteeId = z.string().uuid().toLowerCase().parse(req.body.userId); // as the database writes an id: compared and recorded the same way below
 
   if (inviteeId === user.id) { sendError(res, "invalid_payload", "Cannot invite yourself"); return; }
 
@@ -5348,7 +5658,7 @@ router.post("/events/:id/invite", async (req, res) => {
     .select("id, status").single();
 
   if (error) { req.log.error({ err: error }, "invite user"); sendError(res, "db_error", error.message); return; }
-
+  if (!await logEventActivity(sc, id, user.id, "user_invited", { inviteeId })) { sendError(res, "degraded_unavailable", "The invitation was not finished. Please invite this person again."); return; } // without its record the invitation does not count (inviterHadAuthority)
   void (async () => {
     try {
       const [evData, inviteeProfile, inviterProfile] = await Promise.all([
@@ -5385,7 +5695,7 @@ router.post("/events/:id/invite", async (req, res) => {
     } catch {}
   })();
 
-  await logEventActivity(sc, id, user.id, "user_invited", { inviteeId });
+
 
   res.status(201).json({ inviteId: (invite as any).id, status: "pending" });
 });
@@ -5411,7 +5721,7 @@ router.post("/events/:id/invites/:inviteId/accept", async (req, res) => {
   // Check eligibility BEFORE marking the invite as accepted — rejected users must
   // not receive an "accepted" outcome even if a previous invite exists.
   const { data: ev, error: evErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (evErr) { req.log?.error({ err: evErr, eventId: id }, "invite accept: event read failed — refusing"); sendError(res, "degraded_unavailable", "We could not check this event right now. Please try again shortly."); return; }  // census-trust §30: a failed read skipped the eligibility gate below and still marked the invite accepted
-  if (ev && ["open","full","waitlist"].includes((ev as any).state)) {
+  if (!await inviterHadAuthority(sc, invite)) { sendError(res, "not_found", "Invite not found"); return; } if (ev && ["open","full","waitlist"].includes((ev as any).state)) {
     const elig = await checkEventEligibility(sc, ev as any, user.id);
     if (!elig.ok) {
       sendError(res, elig.errorCode as any, `Cannot accept invite: ${elig.message}`);
@@ -5420,7 +5730,10 @@ router.post("/events/:id/invites/:inviteId/accept", async (req, res) => {
   }
 
   // Now safe to record acceptance
-  await sc.from("event_invites").update({ status: "accepted", updated_at: new Date().toISOString() }).eq("id", inviteId);
+  const { data: accepted, error: acceptError } = await sc.from("event_invites").update({ status: "accepted", updated_at: new Date().toISOString() })
+    .eq("id", inviteId).eq("event_id", id).eq("invitee_id", user.id).eq("status", "pending").select("invitee_id");
+  if (acceptError) { sendAdmissionFailure(res, acceptError); return; }
+  if (accepted?.length !== 1 || accepted[0].invitee_id !== user.id) { sendError(res, "conflict", "This invitation changed. Refresh the event."); return; }
 
   // Auto-RSVP as going — apply the same capacity/waitlist logic as POST /join
   if (ev && ["open","full","waitlist"].includes((ev as any).state)) {
@@ -5430,18 +5743,20 @@ router.post("/events/:id/invites/:inviteId/accept", async (req, res) => {
         // Invite accepted but event is full with no waitlist — just record acceptance, no RSVP
       } else {
         const seated = await addToEventWaitlist(sc, id, user.id);
-        if (!seated.ok) { sendWaitlistUnavailable(req, res, id, "invites:accept"); return; }
+        if (!seated.ok) { sendWaitlistFailure(req, res, id, "invites:accept", seated, "Invitation accepted. "); return; }
         if (!seated.alreadyPresent) {
           await sc.from("events").update({ waitlist_count: seated.position }).eq("id", id);
+          await offerSeatFreedBeforeQueueing(sc, id, req);
         }
         res.json({ ok: true, status: "waitlisted" }); return;
       }
     } else {
       // Event is open — RSVP as going
-      await sc.from("event_rsvps").upsert(
+      const { error: seatError } = await sc.from("event_rsvps").upsert(
         { event_id: id, user_id: user.id, status: "going", updated_at: new Date().toISOString() },
         { onConflict: "event_id,user_id" },
       );
+      if (seatError) { sendAdmissionFailure(res, seatError, "Invitation accepted. "); return; }
       await syncEventState(sc, id);
       const going = await getGoingCount(sc, id);
       if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -5468,8 +5783,13 @@ router.post("/events/:id/invites/:inviteId/decline", async (req, res) => {
   const { data: invite, error: inviteErr } = await sc.from("event_invites").select("invitee_id, status").eq("id", inviteId).eq("event_id", id).maybeSingle(); if (inviteErr) throw new EventAccessUnavailableError("event_invites", inviteErr); // wave 5 (event reads): was 404
   if (!invite) { sendError(res, "not_found", "Invite not found"); return; }
   if ((invite as any).invitee_id !== user.id) { sendError(res, "forbidden", "This invite is not for you"); return; }
+  if ((invite as any).status !== "pending") { sendError(res, "invalid_payload", "Invite is no longer pending"); return; }
 
-  await sc.from("event_invites").update({ status: "declined", updated_at: new Date().toISOString() }).eq("id", inviteId);
+  // Conditional, like the acceptance: an acceptance that landed after the read keeps its receipt (and its seat).
+  const { data: declined, error: declineError } = await sc.from("event_invites").update({ status: "declined", updated_at: new Date().toISOString() })
+    .eq("id", inviteId).eq("event_id", id).eq("invitee_id", user.id).eq("status", "pending").select("invitee_id");
+  if (declineError) { sendError(res, "db_error"); return; }
+  if (declined?.length !== 1) { sendError(res, "conflict", "This invitation changed. Refresh the event."); return; }
   res.json({ ok: true });
 });
 
@@ -5564,8 +5884,16 @@ router.delete("/events/:id/cohosts/:userId", async (req, res) => {
   const role = await getEventRole(sc, id, user.id);
   if (role !== "host") { sendError(res, "forbidden", "Only the host can remove co-hosts"); return; }
 
-  const { error: rmCohostErr } = await sc.from("event_cohosts").delete().eq("event_id", id).eq("user_id", userId); if (rmCohostErr) { req.log?.error({ err: rmCohostErr, eventId: id }, "remove cohost write failed"); sendError(res, "db_error", rmCohostErr.message); return; } // supabase-js resolves on a DB error: unchecked, a failed removal answered {ok:true}
-  const { error: rmRoleErr } = await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId); if (rmRoleErr) { req.log?.error({ err: rmRoleErr, eventId: id }, "remove cohost role write failed"); sendError(res, "db_error", rmRoleErr.message); return; }
+  // The optional rights and the role must disappear together. A failed
+  // removal must neither revoke a valid role nor restore a disabled right.
+  const { data: removed, error } = await settledLockedSeatRpc(() => sc.rpc("event_remove_cohost", {
+    p_event_id: id, p_actor_id: user.id, p_user_id: userId,
+  }));
+  if (error) { sendAdmissionFailure(res, error); return; }
+  if (typeof removed !== "boolean") {
+    sendError(res, "degraded_unavailable", "Co-host removal could not be confirmed. Refresh the event."); return;
+  }
+  if (!removed) { res.json({ ok: true }); return; }
 
   await logEventActivity(sc, id, user.id, "cohost_removed", { targetUserId: userId });
 
@@ -5610,6 +5938,17 @@ router.patch("/events/:id/cohosts/:userId/permissions", async (req, res) => {
 
 // ── POST /api/events/:id/save ─────────────────────────────────────────────────
 
+router.post("/events/:id/menu-evidence", recordCardAction);
+
+// A bookmark or trip edit grants no extra access to its source. Preserve
+// the detail reader's block precedence even for a moderator or co-host.
+async function canUseEvent(sc: any, event: any, viewer: string) {
+  if (await isBlocked(sc, viewer, event.host_id) || !await viewableOrThrow(sc, event, viewer)) return false;
+  const eligibility = await checkEventEligibility(sc, event, viewer);
+  if (!eligibility.ok && eligibility.unavailable) throw new EventAccessUnavailableError("eligibility", eligibility.message);
+  return eligibility.ok;
+}
+
 router.post("/events/:id/save", async (req, res) => {
   const ctx = await requireUser(req, res);
   if (!ctx) return;
@@ -5621,15 +5960,24 @@ router.post("/events/:id/save", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: ev, error: evErr } = await sc.from("events").select("id, state").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev || ["cancelled","archived"].includes((ev as any).state)) {
+  const context = menuWriteContext(req, res);
+  if (!context) return;
+  const { batch, device } = context;
+  const { data: ev, error: evErr } = await sc.from("events").select("id, state, host_id, visibility, circle_id, trip_id, age_min, age_max, verified_only, trust_score_min").eq("id", id).maybeSingle();
+  if (evErr) throw new EventAccessUnavailableError("events", evErr);
+  if (!ev || ["cancelled","archived"].includes(ev.state) || !await canUseEvent(sc, ev, user.id)) {
     sendError(res, "not_found", "Event not found"); return;
   }
 
-  const { error } = await sc.from("event_saves")
-    .upsert({ event_id: id, user_id: user.id, saved_at: new Date().toISOString() }, { onConflict: "event_id,user_id", ignoreDuplicates: true });
-
-  if (error) { req.log.error({ err: error }, "save event"); sendError(res, "db_error", error.message); return; }
+  if (batch) {
+    const {error}=await sc.rpc('event_menu_owned_save',{v:user.id,d:device,b:batch,i:id});
+    if (error?.code==='42501') { sendError(res,'forbidden','Event list is unavailable');return; }
+    if (error) { req.log.error({err:error},'save event'); sendError(res,'db_error',error.message); return; }
+  } else {
+    const {error}=await sc.from("event_saves").upsert({ event_id:id,user_id:user.id,saved_at:new Date().toISOString() },
+      {onConflict:"event_id,user_id",ignoreDuplicates:true});
+    if (error) { req.log.error({err:error},'save event'); sendError(res,'db_error',error.message); return; }
+  }
 
   res.status(201).json({ ok: true, saved: true });
 });
@@ -5647,7 +5995,8 @@ router.delete("/events/:id/save", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  await sc.from("event_saves").delete().eq("event_id", id).eq("user_id", user.id);
+  const { error } = await sc.from("event_saves").delete().eq("event_id", id).eq("user_id", user.id);
+  if (error) { sendError(res, "db_error", "Could not remove saved event"); return; }
   res.json({ ok: true, saved: false });
 });
 
@@ -6119,7 +6468,7 @@ router.post("/events/:id/block-user/:userId", async (req, res) => {
     { onConflict: "event_id,user_id" },
   ); if (banErrBu) { req.log?.error({ err: banErrBu, eventId: id }, "block-user: ban write failed"); sendError(res, "db_error", banErrBu.message); return; }  // census-trust §30.7: was unchecked — answered ok over a ban that was not written
   // Remove RSVP and waitlist
-  await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", userId);
+  const { error: banSeatError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", userId);
   const { error: wlDelErrBu } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", userId); if (wlDelErrBu) req.log?.error({ err: wlDelErrBu, eventId: id, userId }, "block-user: waitlist row could not be removed");  // census-trust §30.7
 
   await syncEventState(sc, id);
@@ -6130,6 +6479,7 @@ router.post("/events/:id/block-user/:userId", async (req, res) => {
 
   await logEventActivity(sc, id, user.id, "user_blocked", { targetUserId: userId });
 
+  if (banSeatError) { sendBanSeatUnremoved(res); return; }
   if (wlDelErrBu) { sendBanWaitlistUnremoved(res); return; } res.json({ ok: true });  // census-trust §30.7: not "ok" over a failed delete
 });
 
@@ -6146,7 +6496,7 @@ router.get("/events/:id/activity", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  if (!await canManageAttendance(sc, id, user.id)) {
+  if (!await canManageAttendance(sc, id, user.id, null)) {
     sendError(res, "forbidden", "Only host/moderator can view activity log"); return;
   }
 
@@ -6332,6 +6682,7 @@ router.delete("/events/:id/reminders/:reminderId", async (req, res) => {
 // Body: { tripId }
 
 router.post("/events/:id/add-to-trip", async (req, res) => {
+  const actionAt=new Date().toISOString();
   const ctx = await requireUser(req, res);
   if (!ctx) return;
   const { user } = ctx;
@@ -6346,22 +6697,24 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
   if (!parsed.success) { sendError(res, "invalid_payload", "tripId is required"); return; }
   const { tripId } = parsed.data;
 
+  const context = menuWriteContext(req, res);
+  if (!context) return;
+  const { batch, device } = context;
+
   // Fetch the full event row so canViewEvent has all visibility/circle/trip fields
   const { data: ev, error: evErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
   if (!ev) { sendError(res, "not_found", "Event not found"); return; }
 
   // Enforce event visibility — caller must be permitted to see this event
-  const canView = await viewableOrThrow(sc, ev as any, user.id);
-  if (!canView) { sendError(res, "not_found", "Event not found"); return; }
+  if (!await canUseEvent(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; }
 
   if (["cancelled", "archived"].includes((ev as any).state)) {
     sendError(res, "forbidden", "Cannot add a cancelled or archived event to a trip"); return;
   }
 
   // Verify user is an accepted trip member (owner or member)
-  const { data: membership, error: membershipErr } = await sc.from("trip_members").select("role")
-    .eq("trip_id", tripId).eq("user_id", user.id).maybeSingle(); if (membershipErr) throw new EventAccessUnavailableError("trip_members", membershipErr); // wave 5 (event reads): was 403
-  if (!membership || !["owner", "member"].includes((membership as any).role)) {
+  const membership = await requireTripMember(sc, tripId, user.id);
+  if (!membership || !["owner", "member"].includes(membership.role)) {
     sendError(res, "forbidden", "You must be an accepted trip member to add events"); return;
   } if (await refuseTripActionIfRestricted(res, sc, tripId, user.id, "change_shared_plan")) return; // census-trips §85 (lead ruling D-24/D-24a): adding to a group trip's plan is hosting it
 
@@ -6412,6 +6765,7 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
   // that check races with itself, the key does not.
   const kernel = await tripKernelClient(sc);
   let it: any;
+  const evidence=batch && device ? {response:batch,device,actionAt} : undefined;
   if (kernel) {
     const r = await executeTripCommand(kernel, {
       commandId: randomUUID(),
@@ -6434,7 +6788,7 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
         lng:           e.location_lng ?? null,
         sort_order:    0,
       },
-    });
+    }, evidence);
     if (!r.ok) {
       // A refusal is LOUDER than the legacy insert, not weaker: the legacy path
       // would have written the row and left the aggregate behind.
@@ -6449,9 +6803,10 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
     res.setHeader(TRIP_VERSION_RESPONSE_HEADER, String(r.version));
     it = r.result;
   } else {
-    // trip-kernel:legacy-path — the flag-off twin of ADD_PLAN above. Byte-for-byte
+    // The flag-off twin of ADD_PLAN above. Byte-for-byte
     // the previous behaviour, so turning the flag off restores it exactly.
-    const { data: item, error: itemErr } = await sc.from("trip_plan_items").insert({
+    const row = {
+      creator_id:    user.id,
       trip_id:       tripId,
       title:         e.title ?? "Event",
       category:      "activity",
@@ -6464,10 +6819,18 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
       lat:           e.location_lat ?? null,
       lng:           e.location_lng ?? null,
       sort_order:    0,
-    }).select("id, title, category, status, source_type, source_id, starts_at, ends_at, location_name, lat, lng").single();
-
-    if (itemErr) { sendError(res, "db_error", itemErr.message); return; }
-    it = item as any;
+    };
+    if (evidence) {
+      const {data,error}=await sc.rpc('event_menu_legacy_add',{v:user.id,d:device,b:batch,action_at:actionAt,p_item:row});
+      if (error?.code==='42501') {sendError(res,'forbidden','Event list is unavailable');return;}
+      if (error) {sendError(res,'db_error',error.message);return;}
+      it=data;
+    } else {
+      // trip-kernel:legacy-path — entered only when tripKernelClient returned null.
+      const {data,error}=await sc.from("trip_plan_items").insert(row).select("id, title, category, status, source_type, source_id, starts_at, ends_at, location_name, lat, lng").single();
+      if (error) {sendError(res,'db_error',error.message);return;}
+      it=data;
+    }
   }
   res.status(201).json({
     planItemId: it.id,
@@ -6849,14 +7212,20 @@ export function eventCheckInRefusal(
 }
 
 async function checkInGateFor(
-  sc: any,
+  sc: NonNullable<ReturnType<typeof getServiceClient>>,
   eventId: string,
+  viewer: string,
 ): Promise<{ code: ApiErrorCode; message: string } | null> {
-  const { data: ev, error } = await sc.from("events").select("state, starts_at, ends_at").eq("id", eventId).maybeSingle();
+  const { data: ev, error } = await sc.from("events")
+    .select("id,host_id,state,starts_at,ends_at,visibility,circle_id,trip_id,age_min,age_max,verified_only,trust_score_min")
+    .eq("id", eventId).maybeSingle();
   if (error) return { code: "degraded_unavailable", message: "We could not check this event's time. Please try again." };
   if (!ev) return { code: "not_found", message: "Event not found" };
-  const refusal = eventCheckInRefusal(ev as any, Date.now());
-  return refusal ? { code: "conflict", message: refusal } : null;
+  const refusal = eventCheckInRefusal(ev, Date.now());
+  if (refusal) return { code: "conflict", message: refusal };
+  if (!ev.host_id || !await canUseEvent(sc, ev, viewer))
+    return { code: "not_found", message: "Event not found or access denied" };
+  return null;
 }
 
 /** True only on a readable Going RSVP — an unreadable one is not a grant. */
@@ -7390,8 +7759,8 @@ function freeSeatHeldForQueue(ev: any): boolean {
 //              Only a probe failed here, and a probe writes nothing, so running the unlocked path is the pre-3906
 //              behaviour, not a guess about a write.
 // A locked call that answers PGRST202 / 42883 ran nothing (the function is gone, or the schema cache is stale): the
-// verdict becomes `missing` and today's statements run. Still not serialised (stated): the admissions that take a seat
-// without the queue count outside the lock. The sweeper's claim takes it (claimWaitlistSeatForSweeper, end of file).
+// verdict becomes `missing` and today's statements run. Until migration 4337, direct admissions still
+// count outside the lock. With 4337 every new seat is checked under that same event lock. The sweeper's claim takes it (claimWaitlistSeatForSweeper, end of file).
 import { READY_TTL_MS as LOCKED_SEAT_READY_TTL_MS, ABSENT_TTL_MS as LOCKED_SEAT_ABSENT_TTL_MS } from "../lib/capability/schemaCapability.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; // the cover-url field CreateEventSchema/UpdateEventSchema share with trips, gems and memories
 
 type LockedSeatFunction = "claim_waitlist_seat" | "accept_waitlist_seat";
@@ -7467,13 +7836,18 @@ async function acceptWaitlistSeatLocked(sc: any, eventId: string, userId: string
   if ((await lockedSeatFunctionVerdict(sc, "accept_waitlist_seat")) !== "ready") return "legacy";
   const { data, error } = await settledLockedSeatRpc(() => sc.rpc("accept_waitlist_seat", { p_event_id: eventId, p_user_id: userId }));
   if (error && isLockedSeatFunctionAbsent(error)) { rememberLockedSeatVerdict(sc, "accept_waitlist_seat", "missing"); req.log?.warn?.({ eventId }, "waitlist accept: accept_waitlist_seat is gone (PGRST202/42883, nothing ran) — the unlocked accept runs"); return "legacy"; }
+  if (error && (error.code === "P4339" || error.code === "P4356")) { sendAdmissionFailure(res, error); return "answered"; } // a definite refusal (the transaction rolled back): a ban landed after the route's checks
   if (error) { sendLockedAcceptUnconfirmed(req, res, eventId, error); return "answered"; }
   switch (data) {
     case "seated": return "seated";
     case "no_seat": return "no_seat";
     case "expired": sendError(res, "forbidden", "Your spot offer has expired"); return "answered";
     case "no_offer": sendError(res, "forbidden", "No spot offer is pending for you"); return "answered";
-    case "not_queued": sendError(res, "not_found", "Not on waitlist for this event"); return "answered";
+    case "not_queued":
+      // A duplicate delivery that read the live offer before the other delivery's accept consumed it: that seat is
+      // this person's, so the answer is the committed Going status (the route's tail settles count, state, attendee).
+      if (await isGoingAttendee(sc, eventId, userId)) return "seated";
+      sendError(res, "not_found", "Not on waitlist for this event"); return "answered";
     case "not_live": sendError(res, "forbidden", "This event is no longer accepting attendees"); return "answered";
     case "no_event": sendError(res, "not_found", "Event not found"); return "answered";
     default: sendLockedAcceptUnconfirmed(req, res, eventId, { message: `accept_waitlist_seat answered ${String(data)}` }); return "answered";
@@ -7542,4 +7916,73 @@ export async function claimWaitlistSeatForSweeper(sc: any, eventId: string, user
   if (o.outcome === "contended") return { kind: "taken" };
   if (o.outcome === "stranded") return { kind: "no_event" };
   return { kind: "failed", message: o.outcome === "write_failed" || o.outcome === "unreadable" ? o.message : `claim_waitlist_seat outcome ${o.outcome}` };
+}
+
+// Keep a separately acknowledged host/invite decision visible when the seat
+// could not be confirmed. Never infer a successful seat from that decision.
+function sendAdmissionFailure(res: import("express").Response, error: { code?: string }, recorded = ""): void {
+  switch (error.code) {
+    case "P4358":
+      sendError(res, "forbidden", "Your permission to manage attendance changed. Refresh the event.");
+      return;
+    case "P4356":
+      sendError(res, "conflict", recorded + "RSVPs closed before the seat was confirmed.");
+      return;
+    case "P4337":
+      sendError(res, "conflict", recorded + "Seat availability changed. Refresh the event before joining.");
+      return;
+    case "P4338":
+      sendError(res, "conflict", "The event or Going RSVP changed. Refresh before recording attendance.");
+      return;
+    case "P4339": // the standing guard: a ban committed after this request's own checks
+      sendError(res, "conflict", recorded + "Your access to this event changed. Refresh the event.");
+      return;
+    case "55P03":
+      sendError(res, "degraded_unavailable", recorded + "The event is changing. Refresh and try again.");
+      return;
+    default:
+      if (recorded) sendError(res, "db_error", recorded + "Seat unconfirmed. Refresh the event.", { exposeDetail: true });
+      else sendError(res, "db_error");
+  }
+}
+
+function sendBanSeatUnremoved(res: import("express").Response): void {
+  sendError(res, "degraded_unavailable", "The ban was recorded, but RSVP removal could not be confirmed. Refresh and try again.");
+}
+
+export { pushOfferWithdrawals };
+
+async function readViewerEventRsvps(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string }, ids: string[],
+) {
+  const { data: savedRsvps, error: savedRsvpsErr } = await sc.from("event_rsvps").select("event_id, status")
+    .eq("user_id", user.id).in("event_id", ids); if (savedRsvpsErr) throw new EventAccessUnavailableError("event_rsvps", savedRsvpsErr);
+  const rsvps = new Map<string, string>();
+  if (!Array.isArray(savedRsvps)) throw new EventAccessUnavailableError("event_rsvps", "missing RSVP page");
+  for (const row of savedRsvps) {
+    if (!row.event_id || typeof row.status !== "string" || !row.status || rsvps.has(row.event_id))
+      throw new EventAccessUnavailableError("event_rsvps", "ambiguous RSVP");
+    rsvps.set(row.event_id, row.status);
+  }
+  return rsvps;
+}
+
+/**
+ * Was this invitation made by somebody who may invite? Only POST /events/:id/invite asks that, and it
+ * records each invitation in event_activity_log, which only the API writes. So that record decides,
+ * for a host as well, not the inviter named on the row. The route has written it since it exists
+ * (2026-07-02) but used to ignore a failed write, so an honest old invitation can lack one. It then
+ * no longer counts until the host invites again; a seat already taken stays.
+ * sql/client-access-forged-rows.sql counts the invitations without a record.
+ */
+async function inviterHadAuthority(sc: any, invite: any): Promise<boolean> {
+  const { data, error } = await sc.from("event_activity_log").select("id").eq("event_id", invite.event_id)
+    .eq("actor_id", invite.inviter_id).eq("action", "user_invited").ilike("metadata->>inviteeId", invite.invitee_id).limit(1); // ilike: older records hold the id as the caller wrote it
+  if (error || !Array.isArray(data)) throw new EventAccessUnavailableError("event_activity_log", error ?? "no answer");
+  return data.length > 0;
+}
+
+async function authorizedInvites(sc: any, invites: any[]): Promise<any[]> {
+  const allowed = await Promise.all(invites.map((invite) => inviterHadAuthority(sc, invite)));
+  return invites.filter((_, i) => allowed[i]);
 }

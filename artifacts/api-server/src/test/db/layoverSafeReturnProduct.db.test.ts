@@ -26,6 +26,83 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
     server = await new Promise<Server>((resolve) => { const s = api.listen(0, "127.0.0.1", () => resolve(s)); }); base = `http://127.0.0.1:${(server.address() as any).port}`;
   });
   after(async () => { if (server) await new Promise<void>((resolve) => server.close(() => resolve())); await app?.close(); await db?.close(); });
+  it("restores only the sender's grants with bounded pages, even after a concurrent stop", async () => {
+    const owner = await db.seedUser("sender");
+    const other = await db.seedUser("recipient");
+    const created = await call("/sessions", owner, {timerMinutes:30,liveShareEnabled:true,contacts:[
+      {contactUserId:other.id,contactName:"Chosen contact",contactMethod:"in_app",canReceiveLiveLocation:true},
+    ]});
+    assert.equal(created.status,201);
+    const id = created.body.session.id;
+    const path = "/sessions/" + id;
+    assert.equal((await call(path + "/start",owner)).status,200);
+    const read = async (viewer:PressedUser, cursor="") => {
+      const res = await fetch(base+"/api/me/safe-return"+path+"/live-shares"+cursor,{
+        headers:{authorization:`Bearer ${viewer.token}`},
+      });
+      return {status:res.status,body:await res.json() as any};
+    };
+    const [contact] = await db.query<{id:string}>(`SELECT id FROM public.safe_return_contacts WHERE session_id='${id}'`);
+    assert.ok(contact);
+    await db.exec(`INSERT INTO public.safe_return_live_shares(session_id,user_id,recipient_user_id,recipient_contact_id,expires_at)
+      SELECT '${id}','${owner.id}','${other.id}','${contact.id}',CASE WHEN n=1 THEN NULL ELSE now()+interval '20 minutes' END
+      FROM generate_series(1,21) AS i(n)`);
+    assert.equal((await read(other)).status,404);
+    const first = await read(owner);
+    assert.equal(first.status,200,JSON.stringify(first.body));
+    assert.equal(first.body.shares.length,20);
+    assert.equal(first.body.shares[0].recipientName,"Chosen contact");
+    assert.equal(first.body.next,first.body.shares[19].id);
+    const shareId = first.body.shares[0].id;
+    const stop = () => call(path+"/live-share/stop",owner,{shareId});
+    const responses = await Promise.all([stop(),stop()]);
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,404]);
+    const audit = await db.query(`SELECT metadata->>'shareId' AS stopped FROM public.safe_return_events
+      WHERE session_id='${id}' AND user_id='${owner.id}' AND event_type='live_share_stopped'`);
+    assert.deepEqual(audit,[{stopped:shareId}]);
+    const second = await read(owner,"?after="+first.body.next);
+    assert.equal(second.status,200);
+    assert.equal(second.body.shares.length,1);
+    assert.equal(second.body.next,null);
+    assert.equal(new Set([...first.body.shares,...second.body.shares].map(r=>r.id)).size,21);
+    const remaining = await read(owner);
+    assert.equal(remaining.body.shares.length,20);
+    assert.ok(remaining.body.shares.every((s:any)=>s.id !== shareId));
+    await db.exec(`DELETE FROM public.safe_return_contacts WHERE id='${contact.id}'`);
+    const detached = await read(owner);
+    assert.equal(detached.body.shares.length,20);
+    assert.ok(detached.body.shares.every((s:any)=>s.recipientName === null));
+  });
+  it("applies one reviewed extension and one check-in for the owner of an ordinary Pulse timer", async () => {
+    const owner = await db.seedUser("pulsetimer");
+    const other = await db.seedUser("pulsevisitor");
+    const created = await call("/sessions", owner, { timerMinutes: 20 });
+    assert.equal(created.status, 201);
+    const path = "/sessions/" + created.body.session.id;
+    const start = await call(path + "/start", owner);
+    assert.equal(start.status, 200);
+    const timer = { status: "active", endsAt: start.body.session.timerEndAt };
+    const extend = { minutes: 15, reviewedTimer: timer };
+    assert.equal((await call(path + "/extend", other, extend)).status, 404);
+    assert.equal((await call(path + "/confirm", owner, { reviewedTimer: { ...timer, endsAt: "invalid" } })).status, 400);
+    const responses = await Promise.all([call(path + "/extend", owner, extend), call(path + "/extend", owner, extend)]);
+    assert.deepEqual(responses.map(r => r.status).sort(), [200, 404]);
+    const saved = responses.find(r => r.status === 200)!.body.session;
+    assert.equal(saved.id, created.body.session.id);
+    assert.equal(Date.parse(saved.timerEndAt), Date.parse(timer.endsAt) + 900000);
+    assert.equal((await call(path + "/confirm", owner, { reviewedTimer: timer })).status, 404);
+    const confirm = { reviewedTimer: { status: "active", endsAt: saved.timerEndAt } };
+    const receipt = await call(path + "/confirm", owner, confirm);
+    assert.equal(receipt.status, 200);
+    assert.equal(receipt.body.session.id, saved.id);
+    assert.equal(receipt.body.session.status, "safe");
+    assert.ok(Number.isFinite(Date.parse(receipt.body.session.closedAt)));
+    assert.equal((await call(path + "/confirm", owner, confirm)).status, 404);
+    const events = await db.query<{ event_type: string }>(
+      `SELECT event_type FROM public.safe_return_events WHERE session_id='${saved.id}'
+       AND event_type IN ('timer_extended', 'safe_confirmed') ORDER BY event_type`);
+    assert.deepEqual(events.map(row => row.event_type), ["safe_confirmed", "timer_extended"]);
+  });
   it("S1 uses the certified deadline, records the actual start, and reflects RETURNING", async () => {
     const { u, s } = await context(); const overview = await app.call("GET", `/api/airport/sessions/${s.id}/safety`, u);
     const c = await create(u, s.id); assert.equal(c.status, 201, JSON.stringify(c.body));
@@ -45,6 +122,7 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
     assert.equal((await call(`/sessions/${id}/start`,u)).status,200);
     assert.equal((await call(`/sessions/${id}/extend`,u,{minutes:30})).status,403);
     assert.equal((await call(`/sessions/${id}/confirm`,u)).status,403);
+    await db.exec("GRANT SELECT, UPDATE ON public.safe_return_sessions TO authenticated"); // the guard behind the rights 4399 took
     await assert.rejects(db.asUser(u.id, `UPDATE public.safe_return_sessions SET timer_end_at=timer_end_at+interval '1 hour' WHERE id='${id}' RETURNING id`),/layover_safe_return_server_authoritative/);
     const back=await app.call("POST",`/api/airport/sessions/${s.id}/checkpoints`,u,{type:"AIRPORT_REENTRY",operationId:"back"}); assert.equal(back.status,201,back.raw);
     assert.equal((await db.query<any>(`SELECT status FROM public.safe_return_sessions WHERE id='${id}'`))[0].status,"safe");

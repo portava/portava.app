@@ -268,7 +268,7 @@ before(async () => {
 });
 
 after(async () => {
-  _setTestClient(null as any);
+  _setTestClient(null, false);
   await new Promise<void>((resolve, reject) =>
     httpServer.close((err) => (err ? reject(err) : resolve())),
   );

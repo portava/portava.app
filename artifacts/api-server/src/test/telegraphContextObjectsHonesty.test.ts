@@ -252,6 +252,20 @@ describe("T267 — getConversationContext carries the caller's catch-up", () => 
   ];
   const ctx = async (o: Parameters<typeof makeClient>[0]) => (await telegraphGetConversationContext(makeClient(o), ALICE, ARGS)) as any;
 
+  it("withholds snapshot and note text while identifying a live reference in catch-up", async () => {
+    const live = row("live", BOB, "2026-05-06T01:00:00.000Z", {
+      msg_type: "card", subtype: "live_reference", body: JSON.stringify({
+        type: "live_reference", subject: { name: "Private venue" }, claims: [{ value: "Old claim" }], note: "Private note",
+      }),
+    });
+    const out = await ctx({ aliceLastReadAt: MARK, extraMessages: [live] });
+    assert.equal(out.authorized, true);
+    assert.deepEqual(out.catchUp.shared, [{
+      messageId: "live", senderId: BOB, at: live.created_at, kind: "live_reference", title: null,
+    }]);
+    assert.doesNotMatch(JSON.stringify(out), /Private venue|Old claim|Private note/);
+  });
+
   it("is the SAME projection the thread's catch-up serves — for the caller, from their marker, never their own messages", async () => {
     const out = await ctx({ aliceLastReadAt: MARK, extraMessages: EXTRA });
     assert.equal(out.authorized, true);

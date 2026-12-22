@@ -19,6 +19,7 @@ import type { CanonicalRow } from '../canonicalLocations';
 import type { CanonicalCityBinding, GeoDefault } from './geoResolver';
 import { cityBinding, airportCityBinding } from './geoResolver';
 import type { StaticAirport } from '../../services/airport/StaticAirportData';
+import { parseCountryCodeParam } from '../countryCodes';
 import { searchTypeToEntity, type DispatchSearchType } from './entityMap';
 import {
   applyTemporalFit,
@@ -167,6 +168,12 @@ export function projectSearchResult(
   if (precision) suggestion.locationPrecision = precision; const availability = eventAvailability(r); if (availability) suggestion.availability = availability; // §28 G177: an event's current availability; open / unknown states nothing
   if (r.destinationRoute) {
     suggestion.destination = { route: r.destinationRoute, entityType, entityId: r.id };
+    // A country row carries its authoritative ISO code (searchCandidates sets it
+    // from the registry); copied only when it parses, so a label never stands in.
+    if (entityType === 'country') {
+      const cc = parseCountryCodeParam((r.metadata as { countryCode?: unknown } | null | undefined)?.countryCode);
+      if (cc) suggestion.destination.countryCode = cc;
+    }
     suggestion.canonicalUri = `portava:${r.destinationRoute}`;
   }
 

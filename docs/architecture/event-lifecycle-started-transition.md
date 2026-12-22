@@ -72,7 +72,7 @@ They are demo fixtures. **They are not evidence that completion works.**
 
 ### The second writer — a defect in its own right, reported not changed
 
-`PATCH /events/:id` (`routes/events.ts:2235`) accepts `state` from the body
+`PATCH /events/:id` (`routes/events.ts:2236`) accepts `state` from the body
 (`UpdateEventSchema`, `:602`, enum `draft|open|started|completed|cancelled|archived`)
 and writes it **with no transition guard** (`:2288`, `patch.state = b.state`).
 It is host-only (SEC-04, `:2255`). Through it a host can today:
@@ -106,7 +106,7 @@ from ∈ {open, full, waitlist}  ∧  starts_at IS NOT NULL  ∧  starts_at ≤ 
 | Clause | Where the repo already says it |
 |---|---|
 | `open / full / waitlist` are one phase | `recomputeEventState` (`routes/events.ts` ~`:380-404`) cycles an event among exactly these three by capacity and waitlist offers; nothing else enters or leaves that cycle. |
-| …and that phase is "published, live, not yet begun" | migration `2033_rls_hardening.sql:269` `state IN ('open','full','waitlist','started','completed')`; `EventPassportService.ts:68` and `PassportProjectionService.ts:1794#const LIVE_EVENT_STATES` `LIVE_EVENT_STATES = {open, full, waitlist, started}`; `BROWSE_STATES` `routes/events.ts:221`. In every one of these, `started` is the only "live" member that is *after* the start. |
+| …and that phase is "published, live, not yet begun" | migration `2033_rls_hardening.sql:269` `state IN ('open','full','waitlist','started','completed')`; `EventPassportService.ts:68` and `PassportProjectionService.ts:1800#const LIVE_EVENT_STATES` `LIVE_EVENT_STATES = {open, full, waitlist, started}`; `BROWSE_STATES` `routes/events.ts:222`. In every one of these, `started` is the only "live" member that is *after* the start. |
 | `started` means "during the event" | the complete route's own message: *"it must be active (started) first"* (`:4565`); the attendance and no-show gates: *"during or after the event"* (`:3491`, `:3552`). |
 | `starts_at` is when "during" begins | it is the only start-time column on `events`; the create route already derives `open` vs `draft` from `publishNow`, not from time — there is no other clock. |
 | NULL `starts_at` never starts | nullable column; 1 open production event has NULL. A start with no time is not due. |
@@ -133,7 +133,7 @@ today (4 `pulse_post_created`, 1 `first_event_joined`). Once an event is
 | `POST /events/:id/complete` (`:4564`) | `state === 'started'` | host **+5 `event_hosted`** (host_quality); each checked-in attendee **+5 `event_attended`** (plan_attendance); `event_host` / `event_participant` **stamps** via `StampAwardEngine.awardStamp`; review-prompt pushes; `passport.stamp_earned` notifications | Events emits; Trust/Passport adjudicate |
 | `POST /events/:id/noshow/:userId` (`:3552`) | `state IN (started, completed)` | attendee **−5 `event_no_show`** (moderate, 48 h dedup) — the emitter `trust-unproduced-vocabulary.md` row 2 records as **unreachable**. It becomes reachable. The census's open items on it (declared name `event_attendee_no_show`, severity `minor`, 365 d dedup, 2540's index list, the appeal that does not reverse it) are **now live questions, not latent ones**. | Events emits; Trust owns the vocabulary |
 | `POST /events/:id/attendance/:userId` (`:3491`) | `state IN (started, completed)` | `event_attendance_confirmed` bookkeeping in `event_attendee_states` | Events |
-| cancel of a `started` event | `EVENT_HOST_CANCEL_TRIGGER_STATES = ["open","started"]` (`TrustEventService.ts:612`) | **no new behaviour**: `open` was already a trigger state; a host cancelling after the start is charged exactly as one cancelling before it | Trust |
+| cancel of a `started` event | `EVENT_HOST_CANCEL_TRIGGER_STATES = ["open","started"]` (`TrustEventService.ts:632`) | **no new behaviour**: `open` was already a trigger state; a host cancelling after the start is charged exactly as one cancelling before it | Trust |
 | `pulse.ts:1224,1271,1757`, passport `LIVE_EVENT_STATES`, `BROWSE_STATES` | `open` and `started` both included | **no visible change**: every reader already treats them alike | — |
 
 Trust files were not edited. **First enabled pass on production as measured:

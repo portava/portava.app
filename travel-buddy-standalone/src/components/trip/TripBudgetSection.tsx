@@ -20,13 +20,15 @@ import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
 import {
   fetchCostEstimate,
   fetchCostEstimateWithFx,
-  fetchManualBudget,
+  readManualBudget,
   updateManualBudget,
   runBudgetSandbox,
   type CostEstimate,
+  type CostEstimateResponse,
   type CostEstimateConverted,
   type SandboxResultAvailable,
   type ManualBudget,
+  type ManualBudgetRead,
 } from '../../services/tripIntel.ts';
 
 // ---------------------------------------------------------------------------
@@ -235,6 +237,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
                   const active = selectedCategories.includes(cat);
                   return (
                     <Pressable
+                      accessibilityState={{ selected: Boolean(active) }}
                       key={cat}
                       style={[styles.catChip, active && styles.catChipActive]}
                       onPress={() => toggleCategory(cat)}
@@ -286,6 +289,8 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
           </ScrollView>
 
           <Pressable
+            accessibilityLabel="Run scenario"
+            accessibilityState={{ busy: Boolean(loading) }}
             style={[styles.sandboxRunBtn, loading && { opacity: 0.6 }]}
             onPress={handleRun}
             disabled={loading}
@@ -316,7 +321,7 @@ interface BreakdownEditSheetProps {
   /** The owner's currently saved totalBudget, used to show a delta indicator. */
   currentTotal?: number | null;
   onClose: () => void;
-  onSave: (breakdown: Record<string, number>) => Promise<void>;
+  onSave: (breakdown: Record<string, number>) => Promise<boolean>;
 }
 
 function BreakdownEditSheet({
@@ -330,10 +335,12 @@ function BreakdownEditSheet({
     return init;
   });
   const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   // Re-initialise when sheet is opened with new data.
   useEffect(() => {
     if (visible) {
+      setFailed(false);
       const init: Record<string, string> = {};
       for (const cat of BREAKDOWN_CATEGORIES) {
         init[cat] = initialBreakdown?.[cat] != null ? String(initialBreakdown[cat]) : '';
@@ -353,10 +360,12 @@ function BreakdownEditSheet({
       const parsed = parseFloat(values[cat] ?? '');
       if (!isNaN(parsed) && parsed >= 0) breakdown[cat] = parsed;
     }
+    setFailed(false);
     setSaving(true);
-    await onSave(breakdown);
+    const confirmed = await onSave(breakdown);
     setSaving(false);
-    onClose();
+    if (confirmed) onClose();
+    else setFailed(true);
   }
 
   const fmt = (n: number) =>
@@ -393,6 +402,7 @@ function BreakdownEditSheet({
                 </Text>
                 <TextInput
                   style={styles.sandboxInput}
+                  editable={!saving}
                   value={values[cat]}
                   onChangeText={(v) => handleChange(cat, v)}
                   keyboardType="numeric"
@@ -430,7 +440,10 @@ function BreakdownEditSheet({
             )}
           </ScrollView>
 
+          {failed && <Text accessibilityRole="alert" style={styles.sandboxErrorText}>{SAVE_UNCONFIRMED}</Text>}
           <Pressable
+            accessibilityLabel="Save breakdown"
+            accessibilityState={{ busy: Boolean(saving) }}
             style={[styles.sandboxRunBtn, saving && { opacity: 0.6 }]}
             onPress={handleSave}
             disabled={saving}
@@ -450,16 +463,19 @@ function BreakdownEditSheet({
 // Manual budget row
 // ---------------------------------------------------------------------------
 
+const SAVE_UNCONFIRMED = 'Your budget change was not confirmed. Check the amount and try again.';
+
 function ManualBudgetRow({
   budget, isOwner, onSave,
 }: {
   budget: ManualBudget | null;
   isOwner: boolean;
-  onSave: (amount: number | null) => Promise<void>;
+  onSave: (amount: number | null) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(budget?.totalBudget != null ? String(budget.totalBudget) : '');
   const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
@@ -468,59 +484,66 @@ function ManualBudgetRow({
 
   async function handleBlur() {
     setEditing(false);
+    setFailed(false);
     const parsed = parseFloat(value);
     const newAmount = value.trim() === '' ? null : isNaN(parsed) ? null : parsed;
     const current = budget?.totalBudget ?? null;
     if (newAmount === current) return;
     setSaving(true);
-    await onSave(newAmount);
+    const confirmed = await onSave(newAmount);
+    setFailed(!confirmed);
     setSaving(false);
   }
 
   const currency = budget?.currency ?? 'USD';
 
   return (
-    <View style={styles.manualRow}>
-      <Text style={styles.manualLabel}>Budget</Text>
-      {isOwner ? (
-        editing ? (
-          <TextInput
-            ref={inputRef}
-            style={styles.manualInput}
-            value={value}
-            onChangeText={setValue}
-            keyboardType="numeric"
-            onBlur={handleBlur}
-            placeholder="Enter amount"
-            placeholderTextColor={color.faint}
-            accessibilityLabel="Trip budget amount"
-          />
+    <>
+      <View style={styles.manualRow}>
+        <Text style={styles.manualLabel}>Budget</Text>
+        {isOwner ? (
+          editing ? (
+            <TextInput
+              ref={inputRef}
+              style={styles.manualInput}
+              value={value}
+              onChangeText={setValue}
+              keyboardType="numeric"
+              onBlur={handleBlur}
+              placeholder="Enter amount"
+              placeholderTextColor={color.faint}
+              accessibilityLabel="Trip budget amount"
+            />
+          ) : (
+            <Pressable
+              style={styles.manualValueBtn}
+              disabled={saving}
+              accessibilityState={{ busy: saving, disabled: saving }}
+              onPress={() => { setEditing(true); }}
+              accessibilityRole="button"
+              accessibilityLabel="Edit trip budget"
+            >
+              {saving
+                ? <ActivityIndicator size="small" color={color.mute} />
+                : (
+                  <Text style={styles.manualValue}>
+                    {budget?.totalBudget != null
+                      ? formatCurrency(budget.totalBudget, currency)
+                      : 'Tap to set budget'}
+                  </Text>
+                )}
+            </Pressable>
+          )
         ) : (
-          <Pressable
-            style={styles.manualValueBtn}
-            onPress={() => { setEditing(true); }}
-            accessibilityRole="button"
-            accessibilityLabel="Edit trip budget"
-          >
-            {saving
-              ? <ActivityIndicator size="small" color={color.mute} />
-              : (
-                <Text style={styles.manualValue}>
-                  {budget?.totalBudget != null
-                    ? formatCurrency(budget.totalBudget, currency)
-                    : 'Tap to set budget'}
-                </Text>
-              )}
-          </Pressable>
-        )
-      ) : (
-        <Text style={styles.manualValue}>
-          {budget?.totalBudget != null
-            ? formatCurrency(budget.totalBudget, currency)
-            : '—'}
-        </Text>
-      )}
-    </View>
+          <Text style={styles.manualValue}>
+            {budget?.totalBudget != null
+              ? formatCurrency(budget.totalBudget, currency)
+              : '—'}
+          </Text>
+        )}
+      </View>
+      {failed && <Text accessibilityRole="alert" style={styles.sandboxErrorText}>{SAVE_UNCONFIRMED}</Text>}
+    </>
   );
 }
 
@@ -528,42 +551,60 @@ function ManualBudgetRow({
 // Main component
 // ---------------------------------------------------------------------------
 
-export function TripBudgetSection({ tripId, isOwnerOrCohost, isOwner, homeCurrency }: TripBudgetSectionProps) {
-  const [estimate, setEstimate] = useState<CostEstimate | null | undefined>(undefined);
-  const [budget, setBudget] = useState<ManualBudget | null>(null);
-  const [converted, setConverted] = useState<CostEstimateConverted | null>(null);
+export function TripBudgetSection(props: TripBudgetSectionProps) {
+  // Trip Detail owns the viewer/focus lifetime. Only a different trip or
+  // home currency needs a new estimate when the member role resolves.
+  return <TripEstimate key={JSON.stringify([props.tripId, props.homeCurrency])} {...props} />;
+}
+
+function TripEstimate({ tripId, homeCurrency, isOwnerOrCohost, isOwner }: TripBudgetSectionProps) {
+  const [quote, setQuote] = useState<CostEstimateResponse | null>();
+  useEffect(() => {
+    let active = true;
+    const read = homeCurrency
+      ? fetchCostEstimateWithFx(tripId, homeCurrency)
+      : fetchCostEstimate(tripId).then(estimate => ({ estimate, converted: null }));
+    void read.then(result => { if (active) setQuote(result); });
+    return () => { active = false; };
+  }, [tripId, homeCurrency]);
+
+  const converted = quote?.converted;
+  return (
+    <BudgetContent
+      key={isOwnerOrCohost ? (isOwner ? 'editor' : 'reader') : 'member'}
+      tripId={tripId} isOwnerOrCohost={isOwnerOrCohost} isOwner={isOwner}
+      estimate={quote?.estimate}
+      converted={converted && converted.currency === homeCurrency?.trim().toUpperCase()
+        && typeof converted.disclaimer === 'string' && converted.disclaimer.trim() ? converted : null}
+    />
+  );
+}
+
+// Retire the manual amount, drafts and any running scenario together on a
+// permission change. A late response can then only update an unmounted view.
+function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }: TripBudgetSectionProps & {
+  estimate: CostEstimate | null | undefined;
+  converted: CostEstimateConverted | null;
+}) {
+  const [read, setRead] = useState<ManualBudgetRead>();
+  const [attempt, setAttempt] = useState(0);
+  const budget = read?.state === 'ok' ? read.budget : undefined;
   const [sandboxOpen, setSandboxOpen] = useState(false);
   const [assumptionsOpen, setAssumptionsOpen] = useState(false);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [breakdownEditOpen, setBreakdownEditOpen] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function load() {
-      const [est, bud] = await Promise.all([
-        fetchCostEstimate(tripId),
-        isOwnerOrCohost ? fetchManualBudget(tripId) : Promise.resolve(null),
-      ]);
-      if (cancelled) return;
-      setEstimate(est);
-      setBudget(bud);
-
-      // FX conversion — only when a home currency is provided and the
-      // estimate is available (non-null means flag is on).
-      if (homeCurrency && est?.available) {
-        const fxRes = await fetchCostEstimateWithFx(tripId, homeCurrency);
-        if (!cancelled) setConverted(fxRes?.converted ?? null);
-      }
-    }
-
-    load();
-    return () => { cancelled = true; };
-  }, [tripId, isOwnerOrCohost, homeCurrency]);
+    if (!isOwnerOrCohost) return;
+    let active = true;
+    void readManualBudget(tripId).then(result => { if (active) setRead(result); });
+    return () => { active = false; };
+  }, [tripId, isOwnerOrCohost, attempt]);
 
   async function handleSaveBudget(amount: number | null) {
     const updated = await updateManualBudget(tripId, { totalBudget: amount });
-    if (updated) setBudget(updated);
+    if (updated) setRead({ state: 'ok', budget: updated });
+    return !!updated;
   }
 
   async function handleSaveBreakdown(breakdown: Record<string, number>) {
@@ -577,7 +618,8 @@ export function TripBudgetSection({ tripId, isOwnerOrCohost, isOwner, homeCurren
       data.totalBudget = sum;
     }
     const updated = await updateManualBudget(tripId, data);
-    if (updated) setBudget(updated);
+    if (updated) setRead({ state: 'ok', budget: updated });
+    return !!updated;
   }
 
   // Still loading
@@ -596,8 +638,17 @@ export function TripBudgetSection({ tripId, isOwnerOrCohost, isOwner, homeCurren
         <Text style={styles.sectionTitle}>Budget</Text>
       </View>
 
-      {/* Manual budget row — owner/co-host only */}
-      {isOwnerOrCohost && (
+      {/* Only a successful read can establish that no budget has been set. */}
+      {isOwnerOrCohost && read?.state === 'unavailable' && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Retry trip budget"
+          onPress={() => { setRead(undefined); setAttempt(value => value + 1); }}
+        >
+          <Text style={styles.unavailableText}>Couldn’t load the trip budget. Try again.</Text>
+        </Pressable>
+      )}
+      {isOwnerOrCohost && budget !== undefined && (
         <>
           <ManualBudgetRow budget={budget} isOwner={isOwner} onSave={handleSaveBudget} />
 
@@ -752,7 +803,7 @@ export function TripBudgetSection({ tripId, isOwnerOrCohost, isOwner, homeCurren
         onClose={() => setSandboxOpen(false)}
       />
 
-      {isOwner && (
+      {isOwnerOrCohost && isOwner && budget !== undefined && (
         <BreakdownEditSheet
           visible={breakdownEditOpen}
           initialBreakdown={budget?.breakdown ?? null}

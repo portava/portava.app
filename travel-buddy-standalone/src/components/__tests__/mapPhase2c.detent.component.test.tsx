@@ -12,21 +12,13 @@
  * 5. Full-detent EntityFullDetail — description visible at full, hidden at medium/collapsed
  * 6. PeekStrip label — entity name displayed; empty fallback
  * 7. PeekStrip detent toggle — button dispatches correct next detent
- *    (last in file: one fireEvent.press per file budget in RNTL React 19)
- *
- * ## RNTL React 19 renderer-budget rule
- *
- * One fireEvent.press per file commits to the React 19 renderer. After that
- * commit, ref-wiring via useImperativeHandle (StoreCapture) no longer fires in
- * subsequent renders. Consequence: the test that uses fireEvent.press MUST be
- * the last test in the file so it does not poison later storeRef reads.
+ * 8. Observation stops when cards are clipped, then resumes on expansion.
  *
  * ## Testing strategy
  *
  * - MapCarousel requires MapStoreProvider — all renders wrap in one.
  * - `await render(...)` is used throughout (RNTL v14 returns Promise<RenderAPI>).
- * - Store setters are called via a StoreCapture forwardRef (prop-capture pattern)
- *   to avoid the RNTL React 19 per-file press-budget limit.
+ * - StoreCapture drives state changes. Await the actual press before the next mount.
  * - The PeekStrip toggle button is identified by testID="peek-detent-btn".
  * - reduce-motion spy assertions are omitted: jest-expo may define
  *   AccessibilityInfo accessors as non-configurable, making jest.spyOn
@@ -34,7 +26,7 @@
  */
 
 import React, { useImperativeHandle, forwardRef } from 'react';
-import { Text, View } from 'react-native';
+import { AppState, Text, View } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import {
   MapStoreProvider,
@@ -88,8 +80,7 @@ const buddyFixture = buddyEntity({
 
 // ── Prop-capture component (store handle) ─────────────────────────────────────
 //
-// Exposes store setters via a ref so tests call them directly inside act()
-// without using fireEvent.press — avoids the RNTL React 19 press-budget limit.
+// Exposes store setters via a ref so tests can exercise detent changes independently of gestures.
 
 interface StoreHandle { store: MapStoreContextValue }
 
@@ -306,12 +297,6 @@ describe('PeekStrip entity label', () => {
   });
 });
 
-// ── 7. PeekStrip detent toggle (LAST — consumes the per-file press budget) ────
-//
-// fireEvent.press poisons the React 19 renderer's commit phase for all
-// subsequent renders in the same file. This test MUST be last so earlier
-// storeRef-based tests are not affected.
-
 describe('PeekStrip detent controls', () => {
   it('toggle button when collapsed → dispatches medium', async () => {
     const storeRef = React.createRef<StoreHandle>();
@@ -322,13 +307,44 @@ describe('PeekStrip detent controls', () => {
       </MapStoreProvider>,
     );
 
-    // Move to collapsed without a press (avoids RNTL press budget)
+    // Move to collapsed directly
     await act(async () => { storeRef.current!.store.setPreviewDetent('collapsed'); });
     expect(screen.getByTestId('detent').props.children).toBe('collapsed');
 
-    // ONE press: collapsed → medium via the toggle button (budget consumed here)
-    fireEvent.press(screen.getByTestId('peek-detent-btn'));
-    await act(async () => {});
+    // The async press must complete before the next mount.
+    await fireEvent.press(screen.getByTestId('peek-detent-btn'));
     expect(screen.getByTestId('detent').props.children).toBe('medium');
   });
+});
+
+it('stops observing the clipped carousel while collapsed and re-observes on expand', async () => {
+  const storeRef = React.createRef<StoreHandle>();
+  const original = globalThis.IntersectionObserver;
+  const previous = AppState.currentState;
+  const observed = new Set<Element>();
+  AppState.currentState = 'active';
+  globalThis.IntersectionObserver = class {
+    target?:Element;
+    observe(target:Element) { this.target=target; observed.add(target); }
+    disconnect() { if (this.target) observed.delete(this.target); }
+  } as unknown as typeof IntersectionObserver;
+  try {
+    const recommendation = {item:gemFixture.id,token:'x'.repeat(22)};
+    const view = await render(
+      <MapStoreProvider>
+        <StoreCapture ref={storeRef} />
+        <MapCarousel entities={[{...gemFixture,recommendation}]} activeIndex={0} onIndexChange={jest.fn()} />
+      </MapStoreProvider>,
+    );
+    expect(observed.size).toBe(1);
+    await act(async () => { storeRef.current!.store.setPreviewDetent('collapsed'); });
+    expect(observed.size).toBe(0);
+    await act(async () => { storeRef.current!.store.setPreviewDetent('medium'); });
+    expect(observed.size).toBe(1);
+    await view.unmount();
+    expect(observed.size).toBe(0);
+  } finally {
+    globalThis.IntersectionObserver=original;
+    AppState.currentState=previous;
+  }
 });

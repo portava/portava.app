@@ -14,6 +14,8 @@
  * place, and the write goes through the trip's own path (TripWishlistPicker →
  * POST /api/trips/:tripId/saved-places), never a second writer here.
  */
+import { detailSession, type MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
+import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { freshToken } from '../../../services/apiToken.ts';
 
 function apiBase(): string {
@@ -141,10 +143,12 @@ function kindOf(status: number, body: unknown): MemoryActionErrorKind {
 
 // The body is untrusted JSON: each `pick` narrows it field by field.
 type Body = Record<string, unknown>;
-async function getJson<T extends object>(path: string, pick: (b: Body) => T | null): Promise<MemoryActionResult<T>> {
+async function getJson<T extends object>(path: string, pick: (b: Body) => T | null, access?: MemoryDetailAccess): Promise<MemoryActionResult<T>> {
   try {
-    const token = await freshToken();
-    const res = await fetch(`${apiBase()}${path}`, {
+    const token = access ? null : await freshToken();
+    const res = access ? await fetchOwnedApi(path, {
+      owner: detailSession(access), signal: access.signal, isCurrent: access.isCurrent,
+    }) : await fetch(`${apiBase()}${path}`, {
       method: 'GET',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
@@ -168,42 +172,42 @@ async function getJson<T extends object>(path: string, pick: (b: Body) => T | nu
 
 const enc = encodeURIComponent;
 
-export function getMemoryActions(memoryId: string): Promise<MemoryActionResult<{ menu: ActionMenu }>> {
+export function getMemoryActions(memoryId: string, access?: MemoryDetailAccess): Promise<MemoryActionResult<{ menu: ActionMenu }>> {
   return getJson(`/api/memories/${enc(memoryId)}/actions`, (b) => {
     const m = b.menu as Partial<ActionMenu> | undefined;
-    return m && Array.isArray(m.actions) && typeof m.memoryId === 'string' ? { menu: m as ActionMenu } : null;
-  });
+    return m && Array.isArray(m.actions) && m.memoryId === memoryId ? { menu: m as ActionMenu } : null;
+  }, access);
 }
 
-export function compileDoAgain(memoryId: string, tripId?: string | null): Promise<MemoryActionResult<{ plan: DoAgainPlan }>> {
+export function compileDoAgain(memoryId: string, tripId?: string | null, access?: MemoryDetailAccess): Promise<MemoryActionResult<{ plan: DoAgainPlan }>> {
   const q = tripId ? `?tripId=${enc(tripId)}` : '';
   return getJson(`/api/memories/${enc(memoryId)}/actions/DO_AGAIN${q}`, (b) => {
     const c = b.compiled as Partial<DoAgainPlan> | undefined;
     return c && c.action === 'DO_AGAIN' && c.addToTrip && c.tripChoice && c.freedom && c.fusion ? { plan: c as DoAgainPlan } : null;
-  });
+  }, access);
 }
 
-export function compileAddToTrip(memoryId: string): Promise<MemoryActionResult<{ addToTrip: AddToTripPayload; caution: CatalogCaution | null }>> {
+export function compileAddToTrip(memoryId: string, access?: MemoryDetailAccess): Promise<MemoryActionResult<{ addToTrip: AddToTripPayload; caution: CatalogCaution | null }>> {
   return getJson(`/api/memories/${enc(memoryId)}/actions/ADD_TO_TRIP`, (b) => {
     const c = b.compiled as { action?: string; addToTrip?: AddToTripPayload; caution?: CatalogCaution | null } | undefined;
     return c && c.action === 'ADD_TO_TRIP' && c.addToTrip && typeof c.addToTrip.id === 'string'
       ? { addToTrip: c.addToTrip as AddToTripPayload, caution: (c.caution ?? null) as CatalogCaution | null }
       : null;
-  });
+  }, access);
 }
 
-export function compileTakeMeBack(memoryId: string): Promise<MemoryActionResult<{ navigation: NavigationTarget; caution: CatalogCaution | null }>> {
+export function compileTakeMeBack(memoryId: string, access?: MemoryDetailAccess): Promise<MemoryActionResult<{ navigation: NavigationTarget; caution: CatalogCaution | null }>> {
   return getJson(`/api/memories/${enc(memoryId)}/actions/TAKE_ME_BACK`, (b) => {
     const c = b.compiled as { action?: string; navigation?: NavigationTarget; caution?: CatalogCaution | null } | undefined;
     return c && c.action === 'TAKE_ME_BACK' && c.navigation ? { navigation: c.navigation as NavigationTarget, caution: (c.caution ?? null) as CatalogCaution | null } : null;
-  });
+  }, access);
 }
 
-export function compileBringForward(memoryId: string): Promise<MemoryActionResult<{ items: BroughtForward[]; leftBehind: LeftBehind[] }>> {
+export function compileBringForward(memoryId: string, access?: MemoryDetailAccess): Promise<MemoryActionResult<{ items: BroughtForward[]; leftBehind: LeftBehind[] }>> {
   return getJson(`/api/memories/${enc(memoryId)}/actions/BRING_FORWARD_SAVED`, (b) => {
     const c = b.compiled as { items?: unknown; leftBehind?: unknown } | undefined;
     return c && Array.isArray(c.items) && Array.isArray(c.leftBehind) ? { items: c.items as BroughtForward[], leftBehind: c.leftBehind as LeftBehind[] } : null;
-  });
+  }, access);
 }
 
 /** A maps URL for a navigation target. Coordinates when known; the name otherwise. */

@@ -28,12 +28,14 @@
  * Run: node --import tsx/esm --test src/test/eventsTestingModeWiring.test.ts
  */
 
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import app from "../app.js";
 import { _setTestClient } from "../lib/http.js";
+import { makeCallGateway } from "../lib/calls/callGatewayAdapter.js";
 import { eventCheckInRefusal } from "../routes/events.js";
 
 interface Row { [k: string]: any; }
@@ -78,14 +80,15 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
         });
         return obj;
       },
-      upsert(data: Row | Row[]) {
+      upsert(data: Row | Row[], options?: { ignoreDuplicates?: boolean }) {
         if (table().upsertError) { upsertFailed = table().upsertError!; return obj; }
         const rows = Array.isArray(data) ? data : [data];
-        filtered = rows.map((r) => {
+        filtered = rows.flatMap((r) => {
           const existing = table().rows.find((row) =>
             r.event_id !== undefined && r.user_id !== undefined
               ? row.event_id === r.event_id && row.user_id === r.user_id
               : false);
+          if (existing && options?.ignoreDuplicates) return [];
           if (existing) { Object.assign(existing, r); return existing; }
           const row = { id: `fake-${tableName}-${Math.random().toString(36).slice(2)}`, ...r };
           table().rows.push(row);
@@ -126,7 +129,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     return obj;
   }
 
-  return {
+  const client = {
     from(tableName: string) {
       const t = db[tableName] ?? (db[tableName] = { rows: [] });
       return chain(tableName, [...t.rows]);
@@ -140,6 +143,8 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     },
     _db: db,
   };
+  installEventManagerRpc(client, ID.host);
+  return client;
 }
 
 const ID = {
@@ -220,6 +225,33 @@ describe("eventCheckInRefusal — the check-in window", () => {
   });
 });
 
+describe("Event voice eligibility at the real call gateway", () => {
+  const eligible = (event: Row, extra: Record<string, FakeTable> = {}) => {
+    const client = makeFakeClient({
+      events: { rows: [makeEvent(event)] },
+      event_rsvps: { rows: [{ event_id: ID.ev1, user_id: ID.going, status: "going" }] },
+      ...extra,
+    });
+    return makeCallGateway(client as unknown as Parameters<typeof makeCallGateway>[0])
+      .eventRoomIneligibility(ID.ev1, ID.going);
+  };
+  it("uses current trip and circle access even with a Going RSVP", async () => {
+    const trip = { visibility: "trip", trip_id: ID.meetup };
+    assert.equal(await eligible(trip, { trip_members: { rows: [
+      { trip_id: ID.meetup, user_id: ID.going, status: "accepted", role: "member" },
+    ] } }), null);
+    assert.equal(await eligible(trip), "not_event_eligible");
+    assert.equal(await eligible({ visibility: "circle", circle_id: ID.other }), "not_event_eligible");
+    assert.equal(await eligible({ state: "cancelled" }), "not_event_eligible");
+  });
+  it("a block still overrides staff and a failed block check denies", async () => {
+    const role = { rows: [{ event_id: ID.ev1, user_id: ID.going, role: "co_host" }] };
+    assert.equal(await eligible({}, { event_roles: role }), null);
+    assert.equal(await eligible({}, { event_roles: role, blocks: { rows: [{ blocker_id: ID.host, blocked_id: ID.going }] } }), "not_event_eligible");
+    assert.equal(await eligible({}, { event_roles: role, blocks: { rows: [], readError: "missing" } }), "not_event_eligible");
+  });
+});
+
 // ── POST /events/:id/checkin ──────────────────────────────────────────────────
 
 describe("POST /api/events/:id/checkin", () => {
@@ -250,6 +282,56 @@ describe("POST /api/events/:id/checkin", () => {
     assert.equal(row.checked_in_at, r.body.checkedInAt);
   });
 
+  const attempt = () => req(port, "POST", `/api/events/${ID.ev1}/checkin`, {}, ID.going);
+  function underway(state: Row[] = [], extra: Record<string, FakeTable> = {}) {
+    const client = makeFakeClient({
+      events: { rows: [makeEvent({ starts_at: new Date(Date.now() - HOUR / 2).toISOString() })] },
+      event_rsvps: { rows: [{ event_id: ID.ev1, user_id: ID.going, status: "going" }] },
+      event_attendee_states: { rows: state },
+      ...extra,
+    });
+    _setTestClient(client, true);
+    return client._db.event_attendee_states.rows;
+  }
+  it("returns the first arrival after a lost reply and leaves host history untouched", async () => {
+    const checked = new Date(Date.now() - 120_000).toISOString();
+    const row = { event_id: ID.ev1, user_id: ID.going, checked_in_at: checked, updated_at: checked, confirmed_at: checked };
+    const rows = underway([{ ...row }]);
+    for (const reply of await Promise.all([attempt(), attempt()])) {
+      assert.equal(reply.status, 200, JSON.stringify(reply.body));
+      assert.equal(reply.body.checkedInAt, checked);
+    }
+    assert.deepEqual(rows, [row]);
+  });
+  it("fills only a missing arrival on the correct attendee's existing host record", async () => {
+    const confirmed = new Date(Date.now() - 60_000).toISOString();
+    const other = { event_id: ID.ev1, user_id: ID.other, checked_in_at: null };
+    const rows = underway([{ ...other }, { event_id: ID.ev1, user_id: ID.going, checked_in_at: null, confirmed_at: confirmed }]);
+    const first = await attempt();
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.ok(Date.parse(first.body.checkedInAt));
+    assert.equal(rows[1].checked_in_at, first.body.checkedInAt);
+    assert.equal(rows[1].confirmed_at, confirmed);
+    assert.deepEqual(rows[0], other);
+    assert.equal(rows.length, 2);
+  });
+  it("keeps the Going participant path on a live friends-only event without a friendship", async () => {
+    const rows = underway([], { events: { rows: [makeEvent({ starts_at: new Date().toISOString(), visibility: "friends_only" })] } });
+    const reply = await attempt();
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
+    assert.equal(rows[0].checked_in_at, reply.body.checkedInAt);
+  });
+  it("a Going RSVP cannot restore a banned attendee's access", async () => {
+    const rows = underway([], { event_roles: { rows: [{ event_id: ID.ev1, user_id: ID.going, role: "banned" }] } });
+    const reply = await attempt();
+    assert.equal(reply.status, 404, JSON.stringify(reply.body));
+    assert.deepEqual(rows, []);
+  });
+  it("withholds check-in when role evidence cannot be read", async () => {
+    const rows = underway([], { event_roles: { rows: [], readError: "unavailable" } });
+    assert.equal((await attempt()).status, 503);
+    assert.deepEqual(rows, []);
+  });
   it("refuses a cancelled event", async () => {
     const client = makeFakeClient({
       events: { rows: [makeEvent({ state: "cancelled", starts_at: new Date().toISOString() })] },

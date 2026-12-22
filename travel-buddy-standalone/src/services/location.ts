@@ -41,9 +41,11 @@ export interface ReverseGeocodeResult {
   name: string | null;
 }
 
-export async function getCurrentGps(): Promise<GpsResult> {
+export async function getCurrentGps(options?: { prompt?: boolean }): Promise<GpsResult> {
   try {
-    const { status } = await Location.requestForegroundPermissionsAsync();
+    const { status } = options?.prompt === false
+      ? await Location.getForegroundPermissionsAsync()
+      : await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
       return { granted: false, lat: null, lng: null, accuracyMeters: null, error: 'permission_denied' };
     }
@@ -52,12 +54,13 @@ export async function getCurrentGps(): Promise<GpsResult> {
     const liveFixPromise = Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });
-    const timeoutPromise = new Promise<null>((_, reject) =>
-      setTimeout(() => reject(new Error('gps_timeout')), GPS_TIMEOUT_MS),
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('gps_timeout')), GPS_TIMEOUT_MS);
+    });
 
     try {
-      const pos = await Promise.race([liveFixPromise, timeoutPromise]) as Location.LocationObject;
+      const pos = await Promise.race([liveFixPromise, timeoutPromise]);
       return {
         granted: true,
         lat: pos.coords.latitude,
@@ -67,6 +70,8 @@ export async function getCurrentGps(): Promise<GpsResult> {
       };
     } catch {
       // Live fix timed out or failed — fall back to the last known position.
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
 
     // Last-known fallback: accept a cached fix up to 5 min old with ≤500 m accuracy.

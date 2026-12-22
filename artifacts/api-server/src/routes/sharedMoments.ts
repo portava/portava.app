@@ -402,10 +402,13 @@ function postIsFeedVisible(post: any, nowMs: number): boolean {
     && (!post.publish_at || new Date(post.publish_at).getTime() <= nowMs);
 }
 
-function previewOf(row: any) {
+function previewOf(row: any, acceptedMember = false) {
   return {
-    id: row.id, title: row.title, description: row.description ?? null, placeId: row.place_id ?? null,
-    placeDayId: row.place_day_id ?? null, tripId: row.trip_id ?? null, joinPolicy: row.join_policy, status: row.status,
+    id: row.id, title: row.title, description: row.description ?? null,
+    placeId: acceptedMember ? row.place_id ?? null : null,
+    placeDayId: acceptedMember ? row.place_day_id ?? null : null,
+    tripId: acceptedMember ? row.trip_id ?? null : null,
+    joinPolicy: row.join_policy, status: row.status,
   };
 }
 
@@ -436,7 +439,7 @@ router.get("/shared-moments/:id/preview", asyncHandler(async (req, res) => {
     open = ((suggestion ?? []) as any[]).length > 0;
   }
   if (!open) { sendError(res, "not_found"); return; }
-  res.json({ moment: previewOf(row), myStatus, myRole: myStatus === "accepted" ? (membership as any)?.role ?? null : null });
+  res.json({ moment: previewOf(row, myStatus === "accepted"), myStatus, myRole: myStatus === "accepted" ? (membership as any)?.role ?? null : null });
 }));
 
 // GET /me/shared-moment-invites — the caller's pending invitations.

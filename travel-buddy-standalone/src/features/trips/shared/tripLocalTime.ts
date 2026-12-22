@@ -22,7 +22,7 @@
  * Pure: imports only the pure itineraryTimes.ts. node:test-safe, and loadable
  * by the api-server's suites.
  */
-import { dateMs, usableZone, wallTimeToInstant, offsetWords, type ClockTime } from '../../../platform/input-assistance/paste/itineraryTimes.ts';
+import { dateMs, usableZone, partsInZone, wallTimeToInstant, offsetWords, type ClockTime } from '../../../platform/input-assistance/paste/itineraryTimes.ts';
 
 export { usableZone, offsetWords };
 
@@ -50,16 +50,23 @@ export function readClockText(text: string | null | undefined): ClockTime | null
  * rather than drawing the instant in some other zone.
  */
 export function instantInZone(iso: string | null | undefined, zone: string | null | undefined): { date: string; time: string } | null {
-  const z = usableZone(zone);
-  const ms = typeof iso === 'string' ? Date.parse(iso) : NaN;
-  if (!z || !Number.isFinite(ms)) return null;
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: z, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-  }).formatToParts(new Date(ms));
+  const parts = partsInZone(zone, typeof iso === 'string' ? Date.parse(iso) : NaN);
+  if (!parts) return null;
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 'NaN');
   const [y, mo, d, h, mi] = [get('year'), get('month'), get('day'), get('hour') % 24, get('minute')];
   if (![y, mo, d, h, mi].every(Number.isFinite)) return null;
   return { date: `${y}-${pad(mo)}-${pad(d)}`, time: `${pad(h)}:${pad(mi)}` };
+}
+
+// Keep repeated autumn clock times distinguishable, even on a phone in another zone.
+export function tripInstantLabel(iso: string, zone?: string | null): string {
+  if (!/(?:Z|[+-]\d\d:\d\d)$/i.test(iso)) return 'Time unavailable';
+  const local = instantInZone(iso, zone);
+  if (!local) return Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString() + ' (UTC)' : 'Time unavailable';
+  const wall = Date.parse(local.date + 'T' + local.time + ':00Z');
+  const minutes = wall / 60000 - Math.floor(Date.parse(iso) / 60000);
+  const offset = (minutes < 0 ? '-' : '+') + pad(Math.floor(Math.abs(minutes) / 60)) + ':' + pad(Math.abs(minutes) % 60);
+  return local.date + ' ' + local.time + ' ' + zone + ' (' + offsetWords(offset) + ')';
 }
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -135,4 +142,24 @@ export function typedTimeProblem(r: TypedTimeReading, zone: string | null): stri
     case 'skipped': return `That time doesn't happen that day in ${zone ?? 'this time zone'} — the clocks go forward. Choose another time.`;
     case 'twice': return `That time happens twice that day in ${zone ?? 'this time zone'} — the clocks go back. Choose which one.`;
   }
+}
+
+export function typedTimeFromSeconds(epoch: number, zone: string) {
+  return typedTimeOf(new Date(Math.floor(epoch / 60) * 60000).toISOString(), zone);
+}
+export function reviewedTimeSeconds(value: TypedTime, zone: string, label: string, original?: number) {
+  // The field displays minutes. Keep the precise served instant on unrelated edits.
+  if (original !== undefined) {
+    const previous = typedTimeFromSeconds(original, zone);
+    if (
+      value.date &&
+      value.date === previous.date &&
+      value.time === previous.time &&
+      value.pick === previous.pick
+    )
+      return original;
+  }
+  const time = readTypedTime(value, zone);
+  if (time.kind !== 'ok') throw new Error('Choose a valid ' + label + '.');
+  return Math.floor(Date.parse(time.iso) / 1000);
 }

@@ -19,9 +19,10 @@
  */
 import React, { useCallback, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Alert, Pressable, SafeAreaView,
+  View, Text, ScrollView, StyleSheet, Alert, Pressable,
   ActivityIndicator, Share,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import {
   ArrowLeft, Brain, EyeOff, ThumbsDown, Check, XCircle, Trash2,
@@ -58,6 +59,7 @@ const MEMORY_TYPE_LABELS: Record<string, string> = {
 };
 
 export default function CompassMemoryScreen() {
+  const insets = useSafeAreaInsets();
   const [memories, setMemories] = useState<ProjectedMemory[]>([]);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState(false);
@@ -165,9 +167,11 @@ export default function CompassMemoryScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View testID="compass-memory-screen" style={[styles.safe, {
+      paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
+    }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn} testID="back-button">
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.backBtn} testID="back-button">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Memory Intelligence</Text>
@@ -270,7 +274,7 @@ export default function CompassMemoryScreen() {
 
         <PlainBottomFiller />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

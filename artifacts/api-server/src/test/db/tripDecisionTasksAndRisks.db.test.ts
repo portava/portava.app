@@ -167,3 +167,7 @@ describe("2766 decision-task and risk families on the real chain (TR85, TR86, TR
     }
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trip_decision_tasks", "trip_risks");

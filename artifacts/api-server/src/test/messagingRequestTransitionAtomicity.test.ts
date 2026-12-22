@@ -51,7 +51,7 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import { subscribe } from "../lib/telegraphEvents.js";
+import { subscribe, setBroadcastHook, type TelegraphEvent } from "../lib/telegraphEvents.js";
 import messagingRouter from "../routes/messaging.js";
 
 const SENDER_TOKEN    = "atomicity-sender-token";
@@ -279,6 +279,42 @@ describe("decline — the transition is a compare-and-swap, not a read then a wr
 });
 
 describe("cancel — same swap, same guarantee", () => {
+  it("signals a committed withdrawal once to the sender's sessions and cross-instance channel only", async () => {
+    const seen: TelegraphEvent[][] = [[], [], [], []];
+    const stop = [SENDER_ID, SENDER_ID, RECIPIENT_ID, "unrelated"].map((id, i) =>
+      subscribe(id, e => seen[i]!.push(e)));
+    const remote: Array<{ ids: string[]; event: TelegraphEvent }> = [];
+    setBroadcastHook((ids, event) => remote.push({ ids, event }));
+    try {
+      assert.equal((await cancel()).status, 200);
+      assert.equal((await cancel()).status, 400);
+      const event = seen[0]![0];
+      assert.equal(event?.type, "request.cancelled");
+      assert.ok(event?.ts);
+      assert.deepEqual(event, { type: "request.cancelled", payload: { requestId: REQUEST_ID }, ts: event.ts });
+      assert.deepEqual(seen, [[event], [event], [], []]);
+      assert.deepEqual(remote, [{ ids: [SENDER_ID], event }]);
+    } finally {
+      stop.forEach(fn => fn());
+      setBroadcastHook(() => {});
+    }
+  });
+
+  for (const status of ["declined", "accepted"] as const) it(`keeps a lost withdrawal race silent after ${status}`, async () => {
+    const seen: TelegraphEvent[] = [];
+    const stop = subscribe(SENDER_ID, event => seen.push(event));
+    setBroadcastHook((_ids, event) => seen.push(event));
+    try {
+      state.raceAfterRead = { status };
+      assert.equal((await cancel()).status, 400);
+      assert.equal(state.lastUpdateMatched, 0);
+      assert.deepEqual(seen, []);
+    } finally {
+      stop();
+      setBroadcastHook(() => {});
+    }
+  });
+
   it("POSITIVE CONTROL: with no race it still cancels and flips the row", async () => {
     const r = await cancel();
     assert.equal(r.status, 200);

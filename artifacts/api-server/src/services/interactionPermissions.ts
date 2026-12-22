@@ -378,14 +378,14 @@ export async function resolveInteractionPermissions(
   const viewerMessagingRestricted = !restrictionState.canMessage;
   if (viewerMessagingRestricted) safetyWarnings.push("viewer_messaging_restricted");
 
-  // ── PRIORITY 3b: Admin moderation actions against target ──────────────────
-  const modRows = await optList<{ action_type: string }>(
-    sc.from("moderation_actions")
-      .select("action_type")
-      .eq("target_user_id", targetUserId)
-      .limit(1) as unknown as Promise<{ data: { action_type: string }[] | null; error: any }>,
+  // ── PRIORITY 3b: A measure in force against target — not a row of the moderation log: one is written for a DISMISSED report too, and others must not see that there was a report
+  const measures = await optList<{ state: string; expires_at?: string | null }>(
+    sc.from("user_account_states")
+      .select("state, expires_at")
+      .eq("user_id", targetUserId)
+      .in("state", ["banned", "suspended", "restricted"]) as unknown as Promise<{ data: Array<{ state: string; expires_at?: string | null }> | null; error: any }>,
   );
-  if (modRows.length > 0) safetyWarnings.push("target_under_moderation");
+  if (measures.some((m) => isRestrictionRowInForce(m.expires_at, Date.now()))) safetyWarnings.push("target_under_moderation");
 
   // ── PRIORITY 4: Age restriction (Phase 2 table) ───────────────────────────
   const privSettings = await optQuery<{
@@ -657,7 +657,7 @@ export async function resolveInteractionPermissions(
         .select("user_id")
         .or(`and(user_id.eq.${targetUserId},other_id.eq.${viewerId}),and(user_id.eq.${viewerId},other_id.eq.${targetUserId})`)
         .limit(1)
-        .maybeSingle(),
+        .maybeSingle().then((r) => circleWithConsent(sc, viewerId, targetUserId, r)),
     ).then((r: any) => {
       if (r?.error) { noteContextFailure("circle_memberships", r.error); return false; }
       return Boolean(r?.data);
@@ -920,3 +920,5 @@ export function protectiveOnly(v: InteractionPermissions, degradedReads: readonl
   out["reasonCodes"] = [...v.reasonCodes, "restriction_state_unreadable"];
   return out as unknown as InteractionPermissions;
 }
+
+import { circleWithConsent } from "../lib/messagingPermissions.js";

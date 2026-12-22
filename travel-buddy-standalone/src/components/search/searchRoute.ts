@@ -5,6 +5,10 @@
  * re-exports it next to TypeIcon, and every surface imports it from there.
  */
 import type { UnifiedSearchResult } from '../../services/discovery.ts';
+import { savedPlacePath } from '../../lib/savedPlaceDestination.ts';
+
+type RoutableResult = Pick<UnifiedSearchResult, 'type' | 'id' | 'title'>
+  & Partial<Pick<UnifiedSearchResult, 'destinationRoute' | 'subtitle' | 'metadata'>>;
 
 /**
  * The word a language / interest / vibe row stands for, or null for any other
@@ -15,7 +19,7 @@ import type { UnifiedSearchResult } from '../../services/discovery.ts';
  * "This screen doesn't exist". There is no entity behind them; the useful
  * thing to do with "Spanish" or "Hiking" is to search for it.
  */
-export function taxonomySearchTerm(result: UnifiedSearchResult): string | null {
+export function taxonomySearchTerm(result: RoutableResult): string | null {
   const match = result.destinationRoute?.match(/^\/(?:language|interest|vibe)\/([^/?#]+)/);
   if (!match) return null;
   const title = result.title?.trim();
@@ -31,35 +35,48 @@ export function taxonomySearchTerm(result: UnifiedSearchResult): string | null {
  * Normalises backend destinationRoute values to actual Expo Router paths.
  *
  * - Travelers: /passport/:handle is valid — app/passport/[username].tsx exists.
- * - Buddies: override to /(rent-a-buddy)/buddy/:id (app/(rent-a-buddy)/buddy/[id].tsx).
- *   Backend emits /passport/:handle for buddies (same searchTravelers fn), but the
- *   dedicated buddy profile is at /(rent-a-buddy)/buddy/:id.
+ * - Buddies: open the public profile, which loads the Buddy listing by user ID.
  * - Places + hidden gems: /place/:id and /hidden-gem/:id → /gems/:id.
  * - Cities + countries: /city/:slug and /country/:slug → /destination/:slug.
  * - Stamps: /stamps/:slug (plural backend) → /stamp/:slug (singular app).
  * - Plans: /trip/:tripId/plan → /plan/:tripId (app/plan/[id].tsx, which opens the
  *   trip with its plan focused). There is no app/trip/[id]/plan screen.
  * - Languages, interests, vibes: /search?q=<word> (see taxonomySearchTerm).
- * - Circles: app only has a singleton /circle screen (no parameterised :id route,
- *   see circle.tsx comment line ~128). We pass `ownerId` as a query param to preserve
- *   entity identity in the URL for future use when a parameterised route is added.
+ * - Public Circle results open the owner's profile. The /circle screen is personal.
  * - All other routes (/event/:id, /trip/:id, /hashtag/:slug, /post/:id, …)
  *   pass through verbatim.
  */
-export function resolveRoute(result: UnifiedSearchResult): string | null {
-  const { destinationRoute, type, id } = result;
+export function resolveRoute(result: RoutableResult): string | null {
+  const { destinationRoute, type } = result;
   if (!destinationRoute) return null;
 
-  // Buddies → dedicated rent-a-buddy buddy profile page
+  // searchTravelers returns a user ID. The booking screen needs a separate
+  // rent_buddy_profiles.id, resolved by the public profile for eligible users.
   if (type === 'buddies') {
-    return `/(rent-a-buddy)/buddy/${id}`;
+    const profile = destinationRoute.match(/^\/passport\/([^/?#]+)$/);
+    if (profile) return `/u/${profile[1]}`;
+  }
+
+  // Both search surfaces receive saved rows. Check the wire identity before
+  // opening a library preview, including older raw provider IDs with slashes.
+  if (type === 'saved' || type === 'wishlist') {
+    const { id, metadata } = result;
+    if (!id || typeof id !== 'string') return null;
+    if (destinationRoute.startsWith('/gems/')) {
+      return destinationRoute === savedPlacePath(id, 'hidden_gem') ? destinationRoute : null;
+    }
+    if (destinationRoute.startsWith('/place/')) {
+      const snapshot = metadata?.fromSnapshot === true || destinationRoute.includes('?savedPlaceId=');
+      const path = savedPlacePath(id, 'place', snapshot ? { placeId: id } : undefined);
+      return path && (destinationRoute === '/place/' + id || destinationRoute === path) ? path : null;
+    }
   }
 
   // Places and hidden gems both land on /gems/:id, UNLESS the result carries a
   // livingPageId in its metadata — then it routes to the canonical Living
   // Destination Page at /place/:livingPageId instead.
   const hiddenGemMatch = destinationRoute.match(/^\/hidden-gem\/(.+)$/);
-  if (hiddenGemMatch) return `/gems/${hiddenGemMatch[1]}`;
+  if (hiddenGemMatch) return gemDetailRoute(hiddenGemMatch[1]);
 
   const placeMatch = destinationRoute.match(/^\/place\/(.+)$/);
   if (placeMatch) {
@@ -88,13 +105,20 @@ export function resolveRoute(result: UnifiedSearchResult): string | null {
 
   const countryMatch = destinationRoute.match(/^\/country\/(.+)$/);
   if (countryMatch) {
-    // For country results the country name is in result.title; fall back to
-    // humanising the slug (e.g. "philippines" → "Philippines") so toFsqCityKey
-    // can build the correct FSQ city key on the destination screen.
+    // A country keeps its KIND and its authoritative ISO code (the server's
+    // registry code, result.metadata.countryCode) in the URL, so the guide never
+    // has to guess "country or city?" from a slug — a synthetic city and the
+    // registry country of the same name no longer produce the same URL. The
+    // display name is result.title, or the humanised slug as a fallback.
     const country = result.title?.trim()
       || countryMatch[1].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-    const countrySuffix = country ? `?country=${encodeURIComponent(country)}` : '';
-    return `/destination/${countryMatch[1]}${countrySuffix}`;
+    const code = normaliseCountryCode(result.metadata?.countryCode);
+    const query = [
+      'kind=country',
+      code ? `cc=${code}` : '',
+      country ? `country=${encodeURIComponent(country)}` : '',
+    ].filter(Boolean).join('&');
+    return `/destination/${countryMatch[1]}?${query}`;
   }
 
   // Stamps: /stamps/:slug (plural backend) → /stamp/:slug (singular app file)
@@ -112,14 +136,56 @@ export function resolveRoute(result: UnifiedSearchResult): string | null {
   const term = taxonomySearchTerm(result);
   if (term) return `/search?q=${encodeURIComponent(term)}`;
 
-  // Circles: the app only has a singleton /circle screen (per-user, no :id param).
-  // Pass ownerId as a query param to preserve entity identity; a parameterised
-  // /circle/:id route can read this when it is eventually added.
-  if (destinationRoute.startsWith('/circle')) {
-    const circleIdMatch = destinationRoute.match(/^\/circle\/(.+)$/);
-    return circleIdMatch ? `/circle?ownerId=${circleIdMatch[1]}` : '/circle';
+  // Older results named the circle ID in the URL. Only owner metadata
+  // identifies a profile. Never mistake the circle ID for a user ID.
+  if (type === 'circles' && /^\/circle(?:\/|$)/.test(destinationRoute)) {
+    const owner = result.metadata?.ownerId;
+    return typeof owner === 'string' && /^[a-zA-Z0-9_-]+$/.test(owner)
+      ? `/u/${encodeURIComponent(owner)}` : null;
   }
 
   // All others: /passport/:handle, /event/:id, /trip/:id, /hashtag/:slug, /post/:id, …
   return destinationRoute;
+}
+
+/** Shared with the creation picker. Only the app route uses the plural name. */
+export function gemDetailRoute(id: string): string {
+  return `/gems/${id}`;
+}
+
+/** Exactly two ASCII letters → uppercase; anything else (arrays, labels, junk) → null. */
+export function normaliseCountryCode(v: unknown): string | null {
+  return typeof v === 'string' && /^[A-Za-z]{2}$/.test(v.trim()) ? v.trim().toUpperCase() : null;
+}
+
+export type DestinationTarget =
+  | { kind: 'city'; slug: string; name: string; country: string | null }
+  | { kind: 'country'; slug: string; name: string; countryCode: string | null };
+
+const one = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+function humanise(slug: string): string {
+  return slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
+ * The destination screen's route params → what to show. Only the exact value
+ * `kind=country` makes a country page; legacy links (no kind), unknown kinds,
+ * repeated/array params and malformed values stay a CITY page exactly as before
+ * — a matching label never promotes a city to a country. A country page with no
+ * valid code is returned as such (countryCode: null) so the screen can refuse to
+ * scope instead of widening to a city or the world.
+ */
+export function parseDestinationParams(p: { slug?: unknown; country?: unknown; kind?: unknown; cc?: unknown }): DestinationTarget {
+  const slug = one(p.slug) ?? '';
+  if (one(p.kind) === 'country' && !Array.isArray(p.kind)) {
+    const name = (one(p.country) ?? (slug ? humanise(slug) : 'Country')).slice(0, 80);
+    return { kind: 'country', slug, name, countryCode: normaliseCountryCode(p.cc) };
+  }
+  return {
+    kind: 'city',
+    slug,
+    name: slug ? humanise(slug) : 'Destination',
+    country: one(p.country),
+  };
 }

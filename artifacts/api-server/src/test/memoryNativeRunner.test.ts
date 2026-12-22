@@ -179,6 +179,7 @@ describe("Memory native runner fail-closed executable controls", () => {
   it("cleans credentials, database destinations, alternate runtimes and test filters", async () => {
     const body = `it("synthetic environment", () => {
       assert.equal(process.env.NODE_ENV, "test");
+      assert.equal(process.env.LC_ALL, "C");
       assert.equal(process.env.SUPABASE_URL, "http://127.0.0.1:9");
       assert.equal(process.env.EXPO_PUBLIC_SUPABASE_URL, "http://127.0.0.1:9");
       for (const key of ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ANON_KEY", "EXPO_PUBLIC_SUPABASE_ANON_KEY"]) assert.equal(process.env[key], "dummy");

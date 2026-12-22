@@ -33,7 +33,7 @@ the discovery roadmap (`docs/discovery/ROADMAP.md`), which records the owner rul
   chain lands as `save` instead of 404ing — but the tap is still overwritten, so the
   *transition* is still unrecoverable. And `report:discovery-serve-points` no longer reads the
   corpus through the mutable column at all: it selects by **`event_type IS NULL`** (#387,
-  `lib/discoveryServePointReport.ts:589#event_type`), because the old `outcome='impression'` filter
+  `lib/discoveryServePointReport.ts:591#event_type`), because the old `outcome='impression'` filter
   dropped every serve that converted — **differentially, against the serve points that rank.**
   Instruments have been moved off the mutable column; the column is unchanged.
 
@@ -91,7 +91,7 @@ merged **after** `cf43e560f` on the same day, so D3's pass could not have seen t
 
 1. **`/discovery/feed` has callers** (#382). Serve point 7 was implemented, instrumented and
    **called by nothing in the repository**, so it could never contribute a row. It now has two
-   callers (`components/discovery/DiscoveryEventPostsRail.tsx`, `ForYouTab.tsx:514#<DiscoveryEventPostsRail`). `01`'s
+   callers (`components/discovery/DiscoveryEventPostsRail.tsx`, `ForYouTab.tsx:522#<DiscoveryEventPostsRail`). `01`'s
    serve-point table said "no caller in the repo" and has been corrected.
 2. **The serve-point report's corpus predicate** (#387) — `event_type IS NULL`, not
    `outcome='impression'`; see the `04` entry above. **Consequence for anyone re-reading an old

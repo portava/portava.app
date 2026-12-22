@@ -1,4 +1,4 @@
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 /**
  * FAIL-OPEN unchecked reads — the account-deletion tombstone decision.
  *
@@ -72,6 +72,7 @@ function makeStub(opts: StubOpts = {}) {
       insert() { q._op = "insert"; return q; },
       upsert() { q._op = "upsert"; return q; },
       eq(c: string, v: any) { q._filters.push(["eq", c, v]); return q; },
+      is(c: string, v: any) { q._filters.push(["is", c, v]); return q; },
       neq(c: string, v: any) { q._filters.push(["neq", c, v]); return q; },
       not() { return q; },
       in() { return q; },
@@ -124,7 +125,8 @@ function makeStub(opts: StubOpts = {}) {
     _deletedPosts: deletedPosts,
     _tombstoned: tombstoned,
     from: (t: string) => builder(t),
-    rpc: async (fn: string, args: Record<string, unknown>) => {
+    async rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === 'erase_account_post') return accountPostFixture(this, rows, args);
       const receipt = authorize(fn, args);
       if (receipt) return receipt;
       if (fn === "tombstone_post") tombstoned.push(args.p_post_id as string);

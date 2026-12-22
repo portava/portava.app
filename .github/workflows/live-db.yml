@@ -783,6 +783,12 @@ jobs:
           set -euo pipefail
           pnpm install --frozen-lockfile
 
+      - name: Read sanctioned CI backup inventory for release review
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'rumazi/master-v2-upgrade' && github.event.pull_request.head.repo.full_name == github.repository && steps.install.outcome == 'success' }}
+        run: |
+          node --test .github/scripts/ci-backup-summary.test.mjs
+          node .github/scripts/ci-backup-inventory.mjs
+
       # ── APPLY ────────────────────────────────────────────────────────────
       #
       # Dry run on EVERY ref, including pull requests. Writes nothing: it reads

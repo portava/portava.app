@@ -1,3 +1,4 @@
+import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Alert, Modal,
@@ -12,14 +13,25 @@ import {
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, shadow, layout, avatar, dot, icon } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
+import { ServiceReceiptPanel } from '../../../src/components/rentabuddy/ServiceReceiptPanel';
+import { ApproachPanel } from '../../../src/components/rentabuddy/ApproachPanel';
+import { ServicePlanPanel } from '../../../src/components/rentabuddy/ServicePlanPanel';
+import { LateRescuePanel } from '../../../src/components/rentabuddy/LateRescuePanel';
+import { BookingRecoveryOptions } from '../../../src/components/rentabuddy/BookingRecoveryOptions';
 import { Stamp } from '../../../src/components/ui';
-import { getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
+import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
+import { noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { disputeErrorMessage } from '../../../src/lib/disputeErrorMessage';
+import { buddyCancelledPaymentText, buddyPaymentSettled } from '../../../src/lib/buddyCancelledPayment';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
 import { formatDisplayDate, fromISODate, fromHHmm, formatDisplayTime, toISODate } from '../../../src/lib/dateTime/formatters';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlainBottomInset } from '../../../src/hooks/useBottomInset';
+import { useOneAtATime } from '../../../src/hooks/useOneAtATime';
+import { OfflineMeetingCard } from '../../../src/components/rentBuddy/OfflineMeetingCard';
+import { updateMeetingCard, forgetMeetingCard } from '../../../src/services/rabMeetingCard';
+import { SessionAgendaEditor } from '../../../src/components/rentBuddy/SessionAgendaEditor';
 import { useSession } from '../../../src/context/SessionContext';
 import { BookingLifecyclePanel } from '../../../src/components/rentabuddy/BookingLifecyclePanel';
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
@@ -89,7 +101,7 @@ function BuddySummaryRow({ buddyId, city }: { buddyId: string; city: string }) {
   );
 }
 
-function MeetupBlock({ city }: { city: string }) {
+function MeetupBlock({ city, meetingPlace }: { city: string; meetingPlace?: string }) {
   return (
     <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
       <Text style={styles.sectionHeading}>Meetup plan</Text>
@@ -98,10 +110,10 @@ function MeetupBlock({ city }: { city: string }) {
       <View style={map.comingSoon}>
         <MapPin size={20} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={map.comingSoonLabel}>Map — coming soon</Text>
-          <Text style={map.comingSoonCity}>{city} · Public meetup zone</Text>
+          <Text style={map.comingSoonLabel}>{meetingPlace ? 'Agreed public meeting place' : 'Map — coming soon'}</Text>
+          <Text style={map.comingSoonCity}>{meetingPlace ?? city}</Text>
           <Text style={map.comingSoonHint}>
-            Interactive map is on the roadmap. Your Buddy will confirm the exact public meeting spot after booking.
+            {meetingPlace ? city : 'Your Buddy will confirm the exact public meeting spot after booking.'}
           </Text>
         </View>
       </View>
@@ -280,7 +292,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
   );
 }
 
-function CancelModal({ visible, onClose, onConfirm }: { visible: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
+function CancelModal({ visible, payer, onClose, onConfirm }: { visible: boolean; payer: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
   const [reason, setReason] = useState('');
   return (
     <Modal visible={visible} transparent animationType="slide">
@@ -288,7 +300,7 @@ function CancelModal({ visible, onClose, onConfirm }: { visible: boolean; onClos
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>Cancel booking?</Text>
-          <Text style={modal.sub}>This cannot be undone. Cancellation fees may apply per policy.</Text>
+          <Text style={modal.sub}>We also ask the payment provider to stop any payment that is still open. Until the provider confirms that, a payment that was already started may still go through. {payer ? 'If you cancel before the service starts, any payment collected through the app qualifies for a full refund. Money taken after you cancel is returned automatically. For money you paid before, ask for a refund on this page after you cancel.' : 'The traveler qualifies for a full refund of any payment collected through the app. It is returned without a request, whenever it was paid. If a refund of it failed or the payment was disputed, our support team checks it first.'}</Text>
           <TextInput
             style={modal.input}
             value={reason}
@@ -334,7 +346,7 @@ function DisputeModal({ visible, submitting, onClose, onConfirm }: {
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>Open a dispute?</Text>
-          <Text style={modal.sub}>Our team will review the booking. Pick the reason that fits best.</Text>
+          <Text style={modal.sub}>This marks the booking as disputed. Pick the reason that fits best.</Text>
           {DISPUTE_REASONS.map(opt => (
             <Pressable
               key={opt.value}
@@ -380,9 +392,20 @@ const disputeStyles = StyleSheet.create({
 });
 
 export default function BookingDetail() {
+  const {userId}=useSession();
+  const {id}=useLocalSearchParams<{id:string}>();
+  return <BookingForViewer key={[userId,id].join('/')} />;
+}
+/** The statuses this page offers "Cancel booking" for. */
+function cancellable(booking: BuddyBooking): boolean {
+  return ['pending', 'requested', 'confirmed', 'scheduled'].includes(booking.status); // the server's CANCELLABLE_STATUSES (a rebook is pending)
+}
+function BookingForViewer() {
   const insets = useSafeAreaInsets();
   const plainInset = usePlainBottomInset();
-  const { id, fromCheckout } = useLocalSearchParams<{ id: string; fromCheckout?: string }>();
+  const { id, fromCheckout, intent } = useLocalSearchParams<{ id: string; fromCheckout?: string; intent?: string }>();
+  const [planManagedBooking, setPlanManagedBooking] = useState<string|null>(null);
+  const [confirmingOffer, setConfirmingOffer] = useState(false);
   const [booking, setBooking] = useState<BuddyBooking | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -399,20 +422,48 @@ export default function BookingDetail() {
   const [disputeSubmitting, setDisputeSubmitting] = useState(false);
   const [blockedRanges, setBlockedRanges] = useState<BuddyBlockedRange[]>([]);
 
-  const load = useCallback(async () => {
+  const reads=useRef(0);
+  const cancelOnce=useOneAtATime(), disputeOnce=useOneAtATime(), addTimeOnce=useOneAtATime(), rebookOnce=useOneAtATime(); // a slow one must not swallow the others
+  const [offline,setOffline]=useState(false);
+  const [cardNotice,setCardNotice]=useState('');
+  const load = useCallback(async (saveCard=false): Promise<BuddyBooking | undefined> => {
+    const generation=++reads.current;
+    setOffline(false);
     setLoading(true); setError(null); setLoadGate(null);
     const res = await getBooking(id);
+    if(generation!==reads.current)return;
     setLoading(false);
     if (!res.ok) {
+      setBooking(null);
+      setOffline(res.transportFailed===true);
+      if(userId && !res.transportFailed && (res.gate || [401,403,404,410].includes(res.httpStatus??0) || ['forbidden','not_found','unauthorized','feature_disabled'].includes(res.error)))
+        void forgetMeetingCard(userId,id).catch(()=>{});
       const g = describeGateRefusal(res.error, res.gate);
       if (g) { setLoadGate(g); return; }
       setError(bookingErrorCopy(res.error, "Couldn't load this booking."));
       return;
     }
     setBooking(res.data.booking);
-  }, [id]);
+    if(userId && res.data.booking) {
+      const saved=await updateMeetingCard(userId,res.data.booking,saveCard===true).catch(()=>false);
+      if(generation===reads.current && saveCard===true)setCardNotice(saved?'Meeting card saved on this device.':'Meeting card could not be saved.');
+    } else if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
+    return res.data.booking ?? undefined;
+  }, [id,userId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); return ()=>{reads.current++;}; }, [load]);
+
+  // `intent=cancel` (Live Pulse's "Cancel" on a pending request) opens this
+  // page's own "Cancel booking?" confirmation once the booking has loaded, so
+  // the button does what it says and nothing is cancelled until the traveller
+  // confirms here. A booking this page would not offer to cancel says so.
+  const cancelArrival = useRef(intent === 'cancel');
+  useEffect(() => {
+    if (!cancelArrival.current || !booking || booking.id !== id) return;
+    cancelArrival.current = false;
+    if (cancellable(booking)) setCancelVisible(true);
+    else Alert.alert('Cannot cancel this booking', 'This booking can no longer be cancelled. Its current status is shown on this page.');
+  }, [booking, id]);
 
   // Auto-dismiss the post-checkout confirmation banner after 4 seconds.
   useEffect(() => {
@@ -434,17 +485,31 @@ export default function BookingDetail() {
 
   const blockedDates = React.useMemo(() => expandBlockedRanges(blockedRanges), [blockedRanges]);
 
+  /** The server may have done it, so it is not called a failure: the booking is read again and shows what is true. */
+  const unanswered = async (res: Parameters<typeof noReply>[0]) => {
+    if (!noReply(res)) return false;
+    Alert.alert('No reply yet', 'It may have gone through. Check this booking before you try again.');
+    await load();
+    return true;
+  };
+
+  const askForRefund = () => router.push({ pathname: '/(rent-a-buddy)/refund-request' as any, params: { bookingId: id } });
   const handleCancel = async (reason: string) => {
     if (!booking) return;
     setCancelling(true);
-    const res = await cancelBooking(booking.id, reason);
+    const res = booking.quoteVersion && booking.viewerIsTraveler===false
+      ? await appointmentAction(booking,booking.status==='requested' ? 'withdraw' : 'release')
+      : await cancelBooking(booking.id, reason);
     setCancelling(false);
     setCancelVisible(false);
     if (res.ok) {
-      setBooking(prev => prev ? { ...prev, status: 'cancelled' } : prev);
-      Alert.alert('Booking cancelled', 'Your booking has been cancelled.');
-    } else {
+      if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
+      const fresh = await load(); // read after the cancellation was answered, so it is the later word on the payment
+      const payment = fresh ? fresh.cancelledPayment : (res.data as { payment?: unknown } | undefined)?.payment, told = buddyCancelledPaymentText(payment), said = ['Your booking has been cancelled.', told].filter(Boolean).join(' ');
+      if (told && !buddyPaymentSettled(payment)) Alert.alert('Booking cancelled', said, [{ text: 'OK' }, { text: 'Ask for a refund', onPress: askForRefund }]); else Alert.alert('Booking cancelled', said);
+    } else if (!await unanswered(res)) {
       Alert.alert('Error', bookingErrorCopy(res.error));
+      if (res.error === 'invalid_transition') await load(); // it moved without us: an earlier reply may have been lost
     }
   };
 
@@ -455,29 +520,34 @@ export default function BookingDetail() {
     setDisputeSubmitting(false);
     setDisputeVisible(false);
     if (res.ok) {
+      if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
       setBooking(prev => prev ? { ...prev, status: 'disputed' } : prev);
-      Alert.alert('Dispute opened', 'Our team will review this booking and follow up with you.');
+      Alert.alert('Dispute opened', 'This booking is now marked as disputed.');
     } else if (res.error === 'no_show_in_progress') {
       Alert.alert(
         'No-show report already open',
         'A no-show report is already open — it will escalate to a dispute automatically.',
       );
-    } else {
+    } else if (!await unanswered(res)) {
       Alert.alert('Could not open dispute', disputeErrorMessage(res.error));
     }
   };
 
   if (loading) return <TravelLoadingState label="Loading booking…" />;
   if (loadGate) return <RabGateRefusalState refusal={loadGate} onRetry={load} />;
-  if (error || !booking) return <TravelErrorState title="Couldn't load booking" sub={error ?? undefined} onRetry={load} />;
+  if (error || !booking) return <View style={{flex:1}}>
+    {offline && <OfflineMeetingCard bookingId={id}/>}
+    <TravelErrorState title="Couldn't load booking" sub={error ?? undefined} onRetry={()=>void load()} />
+  </View>;
 
-  const party = bookingParty(booking, userId);
+  const party = bookingParty(booking, userId), payer = booking.viewerIsTraveler ?? party === 'traveler';
   const isActive = booking.status === 'in_progress';
   const isCompleted = booking.status === 'completed';
-  const isCancellable = booking.status === 'requested' || booking.status === 'scheduled';
-  const cashBalance = Math.round(booking.totalUsd * 0.7);
-  const deposit = Math.round(booking.totalUsd * 0.3);
-  const serviceFee = Math.round(booking.totalUsd * 0.12);
+  const isCancellable = cancellable(booking);
+  const cancelledPayment = buddyCancelledPaymentText(booking.cancelledPayment, booking.moneyBack);
+  const cashBalance = booking.cashBalanceUsd ?? 0;
+  const cashReminder = !booking.settlementHold && cashBalance > 0 && ['scheduled', 'confirmed', 'in_progress'].includes(booking.status)
+    && !booking.cashBalanceConfirmedByBuddy && !booking.cashBalanceConfirmedByTraveler;
 
   return (
     <View style={styles.page}>
@@ -493,7 +563,7 @@ export default function BookingDetail() {
       {confirmBannerVisible && (
         <View style={styles.confirmBanner}>
           <CheckCircle size={16} color={color.success} />
-          <Text style={styles.confirmBannerText}>Request sent! Waiting for your Buddy to confirm.</Text>
+          <Text style={styles.confirmBannerText}>Booking request sent.</Text>
           <Pressable onPress={() => setConfirmBannerVisible(false)} hitSlop={8}>
             <X size={14} color={color.success} />
           </Pressable>
@@ -534,17 +604,62 @@ export default function BookingDetail() {
           <Stamp label={booking.category} tone="deep" rotate={0} />
         </View>
 
+        {!!booking.quoteVersion&&['scheduled','confirmed'].includes(booking.status)&&<ApproachPanel key={booking.id} booking={booking}/>}
         {/* Meetup plan: map placeholder + route steps */}
-        <MeetupBlock city={booking.city} />
+        <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} />
+        {booking.quoteVersion ? (
+          <View style={{ paddingHorizontal: space.lg }}>
+            {booking.status === 'requested' && <Text>{booking.quoteRetired ? 'Offer changed. Review a fresh offer to continue.' : booking.buddyAccepted ? 'Buddy accepted this offer' : 'Waiting for Buddy acceptance'}</Text>}
+            <Text>{booking.bookingDate} · {booking.startTime} {booking.timeZone} · {booking.groupSize} travelers · USD {booking.totalUsd.toFixed(2)}</Text>
+            {booking.settlementTerms && <View>
+              <Text>Tip for the Buddy on this booking · USD {(booking.settlementTerms.tipMinor/100).toFixed(2)}</Text>
+              {booking.settlementTerms.milestones.map(m=><Text key={m.id}>{m.label} · USD {(m.amountMinor/100).toFixed(2)}</Text>)}
+            </View>}
+            {booking.startsAt && <Text>{new Date(booking.startsAt).toUTCString()}</Text>}
+            {booking.status === 'requested' && booking.quoteExpiresAt && <Text>Offer expires {new Date(booking.quoteExpiresAt).toLocaleString()}</Text>}
+            {booking.status === 'requested' && booking.viewerIsTraveler && booking.buddyAccepted && !booking.quoteRetired && planManagedBooking!==booking.id && (
+              <Pressable accessibilityRole="button" disabled={confirmingOffer} style={styles.actionBtn}
+                onPress={async () => {
+                  if (confirmingOffer) return;
+                  setConfirmingOffer(true);
+                  try {
+                    const result = await appointmentAction(booking, 'confirm');
+                    if (!result.ok) Alert.alert('Appointment needs review', bookingErrorCopy(result.error));
+                    await load();
+                  } finally { setConfirmingOffer(false); }
+                }}>
+                <Text>{confirmingOffer ? 'Confirming…' : 'Confirm appointment'}</Text>
+              </Pressable>
+            )}
+          </View>
+        ) : null}
+
+        {booking.quoteVersion && booking.viewerIsTraveler && (
+          <BookingRecoveryOptions key={[booking.id, booking.status, booking.quoteVersion, booking.generation].join('/')}
+            booking={booking} reload={load} />
+        )}
+
+        {booking.quoteVersion && booking.viewerIsTraveler !== undefined && ['scheduled','confirmed','cancelled','cancelled_by_buddy','in_progress'].includes(booking.status) && (
+          <LateRescuePanel key={booking.id + '/' + booking.generation + '/' + booking.status} booking={booking} reload={load} />
+        )}
+
+        {!!booking.quoteVersion && !booking.quoteRetired && ['scheduled','confirmed','in_progress'].includes(booking.status) && <View style={{padding:16}}>
+          <Pressable accessibilityRole="button" onPress={()=>void load(true)}><Text>Save as my offline meeting card</Text></Pressable>
+          <Text>{cardNotice || 'Stores the latest selected meeting on this device for up to 24 hours.'}</Text>
+        </View>}
+        {['confirmed','scheduled','in_progress'].includes(booking.status) &&
+          <SessionAgendaEditor key={[userId,booking.id,booking.generation].join('/')} id={booking.id} />}
+        {booking.quoteVersion && <ServicePlanPanel key={booking.id+'/'+booking.status} booking={booking} reload={load} onManaged={setPlanManagedBooking}/>}
+        {booking.settlementHold && <Text style={{paddingHorizontal:space.lg}}>Payment is on hold. The original quote and any collected amount remain on your receipt.</Text>}
 
         {/* Cash balance reminder */}
-        {cashBalance > 0 && booking.status !== 'cancelled' && (
+        {cashReminder && (
           <View style={[styles.cashBanner, { marginHorizontal: space.lg, marginTop: space.md }]}>
             <AlertTriangle size={16} color={color.warn} />
             <View style={{ flex: 1 }}>
               <Text style={styles.cashTitle}>Cash balance reminder</Text>
               <Text style={styles.cashSub}>
-                ${cashBalance} is due in cash to your Buddy at the end of the meetup. Keep exact change if possible.
+                ${cashBalance.toFixed(2)} is due in cash to your Buddy at the end of the meetup. Keep exact change if possible.
               </Text>
             </View>
           </View>
@@ -555,34 +670,27 @@ export default function BookingDetail() {
           <Text style={styles.sectionHeading}>Payment summary</Text>
           <TravelCard style={{ marginTop: space.sm }}>
             <View style={styles.priceRow}>
-              <Text style={styles.priceKey}>Subtotal</Text>
-              <Text style={styles.priceVal}>${booking.totalUsd}</Text>
+              <Text style={styles.priceKey}>Booking total</Text>
+              <Text style={styles.priceVal}>USD {booking.totalUsd.toFixed(2)}</Text>
             </View>
-            <View style={styles.priceRow}>
-              <Text style={styles.priceKey}>Deposit</Text>
-              <Text style={styles.priceVal}>${deposit}</Text>
-            </View>
-            <View style={styles.priceRow}>
-              <Text style={styles.priceKey}>Service fee</Text>
-              <Text style={styles.priceVal}>${serviceFee}</Text>
-            </View>
-            {cashBalance > 0 && (
+            {!booking.settlementHold && cashBalance > 0 && (
               <View style={styles.priceRow}>
-                <Text style={[styles.priceKey, { color: color.warn }]}>Cash to Buddy</Text>
-                <Text style={[styles.priceVal, { color: color.warn }]}>${cashBalance}</Text>
+                <Text style={[styles.priceKey, { color: color.warn }]}>Cash portion of total</Text>
+                <Text style={[styles.priceVal, { color: color.warn }]}>USD {cashBalance.toFixed(2)}</Text>
               </View>
             )}
           </TravelCard>
+          {cancelledPayment && <Text accessibilityRole={buddyPaymentSettled(booking.cancelledPayment) ? undefined : 'alert'} style={{ ...t.small, color: buddyPaymentSettled(booking.cancelledPayment) ? color.mute : color.warn, marginTop: space.sm }}>{cancelledPayment}</Text>}
           <View style={styles.paymentDisclosure}>
             <Info size={12} color={color.deep} />
             <Text style={styles.paymentDisclosureText}>
-              No payment is charged through the app. Payment is agreed directly with your Buddy after booking confirmation.
+              This summary shows the agreed price. Your payment receipt records any amount collected.
             </Text>
           </View>
         </View>
 
         {/* Safety panel */}
-        {(isActive || booking.status === 'scheduled') && (
+        {(isActive || booking.status === 'scheduled' || booking.status === 'confirmed') && (
           <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
             <SafetyPanel
               open={safetyOpen || isActive}
@@ -639,7 +747,7 @@ export default function BookingDetail() {
             </Pressable>
           )}
 
-          {(isActive || booking.status === 'scheduled') && (
+          {!booking.quoteVersion && (isActive || booking.status === 'scheduled') && (
             <Pressable
               style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => setAddTimeVisible(true)}
@@ -684,15 +792,15 @@ export default function BookingDetail() {
             </View>
           ) : null}
 
+          {booking.experienceReceipt&&<ProductTerms title="Purchased experience" value={booking.experienceReceipt}/>}
+          {booking.gapReceipt&&booking.viewerIsTraveler&&['cancelled','cancelled_by_buddy','cancelled_by_traveler'].includes(booking.status)&&<Pressable style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'gaps',recovery:booking.id}} as any)}><Text>Preview brief for a replacement outing</Text></Pressable>}
+          {booking.gapReceipt&&<ProductTerms title="Accepted outing" value={booking.gapReceipt}/>}
+          {booking.quoteVersion&&['scheduled','confirmed','in_progress','completed'].includes(booking.status)&&<Pressable style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'introductions',booking:booking.id}} as any)}><Text>{booking.viewerIsTraveler?'Request a Buddy recommendation':'Traveler-requested referrals'}</Text></Pressable>}
+          {booking.status==='completed'&&booking.viewerIsTraveler&&(booking.gapReceipt||booking.pilotFeedbackEligible)&&<Pressable style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'feedback',booking:booking.id}} as any)}><Text>Share optional outing feedback</Text></Pressable>}
+          {['completed','completed_pending_traveler_confirmation','disputed'].includes(booking.status) &&
+            <ServiceReceiptPanel key={booking.id} bookingId={booking.id}/>}
           {isCompleted && (
             <>
-              <Pressable
-                style={({ pressed }) => [styles.actionBtn, styles.actionBtnSignal, pressed && { opacity: layout.pressedOpacity }]}
-                onPress={() => router.push({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: id } })}
-              >
-                <Star size={16} color={color.onInk} />
-                <Text style={styles.actionBtnTextPrimary}>Leave a review</Text>
-              </Pressable>
               <Pressable
                 style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => setRebookVisible(true)}
@@ -728,6 +836,11 @@ export default function BookingDetail() {
             </Pressable>
           )}
 
+          {payer && !['pending', 'requested', 'declined', 'expired'].includes(booking.status) && (
+            <Pressable accessibilityRole="button" style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]} onPress={askForRefund}>
+              <Text style={styles.actionBtnText}>Ask for a refund</Text>
+            </Pressable>
+          )}
           {isCancellable && (
             <Pressable
               style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
@@ -743,37 +856,46 @@ export default function BookingDetail() {
       <AddTimeModal
         visible={addTimeVisible}
         onClose={() => setAddTimeVisible(false)}
-        onAdd={async (h) => {
+        onAdd={(h) => void addTimeOnce(async () => {
           const res = await addExtraTime(id as string, h);
           if (res.ok) {
             setBooking(prev => prev ? { ...prev, durationH: res.data?.newDurationH ?? prev.durationH + h } : prev);
             Alert.alert('Time added', `${h} hour${h !== 1 ? 's' : ''} added to your session.`);
-          } else {
+          } else if (!await unanswered(res)) {
             Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time'));
           }
-        }}
+        })}
       />
 
       <DisputeModal
         visible={disputeVisible}
         submitting={disputeSubmitting}
         onClose={() => setDisputeVisible(false)}
-        onConfirm={handleDispute}
+        onConfirm={(reason) => void disputeOnce(() => handleDispute(reason))}
       />
 
       <CancelModal
-        visible={cancelVisible}
+        visible={cancelVisible} payer={payer}
         onClose={() => setCancelVisible(false)}
-        onConfirm={handleCancel}
+        onConfirm={(reason) => void cancelOnce(() => handleCancel(reason))}
       />
 
       <RebookModal
         visible={rebookVisible}
         disabledDates={blockedDates}
         onClose={() => setRebookVisible(false)}
-        onRebook={async (date, time) => {
+        onRebook={(date, time) => void rebookOnce(async () => {
+          if(booking.quoteVersion) {
+            setRebookVisible(false);
+            router.push({pathname:'/(rent-a-buddy)/checkout' as any,params:{buddyId:booking.buddyId,exactDate:date,exactTime:time,
+              exactDuration:String(booking.durationH*3600),exactParty:String(booking.groupSize),exactService:booking.category,
+              timezone:booking.timeZone,publicPlace:booking.meetingPlace}});
+            return;
+          }
           const res = await rebookBooking(id as string, { bookingDate: date, startTime: time });
-          if (!res.ok) {
+          if (!res.ok && noReply(res)) {
+            Alert.alert('No reply yet', 'Your request may have been sent. Check your bookings before you send it again.');
+          } else if (!res.ok) {
             // /api/buddy-bookings/:id/rebook is rewritten to the KYC-gated
             // /rent-a-buddy/bookings/:id/rebook, so this path can answer 503
             // verification_unavailable while Rent a Buddy is closed. An Alert
@@ -792,7 +914,7 @@ export default function BookingDetail() {
           } else {
             Alert.alert('Could not rebook', 'Please try again.');
           }
-        }}
+        })}
       />
     </View>
   );

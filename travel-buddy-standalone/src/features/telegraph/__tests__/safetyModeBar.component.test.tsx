@@ -218,7 +218,13 @@ describe('the conversation screen mounts the bar above the rail and wires it', (
     // the unsolicited AI suggestion tray.
     expect(line).toContain('onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)}');
     expect(line).not.toContain('setRailCollapsed');
-    expect(dm).toContain("{id && !hideAiSuggestions && !safetyQuiet && dataSaver.mayLoad('ai') && (");
+    expect(dm).toContain("const canSuggest = isAcceptedMember && !treatAsE2eeForEdit(conversationProjection)");
+    expect(dm).toContain("&& !hideAiSuggestions && !safetyQuiet && dataSaver.mayLoad('ai')");
+    expect(dm).toContain("&& !isDmBlocked && !checkingBlocks && !loadFailed;");
+    expect(dm).toMatch(/\{id && canSuggest && \(\s*<TelegraphSuggestionTray/);
+    expect(dm).toContain("messageId={suggestionMessageId}");
+    expect(dm).not.toContain("lastSentMessage={lastSentMessage}");
+    expect(dm).toMatch(/res\?\.ok && res\.data\?\.threadId === id && res\.data\.senderId === userId && !res\.data\.deleted\s*&& activeRoute\.current && canSuggest && telegraphHeader\.isCurrent\(\)\) \{\s*setSuggestionMessageId\(res\.data\.id\)/);
     expect(line.indexOf('<SafetyModeBar ')).toBeLessThan(line.indexOf('<SharedContextRail '));
   });
 });

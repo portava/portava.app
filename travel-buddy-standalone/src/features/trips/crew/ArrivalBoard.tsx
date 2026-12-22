@@ -100,7 +100,7 @@ function ArrivalRow({ row, member }: { row: ArrivalRow; member?: CrewMemberCard 
     <View style={s.row}>
       <View style={s.rowLeft}>
         {member ? (
-          <UserIdentityLink
+          <UserIdentityLink groupIdentityText
             userId={member.userId}
             handle={member.handle ?? null}
             style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}
@@ -119,7 +119,7 @@ function ArrivalRow({ row, member }: { row: ArrivalRow; member?: CrewMemberCard 
             </View>
           </UserIdentityLink>
         ) : (
-          <UserIdentityLink
+          <UserIdentityLink groupIdentityText
             userId={row.userId}
             handle={row.handle ?? null}
             style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}

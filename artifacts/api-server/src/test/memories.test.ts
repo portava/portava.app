@@ -1,3 +1,4 @@
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { memoryEditFixture } from './helpers/memoryEditFixture.js';
 import { makeKernelRpc } from './memoryCommandKernelFake.js';
 import { memoryItemWriterFake } from "./helpers/memoryItemWriterFake.js";
@@ -276,28 +277,28 @@ async function get(base: string, path: string, tok?: string) {
   const hdrs: Record<string, string> = { connection: "close" };
   if (tok) hdrs["Authorization"] = tok;
   const res = await fetch(`${base}${path}`, { headers: hdrs });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function post(base: string, path: string, tok?: string, body?: unknown) {
   const hdrs: Record<string, string> = { "Content-Type": "application/json", connection: "close" };
   if (tok) hdrs["Authorization"] = tok;
   const res = await fetch(`${base}${path}`, { method: "POST", headers: hdrs, body: body !== undefined ? JSON.stringify(body) : undefined });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function patch(base: string, path: string, tok?: string, body?: unknown) {
   const hdrs: Record<string, string> = { "Content-Type": "application/json", connection: "close" };
   if (tok) hdrs["Authorization"] = tok;
   const res = await fetch(`${base}${path}`, { method: "PATCH", headers: hdrs, body: body !== undefined ? JSON.stringify(body) : undefined });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function del(base: string, path: string, tok?: string) {
   const hdrs: Record<string, string> = { connection: "close" };
   if (tok) hdrs["Authorization"] = tok;
   const res = await fetch(`${base}${path}`, { method: "DELETE", headers: hdrs });
-  return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) };
+  return { status: res.status, body: res.status === 204 ? null : jsonObject(await res.json()) };
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -316,7 +317,7 @@ describe("GET /api/memories/:id", () => {
     try {
       const { status, body } = await get(app.baseUrl, `/api/memories/${MEM_ID}`, auth("owner-tok"));
       assert.equal(status, 200);
-      assert.ok(body?.memory?.id === MEM_ID);
+      assert.ok(jsonObject(body.memory).id === MEM_ID);
     } finally { await app.close(); }
   });
 
@@ -387,14 +388,14 @@ describe("GET /api/memories/:id", () => {
       // Owner sees their own audience lists.
       const owner = await get(app.baseUrl, `/api/memories/${MEM_ID}`, auth("owner-tok"));
       assert.equal(owner.status, 200);
-      assert.deepEqual(owner.body.memory.hiddenUserIds, ["99999999-9999-4999-8999-000000000001"]);
-      assert.deepEqual(owner.body.memory.allowedUserIds, ["88888888-8888-4888-8888-000000000002"]);
+      assert.deepEqual(jsonObject(owner.body.memory).hiddenUserIds, ["99999999-9999-4999-8999-000000000001"]);
+      assert.deepEqual(jsonObject(owner.body.memory).allowedUserIds, ["88888888-8888-4888-8888-000000000002"]);
 
       // A stranger reading the same public memory must NOT learn who was hidden.
       const stranger = await get(app.baseUrl, `/api/memories/${MEM_ID}`, auth("stranger-tok"));
       assert.equal(stranger.status, 200);
-      assert.equal(stranger.body.memory.hiddenUserIds, undefined, "hidden list must not leak to a non-owner");
-      assert.equal(stranger.body.memory.allowedUserIds, undefined, "allow list must not leak to a non-owner");
+      assert.equal(jsonObject(stranger.body.memory).hiddenUserIds, undefined, "hidden list must not leak to a non-owner");
+      assert.equal(jsonObject(stranger.body.memory).allowedUserIds, undefined, "allow list must not leak to a non-owner");
     } finally { await app.close(); }
   });
 });
@@ -415,7 +416,7 @@ describe("POST /api/memories", () => {
         title: "New memory", caption: "A caption", visibility: "public",
       });
       assert.equal(status, 201);
-      assert.ok(body?.memory?.title === "New memory");
+      assert.ok(jsonObject(body.memory).title === "New memory");
     } finally { await app.close(); }
   });
 
@@ -452,7 +453,7 @@ describe("PATCH /api/memories/:id", () => {
     try {
       const { status, body } = await patch(app.baseUrl, `/api/memories/${MEM_ID}`, auth("owner-tok"), memoryEditFixture(app.state.memories[0], { title: "Updated title" }));
       assert.equal(status, 200);
-      assert.ok(body?.memory?.title === "Updated title");
+      assert.ok(jsonObject(body.memory).title === "Updated title");
     } finally { await app.close(); }
   });
 
@@ -575,7 +576,7 @@ describe("POST /api/memories/:id/items", () => {
         mediaUrl: "https://example.com/new.jpg", mediaType: "image/jpeg", position: 1,
       });
       assert.equal(status, 201);
-      assert.ok(body?.item?.mediaUrl === "https://example.com/new.jpg");
+      assert.ok(jsonObject(body.item).mediaUrl === "https://example.com/new.jpg");
     } finally { await app.close(); }
   });
 
@@ -664,8 +665,8 @@ describe("POST /api/trips/:tripId/memory", () => {
     try {
       const { status, body } = await post(app.baseUrl, `/api/trips/${TRIP_ID}/memory`, auth("owner-tok"));
       assert.equal(status, 201);
-      assert.ok(body?.memory?.tripId === TRIP_ID);
-      assert.ok(body?.memory?.state === "draft");
+      assert.ok(jsonObject(body.memory).tripId === TRIP_ID);
+      assert.ok(jsonObject(body.memory).state === "draft");
       assert.ok(typeof body?.taggedCount === "number");
     } finally { await app.close(); }
   });
@@ -732,7 +733,7 @@ describe("GET /api/memories (discovery)", () => {
     try {
       const { status, body } = await get(app.baseUrl, "/api/memories", auth("stranger-tok"));
       assert.equal(status, 200);
-      const ids = (body?.memories ?? []).map((m: any) => m.id);
+      const ids = jsonRows(body.memories).map((m: any) => m.id);
       assert.ok(ids.includes(MEM_ID), "public memory should appear");
       assert.ok(!ids.includes("44444444-4444-4444-4444-444444444444"), "private memory should NOT appear");
     } finally { await app.close(); }
@@ -763,8 +764,8 @@ describe("GET /api/trips/:tripId/memory", () => {
     try {
       const { status, body } = await get(app.baseUrl, `/api/trips/${TRIP_ID}/memory`, auth("owner-tok"));
       assert.equal(status, 200);
-      assert.equal(body?.memory?.id, MEM_ID);
-      assert.equal(body?.memory?.tripId, TRIP_ID);
+      assert.equal(jsonObject(body.memory).id, MEM_ID);
+      assert.equal(jsonObject(body.memory).tripId, TRIP_ID);
     } finally { await app.close(); }
   });
 
@@ -773,7 +774,7 @@ describe("GET /api/trips/:tripId/memory", () => {
     try {
       const { status, body } = await get(app.baseUrl, `/api/trips/${TRIP_ID}/memory`, auth("stranger-tok"));
       assert.equal(status, 200);
-      assert.equal(body?.memory?.id, MEM_ID);
+      assert.equal(jsonObject(body.memory).id, MEM_ID);
     } finally { await app.close(); }
   });
 
@@ -1042,8 +1043,8 @@ interface TagView {
   name: string | null;
   handle: string | null;
 }
-interface MemoryReadBody { memory: { tags: TagView[]; anonymousParticipants: number } }
-interface TagsListBody { tags: TagView[]; anonymousParticipants: number }
+type MemoryReadBody = { memory: { tags: TagView[]; anonymousParticipants: number } }
+type TagsListBody = { tags: TagView[]; anonymousParticipants: number }
 
 describe("§10 person visibility ladder — GET /api/memories/:id", () => {
   it("a stranger gets no id for a participant who has not consented, and a count instead", async () => {

@@ -152,3 +152,7 @@ describe("3727: trip_plan_item_audience, the selection arm and the client never-
     assert.equal(scalar(`SELECT privacy_scope FROM public.trip_plan_items WHERE id = '${dinner}';`), "trip");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trip_plan_items");

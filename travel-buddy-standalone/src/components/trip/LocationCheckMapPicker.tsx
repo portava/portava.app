@@ -31,9 +31,9 @@ export interface LocationCheckMapPickerProps {
 
 // ── Pin ───────────────────────────────────────────────────────────────────────
 
-function Pin({ selected, onPress }: { selected: boolean; onPress: () => void }) {
+function Pin({ name, selected, onPress }: { name: string; selected: boolean; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} hitSlop={8}>
+    <Pressable accessibilityRole="button" accessibilityLabel={name.trim() || "Bookmarked place"} accessibilityState={{ selected }} onPress={onPress} hitSlop={8}>
       <View style={[pin.wrap, selected && pin.wrapSelected]}>
         <MapPin size={12} color="#fff" />
       </View>
@@ -106,7 +106,7 @@ export function LocationCheckMapPicker({
         {mappable.map((place) => (
           <Marker key={place.id} lngLat={[place.lng!, place.lat!]}>
             <Pin
-              selected={place.id === activeId}
+              name={place.name} selected={place.id === activeId}
               onPress={() => setActiveId(place.id === activeId ? null : place.id)}
             />
           </Marker>

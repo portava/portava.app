@@ -1,3 +1,4 @@
+import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Share, Modal, RefreshControl, type LayoutChangeEvent } from 'react-native';
@@ -19,8 +20,11 @@ import {
 import { ActiveSafeReturnCard } from '../../src/components/safeReturn/ActiveSafeReturnCard';
 import { TripHeartbeatCard } from '../../src/components/compass/TripHeartbeatCard';
 import { SafeReturnSetupSheet } from '../../src/components/safeReturn/SafeReturnSetupSheet';
-import { MissedCheckinPrompt } from '../../src/components/safeReturn/MissedCheckinPrompt';
+import { SafeReturnFrame } from '../../src/components/safeReturn/SafeReturnFrame';
 import { getActiveSession, type SafeReturnSession } from '../../src/services/safeReturn';
+import { useTripPlanFocus } from '../../src/features/trips/planning/useTripPlanFocus';
+import {TripContinuity} from '../../src/features/trips/planning/TripContinuity.tsx';
+import { WholeTrailReviews } from '../../src/features/trips/planning/WholeTrailReviews';
 import { TripPlanSection } from '../../src/features/trips/planning/TripPlanSection';
 import { NeighborhoodMatchSection } from '../../src/components/trip/NeighborhoodMatchSection';
 import { TripAvailabilitySection } from '../../src/components/TripAvailabilitySection';
@@ -36,6 +40,7 @@ import { TripStageSpineCard } from '../../src/components/trip/TripStageSpineCard
 import { TripMapLayersCard } from '../../src/features/trips/map/TripMapLayersCard'; import { PrivatePlacesCard } from '../../src/features/trips/anchors/PrivatePlacesCard.tsx';
 import { TripTodayCard } from '../../src/features/trips/today/TripTodayCard.tsx';
 import { TripTimelineConflictsCard } from '../../src/features/trips/timeline/TripTimelineConflictsCard.tsx';
+import { TripFareFollowup } from '../../src/features/trips/planning/TrailFarePayments';
 import { TripCloseoutCard } from '../../src/features/trips/closeout/TripCloseoutCard.tsx'; import { TripPostTripCard } from '../../src/features/trips/closeout/TripPostTripCard.tsx';
 import { TripOfflineCard } from '../../src/features/trips/offline/TripOfflineCard.tsx'; import { TripSharedContentSection } from '../../src/features/trips/sharedContent/TripSharedContentSection.tsx';
 import { TripRescueEntry } from '../../src/features/trips/disruption/TripRescueEntry.tsx'; import { TripRegroupCard } from '../../src/features/trips/crew/TripRegroupCard.tsx'; import { TripFreeTimeCard } from '../../src/features/trips/opportunities/TripFreeTimeCard.tsx'; import { TripReplanCard } from '../../src/features/trips/opportunities/TripReplanCard.tsx';
@@ -45,6 +50,7 @@ import { TripDestinationInfoCard } from '../../src/components/trip/TripDestinati
 import { toFsqCityKey } from '../../src/utils/fsqCityKey';
 import { ConciergeCommandBar, type ConciergeCommandBarHandle } from '../../src/components/ConciergeCommandBar';
 import { MeetupCreationSheet } from '../../src/components/MeetupCreationSheet';
+import { tripWindowEnded } from '../../src/lib/tripCalendar.ts';
 import { TripInviteSheet } from '../../src/components/TripInviteSheet';
 import { TripInviteLinksSheet } from '../../src/components/TripInviteLinksSheet';
 import type { TripDetail } from '../../src/types/models';
@@ -61,13 +67,20 @@ import { color, space, radius, type as t, avatar, dot } from '../../src/theme/to
 import { useStampToast } from '../../src/components/stamps/StampEarnedToast';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
-import { deriveTripDisplayStatus } from '../../src/lib/tripStatus';
+import { useTripClock } from '../../src/features/trips/shared/useTripClock.ts'; import { settleThen } from '../../src/lib/settleThen.ts';
 import { canonicalUrl } from '../../src/constants/canonicalUrl'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
-
+import { TripRoamPanel } from '../../src/features/trips/TripRoamPanel'; import { InterruptedRoamActions } from '../../src/features/roam/InterruptedRoamActions.tsx'; // withdrawing stays possible while the panel is switched off
+import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
+import { useEventMenuRevision } from '../../src/services/eventMenuRevision.ts';
+import { useVisibleEvent } from '../../src/features/eventMenu/useVisibleEvent';
+import { EventSession } from '../../src/features/eventMenu/EventSession';
+import { useScreenFocused } from '../../src/hooks/useScreenFocused';
 function TripDetailScreen() {
+  const eventOwnerEpoch=useInputAccountEpoch();
+  const [eventRevision, refreshEventMenu] = useState(0);
   // `focus` lets another route deep-link into a section of this screen rather
-  // than the top of it. Today the only value is 'plan', used by app/plan/[id]
-  // — a trip's plan has no route of its own, it is a section here.
+  // than the top of it: 'plan', used by app/plan/[id] — a trip's plan has no
+  // route of its own, it is a section here — and 'invite' (see below).
   const { id, focus } = useLocalSearchParams<{ id: string; focus?: string }>();
   const insets = useSafeAreaInsets();
   const { configured, isAuthed, userId } = useSession();
@@ -78,11 +91,10 @@ function TripDetailScreen() {
   const bottomInset = usePlainBottomInset();
   const live = configured && isAuthed;
   // §17.2's mode as the Today card last read it; §17.3's entry mounts under it when not NORMAL.
-  const [attentionMode, setAttentionMode] = useState<string | null>(null);
-  const { data: realTrip, loading, error: tripError, reload: reloadTrip } = useTrip(live ? id : undefined);
-  // A deleted or archived trip leaves the traveller's lists (GET /trips/me), so
-  // staying on its page after the action read as if nothing had happened.
-  const leaveDeletedTrip = useCallback(() => {
+  const [attentionMode, setAttentionMode] = useState<string | null>(null); const [canonicalTripPlace, setCanonicalTripPlace] = useState<CanonicalPlace | null>(null);
+  const { data: realTrip, accessRevision, loading, error: tripError, reload: reloadTrip } = useTrip(live ? id : undefined); const { todayDate, windowEnded, displayStatus } = useTripClock(realTrip);
+  // An invite can replace the only route. Keep prior history when it exists.
+  const returnFromTrip = useCallback(() => {
     if (router.canGoBack()) router.back(); else router.replace('/(tabs)/trips' as any);
   }, []);
   // Next best action (Trip Brain wave) — fail-soft null when the server flag
@@ -91,9 +103,9 @@ function TripDetailScreen() {
 
   // Perf timing: fire on every focus cycle when trip data is loaded.
   // epoch increments on each focus so warm opens fire even without data changes.
-  useEffect(() => {
-    if (realTrip) markFirstContent();
-  }, [epoch, !!realTrip]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hasTrip = !!realTrip; useEffect(() => {
+    if (hasTrip) markFirstContent();
+  }, [epoch, hasTrip, markFirstContent]);
 
   // ── Canonical place linked to this trip's destination ─────────────────────
   // Loads the place name for the "See destination" link row.  Fail-soft: a
@@ -116,11 +128,28 @@ function TripDetailScreen() {
   const pageScrollRef    = useRef<ScrollView>(null);
   const commandBarRef    = useRef<ConciergeCommandBarHandle>(null);
   const commandBarY      = useRef<number>(0);
-  // Canonical place linked to this trip's destination — loaded when
+  // canonicalTripPlace (declared above its effect, or the compiler skips this
+  // screen): the place linked to this trip's destination, loaded when
   // realTrip.destinationPlaceId is set.
-  const [canonicalTripPlace, setCanonicalTripPlace] = useState<CanonicalPlace | null>(null);
   const [chatLoading, setChatLoading] = useState(false);
-  const [inviteSheetOpen, setInviteSheetOpen] = useState(false);
+  const [inviteTarget, setInviteTarget] = useState<string | null>(null);
+  const inviteOwner = isAuthed && userId && realTrip && realTrip.id === id && realTrip.ownerId === userId
+    && !windowEnded ? JSON.stringify([id, userId]) : null;
+  useEffect(() => { setInviteTarget(null); }, [inviteOwner]);
+  // `focus=invite` (Live Pulse's "Invite" on a trip you host) opens the same
+  // Invite sheet as the Invite button above, once per arrival, after the trip
+  // has loaded. A co-host or an ended trip gets no Invite button, so say why
+  // rather than land on a page without the thing the card offered.
+  const inviteArrival = useRef<string | null>(null);
+  useEffect(() => {
+    if (focus !== 'invite' || !id) { inviteArrival.current = null; return; }
+    if (inviteArrival.current === id || !live || !userId || !realTrip || realTrip.id !== id) return;
+    inviteArrival.current = id;
+    if (inviteOwner) setInviteTarget(inviteOwner);
+    else Alert.alert('Invite not available', tripWindowEnded(realTrip)
+      ? 'This trip has ended, so it no longer takes new invites.'
+      : 'Only the trip owner can invite people to this trip.');
+  }, [focus, id, live, userId, realTrip, inviteOwner]);
   const [linksSheetOpen, setLinksSheetOpen] = useState(false);
   const [crewRefreshKey, setCrewRefreshKey] = useState(0); const [decisionsKey, setDecisionsKey] = useState(0); const [stagesKey, setStagesKey] = useState(0); // a decision task, risk or goal just added: re-read the board; a stage, leg or commitment: re-read the spine
   const [meetupDate, setMeetupDate] = useState<string | null>(null);
@@ -134,7 +163,9 @@ function TripDetailScreen() {
   const [completingTrip, setCompletingTrip] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
   const [pageRefreshing, setPageRefreshing] = useState(false);
-  const [readinessRefresh, setReadinessRefresh] = useState(false);
+  // Each pull gets a distinct request, including pulls before the last reply.
+  // Zero means no outstanding request, including on unrelated card remounts.
+  const [readinessRefresh, setReadinessRefresh] = useState(0);
   // QA round 2, bug 2: single source of truth for BOTH progress gauges on this
   // page. Populated by TripReadinessCard via onSummary below.
   const [readinessRead, setReadinessRead] = useState<ReadinessRead | null>(null);
@@ -145,17 +176,37 @@ function TripDetailScreen() {
   const readiness: ReadinessSummary | null =
     readinessRead?.state === 'ok' ? readinessRead.summary : null;
   const readinessUnavailable = readinessRead?.state === 'unavailable';
-  const [memberRole, setMemberRole] = useState<string | null>(null);
+  const [roleRead, setRoleRead] = useState<{
+    tripId: string; viewer: typeof userId; revision: typeof accessRevision; role: string | null;
+  } | null>(null);
+  const memberRole = roleRead && roleRead.tripId === id && roleRead.viewer === userId &&
+    roleRead.revision === accessRevision ? roleRead.role : null;
   /** Set when the trip is private and the API returns a minimal preview sentinel. */
-  const [privateTrip, setPrivateTrip] = useState<PrivateTripPreview | null>(null);
+  const [privateTrip, setPrivateTrip] = useState<PrivateTripPreview | null>(null); const [previewRead, setPreviewRead] = useState<'reading' | 'answered' | 'failed'>('reading');
+
+  // useTrip withdraws the trip on reload. The header outlives the card and
+  // must not show the old assessment while a replacement read is pending.
+  useEffect(() => {
+    if (!realTrip && readinessRead !== null) setReadinessRead(null);
+  }, [realTrip, readinessRead]);
+
+  const handleReadiness = useCallback((read: ReadinessRead) => {
+    // An initial flag-off response leaves the header exactly as it was.
+    if (read.state !== 'off' || readinessRead !== null) {
+      setReadinessRead(read.state === 'off' ? null : read);
+    }
+    if (readinessRefresh) setReadinessRefresh(0);
+  }, [readinessRead, readinessRefresh]);
 
   const handlePageRefresh = useCallback(async () => {
     setPageRefreshing(true);
-    setReadinessRefresh(true);
-    await reloadTrip();
-    setPageRefreshing(false);
-    // Reset refresh flag after a tick so the card re-uses cached data on next render
-    setTimeout(() => setReadinessRefresh(false), 100);
+    setReadinessRead(null);
+    setReadinessRefresh(request => request + 1);
+    // settleThen, not try/finally: the compiler skips a component containing
+    // `finally`, and this whole screen then re-renders on every state change.
+    await settleThen(reloadTrip, () => {
+      setPageRefreshing(false);
+    });
   }, [reloadTrip]);
 
   const handleGapDays = useCallback((days: string[], dest: string) => {
@@ -169,59 +220,56 @@ function TripDetailScreen() {
     setTimeout(() => { commandBarRef.current?.focus(); }, 350);
   }, []);
 
-  // ── ?focus=plan — scroll the plan section into view once, after load ────────
-  // Same mechanism as handleGapDayChipPress: the section records its y offset
-  // via onLayout and we scroll the page ScrollView to it. Gated on realTrip so
-  // the offset is measured against the fully rendered page, and latched so a
-  // re-render (or the user scrolling away) does not yank them back.
-  const planSectionY = useRef<number>(0);
-  const focusHandled = useRef(false); const sectionY = useRef<Record<string, number>>({}); const { isEnabled: flagOn } = useFeatureFlags(); const readinessFix = (category: string) => { const y = category === 'plan' || category === 'stay' || category === 'transport' ? planSectionY.current : sectionY.current[category]; if (y != null) pageScrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true }); }; // a readiness row scrolls to the section where that category is added (stay / transport: the plan's Add)
-  const scrollToPlan = useCallback(() => { pageScrollRef.current?.scrollTo({ y: Math.max(0, planSectionY.current - 16), animated: true }); }, []); // Today / Next Up's "View Plan": the plan is a section of this page (it used to push the Trips tab and leave the trip)
-  useEffect(() => {
-    if (focus !== 'plan' || !realTrip || focusHandled.current) return;
-    focusHandled.current = true;
-    const t = setTimeout(() => {
-      pageScrollRef.current?.scrollTo({ y: Math.max(0, planSectionY.current - 16), animated: true });
-    }, 250);
-    return () => clearTimeout(t);
-  }, [focus, realTrip]);
+  const { measurePlan, scrollToPlan, planY } = useTripPlanFocus(
+    realTrip?.id === id ? id : undefined, focus, pageScrollRef,
+  );
+  const sectionY = useRef<Record<string, number>>({});
+  const { isEnabled: flagOn } = useFeatureFlags();
+  const readinessFix = (category: string) => {
+    const y = ['plan', 'stay', 'transport'].includes(category) ? planY : sectionY.current[category];
+    if (y != null) pageScrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
+  };
 
   const handleSafeReturnClose = useCallback(() => setSafeReturnSetupOpen(false), []);
 
-  // Resolve the current user's membership role so co-hosts can access the budget.
+  const visibleTripId = live && realTrip?.id === id ? id : undefined;
   useEffect(() => {
-    if (!live || !id) return;
-    getTripMemberRole(id).then((role) => setMemberRole(role)).catch(() => {});
-  }, [live, id]);
+    if (!visibleTripId) { setRoleRead(null); return; }
+    let current = true;
+    getTripMemberRole(visibleTripId).then(role => {
+      if (current) setRoleRead({ tripId: visibleTripId, viewer: userId, revision: accessRevision, role });
+    }).catch(() => { if (current) setRoleRead(null); });
+    return () => { current = false; };
+  }, [visibleTripId, userId, accessRevision]);
 
-  // When the trip fails to load (access denied / private), check whether the
-  // server returns a private-trip sentinel so we can render PrivateTripCard
-  // instead of the generic "trip not found" message.
+  // No row for this viewer: the server says whether the trip is open to visitors,
+  // private, or not there at all. Until it answered, and when it did not, none
+  // of the three may be claimed.
   useEffect(() => {
-    if (loading || !!realTrip || !id) {
-      setPrivateTrip(null);
+    if (!live || loading || tripError || !!realTrip || !id) {
+      setPrivateTrip(null); setPreviewRead('reading');
       return;
     }
     let cancelled = false;
     fetchTripPrivatePreview(id).then((preview) => {
-      if (!cancelled && preview) setPrivateTrip(preview);
-    }).catch(() => {});
+      if (!cancelled) { setPrivateTrip(preview); setPreviewRead('answered'); }
+    }).catch(() => { if (!cancelled) setPreviewRead('failed'); });
     return () => { cancelled = true; };
-  }, [id, loading, realTrip]);
+  }, [id, live, loading, realTrip, tripError]);
 
   useEffect(() => {
     if (!live) return;
     let cancelled = false;
     async function pollSafeReturn() {
-      try {
-        const r = await getActiveSession();
-        if (cancelled || r.unavailable) return; // a failed read keeps the card the traveller sees — it used to remove a running Safe Return
-        const sess = r.session ?? null;
-        // Only surface sessions tied to this trip (or sessions with no trip context)
-        const relevant = sess && (sess.tripId === id || sess.tripId === null) ? sess : null;
-        setActiveSafeReturnSession(relevant);
-        if (relevant?.status === 'missed') setShowMissedPrompt(true);
-      } catch { }
+      let r: Awaited<ReturnType<typeof getActiveSession>>;
+      try { r = await getActiveSession(); } catch { return; }
+      if (cancelled || r.unavailable) return; // a failed read keeps the card the traveller sees — it used to remove a running Safe Return
+      const sess = r.session ?? null;
+      // Only surface sessions tied to this trip (or sessions with no trip context).
+      // These conditionals sit outside the try: React Compiler cannot compile them inside one.
+      const relevant = sess && (sess.tripId === id || sess.tripId === null) ? sess : null;
+      setActiveSafeReturnSession(relevant);
+      if (relevant?.status === 'missed') setShowMissedPrompt(true);
     }
     pollSafeReturn();
     const iv = setInterval(pollSafeReturn, 60_000);
@@ -268,25 +316,25 @@ function TripDetailScreen() {
 
   async function handleShareTrip() {
     if (!live || !id || !realTrip || shareLoading) return;
-    setShareLoading(true);
-    try {
+    setShareLoading(true); const tripName = realTrip.title ?? realTrip.destinationCity ?? 'a trip'; const titleSuffix = realTrip.title ? ` — ${realTrip.title}` : '';
+    await settleThen(async () => { try {
       const link = await createInviteLink(id); // the button is the owner's; a failed link shares NOTHING (§79)
       if (!link) { Alert.alert('Could not create an invite link', 'Your invite link could not be created right now, so nothing was shared. Try again.'); return; }
       // It used to fall back to canonicalUrl(`/trips/${id}`), silently: a page a friend cannot join a private trip through. And the travelbuddy:// link it then sent is not tappable in most chat apps and opens nothing without the app; the web link opens the app (universal link) or a page with an Open in Portava button.
       const inviteUrl = canonicalUrl(`/invite/${encodeURIComponent(link.token)}`);
-      const tripName = realTrip.title ?? realTrip.destinationCity ?? 'a trip';
       await Share.share({
-        title: `Join my trip${realTrip.title ? ` — ${realTrip.title}` : ''}!`,
+        // Names are built above: the compiler skips a component with `??` or `?:` inside a try.
+        title: `Join my trip${titleSuffix}!`,
         message: `I'm planning ${tripName} and I'd love for you to join!\n${inviteUrl}`,
         url: inviteUrl,
       });
     } catch {
       Alert.alert('Could not share', 'Sharing is not available right now. Try again.');
-    } finally {
+    } }, () => {
       setShareLoading(false);
-    }
+    });
   }
-
+  const endSafeReturn = () => { setShowMissedPrompt(false); setActiveSafeReturnSession(null); checkForNewStamps(2000); }; const withSafeReturn = (page: React.ReactElement, cardOnPage = false) => <SafeReturnFrame session={activeSafeReturnSession} cardOnPage={cardOnPage} asking={showMissedPrompt} onAskingClosed={() => setShowMissedPrompt(false)} onUpdated={(s) => { setShowMissedPrompt(false); setActiveSafeReturnSession(s); }} onEnded={endSafeReturn}>{page}</SafeReturnFrame>; // every answer below for somebody signed in goes through it: a missed check-in must not depend on the trip
   if (!configured) {
     return <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>;
   }
@@ -300,7 +348,7 @@ function TripDetailScreen() {
         </Text>
         <Pressable
           style={{ paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.signal }}
-          onPress={() => router.back()}
+          onPress={returnFromTrip} accessibilityRole="button"
         >
           <Text style={{ color: '#fff', fontWeight: '700' }}>Go back</Text>
         </Pressable>
@@ -308,24 +356,24 @@ function TripDetailScreen() {
     );
   }
 
-  if (loading) {
-    return <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>;
+  if (loading || (live && !!id && !realTrip && !tripError && previewRead === 'reading')) {
+    return withSafeReturn(<View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>);
   }
 
   // Network/API failure is NOT "trip not found" — show an honest error with
   // retry instead of the misleading not-found copy (beta-audit fix).
-  if (!realTrip && tripError) {
-    return (
+  if (!realTrip && (tripError || previewRead === 'failed')) {
+    return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center', padding: space.xl }}>
         <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>Couldn't load this trip</Text>
         <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>Check your connection and try again.</Text>
         <Pressable
           style={{ marginTop: space.lg, paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.signal }}
-          onPress={reloadTrip}
+          onPress={reloadTrip} accessibilityRole="button"
         >
           <Text style={{ color: '#fff', fontWeight: '700' }}>Try again</Text>
         </Pressable>
-        <Pressable style={{ marginTop: space.sm, padding: space.sm }} onPress={() => router.back()}>
+        <Pressable style={{ marginTop: space.sm, padding: space.sm }} onPress={returnFromTrip} accessibilityRole="button">
           <Text style={{ ...t.small, color: color.mute }}>Go back</Text>
         </Pressable>
       </View>
@@ -334,10 +382,10 @@ function TripDetailScreen() {
 
   // Private trip: server returned a minimal preview sentinel instead of full detail.
   if (!realTrip && privateTrip) {
-    return (
+    return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.md, paddingBottom: space.sm }}>
-          <Pressable onPress={() => router.back()} hitSlop={8} style={{ padding: 4 }}>
+          <Pressable onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8} style={{ padding: 4 }}>
             <ChevronLeft size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -349,13 +397,13 @@ function TripDetailScreen() {
   }
 
   if (!realTrip) {
-    return (
+    return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center', padding: space.xl }}>
         <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>Trip not found</Text>
         <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>This trip may have been deleted or you may not have access to it.</Text>
         <Pressable
           style={{ marginTop: space.lg, paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.signal }}
-          onPress={() => router.back()}
+          onPress={returnFromTrip} accessibilityRole="button"
         >
           <Text style={{ color: '#fff', fontWeight: '700' }}>Go back</Text>
         </Pressable>
@@ -413,12 +461,12 @@ function TripDetailScreen() {
     tripNotes: realTrip.tripNotes ?? null,
   };
 
-  const todayDate = new Date().toISOString().slice(0, 10);
+  // todayDate, displayStatus and windowEnded come from useTripClock above.
 
-  return (
+  return withSafeReturn(
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <ScrollView
-        ref={pageScrollRef}
+      <EventMenuScrollView
+        scrollRef={pageScrollRef}
         testID="trip-detail-scroll"
         contentContainerStyle={{ paddingBottom: bottomInset }}
         showsVerticalScrollIndicator={false}
@@ -430,7 +478,7 @@ function TripDetailScreen() {
       >
         {/* Back nav + action bar — scrolls with page content */}
         <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
-          <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+          <Pressable style={styles.backBtn} onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
             <ChevronLeft size={22} color={color.signal} />
             <Text style={styles.backText}>My Trip</Text>
           </Pressable>
@@ -460,10 +508,10 @@ function TripDetailScreen() {
               <Text style={[styles.topBtnText, { color: color.signal }]}>Chat</Text>
             </Pressable>
           )}
-          {isAuthed && realTrip?.ownerId === userId && (
+          {inviteOwner && (
             <Pressable
               style={styles.topBtn}
-              onPress={() => setInviteSheetOpen(true)}
+              onPress={() => setInviteTarget(inviteOwner)}
               hitSlop={6}
             >
               <Users size={15} color={color.signal} />
@@ -477,6 +525,7 @@ function TripDetailScreen() {
               onPress={() => {
                 // Buddy search reads city/category/bookingDate — pass what it consumes.
                 const params = new URLSearchParams();
+                if (realTrip?.id) params.set('tripId', realTrip.id);
                 if (trip.destinationCity) params.set('city', trip.destinationCity);
                 if (realTrip?.startDate) params.set('bookingDate', realTrip.startDate);
                 router.push(`/(rent-a-buddy)/search?${params.toString()}` as any);
@@ -566,7 +615,30 @@ function TripDetailScreen() {
 
         {/* ── Daily Brief (accepted members only; graceful fallback for others) ── */}
         {live && trip.id ? (
-          <DailyBriefCard tripId={trip.id} date={todayDate} onGapDays={handleGapDays} />
+          <DailyBriefCard tripId={trip.id} date={todayDate} onGapDays={handleGapDays}
+            onQuickAction={({ kind, params }) => {
+              if (kind === 'view_plan' || kind === 'add_to_plan') {
+                if (planY == null) return false;
+                scrollToPlan();
+              } else if (kind === 'ask_telegraph') {
+                if (!commandBarRef.current) return false;
+                if (!params?.prompt?.trim()) {
+                  handleGapDayChipPress();
+                } else {
+                  pageScrollRef.current?.scrollTo({ y: commandBarY.current, animated: true });
+                  const { meetupId, meetupTime, meetupLocation } = params;
+                  return commandBarRef.current.ask(params.prompt, meetupId ? { meetupId, meetupTime, meetupLocation } : undefined);
+                }
+              } else if (kind === 'create_meetup') {
+                setMeetupDate(todayDate);
+              } else if (kind === 'open_poll' && sectionY.current.poll != null) {
+                pageScrollRef.current?.scrollTo({ y: sectionY.current.poll, animated: true });
+              } else {
+                return false;
+              }
+              return true;
+            }}
+          />
         ) : null}
 
         {/* ── §11 Today ────────────────────────────────────────────────────
@@ -599,11 +671,15 @@ function TripDetailScreen() {
             Asked once the trip is over or completed: "Did you make it to X?"
             with the two answers RECORD_OUTCOME takes. Recorded only on the
             server's word; refused by name without the kernel. */}
-        {live && trip.id && (deriveTripDisplayStatus(trip.status, trip.endDate, realTrip.timezone) === 'completed' || trip.status === 'completed') ? <TripCloseoutCard tripId={trip.id} /> : null}{live && trip.id && (deriveTripDisplayStatus(trip.status, trip.endDate, realTrip.timezone) === 'completed' || trip.status === 'completed') ? <TripPostTripCard tripId={trip.id} /> : null}
+        {live && trip.id && (displayStatus === 'completed' || trip.status === 'completed') ? <>
+          <TripCloseoutCard tripId={trip.id} />
+          <TripFareFollowup tripId={trip.id} />
+          <TripPostTripCard tripId={trip.id} />
+        </> : live && trip.id && realTrip.status === 'cancelled' ? <TripFareFollowup tripId={trip.id} /> : null}
 
         {/* ── Trip Readiness — renders nothing when flag is off (null response) ── */}
         {live && trip.id ? (
-          <TripReadinessCard tripId={trip.id} refresh={readinessRefresh} onSummary={setReadinessRead} onFix={readinessFix} unavailable={{ ...(flagOn('reservation_import_enabled') ? {} : { reservations: 'Optional — reservations cannot be added in the app yet.' }), ...(realTrip && (userId === realTrip.ownerId || memberRole === 'co_host') ? {} : { budget: 'Only the trip owner or a co-host can set the budget.' }) }} />
+          <TripReadinessCard tripId={trip.id} refresh={readinessRefresh} onSummary={handleReadiness} onFix={readinessFix} unavailable={{ ...(flagOn('reservation_import_enabled') ? {} : { reservations: 'Optional — reservations cannot be added in the app yet.' }), ...(realTrip && (userId === realTrip.ownerId || memberRole === 'co_host') ? {} : { budget: 'Only the trip owner or a co-host can set the budget.' }) }} />
         ) : null}
 
         {/* ── §7 schedule feasibility ──────────────────────────────────────
@@ -626,7 +702,7 @@ function TripDetailScreen() {
             feasibility, risk register, recommendation — reaching a screen for
             the first time. INSUFFICIENT_BASIS renders as itself; the card's
             whole discipline is not letting it look like approval. */}
-        {live && trip.id ? <React.Fragment key={`decisions-${decisionsKey}`}><TripDecisionsCard tripId={trip.id} /></React.Fragment> : null}{live && trip.id ? <TripDecisionComposer tripId={trip.id} onAdded={() => setDecisionsKey((k) => k + 1)} /> : null}{live && trip.id ? <TripBallotsCard tripId={trip.id} isOwner={realTrip.ownerId === userId} /> : null}
+        {live && trip.id ? <React.Fragment key={`decisions-${decisionsKey}`}><TripDecisionsCard tripId={trip.id} /></React.Fragment> : null}{live && trip.id ? <TripDecisionComposer tripId={trip.id} onAdded={() => setDecisionsKey((k) => k + 1)} /> : null}{live && trip.id ? <View onLayout={e => { sectionY.current.poll = e.nativeEvent.layout.y; }}><TripBallotsCard tripId={trip.id} isOwner={realTrip.ownerId === userId} /></View> : null}
 
         {/* ── §5.1 stage spine ─────────────────────────────────────────────
             Stages, legs and plan attendance reaching a screen for the first
@@ -649,7 +725,7 @@ function TripDetailScreen() {
 
         {/* Planning prompts don't make sense once the trip has ended — derive
             from end date rather than the (possibly stale) stored status. */}
-        {deriveTripDisplayStatus(trip.status, trip.endDate, realTrip.timezone) !== 'completed' && (
+        {displayStatus !== 'completed' && (
           <TodayNextUp nextUp={null} tripId={trip.id} action={nextBestAction} onViewPlan={scrollToPlan} />
         )}
 
@@ -674,7 +750,11 @@ function TripDetailScreen() {
           </View>
         ) : null}
 
-        <View onLayout={(e: LayoutChangeEvent) => { planSectionY.current = e.nativeEvent.layout.y; }}>
+        <View key={trip.id} onLayout={measurePlan}>
+          {live && !isPendingInvite && trip.destinationCity && <EventSession
+            scope={{surface:'trip_planning',tripId:trip.id,city:trip.destinationCity}} zone={realTrip.timezone}
+            onPublished={()=>refreshEventMenu(n=>n+1)}/>}
+          {live && userId && !isPendingInvite && <WholeTrailReviews key={trip.id + userId + eventOwnerEpoch} tripId={trip.id} zone={realTrip.timezone}/>}
           <TripPlanSection
             tripId={trip.id}
             currentUserId={userId ?? ''}
@@ -686,7 +766,7 @@ function TripDetailScreen() {
           />
         </View>{live && trip.id && userId ? <TripPlanPrivacyCard tripId={trip.id} currentUserId={userId} /> : null}{/* census-trips TR116: §6.3 scope, read and set */}{live && trip.id && userId ? <TripPlanAttendanceCard tripId={trip.id} currentUserId={userId} /> : null}{/* census-trips TR149: §9.1 attendance */}
         {live && trip.id ? (
-          <><TripReservationsSection tripId={trip.id} /><TripGeofenceCard tripId={trip.id} isOwner={realTrip.ownerId === userId} isMember={realTrip.ownerId === userId || (!!memberRole && memberRole !== 'invited' && !isPendingInvite)} /></>
+          <><TripReservationsSection tripId={trip.id} zone={realTrip.timezone} /><TripGeofenceCard tripId={trip.id} isOwner={realTrip.ownerId === userId} isMember={realTrip.ownerId === userId || (!!memberRole && memberRole !== 'invited' && !isPendingInvite)} /></>
         ) : null}
         {live && trip.id ? (
           <TripAvailabilitySection
@@ -699,7 +779,7 @@ function TripDetailScreen() {
         ) : null}
         {/* ── Events near this destination ── */}
         {live && trip.id ? (
-          <EventsNearTripSection tripId={trip.id} />
+          <EventsNearTripSection key={trip.id+eventOwnerEpoch} tripId={trip.id} revision={eventRevision} />
         ) : null}
 
         {/* A "Saved Ideas" section sat here, fed `ideas={[]}`: it always said
@@ -707,6 +787,7 @@ function TripDetailScreen() {
             Places list below. Removed, as was a Trip Circle card hardwired to
             "0 buddies" (the Find Your Circle banner further down is the real
             entry) and a Trip Stamps card hardwired to "No stamps yet". */}
+        {live && userId && (flagOn('roam_public_live_plans_enabled') && flagOn('shared_moments_enabled') ? <TripRoamPanel key={userId+trip.id} trip={trip.id} viewer={userId} /> : <InterruptedRoamActions />)}
         <TripSavedPlacesSection tripId={trip.id} />{live && trip.id ? <View onLayout={(e: LayoutChangeEvent) => { sectionY.current.documents = e.nativeEvent.layout.y; }}><TripSharedContentSection tripId={trip.id} isHost={realTrip.ownerId === userId || memberRole === 'co_host'} /></View> : null}
 
         {live && trip.id ? (
@@ -804,22 +885,26 @@ function TripDetailScreen() {
             </Text>
           </Pressable>
         )}
-        {activeSafeReturnSession && activeSafeReturnSession.status === 'missed' && (
-          <MissedCheckinPrompt
-            visible={showMissedPrompt}
-            session={activeSafeReturnSession}
-            onDismiss={() => setShowMissedPrompt(false)}
-            onSafe={() => {
-              setShowMissedPrompt(false);
-              setActiveSafeReturnSession(null);
-              checkForNewStamps(2000);
+        {/* The missed check-in question is in withSafeReturn above, the same one whatever this page shows. */}
+        {live && isAuthed && trip.id ? <TripContinuity tripId={trip.id} onChanged={()=>{setCrewRefreshKey(k=>k+1);void reloadTrip();}}/> : null}
+        {live && isAuthed ? (
+          <TripLifecycleCard
+            tripId={trip.id}
+            isOwner={realTrip.ownerId === userId}
+            storedStatus={realTrip.status}
+            exclude={['complete']}
+            onChanged={(action) => {
+              if (action === 'delete' || action === 'archive') { returnFromTrip(); return; }
+              void reloadTrip();
             }}
-            onExtended={(s) => { setShowMissedPrompt(false); setActiveSafeReturnSession(s); }}
           />
-        )}
-        {live && isAuthed ? <TripLifecycleCard tripId={trip.id} isOwner={realTrip.ownerId === userId} storedStatus={realTrip.status} exclude={['complete']} onChanged={(action) => { if (action === 'delete' || action === 'archive') { leaveDeletedTrip(); return; } void reloadTrip(); }} /> : null}{/* Mark as complete — shown to trip owner when trip is not yet completed (WP-10: cancel/archive/delete live in TripLifecycleCard above) */}
+        ) : null}
+        {/* Mark as complete — shown to trip owner when trip is not yet completed (WP-10: cancel/archive/delete live in TripLifecycleCard above) */}
         {live && isAuthed && realTrip?.ownerId === userId && realTrip?.status !== 'completed' && (
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Mark trip as complete"
+            accessibilityState={{ busy: Boolean(completingTrip) }}
             style={[styles.markCompleteBtn, completingTrip && { opacity: 0.6 }]}
             onPress={handleMarkComplete}
             disabled={completingTrip}
@@ -846,7 +931,7 @@ function TripDetailScreen() {
         {live && trip.id ? <TripPostsSection tripId={trip.id} /> : null}
         {live && trip.id ? (
           <TripMemorySection
-            tripId={trip.id}
+            tripId={trip.id} ownerId={realTrip.ownerId}
             isOwner={realTrip ? userId === realTrip.ownerId : false}
             tripStatus={realTrip?.status}
           />
@@ -868,7 +953,7 @@ function TripDetailScreen() {
             canReview={realTrip?.status === 'completed' && !!userId && userId !== realTrip?.ownerId}
           />
         ) : null}
-      </ScrollView>
+      </EventMenuScrollView>
 
       {/* Layover Mode sheet */}
       <LayoverModeSheet
@@ -890,8 +975,8 @@ function TripDetailScreen() {
       {/* Invite sheet — opened from the Invite button in the top bar (owner only) */}
       <TripInviteSheet
         tripId={trip.id}
-        visible={inviteSheetOpen}
-        onDismiss={() => setInviteSheetOpen(false)}
+        visible={!!inviteOwner && inviteTarget === inviteOwner}
+        onDismiss={() => setInviteTarget(null)}
         onInviteSent={() => setCrewRefreshKey((k) => k + 1)}
       />
 
@@ -901,7 +986,7 @@ function TripDetailScreen() {
         visible={linksSheetOpen}
         onDismiss={() => setLinksSheetOpen(false)}
       />
-    </View>
+    </View>, true
   );
 }
 
@@ -926,7 +1011,7 @@ function NeedSomeoneLocalSection({
   function handleCategoryPress(category: string) {
     // Buddy search consumes city / category / bookingDate — map the trip's
     // start date onto bookingDate so results match the trip window.
-    const params = new URLSearchParams({ city: city ?? '', category });
+    const params = new URLSearchParams({ city: city ?? '', category, tripId });
     if (startDate) params.set('bookingDate', startDate);
     router.push(`/(rent-a-buddy)/search?${params.toString()}` as any);
   }
@@ -1084,23 +1169,25 @@ function EventCoverImage({ uri, style, emptyStyle }: { uri: string; style: any; 
   return <CachedImage source={{ uri }} style={style} onError={() => setFailed(true)} />;
 }
 
-function EventsNearTripSection({ tripId }: { tripId: string }) {
-  const [events, setEvents] = useState<EventSummary[]>([]);
-  const [loaded, setLoaded] = useState(false);
+function EventsNearTripSection({ tripId, revision }: { tripId: string; revision: number }) {
+  const focused = useScreenFocused();
+  const menuRevision = useEventMenuRevision();
+  const [batch, setBatch] = useState<{ revision: number; menuRevision: number; events: EventSummary[] }>();
+  const events = focused && batch?.revision === revision && batch.menuRevision === menuRevision ? batch.events : [];
 
   useEffect(() => {
+    if (!focused) { setBatch(undefined); return; }
     let cancelled = false;
     getEventsNearTrip(tripId).then((res) => {
       if (cancelled) return;
-      if (res.ok && res.data) setEvents(res.data.events.slice(0, 10));
-      setLoaded(true);
+      setBatch({ revision, menuRevision, events: res.ok && res.data ? res.data.events.slice(0,10) : [] });
     }).catch(() => {
-      if (!cancelled) setLoaded(true);
+      if (!cancelled) setBatch(undefined);
     });
     return () => { cancelled = true; };
-  }, [tripId]);
+  }, [tripId, revision, focused, menuRevision]);
 
-  if (!loaded || events.length === 0) return null;
+  if (!events.length) return null;
 
   return (
     <View style={ev.wrap}>
@@ -1108,16 +1195,24 @@ function EventsNearTripSection({ tripId }: { tripId: string }) {
         <CalendarClock size={15} color={color.signal} />
         <Text style={ev.title}>Events here</Text>
       </View>
-      <ScrollView
+      <EventMenuScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={ev.row}
       >
-        {events.map((e) => (
+        {events.map(e=><TripEventCard key={e.id} e={e} tripId={tripId}/>)}
+      </EventMenuScrollView>
+    </View>
+  );
+}
+
+function TripEventCard({e,tripId}:{e:EventSummary;tripId:string}) {
+  const visibleRef=useVisibleEvent(e.id,e.evidenceResponse);
+  return (
           <Pressable
-            key={e.id}
+            ref={visibleRef} collapsable={false}
             style={ev.card}
-            onPress={() => router.push(`/event/${e.id}?tripId=${tripId}` as any)}
+            onPress={() => router.push(`/event/${e.id}?tripId=${tripId}${e.evidenceResponse?'&menuResponse='+encodeURIComponent(e.evidenceResponse):''}` as any)}
           >
             {e.coverUrl ? (
               <EventCoverImage uri={e.coverUrl} style={ev.cover} emptyStyle={ev.coverEmpty} />
@@ -1139,9 +1234,6 @@ function EventsNearTripSection({ tripId }: { tripId: string }) {
               ) : null}
             </View>
           </Pressable>
-        ))}
-      </ScrollView>
-    </View>
   );
 }
 
@@ -1160,9 +1252,12 @@ const ev = StyleSheet.create({
 });
 
 export default function TripDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { configured, isAuthed, userId, sessionRevision } = useSession();
+  const viewer = configured && isAuthed ? userId : null;
   return (
     <ScreenErrorBoundary>
-      <TripDetailScreen />
+      <TripDetailScreen key={JSON.stringify([id, viewer, sessionRevision])} />
     </ScreenErrorBoundary>
   );
 }

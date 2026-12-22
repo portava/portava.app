@@ -45,7 +45,7 @@ export function ForYouNowStrip({ items, onSelect }: ForYouNowStripProps) {
         {items.map((item) => {
           const isGem = item.kind === 'recently_confirmed' || item.category.toLowerCase().includes('gem');
           return (
-            <Pressable
+            <Pressable disabled={!onSelect}
               key={item.id}
               style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
               onPress={onSelect ? () => onSelect(item) : undefined}

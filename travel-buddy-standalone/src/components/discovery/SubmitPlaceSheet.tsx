@@ -8,7 +8,7 @@
  * Either way, a place with coordinates becomes a gold star pin on the map after
  * the next pull-to-refresh.
  */
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   View, Text, Modal, Pressable, TextInput, ScrollView, StyleSheet,
   ActivityIndicator,
@@ -28,6 +28,8 @@ const CATEGORIES = [
   'hidden_gem', 'food', 'nightlife', 'activities',
   'beaches', 'transport', 'events', 'places',
 ];
+
+const STAR_NAMES = ['1 star', '2 stars', '3 stars', '4 stars', '5 stars'];
 
 const PLACE_TYPES: { key: 'hidden_gem' | 'traveler_pick'; label: string; desc: string }[] = [
   { key: 'hidden_gem',    label: 'Hidden Gem',     desc: 'A secret spot most tourists miss' },
@@ -62,7 +64,24 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
   const [success, setSuccess]           = useState(false);
   const [pinned, setPinned]             = useState(false);
 
+  // A dismissed submission must never replace or close the next draft.
+  const generation = useRef(0);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const invalidate = () => {
+    generation.current += 1;
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+    closeTimer.current = null;
+  };
+  useLayoutEffect(() => {
+    if (!visible) {
+      setSubmitting(false);
+      setSuccess(false);
+    }
+    return invalidate;
+  }, [visible]);
+
   const reset = () => {
+    setSubmitting(false);
     setPlaceType('hidden_gem');
     setName('');
     setCategory('hidden_gem');
@@ -81,6 +100,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
   };
 
   const handleClose = () => {
+    invalidate();
     reset();
     onClose();
   };
@@ -104,6 +124,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
       return;
     }
 
+    const attempt = ++generation.current;
     setSubmitting(true);
     setError(null);
 
@@ -114,6 +135,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
 
     // Upload any remaining idle items and collect new CDN URLs.
     const uploadResults = await composer.uploadAll();
+    if (attempt !== generation.current) return;
     const newlyUploaded: string[] = [];
     for (const res of uploadResults.values()) {
       if (res?.ok && res.url) newlyUploaded.push(res.url);
@@ -136,6 +158,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
       photos:       photos.length > 0 ? photos : undefined,
     });
 
+    if (attempt !== generation.current) return;
     setSubmitting(false);
 
     if (!result.ok) {
@@ -143,12 +166,15 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
       return;
     }
 
+    // Discovery hides this modal immediately in onSubmitted. Never rely on
+    // the delayed close to discard a draft that has already been published.
+    reset();
     setPinned(Boolean(result.geocoded) || (latVal !== null && lngVal !== null));
     setSuccess(true);
-    onSubmitted?.();
-    setTimeout(() => {
-      handleClose();
+    closeTimer.current = setTimeout(() => {
+      if (attempt === generation.current) handleClose();
     }, 2200);
+    onSubmitted?.();
   };
 
   return (
@@ -159,14 +185,14 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
       onRequestClose={handleClose}
     >
       <KeyboardSafeScrollView offset={insets.top}>
-        <View style={styles.container}>
+        <View style={styles.container} accessibilityViewIsModal onAccessibilityEscape={handleClose}>
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerLeft}>
               <MapPin size={18} color={color.signal} />
               <Text style={styles.title}>Share a Place</Text>
             </View>
-            <Pressable onPress={handleClose} style={styles.closeBtn} hitSlop={12}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close place submission" onPress={handleClose} style={styles.closeBtn} hitSlop={12}>
               <X size={20} color={color.mute} />
             </Pressable>
           </View>
@@ -178,7 +204,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
           {success ? (
             <View style={styles.successBox}>
               <Text style={styles.successEmoji}>{pinned ? '📍' : '🎉'}</Text>
-              <Text style={styles.successTitle}>Thanks for sharing!</Text>
+              <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.successTitle}>Thanks for sharing!</Text>
               <Text style={styles.successDesc}>
                 {pinned
                   ? 'Your spot is now live and pinned on the map for other travellers to discover.'
@@ -195,6 +221,10 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                   return (
                     <Pressable
                       key={pt.key}
+                      accessibilityRole="radio"
+                      accessibilityLabel={pt.label}
+                      accessibilityHint={pt.desc}
+                      accessibilityState={{ checked: active }}
                       style={[styles.typeCard, active && styles.typeCardActive]}
                       onPress={() => setPlaceType(pt.key)}
                     >
@@ -230,6 +260,9 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                     return (
                       <Pressable
                         key={cat}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`Category, ${cat.replace('_', ' ')}`}
+                        accessibilityState={{ checked: active }}
                         style={[styles.chip, active && styles.chipActive]}
                         onPress={() => setCategory(cat)}
                       >
@@ -290,14 +323,20 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                 maxLength={40}
               />
 
-              {/* Rating */}
+              {/* Rating — optional: each value is its own radio; choosing the
+                  checked value again clears it, and the control says so. */}
               <Text style={styles.label}>Your rating</Text>
-              <View style={styles.starsRow}>
+              <View style={styles.starsRow} accessibilityRole="radiogroup" accessibilityLabel="Your rating, optional">
                 {[1, 2, 3, 4, 5].map((star) => (
                   <Pressable
                     key={star}
                     onPress={() => setRating(rating === star ? null : star)}
+                    disabled={submitting}
                     hitSlop={6}
+                    accessibilityRole="radio"
+                    accessibilityLabel={STAR_NAMES[star - 1]}
+                    accessibilityState={{ checked: rating === star, disabled: submitting }}
+                    accessibilityHint={rating === star ? 'Selected. Activate again to clear your rating.' : undefined}
                   >
                     <Star
                       size={28}
@@ -313,6 +352,8 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
 
               {/* Exact location — optional accordion */}
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showExactLoc }}
                 style={styles.exactLocToggle}
                 onPress={() => setShowExactLoc((v) => !v)}
                 hitSlop={8}
@@ -355,12 +396,15 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
 
               {error && (
                 <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{error}</Text>
+                  <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.errorText}>{error}</Text>
                 </View>
               )}
 
               <Pressable
                 style={[styles.submitBtn, submitting && styles.submitBtnDisabled]}
+                accessibilityRole="button"
+                accessibilityLabel="Submit Place"
+                accessibilityState={{ busy: submitting, disabled: submitting }}
                 onPress={handleSubmit}
                 disabled={submitting}
               >

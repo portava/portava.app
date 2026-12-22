@@ -146,6 +146,7 @@ jest.mock('../../../src/components/passport/passportSections', () => ({
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/passportTabs', () => ({
+  ...jest.requireActual('../../../src/components/passport/passportTabs'),
   resolveTabOrder: () => ['postcards'],
   TAB_LABELS: { postcards: 'Postcards' },
 }));
@@ -189,8 +190,9 @@ jest.mock('../../../src/components/create/CreateHubSheet', () => ({ CreateHubShe
 // without pulling in the card's heavyweight SVG / native-image dependencies.
 jest.mock('../../../src/components/passport/PassportIdentityCard', () => {
   const { Pressable } = require('react-native');
-  const MenuButtonStub = ({ onMenuPress }: { onMenuPress?: () => void }) => (
+  const MenuButtonStub = ({ onMenuPress, menuButtonRef }: { onMenuPress?: () => void; menuButtonRef?: React.Ref<never> }) => (
     <Pressable
+      ref={menuButtonRef}
       testID="passport-menu-btn"
       accessibilityLabel="Passport menu"
       onPress={onMenuPress}
@@ -207,8 +209,8 @@ jest.mock('../../../src/components/passport/PassportIdentityCard', () => {
 // can assert the sheet appeared without rendering the real sheet's Modal deps.
 jest.mock('../../../src/components/passport/PassportOwnerMenuSheet', () => {
   const { View } = require('react-native');
-  const ObservableSheet = ({ visible }: { visible: boolean }) =>
-    visible ? <View testID="owner-menu-sheet" /> : null;
+  const ObservableSheet = ({ visible, returnFocusRef }: { visible: boolean; returnFocusRef?: unknown }) =>
+    visible ? <View testID="owner-menu-sheet" returnFocusRef={returnFocusRef} /> : null;
   return { PassportOwnerMenuSheet: ObservableSheet };
 });
 
@@ -285,5 +287,7 @@ describe('Passport — ⋯ menu button (fresh-load state)', () => {
 
     // Pressing ⋯ must make the owner menu sheet visible.
     expect(screen.getByTestId('owner-menu-sheet')).toBeTruthy();
+    // The sheet returns focus to this mounted ⋯ button when it is dismissed.
+    expect(screen.getByTestId('owner-menu-sheet').props.returnFocusRef.current).toBeTruthy();
   });
 });

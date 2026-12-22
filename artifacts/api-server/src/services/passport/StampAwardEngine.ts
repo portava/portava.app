@@ -16,6 +16,7 @@ import { resolveOrEnqueue, resolveOrEnqueueForDefinition } from "../../lib/stamp
 import { resolveCountry } from "../../lib/stamps/countryLookup.js";
 import { resolveCountryWithGeocoding } from "../../lib/stamps/countryGeocoder.js";
 import { criteriaGate } from "../../lib/stamps/criteria/index.js";
+import { pushWantedNow, PUSH_USEFUL_FOR_MS } from "../../lib/pushRetryQueue.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { recordPassportEvent } from "../../lib/passportTelemetry.js";
 import { recordStampVerifiedTrustEvent } from "../trust/TrustEventService.js";
@@ -153,9 +154,15 @@ function buildIdempotencyKey(
 
 // ── Core award ────────────────────────────────────────────────────────────────
 
+// `switch_unreadable` and `definition_unavailable` are the read-failure twins of
+// `feature_disabled` and `definition_not_found`: the same fail-closed refusal
+// (nothing is awarded), reported apart so a caller that monitors skips can tell
+// an outage from an intentional off switch or a slug that does not exist.
 const WARN_REASONS = new Set([
   "feature_disabled",
+  "switch_unreadable",
   "definition_not_found",
+  "definition_unavailable",
   "source_validation_failed",
 ]);
 
@@ -169,17 +176,20 @@ async function _awardStampCore(
   // stamps.ts so that direct engine calls (e.g. awardTripCompletionStamps) are
   // also protected and cannot silently skip stamps.
   try {
-    const { data: v2Flag } = await sc
+    const { data: v2Flag, error: v2Err } = await sc
       .from("feature_flags")
       .select("enabled")
       .eq("flag", "stamp_system_v2_enabled")
       .maybeSingle();
+    if (v2Err) {
+      return { awarded: false, reason: "switch_unreadable" };
+    }
     if (v2Flag?.enabled !== true) {
       return { awarded: false, reason: "feature_disabled" };
     }
   } catch {
     // DB unavailable — fail-closed: do not award
-    return { awarded: false, reason: "feature_disabled" };
+    return { awarded: false, reason: "switch_unreadable" };
   }
 
   // 0b. Global kill-switch: passport_stamps_enabled
@@ -198,8 +208,9 @@ async function _awardStampCore(
   // during an incident had awards resume, durably, for the length of the blip.
   //
   // So: absent row → award proceeds (unchanged). Read ERROR → fail closed with
-  // the same `feature_disabled` reason step 0a already uses, which callers
-  // treat as a warn-level skip rather than an error. Nothing is awarded on an
+  // `switch_unreadable` (step 0a reports its unreadable switch the same way),
+  // a warn-level skip like `feature_disabled` but distinguishable from an
+  // operator's deliberate `enabled = false`. Nothing is awarded on an
   // unknown switch; an award skipped is retried by the next trigger, an award
   // wrongly granted is a durable row in someone's passport.
   try {
@@ -209,14 +220,14 @@ async function _awardStampCore(
       .eq("flag", "passport_stamps_enabled")
       .maybeSingle();
     if (flagErr) {
-      return { awarded: false, reason: "feature_disabled" };
+      return { awarded: false, reason: "switch_unreadable" };
     }
     if (flagRow !== null && (flagRow as any).enabled === false) {
       return { awarded: false, reason: "feature_disabled" };
     }
   } catch {
     // Fail-closed: an unreadable kill switch is treated as thrown.
-    return { awarded: false, reason: "feature_disabled" };
+    return { awarded: false, reason: "switch_unreadable" };
   }
 
   const {
@@ -258,7 +269,11 @@ async function _awardStampCore(
     .eq("slug", definitionSlug)
     .maybeSingle();
 
-  if (defErr || !def) {
+  if (defErr) {
+    // The catalog could not be read: fail closed, but not as "no such slug".
+    return { awarded: false, reason: "definition_unavailable" };
+  }
+  if (!def) {
     return { awarded: false, reason: "definition_not_found" };
   }
 
@@ -458,6 +473,29 @@ async function _awardStampCore(
     //  - In the fresh-award path it means a concurrent award of the same
     //    (user, definition, source) won the race — the stamp is already earned.
     if ((stampErr as any).code === "23505") {
+      // user_stamps_live_once (4381): the person already holds this
+      // non-repeatable stamp from ANOTHER source. This source's award event
+      // (written above, or by an earlier attempt the heal path is retrying)
+      // never became a stamp, so it is withdrawn rather than left claiming one.
+      // A failed withdrawal is retried by the next call's heal path, which
+      // lands here again.
+      const constraintText = `${(stampErr as any).message ?? ""} ${(stampErr as any).details ?? ""}`;
+      if (/user_stamps_live_once/.test(constraintText)) {
+        const { error: withdrawErr } = await sc
+          .from("stamp_award_events")
+          .delete()
+          .eq("idempotency_key", idemKey)
+          .eq("status", "awarded");
+        if (withdrawErr) {
+          console.error(JSON.stringify({
+            event: "stamp.award.superseded_event_withdraw_failed",
+            user_id: userId,
+            definition_slug: definitionSlug,
+            source_type: sourceType,
+          }));
+        }
+        return { awarded: false, reason: "already_earned" };
+      }
       return {
         awarded: false,
         reason: skipToStampInsert ? "already_awarded" : "already_earned",
@@ -705,12 +743,10 @@ async function _awardStampCore(
           }
           const milestoneLabel =
             level >= 10000 ? "10,000" : level >= 1000 ? "1,000" : "100";
-          const { sendPushNotification } = await import("../../lib/push.js");
-          await sendPushNotification([token], {
-            title: `${milestoneLabel} Stamps! ✨`,
-            body: `You've earned ${milestoneLabel} Stamps on Portava. Keep exploring!`,
-            data: { type: "stamp_milestone", level: String(level) },
-          }).catch(() => {});
+          const { sendPushNotification } = await import("../../lib/push.js"); const stampPush = { title: `${milestoneLabel} Stamps! ✨`, body: `You've earned ${milestoneLabel} Stamps on Portava. Keep exploring!`, data: { type: "stamp_milestone", level: String(level) } };
+          // Notification review of 2026-12-19, repair 5: the person's own push switch and quiet hours, as every other push asks them. Unreadable preferences are not consent.
+          if (!(await pushWantedNow(sc, userId, stampPush).catch(() => false))) break;
+          await sendPushNotification([token], { ...stampPush, ttl: PUSH_USEFUL_FOR_MS.unbacked! / 1_000 }).catch(() => {});
         }
 
         break; // only process the highest newly-crossed milestone per award

@@ -16,6 +16,7 @@
  *
  * Run: node --import tsx/esm --test src/test/availability.test.ts
  */
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -188,7 +189,7 @@ async function get(port: number, path: string, token?: string) {
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function patch(port: number, path: string, token: string, body: unknown) {
@@ -197,7 +198,7 @@ async function patch(port: number, path: string, token: string, body: unknown) {
     headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -249,7 +250,7 @@ describe("GET /api/me/availability", () => {
     try {
       const r = await get(s.port, "/api/me/availability", "alice-tok");
       assert.equal(r.status, 200);
-      assert.equal(r.body.quickStatus?.status, "free_now");
+      assert.equal(jsonObject(r.body.quickStatus).status, "free_now");
     } finally { await s.close(); }
   });
 });
@@ -494,8 +495,8 @@ describe("GET /api/trips/:tripId/availability", () => {
       assert.equal(r.status, 200);
       assert.ok(Array.isArray(r.body.members));
       assert.equal(r.body.tripId, TRIP_ID);
-      assert.ok(r.body.members.length >= 1);
-      const alice = r.body.members.find((m: any) => m.userId === ALICE_ID);
+      assert.ok(jsonRows(r.body.members).length >= 1);
+      const alice = jsonRows(r.body.members).find((m: any) => m.userId === ALICE_ID);
       assert.ok(alice, "alice should be in members");
       assert.deepEqual(alice.weeklyDays, { mon: ["evening"] });
     } finally { await s.close(); }
@@ -509,8 +510,8 @@ describe("GET /api/trips/:tripId/availability", () => {
     try {
       const r = await get(s.port, `/api/trips/${TRIP_ID}/availability`, "alice-tok");
       assert.equal(r.status, 200);
-      assert.equal(r.body.members.length, 1);
-      assert.equal(r.body.members[0].userId, ALICE_ID);
+      assert.equal(jsonRows(r.body.members).length, 1);
+      assert.equal(jsonRows(r.body.members)[0].userId, ALICE_ID);
     } finally { await s.close(); }
   });
 });

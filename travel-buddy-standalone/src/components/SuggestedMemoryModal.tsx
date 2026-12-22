@@ -103,7 +103,7 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
             <Shield size={18} color={color.signal} />
             <Text style={s.headerTitle}>Memory suggestion</Text>
           </View>
-          <Pressable onPress={onClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close suggested memory" onPress={onClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
         </View>
 
         <View style={s.body}>
@@ -157,6 +157,8 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
           <View style={s.visGrid}>
             {VISIBILITY_OPTIONS.map((opt) => (
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(visibility === opt.value) }}
                 key={opt.value}
                 style={[s.visOption, visibility === opt.value && s.visOptionActive]}
                 onPress={() => setVisibility(opt.value)}
@@ -173,6 +175,9 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
           {/* Actions */}
           <View style={s.actions}>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Save memory"
+              accessibilityState={{ busy: Boolean(saving) }}
               style={[s.saveBtn, saving && s.btnDisabled]}
               onPress={handleSave}
               disabled={saving || dismissing}
@@ -183,6 +188,9 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
             </Pressable>
 
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Skip this one"
+              accessibilityState={{ busy: Boolean(dismissing) }}
               style={[s.skipBtn, dismissing && s.btnDisabled]}
               onPress={handleDismiss}
               disabled={saving || dismissing}

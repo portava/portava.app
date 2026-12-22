@@ -12,10 +12,13 @@ class PortavaBackgroundUploadModule : Module() {
   private var foreground = true
   private var boundOwner: String? = null
   private var boundEngine: UploadEngine? = null
+  private val cancellationListener: (String) -> Unit = { job ->
+    if (boundOwner == job) sendEvent("onUploadCancelled", mapOf("owner" to job))
+  }
   override fun definition() = ModuleDefinition {
     Name("PortavaBackgroundUpload")
     Events("onUploadProgress", "onUploadCancelled")
-    OnCreate { UploadRuntime.onUserCancel = { boundOwner?.let { sendEvent("onUploadCancelled", mapOf("owner" to it)) } } }
+    OnCreate { UploadRuntime.onUserCancel = cancellationListener }
     AsyncFunction("bindAsync") { owner: String, origin: String ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       val engine = UploadRuntime.engine(context)
@@ -68,7 +71,7 @@ class PortavaBackgroundUploadModule : Module() {
       boundOwner?.let { boundEngine?.clear(it) }
       boundOwner = null
       boundEngine = null
-      UploadRuntime.onUserCancel = null
+      if (UploadRuntime.onUserCancel === cancellationListener) UploadRuntime.onUserCancel = null
     }
   }
 }

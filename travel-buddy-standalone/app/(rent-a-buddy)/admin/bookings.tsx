@@ -237,7 +237,7 @@ export default function AdminBookingsScreen() {
                   {selected.safetyStatus && (<>
                     <Text style={detail.label}>SAFETY STATUS</Text>
                     <Text style={[detail.value, { color: '#EF4444' }]}>{selected.safetyStatus}</Text>
-                  </>)}
+                  </>)}{selected.safetyStatusHidden ? <><Text style={detail.label}>SAFETY STATUS</Text><Text style={detail.value}>Not shown, whatever it is: you are on this booking, or that could not be checked.</Text></> : null}
                   <Text style={detail.label}>CREATED</Text>
                   <Text style={detail.value}>{new Date(selected.createdAt).toLocaleString()}</Text>
                   {selected.telegraphThreadId && (

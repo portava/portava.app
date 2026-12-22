@@ -813,6 +813,57 @@ describe("6. POST /highlights/:id/reply runs the six gates on the DM it resolves
   };
   const repliesFromA = (c: FakeClient) => c._store.messages!.filter((m) => m.sender_id === A && m.msg_type === "text" && m.body === "Where is this?");
 
+  for (const kind of ["event","trip","circle","group"]) {
+    it(`keeps the private reply and its context out of a two-person ${kind} chat`, async () => {
+      const existing = withDm();
+      const c = use("none", {
+        ...existing,
+        message_threads: [...seed().message_threads!, thread(DM_D, kind === "event" ? "direct" : kind)],
+        events: kind === "event" ? [{ chat_thread_id: DM_D }] : [],
+      });
+      const r = await reply();
+      assert.equal(r.status, 200, r.raw);
+      assert.notEqual(r.body.threadId, DM_D);
+      assert.equal(c._store.messages!.filter(m => m.thread_id === DM_D).length, 0);
+      assert.equal(repliesFromA(c)[0]?.thread_id, r.body.threadId);
+    });
+  }
+
+  it("refuses to guess when event ownership cannot be read", async () => {
+    const c = use("none", withDm(), { errors: { events: { message: "unavailable" } } });
+    const r = await reply();
+    assert.equal(r.status, 503);
+    assert.equal(repliesFromA(c).length, 0);
+    assert.equal(dmsWithD(c).length, 1);
+  });
+
+  it("does not revive an owner who left the direct conversation", async () => {
+    const existing = withDm();
+    existing.message_thread_members.find(m => m.thread_id === DM_D && m.user_id === D)!.left_at = "2026-09-01T00:00:00.000Z";
+    const c = use("none", existing);
+    const r = await reply();
+    assert.equal(r.status, 403);
+    assert.equal(repliesFromA(c).length, 0);
+    assert.equal(c._store.messages!.some(m => m.thread_id === DM_D), false);
+  });
+
+  it("adopts the concurrent conversation without rejoining or overwriting it", async () => {
+    let reads = 0;
+    const c = use("none", base, {
+      errors: {message_thread_members: {code: "55000", message: "one_direct_conversation_per_pair", ops: ["insert"]}},
+      onRead(table,store) {
+        if (table !== "message_thread_members" || ++reads !== 3) return;
+        store.message_threads!.push(thread(DM_D,"direct"));
+        store.message_thread_members!.push(member(DM_D,A), member(DM_D,D));
+      },
+    });
+    const r = await reply();
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.threadId, DM_D);
+    assert.equal(dmsWithD(c).length, 1);
+    assert.equal(repliesFromA(c).length, 1);
+  });
+
   it("6.1 CONTROL: no DM yet, nothing set — the DM is created and the reply is in it", async () => {
     const c = use("none", base);
     const r = await reply();
