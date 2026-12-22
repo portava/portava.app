@@ -1209,7 +1209,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     await c.startsAt(absent.a, "clock_timestamp()-interval '1 second'");
     assert.deepEqual([await noShow(absent.a), (await c.booking(absent.a)).status], [[null, null], "no_show_pending"]);
 
-    // Terms the traveller accepts afterwards end it: they are agreed, and nothing imposed is left to decline.
+    // Terms the traveller accepts afterwards end it (owner, 2026-12-22): they are agreed, and nothing imposed is left to decline.
     const agreed = await imposed();
     assert.equal((await c.change(agreed.a, "buddy", 4000, `back-${agreed.op}`, { other: false })).state, "restored");
     await c.accepts(agreed.a, agreed.traveller, 4500, `up-${agreed.op}`);
@@ -1249,7 +1249,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.change(own.a, "traveller", 4000, `mine-${own.op}`, { other: false, agreed: own.a.providers[0] })).state, "restored");
     assert.equal(await kept(own.a), null);
 
-    // Not decided, and so not kept: imposed terms that were not imposed on a request of the traveller's, and were withdrawn.
+    // Not kept (owner, 2026-12-22): imposed terms that were not imposed on a request of the traveller's, and were withdrawn.
     const plain = await c.paidForty();
     const up = await c.change(plain.a, "buddy", 5000, `up-${plain.op}`, { other: false });
     assert.equal((await c.change(plain.a, "buddy", 4000, `back-${plain.op}`, { other: false })).state, "restored");

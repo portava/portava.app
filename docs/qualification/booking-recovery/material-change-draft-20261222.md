@@ -335,7 +335,9 @@ Added with the price rules of decision 6:
     starts. So it outlasts the window. The two cases that were open are both kept now: the traveller
     asks for 60, the Buddy sets 65 and then goes back to 40, the price in force (the Buddy alone no
     longer ends the traveller's full refund); and after a hand-back the traveller declines and does
-    not cancel. What the draft takes as read, and the owner has not said:
+    not cancel. Two conditions of it were put to the owner, who decided on 2026-12-22 to keep both
+    as built: accepting terms later ends it, and only terms imposed on the traveller's own request
+    are kept. The other points below are the draft's own reading:
     - **The start** is read from the booking as it is at the cancellation. A booking with an instant
       of its own has that one. An ordinary booking has a local date and time and no zone. The start
       a caller gave with the window is used only while the booking still has the date and time the
@@ -345,11 +347,10 @@ Added with the price rules of decision 6:
       26 hours apart: the basis is full before the earliest, goes to a person between the two
       (`needs_review`, delivery `unknown`), and is nothing from the latest on. The estimate the
       window stores for its deadline is never used as the start.
-    - **Accepting terms later ends it.** After the traveller accepts another change, the terms are
-      agreed and nothing imposed is left to decline.
-    - **Only terms imposed on the traveller's own request.** A change the Buddy or the platform
-      imposed on their own and withdrew is not kept: the owner's decision was about a traveller's
-      request. Keeping it there too is one condition in `rab_material_change_kept_basis`.
+    - **Accepting terms later ends it** (owner, 2026-12-22). After the traveller accepts another
+      change, however small, the terms are agreed and nothing imposed is left to decline.
+    - **Only terms imposed on the traveller's own request** (owner, 2026-12-22). A change the Buddy
+      or the platform imposed on their own and withdrew keeps nothing.
     - **A no-show cannot be reported while it is kept**, as before in a handed-back window. From the
       start on it can, as on any booking. Inside the span of an estimated start the rule here does
       not refuse, since the service may have begun; the no-show route has to check the real start.
