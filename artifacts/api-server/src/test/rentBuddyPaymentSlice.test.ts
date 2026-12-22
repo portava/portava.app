@@ -2688,6 +2688,46 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     }
   });
 
+  it("the database does not let a planned payout leave because of one booking: the plan is taken back, and the Buddy's other charge is paid by the next one", async () => {
+    for (const name of ["second_payment_undecided", "duplicate_capture_reconciliation_required"]) for (const lost of [false, true]) {
+      w = world();
+      const kept = await finalisedPayment(), second = await secondCharge();
+      october();
+      await planMonthlyPayouts(w.deps, POLICY, "2026-08");
+      const first = tied()[kept]!, without = w.deps, { store } = w.deps, seen = answering((real) => real());
+      assert.deepEqual(tied(), { [kept]: first, [second]: first });
+      // The database looks at the charges of the payout, as its rule does. This server knows nothing of it.
+      let refused = 0;
+      w.deps = { ...w.deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => (patch.failureCode === "no_answer_recorded" && tied()[kept] === id ? (refused++, { ok: false, conflict: false, detail: name }) : store.transitionPayout(id, from, patch, expect)) } };
+      keepsOut(kept);
+      const told = async (own: string[]) => rows((await executePlannedPayouts(w.deps, [first], new Set(own))).body["results"])[0] as unknown;
+      if (lost) {
+        // The plan is taken back, and its charges cannot be let go yet: that is said, and running it again finishes it.
+        w.store.failNext("movePaymentToPayout");
+        assert.deepEqual([await told([]), w.store.payouts.get(first)!.state], [{ payoutId: first, result: name, unresolved: "payout_not_settled" }, "carried_forward"]);
+      } else assert.deepEqual(await told([]), { payoutId: first, result: name });
+      assert.deepEqual([await told([]), refused, seen.requests, tied()], [{ payoutId: first, result: "skipped_carried_forward" }, 1, 0, { [kept]: null, [second]: null }]);
+      const next = await planMonthlyPayouts(w.deps, POLICY, "2026-09");
+      assert.deepEqual([next.httpStatus, next.body["ineligible"]], [200, [{ paymentId: kept, reason: "held_by_the_database" }]]);
+      const mine = tied()[second]!;
+      assert.deepEqual([await runOnce(mine), w.store.payouts.get(mine)!.amountMinor, tied()[kept]], [{ payoutId: mine, result: "requested" }, 3600, null]);
+      w.deps = without; w.clock.now = new Date("2026-11-03T12:00:00.000Z");
+      assert.deepEqual(rows((await planMonthlyPayouts(w.deps, POLICY, "2026-10")).body["report"]).map((l) => [l.result, l.amountMinor]), [["planned", 3600]], "decided, it is paid as well");
+    }
+  });
+
+  it("an administrator is not told that the database holds their own booking", async () => {
+    for (const name of ["second_payment_undecided", "duplicate_capture_reconciliation_required"]) for (const [own, said] of [[BOOKING, "payments_changed"], ["another", name]] as const) {
+      w = world();
+      const paymentId = await finalisedPayment();
+      october();
+      await planMonthlyPayouts(w.deps, POLICY, "2026-08");
+      const payoutId = tied()[paymentId]!, { store } = w.deps;
+      w.deps = { ...w.deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => (patch.failureCode === "no_answer_recorded" ? { ok: false, conflict: false, detail: name } : store.transitionPayout(id, from, patch, expect)) } };
+      assert.deepEqual(rows((await executePlannedPayouts(w.deps, [payoutId], new Set([own]))).body["results"]), [{ payoutId, result: said }]);
+    }
+  });
+
   it("a charge planned and sent in another month in between stays in that payout, and the new one cannot be sent", async () => {
     const paymentId = await finalisedPayment();
     october();

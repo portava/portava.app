@@ -127,10 +127,12 @@ const KEY_KEPT_MS = 23 * 3_600_000;
 
 /**
  * Why the database did not let this run write its mark (4394). Nothing was marked and nothing is sent: the owner has not
- * enabled payouts, an earlier payout of this Buddy is closed without proof, this server's clock runs behind, the journal
- * owes this Buddy less than the payout, or one of its bookings was paid twice and Finance has not decided about it.
+ * enabled payouts, an earlier payout of this Buddy is closed without proof, this server's clock runs behind, or the journal
+ * owes this Buddy less than the payout.
  */
-const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout", "second_payment_undecided", "duplicate_capture_reconciliation_required"]);
+const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout"]);
+/** The same, for one booking in the payout only: it was paid twice, and Finance has not decided about it. That can last, and the others do not wait for it. */
+const OF_ONE_BOOKING: ReadonlySet<string> = new Set(["second_payment_undecided", "duplicate_capture_reconciliation_required"]);
 
 /**
  * The refusals that the provider keeps under the key: it looked at the request and turned it down. rab_payout_api_guard
@@ -497,14 +499,14 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       results.push({ payoutId: id, result: canceled.ok ? "carried_forward" : "changed_concurrently", ...(unsettled && { unresolved: unsettled.unresolved }) });
       continue;
     }
-    if (checked === "refund_failed" || checked === "segment_settlement_review" || checked === "booking_paid_twice" || checked === "change_not_settled") {
-      // Each of these can last, and the other charges of this payout have nothing to do with it. The plan is taken back, and the next
-      // one leaves this charge out. What this administrator is told depends on the charges that the plan is about to let go.
-      const result = await said(id, checked), back = await takePlanBack(deps, payout);
-      const plan = back.ok || back.conflict ? await settlePlan(deps, id) : "unsettled";
-      results.push({ payoutId: id, result, ...(plan === "unsettled" && { unresolved: "payout_not_settled" }) });
-      continue;
-    }
+    // It can last, and the other charges of this payout have nothing to do with it. The plan is taken back, and the next one
+    // leaves this charge out. What this administrator is told depends on the charges that the plan is about to let go.
+    const without = async (why: string, plan: MonthlyPayoutRecord) => {
+      const result = await said(id, why), back = await takePlanBack(deps, plan);
+      const settled = back.ok || back.conflict ? await settlePlan(deps, id) : "unsettled";
+      results.push({ payoutId: id, result, ...(settled === "unsettled" && { unresolved: "payout_not_settled" }) });
+    };
+    if (checked === "refund_failed" || checked === "segment_settlement_review" || checked === "booking_paid_twice" || checked === "change_not_settled") { await without(checked, payout); continue; }
     if (checked === "payments_changed") {
       // It holds other charges than it lists, or one was refunded since, so no run can ever send it as it was planned: the
       // plan is taken back, and the next one takes what is left of them. One that holds nothing stays, for Finance to look at.
@@ -532,6 +534,7 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       const pending = await stillOpen();
       results.push({ payoutId: id, result: "unresolved" in pending ? "outcome_unknown" : `retry_later:${why}`, ...pending });
     };
+    if (!leaving.ok && OF_ONE_BOOKING.has(leaving.detail)) { await without(leaving.detail, payout); continue; }
     if (!leaving.ok && NOT_ALLOWED.has(leaving.detail)) { results.push({ payoutId: id, result: leaving.detail }); continue; }
     if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed", ...(await stillOpen()) }); continue; }
     const since = await checkedPayout(deps, payout);
@@ -631,7 +634,7 @@ const UNCERTAIN = (payout: Pick<MonthlyPayoutRecord, "state" | "failureCode">): 
   refusal(409, "payout_outcome_unknown", "This payout may already be with the payment provider: it is marked as possibly sent and no answer was recorded. Nothing was changed. Wait for the provider event, or 23 hours after it was marked have an administrator settle it from the provider's records with reconcile-payout.", { state: payout.state, failureCode: payout.failureCode });
 
 async function sayRefusal(deps: PaymentSliceDeps, payoutId: string, refusal: string, own: ReadonlySet<string>): Promise<string> {
-  if ((refusal !== "segment_settlement_review" && refusal !== "booking_paid_twice" && refusal !== "change_not_settled") || own.size === 0) return refusal;
+  if ((refusal !== "segment_settlement_review" && refusal !== "booking_paid_twice" && refusal !== "change_not_settled" && !OF_ONE_BOOKING.has(refusal)) || own.size === 0) return refusal;
   const payments = await deps.store.listPaymentsForPayout(payoutId);
   return payments.ok && !payments.value.some((p) => own.has(p.bookingId)) ? refusal : "payments_changed";
 }

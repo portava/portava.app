@@ -231,12 +231,17 @@ describe("Finance decides about a booking that was paid twice", { skip: !HAVE_DB
     const b = await earned("rescued"), late = await again(b);
     await w.db.query("INSERT INTO public.rab_late_rescues(offer_id,generation,reported_at,cutoff,policy_version,hard_return_at,close_reason,outcome,closed_at,finance_state) VALUES($1,1,now(),now(),1,now(),'traveler_closed','closed',now(),'payment_review')", [b.booking]);
     const rescue = () => w.one<string>("SELECT finance_state FROM public.rab_late_rescues WHERE offer_id=$1", [b.booking]);
-    assert.deepEqual([(await said(late.id))[0], await rescue()], [409, "payment_review"]);
-    await refunded(b, late.id);
     // The sweep looks, and leaves it to a person.
-    await w.db.query("UPDATE public.rab_late_rescues r SET finance_state=public.rab_rescue_finance_state(x) FROM public.rent_buddy_bookings x WHERE x.id=r.offer_id AND x.id=$1", [b.booking]);
-    assert.equal(await rescue(), "payment_review");
-    assert.deepEqual([await said(late.id), await rescue()], [[200, "duplicate_returned"], "reconcile"]);
+    const swept = async () => { await w.db.query("UPDATE public.rab_late_rescues r SET finance_state=public.rab_rescue_finance_state(x) FROM public.rent_buddy_bookings x WHERE x.id=r.offer_id AND x.id=$1", [b.booking]); return rescue(); };
+    // Any new report about a payment hands the rescue back to the sweep as well (4207), and the command may book one. Not here, where only the decision counts.
+    const reports = (on: boolean) => w.db.query(`ALTER TABLE public.rent_buddy_booking_payments ${on ? "ENABLE" : "DISABLE"} TRIGGER rab_rescue_payment_changed`);
+    await reports(false);
+    try {
+      assert.deepEqual([(await said(late.id))[0], await rescue()], [409, "payment_review"]);
+      await refunded(b, late.id);
+      assert.deepEqual([await swept(), await said(late.id), await rescue()], ["payment_review", [200, "duplicate_returned"], "reconcile"]);
+    } finally { await reports(true); }
+    assert.notEqual(await swept(), "payment_review", "nothing waits for a person any more");
   });
 
   it("two people decide at once: one decision, and never both payments", async () => {
@@ -295,11 +300,14 @@ describe("Finance decides about a booking that was paid twice", { skip: !HAVE_DB
     const payout = (await payoutOf(b.payment))!, late = await again(b);
     // As an older server sees it: one payment.
     const blind = { ...deps, store: { ...deps.store, listPaymentsForBooking: async (id: string) => { const r = await deps.store.listPaymentsForBooking(id); return r.ok ? { ...r, value: r.value.filter((p) => p.id !== late.id) } : r; } } };
-    assert.deepEqual([await send(payout, blind), asked(b), await payoutRow(payout)], ["second_payment_undecided", 0, { state: "planned", amount: NET, payout_ref: null, failure_code: null }]);
-    assert.equal(await raised(w.db.query("UPDATE public.rent_buddy_monthly_payouts SET failure_code='no_answer_recorded', updated_at=now() WHERE id=$1", [payout])), "second_payment_undecided");
+    const mark = () => raised(w.db.query("UPDATE public.rent_buddy_monthly_payouts SET failure_code='no_answer_recorded', updated_at=now() WHERE id=$1", [payout]));
+    assert.equal(await mark(), "second_payment_undecided");
     await refunded(b, late.id);
-    assert.equal(await send(payout, blind), "second_payment_undecided", "the refund alone settles nothing");
-    assert.deepEqual([await said(late.id), await send(payout, blind), asked(b)], [[200, "duplicate_returned"], "requested", 1]);
+    assert.equal(await mark(), "second_payment_undecided", "the refund alone settles nothing");
+    // The worker takes the plan back, so that nothing else in it waits, and the payment is free for a later one.
+    assert.deepEqual([await send(payout, blind), asked(b), await payoutRow(payout), await payoutOf(b.payment)], ["second_payment_undecided", 0, { state: "carried_forward", amount: NET, payout_ref: null, failure_code: null }, null], f.trouble());
+    assert.deepEqual([await planning(2, b.payment), await said(late.id), await planning(2, b.payment)], [[TWICE], [200, "duplicate_returned"], [null]]);
+    assert.deepEqual([await send((await payoutOf(b.payment))!, blind), await send(payout, blind), asked(b)], ["requested", "skipped_carried_forward", 1]);
   });
 
   it("only the server's role reads the decision or decides, nobody changes one, and the record's shape is checked", async () => {

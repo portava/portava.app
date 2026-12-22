@@ -59,6 +59,8 @@ export interface AdjustmentInstruction {
   readonly consent: { readonly party: "buddy" | "traveller"; readonly revision: number } | null;
   /** Had the service begun when this was decided? */
   readonly delivery: "not_started" | "started" | "unknown";
+  /** Only for `cancelled`: the booking side could not tell whether everything goes back, or what the policy of the booking gives. A person says. */
+  readonly basisUndecided?: true;
   readonly decidedAt: string;
 }
 
@@ -98,6 +100,7 @@ export type HeldReason =
   | "charge_disputed"
   | "other_refund_on_charge"
   | "tax_rules_changed"
+  | "refund_basis_undecided"
   | "delivery_unknown"
   | "delivery_review_required"
   | "delivered_in_full"
@@ -133,7 +136,7 @@ export interface AdjustmentPart {
 
 const money = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 const same = (a: AdjustmentInstruction, b: AdjustmentInstruction): boolean =>
-  (["changeId", "bookingId", "revision", "kind", "cause", "initiator", "previousServiceMinor", "revisedServiceMinor", "currency", "delivery"] as const).every((k) => a[k] === b[k]) &&
+  (["changeId", "bookingId", "revision", "kind", "cause", "initiator", "previousServiceMinor", "revisedServiceMinor", "currency", "delivery", "basisUndecided"] as const).every((k) => a[k] === b[k]) &&
   a.consent?.party === b.consent?.party && a.consent?.revision === b.consent?.revision && Date.parse(a.decidedAt) === Date.parse(b.decidedAt);
 
 /** What is wrong with one instruction, looked at alone. */
@@ -154,7 +157,7 @@ function flaw(i: AdjustmentInstruction, bookingId: string, currency: string | nu
       return agreed("traveller") ? null : held("consent_missing", `${i.changeId}: the traveller did not agree to this higher price`);
     case "cancelled":
       if (i.cause === null || i.revisedServiceMinor !== i.previousServiceMinor) return bad("a cancellation names its cause and leaves the price");
-      return i.initiator === "traveller" ? bad("declining the traveller's own request restores the booking and refunds nothing") : null;
+      return i.initiator === "traveller" && !i.basisUndecided ? bad("declining the traveller's own request restores the booking and refunds nothing") : null;
     default:
       return bad("unknown kind of change");
   }
@@ -470,6 +473,7 @@ export function planCancellation(input: ChangeInput & { readonly recorded: reado
   if (again) return again;
   const after = input.instructions.find((i) => i.kind !== "cancelled" && i.revision >= change.revision);
   if (after) return held("changed_after_cancellation", `${after.changeId} did not come before the cancellation`);
+  if (change.basisUndecided) return held("refund_basis_undecided", `${change.changeId}: nobody decided whether the traveller gets everything back or what the policy of the booking gives`);
   if (change.delivery === "unknown") return held("delivery_unknown", `${change.changeId}: nobody recorded whether the service had begun`);
   const disputed = taken.filter((c) => c.state === "disputed" || c.state === "reversed").map((c) => c.id);
   const parts = taken.filter((c) => !disputed.includes(c.id)).map((c): AdjustmentPart => {

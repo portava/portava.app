@@ -339,6 +339,15 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.equal(await w.one("SELECT count(*)::int FROM public.rab_changed_bookings(NULL,500) x WHERE x=$1", [b.booking]), 0, "and the sweep is done with it");
   });
 
+  it("Ana cancels after the Buddy handed the open question back: nobody knows which refund their screen promised, so nothing goes back by itself and a person decides", async () => {
+    const b = await paid("handed_back"), change = await opened(b, 6000, { by: "traveller" });
+    assert.deepEqual([await opened(b, 6500), await opened(b, 6000)], [change, change], "the Buddy asks for more, and goes back to what Ana had asked for");
+    await w.db.query("UPDATE public.rent_buddy_bookings SET status='cancelled_by_traveler', cancelled_at=now() WHERE id=$1", [b.booking]);
+    assert.deepEqual(await w.all("SELECT outcome, initiator, booking_status_after AS status, delivery FROM public.rab_material_changes WHERE id=$1", [change]), [{ outcome: "needs_review", initiator: "traveller", status: "cancelled_by_traveler", delivery: "not_started" }]);
+    assert.deepEqual([await settle(b), await workOut(b), await deliveredBy(fin, change, 0), await records(b), asked(b)], ["held:refund_basis_undecided", "held:refund_basis_undecided", { refused: "nothing_to_decide" }, [], 0]);
+    assert.deepEqual([await owes(b), await f.payable(b)], [null, NET], "no price was decided, so there is none to charge");
+  });
+
   /** The service began although a change was open: a server from before the rule let it. Then the window ran out. */
   async function begun(name: string): Promise<{ b: Earned; change: string }> {
     const b = await paid(name), change = await opened(b, 5000, { seconds: 1 });

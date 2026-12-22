@@ -45,7 +45,10 @@ export function instructionOf(r: Row): AdjustmentInstruction | null {
   if (outcome === "declined" || outcome === "expired") return cancelled;
   // It waits for a person. Where the Buddy cancelled, the installed rule gives everything back without this record. Otherwise
   // Finance decides what was delivered, and nobody has said yet what follows where that is not known either.
-  if (outcome === "needs_review") return r["booking_status_after"] === "cancelled_by_buddy" ? null : { ...cancelled, delivery: base.delivery === "started" ? "started" : "unknown" };
+  if (outcome === "needs_review" && r["booking_status_after"] === "cancelled_by_buddy") return null;
+  // The traveller cancelled after the Buddy had handed the open question back. Whether they saw that is not known, so neither is what they get.
+  if (outcome === "needs_review" && r["initiator"] === "traveller") return { ...cancelled, basisUndecided: true };
+  if (outcome === "needs_review") return { ...cancelled, delivery: base.delivery === "started" ? "started" : "unknown" };
   return null;
 }
 

@@ -384,6 +384,13 @@ describe("a change that the traveller declined, or did not answer in time", () =
       ], ["delivery_review_required", "delivery_unknown", "delivery_review_required", "recorded_differs"]);
     });
 
+    it("nobody has said yet whether everything goes back: nothing does, whatever was delivered and whatever Finance decided about that", async () => {
+      const c = [await charge(4000)], own = { ...began, initiator: "traveller" as const }, open = { ...own, basisUndecided: true as const };
+      assert.deepEqual([
+        why(cancelled(c, [open])), why(cancelled(c, [open], { delivery: decided() })), why(cancelled(c, [{ ...open, delivery: "not_started" }])), why(cancelled(c, [open, own])), why(cancelled(c, [own])),
+      ], ["refund_basis_undecided", "refund_basis_undecided", "refund_basis_undecided", "instruction_changed", "instruction_invalid"]);
+    });
+
     it("the traveller gets everything back, the Buddy is paid for what was delivered, and Portava bears that", async () => {
       const c = [await charge(4000, { tipMinor: 500 })], p = cancelled(c, [began], { delivery: decided() });
       assert.ok(p.ok && p.value);
