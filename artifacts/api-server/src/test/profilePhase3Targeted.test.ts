@@ -329,7 +329,11 @@ describe("Profile Phase 3 — targeted QA", () => {
         user_follows: [
           { follower_id: NORMAL_ID, following_id: CALLER_ID, created_at: now },
         ],
-        post_impressions: [],
+        post_impressions: [
+          { id: "recent", user_id: CALLER_ID, created_at: now },
+          { id: "older", user_id: CALLER_ID, created_at: new Date(Date.now() - 8 * 86400000).toISOString() },
+          { id: "other", user_id: NORMAL_ID, created_at: now },
+        ],
       });
       _setTestClient(client as any, true);
       _setTestServiceClient(client as any);
@@ -341,7 +345,7 @@ describe("Profile Phase 3 — targeted QA", () => {
       assert.ok(body.profileViews && typeof body.profileViews.thirtyDay === "number", "must have profileViews.thirtyDay");
       assert.ok(body.followerGrowth && typeof body.followerGrowth.sevenDay === "number", "must have followerGrowth.sevenDay");
       assert.ok("postImpressions7d" in body, "must have postImpressions7d");
-      assert.ok(typeof body.postImpressions7d === "number", "postImpressions7d must be a number");
+      assert.equal(body.postImpressions7d, 1, "only the caller’s recent impressions count");
     });
 
     it("returns 0 for impression count when post_impressions table errors (fail-open)", async () => {

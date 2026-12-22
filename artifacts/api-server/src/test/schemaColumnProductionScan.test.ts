@@ -120,7 +120,7 @@ const UNAPPLIED_SCHEMA_READS: ReadonlyArray<{ file: string; names: Name[]; verdi
  * 78 after the 2026-10-17 catalog observation (the three story reads above); 76
  * once both 3601 reads answer a stated 503 (rentBuddyFeeScheduleNotDeployed.test.ts).
  */
-const UNGATED_CEILING = 1; // 76 -> 1 at the 2026-10-24 capability refresh: 75 UNGATED names are now in production (shrink-only)
+const UNGATED_CEILING = 0; // Profile analytics now filters by post_impressions.created_at.
 
 /**
  * Sites the scan cannot resolve (a non-static table, column, list, body or
