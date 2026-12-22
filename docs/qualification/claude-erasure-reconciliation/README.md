@@ -1,6 +1,6 @@
 # Interrupted account deletion without a repeated erasure
 
-Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. Synthetic accounts and disposable databases only. No provider contacted. Three provisional migrations: 4397, which only grants a read, 4402, which carries [two decisions of the owner](#two-decisions-of-the-owner), and 4403, which carries the [repairs after the review of the release](#repairs-after-the-review-of-the-release). 4403 is in the release since `d62ade48a`. A second review looked at it there, see [Repairs after the review of 22 December](#repairs-after-the-review-of-22-december).
+Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. Synthetic accounts and disposable databases only. No provider contacted. Four provisional migrations: 4397, which only grants a read, 4402, which carries [two decisions of the owner](#two-decisions-of-the-owner), 4403, which carries the [repairs after the review of the release](#repairs-after-the-review-of-the-release), and 4409, which carries the rule for [declined bookings](#declined-bookings) and is not in the release. 4403 is in the release since `d62ade48a`. A second review looked at it there, see [Repairs after the review of 22 December](#repairs-after-the-review-of-22-december).
 
 ## Answer
 
@@ -159,7 +159,31 @@ Two findings wait for the owner, and nothing was changed for them:
 1. **A Trail payment that was taken and still needs an operator** does not stop a deletion. The review recommends that it does.
 2. **A file is in doubt and its name could not be kept.** The deletion finishes with a mark, and nobody can tell later which file it was. The review recommends stopping while the records that name it still exist.
 
-Two more need a migration: the check before a deletion should notice that 4395 was rolled back, and erasing memories reads every copy of every user, which can take too long on a large table. Both are in a proposal on a branch of its own, `claude/rc-erasure-declined-bookings-r2`, and not in the release.
+Two more needed a migration. Both are in 4409, which is on `claude/rc-erasure-declined-bookings-r2` and has not been reviewed: the check before a deletion notices that 4395 was rolled back, and erasing memories finds other people's copies through an index. Reading them all could take too long on a large table. With 20,000 synthetic copies the step took 296 ms before and 11 ms after, on the same rows.
+
+### Declined bookings
+
+The owner decided on 22 December 2026:
+
+- A declined booking does not block a deletion, unless a legal, financial or dispute hold applies on its own.
+- Its ledger entries are deleted together with it if they cancel out and no money was collected. This covers only those entries. Every other ledger row stays protected by 3510, because decision 5 (C-11) is still open for them.
+
+[4409](../../../artifacts/api-server/src/migrations/4409_declined_booking_erasure.sql) does this. **The number is provisional. The migration is not reviewed, not in the registries for new migrations, and not in the release.** Without it nothing changes: every declined booking holds the account as before.
+
+- **The database decides which bookings may go,** and the service only asks (`declined_bookings_to_erase`). No money may have been collected, by a provider or in cash. There is no tip, payout, dispute or review. Every ledger account of every person is back at zero.
+- **Anything else that refuses to lose the booking still holds it.** The references are read from the catalog, so a table that is added later holds until somebody decides. Policy flags, safety events and support reports hold that way. They are what this schema has in place of a legal hold.
+- **An answer that cannot be read is a hold.**
+- **The removal is a step of its own,** after the identity provider and just before the identity is prepared. It needs the claim of the running deletion and judges the bookings again. A report that arrives in between keeps its booking, and the deletion stops with the identity in place.
+- **3510 is unchanged.** The step locks the ledger, lifts the guard for the one statement that names those entries, and puts it back in the same transaction. Nobody else can write to the ledger in that moment. It gives up after three seconds without the lock.
+
+What this does not cover:
+
+- **A booking that was declined without a reviewed quote still holds.** Declining cancels the estimated ledger entries only for a booking with a quote version (4204). The others keep a standing estimate, so they do not cancel out.
+- **A declined booking that a later booking was built on still holds,** unless that one goes too. This happens when the traveller asked another Buddy, or when a revised quote replaced the booking.
+- The other person loses the booking from their history as well, because a booking has to name both people.
+- A dispute, a review or a tip holds even when it is settled.
+- Cancelled and expired bookings are not covered. Nobody decided about them.
+- If C-11 is answered (3511 or 3512), the guard of 3510 goes. The check before a deletion then says no, until somebody decides what that means here.
 
 ## What was wrong
 
@@ -302,7 +326,7 @@ A worker holding an old request, or waking after another finished, changes nothi
 3. **A canonical object whose removal was never confirmed.** It may have been sent, refused or lost. May an operator send it again after checking that the object is still there?
 4. **A refused removal of post and story objects.** Should it stop the deletion, or should the paths be kept for a later sweep? Today the deletion finishes as completed, the paths are lost, and the receipt says so. The same holds for a list of files that could not be read. The integration review recommends stopping the deletion. Who closes a finished deletion that carries such a mark?
 5. **Records the database refuses to lose.** For each: erase it, keep it without the name, or keep the account open?
-   - Creator and Buddy ledger rows (C-11; [PR 592](https://github.com/portava/portava.app/pull/592) proposes one answer).
+   - Creator and Buddy ledger rows (C-11; [PR 592](https://github.com/portava/portava.app/pull/592) proposes one answer). **Decided** for the entries of a [declined booking](#declined-bookings) that cancel out.
    - Rent-a-Buddy booking, payment, support, safety and studio records.
    - Evidence on a report the person filed.
    - Recaps of a shared moment they own.
@@ -418,7 +442,7 @@ This was measured in a [run in GitHub Actions](https://github.com/portava/portav
    SELECT conname, confdeltype FROM pg_constraint
    WHERE contype = 'f' AND conrelid = 'public.trips'::regclass AND conname = 'trips_owner_id_fkey';
    ```
-2. Verify the [provider follow-ups](#open-defects-outside-the-deletion). Apply 4397, 4402 and 4403 after release approval, and 4395 before 4403: 4403 asks a function of 4395 whether a Trail payment is settled, and stops with an error where it is missing. Later versions of 4395 have to keep `trail_fare_settled`. Stop every older worker before 4403, and the clean-up of failed checks with it: an older one writes its requests where the new one does not look. Apply them with the migration runner, because the server looks for the receipts of 4402 and 4403 and not only for their functions. The target check does not look at receipts. The worker refuses every deletion without both, and the clean-up stops without 4403. Settle the read for the other private tables, and compare the Storage reply of a hosted project. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person waits for days before the identity goes, and the provider is never asked. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
+2. Verify the [provider follow-ups](#open-defects-outside-the-deletion). Apply 4397, 4402 and 4403 after release approval, and 4395 before 4403: 4403 asks a function of 4395 whether a Trail payment is settled, and stops with an error where it is missing. Later versions of 4395 have to keep `trail_fare_settled`. 4409 comes after 4403. Stop every older worker before 4403, and the clean-up of failed checks with it: an older one writes its requests where the new one does not look. Apply them with the migration runner, because the server looks for the receipts of 4402 and 4403 and not only for their functions. The target check does not look at receipts. The worker refuses every deletion without both, and the clean-up stops without 4403. Settle the read for the other private tables, and compare the Storage reply of a hosted project. Configure the identity provider that issued the stored verifications. Without it, every deletion of a verified person waits for days before the identity goes, and the provider is never asked. Only one provider can be configured at a time, so a person checked by two needs an attempt under each.
 3. Deploy one version at a time, and no older worker beside it, the merged version included. That one goes on after a vendor refuses, and erases an open dispute. 4402 refuses its claim while a booking is under way, but nothing stops it from losing a reference. Start no new attempt, wait until no request is `executing`, then stop the older workers. Stopping one in the middle leaves a claim that nothing can release (decision 1).
 4. **The Persona adapter is corrected, and not tried.** It used an address that Persona does not document. It now sends `DELETE /api/v1/inquiries/{id}` ([reference](https://docs.withpersona.com/api-reference/inquiries/redact-an-inquiry), read 18 December 2026). What counts as an answer follows the documentation of [Stripe](https://docs.stripe.com/api/identity/verification_sessions/redact), Persona and [Sumsub](https://docs.sumsub.com/reference/deactivate-applicant-profile), read 19 December 2026. Compare each with one real answer from a sandbox before its key is certified.
 5. Still unverified with real services: how Stripe, Persona and Sumsub answer a second erasure request, or one for a session that was opened and never used (a refusal costs that person's deletion three attempts), Supabase Auth error shapes and timing, and the report on a device. The admin deletion screen on the release branch now shows this report (`travel-buddy-standalone/app/admin/deletion-requests.tsx`). It was read against this version: it accepts every phase, next action and reason the report can send.
@@ -432,7 +456,7 @@ Turn deletion off first, and open the report of every unfinished request before 
 - To undo this follow-up only, revert its merge. That returns to the version in PR 850, with the faults listed at the top.
 - To undo all of it, revert the changes under `src/services/accountDeletion`, in `providerErasure.ts`, and in `routes/admin.ts`, `routes/adminDeletionReconciliation.ts` and the lines of `routes/index.ts` that mount it. They go together: `admin.ts` does not load without the new files. The release merges also carry other work, so do not revert those whole.
 
-There are three schema changes. [The rollback of 4403](../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql) writes the record of requests back to where the older worker reads it, so that this one does not ask twice. It keeps the list of finished deletions to check, and what was said when one was closed, for as long as they hold anything. It removes the migration's receipt. Run it before the rollback of 4402, and before the rollback of 4395. If 4395 goes first, the question about Trail payments fails. The worker takes that for a hold it cannot read and stops before the claim, so nothing is erased, but no deletion can start. [The rollback of 4397](../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql) removes no data except the migration's receipt; without the grant, a Buddy's deletion stops before the claim. [The rollback of 4402](../../../db/rollback/2026-12-19-4402-account-deletion-owner-rules-rollback.sql) removes the two booking rules and the migration's receipt, so that the migration runner would offer the file again. It keeps the table of references for as long as it has a row. Stop the workers first. This version then refuses to start, and an older one would erase a booking that is under way. To undo only the two decisions, revert the one commit of `claude/rc-erasure-owner-decisions` and run that rollback. A copy whose provider never answered then holds the identity again. The commit also has the answers to the last two reviews, so those go with it. The vendor records go with the profile.
+There are four schema changes. [The rollback of 4403](../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql) writes the record of requests back to where the older worker reads it, so that this one does not ask twice. It keeps the list of finished deletions to check, and what was said when one was closed, for as long as they hold anything. It removes the migration's receipt. Run it before the rollback of 4402, and before the rollback of 4395. If 4395 goes first, the question about Trail payments fails. The worker takes that for a hold it cannot read and stops before the claim, so nothing is erased, but no deletion can start. [The rollback of 4409](../../../db/rollback/2026-12-22-4409-declined-booking-erasure-rollback.sql) comes before both. It puts back three functions of 4403 word for word and drops the rest. No data is lost, and declined bookings hold again. [The rollback of 4397](../../../db/rollback/2026-12-19-4397-rescue-response-deletion-read-rollback.sql) removes no data except the migration's receipt; without the grant, a Buddy's deletion stops before the claim. [The rollback of 4402](../../../db/rollback/2026-12-19-4402-account-deletion-owner-rules-rollback.sql) removes the two booking rules and the migration's receipt, so that the migration runner would offer the file again. It keeps the table of references for as long as it has a row. Stop the workers first. This version then refuses to start, and an older one would erase a booking that is under way. To undo only the two decisions, revert the one commit of `claude/rc-erasure-owner-decisions` and run that rollback. A copy whose provider never answered then holds the identity again. The commit also has the answers to the last two reviews, so those go with it. The vendor records go with the profile.
 
 **Run no deletion on an older worker, neither a first attempt nor a retry.** The protections stop with the code:
 
@@ -552,6 +576,23 @@ In a first run, on an overloaded computer, one case of `accountRecovery` and one
 The hosted run of the repairs before they were merged ([CI](https://github.com/portava/portava.app/actions/runs/51018888499), `028639461`) found two mistakes of ours that the local runs had missed: the test of the admin service named above, and seven type errors in `accountDeletionReconciliation.test.ts`. Both are corrected. It also showed that lines cited by `census-media.md` had moved. The release has corrected that.
 
 **Changes to existing tests for the repairs.** The fake storage gives the reply that was measured. The tests of the list of receipts expect every kept name, and those of closing expect how many names were shown. No threshold moved, and no case was taken out.
+
+**With 4409 installed,** on the same database, 22 December 2026:
+
+| Check | Result |
+|---|---|
+| `accountDeletionInterruption.db.test.ts`, with six new cases for the rule | 174 pass |
+| `accountDeletionRecovery`, `accountRecovery` and `accountDeletionTargetCheck` | 82, 58 and 17 pass |
+| `creatorLedgerErasurePolicy` and `creatorLedgerLifecycle`, which hold the ledger to 3510 | 32 and 17 pass |
+| `memoryOwnerControls` and `sessionMemoryLineage` | 21 and 5 pass |
+| `postcardCanonicalLifecycle` and `postcardCaptureUpload` | 313 and 40 pass |
+| `mediaAssetRetirement`, `layoverObjectiveErasure`, `layoverPressedErasure` and `layoverServiceAuditBoundary` | 3, 2, 8 and 7 pass |
+| The 47 unit files | 1,409 pass, 1 skipped |
+| 19 repository checks, those for migrations, deletion coverage, private functions and schema references among them | Pass |
+
+4409 was applied, undone and applied again. The functions and grants of 4403 were the same before and after. On an overloaded computer two cases of `postcardCanonicalLifecycle` ran into a time limit. The file passes in full when it runs alone.
+
+**Changes to existing tests for 4409.** The list of calls around a lost claim in `accountDeletionRecovery.db.test.ts` has the new question. The case about the checks before a deletion covers 4409 as well. The fakes of the deletion tests say that 4409 is not installed, so those suites still test the older rule. No threshold moved.
 
 ## Buddy deletion preflight on December 18
 
