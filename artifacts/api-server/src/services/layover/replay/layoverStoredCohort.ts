@@ -31,6 +31,8 @@
  * No arithmetic, no engine, no comparator of its own. Every number in a report
  * is a stored column or an engine's own output.
  */
+import { instantMicros, invalidReplayFields, strictReplayResult } from "./layoverLegacyReplayAdapter.js";
+export { instantMicros };
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   decisionDiffCorpus,
@@ -117,20 +119,6 @@ export interface CohortCollectOptions {
   signal?: AbortSignal;
 }
 
-/**
- * An instant as microseconds since the epoch, so two `timestamptz` spellings
- * that differ below a millisecond still order the way PostgreSQL orders them.
- */
-export function instantMicros(text: string): number | null {
-  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}(?::?\d{2})?)$/.exec(text.trim());
-  if (!m) return null;
-  let zone = m[4]!;
-  if (zone !== "Z" && /^[+-]\d{2}$/.test(zone)) zone += ":00";
-  const whole = Date.parse(`${m[1]}T${m[2]}${zone === "Z" ? "Z" : zone.replace(/^([+-]\d{2})(\d{2})$/, "$1:$2")}`);
-  if (!Number.isFinite(whole)) return null;
-  return whole * 1000 + Number((m[3] ?? "").padEnd(6, "0"));
-}
-
 const quote = (v: string) => `"${v.replace(/["\\]/g, (c) => `\\${c}`)}"`;
 
 function after(a: CohortCursor, b: CohortCursor): boolean {
@@ -146,7 +134,8 @@ function rowProblem(row: unknown): string | null {
   for (const c of ["session_id", "snapshot_id", "engine_version", "feasibility_version", "input_hash", "computed_at", "user_id"]) {
     if (typeof r[c] !== "string" || (r[c] as string).length === 0) return `column ${c} is not a non-empty string`;
   }
-  if (instantMicros(r["computed_at"] as string) === null) return "computed_at is not an instant";
+  const invalid = invalidReplayFields(row as StoredComputationRow);
+  if (invalid.length) return "invalid replay columns: " + invalid.join(", ");
   return null;
 }
 
@@ -497,7 +486,7 @@ export interface CohortReplay {
 export function replayCohort(rows: readonly CohortRow[], owners: ReadonlyMap<string, string> | null): CohortReplay {
   const ownerOf = new Map<string, string>();
   const out: CohortReplayRow[] = rows.map((row) => {
-    const r = replayStoredComputation(row);
+    const r = strictReplayResult(row, replayStoredComputation(row));
     let owner: CohortReplayRow["owner"] = "ok";
     if (owners) {
       const o = owners.get(row.session_id);
