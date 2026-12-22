@@ -114,7 +114,13 @@ jobs:
           done 2>&1 | tee evidence/between.log
       - name: The same for 4395, and the order of the two rollbacks
         run: bash docs/qualification/rc-capture-withdrawal/roundtrip-4395.sh "$PG" "$GITHUB_WORKSPACE/evidence" cancel_before
+      - name: Check K58 in isolation before the full run
+        id: refund_race
+        run: |
+          bash docs/qualification/rc-capture-withdrawal/suite.sh refund-race "$GITHUB_WORKSPACE/artifacts/api-server" \
+            "$PG/cancel_after" "$GITHUB_WORKSPACE/evidence"
       - name: After. Every case on the candidate
+        if: ${{ !cancelled() && (success() || steps.refund_race.outcome == 'failure') }}
         run: |
           bash docs/qualification/rc-capture-withdrawal/suite.sh after "$GITHUB_WORKSPACE/artifacts/api-server" \
             "$PG/cancel_after" "$GITHUB_WORKSPACE/evidence"
