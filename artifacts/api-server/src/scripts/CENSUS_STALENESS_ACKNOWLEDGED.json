@@ -3792,7 +3792,10 @@
       "review20261222Integration": "The booking tests exercise existing coordinators and load a proposed capture guard into a disposable database clone only. No deployment, coordinator permission, migration or application route changes. Pending failures and real provider checks remain open.",
       "review20261222Notices": "The first push now checks available preferences and remaining lifetime before dispatch. Urgent and administrative exceptions remain. Cutover tests exercise claim recovery, provider receipts and retries. The standalone Roam expiry proposal runs only in a cloned test database. No booking owner or production migration was changed. Live delivery and paired recovery are unverified.",
       "review20261222ExpectedBack": "Safe Return formats the existing end time in the stored notification preference zone, falling back to labelled UTC. This read changes display, without changing the timer or its audience.",
+      "review20261222Outage": "The push cutover test now exercises a three-day worker outage and older unmatched attempts. The Buddy release SQL and its tests run in a temporary database clone. They do not change the hosted booking coordinator, permission rules or deployment plan.",
       "files": [
+        "artifacts/api-server/src/test/db/fixtures/bookingBuddyReleaseRehearsal.sql",
+        "artifacts/api-server/src/test/db/bookingBuddyReleaseRehearsal.db.test.ts",
         "artifacts/api-server/src/services/safeReturn/expectedBackTime.ts",
         "artifacts/api-server/src/test/db/fixtures/bookingRoamExpiryRehearsal.sql",
         "artifacts/api-server/src/test/db/bookingRoamExpiryRehearsal.db.test.ts",
@@ -4643,6 +4646,8 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/test/db/fixtures/bookingBuddyReleaseRehearsal.sql": "026af6f44a07d18a5fa3c554b3ec882d4b3ea5b9",
+        "artifacts/api-server/src/test/db/bookingBuddyReleaseRehearsal.db.test.ts": "d897ebcd6b574529ac0ac83159ccb5610e80be72",
         "artifacts/api-server/src/services/safeReturn/expectedBackTime.ts": "38674f3f1131812ba5c52a1c18527bc95a3b0180",
         "artifacts/api-server/src/test/db/fixtures/bookingRoamExpiryRehearsal.sql": "8a293b3c258c69217ade1f8961207d4e860bae1e",
         "artifacts/api-server/src/test/db/bookingRoamExpiryRehearsal.db.test.ts": "8a05cd1bcdea0dfe190d7876e194671b7550353f",
@@ -4751,7 +4756,7 @@
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "fb5c0d9195d6a1032794c0c58864a055f850a37a",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
-        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "0b8586e4e60e32e5c091dca32ce905953539ff34",
+        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "898a2f423734c6ce552fdfcff8dc9ff664c9026b",
         "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "dccfa4251dc0a932c376e5e40b14982f00b93820",
         "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "5f6d951b3bb60204f3868da776680c5960ea0904",
         "artifacts/api-server/src/test/db/proposals/pr827_4059_discovery_request_event_retention.sql": "0ac773ac9710db91d359958e69aa8ed9e2444b79",
