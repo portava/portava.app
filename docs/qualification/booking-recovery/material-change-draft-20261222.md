@@ -21,6 +21,9 @@ report row is written by it, and no provider is called.
    uncaptured authorization is reduced where the provider supports it, a captured payment is refunded
    in part. A lower price alone never releases the reservation and never needs a new charge.
 
+5. **An ordinary cancellation while an imposed change is open** counts as declining the change: a full
+   refund (decided 2026-12-22, later).
+
 Requirements: no duplicate refund, capture or release; the original price, the revised price, who
 initiated the change and the refund reason are kept; a failed refund stays recorded for retry and
 reconciliation; repeated changes never extend a reconfirmation deadline; concurrent expiry, decline,
@@ -29,7 +32,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (22 tests).
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (26 tests).
 
 Revised after Finance read the first version (section 8).
 
@@ -40,6 +43,7 @@ Revised after Finance read the first version (section 8).
 | `rab_material_change_open` | records a change. Opens a window, or adds to the open one without moving its deadline, or records a lower price at once |
 | `rab_material_change_answer` | the traveller accepts or declines. At or after the deadline the answer is too late |
 | `rab_material_change_expire_due` | the sweep: closes every window that has run out |
+| trigger `zz_rab_material_change_on_cancel` on `rent_buddy_bookings` | ends the open window when the traveller cancels the ordinary way. It writes these records only; it never changes the booking or refuses the cancellation. The one object the draft adds to an installed table |
 | `rab_material_change_refund_basis` | what the payment owners read: outcome, cause, who was answerable, `full` / `difference` / `original_policy` / `none`, the two price differences |
 
 Rules, each tested:
@@ -52,7 +56,9 @@ Rules, each tested:
 | Traveller's own request, declined or run out | `restored`; the booking is untouched; basis `original_policy` |
 | Imposed change while the traveller's request is open | the window becomes an imposed one, on the same deadline. A later request of the traveller's does not take it back |
 | Further changes in an open window | the deadline never moves later, whoever makes them and whatever window they ask for. A direct write that moves it later is refused |
-| Imposed change that is declined or runs out after the booking has started, or after it was cancelled another way | nothing is cancelled or written over; outcome `needs_review`, basis `review`, cause and answerable party kept. A full basis cannot be stored for it |
+| The traveller cancels the ordinary way while an imposed change is open | the window ends in the cancellation's own transaction as `declined`, cause `material_change_declined`, basis `full`; nobody waits for the deadline. If the window had already run out, it is the expiry it already was |
+| The traveller cancels while their own request is open | the window ends as `restored`; the original policy applies |
+| Imposed change that is declined or runs out after the booking has started, or after it was ended in a way that is not the traveller's cancellation | nothing is cancelled or written over; outcome `needs_review`, basis `review`, cause and answerable party kept. A full basis cannot be stored for it |
 | Acceptance for a booking that has started or ended | refused; the window stays and runs out |
 | The traveller's own request | recorded only with the Buddy's user named as agreeing. Without it: `buddy_agreement_required`. The agreement is stored |
 | Lower price, nothing else changed | recorded at once as `applied`; basis `difference`, reason `price_decreased`; no deadline; booking and payment untouched. For a traveller's request, only with the Buddy's agreement |
@@ -117,9 +123,11 @@ unpaid higher one is none either.
 8. **The price of the booking is not changed.** A reviewed offer cannot change in place. The draft
    records the accepted price; how it reaches the booking is the Buddy owner's.
 
-9. **An ordinary cancellation while an imposed change is open.** If the traveller cancels the usual
-   way before answering, the draft does not choose between the original policy and a full refund. The
-   window ends as `needs_review` when it is declined or runs out. Open with the owner.
+9. **A booking ended by somebody else while an imposed change is open.** The owner decided the
+   traveller's own cancellation: it is a decline, with a full refund. A cancellation by the Buddy, by
+   support or by an older route while a window is open is not decided. The window then ends as
+   `needs_review`. The installed rule already returns the money by itself when the Buddy cancels, so
+   Finance should not hold that case because of the record.
 10. **The price in force is kept here, not on the booking.** A booking whose reviewed total is changed
     by another route would no longer agree with these records. Whoever applies an accepted price to
     the booking has to keep the two in step.
@@ -151,7 +159,8 @@ decisions ask of the payment code, for Chat 01 and Chat 02 to implement and test
 | Price rises to 50.00, accepted | `accepted`, `none`, increase 10.00 | 10.00 collected only now; how is open (finding 3) |
 | Price falls to 30.00, then to 25.00 | two records, decreases 10.00 and 5.00 | 15.00 back in all, one refund per record |
 | Declined or run out after the service started | `needs_review`, `review`, cause kept | a person: traveller's full eligible refund; the Buddy keeps the pay for what was delivered; the platform bears it |
-| Traveller cancelled the usual way with an imposed change open | `needs_review`, `review` | open with the owner (finding 9) |
+| Traveller cancelled the usual way with an imposed change open | `declined`, `material_change_declined`, `full`, at once | 40.00 back, by itself, as for a decline |
+| Booking ended by support or the Buddy with an imposed change open | `needs_review`, `review` | not decided (finding 9) |
 | A second payer's charge is under way or done | not in this draft | reconciliation; no automatic refund |
 
 ## 5. Rollback
@@ -164,7 +173,7 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 22 of 22 pass. The suite
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 26 of 26 pass. The suite
 installs the draft, rolls it back empty, installs it again, and ends with the refused rollback.
 Concurrency: two declines at once; an acceptance served after the deadline beside the sweep; a
 decline and a payment completing together, in both orders. PostgreSQL 16: the first version (14
@@ -198,3 +207,7 @@ After the capture owner's review:
 | The cap used the appointment's instant only, so a window on an ordinary booking ran past its start | capped by the given or the earliest possible start |
 | An acceptance was stored for a booking that had ended | refused (already corrected above) |
 | The platform could lower a price alone | needs the Buddy's agreement until the owner decides |
+
+After the owner's decision on an ordinary cancellation: the draft adds a trigger to
+`rent_buddy_bookings` that ends the open window when the traveller cancels. Before, such a window
+waited for its deadline and then went to a person.

@@ -4,7 +4,8 @@
 -- What it is: the booking side of the owner's decisions of 2026-12-22 on changed terms of a confirmed
 -- Buddy booking. It records a material change, who is answerable for it, the price before and after,
 -- one deadline that later changes never move, the traveller's answer or the expiry, and the cause when
--- the booking is cancelled because of it. It stands on its own and changes no installed object.
+-- the booking is cancelled because of it. It stands on its own and changes no installed function or
+-- table. It adds one trigger to rent_buddy_bookings, which only writes this file's own records.
 --
 -- What it is not: it writes no payment, refund, journal or report row and calls no provider. The
 -- payment owners read public.rab_material_change_refund_basis and decide the money. It does not change
@@ -16,9 +17,13 @@
 --     time, cancels the booking with a stored cause. Expiry is treated as declining. Refund basis: full.
 --     The booking's status is cancelled_by_traveler in every such case; the record says who imposed
 --     the change, so the payment owners must read the cause and not the status alone.
---   * The basis is "full" only when this record's own closing cancelled the booking. If the booking
---     had started, or had been cancelled another way, while the window was open, nothing is cancelled
---     and the record says needs_review with basis "review": a person decides, nothing is automatic.
+--   * A traveller who cancels the ordinary way while an imposed change is open has declined it: the
+--     window ends at that moment with the same cause and a full basis (owner, 2026-12-22). If it was
+--     the traveller's own request that was open, the window ends as restored, on the original policy.
+--   * The basis is "full" only when this record's closing cancelled the booking, or the traveller
+--     cancelled it while the imposed change was open. If the booking had started, or was ended any
+--     other way, while the window was open, nothing is cancelled and the record says needs_review
+--     with basis "review": a person decides, nothing is automatic.
 --   * A change the traveller asked for and then declines, or lets run out, leaves the original booking
 --     as it is. Cancelling it afterwards follows its original policy. If the Buddy or the platform
 --     imposes a change while that request is open, the window becomes an imposed one.
@@ -69,7 +74,8 @@ CREATE TABLE public.rab_material_changes (
  CHECK ((outcome='open')=(refund_scope IS NULL)),
  CHECK (outcome='applied' OR deadline IS NOT NULL),
  CHECK ((cause IS NOT NULL)=(outcome IN ('declined','expired','needs_review'))),
- -- A full refund basis exists only where this record's own closing cancelled the booking.
+ -- A full refund basis exists only where the booking was cancelled with this record: by its own
+ -- closing, or by the traveller's ordinary cancellation while it was open.
  CHECK ((coalesce(refund_scope,'')='full')=(outcome IN ('declined','expired'))),
  CHECK (outcome NOT IN ('declined','expired') OR booking_status_after='cancelled_by_traveler'),
  CHECK ((coalesce(refund_scope,'')='review')=(outcome='needs_review')),
@@ -159,26 +165,58 @@ BEGIN
  -- Always as the traveller's cancellation: the installed guard (rab_apply_quote_guard) accepts
  -- cancelled_by_buddy only on the Buddy's own recorded release, and this must not stand in for one.
  -- Who is answerable is in the record, and the refund reason follows from that, not from the status.
- -- An expiry took effect when the window ran out, however much later it is found.
- at_time:=CASE WHEN p_how='expired' THEN least(t,c.deadline) ELSE t END;
- UPDATE public.rent_buddy_bookings SET status='cancelled_by_traveler',cancelled_at=at_time,updated_at=t
-  WHERE id=c.booking_id AND status::text IN ('confirmed','scheduled')
-  RETURNING status::text INTO after_status;
- IF after_status IS NULL THEN
-  SELECT status::text INTO after_status FROM public.rent_buddy_bookings WHERE id=c.booking_id;
+ -- The caller holds the booking's row lock, so the status read here is the one the update will find.
+ SELECT status::text INTO after_status FROM public.rent_buddy_bookings WHERE id=c.booking_id;
+ IF after_status NOT IN ('confirmed','scheduled') THEN
   UPDATE public.rab_material_changes SET outcome='needs_review',decided_at=t,decided_by=p_actor,
     cause=CASE p_how WHEN 'declined' THEN 'material_change_declined' ELSE 'reconfirmation_expired' END,
     refund_scope='review',refund_reason=CASE c.initiator WHEN 'buddy' THEN 'provider_cancelled' ELSE 'service_unavailable' END,
     booking_status_after=after_status,delivery=public.rab_material_change_delivery(after_status,t,c.starts_at) WHERE id=c.id;
   RETURN public.rab_material_change_state(c.id);
  END IF;
+ -- An expiry took effect when the window ran out, however much later it is found.
+ at_time:=CASE WHEN p_how='expired' THEN least(t,c.deadline) ELSE t END;
+ -- The record first: the cancellation below then finds no open window to end a second time.
  UPDATE public.rab_material_changes SET outcome=p_how,decided_at=t,decided_by=p_actor,
    cause=CASE p_how WHEN 'declined' THEN 'material_change_declined' ELSE 'reconfirmation_expired' END,
    refund_scope='full',refund_reason=CASE c.initiator WHEN 'buddy' THEN 'provider_cancelled' ELSE 'service_unavailable' END,
-   booking_status_after=after_status,delivery=public.rab_material_change_delivery('scheduled',at_time,c.starts_at) WHERE id=c.id;
+   booking_status_after='cancelled_by_traveler',delivery=public.rab_material_change_delivery('scheduled',at_time,c.starts_at) WHERE id=c.id;
+ UPDATE public.rent_buddy_bookings SET status='cancelled_by_traveler',cancelled_at=at_time,updated_at=t
+  WHERE id=c.booking_id AND status::text IN ('confirmed','scheduled');
+ IF NOT FOUND THEN RAISE EXCEPTION 'material_change_cancellation_lost'; END IF;
  RETURN public.rab_material_change_state(c.id);
 END $close$;
 REVOKE ALL ON FUNCTION public.rab_material_change_close(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- The traveller's ordinary cancellation while a change is open. By the owner's decision it counts as
+-- declining an imposed change: the window ends here, in the cancellation's own transaction, as a full
+-- basis, and nobody has to wait for the deadline. A request of the traveller's own ends as restored.
+-- It writes this file's records only and never changes the booking or refuses the cancellation.
+CREATE FUNCTION public.rab_material_change_on_cancel() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $cancel$
+DECLARE c public.rab_material_changes; t timestamptz:=clock_timestamp(); ran_out boolean;
+BEGIN
+ SELECT * INTO c FROM public.rab_material_changes WHERE booking_id=NEW.id AND outcome='open' FOR UPDATE;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ IF c.initiator='traveller' THEN
+  UPDATE public.rab_material_changes SET outcome='restored',decided_at=t,decided_by=NEW.traveler_id,refund_scope='original_policy',
+    booking_status_after=NEW.status::text,delivery=public.rab_material_change_delivery(OLD.status::text,coalesce(NEW.cancelled_at,t),c.starts_at) WHERE id=c.id;
+  RETURN NULL;
+ END IF;
+ -- A window that had already run out when the traveller cancelled is an expiry that was not found yet.
+ ran_out:=t>=c.deadline;
+ UPDATE public.rab_material_changes SET outcome=CASE WHEN ran_out THEN 'expired' ELSE 'declined' END,decided_at=t,
+   decided_by=CASE WHEN ran_out THEN NULL ELSE NEW.traveler_id END,
+   cause=CASE WHEN ran_out THEN 'reconfirmation_expired' ELSE 'material_change_declined' END,
+   refund_scope='full',refund_reason=CASE c.initiator WHEN 'buddy' THEN 'provider_cancelled' ELSE 'service_unavailable' END,
+   booking_status_after=NEW.status::text,
+   delivery=public.rab_material_change_delivery(OLD.status::text,CASE WHEN ran_out THEN c.deadline ELSE coalesce(NEW.cancelled_at,t) END,c.starts_at) WHERE id=c.id;
+ RETURN NULL;
+END $cancel$;
+REVOKE ALL ON FUNCTION public.rab_material_change_on_cancel() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER zz_rab_material_change_on_cancel AFTER UPDATE OF status ON public.rent_buddy_bookings
+ FOR EACH ROW WHEN (NEW.status='cancelled_by_traveler' AND OLD.status IN ('confirmed','scheduled'))
+ EXECUTE FUNCTION public.rab_material_change_on_cancel();
 
 -- Records a change of terms. p_window_seconds is the reconfirmation length the caller's policy gives; it
 -- only matters for the change that opens a window. p_agreed_by is the Buddy's user who agreed: required

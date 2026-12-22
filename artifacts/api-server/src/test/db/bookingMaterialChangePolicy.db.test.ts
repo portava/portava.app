@@ -23,7 +23,8 @@ const CHANGES = "public.rab_material_changes";
 const PAYMENTS = "public.rent_buddy_booking_payments";
 const OBJECTS = `SELECT (to_regclass('${CHANGES}') IS NOT NULL)::int + (to_regclass('public.rab_material_change_steps') IS NOT NULL)::int
   + (to_regclass('public.rab_material_change_refund_basis') IS NOT NULL)::int
-  + (SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname LIKE 'rab\\_material\\_change\\_%')`;
+  + (SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname LIKE 'rab\\_material\\_change\\_%')
+  + (SELECT count(*)::int FROM pg_trigger WHERE tgname='zz_rab_material_change_on_cancel')`;
 
 function changeWorld(w: World, r: BuddyWorld) {
   async function confirmed() {
@@ -68,11 +69,17 @@ function changeWorld(w: World, r: BuddyWorld) {
     try { await w.root.all(`UPDATE public.rent_buddy_bookings SET rab_starts_at=${sql} WHERE id=$1`, [a.booking]); }
     finally { await w.root.all("SET session_replication_role=origin"); }
   };
+  /** Fixture only: the booking is ended in a way that is not the traveller's cancellation, as support or an older route would. */
+  const endedOtherwise = async (a: Appointment) => {
+    await w.root.all("SET session_replication_role=replica");
+    try { await w.root.all("UPDATE public.rent_buddy_bookings SET status='cancelled',cancelled_at=clock_timestamp() WHERE id=$1", [a.booking]); }
+    finally { await w.root.all("SET session_replication_role=origin"); }
+  };
   /** The rollback is its own transaction; after a refusal the session has to leave the failed one. */
   const rollback = async () => {
     try { await w.root.all(fixture("bookingMaterialChangeRollbackProposal")); } catch (e) { await w.root.all("ROLLBACK"); throw e; }
   };
-  return { confirmed, change, answer, sweep, leaves, deadline, booking, basis, payments, attempt, lands, rollback, startsAt };
+  return { confirmed, change, answer, sweep, leaves, deadline, booking, basis, payments, attempt, lands, rollback, startsAt, endedOtherwise };
 }
 
 describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's side", { skip: !HAVE_DB }, () => {
@@ -320,26 +327,82 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.change(a, "buddy", a.terms.amount + 2000, `later-${op}`)).error, "booking_not_changeable");
   });
 
-  it("a window that runs out after the booking was cancelled another way cancels nothing and is not a full-refund basis", async () => {
+  it("the traveller's ordinary cancellation while an imposed change is open counts as declining it: a full basis, at once", async () => {
+    for (const [who, reason] of [["buddy", "provider_cancelled"], ["platform", "service_unavailable"]] as const) {
+      const { a, op, traveller } = await c.confirmed();
+      assert.equal((await c.change(a, who, a.terms.amount + 1000, `up-${who}-${op}`)).state, "open");
+      // The installed route, not this draft's answer.
+      assert.equal(await a.cancel(), 1);
+      const cancelled = await c.booking(a);
+      assert.equal(cancelled.status, "cancelled_by_traveler");
+      // Nobody waits for the deadline: the record is decided in the cancellation's own transaction.
+      assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.cause, b.scope, b.reason, b.kind, b.delivery, b.booking]),
+        [["declined", "material_change_declined", "full", reason, "cancelled", "not_started", "cancelled_by_traveler"]]);
+      assert.equal(await w.root.one<string>(`SELECT decided_by FROM ${CHANGES} WHERE booking_id=$1`, [a.booking]), traveller);
+      // The sweep and a late answer find it decided, and the cancellation is as the route wrote it.
+      assert.equal(await c.sweep(), 0);
+      for (const what of ["accept", "decline"] as const) assert.deepEqual([(await c.answer(a, traveller, what)).state, (await c.answer(a, traveller, what)).replayed], ["declined", true]);
+      assert.deepEqual(await c.booking(a), cancelled);
+      assert.equal((await c.basis(a)).length, 1);
+    }
+  });
+
+  it("a cancellation after the window had run out, before the sweep found it, is the expiry it already was", async () => {
+    const { a, op } = await c.confirmed();
+    assert.equal((await c.change(a, "buddy", a.terms.amount + 1000, `up-${op}`)).state, "open");
+    await c.leaves(a, 0);
+    assert.equal(await a.cancel(), 1);
+    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.cause, b.scope, b.kind]), [["expired", "reconfirmation_expired", "full", "cancelled"]]);
+    assert.equal(await w.root.one(`SELECT decided_by FROM ${CHANGES} WHERE booking_id=$1`, [a.booking]), null);
+    assert.equal(await c.sweep(), 0);
+  });
+
+  it("cancelling while the traveller's own request is open ends the request and leaves the original policy", async () => {
+    const { a, op } = await c.confirmed();
+    assert.equal((await c.change(a, "traveller", a.terms.amount + 500, `asked-${op}`)).state, "open");
+    assert.equal(await a.cancel(), 1);
+    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.scope, b.cause, b.kind, b.booking]), [["restored", "original_policy", null, null, "cancelled_by_traveler"]]);
+    assert.equal(await c.sweep(), 0);
+  });
+
+  it("a decline and the traveller's ordinary cancellation arriving at once give one record and one cancellation", async () => {
     const { a, op, traveller } = await c.confirmed();
     assert.equal((await c.change(a, "buddy", a.terms.amount + 1000, `up-${op}`)).state, "open");
-    // The traveller's ordinary cancellation, the installed route, while the window is open.
-    assert.equal(await a.cancel(), 1);
-    const cancelled = await c.booking(a);
+    const x = await w.session(), y = await w.session();
+    const row = await w.hold("SELECT id FROM public.rent_buddy_bookings WHERE id=$1 FOR UPDATE", [a.booking]);
+    const declined = c.answer(a, traveller, "decline", x);
+    await w.waitingOnLock(x.pid);
+    const cancelled = a.cancel(y);
+    await w.waitingTogether(x.pid, y.pid);
+    await row.release();
+    const [answer, applied] = [await declined, await cancelled];
+    assert.equal(answer.state, "declined", JSON.stringify(answer));
+    // Whichever came first cancelled the booking; the other found it done.
+    assert.equal((answer.replayed === true ? 1 : 0) + (applied === 0 ? 1 : 0), 1, JSON.stringify([answer, applied]));
+    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.cause, b.scope]), [["declined", "material_change_declined", "full"]]);
+    assert.equal((await c.booking(a)).status, "cancelled_by_traveler");
+  });
+
+  it("a window that runs out after the booking was ended another way cancels nothing and is not a full-refund basis", async () => {
+    const { a, op, traveller } = await c.confirmed();
+    assert.equal((await c.change(a, "buddy", a.terms.amount + 1000, `up-${op}`)).state, "open");
+    // Not the traveller's cancellation: the booking is ended as support or an older route would.
+    await c.endedOtherwise(a);
+    const ended = await c.booking(a);
     // Terms cannot be accepted for it any more; the window stays until it is declined or runs out.
     assert.equal((await c.answer(a, traveller, "accept")).error, "booking_not_changeable");
     await c.leaves(a, 0);
     assert.equal(await c.sweep(), 1);
-    assert.deepEqual(await c.booking(a), cancelled, "the earlier cancellation is not written over");
-    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.cause, b.scope, b.reason, b.booking]),
-      [["needs_review", "reconfirmation_expired", "review", "provider_cancelled", "cancelled_by_traveler"]]);
+    assert.deepEqual(await c.booking(a), ended, "the earlier ending is not written over");
+    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.cause, b.scope, b.reason, b.booking, b.kind, b.delivery]),
+      [["needs_review", "reconfirmation_expired", "review", "provider_cancelled", "cancelled", null, "unknown"]]);
     assert.equal((await c.answer(a, traveller, "decline")).state, "needs_review");
   });
 
-  it("a decline after the booking was cancelled another way is recorded for a person, not as a full refund", async () => {
+  it("a decline after the booking was ended another way is recorded for a person, not as a full refund", async () => {
     const { a, op, traveller } = await c.confirmed();
     assert.equal((await c.change(a, "platform", a.terms.amount, `moved-${op}`)).state, "open");
-    assert.equal(await a.cancel(), 1);
+    await c.endedOtherwise(a);
     const declined = await c.answer(a, traveller, "decline");
     assert.deepEqual([declined.state, declined.cause, declined.refund_scope, declined.refund_reason],
       ["needs_review", "material_change_declined", "review", "service_unavailable"]);
