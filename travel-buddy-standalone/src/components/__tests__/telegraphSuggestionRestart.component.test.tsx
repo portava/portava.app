@@ -303,6 +303,35 @@ describe('a recheck while the traveler’s own action is being sent', () => {
     expect(view.toJSON()).toBeNull();
   });
 
+  it('keeps a warning already on screen when a later recheck withdraws the rest', async () => {
+    const { view, write } = await actThenRecheck([row(), lunch], poll, [lunch]);
+    await act(async () => write.reject(new Error('Network request failed')));
+    expect(view.getByText(uncertain)).toBeTruthy();
+    fetchMock().mockResolvedValue(reply([]));
+    await tick(60_000);
+    expect(view.queryByText('Lunch')).toBeNull();
+    expect(view.getByText(uncertain)).toBeTruthy();
+  });
+
+  it('keeps the other card when the write and recheck replies land before a repaint', async () => {
+    fetchMock().mockResolvedValueOnce(reply([row(), lunch]));
+    const view = await mount();
+    await tick(59_000);
+    const write = defer<Response>();
+    const recheck = defer<Response>();
+    fetchMock().mockReturnValueOnce(write.promise).mockReturnValueOnce(recheck.promise);
+    await fireEvent.press(view.getByText(poll));
+    await tick(1_000);
+    await act(async () => {
+      write.reject(new Error('Network request failed'));
+      await jest.advanceTimersByTimeAsync(0);
+      recheck.resolve(reply([lunch]));
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(view.getByText('Lunch')).toBeTruthy();
+    expect(view.getByText(uncertain)).toBeTruthy();
+  });
+
   it('does not carry the warning to the next account', async () => {
     const { view } = await actThenRecheck([row(), lunch], poll, []);
     fetchMock().mockResolvedValue(reply([], 'bob'));

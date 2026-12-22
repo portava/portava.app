@@ -166,8 +166,10 @@ function CurrentTray({
       controller.abort();
       setVisit(null);
       setSuggestions([]);
-      // Aborting a sent write leaves its result unknown; the advice outlives the cards.
-      setIssue([...sent.current.values()].pop() ?? '');
+      // Aborting a sent write leaves its result unknown. That advice, or advice
+      // already on screen, outlives the cards until the next visit.
+      const advice = [...sent.current.values()].pop();
+      if (advice) setIssue(advice);
       setStale(false);
       void AsyncStorage.removeItem(scopedTelegraphCacheKey(threadId, owner.ownerId)).catch(() => {});
     }};
@@ -205,7 +207,8 @@ function CurrentTray({
   // picker shares this visit, so retire the visit if its cards are no longer
   // authorized. Never regenerate, restore a dismissed card or replay a write.
   // The server omits a card once its own write lands, so a sent card is not
-  // evidence either way; it leaves the tray when that request settles.
+  // evidence either way; it leaves the tray when that request settles. A just
+  // settled one is in `retired` before the tray repaints without it.
   useEffect(() => {
     if (!visit || !suggestions.length) return;
     let stopped = false;
@@ -213,7 +216,7 @@ function CurrentTray({
       if (stopped || !visit.isCurrent()) return;
       const allowed = await getTelegraphSuggestions(threadId, undefined, visit);
       if (stopped || !visit.isCurrent()) return;
-      const unchanged = suggestions.every(card => sent.current.has(card.id) || allowed.some(next =>
+      const unchanged = suggestions.every(card => sent.current.has(card.id) || retired.current.has(card.id) || allowed.some(next =>
         next.id === card.id && next.trip_id === card.trip_id &&
         next.action_type === card.action_type && next.expires_at === card.expires_at &&
         next.title === card.title && next.reason === card.reason && next.category === card.category &&
