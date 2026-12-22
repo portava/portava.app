@@ -71,10 +71,12 @@ GRANT SELECT ON public.rab_material_change_payment_state TO service_role;
 -- All of this is asked only for a booking with an accepted higher price; without one no further
 -- payment can follow from these records, and a booking with no record is never asked about.
 CREATE OR REPLACE FUNCTION public.rab_material_change_start_block(p_booking uuid) RETURNS text
- LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $block$
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $block$
 DECLARE last uuid; current_status text;
 BEGIN
- IF EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome='open') THEN RETURN 'reconfirmation_open'; END IF;
+ -- A request of the traveller's own that has run out holds nothing: the original booking stands.
+ IF EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome='open'
+   AND NOT (m.initiator='traveller' AND m.deadline<=clock_timestamp())) THEN RETURN 'reconfirmation_open'; END IF;
  IF NOT EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome='accepted' AND m.revised_minor>m.original_minor) THEN RETURN NULL; END IF;
  SELECT m.id INTO last FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome IN ('accepted','applied')
    AND m.revised_minor<>m.original_minor ORDER BY m.seq DESC LIMIT 1;

@@ -9,7 +9,8 @@ BEGIN;
 SET LOCAL lock_timeout='10s';
 DROP VIEW public.rab_material_change_payment_state;
 CREATE OR REPLACE FUNCTION public.rab_material_change_start_block(p_booking uuid) RETURNS text
- LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $block$
- SELECT CASE WHEN EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome='open') THEN 'reconfirmation_open' END
+ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $block$
+ SELECT CASE WHEN EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome='open'
+   AND NOT (m.initiator='traveller' AND m.deadline<=clock_timestamp())) THEN 'reconfirmation_open' END
 $block$;
 COMMIT;
