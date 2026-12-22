@@ -97,7 +97,7 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
     const original = await museum.offer({ shares: { ana: 1000 } });
     await original.share(); await original.agree(); original.confirm("original");
     await w.buy(worker, original, "ana");
-    booking = await museum.offer({ shares: { ben: 1200 } });
+    booking = await museum.offer({ shares: { ben: 1200 }, occurrence: "museum-second" }); // another occurrence: the same activity is not charged twice on a trip
     await booking.share({ ben: 1200 }); await booking.agree(); booking.confirm("replacement");
     instruction = await w.hold(worker, booking, "ben");
   });
