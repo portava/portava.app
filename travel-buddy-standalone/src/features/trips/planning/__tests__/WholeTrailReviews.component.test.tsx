@@ -52,6 +52,18 @@ it('sends only the chosen scope and resolves a lost reply from the current revie
   expect(write()).toHaveLength(1);
   expect(write()[0]?.[1]?.body).toEqual({action:'approve_attendance',expected:1,version,generation:3,quote});
 });
+it.each([
+  ['never sent', Object.assign(new Error('Request timed out. Try again.'), {notSent:true}), /was not sent, so nothing was changed/, /reply was interrupted/],
+  ['sent without a reply', new Error('Request timed out. Try again.'), /reply was interrupted/, /was not sent/],
+])('a share approval that was %s says so, is not repeated, and can be approved again', async (_, error, said, unsaid) => {
+  const ready = {...head, attendance_approved:true};
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(ready)).mockRejectedValueOnce(error).mockResolvedValueOnce(ok(ready));
+  await open(); await tap('Approve my proposed share');
+  expect(await screen.findByText(said)).toBeTruthy();
+  expect(screen.queryByText(unsaid)).toBeNull();
+  expect(await screen.findByRole('button',{name:'Approve my proposed share'})).toBeTruthy();
+  expect(write()).toHaveLength(1);
+});
 it('keeps the payment warning after withdrawing shared constraints and refreshing the review', async () => {
   call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved:true}))
     .mockResolvedValueOnce(ok({withdrawn:false, constraints_withdrawn:true, payment:'capture_started', revision:2}))

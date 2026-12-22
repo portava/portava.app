@@ -16,6 +16,10 @@ export function ownedApiEndpoint(path:string){
   return endpoint;
 }
 
+/** True only when the request failed before dispatch, so the server cannot have received it.
+ *  False means unknown: read the record before saying what happened. */
+export const requestNotSent = (error: unknown) => error instanceof Error && 'notSent' in error && error.notSent === true;
+
 /** One initiating session and deadline for token, headers and body decoding. */
 export async function fetchOwnedApi(path: string, options: OwnedApiContext & { method?: string; body?: object; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<Pick<Response, 'ok' | 'status' | 'json'> & { headers?: Pick<Headers, 'get'>; timeToHeadersMs?: number }> {
   const owner = options.owner ?? captureMessagingOwnerRequest();
@@ -46,10 +50,13 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
       options.signal?.removeEventListener('abort', cancel);
     }
   }
-  current();
-  const endpoint = ownedApiEndpoint(path);
-  const token = await bounded(() => messagingOwnerToken(owner!));
-  if (!token) throw new Error('Sign in again to continue.');
+  const { endpoint, token } = await (async () => {
+    current();
+    const endpoint = ownedApiEndpoint(path);
+    const token = await bounded(() => messagingOwnerToken(owner!));
+    if (!token) throw new Error('Sign in again to continue.');
+    return { endpoint, token };
+  })().catch((error: unknown) => { throw Object.assign(error instanceof Error ? error : new Error('Request failed.'), { notSent: true }); });
   // The deadline also covers session preparation. The network sample starts
   // at dispatch and ends when fetch returns, before decoding the response.
   const dispatchedAt = Date.now();
