@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { moveAccessibilityFocusTo } from '../../platform/input-assistance/components/a11yFocus.ts';
 import { UserOverflowMenu } from '../interaction/UserOverflowMenu.tsx';
 import { CrewMemberCard } from '../../features/trips/crew/CrewMemberCard.tsx';
@@ -64,6 +64,8 @@ async function choose(action: string) {
     await act(async () => { dismiss(); dismiss(); });
   }
 }
+// A confirmed block is announced after its row has gone. Let the last one finish.
+afterAll(() => new Promise(resolve => setTimeout(resolve, 800)));
 beforeEach(() => {
   _resetDiscoveryViewerScopeForTests();
   setDiscoveryViewerFromSession('viewer');
@@ -231,6 +233,56 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
       await exit();
       await expectReturned();
     });
+  });
+
+  const announce = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+  const results: [string, boolean, string][] = [
+    ['Mute', false, 'Mai muted'], ['Unmute', true, 'Mai unmuted'],
+    ['Restrict', false, 'Mai restricted'], ['Unrestrict', true, 'Mai unrestricted'],
+    ['Report', false, 'Report sent'],
+  ];
+  const submit = async (action: string) => {
+    if (action === 'Report') await fireEvent.press(button('Spam'));
+    await fireEvent.press(button(action === 'Report' ? 'Submit report' : action));
+  };
+
+  it.each(results)('returns to the opener and then announces a confirmed %s', async (action, on, said) => {
+    announce.mockClear();
+    await render(<UserOverflowMenu userId="mai" displayName="Mai" isMuted={on} isRestricted={on} />);
+    await openSheet(action);
+    await submit(action);
+    if (os === 'ios') expect(announce).not.toHaveBeenCalled();
+    await expectReturned();
+    expect(announce.mock.calls).toEqual([[said, { queue: true }]]);
+    expect(announce.mock.invocationCallOrder[0]).toBeGreaterThan(focus.mock.invocationCallOrder[0]);
+  });
+
+  it('announces a result that arrives after the sheet was closed without moving focus again', async () => {
+    announce.mockClear();
+    let finish!: (result: { ok: true }) => void;
+    mockMute.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    await openSheet('Mute');
+    await act(async () => { void fireEvent.press(button('Mute')); });
+    await fireEvent.press(button('Close'));
+    await expectReturned();
+    await act(async () => { finish({ ok: true }); });
+    await settle();
+    expect(announce.mock.calls).toEqual([['Mai muted', { queue: true }]]);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps focus in the sheet and reports a refused change', async () => {
+    announce.mockClear();
+    mockMute.mockResolvedValueOnce({ ok: false });
+    await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    await openSheet('Mute');
+    await submit('Mute');
+    await settle();
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(focus).not.toHaveBeenCalled();
+    // Android reads the alert through its live region. iOS has no live regions.
+    expect(announce).toHaveBeenCalledTimes(os === 'ios' ? 1 : 0);
   });
 
   it('returns again after the menu is reopened', async () => {

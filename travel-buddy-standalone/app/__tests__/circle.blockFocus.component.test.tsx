@@ -1,0 +1,154 @@
+/**
+ * Circle. Blocking someone removes their row, and with it the button that
+ * opened the menu. Screen reader focus moves to the nearest remaining row, or
+ * to the selected tab when no row is left.
+ *
+ * Run with: pnpm test:component
+ */
+import React from 'react';
+// NOTE: intentionally exhaustive — use the real observer with a synthetic signed-in owner.
+jest.mock('../../src/lib/supabase.ts', () => require('../../src/services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../src/services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../src/services/__tests__/observedOwnerSessionFixture.ts';
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me', 'picker');
+});
+afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
+import { moveAccessibilityFocusTo } from '../../src/platform/input-assistance/components/a11yFocus.ts';
+
+// NOTE: replace only the native focus bridge.
+jest.mock('../../src/platform/input-assistance/components/a11yFocus.ts', () => ({
+  ...jest.requireActual('../../src/platform/input-assistance/components/a11yFocus.ts'),
+  moveAccessibilityFocusTo: jest.fn(() => true),
+}));
+// NOTE: intentionally exhaustive. No account writes.
+jest.mock('../../src/services/blocks.ts', () => ({ blockUser: jest.fn(async () => ({ ok: true })) }));
+
+// NOTE: intentionally exhaustive — no trip param; router is a stub.
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), back: jest.fn() },
+  useLocalSearchParams: () => ({}),
+}));
+
+const mockFollowing = jest.fn();
+const mockFollowers = jest.fn();
+// NOTE: intentionally exhaustive — the two reads the Circle screen makes.
+jest.mock('../../src/services/follows', () => ({
+  getMyFollowing: (...a: unknown[]) => mockFollowing(...a),
+  getMyFollowers: (...a: unknown[]) => mockFollowers(...a),
+}));
+// NOTE: intentionally exhaustive — invites, trips and chat are not opened here.
+jest.mock('../../src/services/friends', () => ({ sendTripInvite: jest.fn() }));
+// NOTE: intentionally exhaustive — no trip param, so getTrip is never called.
+jest.mock('../../src/services/trips', () => ({ getTrip: jest.fn() }));
+// NOTE: intentionally exhaustive — Circle Chat is not opened here.
+jest.mock('../../src/services/messaging', () => ({ openCircleChat: jest.fn() }));
+// NOTE: intentionally exhaustive — age settings are read and left closed.
+jest.mock('../../src/services/circleAgeSettings', () => ({
+  getMyCircleAgeSettings: jest.fn(() => Promise.resolve({ ok: true, data: null })),
+  updateCircleAgeSettings: jest.fn(),
+}));
+// NOTE: intentionally exhaustive — no availability in these cases.
+jest.mock('../../src/services/availability', () => ({
+  getCircleAvailability: jest.fn(() => Promise.resolve({ ok: true, data: { members: [] } })),
+}));
+// NOTE: intentionally exhaustive — signed in, configured.
+jest.mock('../../src/context/SessionContext', () => ({
+  useSession: () => ({ userId: 'me', isAuthed: true, configured: true }),
+}));
+// NOTE: a live block list without the network load. A confirmed block hides the row, as in the app.
+jest.mock('../../src/context/BlockedIdsContext', () => {
+  const React = jest.requireActual('react');
+  const Ctx = React.createContext(null);
+  return {
+    useBlockedIds: () => React.useContext(Ctx),
+    BlockedIdsProvider: ({ children }: any) => {
+      const [blockedIds, set] = React.useState(new Set());
+      const addBlock = (id: string) => set((prev: Set<unknown>) => new Set([...prev, id]));
+      return React.createElement(Ctx.Provider, { value: { blockedIds, blockerIds: new Set(), addBlock } }, children);
+    },
+  };
+});
+// NOTE: intentional stub — header chrome is not under test.
+jest.mock('../../src/components/ui/AppHeader', () => ({ AppHeader: () => null }));
+// NOTE: intentional stub — availability UI is not under test.
+jest.mock('../../src/components/AvailabilityGrid', () => ({ AvailabilityGrid: () => null }));
+// NOTE: intentional stub — availability UI is not under test.
+jest.mock('../../src/components/BestDaysBanner', () => ({ BestDaysBanner: () => null }));
+// NOTE: intentional stub — the meetup sheet stays closed.
+jest.mock('../../src/components/MeetupCreationSheet', () => ({ MeetupCreationSheet: () => null }));
+// NOTE: intentional stub — highlight rings read the API.
+jest.mock('../../src/components/HighlightRing', () => ({ HighlightRing: () => null }));
+// NOTE: intentional stub — the highlight viewer stays closed.
+jest.mock('../../src/components/HighlightViewer', () => ({ HighlightViewer: () => null }));
+// NOTE: intentionally exhaustive — no highlight rings.
+jest.mock('../../src/hooks/useHighlightRingState', () => ({ useHighlightRingState: () => ({ rings: {}, seen: new Set(), markSeen: jest.fn() }) }));
+// NOTE: intentional stub — the row's interactive name/avatar/menu are not under test.
+jest.mock('../../src/components/interaction/UserAvatarButton', () => ({ UserAvatarButton: () => null }));
+// NOTE: intentional stub — the row's interactive name/avatar/menu are not under test.
+jest.mock('../../src/components/interaction/UserNameButton', () => {
+  const { Text } = jest.requireActual('react-native');
+  return { UserNameButton: ({ name, handle }: { name?: string; handle?: string }) => <Text>{name ?? handle}</Text> };
+});
+// NOTE: intentionally exhaustive — the nav-bar collapse needs Reanimated internals.
+jest.mock('../../src/hooks/useNavBarCollapse', () => ({ useNavBarScrollHandler: () => jest.fn(), NavBarFiller: () => null }));
+// NOTE: intentionally exhaustive — a fixed inset.
+jest.mock('../../src/hooks/useBottomInset', () => ({ usePlainBottomInset: () => 0 }));
+// NOTE: intentional stub — the members panel reads the API.
+jest.mock('../../src/components/circle/MyCircleMembersPanel', () => ({ MyCircleMembersPanel: () => null }));
+
+import CircleScreen from '../circle';
+import { BlockedIdsProvider } from '../../src/context/BlockedIdsContext';
+
+const person = (id: string, name: string) => ({ id, name, handle: id, avatarUrl: null });
+const focus = moveAccessibilityFocusTo as jest.Mock;
+const announce = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+const more = (name: string) => screen.getByRole('button', { name: `More options for ${name}` });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockFollowers.mockResolvedValue({ ok: true, data: [] });
+  mockFollowing.mockResolvedValue({ ok: true, data: [person('a', 'Ana'), person('b', 'Ben'), person('c', 'Cy')] });
+});
+afterEach(() => { jest.useRealTimers(); });
+
+async function block(name: string) {
+  focus.mockClear();
+  await fireEvent.press(more(name));
+  const { Platform } = require('react-native');
+  const native = Platform.OS;
+  // The Jest Modal has no native dismissal event, so open the sheet the Android way.
+  Platform.OS = 'android';
+  await fireEvent.press(screen.getByRole('button', { name: 'Block' }));
+  Platform.OS = native;
+  jest.useFakeTimers();
+  await fireEvent.press(screen.getByRole('button', { name: 'Block' }));
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  jest.useRealTimers();
+  expect(screen.queryByRole('button', { name: `More options for ${name}` })).toBeNull();
+}
+
+it('moves to the next row, then the previous one, then the selected tab', async () => {
+  await render(<BlockedIdsProvider><CircleScreen /></BlockedIdsProvider>);
+  await screen.findByRole('button', { name: 'More options for Ben' });
+
+  await block('Ben');
+  expect(focus).toHaveBeenCalledTimes(1);
+  expect(focus.mock.lastCall![0].props.accessibilityLabel).toBe('More options for Cy');
+  expect(announce.mock.calls).toEqual([['Ben blocked', { queue: true }]]);
+  expect(announce.mock.invocationCallOrder[0]).toBeGreaterThan(focus.mock.invocationCallOrder[0]);
+
+  await block('Cy');
+  expect(focus).toHaveBeenCalledTimes(1);
+  expect(focus.mock.lastCall![0].props.accessibilityLabel).toBe('More options for Ana');
+
+  await block('Ana');
+  expect(focus).toHaveBeenCalledTimes(1);
+  expect(focus.mock.lastCall![0].props.testID).toBe('circle-tab-circle');
+});

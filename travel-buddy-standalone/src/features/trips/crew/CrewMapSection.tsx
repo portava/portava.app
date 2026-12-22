@@ -8,7 +8,7 @@
  *  - "Share location temporarily" button → LiveShareSheet
  *  - Ghost Mode toggle
  */
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator, Switch, Alert,
 } from 'react-native';
@@ -17,7 +17,7 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, icon, dot} from '../../../theme/tokens.ts';
 import { useBlockedIds } from '../../../context/BlockedIdsContext.tsx';
-import { CrewMemberCard } from './CrewMemberCard.tsx';
+import { CrewMemberCard } from './CrewMemberCard.tsx'; import { MenuFocusScope } from '../../../components/interaction/MenuFocusScope.tsx';
 import { CrewCallCard } from './CrewCallCard.tsx';
 import { LiveShareSheet } from './LiveShareSheet.tsx';
 import { ArrivalBoard } from './ArrivalBoard.tsx';
@@ -161,7 +161,7 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
   }
 
   const visibleMembers = members.filter((m) => !isBlockedMember(m.userId));
-  const [liveShareOpen, setLiveShareOpen] = useState(false);
+  const [liveShareOpen, setLiveShareOpen] = useState(false); const listTitle = useRef<Text>(null);
   const [ghostMode, setGhostMode] = useState(false);
   const [ghostLoading, setGhostLoading] = useState(false);
   const [visibility, setVisibility] = useState<VisibilityLevel>('city_only');
@@ -250,7 +250,7 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
       <View style={s.listCard}>
         <View style={s.listHead}>
           <Users size={15} color={color.ink} />
-          <Text style={s.listTitle}>
+          <Text ref={listTitle} testID="crew-list-title" style={s.listTitle}>
             {totalCount} crew member{totalCount !== 1 ? 's' : ''}
           </Text>
           <View style={{ flex: 1 }} />
@@ -271,13 +271,13 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
           </View>
         ) : (
           <View>
-            {members.map((m) => (
+            <MenuFocusScope order={members.map(m => m.userId)} fallback={listTitle}>{members.map((m) => (
               <CrewMemberCard
                 key={m.userId}
                 member={m}
                 isBlockedByViewer={isBlockedMember(m.userId)}
               />
-            ))}
+            ))}</MenuFocusScope>
           </View>
         )}
       </View>
