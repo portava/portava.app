@@ -23,7 +23,7 @@
  */
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import http from "node:http";
+import http from "node:http"; import { readFileSync } from "node:fs"; import { inspect } from "node:util";
 import express from "express";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import wellKnownShareRouter from "../routes/wellKnownShare.js";
@@ -128,7 +128,7 @@ function publicProfile(overrides: Record<string, any> = {}): any {
 // ── HTTP helpers ─────────────────────────────────────────────────────────────
 
 let server: http.Server;
-let base: string;
+let base: string; const logged: unknown[][] = [];
 
 function getReq(path: string): Promise<{ status: number; headers: http.IncomingHttpHeaders; text: string }> {
   return new Promise((resolve, reject) => {
@@ -152,7 +152,7 @@ before(async () => {
   await new Promise<void>((resolve) => {
     const app = express();
     app.use((req: any, _res: any, next: any) => {
-      req.log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+      req.log = { info: () => {}, warn: (...entry: unknown[]) => { logged.push(entry); }, error: () => {}, debug: () => {} };
       next();
     });
     app.use(wellKnownShareRouter); // mounted at root, same as app.ts
@@ -205,7 +205,7 @@ describe("A: /.well-known/apple-app-site-association", () => {
     assert.deepEqual(body.applinks.apps, [], "legacy apps key must stay empty");
     assert.equal(body.applinks.details.length, 1);
     assert.equal(body.applinks.details[0].appID, "A1B2C3D4E5.com.passporttravelbuddy.app");
-    assert.deepEqual(body.applinks.details[0].paths, ["/passport", "/passport/*", "/u", "/u/*", "/invite/*"]);
+    assert.deepEqual(body.applinks.details[0].paths, ["/passport", "/passport/*", "/u", "/u/*", "/invite/*", "/stamp/*"]);
   });
 });
 
@@ -854,5 +854,86 @@ describe("H: trip invite landing page", () => {
     const { status, text } = await getReq(`/invite/${encodeURIComponent('"><script>x</script>')}`);
     assert.equal(status, 200);
     assert.doesNotMatch(text, /<script>x<\/script>/);
+  });
+});
+
+// ── I. stamp links open the app, and the button keeps what the link carried ──
+
+describe("I: stamp app links", () => {
+  it("app.json lists the stamp path for Android beside the Apple paths", () => {
+    const config = JSON.parse(readFileSync(new URL("../../../../travel-buddy-standalone/app.json", import.meta.url), "utf8"));
+    const verified = config.expo.android.intentFilters.filter((f: any) => f.autoVerify).flatMap((f: any) => f.data);
+    assert.deepEqual(verified.filter((d: any) => d.pathPrefix === "/stamp"),
+      [{ scheme: "https", host: "rumazi.com", pathPrefix: "/stamp" }]);
+  });
+});
+
+describe("I: the app button keeps the stamp id", () => {
+  const STAMP = "0a1b2c3d-1111-4222-8333-444455556666";
+  const open = async (query: string) => {
+    _setTestServiceClient(makeFakeSc({ profile: publicProfile() }) as any);
+    return getReq(`/u/wanderer${query}`);
+  };
+
+  it("carries a valid stamp id into the deep link and og:url", async () => {
+    const { text } = await open(`?stamp=${STAMP}`);
+    assert.match(text, new RegExp(`href="travelbuddy://passport/@wanderer\\?stamp=${STAMP}"`));
+    assert.match(text, new RegExp(`og:url" content="http[^"]*/u/wanderer\\?stamp=${STAMP}"`));
+  });
+
+  it("ignores an absent, malformed or repeated stamp id", async () => {
+    for (const query of ["", "?stamp=", "?stamp=first-flight", `?stamp=${STAMP}%22%3E%3Cb%3E`, `?stamp=${STAMP}&stamp=${STAMP}`]) {
+      const { status, text } = await open(query);
+      assert.equal(status, 200);
+      assert.match(text, /href="travelbuddy:\/\/passport\/@wanderer"/, query);
+      assert.doesNotMatch(text, /stamp=/, query);
+    }
+  });
+});
+
+describe("I: the app button keeps an event's share token", () => {
+  const TOKEN = "0123456789abcdef0123456789abcdef";
+  const event = { id: EID, title: "Jazz Night", description: null, visibility: "public", state: "open", city: null, country: null };
+  const open = async (path: string, rows: any[] = []) => {
+    _setTestServiceClient(makeEntitySc({ events: rows }) as any);
+    return getReq(path);
+  };
+
+  it("carries a valid token, is noindex and is never stored", async () => {
+    for (const rows of [[], [event]]) {
+      const { status, headers, text } = await open(`/event/${EID}?share=${TOKEN}`, rows);
+      assert.equal(status, 200);
+      assert.match(text, new RegExp(`href="travelbuddy://event/${EID}\\?share=${TOKEN}"`));
+      assert.match(text, /noindex/);
+      assert.equal(headers["cache-control"], "private, no-store");
+    }
+  });
+
+  it("drops a malformed or repeated token and still does not store the page", async () => {
+    for (const query of ["share=", "share=short", `share=${TOKEN}ff`, `share=${TOKEN}%22%3E`, `share=${TOKEN}&share=${TOKEN}`]) {
+      const { headers, text } = await open(`/event/${EID}?${query}`);
+      assert.match(text, new RegExp(`href="travelbuddy://event/${EID}"`), query);
+      assert.doesNotMatch(text, /share=/, query);
+      assert.equal(headers["cache-control"], "private, no-store", query);
+    }
+  });
+
+  it("leaves a link without a token, and other entities, as they were", async () => {
+    const plain = await open(`/event/${EID}`, [event]);
+    assert.match(plain.text, new RegExp(`href="travelbuddy://event/${EID}"`));
+    assert.match(plain.headers["cache-control"] ?? "", /max-age=300/);
+    assert.ok(!plain.text.includes("noindex"));
+    const trip = await open(`/trips/${EID}?share=${TOKEN}`);
+    assert.ok(!trip.text.includes(TOKEN));
+  });
+
+  it("does not log the token when the lookup fails", async () => {
+    _setTestServiceClient(makeEntitySc({}, "events") as any);
+    logged.length = 0;
+    const { status, text } = await getReq(`/event/${EID}?share=${TOKEN}`);
+    assert.equal(status, 200);
+    assert.ok(text.includes(TOKEN));
+    assert.equal(logged.length, 1);
+    assert.ok(!inspect(logged, { depth: 5 }).includes(TOKEN));
   });
 });

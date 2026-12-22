@@ -29,7 +29,7 @@ import { stampToLegacy, makeStampShareLinks } from '../../src/services/stampShar
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import { StampAdmireBlock } from '../../src/components/stamps/StampAdmireBlock';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
-import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
+import { clearPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts'; import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 
 const RARITY_COLORS: Record<string, string> = {
@@ -256,7 +256,7 @@ function StampDocument({ stampId }: { stampId: string }) {
   const [stamp, setStamp] = useState<PassportStampNew | null>(null);
   const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); const [signedOut, setSignedOut] = useState(false);
   const sequence = useRef(0);
   const active = useRef(false);
   React.useLayoutEffect(() => {
@@ -268,13 +268,13 @@ function StampDocument({ stampId }: { stampId: string }) {
     const ticket = ++sequence.current;
     setStamp(null);
     setIsOwner(false);
-    setError(null);
+    setError(null); setSignedOut(!!stampId && !owner?.isCurrent());
     if (!stampId || !owner?.isCurrent()) {
       setError(!stampId ? 'No stamp ID provided' : 'Sign in to view this stamp.');
       setLoading(false);
       return;
     }
-    setLoading(true);
+    setLoading(true); clearPostAuthRedirect(); // signed in and on the stamp: any sign-in detour is finished
     const current = () => active.current && ticket === sequence.current && owner.isCurrent();
     const result = await getStampById(stampId, {owner, isCurrent: current});
     if (!current()) return;
@@ -311,8 +311,8 @@ function StampDocument({ stampId }: { stampId: string }) {
       {!loading && error && (
         <View style={styles.centered}>
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable style={styles.retryBtn} accessibilityRole="button" onPress={() => load()}>
-            <Text style={styles.retryBtnText}>Try again</Text>
+          <Pressable style={styles.retryBtn} accessibilityRole="button" onPress={() => (signedOut ? signInForStamp(stampId) : load())}>
+            <Text style={styles.retryBtnText}>{signedOut ? 'Sign in' : 'Try again'}</Text>
           </Pressable>
           <Pressable style={[styles.retryBtn, { marginTop: space.sm, backgroundColor: color.haze }]} onPress={goBack} accessibilityRole="button">
             <Text style={[styles.retryBtnText, { color: color.mute }]}>Go back</Text>
@@ -474,3 +474,9 @@ const styles = StyleSheet.create({
   shareBtnTextCopied: { color: '#16A34A' },
   offscreen:          { position: 'absolute', left: -2000, top: 0 },
 });
+
+/** Signing in returns to this stamp instead of the start tab. */
+function signInForStamp(stampId: string) {
+  setPostAuthRedirect(`/stamp/${encodeURIComponent(stampId)}`);
+  router.replace('/(auth)/sign-in' as Parameters<typeof router.replace>[0]);
+}

@@ -90,7 +90,7 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
 }
 
 function StatusErrorScreen() {
-  const { refreshAccountStatus } = useSession();
+  const { signOut, refreshAccountStatus } = useSession();
   const [retrying, setRetrying] = useState(false);
 
   async function handleRetry() {
@@ -122,7 +122,7 @@ function StatusErrorScreen() {
           ) : (
             <Text style={styles.primaryBtnLabel}>Try again</Text>
           )}
-        </TouchableOpacity>
+        </TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={signOut} activeOpacity={0.7}><Text style={styles.secondaryBtnLabel}>Sign out</Text></TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );

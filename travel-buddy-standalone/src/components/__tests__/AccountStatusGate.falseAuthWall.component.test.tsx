@@ -112,9 +112,9 @@ jest.mock('../../services/savedPostsCache.ts', () => ({ clearForUser: jest.fn(),
 // NOTE: intentionally exhaustive — see the note above.
 jest.mock('../../services/postEngagement.ts', () => ({ fetchMySavedPostIds: jest.fn().mockResolvedValue([]) }));
 // NOTE: intentionally exhaustive — see the note above.
-jest.mock('../../services/compass.ts', () => ({ clearCachedFeed: jest.fn() }));
+jest.mock('../../services/compass.ts', () => ({ clearCachedFeed: jest.fn().mockResolvedValue(undefined) }));
 
-import { reactivateAccount } from '../../services/profile.ts';
+import { reactivateAccount } from '../../services/profile.ts'; import { signOut } from '../../services/auth.ts';
 import { SessionProvider, useSession } from '../../context/SessionContext.tsx';
 import { AccountStatusGate } from '../AccountStatusGate.tsx';
 
@@ -314,4 +314,13 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
     expect(await screen.findByText(APP)).toBeTruthy();
     expect(screen.queryByText(WALL)).toBeNull();
   });
+});
+
+it.each(['unauthenticated', 'db_error'])('lets the person sign out while the status stays unknown after %s', async errorKind => {
+  mockGetAccountStatus.mockResolvedValue({ ok: false, data: null, errorKind });
+  await renderGate();
+  expect(await screen.findByText(WALL)).toBeTruthy();
+  expect(screen.queryByText(APP)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+  await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
 });

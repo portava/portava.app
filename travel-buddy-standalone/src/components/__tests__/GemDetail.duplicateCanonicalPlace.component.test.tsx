@@ -26,7 +26,7 @@ import { getCanonicalPlace } from '../../services/places.ts';
 
 // ── Global mock overrides ─────────────────────────────────────────────────────
 
-const mockBack = jest.fn();
+const mockBack = jest.fn(); const mockCanGoBack = jest.fn(() => true); const mockReplace = jest.fn();
 const mockCapture = jest.fn();
 jest.mock('@sentry/react-native', () => ({
   ...jest.requireActual('@sentry/react-native'),
@@ -34,7 +34,7 @@ jest.mock('@sentry/react-native', () => ({
 }));
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  useRouter: () => ({ back: mockBack, push: jest.fn() }),
+  useRouter: () => ({ back: mockBack, push: jest.fn() }), router: { back: () => mockBack(), canGoBack: () => mockCanGoBack(), replace: (path: string) => mockReplace(path) },
   useLocalSearchParams: () => ({ id: 'gem-1' }),
 }));
 jest.mock('react-native-safe-area-context', () => {
@@ -257,5 +257,25 @@ describe('Gem detail — duplicate/missing canonical place', () => {
 
     // About section still renders from gem description.
     expect(screen.getByText('A peaceful hidden cove.')).toBeTruthy();
+  });
+});
+
+describe.each([['no history', false], ['history', true]] as const)('Gem detail exits with %s', (_name, warm) => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCanGoBack.mockReturnValue(warm);
+  });
+  afterEach(() => { mockCanGoBack.mockReturnValue(true); });
+
+  it.each([
+    ['error', { gem: null, error: 'unavailable' }],
+    ['missing', { gem: null, error: null }],
+    ['loaded', { gem: baseGem, error: null }],
+  ])('%s', async (_state, result) => {
+    useGemDetail.mockReturnValue({ ...result, loading: false, refresh: jest.fn() });
+    await render(<GemDetailScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Go Back' }));
+    expect(mockBack).toHaveBeenCalledTimes(warm ? 1 : 0);
+    expect(mockReplace.mock.calls).toEqual(warm ? [] : [['/(tabs)/discovery']]);
   });
 });

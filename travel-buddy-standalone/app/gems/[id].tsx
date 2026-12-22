@@ -1,5 +1,5 @@
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
-import { SaveButton } from '../../src/components/SaveButton.tsx';
+import { SaveButton } from '../../src/components/SaveButton.tsx'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 /**
  * Gem detail screen
  * Route: /gems/[id]
@@ -371,7 +371,7 @@ function GemDetailForViewer() {
               <Text style={styles.retryBtnText}>Try Again</Text>
             </TouchableOpacity>
           ) : null}
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go Back" onPress={() => router.back()} style={styles.backBtnFull}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go Back" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtnFull}>
             <Text style={styles.backBtnText}>Go Back</Text>
           </TouchableOpacity>
         </View>
@@ -384,7 +384,7 @@ function GemDetailForViewer() {
       <ScrollView onScroll={navBarScrollHandler} scrollEventThrottle={16}>
         {/* Header */}
         <View style={styles.detailHeader}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go Back" onPress={() => router.back()} style={styles.backBtn}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go Back" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
           </TouchableOpacity>
           <SaveButton entityType="gem" entityId={id!} initialSaved={savedByMe} recordRankOutcome={false} size={22} />

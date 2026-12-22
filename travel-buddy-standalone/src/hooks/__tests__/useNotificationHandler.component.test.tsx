@@ -16,8 +16,9 @@ jest.mock('../../lib/safeNotifications.ts', () => ({
 const last = jest.mocked(getLastNotificationResponseAsync);
 const listen = jest.mocked(addNotificationResponseReceivedListener);
 const remove = jest.fn();
+let delivered = 123456789; // each tap in this file is a separate delivery
 const tap = (data: Record<string, unknown>, identifier = 'notice') => ({
-  notification: { date: 123456789, request: { identifier, content: { data } } },
+  notification: { date: ++delivered, request: { identifier, content: { data } } },
   actionIdentifier: 'default',
 } as NotificationResponse);
 const deliver = (notice: NotificationResponse) => listen.mock.calls.at(-1)![0](notice);
@@ -131,4 +132,46 @@ it('waits for initial session hydration before opening the last alert', async ()
   mockSession.loading = false;
   await screen.rerender(undefined);
   expect(router.push).toHaveBeenCalledWith('/trip/trip1');
+});
+
+describe('the gate unmounts the hook while an account signs in', () => {
+  const sessionAs = async (userId: string | null, before?: { unmount: () => unknown }) => {
+    await before?.unmount();
+    Object.assign(mockSession, { userId, sessionRevision: mockSession.sessionRevision + 1 });
+    return renderHook(useNotificationHandler);
+  };
+
+  it.each(['cold', 'warm'])('does not reopen a %s tap for the next account or the same one', async mode => {
+    const notice = tap({ actionUrl: '/trip/a-private' });
+    if (mode === 'cold') last.mockResolvedValue(notice);
+    let screen = await renderHook(useNotificationHandler);
+    if (mode === 'warm') await act(async () => deliver(notice));
+    last.mockResolvedValue(notice);
+    for (const next of [null, 'other', null, 'owner']) screen = await sessionAs(next, screen);
+    expect(jest.mocked(router.push).mock.calls).toEqual([['/trip/a-private']]);
+  });
+
+  it('opens a tap made while signed out again after sign-in, once', async () => {
+    const notice = tap({ actionUrl: '/event/e7' });
+    mockSession.userId = null as never;
+    let screen = await renderHook(useNotificationHandler);
+    await act(async () => { deliver(notice); deliver(notice); });
+    expect(router.push).toHaveBeenCalledTimes(1);
+    last.mockResolvedValue(notice);
+    screen = await sessionAs('owner', screen);
+    expect(router.push).toHaveBeenCalledTimes(2);
+    expect(router.push).toHaveBeenLastCalledWith('/event/e7');
+    screen = await sessionAs(null, screen);
+    await sessionAs('other', screen);
+    expect(router.push).toHaveBeenCalledTimes(2);
+  });
+
+  it('still opens a new tap for the next account', async () => {
+    const old = tap({ actionUrl: '/trip/a-private' });
+    last.mockResolvedValue(old);
+    const screen = await renderHook(useNotificationHandler);
+    last.mockResolvedValue(tap({ actionUrl: '/trip/b-own' }));
+    await sessionAs('other', screen);
+    expect(jest.mocked(router.push).mock.calls).toEqual([['/trip/a-private'], ['/trip/b-own']]);
+  });
 });

@@ -38,7 +38,7 @@ export function taxonomySearchTerm(result: RoutableResult): string | null {
  * - Buddies: open the public profile, which loads the Buddy listing by user ID.
  * - Places + hidden gems: /place/:id and /hidden-gem/:id → /gems/:id.
  * - Cities + countries: /city/:slug and /country/:slug → /destination/:slug.
- * - Stamps: /stamps/:slug (plural backend) → /stamp/:slug (singular app).
+ * - Stamps: a catalogue slug → /stamps; an earned stamp's UUID → /stamp/:id.
  * - Plans: /trip/:tripId/plan → /plan/:tripId (app/plan/[id].tsx, which opens the
  *   trip with its plan focused). There is no app/trip/[id]/plan screen.
  * - Languages, interests, vibes: /search?q=<word> (see taxonomySearchTerm).
@@ -121,9 +121,9 @@ export function resolveRoute(result: RoutableResult): string | null {
     return `/destination/${countryMatch[1]}?${query}`;
   }
 
-  // Stamps: /stamps/:slug (plural backend) → /stamp/:slug (singular app file)
+  // Stamps: search returns catalogue definitions by slug, and /stamp/:id reads only earned stamps by UUID.
   const stampsMatch = destinationRoute.match(/^\/stamps\/(.+)$/);
-  if (stampsMatch) return `/stamp/${stampsMatch[1]}`;
+  if (stampsMatch) return UUID.test(stampsMatch[1]) ? `/stamp/${stampsMatch[1]}` : '/stamps';
 
   // Plans: the server sends /trip/:tripId/plan, a path no screen serves (the
   // trip screen is app/trip/[id].tsx with no nested plan route), so a plan
@@ -189,3 +189,5 @@ export function parseDestinationParams(p: { slug?: unknown; country?: unknown; k
     country: one(p.country),
   };
 }
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

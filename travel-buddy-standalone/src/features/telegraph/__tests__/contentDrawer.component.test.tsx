@@ -152,3 +152,48 @@ describe('§6.4 — the content drawer', () => {
     expect(mockedFetchDrawer).not.toHaveBeenCalled();
   });
 });
+
+describe('a failed first read', () => {
+  const failure = { ok: false, error: 'db_error' } as any;
+  const found = { ok: true, data: { threadId: 't1', query: 'rooftop', tab: null, results: [{ id: 'm9', tab: 'MEDIA', snippet: 'Rooftop at dusk' }] } } as any;
+  const search = async () => {
+    await act(async () => { screen.getByTestId('telegraph-drawer-search-input').props.onChangeText('rooftop'); });
+    await act(async () => { await screen.getByTestId('telegraph-drawer-search-input').props.onSubmitEditing(); });
+  };
+
+  it('does not hide a later successful search', async () => {
+    mockedFetchDrawer.mockResolvedValue(failure);
+    mockedSearch.mockResolvedValue(found);
+    await render(<ContentDrawerSheet visible threadId="t1" onClose={() => {}} />);
+    expect(await screen.findByTestId('telegraph-drawer-failed')).toBeTruthy();
+    await search();
+    expect(screen.getByTestId('telegraph-drawer-results')).toBeTruthy();
+    expect(screen.getByText('Rooftop at dusk')).toBeTruthy();
+    expect(screen.queryByTestId('telegraph-drawer-failed')).toBeNull();
+    // Clearing the search returns to the read that failed, not to an empty drawer.
+    await act(async () => { screen.getByTestId('telegraph-drawer-search-input').props.onChangeText(''); });
+    expect(screen.getByTestId('telegraph-drawer-failed')).toBeTruthy();
+    expect(screen.queryByTestId('telegraph-drawer-items')).toBeNull();
+  });
+
+  it('Try again repeats the read of the open tab', async () => {
+    mockedFetchDrawer.mockResolvedValueOnce(failure).mockResolvedValueOnce(drawerData as any);
+    await render(<ContentDrawerSheet visible threadId="t1" onClose={() => {}} />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('the rooftop')).toBeTruthy();
+    expect(mockedFetchDrawer.mock.calls).toEqual([['t1', null], ['t1', null]]);
+    expect(screen.queryByTestId('telegraph-drawer-failed')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('Try again repeats a failed search', async () => {
+    mockedFetchDrawer.mockResolvedValue(drawerData as any);
+    mockedSearch.mockResolvedValueOnce(failure).mockResolvedValueOnce(found);
+    await render(<ContentDrawerSheet visible threadId="t1" onClose={() => {}} />);
+    await search();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Rooftop at dusk')).toBeTruthy();
+    expect(mockedSearch).toHaveBeenCalledTimes(2);
+    expect(mockedFetchDrawer).toHaveBeenCalledTimes(1);
+  });
+});
