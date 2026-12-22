@@ -43,11 +43,22 @@ const FINANCE_STAND_IN = `CREATE TABLE public.test_booking_finance_answers (n bi
    SELECT answer FROM public.test_booking_finance_answers WHERE booking_id=p_booking ORDER BY n DESC LIMIT 1 $$;`;
 
 function changeWorld(w: World, r: BuddyWorld) {
-  async function confirmed() {
+  /**
+   * A confirmed booking. By default the traveller confirmed it themselves, so no coordinator holds an
+   * operation for it and no payer attested an amount. `coordinated` confirms it through the coordinator
+   * and the central payer instead: the operation then stands at 40.00, and `op` is its id.
+   */
+  async function confirmed(how: { coordinated?: boolean } = {}) {
     const a = await r.appointment(), op = randomUUID();
-    assert.equal(await a.attest(op), "recorded");
-    assert.equal(await a.reserve(op), "held");
-    assert.equal((await a.execute(op)).state, "confirmed");
+    if (how.coordinated) {
+      assert.equal(await a.attest(op), "recorded");
+      assert.equal(await a.reserve(op), "held");
+      assert.equal((await a.execute(op)).state, "confirmed");
+    } else {
+      const own = await a.quote(r.service, a.traveler, "confirm", 0);
+      assert.equal(own.receipt?.action, "confirm", JSON.stringify(own));
+    }
+    assert.equal(await w.root.one<number>("SELECT count(*)::int FROM public.rab_owner_operations WHERE booking_id=$1 AND state<>'no_effect'", [a.booking]), how.coordinated ? 1 : 0);
     // The confirmed appointment is stored as scheduled.
     const traveller = await w.root.one<string>("SELECT traveler_id FROM public.rent_buddy_bookings WHERE id=$1", [a.booking]);
     return { a, op, traveller };
@@ -1212,6 +1223,61 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.change(own.a, "traveller", 7000, `b-${own.op}`, { other: false })).initiator, "traveller");
     assert.equal((await c.change(own.a, "buddy", 7000, `c-${own.op}`, { other: false })).initiator, "traveller");
     assert.equal((await c.change(own.a, "buddy", 7100, `d-${own.op}`, { other: false })).initiator, "buddy");
+  });
+
+  it("a coordinated booking is not given a price above what its payer attested, and a Trail's stop no other price at all", async () => {
+    const records = (a: Appointment) => w.root.one<number>(`SELECT count(*)::int FROM ${CHANGES} WHERE booking_id=$1`, [a.booking]);
+    /** Fixture only: the booking's standing operation is a stop of a Trail, as 4283 links one. */
+    const onTrail = async (a: Appointment) => {
+      await w.root.all("SET session_replication_role=replica");
+      try {
+        await w.root.all(`INSERT INTO public.trail_mixed_recoveries(id,trip,request,version,generation,stop,organizer,principal,rab,roam)
+          SELECT gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),1,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),o.id,gen_random_uuid()
+          FROM public.rab_owner_operations o WHERE o.booking_id=$1 AND o.state='confirmed'`, [a.booking]);
+      } finally { await w.root.all("SET session_replication_role=origin"); }
+    };
+    // Attested 40, paid 40. A price of 45 is refused when it is recorded, whoever brings it: nothing is stored, 40 stays in force, the start is free.
+    const k = await c.confirmed({ coordinated: true });
+    assert.equal(await k.a.charge(`paid-${k.op}`), "charged");
+    for (const who of ["buddy", "platform", "traveller"])
+      assert.deepEqual(await c.change(k.a, who, 4500, `up-${who}-${k.op}`, { other: false }), { error: "fresh_payer_approval_required" }, who);
+    assert.deepEqual(await c.change(k.a, "buddy", 4500, `up-terms-${k.op}`), { error: "fresh_payer_approval_required" });
+    assert.deepEqual([await records(k.a), (await c.figures(k.a)).force, await c.blocked(k.a)], [0, 4000, null]);
+    // Other terms at the same price are a change like any other, and inside its window the price still cannot go above 40.
+    const terms = await c.change(k.a, "buddy", 4000, `terms-${k.op}`);
+    assert.deepEqual([terms.state, terms.revised_minor], ["open", 4000]);
+    assert.deepEqual(await c.change(k.a, "buddy", 4500, `terms-up-${k.op}`, { other: false }), { error: "fresh_payer_approval_required" });
+    assert.equal(await c.step(k.a), 1);
+    assert.equal((await c.answer(k.a, k.traveller, "accept")).state, "accepted");
+    // A lower price stays within what was attested.
+    const lower = await c.change(k.a, "buddy", 3500, `down-${k.op}`, { other: false });
+    assert.deepEqual([lower.state, (await c.figures(k.a)).force], ["applied", 3500]);
+    // And from 35 the way back up ends at the attested 40, not above it.
+    assert.deepEqual(await c.change(k.a, "buddy", 4100, `over-${k.op}`, { other: false }), { error: "fresh_payer_approval_required" });
+    assert.equal((await c.change(k.a, "buddy", 4000, `back-${k.op}`, { other: false })).state, "open");
+
+    // A stop of a Trail: no other price, lower or higher. Other terms at its price are taken.
+    const t = await c.confirmed({ coordinated: true });
+    assert.equal(await t.a.charge(`paid-${t.op}`), "charged");
+    await onTrail(t.a);
+    for (const to of [3500, 4500])
+      assert.deepEqual(await c.change(t.a, "buddy", to, `trail-${to}-${t.op}`, { other: false }), { error: "trail_booking_price_changed" }, String(to));
+    assert.deepEqual([await records(t.a), (await c.figures(t.a)).force, await c.blocked(t.a)], [0, 4000, null]);
+    assert.equal((await c.change(t.a, "buddy", 4000, `trail-terms-${t.op}`)).state, "open");
+
+    // A booking that becomes a coordinated one after a higher price was recorded: the price is not accepted, and the window stays to be declined or to run out.
+    const late = await c.confirmed();
+    assert.equal((await c.change(late.a, "buddy", 4500, `up-${late.op}`, { other: false })).state, "open");
+    await w.root.all("SET session_replication_role=replica");
+    try {
+      await w.root.all(`INSERT INTO public.rab_owner_operations(id,issuer,payer,booking_id,effect,review,quote,generation,buddy,amount_minor,reservation,approval,valid_until,state)
+        SELECT gen_random_uuid(),gen_random_uuid(),traveler_id,id,'fixture','fixture',1,1,buddy_id,4000,'fixture-hold','fixture-approval',now()+interval '1 day','confirmed'
+        FROM public.rent_buddy_bookings WHERE id=$1`, [late.a.booking]);
+    } finally { await w.root.all("SET session_replication_role=origin"); }
+    const refused = await c.answer(late.a, late.traveller, "accept");
+    assert.deepEqual([refused.state, refused.error, (await c.figures(late.a)).force], ["open", "fresh_payer_approval_required", 4000]);
+    const declined = await c.answer(late.a, late.traveller, "decline");
+    assert.deepEqual([declined.state, declined.refund_scope], ["declined", "full"]);
   });
 
   it("the platform cannot go below a price the Buddy set or agreed to in the open window without the Buddy", async () => {

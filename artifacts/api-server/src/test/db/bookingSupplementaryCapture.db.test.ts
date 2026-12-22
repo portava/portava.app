@@ -527,9 +527,14 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     const up = await c.accepted(b, 3500);
     await c.pay(worker, b, up, 500);
     assert.deepEqual(await c.taken(b), [3300, 550]);
-    const high = await c.accepted(b, 4500);
-    await c.finance(b, high, 1000);
-    assert.equal((await c.start(worker, b, high, 1000))["body"].error, "fresh_payer_approval_required");
+    const refusal = await w.one<Json>("SELECT public.rab_material_change_open($1,'platform',4500,true,600,'over reservation',$2,$3)", [b.booking, randomUUID(), b.user]);
+    assert.deepEqual(refusal, { error: "fresh_payer_approval_required" });
+    // A late reservation must also block collection of a previously accepted increase.
+    const late = await c.booked(worker, "p9hlate");
+    const high = await c.accepted(late, 5000);
+    await reserveFor(late);
+    await c.finance(late, high, 1000);
+    assert.equal((await c.start(worker, late, high, 1000))["body"].error, "fresh_payer_approval_required");
     await reserveFor(b, "held");
     const low = await c.accepted(b, 4000);
     await c.finance(b, low, 500);
