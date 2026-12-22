@@ -49,7 +49,7 @@ BEGIN
  IF op='undelegate' AND actor=l.booker THEN$b$),
   (9,'public.roam_coordinate(uuid,uuid,text,jsonb)',true,
    $a$  IF scope_review IS DISTINCT FROM args->>'scope' OR $a$,
-   $b$  IF EXISTS(SELECT FROM public.roam_approvals_shown a WHERE a.link=l.id AND a.person=ANY(l.people)
+   $b$  IF l.receipt IS NULL AND EXISTS(SELECT FROM public.roam_approvals_shown a WHERE a.link=l.id AND a.person=ANY(l.people)
     AND a.coordinator IS DISTINCT FROM grant_row.principal) THEN RETURN '{"error":"party_review_required"}'; END IF;
   IF scope_review IS DISTINCT FROM args->>'scope' OR $b$)
  ) v(n,fn,required,a,b) ORDER BY n DESC LOOP
@@ -66,6 +66,8 @@ DROP TRIGGER aa_roam_coordinator_turn ON public.roam_trip_coordinators;
 DROP TRIGGER zz_roam_coordinator_cycle ON public.roam_trip_coordinators;
 DROP TRIGGER roam_dismiss_retired_notice ON public.roam_trip_links;
 DROP TRIGGER roam_dismiss_deleted_notice ON public.roam_trip_links;
+DROP TRIGGER roam_dismiss_stop_notice ON public.trip_plan_items;
+DROP TRIGGER roam_dismiss_recorded_notice ON public.roam_review_endings;
 DROP FUNCTION public.roam_coordinator_turn();
 DROP FUNCTION public.roam_coordinator_cycle();
 DROP FUNCTION public.roam_dismiss_ended_notice();
