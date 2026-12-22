@@ -1237,6 +1237,12 @@ describe("the installation meets payments from before, and can be taken back", {
     await w.deliver(worker);
     assert.equal((await unpaid.checkout(worker, 4400)).httpStatus, 201);
     const rows = () => w.all(`SELECT id, state, amount_captured_minor, amount_refunded_minor, intent_ref, updated_at FROM ${PAYMENTS} ORDER BY id`);
+    // The Finance link still uses the capture predicate even without supplements.
+    await w.db.query(fixture("bookingMaterialChangeFinanceLinkProposal"));
+    assert.equal(await c.raised(fixture("bookingCaptureOutcomeRollbackProposal")), "material_change_finance_link_present");
+    await w.db.query("ROLLBACK");
+    assert.equal(await w.one("SELECT to_regprocedure('public.rab_attempt_may_still_be_taken(public.rent_buddy_booking_payments)') IS NOT NULL"), true);
+    await w.db.query(fixture("bookingMaterialChangeFinanceLinkRollbackProposal"));
     const before = await shape(), money = await rows();
     await w.db.query(fixture("bookingSupplementaryCaptureProposal"));
     const found = async () => [await c.classes(twice), await c.classes(once), await c.classes(unpaid)];

@@ -11,6 +11,8 @@ DO $refuse$
 BEGIN
  IF to_regclass('public.rab_supplementary_charges') IS NOT NULL THEN RAISE EXCEPTION 'supplementary_capture_present'
   USING HINT='Roll back bookingSupplementaryCaptureRollbackProposal.sql first.'; END IF;
+ IF to_regclass('public.rab_material_change_payment_state') IS NOT NULL THEN RAISE EXCEPTION 'material_change_finance_link_present'
+  USING HINT='Roll back bookingMaterialChangeFinanceLinkRollbackProposal.sql first.'; END IF;
 END $refuse$;
 DROP TRIGGER rab_one_open_attempt ON public.rent_buddy_booking_payments;
 DROP FUNCTION public.rab_one_open_attempt();

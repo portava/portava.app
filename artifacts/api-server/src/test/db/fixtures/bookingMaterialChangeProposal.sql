@@ -555,7 +555,11 @@ BEGIN
   earliest:=(b.booking_date+coalesce(b.start_time::time,'00:00'::time)) AT TIME ZONE 'Etc/GMT-14';
   latest:=CASE WHEN b.start_time IS NULL THEN (b.booking_date+1)::timestamp ELSE b.booking_date+b.start_time::time END AT TIME ZONE 'Etc/GMT+12';
   IF p_starts_at IS NOT NULL AND (p_starts_at<earliest OR p_starts_at>latest) THEN RETURN '{"error":"invalid_change"}'; END IF;
-  starts:=coalesce(p_starts_at,earliest);
+  -- Omission on a follow-up step keeps the last known instant. Only a
+  -- booking with no known instant needs the conservative local-date bound.
+  starts:=coalesce(p_starts_at,
+    (SELECT s.effective_start FROM public.rab_material_change_steps s
+      WHERE s.change_id=c.id ORDER BY s.step_no DESC LIMIT 1),earliest);
  END IF;
  -- A price this booking cannot be given is refused before anything is stored. The price in force
  -- again is no new price: a step back to it, or one that changes other terms only, is taken.
