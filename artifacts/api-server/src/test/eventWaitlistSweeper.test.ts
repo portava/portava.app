@@ -53,6 +53,7 @@ interface WlRow {
 }
 
 interface FakeCfg {
+  event?: { state: string; starts_at?: string };
   /** Ops that resolve with `{data:null,error}` — the RESOLVED failure supabase-js really produces. */
   fail?: Partial<Record<"select" | "delete" | "update", boolean>>;
   /** The initial expired-offer select THROWS rather than resolving. */
@@ -67,7 +68,7 @@ function makeClient(rows: WlRow[], cfg: FakeCfg = {}) {
     _rows: rows,
     _counts: counts,
     from(_table: string) {
-      if (_table !== "event_waitlist") return eligibleWorld(_table);
+      if (_table !== "event_waitlist") return eligibleWorld(_table, cfg.event);
       let op: "select" | "delete" | "update" = "select";
       let patch: Record<string, unknown> = {};
       let usedIsNull = false;
@@ -137,9 +138,9 @@ function makeClient(rows: WlRow[], cfg: FakeCfg = {}) {
  * waitlist table's. The gate's own refusals are driven in
  * eventsWaitlistCapacityFailClosed.test.ts (SW1–SW4).
  */
-function eligibleWorld(table: string) {
+function eligibleWorld(table: string, event?: FakeCfg["event"]) {
   const row = table === "events"
-    ? { id: "ev", host_id: "host-not-queued", state: "waitlist", verified_only: false, trust_score_min: null, age_min: null, age_max: null }
+    ? { id: "ev", host_id: "host-not-queued", state: "waitlist", verified_only: false, trust_score_min: null, age_min: null, age_max: null, ...event }
     : null;
   const b: any = {};
   for (const m of ["select", "eq", "in", "is", "or", "not", "order", "limit"]) b[m] = () => b; let flag: unknown = null; b.eq = (c: string, v: unknown) => { if (c === "flag") flag = v; return b; };
@@ -190,6 +191,18 @@ describe("nothing has expired", () => {
     assert.ok(s.lastRunAt !== null);
     assert.equal(s.consecutiveFailures, 0);
   });
+});
+
+describe("D33-9: no new offer when an event cannot take anyone", () => {
+  for (const event of [{ state: "cancelled" }, { state: "completed" }, { state: "draft" }, { state: "open", starts_at: PAST }]) {
+    it(`clears the lapsed seat without promoting on ${event.state}`, async () => {
+      const rows = [seat("e1", "expired", 1, PAST), seat("e1", "next", 2, null)];
+      const c = makeClient(rows, { event });
+      const r = await runSweep({ client: c });
+      assert.deepEqual([r.cleared, r.promoted, c._counts.update], [1, 0, 0]);
+      assert.deepEqual(rows, [seat("e1", "next", 2, null)]);
+    });
+  }
 });
 
 describe("the ordinary case", () => {

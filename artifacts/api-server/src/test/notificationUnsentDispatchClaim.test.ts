@@ -1,0 +1,107 @@
+/**
+ * The one rule for a dispatch that sent nothing (review of 010a4601c: N8, N10, N11): its claim ends only when
+ * somebody else answers for the push, by a recorded outcome or another live row of the queue. And a claim that
+ * is "lost" is only somebody else's while its row still exists, or somebody else answers for the push.
+ */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { PushRetryQueue } from "../lib/pushRetryQueue.js";
+
+const USER = "u1", NOTICE = "n1", MINE = { id: "q-mine", nonce: "x" };
+type Row = Record<string, unknown>;
+type Tables = { push_retry_queue: Row[]; notification_delivery_attempts: Row[] };
+
+function fake(tables: Tables, unreadable: string | null = null) {
+  const deleted: string[] = [];
+  const db = { from(table: keyof Tables) {
+    const tests: Array<(r: Row) => boolean> = [];
+    let removing = false, limit = Infinity;
+    const chain: Record<string, unknown> = {
+      select: () => chain,
+      delete: () => { removing = true; return chain; },
+      eq: (c: string, v: unknown) => { tests.push((r) => r[c] === v); return chain; },
+      neq: (c: string, v: unknown) => { tests.push((r) => r[c] !== v); return chain; },
+      gt: (c: string, v: string) => { tests.push((r) => String(r[c]) > v); return chain; },
+      in: (c: string, v: unknown[]) => { tests.push((r) => v.includes(r[c])); return chain; },
+      or: (text: string) => {
+        if (text.startsWith("notification_id.eq.")) tests.push((r) => r.notification_id === NOTICE || (r.payload as { data?: { notificationId?: string } } | undefined)?.data?.notificationId === NOTICE);
+        else if (text.startsWith("payload->>early")) tests.push((r) => (r.payload as { early?: unknown } | undefined)?.early !== "true" && (r.payload as { early?: unknown } | undefined)?.early !== true);
+        else throw new Error(`or(${text}) is not modelled`);
+        return chain;
+      },
+      order: () => chain,
+      limit: (n: number) => { limit = n; return chain; },
+      then: (ok: (v: unknown) => unknown) => {
+        if (unreadable === table && !removing) return Promise.resolve({ data: null, error: { message: "read timed out" } }).then(ok);
+        const hit = tables[table].filter((r) => tests.every((t) => t(r)));
+        if (removing) { for (const r of hit) { deleted.push(String(r.id)); tables[table].splice(tables[table].indexOf(r), 1); } return Promise.resolve({ data: hit, error: null }).then(ok); }
+        return Promise.resolve({ data: hit.slice(0, limit), error: null }).then(ok);
+      },
+    };
+    return chain;
+  } };
+  return { queue: new PushRetryQueue(db as never), deleted, tables };
+}
+const mine = (): Row => ({ id: MINE.id, user_id: USER, notification_id: NOTICE, status: "processing", claim_nonce: MINE.nonce, payload: { early: "true" } });
+const other = (status: string, early: boolean, extra: Row = {}): Row => ({ id: "q-other", user_id: USER, notification_id: NOTICE, status, payload: early ? { early: "true" } : {}, ...extra });
+const attempt = (status: string, error_message: string | null = null, metadata: unknown = {}): Row => ({ id: "a1", notification_id: NOTICE, channel: "push", status, error_message, metadata });
+
+describe("a dispatch that sent nothing", () => {
+  it("keeps its claim when the notice has no push outcome and no other claim (N8, N10, N11)", async () => {
+    const f = fake({ push_retry_queue: [mine()], notification_delivery_attempts: [] });
+    assert.equal(await f.queue.endUnsentDispatch(MINE, NOTICE, USER), false);
+    assert.deepEqual(f.deleted, []);
+    // Records that are not outcomes change nothing: a pending attempt, an interim text, another person's row, another notice's row.
+    for (const rows of [
+      { push_retry_queue: [mine()], notification_delivery_attempts: [attempt("pending")] },
+      { push_retry_queue: [mine()], notification_delivery_attempts: [attempt("failed", "HTTP 503; queued for retry")] },
+      { push_retry_queue: [mine(), other("queued", false, { user_id: "somebody-else" })], notification_delivery_attempts: [] },
+      { push_retry_queue: [mine(), other("queued", false, { notification_id: "another-notice" })], notification_delivery_attempts: [] },
+      { push_retry_queue: [mine(), other("failed", false, { last_error: "push provider refused the request (HTTP 403)" })], notification_delivery_attempts: [] },
+    ] as Tables[]) assert.equal(await fake(rows).queue.endUnsentDispatch(MINE, NOTICE, USER), false, JSON.stringify(rows));
+  });
+
+  it("ends its claim when somebody else answers for the push", async () => {
+    for (const [why, rows] of [
+      ["another early claim, waiting", { push_retry_queue: [mine(), other("queued", true)], notification_delivery_attempts: [] }],
+      ["a started claim in processing", { push_retry_queue: [mine(), other("processing", false)], notification_delivery_attempts: [] }],
+      ["a queued retry", { push_retry_queue: [mine(), other("queued", false)], notification_delivery_attempts: [] }],
+      ["a sent row", { push_retry_queue: [mine(), other("sent", false)], notification_delivery_attempts: [] }],
+      ["a sent attempt", { push_retry_queue: [mine()], notification_delivery_attempts: [attempt("sent")] }],
+      ["a suppressed attempt (decided against)", { push_retry_queue: [mine()], notification_delivery_attempts: [attempt("suppressed", "refused at dispatch: blocked by the privacy guard")] }],
+    ] as Array<[string, Tables]>) {
+      const f = fake(rows);
+      assert.equal(await f.queue.endUnsentDispatch(MINE, NOTICE, USER), true, why);
+      assert.deepEqual(f.deleted, [MINE.id], why);
+    }
+  });
+
+  it("keeps its claim when that cannot be read", async () => {
+    for (const table of ["push_retry_queue", "notification_delivery_attempts"]) {
+      const f = fake({ push_retry_queue: [mine()], notification_delivery_attempts: [attempt("sent")] }, table);
+      assert.equal(await f.queue.endUnsentDispatch(MINE, NOTICE, USER), table === "notification_delivery_attempts" ? false : false, table);
+      assert.deepEqual(f.deleted, [], table);
+    }
+  });
+});
+
+describe("a claim that is lost", () => {
+  it("is somebody else's while its row exists; with the row gone, only if somebody else answers for the push", async () => {
+    assert.equal(await fake({ push_retry_queue: [{ ...mine(), claim_nonce: "a-worker", status: "processing" }], notification_delivery_attempts: [] }).queue.lostClaimIsHeld(MINE, NOTICE, USER), true, "a worker took it");
+    assert.equal(await fake({ push_retry_queue: [{ ...mine(), claim_nonce: null, status: "queued" }], notification_delivery_attempts: [] }).queue.lostClaimIsHeld(MINE, NOTICE, USER), true, "a worker put it back");
+    assert.equal(await fake({ push_retry_queue: [], notification_delivery_attempts: [] }).queue.lostClaimIsHeld(MINE, NOTICE, USER), false, "gone, and nobody has the push");
+    assert.equal(await fake({ push_retry_queue: [other("processing", false)], notification_delivery_attempts: [] }).queue.lostClaimIsHeld(MINE, NOTICE, USER), true, "gone, another claim");
+    assert.equal(await fake({ push_retry_queue: [], notification_delivery_attempts: [attempt("sent")] }).queue.lostClaimIsHeld(MINE, NOTICE, USER), true, "gone, an outcome");
+    await assert.rejects(fake({ push_retry_queue: [], notification_delivery_attempts: [] }, "push_retry_queue").queue.lostClaimIsHeld(MINE, NOTICE, USER), /unreadable/);
+  });
+});
+
+describe("a worker about to resume a push with no handoff left (N4)", () => {
+  it("gives way to an outcome or a live row that is not an early claim, and not to another early claim", async () => {
+    const elsewhere = (rows: Tables) => fake(rows).queue.answeredElsewhere(NOTICE, MINE.id, USER, false);
+    assert.equal(await elsewhere({ push_retry_queue: [mine(), other("queued", false)], notification_delivery_attempts: [attempt("pending")] }), true, "the other dispatch ended in a queued retry");
+    assert.equal(await elsewhere({ push_retry_queue: [mine(), other("queued", true)], notification_delivery_attempts: [] }), false, "another early claim only waits");
+    assert.equal(await elsewhere({ push_retry_queue: [mine()], notification_delivery_attempts: [attempt("sent")] }), true);
+    assert.equal(await elsewhere({ push_retry_queue: [mine()], notification_delivery_attempts: [] }), false);
+  });
+});

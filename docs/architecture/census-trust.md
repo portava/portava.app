@@ -3212,7 +3212,7 @@ the seat and seated on accept (`200 {"status":"going"}`).
 - **Accept** runs the gate after the visibility re-check
   (`artifacts/api-server/src/routes/events.ts:3551#checkEventEligibility`). A refusal writes nothing:
   the gate's own `403`, or `503 degraded_unavailable` when a gate input could not be read
-  (`artifacts/api-server/src/routes/events.ts:7366#sendEligibilityRefusal`). The accept's event read now
+  (`artifacts/api-server/src/routes/events.ts:7368#sendEligibilityRefusal`). The accept's event read now
   names the gate columns and binds its error (`artifacts/api-server/src/routes/events.ts:3534#evCapErr`;
   a failed read was `404 "Event not found"`, now `503`).
 - **Both promoters** offer the seat to the first ELIGIBLE user in queue order through one helper
@@ -3270,7 +3270,7 @@ on a count; with the reopen arm closed, that state is the one the last READABLE 
 `GET /events/:id/safety-summary` answered each unread list as `[]` — for the banned list, "nobody is
 banned". Each list (`reports`, `noShows`, `blockedUsers`) is now `null` when its read failed, and a
 `failedSources` array names them (`artifacts/api-server/src/routes/events.ts:6545#blockedUsers`,
-`artifacts/api-server/src/routes/events.ts:7387#safetySummaryFailedSources`). The healthy body is
+`artifacts/api-server/src/routes/events.ts:7389#safetySummaryFailedSources`). The healthy body is
 byte-identical — no `failedSources` key. No client consumes this route: a search of every tracked file
 (the Expo app, `travel-buddy-standalone`, `lib/`, `packages/`) finds none, and
 `docs/architecture/mobile-reachability-ledger.json` classifies it `DEAD ENDPOINT`. There is no screen to
@@ -4853,7 +4853,7 @@ deactivated reviewer's event review therefore showed on the event page and was w
 read with `account_status`
 (`artifacts/api-server/src/routes/events.ts:4829#readEventReviewerProfiles(sc, (reviews as any[]) ?? []);`),
 and withholds a row whose reviewer is not in good standing
-(`artifacts/api-server/src/routes/events.ts:7485#async function readEventReviewerProfiles(`, whose standing check is `account_status ?? "active"`): the same
+(`artifacts/api-server/src/routes/events.ts:7487#async function readEventReviewerProfiles(`, whose standing check is `account_status ?? "active"`): the same
 rule, anonymous reviews included, a missing profile row withheld, a NULL status read as active. The reviewer object
 keeps its four fields and `account_status` never leaves the route. An unreadable batch is 503
 `degraded_unavailable`, as on the other review lists. Withheld rows shorten the page, as on the trip and place lists.
@@ -5604,7 +5604,7 @@ whole file is covered here. A read that failed became:
   user's queue place and offered their seat to the next person.
 
 **The rule, by class.** Every read in the file is now one of three
-(`artifacts/api-server/src/routes/events.ts:7517#Every read in this file now falls in one of three classes`):
+(`artifacts/api-server/src/routes/events.ts:7519#Every read in this file now falls in one of three classes`):
 - (a) an authorization or existence gate — 79 sites and the folds: refused with EventAccessUnavailableError, which the
   global handler answers 503 `degraded_unavailable`, retryable, logged at error. Never 404, never 403, never "allowed",
   and nothing is written after it.
@@ -5627,7 +5627,7 @@ whole file is covered here. A read that failed became:
 - The six list loops and the detail no longer drop an event, or 404, on an `unavailable` eligibility.
 - canViewEvent folds readEventViewAccess's `unavailable` into `false`. It stays exported unchanged for the other surfaces
   that ask it; the four route sites here ask viewableOrThrow
-  (`artifacts/api-server/src/routes/events.ts:7534#async function viewableOrThrow(`).
+  (`artifacts/api-server/src/routes/events.ts:7536#async function viewableOrThrow(`).
 - isTripEventMember, isGoingAttendee and isCircleMember answered "not a member" on an unread row; each now refuses.
 - The waitlist join's own trust and age gates sent "temporarily unavailable" as 403; now 503.
 - chat/join answered 404 "Event chat not found" when it lost the thread claim and the winning thread could not be read;
@@ -5900,7 +5900,7 @@ and the real sweeper on PGlite, in sequence and in two forced interleavings. Eac
 
 **The fix.** When 3906 is established, the sweeper claims each pick through `claim_waitlist_seat`, one person per call,
 in queue order (`artifacts/api-server/src/lib/eventWaitlistSweeper.ts:395#async function promoteUnderEventLock(`, through
-`artifacts/api-server/src/routes/events.ts:7911#export async function claimWaitlistSeatForSweeper(`). It uses the routes' own probe and process-wide memo: a route's verdict serves the sweeper, and the
+`artifacts/api-server/src/routes/events.ts:7913#export async function claimWaitlistSeatForSweeper(`). It uses the routes' own probe and process-wide memo: a route's verdict serves the sweeper, and the
 other way round. Each answer:
 - claimed: the person is offered and told (in-app, as before).
 - no free seat, or the row was not claimable: nothing is written. This counts as `contended` (neither stranded nor a

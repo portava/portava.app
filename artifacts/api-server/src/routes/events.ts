@@ -215,7 +215,7 @@ import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
 import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js";
 import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile, isOwnStoredRef, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { COHOST_COVER_ACTION } from "../lib/sharedCover.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
-import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { WAITLIST_OFFER_BODY } from "../lib/pushRetrySafety.js"; import { pushWaitlistOffer } from "../lib/eventOfferPush.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
+import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { WAITLIST_OFFER_BODY, offerEventStands } from "../lib/pushRetrySafety.js"; import { pushWaitlistOffer } from "../lib/eventOfferPush.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
   recordTrustEvent,
@@ -3531,12 +3531,12 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
   }
 
   // Verify capacity hasn't been filled since the offer was issued (overbooking guard)
-  const { data: evCapCheck, error: evCapErr } = await sc.from("events").select("id, host_id, max_attendees, state, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max").eq("id", id).maybeSingle(); if (evCapErr) { req.log?.error({ err: evCapErr, eventId: id }, "waitlist accept: event read failed — refusing"); sendError(res, "degraded_unavailable", "We could not check this event right now. Please try again shortly."); return; }  // census-trust §30.6
+  const { data: evCapCheck, error: evCapErr } = await sc.from("events").select("id, host_id, max_attendees, state, starts_at, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max").eq("id", id).maybeSingle(); if (evCapErr) { req.log?.error({ err: evCapErr, eventId: id }, "waitlist accept: event read failed — refusing"); sendError(res, "degraded_unavailable", "We could not check this event right now. Please try again shortly."); return; }  // census-trust §30.6
   if (!evCapCheck) { sendError(res, "not_found", "Event not found"); return; }
   // State guard: never seat a 'going' RSVP on an event that is no longer live.
   // Without this, accepting an offer on a cancelled/archived/draft event would
   // add the user as attending (and the sweeper would keep promoting onto it).
-  if (!["open", "full", "waitlist"].includes((evCapCheck as any).state)) {
+  if (!offerEventStands(evCapCheck, Date.now())) {
     sendError(res, "forbidden", "This event is no longer accepting attendees"); return;
   }
   // Re-check the private-event join gate at accept time too — an invite could
@@ -7319,6 +7319,8 @@ export const WAITLIST_PROMOTE_SCAN = 25;
 export async function eligibleWaitlisted(
   sc: any, ev: any, queued: string[], want: number,
 ): Promise<{ ids: string[]; unavailable: boolean; message: string | null }> {
+  // Both the sweeper and route promotions pass here before claiming a seat.
+  if (!offerEventStands(ev, Date.now())) return { ids: [], unavailable: false, message: null };
   const ids: string[] = [];
   for (const userId of queued) {
     if (ids.length >= want) break;

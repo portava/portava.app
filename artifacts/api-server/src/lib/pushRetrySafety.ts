@@ -64,7 +64,7 @@ export async function deviceAddressesOf(db: SupabaseClient, userIds: string[]): 
   } catch { return null; }
 }
 
-/** One person's device rows plus the profile's copy the caller has read. An unreadable registry is logged and leaves that copy. */
+/** One person's device rows plus the profile's copy the caller has read. An unreadable registry is logged and leaves that copy; a caller that checks who owns an address (the offer push) then sends nothing, because that check reads the registry too. */
 export async function everyPushAddressOf(db: SupabaseClient, userId: string, profileCopy: unknown): Promise<string[]> {
   const devices = await deviceAddressesOf(db, [userId]);
   if (!devices) logger.warn({ userId }, "push: device registry unreadable, only the profile's push address is used");
@@ -287,17 +287,22 @@ const EVENT_PUSH_NEEDS: Readonly<Record<string, "cancelled" | "not_cancelled">> 
  */
 export const WAITLIST_OFFER_BODY = "You're next on the waitlist. Open the event to check the deadline and accept.";
 const OFFER_EVENT_STATES: ReadonlySet<string> = new Set(["open", "full", "waitlist"]);
+/** Whether an offer for this event can still be accepted: it takes people (open, full, waitlist) and has not started (D33-8, D33-9). */
+export function offerEventStands(event: { state?: unknown; starts_at?: unknown } | null | undefined, nowMs: number): boolean {
+  if (!event || typeof event.state !== "string" || !OFFER_EVENT_STATES.has(event.state)) return false;
+  return event.starts_at == null || (typeof event.starts_at === "string" && Date.parse(event.starts_at) > nowMs);
+}
 export const OFFER_NO_LONGER_STANDS = "the waitlist offer behind this push no longer stands";
 export async function eventNoLongerStands(db: SupabaseClient, data: { type?: unknown; eventId?: unknown } | undefined, userId?: string, nowMs: number = Date.now()): Promise<string | null> {
   const needs = typeof data?.type === "string" && Object.hasOwn(EVENT_PUSH_NEEDS, data.type) ? EVENT_PUSH_NEEDS[data.type] : undefined;
   if (!needs || typeof data?.eventId !== "string" || !data.eventId) return null;
-  const { data: row, error } = await db.from("events").select("state").eq("id", data.eventId).maybeSingle();
+  const { data: row, error } = await db.from("events").select("state, starts_at").eq("id", data.eventId).maybeSingle();
   if (error) throw new RetryCheckUnreadable("push retry: the event could not be read");
   const state = (row as { state?: unknown } | null)?.state;
   if (!row) return EVENT_NO_LONGER_STANDS;
   if ((state === "cancelled") !== (needs === "cancelled")) return EVENT_NO_LONGER_STANDS;
   // An offer can only be accepted while the event takes people (D33-8): postponed, finished or anything else ends it.
-  if (data.type === "event_waitlist_offer" && !(typeof state === "string" && OFFER_EVENT_STATES.has(state))) return EVENT_NO_LONGER_STANDS;
+  if (data.type === "event_waitlist_offer" && !offerEventStands(row as { state?: unknown; starts_at?: unknown }, nowMs)) return EVENT_NO_LONGER_STANDS;
   // For a waitlist offer (47-item check, D33-3), the recipient's own offer is read too. Accepted,
   // left, withdrawn or run out ends the retry; an unreadable row keeps it queued.
   if (data.type === "event_waitlist_offer" && userId) {

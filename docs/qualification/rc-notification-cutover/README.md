@@ -650,13 +650,26 @@ it can: repeated, never lost.
   the connection or a server going down (class 08, 40003, 57P01 to 57P03,
   PGRST000 to PGRST009). A first call with no reply followed by a refusal is
   unconfirmed, and the claim stays.
-- N8: a worker that carries out a stalled dispatch under that dispatch's
-  claim, and is refused at the start because the dispatch woke up, keeps the
-  claim. It is looked at again after the stale-claim time and then sends,
-  unless there is an outcome, a started claim, a deliberate stop, or the
-  alert is too old (then it ends with its alarm).
-- N4, rest: with no handoff row left, the worker reads the outcome once more
-  just before it sends.
+- N8, N10, N11 (review of 010a4601c), one rule: a dispatch that sent nothing
+  ends its claim only if the notice has a recorded push outcome or another
+  live row in the queue. Otherwise the claim stays and a worker looks at it.
+  This covers a worker refused at the start because the stalled dispatch woke
+  up, a worker told to stop before its start call, and a dispatch refused by
+  a recovery pass that held no claim and then died. If the check cannot be
+  read, the claim stays.
+- A dispatch that finds its claim "lost" leaves the push to a worker only
+  while the claim's row still exists, or somebody else answers for the push.
+  With the row gone and nobody else, it sends under a new claim.
+- The start call cannot keep answering "no" for a handoff that stays: when it
+  refuses because of an attempt, a dismissal or an expiry it deletes the
+  handoff in the same call (migration 4362), so the next look finds none.
+- N4, rest: with no handoff row left, the worker looks once more, just before
+  it sends, for an outcome or a live row that is not an early claim (a
+  dispatch that ended in a queued retry).
+- N14: an early claim that is too old is first checked for a deliberate end
+  (dismissed, no longer true); only otherwise does it end with its alarm.
+- Limit (N13): if the record of an accepted push could not be stored, a
+  later look can send a second push. Twice is the accepted side for safety.
 
 Limits: claims left by starts whose answer never came still add up, one for
 each such pass, until a worker looks at them (then all but one or two go).
@@ -680,8 +693,14 @@ than before.
   in-app notice stands.
 - Unreadable device registry: the offer push sends nothing (its owner check
   reads the same table); the withdrawal push sends nothing either, and its
-  claim is spent (D33-7, unchanged). An unreadable profile alone still leaves
-  the registered phones for the offer push.
+  claim is spent (D33-7, unchanged). With profiles unreadable the offer push
+  is normally not sent either: its owner check reads profiles and the device
+  registry together.
+- D33-9: the offer push is not sent, and its retry ends, unless the event is
+  open, full or on waitlist and has not started. The route and sweeper check
+  this before promoting anyone, so a closed event gets no new offer or in-app
+  notice. Acceptance also checks the start time. These checks use the application
+  clock. The database lock still needs a separate review for changes after the read.
 - D33-3, D33-8: a retry of the offer push ends unless the event is open, full
   or on waitlist and the recipient's offer still runs. An unreadable row
   keeps the retry queued. Limit: an offer that was withdrawn and made again

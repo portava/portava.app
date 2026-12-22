@@ -66,7 +66,7 @@ const SECRET = randomBytes(24).toString("hex");
 // safety-alert one, which no preference or quiet hour can change.
 const EVENT = "trip.report_confirmed_review";
 
-type Mode = "hold" | "lose-reply" | "die-before" | "die-after" | "fail500" | "fail500-all" | "off";
+type Mode = "hold" | "lose-reply" | "die-before" | "die-after" | "fail500" | "fail500-all" | "lose-then-fail500" | "off";
 interface Worker {
   label: string;
   url: string;
@@ -1940,6 +1940,113 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       exec(`UPDATE public.notification_dispatch_pending SET started_at = now(), claim_id = gen_random_uuid() WHERE recipient_id='${c.id}'`);
       await pass(Date.now() + 1_000);
       assert.deepEqual([got(c), live(c.id).length], [0, 1], `the claim waits; nothing is sent beside a dispatch that may be running: ${state(c)}`);
+    }
+  });
+
+  // Reviews of 40bc4882e and 010a4601c (N7, N8, N10, and the rest of N4). Each step used to end with no push, no record and
+  // no alarm (N7, N8, N10), or with two pushes (N4).
+  it("K8 a claim is given up only when somebody else answers for the push: a lost reply then a refusal, a stalled dispatch that wakes beside a worker, a worker told to stop, and a worker beside a dispatch that has just finished", async () => {
+    const claims = (id: string) => rows<{ status: string; early: string | null }>(`SELECT status, payload->>'early' AS early FROM public.push_retry_queue WHERE user_id='${id}' ORDER BY created_at`);
+    const live = (id: string) => claims(id).filter((r) => r.status === "queued" || r.status === "processing");
+    const got = (c: { tokens: string[] }) => sunk().filter((r) => c.tokens.includes(r.to)).length;
+    const state = (c: { id: string; tokens: string[] }) => JSON.stringify({ notices: stored(c.id), handoffs: [queued(c.id, false), queued(c.id, true)], pushes: got(c), claims: claims(c.id), attempts: pushAttempts(c.id) });
+    const pass = (worker: Worker, ms: number, body: object = {}) => control(worker, "retry", { now: new Date(ms).toISOString(), ...body });
+    const safe = (user: string) => ({ ...notice(user), category: "safe_return", eventType: "safe_return.missed", sourceType: "safe_return_session", priority: "urgent" });
+    const stale = (id: string) => exec(`UPDATE public.push_retry_queue SET updated_at=updated_at - interval '125 seconds', created_at=created_at - interval '125 seconds' WHERE user_id='${id}'`);
+    /** A first dispatch that has made its claim and stored its handoff, and waits just before its start call. */
+    const stalled = async (label: string, c: { id: string }) => {
+      const producer = await startWorker(`k8-${label}`);
+      producer.arm("claim", "hold");
+      const answer = send(producer, safe(c.id)).catch((err: unknown) => ({ status: 0, body: String(err) }));
+      await producer.reached("claim");
+      assert.deepEqual([queued(c.id, false), live(c.id).length], [1, 1], `one unstarted handoff and one claim: ${state(c as never)}`);
+      return { producer, answer };
+    };
+    const laterPasses = async (c: { id: string; tokens: string[] }, what: string) => {
+      const from = Date.now();
+      for (const minutes of [3, 6, 35]) await pass(G1, from + minutes * 60_000);
+      assert.deepEqual([got(c), live(c.id)], [1, []], `${what}: ${state(c)}`);
+    };
+
+    // 1. N7. The producer waits before its start call. A recovery pass makes its own claim; its first start call is stored
+    // and the reply lost, its second is refused. It used to read that as "nothing started" and remove its claim; the
+    // producer, refused in turn, removed the other one.
+    {
+      const c = person("k8_n7");
+      const { producer, answer } = await stalled("n7", c);
+      const recovery = await startWorker("k8-n7-recovery");
+      recovery.arm("claim", "lose-then-fail500");
+      await control(recovery, "recover").catch(() => {});
+      assert.deepEqual([queued(c.id, true), live(c.id).length], [1, 2], `the handoff is started, and the recovery pass keeps its claim: ${state(c)}`);
+      producer.release("claim");
+      await answer;
+      assert.deepEqual([got(c), live(c.id).length], [0, 1], `the producer is refused and gives its claim up for the other one: ${state(c)}`);
+      await laterPasses(c, "a worker carries the started handoff out once");
+    }
+
+    // 2. N8. The producer stalls past the stale time. A worker takes its claim, reads the handoff as unstarted and is held at
+    // its own start call. The producer wakes, starts the handoff, finds its claim taken, leaves the push to the worker and
+    // removes the handoff. The worker is then refused, and used to remove the claim.
+    {
+      const c = person("k8_n8");
+      const { producer, answer } = await stalled("n8", c);
+      stale(c.id);
+      const worker = await startWorker("k8-n8-worker");
+      worker.arm("claim", "hold");
+      const looking = pass(worker, Date.now() + 1_000);
+      await worker.reached("claim");
+      producer.release("claim");
+      await answer;
+      assert.deepEqual([got(c), queued(c.id)], [0, 0], `the producer sent nothing and removed the handoff: ${state(c)}`);
+      worker.release("claim");
+      await looking;
+      assert.deepEqual([got(c), live(c.id).length], [0, 1], `the refused worker keeps the claim: ${state(c)}`);
+      await laterPasses(c, "the next look sends it once");
+    }
+
+    // 3. N10. As 2, but the worker is told to stop after it has read the handoff and before its start call.
+    {
+      const c = person("k8_n10");
+      const { producer, answer } = await stalled("n10", c);
+      stale(c.id);
+      const worker = await startWorker("k8-n10-worker");
+      worker.arm("handoff-read", "hold");
+      const looking = pass(worker, Date.now() + 1_000, { stoppable: true });
+      await worker.reached("handoff-read");
+      worker.arm("__stop", "hold");
+      worker.release("handoff-read");
+      await looking;
+      assert.deepEqual([got(c), live(c.id).length, queued(c.id, false)], [0, 1, 1], `the stopped worker keeps the claim and starts nothing: ${state(c)}`);
+      producer.release("claim");
+      await answer;
+      assert.deepEqual([got(c), queued(c.id)], [0, 0], `the producer finds its claim taken and leaves the push to a worker: ${state(c)}`);
+      await laterPasses(c, "the next look sends it once");
+    }
+
+    // 4. N4, the rest. A worker has looked at the other claims of a dead dispatch's notice and found none. A recovery pass
+    // then carries the notice out completely and removes the handoff. The worker reads no handoff, and used to send as well.
+    // (a) the recovery's push is delivered; (b) it gets a 503 and ends in a queued retry, which is sent at its time.
+    for (const refused of [false, true]) {
+      const c = person(refused ? "k8_n4_503" : "k8_n4_delivered");
+      const victim = await startWorker(`k8-n4-victim-${refused ? "b" : "a"}`);
+      victim.arm("guarded-store", "die-after");
+      void send(victim, safe(c.id)).catch(() => {});
+      await victim.reached("guarded-store"); await victim.exited;
+      stale(c.id);
+      const worker = await startWorker(`k8-n4-worker-${refused ? "b" : "a"}`);
+      worker.arm("renewed", "hold");
+      const looking = pass(worker, Date.now() + 1_000);
+      await worker.reached("renewed");
+      if (refused) sinkRefusals = 1;
+      await control(G2, "recover");
+      await until(`the recovery dispatch of ${c.id} to end`, () => queued(c.id) === 0);
+      assert.equal(got(c), refused ? 0 : 1, `the recovery pass ${refused ? "was refused and queued its retry" : "delivered it"}: ${state(c)}`);
+      worker.release("renewed");
+      await looking;
+      assert.equal(got(c), refused ? 0 : 1, `the worker sends nothing beside it: ${state(c)}`);
+      const from = Date.now();
+      for (const minutes of [1, 3, 6]) await pass(G1, from + minutes * 60_000);
+      assert.deepEqual([got(c), live(c.id)], [1, []], `one push in all: ${state(c)}`);
     }
   });
 
