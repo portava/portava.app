@@ -1064,6 +1064,7 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   trail_mixed_recoveries: { classification: "unapplied", note: "Created by 4283_trail_mixed_recovery.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   trail_posted_fare_movements: { classification: "unapplied", note: "Created by 4284_trail_departure.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   trail_fare_credit_requests: { classification: "unapplied", note: "Created by 4285_trail_fare_commands.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
+  trail_fare_outside_returns: { classification: "unapplied", note: "Created by 4395_trail_payment_cancellation.sql (Master v2, PR #832); on no hosted database, awaiting the production release press." },
   rab_unsubmitted_releases: { classification: "unapplied", note: "Created by 4287_rab_unsubmitted_reservation.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   trip_organizer_offers: { classification: "unapplied", note: "Created by 4291_trip_organizer_handover.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   trip_place_copy_receipts: { classification: "unapplied", note: "Created by 4292_trip_reusable_places.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },

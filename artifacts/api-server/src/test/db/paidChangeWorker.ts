@@ -165,6 +165,9 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   open: (after: string | null = null) => fares.openFarePayments(after),
   operator: (who: string, instruction: string, reference: string) => fares.operatorCancelFare(who, instruction, reference, owners),
   closeCase: (who: string, instruction: string, reference: string) => fares.closeFareCase(who, instruction, reference),
+  byHand: (who: string, instruction: string, said: Parameters<typeof fares.recordReturn>[2]) => fares.recordReturn(who, instruction, said),
+  correct: (who: string, entry: string, reference: string) => fares.correctReturn(who, entry, reference),
+  returns: (before: string | null) => fares.returnedByHand(before),
   pendingPayers: async (trip: string) => (await fares.pendingFarePayers(trip, "00000000-0000-4000-8000-000000000000"))!.payers.map((p) => p.payer),
   /** What the trip routes do once a trip has ended, and what the header tells the person acting. */
   tripEnded: async (trip: string, actor: string, repeated?: boolean) => {

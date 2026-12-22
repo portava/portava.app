@@ -1,4 +1,4 @@
--- Rollback of 4395: restores the exact definitions 4385 left. Run it BEFORE 4385's rollback, which
+-- Rollback of 4395: restores the exact definitions 4385 and 4285 left. Run it BEFORE 4385's rollback, which
 -- refuses while 4395's definitions are installed, and AFTER 4403's: what 4403 asks before an account is
 -- deleted reads trail_fare_settled(uuid), which goes with this file, and PostgreSQL would not object. No
 -- account could be deleted any more. Refused while 4403 is installed, or 4411, which asks more of them and goes before 4403.
@@ -10,7 +10,9 @@
 -- back, is not settled yet or was never held. A new fare for an activity can be charged again while an
 -- earlier payment for it has no outcome or was not refunded: the same activity can be paid twice. A share
 -- can be withdrawn again although somebody else's share of the same fare is being taken or was taken. A withdrawal of a
--- payment that was taken is confirmed again, although no money goes back. A refund that never reached the processor is
+-- payment that was taken is confirmed again, although no money goes back. What operators recorded as returned outside the
+-- processor counts no longer: a credit of the carrier can be refunded once more, and the same money can go back twice. This
+-- says how many payments that concerns. Do not let their refunds through until 4395 is back. A refund that never reached the processor is
 -- not sent again by itself, and one that was refused at once is not noted.
 --
 -- Stop the payment workers first. Refused, as the preflight does, while one of these has no outcome on
@@ -26,13 +28,14 @@
 --
 -- The columns are kept on purpose: they say who asked to cancel what, what the carrier last confirmed,
 -- what each payment is for, what its payer was told, which cases were closed and when each refund was
--- asked for, and 4395 reads them again if it returns.
+-- asked for, and 4395 reads them again if it returns. So is the table trail_fare_outside_returns: the entries are the only
+-- record of money that was sent back by hand.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-LOCK TABLE public.trail_fare_instructions, public.trail_fare_credit_requests IN ACCESS EXCLUSIVE MODE NOWAIT;
+LOCK TABLE public.trail_fare_instructions, public.trail_fare_credit_requests, public.trail_fare_outside_returns IN ACCESS EXCLUSIVE MODE NOWAIT;
 
 DO $guard$
-DECLARE held bigint; taking bigint; paused bigint; open_cases bigint; unanswered bigint; item record;
+DECLARE held bigint; taking bigint; paused bigint; open_cases bigint; unanswered bigint; by_hand bigint; item record;
 BEGIN
   -- Check this independently in case 4403 was removed out of order.
   IF to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NOT NULL THEN
@@ -45,7 +48,8 @@ BEGIN
   END IF;
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '475a0e4915e197f0d9eb4162cd6af265470795250099a99f7d7322f2feeb2d9f'),
-    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30')
+    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30'),
+    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', '64bbc2193127d001707d1a1513f7b66d4fd8150cc15332db21e54e11de31a316')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
       RAISE EXCEPTION '4395 rollback: unexpected installed definition for %', item.owner;
@@ -80,7 +84,18 @@ BEGIN
     RAISE EXCEPTION '4395 rollback: Unreleased Trail fare holds: % payment(s) whose permission ended have no outcome on record', held
       USING HINT = 'Stop the payment workers, then release each one and read it back.';
   END IF;
+  SELECT count(DISTINCT r.instruction) INTO by_hand FROM public.trail_fare_outside_returns r WHERE r.corrected_at IS NULL;
+  IF by_hand > 0 THEN
+    RAISE WARNING '4395 rollback: % payment(s) have money on record that was returned outside the processor. The record is kept, and without 4395 it does not stop a second refund', by_hand;
+  END IF;
 END $guard$;
+
+DO $limit$
+DECLARE body text:=pg_get_functiondef('public.trail_fare_credit(uuid,uuid,uuid,jsonb)'::regprocedure); added text:='+public.trail_fare_returned_outside(g.id)';
+BEGIN
+ IF length(body)-length(replace(body,added,''))<>length(added) THEN RAISE EXCEPTION '4395 rollback: the limit of a refund does not read as expected'; END IF;
+ EXECUTE replace(body,added,'');
+END $limit$;
 
 DO $patch$
 DECLARE owner_id oid; body text; change record;
@@ -158,8 +173,12 @@ DROP FUNCTION public.trail_fare_late_credit(uuid,text,jsonb,jsonb);
 DROP FUNCTION public.trail_fare_operator_close(uuid,uuid,text);
 DROP FUNCTION public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_withdrawal_paused(uuid,uuid,uuid);
+DROP FUNCTION public.trail_fare_operator_return(uuid,uuid,uuid,text,bigint);
+DROP FUNCTION public.trail_fare_operator_correct(uuid,uuid,text);
+DROP FUNCTION public.trail_fare_operator_returns(uuid);
 DROP FUNCTION public.trail_fare_open_case(uuid);
 DROP FUNCTION public.trail_fare_to_settle(uuid);
+DROP FUNCTION public.trail_fare_return_owed(uuid);
 DROP FUNCTION public.trail_fare_others_withdrawing(uuid);
 DROP FUNCTION public.trail_fare_others_charged(uuid);
 DROP FUNCTION public.trail_fare_carrier_said(uuid,jsonb);
@@ -190,6 +209,7 @@ DROP FUNCTION public.trail_fare_terms_changed(uuid);
 DROP FUNCTION public.trail_fare_share_unsettled(uuid,uuid,integer);
 DROP FUNCTION public.trail_fare_share_ended(uuid,uuid,integer);
 DROP FUNCTION public.trail_fare_returned(uuid,boolean);
+DROP FUNCTION public.trail_fare_returned_outside(uuid);
 DROP FUNCTION public.trail_fare_payment_ended(uuid);
 DROP FUNCTION public.trail_fare_sent(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_paused(uuid);
@@ -201,7 +221,9 @@ BEGIN
   IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = 'public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)'::regprocedure AND prosecdef)
       IS DISTINCT FROM 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910'
    OR (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = 'public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)'::regprocedure AND NOT prosecdef)
-      IS DISTINCT FROM '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695' THEN
+      IS DISTINCT FROM '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695'
+   OR (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = 'public.trail_fare_credit(uuid,uuid,uuid,jsonb)'::regprocedure AND prosecdef)
+      IS DISTINCT FROM '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844' THEN
     RAISE EXCEPTION '4395 rollback: the earlier definitions were not restored exactly';
   END IF;
 END $restored$;

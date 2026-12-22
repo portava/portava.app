@@ -85,9 +85,9 @@ async function rpc(name:string,args:Record<string,unknown>,trace?:Trace) {
   const result=await client.rpc(name,args);
   if(result.error) {
     if(trace) traceOf(trace,'store.'+name,args,{thrown:true});
-    // Waiting for its database upgrade, or unable to tell: try again later. The error handler reads status and code.
+    // Waiting for its database upgrade (`missing`), or unable to tell: try again later. The error handler reads status and code.
     throw Object.assign(new Error('Trips storage unavailable'),
-      ['SCHEMA_MISSING','SCHEMA_UNKNOWN'].includes(result.error.code) ? {status:503,code:'degraded_unavailable'} : {});
+      ['SCHEMA_MISSING','SCHEMA_UNKNOWN'].includes(result.error.code) ? {status:503,code:'degraded_unavailable',missing:result.error.code==='SCHEMA_MISSING'} : {});
   }
   if(trace) traceOf(trace,'store.'+name,args,result.data);
   return result.data;
@@ -286,13 +286,15 @@ const openPayment=z.object({instruction:id,trip:id,request:id,payer:id,provider:
   operator_canceled_at:z.string().nullable(),operator_case:z.string().nullable(),release_tries:n,release_tried_at:z.string().nullable(),
   last_verified:z.object({at:z.string(),state:z.string()}).nullable(),carrier_answered_at:z.string(),taken:z.boolean(),others_unpaid:z.boolean(),blocks_new_fare:z.boolean(),
   withdrawal_paused:z.boolean(),withdrawal_requested_at:z.string().nullable(),others_withdrawing:z.boolean(),case_closed_at:z.string().nullable(),case_closed_ref:z.string().nullable(),
-  refund_refused:z.boolean(),refund_unanswered:z.boolean(),share_waiting:z.boolean(),earlier_payment:earlierPayment});
+  refund_refused:z.boolean(),refund_unanswered:z.boolean(),share_waiting:z.boolean(),earlier_payment:earlierPayment,
+  case_open:z.boolean(),returned_twice:z.boolean(),return_owed:n,returned_outside:n});
 /** For operators: payments without an outcome, and those that were taken and have to be settled, fifty at a time. */
 export async function openFarePayments(after:string|null) {
   const payments=z.array(openPayment).parse(await rpc('trail_fare_open_payments',{after_id:after}));
   return {payments,next:payments.length===50 ? payments.at(-1)!.instruction : null};
 }
-export const operatorCancel=z.object({case:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:\/-]{3,127}$/)}).strict();
+const caseReference=z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:\/-]{3,127}$/);
+export const operatorCancel=z.object({case:caseReference}).strict();
 /**
  * An operator asks to cancel a payment that has no outcome, without the carrier. The answer is the
  * processor's: 'canceled', what was taken, or 'reconciling'. 'withdrawn' if it was never asked for anything. There is no way to declare one.
@@ -305,11 +307,38 @@ export async function operatorCancelFare(operator:string,instructionId:string,ca
   if(row && !row.claimed) return {state:'withdrawn'};
   return {state:row ? outcome(await releaseHold(row,owners)) : 'reconciling'};
 }
-/** An operator closes the case of a payment that was taken. It moves no money and allows no charge, and what waits for that payment goes on waiting. */
+/**
+ * An operator closes the case of a payment that was taken. It moves no money and allows no charge, and what waits for that payment goes on waiting.
+ * 'refund_waiting': a refund was asked for within the hour and has no outcome, so it would still be sent.
+ */
 export async function closeFareCase(operator:string,instructionId:string,caseRef:string) {
   const done=await rpc('trail_fare_operator_close',{operator,instruction_id:instructionId,case_ref:caseRef});
-  if(done?.error) return {error:z.enum(['invalid','not_found','conflict']).parse(done.error)};
+  if(done?.error) return {error:z.enum(['invalid','not_found','conflict','refund_waiting']).parse(done.error)};
   return z.object({closed:z.literal(true)}).parse(done);
+}
+export const operatorReturn=z.object({case:caseReference,entry:id,amount_minor:amount}).strict();
+const returnedMoney=z.object({entry:id,instruction:id,trip:id,payer:id,provider:name,amount,currency,case:z.string(),
+  recorded_at:z.string(),corrected_at:z.string().nullable(),corrected_case:z.string().nullable()});
+/** For operators: every entry of money that was returned outside the processor, the newest first, fifty at a time. */
+export async function returnedByHand(before:string|null) {
+  const returns=z.array(returnedMoney).parse(await rpc('trail_fare_operator_returns',{before}));
+  return {returns,next:returns.length===50 ? returns.at(-1)!.entry : null};
+}
+/**
+ * An operator records money that they returned outside the processor. It counts as returned everywhere, and is no refund of the processor.
+ * 'refund_waiting': a refund has no outcome yet, so the same money can still go back by itself. 'too_much': more than was taken and
+ * has not gone back. 'other_entry': this case has another amount on record, or the entry was corrected.
+ */
+export async function recordReturn(operator:string,instructionId:string,said:z.infer<typeof operatorReturn>) {
+  const done=await rpc('trail_fare_operator_return',{operator,instruction_id:instructionId,entry:said.entry,case_ref:said.case,amount:said.amount_minor});
+  if(done?.error) return {error:z.enum(['invalid','not_found','refund_waiting','too_much','other_entry']).parse(done.error)};
+  return z.object({entry:id,owed:n}).parse(done);
+}
+/** The entry was wrong. It stays on record and counts no longer. `owed`: what still has to go back to the payer. */
+export async function correctReturn(operator:string,entry:string,caseRef:string) {
+  const done=await rpc('trail_fare_operator_correct',{operator,entry,case_ref:caseRef});
+  if(done?.error) return {error:z.enum(['invalid','not_found']).parse(done.error)};
+  return z.object({corrected:z.literal(true),owed:n}).parse(done);
 }
 /**
  * Reads again at the processor what was sent and has no outcome yet, so that a hold that ran out while it
@@ -1498,9 +1527,11 @@ export async function reconcileFareCredit(provider:PaymentProvider,parent:Paymen
   const said={instruction_id:parent.reference.id,processor_id:provider.id,
     handle:intentHandle(parent),p:{command_key:key,operation:snap.refundRef,event:eventId,state:snap.state,
       currency:snap.amount.currency,amount_minor:snap.amount.amountMinor}};
-  if(await rpc('trail_reconcile_fare_credit',said)===true) return true;
-  // It went through although an operator had closed its case, because there was no answer (4395).
-  return snap.state==='succeeded' && await rpc('trail_fare_late_credit',said)===true;
+  const known=await rpc('trail_reconcile_fare_credit',said)===true;
+  // An operator may have closed its case, because there was no answer (4395). Then its end is not on record yet: that it
+  // went through was not accepted, and that it failed was accepted without a word about it. Without 4395 nobody can close one.
+  if(snap.state==='succeeded' ? known : !known || snap.state==='pending') return known;
+  return await rpc('trail_fare_late_credit',said).catch(why=>{if(why?.missing) return false; throw why;})===true || known;
 }
 
 // The verified webhook establishes the handle. Only an authoritative fresh processor read

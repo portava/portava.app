@@ -209,12 +209,14 @@ describe("over HTTP", () => {
 
   const LISTED = { instruction: PAYMENT, trip: TRIP, request: OLD, payer: BEN, provider: "synthetic-desk", amount: 1200, currency: "USD", linked: true, over: false, capture_started_at: "2026-12-18T10:00:00Z", permission_ended_at: null,
     cancel_requested_at: null, operator_canceled_at: null, operator_case: null, release_tries: 0, release_tried_at: null, last_verified: null, carrier_answered_at: "2026-12-19T13:00:00Z", taken: false, others_unpaid: false, blocks_new_fare: false, share_waiting: true, earlier_payment: null,
-    withdrawal_paused: false, withdrawal_requested_at: null, others_withdrawing: false, case_closed_at: null, case_closed_ref: null, refund_refused: false, refund_unanswered: false };
+    withdrawal_paused: false, withdrawal_requested_at: null, others_withdrawing: false, case_closed_at: null, case_closed_ref: null, refund_refused: false, refund_unanswered: false, case_open: false, returned_twice: false, return_owed: 0, returned_outside: 0 };
   const cancel = `/admin/trail-payments/${PAYMENT}/cancel`, close = `/admin/trail-payments/${PAYMENT}/close`;
+  const ENTRY = uid(90), record = `/admin/trail-payments/${PAYMENT}/returns`, correct = `/admin/trail-payments/returns/${ENTRY}/correct`, BY_HAND = { case: "CASE-1", entry: ENTRY, amount_minor: 600 };
 
   it("only an administrator reads the open payments or asks to cancel one; for anybody else no function is called", async () => {
     const all = { trail_fare_open_payments: () => ok([LISTED]), trail_fare_operator_cancel: () => ok({ error: "conflict" }) };
-    for (const [method, path, body] of [["GET", "/admin/trail-payments", undefined], ["POST", cancel, { case: "CASE-1" }], ["POST", close, { case: "CASE-1" }]] as const) {
+    for (const [method, path, body] of [["GET", "/admin/trail-payments", undefined], ["POST", cancel, { case: "CASE-1" }], ["POST", close, { case: "CASE-1" }],
+      ["GET", "/admin/trail-payments/returns", undefined], ["POST", record, BY_HAND], ["POST", correct, { case: "CASE-1" }]] as const) {
       const r = await call(all, BEN, method, path, body);
       assert.deepEqual([r.status, r.asked], [403, []], path);
     }
@@ -232,6 +234,25 @@ describe("over HTTP", () => {
       const r = await call(answer(data), ADMIN, "POST", close, { case: "CASE-1" });
       assert.deepEqual([r.status, r.logged, r.asked], [status, [[ADMIN, "trip", `trail-payment:${PAYMENT}`, "expand", "asked to close, case CASE-1"]], [["trail_fare_operator_close", { operator: ADMIN, instruction_id: PAYMENT, case_ref: "CASE-1" }]]]);
     }
+  });
+
+  it("money returned by hand is recorded and corrected under a case, and is on record whether or not it is refused", async () => {
+    const answer = (data: unknown) => ({ trail_fare_operator_return: () => ok(data), trail_fare_operator_correct: () => ok(data) });
+    for (const bad of [{}, { ...BY_HAND, case: "no spaces" }, { ...BY_HAND, entry: "1" }, { ...BY_HAND, amount_minor: 0 }, { ...BY_HAND, amount_minor: 1.5 }, { ...BY_HAND, amount_minor: "600" }, { ...BY_HAND, payer: BEN }])
+      assert.deepEqual([(await call(answer(null), ADMIN, "POST", record, bad)).status], [400], JSON.stringify(bad));
+    for (const [data, status, says] of [[{ entry: ENTRY, owed: 0 }, 200, null], [{ error: "not_found" }, 404, null], [{ error: "refund_waiting" }, 409, /can still go back by itself/], [{ error: "too_much" }, 409, /more than was charged/], [{ error: "other_entry" }, 409, /another amount on record/]] as const) {
+      const r = await call(answer(data), ADMIN, "POST", record, BY_HAND);
+      assert.deepEqual([r.status, r.cache, r.logged, r.asked], [status, "private, no-store", [[ADMIN, "trip", `trail-payment:${PAYMENT}`, "expand", "recorded 600 as returned by hand, case CASE-1"]],
+        [["trail_fare_operator_return", { operator: ADMIN, instruction_id: PAYMENT, entry: ENTRY, case_ref: "CASE-1", amount: 600 }]]]);
+      if (says) assert.match(r.body.message, says); else if (status === 200) assert.deepEqual(r.body, data);
+    }
+    for (const [data, status] of [[{ corrected: true, owed: 600 }, 200], [{ error: "not_found" }, 404]] as const) {
+      const r = await call(answer(data), ADMIN, "POST", correct, { case: "CASE-2" });
+      assert.deepEqual([r.status, r.logged, r.asked], [status, [[ADMIN, "trip", `trail-return:${ENTRY}`, "expand", "corrected money returned by hand, case CASE-2"]], [["trail_fare_operator_correct", { operator: ADMIN, entry: ENTRY, case_ref: "CASE-2" }]]]);
+    }
+    const row = { entry: ENTRY, instruction: PAYMENT, trip: TRIP, payer: BEN, provider: "synthetic-desk", amount: 600, currency: "USD", case: "CASE-1", recorded_at: "2026-12-22T10:00:00Z", corrected_at: null, corrected_case: null };
+    const list = await call({ trail_fare_operator_returns: () => ok(Array(50).fill(row)) }, ADMIN, "GET", `/admin/trail-payments/returns?before=${ENTRY}`);
+    assert.deepEqual([list.status, list.body.returns.length, list.body.next, list.asked, list.logged], [200, 50, ENTRY, [["trail_fare_operator_returns", { before: ENTRY }]], [[ADMIN, "trip", "list", "view", "trail money returned by hand"]]]);
   });
 
   it("an operator names a case; what they are told is never more than what the processor said", async () => {

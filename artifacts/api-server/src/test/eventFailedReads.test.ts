@@ -1903,8 +1903,8 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         const result=await db.query<{v:unknown}>('SELECT event_menu_consent_editor($1,$2) v',[args.p_viewer,args.p_surface]);
         return {data:result.rows[0]!.v,error:null};
       }
-      // 4395's own comparison runs in trailPaymentCancellation.db.test.ts (K40). Null: the read failed.
-      if (fn==='trail_fare_occurrence_ambiguous') return ambiguousOccurrence===null ? {data:null,error:{message:'Synthetic database unavailable'}} : {data:ambiguousOccurrence,error:null};
+      // 4395 is not installed here. Its own comparison runs in trailPaymentCancellation.db.test.ts (K40). Null: the read failed.
+      if (fn==='trail_fare_occurrence_ambiguous') return ambiguousOccurrence===null ? {data:null,error:{message:'Synthetic database unavailable'}} : {data:ambiguousOccurrence,error:null}; if (fn==='trail_fare_late_credit') return {data:null,error:{code:'SCHEMA_MISSING',message:'This feature is awaiting its database upgrade.'}};
       if (fn==='publish_discovery_menu_visit' || fn==='publish_menu_creator_review') {
         const r=await db.query<{v:string}>(`SELECT ${fn}($1,$2,$3,$4,$5) v`,
           [args.p_actor,args.p_kind,args.p_object,args.p_command,JSON.stringify(args.p)]);

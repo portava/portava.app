@@ -1587,6 +1587,9 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   }
   /** What the operators have: they end a share that was not taken, and close the case of one that was. */
   const operator = async (act: 'cancel' | 'close', id: string) => { const { data, error } = await db.client.rpc(`trail_fare_operator_${act}`, { operator: admin, instruction_id: id, case_ref: 'SYNTHETIC-45' }); assert.equal(error, null); return data as Row; };
+  /** They sent money back by hand, or say that such an entry was wrong. */
+  const sentBack = async (id: string, amount: number, entry = randomUUID()) => { const { data, error } = await db.client.rpc('trail_fare_operator_return', { operator: admin, instruction_id: id, entry, case_ref: `SYNTHETIC-${entry}`, amount }); assert.equal(error, null); return data as Row; };
+  const corrected = async (entry: unknown) => { const { data, error } = await db.client.rpc('trail_fare_operator_correct', { operator: admin, entry, case_ref: 'SYNTHETIC-WRONG' }); assert.equal(error, null); return data as Row; };
   const closeCases = async (user: string) => { for (const { id } of await db.query<Row>(`SELECT id FROM trail_fare_instructions WHERE payer='${user}' AND trail_fare_open_case(id)`)) assert.deepEqual(await operator('close', id as string), { closed: true }); };
   const paymentOpen = async (user: string) => (await db.client.rpc('account_trail_payment_open', { p_user: user })).data;
   it('a Trail payment is open until the provider has captured or cancelled it, refunded it and settled its dispute', async () => {
@@ -1598,7 +1601,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       const user = await stranger(); assert.equal(await paymentOpen(user), false); await fare(user, shape); assert.equal(await paymentOpen(user), open, told);
     }
   });
-  const needsOperator = async (user: string) => (await db.client.rpc('account_trail_payment_needs_operator', { p_user: user })).data;
+  const needsOperator = async (user: string) => { const { data, error } = await db.client.rpc('account_trail_payment_needs_operator', { p_user: user }); assert.equal(error, null); return data; };
   const onOperatorsList = async (id: string) => (await db.query<Row>(`SELECT x FROM trail_fare_open_payments(NULL) x WHERE x->>'instruction'='${id}'`)).length === 1;
   const openCase = async (id: string) => (await db.query<Row>(`SELECT trail_fare_open_case('${id}') AS open`))[0].open as boolean;
   /** The money went back, as the processor reports it: a later report, with the whole amount. */
@@ -1697,6 +1700,63 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await unguarded(`INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${next}','refund',50,'EUR','${`${next}${next}`.replaceAll('-', '')}')`); await wentBack(id, 50); await closeCases(user);
     assert.deepEqual([await needsOperator(user), await paymentOpen(user)], [true, false], 'the second one arrived'); await wentBack(id, 100, 2); assert.equal(await needsOperator(user), false, 'all of it');
   });
+  it('money that an operator recorded as sent back by hand ends the hold, and it begins again when the entry is corrected', async () => {
+    for (const [told, shape] of [['refused, and nobody else can pay', { credit: 'no effect', shared: true }], ['refused', { credit: 'no effect' }], ['failed after it was reported', { credit: 'posted' }]] as Array<[string, Fare]>) {
+      const user = await stranger(), id = await fare(user, { seen: 'captured', ...shape }), other = await stranger(), theirs = await fare(other, { seen: 'captured', credit: 'no effect' });
+      // Taken payments: held by 4411 and on the operators' list are the same thing, so whoever is held can be found there.
+      const stands = async (needs: boolean, open: boolean, when: string) => assert.deepEqual([await needsOperator(user), await onOperatorsList(id), await paymentOpen(user), await openCase(id), await needsOperator(other), await onOperatorsList(theirs)], [needs, needs, false, open, true, true], `${told}: ${when}`);
+      await stands(true, shape.credit === 'no effect', 'before'); await closeCases(user); // 4395 opens no case for one that failed after it was reported, and still lists it.
+      await stands(true, false, 'closing is no record');
+      assert.deepEqual(await sentBack(id, 101), { error: 'too_much' }); await stands(true, false, 'more than was taken is not recorded');
+      const first = await sentBack(id, 20); assert.equal(first.owed, 30); await stands(true, false, 'a part');
+      const second = await sentBack(id, 30); assert.equal(second.owed, 0); await stands(false, false, 'all of it');
+      assert.deepEqual(await corrected(second.entry), { corrected: true, owed: 30 }); await closeCases(user); await stands(true, false, 'the entry was wrong');
+      // The rest by hand once more, and by the processor: either ends it.
+      const third = await sentBack(id, 30); await stands(false, false, 'recorded again'); await corrected(third.entry); await closeCases(user); await stands(true, false, 'wrong again');
+      await wentBack(id, 30); await stands(false, false, 'the processor reports the rest');
+      const rows = await db.query<Row>(`SELECT amount_minor::int AS amount, corrected_at IS NOT NULL AS corrected FROM trail_fare_outside_returns WHERE instruction='${id}' ORDER BY recorded_at`);
+      assert.deepEqual(rows, [{ amount: 20, corrected: false }, { amount: 30, corrected: true }, { amount: 30, corrected: true }], `${told}: every entry stays`);
+    }
+  });
+  it('money that the processor returned after all, on top of what was sent back by hand, holds until an operator has looked at it', async () => {
+    const user = await stranger(), id = await fare(user, { seen: 'captured', credit: 'no effect' }); await sentBack(id, 50); assert.deepEqual([await needsOperator(user), await openCase(id)], [false, false]);
+    await unguarded(`UPDATE trail_fare_credit_requests SET no_effect_event=NULL WHERE instruction='${id}'; INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${id}','refund',50,'EUR','${`${id}${id}`.replaceAll('-', '')}')`); await wentBack(id, 50);
+    assert.deepEqual([await openCase(id), await needsOperator(user), await onOperatorsList(id)], [true, true, true], 'it went back twice'); await closeCases(user); assert.deepEqual([await needsOperator(user), await onOperatorsList(id)], [false, false], 'an operator closed it');
+  });
+  it('a payer is deleted once the money is on record, not when the case is closed, and a corrected entry stops them again', async () => {
+    const s = await subject(), id = await fare(s.user, { seen: 'captured', credit: 'no effect' }), before = await snapshot(s), refused = [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:trail_payment_operator' }];
+    const stopped = async (told: string) => { for (const outcome of await replay(s)) { assert.deepEqual(outcome.steps, refused, told); assert.match(erasureHoldRefusal(outcome)!, /an operator records that they sent it back by hand.*This attempt erased nothing/); } assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true], told); };
+    await stopped('refused'); await closeCases(s.user); await stopped('closed, and nothing recorded'); const wrong = await sentBack(id, 50);
+    // The entry is corrected between the question of the worker and the claim, and once more just before the identity goes. The database asks again both times.
+    const worker = await take(), run = execute(worker, s, { call: 'rpc/claim_account_permanent_deletion', at: 'before', then: 'pause' }); await run.paused; await corrected(wrong.entry); run.resume();
+    assert.deepEqual((await run.result)!.steps, refused); assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true], 'nothing was claimed'); const again = await sentBack(id, 50);
+    const late = execute(worker, s, { call: 'rpc/prepare_account_auth_deletion', at: 'before', then: 'pause' }); await late.paused; await corrected(again.entry); late.resume(); const outcome = (await late.result)!; give(worker);
+    assert.deepEqual([outcome.steps.find(step => !step.ok), (await receipt(s)).status, (await h.content(s.user)).auth, providers.requests('auth.delete', s.user).length], [{ step: 'prepare_auth_deletion', ok: false, error: 'erasure_held:trail_payment_operator' }, 'failed', 1, 0]);
+    await sentBack(id, 50); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+    // What the operators wrote down is about the money. It stays without them, and names no account but the operator's.
+    assert.deepEqual(await db.query<Row>(`SELECT count(*)::int AS entries, count(*) FILTER (WHERE corrected_at IS NULL)::int AS standing, count(*) FILTER (WHERE recorded_by<>'${admin}')::int AS others FROM trail_fare_outside_returns WHERE instruction='${id}'`), [{ entries: 3, standing: 1, others: 0 }]);
+  });
+  // Only inside transactions: other cases run at the same time. accountRecovery.db.test.ts has the worker with a trigger that is really off.
+  it('the question of 4411 has no answer while one of its triggers is missing or off', async () => {
+    const s = await subject(), before = await snapshot(s), NAMES = ['refuse_claim_while_operator_needed', 'refuse_identity_deletion_while_operator_needed'], table = 'public.user_deletion_requests';
+    const inside = async (change: string, sql: string) => { const asked = await auth.connect(); try { await asked.query('BEGIN'); await asked.query('LOCK TABLE auth.users IN SHARE ROW EXCLUSIVE MODE'); await asked.query(change); return (await asked.query(sql)).rows[0]; } finally { await asked.query('ROLLBACK'); asked.release(); } };
+    const question = `SELECT account_trail_payment_needs_operator('${s.user}') AS needs`; assert.deepEqual(await inside('SELECT 1', question), { needs: false });
+    for (const name of NAMES) {
+      const other = `DROP TRIGGER ${name} ON ${table}; CREATE TRIGGER ${name} BEFORE UPDATE ON ${table} FOR EACH ROW EXECUTE FUNCTION public.refuse_deletion_while_held()`;
+      for (const change of [`ALTER TABLE ${table} DISABLE TRIGGER ${name}`, `ALTER TABLE ${table} ENABLE REPLICA TRIGGER ${name}`, `DROP TRIGGER ${name} ON ${table}`, `ALTER TRIGGER ${name} ON ${table} RENAME TO synthetic`, other]) assert.deepEqual(await inside(change, question), { needs: null }, change);
+      assert.deepEqual(await inside(`ALTER TABLE ${table} ENABLE ALWAYS TRIGGER ${name}`, question), { needs: false }, 'always is on as well');
+    }
+    // The trigger that is left refuses too, for a worker that never asked.
+    await assert.rejects(inside(`ALTER TABLE ${table} DISABLE TRIGGER ${NAMES[1]}`, `UPDATE ${table} SET status='executing' WHERE user_id='${s.user}'`), /trail_payment_operator_unknown/);
+    assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true]);
+  });
+  it('4411 lets nobody go when 4395 gives no plain answer about a payment', async () => {
+    const user = await stranger(), asked = await auth.connect(); await fare(user, { seen: 'captured' }); assert.equal(await needsOperator(user), false);
+    try { for (const [name, type] of [['trail_fare_open_case', 'boolean'], ['trail_fare_return_owed', 'bigint']]) {
+      await asked.query('BEGIN'); await asked.query(`CREATE OR REPLACE FUNCTION public.${name}(instruction_id uuid) RETURNS ${type} LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$ SELECT NULL::${type} $$`);
+      assert.deepEqual((await asked.query(`SELECT account_trail_payment_needs_operator('${user}') AS needs`)).rows, [{ needs: true }], name); await asked.query('ROLLBACK');
+    } } finally { await asked.query('ROLLBACK'); asked.release(); }
+  });
   it('a refund that was accepted and never confirmed holds on after the case was closed, until its event arrives', async () => {
     for (const shared of [false, true]) {
       const user = await stranger(), id = await fare(user, { seen: 'captured', credit: 'open', shared }); // A later 4395 keeps the time, and closes such a case after an hour.
@@ -1711,10 +1771,11 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     const body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, ''), up = body('../../migrations/4411_trail_payment_operator_hold.sql'), down = body('../../../../../db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql');
     const [waiting, closed, unpaid] = [await stranger(), await stranger(), await stranger()], asked = await auth.connect();
     await fare(waiting, { seen: 'captured', shared: true }); await fare(closed, { seen: 'captured', shared: true }); await fare(unpaid, { seen: 'captured', shared: true, credit: 'no effect' }); await closeCases(closed); await closeCases(unpaid);
-    const answers = async () => (await asked.query(`SELECT account_trail_payment_needs_operator(u::uuid) AS needs FROM unnest(ARRAY['${waiting}','${closed}','${unpaid}']) WITH ORDINALITY t(u,n) ORDER BY n`)).rows.map(row => row.needs);
+    const byHand = await stranger(); await sentBack(await fare(byHand, { seen: 'captured', credit: 'no effect' }), 50);
+    const answers = async () => (await asked.query(`SELECT account_trail_payment_needs_operator(u::uuid) AS needs FROM unnest(ARRAY['${waiting}','${closed}','${unpaid}','${byHand}']) WITH ORDINALITY t(u,n) ORDER BY n`)).rows.map(row => row.needs);
     const guard = async () => (await asked.query(`SELECT string_agg(t.tgname||' '||t.tgenabled::text||' '||md5(p.prosrc),', ' ORDER BY t.tgname) AS body FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid WHERE t.tgrelid='public.user_deletion_requests'::regclass AND NOT t.tgisinternal`)).rows[0].body as string;
     try {
-      await asked.query('BEGIN'); const before = [await answers(), await guard()]; assert.deepEqual(before[0], [true, false, true]);
+      await asked.query('BEGIN'); const before = [await answers(), await guard()]; assert.deepEqual(before[0], [true, false, true, false]);
       await asked.query(down); assert.notEqual(await guard(), before[1]); assert.equal((await asked.query(`SELECT to_regprocedure('public.account_trail_payment_needs_operator(uuid)') AS f`)).rows[0].f, null);
       // The case an operator closed belongs to 4395, and stays closed.
       await asked.query(up); assert.deepEqual([await answers(), await guard()], before);

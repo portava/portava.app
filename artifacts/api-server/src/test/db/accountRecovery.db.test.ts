@@ -62,6 +62,19 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     } finally { process.env.ACCOUNT_DELETION_ENABLED = 'true'; }
   });
 
+  it('starts no deletion while a trigger of 4411 is off, and goes on once it is back', async () => {
+    const s = await source(), prior = await state(s.user), execute = () => http('POST', `/admin/deletion-requests/${s.user}/execute`, adminToken, { generation: s.generation, reason: 'Synthetic trigger check' });
+    for (const name of ['refuse_claim_while_operator_needed', 'refuse_identity_deletion_while_operator_needed']) {
+      await db.exec(`ALTER TABLE user_deletion_requests DISABLE TRIGGER ${name}`);
+      try {
+        assert.equal(await rpc('account_trail_payment_needs_operator', { p_user: s.user }), null, name); const response = await execute();
+        assert.equal(response.status, 409, name); assert.match(String(response.body.message), /Records that could block this deletion could not be read\..*This attempt erased nothing/);
+        assert.deepEqual(await state(s.user), prior, name);
+      } finally { await db.exec(`ALTER TABLE user_deletion_requests ENABLE TRIGGER ${name}`); }
+    }
+    assert.equal(await rpc('account_trail_payment_needs_operator', { p_user: s.user }), false); assert.equal((await claim(s)).ok, true);
+  });
+
   async function withMediaDelivery(run:(signed:string[])=>Promise<void>){
     const from=db.client.storage.from,getBucket=db.client.storage.getBucket,signed:string[]=[];_clearMediaAccessCache();db.client.storage.getBucket=(async(id:string)=>({data:{id,public:false},error:null})) as any;
     const previousUrl=process.env.SUPABASE_URL;process.env.SUPABASE_URL='https://synthetic-recovery-storage.example.test';

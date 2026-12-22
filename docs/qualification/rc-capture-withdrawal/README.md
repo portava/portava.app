@@ -139,6 +139,7 @@ releases nothing and allows no charge. A new fare that waits for the payment goe
 case again. So does anything else that has to be settled later: what was closed is on record (K48). It is refused while
 somebody who shares the fare is still waiting to withdraw.
 
+For the first hour, an unresolved refund blocks case closure with `refund_waiting` (K52d). A later failure reopens the case (K52e).
 When the processor has not acknowledged the request for an hour, closing the case stops retries (K52).
 A prior attempt can still arrive. Keep the refund in reconciliation until the processor confirms its outcome.
 Elapsed time and case closure alone cannot establish that it is safe to issue another refund.
@@ -148,7 +149,41 @@ the listing while the payment remains open under 4403. Do not issue a second ref
 and check the posted amount and remaining holds before resuming deletion. A failed refund can still require
 operator review under 4411.
 
-Administrators have both requests in the app, under **Trail payments** (`/admin/trail-payments`). The screen says why each
+**Money that an operator sent back by hand is recorded** (`POST /admin/trail-payments/:instruction/returns`, K53 to K56;
+rehearsal proposal of 2026-12-22): the amount, under a case reference. Closing a case alone says nothing about the
+money: the payment stays on the list with `return_owed`, and the payer's account cannot be deleted. The recorded amount counts
+as money that went back everywhere in these rules:
+
+- it is no longer there to be refunded, also when the carrier credits it once more,
+- the others who share the fare, and a new fare for the same activity, stop waiting once all of it went back,
+- `trail_fare_return_owed` is lower by that amount. At 0 it no longer stops the deletion of the payer's account, once 4411 asks it.
+
+| An operator records | Answer |
+| --- | --- |
+| Anything while a refund has no outcome | `refund_waiting`. Reconcile with the processor first. Case closure alone cannot prove the money was returned or that a refund failed. |
+| More than was taken and has not gone back yet, a lost dispute included | `too_much` |
+| The same entry again, or the same amount under the same case | The entry that is there. It counts once |
+| Another amount under the same case, or an entry that was corrected | `other_entry` |
+
+A wrong entry is corrected (`POST /admin/trail-payments/returns/:entry/correct`), never changed or removed. From then on it does not
+count, and what waited for the money waits again. A charge that was made in the meantime stands. All entries can be
+read (`GET /admin/trail-payments/returns`). If the processor returns the same money later after all, that refund is booked
+and the payment is a case again, `returned_twice`.
+
+What this does not do: an entry is no refund of the processor. It is in no journal and in no payout, the payer's own screen
+goes on saying that the payment was charged, and the trip's budget goes on counting it. A dispute that is lost after money went
+back by hand is not reported as `returned_twice`.
+
+No case can be closed within an hour after a refund was asked for that has no outcome yet, because that refund may still
+be sent. The answer says so, and that the operator must not send the money back then. If a refund whose case was closed
+fails later, the payment comes back to the list as `refund_refused`.
+
+A refund that the processor accepted, but whose final event never came, is also listed as `refund_unanswered`. Closing
+the case does not end this one, because the money is probably on its way: do not send it again by hand. It is off the
+list then, but it still stops the deletion of the payer's account (4403). Have the processor send the event again. That
+books the refund and ends the block.
+
+Administrators have all of these requests in the app, under **Trail payments** (`/admin/trail-payments`). The screen says why each
 payment is listed and calls it cancelled only when the processor said so.
 
 **A payment that was taken is not withdrawn.** The fare's own withdrawal answers 409 with `reason: "already_charged"`,
@@ -167,7 +202,7 @@ growing intervals of up to an hour, and not while the bank disputes the charge (
 A processor forgets a key after some time, and then the same request could be a second refund. The permitted local
 processor never does. Before a real one is used, a refund has to be looked up there before it is sent again.
 
-**A withdrawal waits while somebody else is charged for the same fare** (the owner's decision of 2026-12-22, K41). It is
+**A withdrawal waits while somebody else is charged for the same fare** (rehearsal proposal of 2026-12-22, K41). It is
 paused when another payer's share is being taken, or was taken and did not go back in full. All four withdrawals and the
 request to cancel do that.
 
@@ -453,7 +488,11 @@ the processor's file, not from what a worker says.
 | The end of waiting is told once, and only to whoever waited | K49: for the other's hold, and for an earlier payment that came back |
 | The carrier's answer to a hold and to a charge | K50 |
 | 4395 stays while a refund may never have been sent | K51, with the preflight |
-| A refund whose case was closed is not sent again, and one that went through before is still booked | K52 |
+| A refund whose case was closed is not sent again. One that went through is still booked, one that failed is a case again, and no case is closed while a refund may still be sent | K52 |
+| Money returned by hand: recorded once, in part or in full, never more than is left, never while a refund has no outcome, and not refunded again. Against a refund and another entry at the same time | K53. Also that 4395 comes off and goes on again without losing an entry |
+| A wrong entry is corrected, and what waited waits again | K54 |
+| The processor returns the same money after all | K55 |
+| A new fare for the activity after everything went back by hand | K56 |
 | The test harness itself | K21: a message to a worker that was just killed is reported as a lost worker, and nothing else is |
 | Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |
@@ -463,6 +502,9 @@ A schedule run fails if fewer than one in five schedules actually asks for a wit
 while a capture is unresolved, so it cannot pass by missing the window. Whether a capture is
 unresolved is worked out from what the schedule did and from the recorded outcomes, and the
 database's own answer is compared with that.
+
+In the app, `AdminTrailPayments.component.test.tsx` covers the support screen: why a payment is listed, each request
+once although it is pressed twice, an answer that was lost, and money recorded as returned by hand.
 
 `src/test/trailPaymentNotice.test.ts` and `tripsExpansion.test.ts` cover what the trip and review
 routes say about a payment, who is notified and how that is stored, who may use the operator's routes and
@@ -476,9 +518,9 @@ payment. `TripLifecycleCard.component.test.tsx` covers a trip that ends while a 
 `tripPayments.component.test.tsx` the screen that the notice opens.
 
 Deliberate faults, 108 in 4395, 46 in the server code, five in the screens and one in the test harness,
-were each caught by at least one of these tests. That was before K46 to K52. For what these cover, and the
-rules next to it, another 49 were tried in 4395 and seven in the server code: 53 were caught, and three change
-nothing that can be observed, because another check always comes first or gives the same answer.
+were each caught by at least one of these tests. That was before K46 to K56. For what these cover, and the
+rules next to it, another 80 were tried in 4395, nine in the server code and four in the support screen: 89 were caught, and four
+change nothing that can be observed, because another check always comes first or gives the same answer.
 
 ## Run it
 
@@ -507,13 +549,16 @@ TRIPS_RACE_DATABASE_URL=postgresql://postgres@127.0.0.1:54329/postgres bash arti
 [DRAIN.md](DRAIN.md), with the read-only [preflight.sql](preflight.sql). The rollback restores
 both definitions and their grants exactly. `roundtrip.sh` compares the whole schema with one
 that never had 4385, and the kept column is the only difference. `roundtrip-4395.sh` does the same
-for 4395, which leaves eighteen columns.
+for 4395, which leaves twenty-three columns and the table of money returned by hand.
 
 **4395 comes off before 4385, and the database enforces it.** 4385's rollback refuses while 4395 is
 installed, 4395 refuses to install without 4385, and 4395's own rollback refuses while a payment
 whose permission ended has no outcome on record, while a withdrawal is paused, and while a payment that was taken
 still has to be settled (K43): refund it in full, or close its case. It also refuses while 4403 is installed, whose
 check before an account deletion calls a function of 4395: 4403 comes off first. The preflight says the same.
+
+It does not refuse because money was returned by hand: that is settled. It warns, and keeps the entries. **While 4395 is off nothing
+reads them, so a new carrier credit can be refunded a second time.** Installed again, 4395 counts them again.
 
 ## Decisions
 

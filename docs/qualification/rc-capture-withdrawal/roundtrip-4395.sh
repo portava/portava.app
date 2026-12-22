@@ -39,7 +39,7 @@ accepted cancel_roundtrip "$ROLLBACK" "roll back 4395"
 refused  cancel_roundtrip "$ROLLBACK" "roll back 4395 again" "unexpected installed definition"
 dump "$TEMPLATE" "$OUT/schema-before.sql"; dump cancel_roundtrip "$OUT/schema-rolled-back.sql"
 diff "$OUT/schema-before.sql" "$OUT/schema-rolled-back.sql" > "$OUT/left-by-rollback-4395.diff" || true
-# Everything the rollback leaves: the twenty-three kept columns and their fifteen comments.
+# Everything the rollback leaves: the twenty-three kept columns with their fifteen comments, and the table of money returned by hand.
 left=$(grep -E '^[<>]' "$OUT/left-by-rollback-4395.diff" | grep -vE '^> *$|^> --' || true)
 expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statement_timestamp()," \
   ">     tried_at timestamp with time zone," \
@@ -78,9 +78,31 @@ expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statem
   "> COMMENT ON COLUMN public.trail_fare_instructions.withdrawal_requested_at IS 'When the payer first asked to withdraw while somebody else''s share of the fare was being taken or had been taken. A request, never an outcome.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.case_closed_at IS 'When an operator last closed the case of this payment, which had been taken. Closing moves no money and allows no charge.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.case_closed_for IS 'What had to be settled when an operator last closed the case (trail_fare_to_settle). Anything beyond it is a case again.';" \
-  "> COMMENT ON COLUMN public.trail_fare_instructions.waited_at IS 'When this share was put on hold while it could not be charged yet. Null: nothing stood in its way then.';")
+  "> COMMENT ON COLUMN public.trail_fare_instructions.waited_at IS 'When this share was put on hold while it could not be charged yet. Null: nothing stood in its way then.';" \
+  "> CREATE TABLE public.trail_fare_outside_returns (" \
+  ">     id uuid NOT NULL," \
+  ">     instruction uuid NOT NULL," \
+  ">     amount_minor bigint NOT NULL," \
+  ">     case_ref text NOT NULL," \
+  ">     credits text[] NOT NULL," \
+  ">     recorded_by uuid NOT NULL," \
+  ">     recorded_at timestamp with time zone DEFAULT statement_timestamp() NOT NULL," \
+  ">     corrected_by uuid," \
+  ">     corrected_ref text," \
+  ">     corrected_at timestamp with time zone," \
+  ">     CONSTRAINT trail_fare_outside_returns_amount_minor_check CHECK ((amount_minor > 0))," \
+  ">     CONSTRAINT trail_fare_outside_returns_corrected CHECK ((num_nonnulls(corrected_by, corrected_ref, corrected_at) = ANY (ARRAY[0, 3])))" \
+  "> );" \
+  "> ALTER TABLE public.trail_fare_outside_returns OWNER TO postgres;" \
+  "> COMMENT ON TABLE public.trail_fare_outside_returns IS 'Money that an operator returned to the payer outside the processor. Not a refund of the processor, and in no journal. Never bank or personal details.';" \
+  "> ALTER TABLE ONLY public.trail_fare_outside_returns" \
+  ">     ADD CONSTRAINT trail_fare_outside_returns_pkey PRIMARY KEY (id);" \
+  "> CREATE UNIQUE INDEX trail_fare_outside_returns_once ON public.trail_fare_outside_returns USING btree (instruction, case_ref) WHERE (corrected_at IS NULL);" \
+  "> ALTER TABLE ONLY public.trail_fare_outside_returns" \
+  ">     ADD CONSTRAINT trail_fare_outside_returns_instruction_fkey FOREIGN KEY (instruction) REFERENCES public.trail_fare_instructions(id);" \
+  "> ALTER TABLE public.trail_fare_outside_returns ENABLE ROW LEVEL SECURITY;")
 if [ "$left" != "$expected" ]; then echo "::error::the rollback leaves something else behind"; cat "$OUT/left-by-rollback-4395.diff"; exit 1; fi
-echo "same      the whole schema after a rollback, except the twenty-three kept columns" | tee -a "$LOG"
+echo "same      the whole schema after a rollback, except the twenty-three kept columns and the table of money returned by hand" | tee -a "$LOG"
 rm "$OUT/schema-before.sql" "$OUT/schema-rolled-back.sql"
 # The order, in full: 4395 off, 4385 off; then 4395 refuses to go on first.
 accepted cancel_roundtrip "$FENCE_OFF" "roll back 4385 after 4395"

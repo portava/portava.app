@@ -131,7 +131,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     // 4403 undone and applied again while 4411 is there: the database goes on asking its question.
     const around = check(`${off}${expect('4411 went with 4403', `${operator}=2`)}${base}${expect('a guard is missing', `${held}=2 AND ${operator}=2`)}`); assert.deepEqual([check(off).worker_gate_ready, around.verdict, around.worker_gate_ready], [false, 'clear', true]);
     // An older 4395 knows no closed case. On that one it does not start either, and says which it needs.
-    for (const [gone, says] of [['trail_fare_open_case(uuid)', /4411 needs the 4395 in which an operator can close a case/], ['trail_fare_returned(uuid,boolean)', /4411 needs 4395 and 4403/]] as const) {
+    for (const [gone, says] of [['trail_fare_open_case(uuid)', /4411 needs the 4395 in which an operator can close a case/], ['trail_fare_return_owed(uuid)', /4411 needs the 4395 in which an operator can record money that was sent back by hand/], ['refuse_deletion_while_held()', /4411 needs 4395 and 4403/]] as const) {
       const refused = psql(`BEGIN; DROP FUNCTION public.${gone} CASCADE; ${down}${up} ROLLBACK;`); assert.notEqual(refused.status, 0, gone); assert.match(refused.stderr, says); }
   });
   it('refuses preflight and rollback of 4395 when 4403 was removed before 4411', () => {
@@ -143,7 +143,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     for (const sql of [preflight, rollback]) {
       const refused = psql(`BEGIN;\n${remove4403}\n${sql}\nROLLBACK;`);
       assert.notEqual(refused.status, 0);
-      assert.match(refused.stderr, /4411 is installed and still needs trail_fare_open_case/);
+      assert.match(refused.stderr, /4411 is installed/);
     }
     assert.equal(check('').worker_gate_ready, true);
   });
