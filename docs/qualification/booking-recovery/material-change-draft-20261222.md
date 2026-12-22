@@ -41,7 +41,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (56 tests, all
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (57 tests, all
 expected to pass; no test in it is an expected failure). A second, small file is installed after
 Finance's own change: `bookingMaterialChangeFinanceLinkProposal.sql`, with its own rollback.
 
@@ -113,6 +113,8 @@ Rules, each tested:
 | Start of the service after an accepted higher price | refused while Finance says something is outstanding, holds its answer, has none, or answered for another decision. A booking whose price was only lowered is not asked about |
 | The traveller cancels the ordinary way while an imposed change is open | the window ends in the cancellation's own transaction as `declined`, cause `material_change_declined`, basis `full`; nobody waits for the deadline. If the window had already run out, it is the expiry it already was |
 | The traveller cancels while their own request is open | the window ends as `restored`; the original policy applies |
+| Terms were imposed on the traveller's own request and taken back, and the traveller cancels before the service starts | a full basis, cause `material_change_declined`, the reason naming the party that had imposed. If that window is still open, it ends as `declined`. If it has ended (the Buddy went back to the price in force, the traveller dropped the request, it ran out), the cancellation gets a record of its own that names the window in `kept_from`; a decided window is not written over |
+| The same, from the start of the service on, or after the traveller accepted terms later | the original policy; nothing is written for it |
 | Imposed change that is declined or runs out after the booking has started, or after it was ended in a way that is not the traveller's cancellation | nothing is cancelled or written over; outcome `needs_review`, basis `review`, cause and answerable party kept. A full basis cannot be stored for it |
 | Acceptance for a booking that has started or ended | refused; the window stays and runs out |
 | The traveller's own request | recorded only with the Buddy's user named as agreeing. Without it: `buddy_agreement_required`. The agreement is stored |
@@ -315,24 +317,38 @@ Added with the price rules of decision 6:
     price in these records could then differ from the booking again. That is a decision for whoever
     takes it out of use, not a step this draft recommends.
 
-40. **A cancellation from an out-of-date screen.** Decided by the owner on 2026-12-22 for the open
-    window: a traveller keeps the full refund when imposed terms are taken back. From the step at
-    which terms were first imposed until the window ends, the traveller's ordinary cancellation
-    declines what was imposed, with a full basis, whichever screen it came from. Two cases are left,
-    and both need the cancellation route: a screen from before anything was imposed, which showed a
-    cancellation on the original policy, and a window that has ended meanwhile without cancelling
-    the booking (the Buddy went back to the price in force, or the handed-back window ran out), where
-    the full basis the screen showed is gone. For those the route has to send the change and the
-    step its screen showed and ask `rab_material_change_cancellation_check` before it cancels, in one
-    transaction with the cancellation. That is a change to the route and is not made here.
-41. **How long the full refund is kept.** The draft keeps it until that window ends: by an answer, by
-    its deadline, or because the terms are back at the ones in force. After that the booking stands
-    on its original terms and a cancellation follows its original policy. Whether it should last
-    longer is not decided. Two cases decide it. First: the traveller asks for 60, the Buddy sets 65
-    and then goes back to 40, the price in force; the window ends at once, so the Buddy alone ends
-    the traveller's full refund. Second: after a hand-back the traveller declines and does not
-    cancel; the window ends as restored, and a cancellation after it follows the original policy.
-
+40. **A cancellation from an out-of-date screen.** Decided by the owner on 2026-12-22: a traveller
+    keeps the full refund when imposed terms are taken back, until the service starts (point 41).
+    From the step at which terms were first imposed, the traveller's ordinary cancellation declines
+    what was imposed, with a full basis, whichever screen it came from. A hand-back, the deadline
+    and the end of the window change nothing before the start. Cases are left that need the
+    cancellation route: a screen from before anything was imposed, which showed a cancellation on
+    the original policy; a screen that showed the full basis when the start has been reached or the
+    traveller has accepted terms since; and imposed terms that were not imposed on a request of the
+    traveller's and were withdrawn, where nothing is kept. For those the route has to send the
+    change and the step its screen showed and ask `rab_material_change_cancellation_check` before it
+    cancels, in one transaction with the cancellation. That is a change to the route and is not made
+    here. For its screen the route can ask `rab_material_change_kept_basis` whether a full refund is
+    kept for a booking, from which window, and until when.
+41. **How long the full refund is kept.** Decided by the owner on 2026-12-22: until the service
+    starts. So it outlasts the window. The two cases that were open are both kept now: the traveller
+    asks for 60, the Buddy sets 65 and then goes back to 40, the price in force (the Buddy alone no
+    longer ends the traveller's full refund); and after a hand-back the traveller declines and does
+    not cancel. What the draft takes as read, and the owner has not said:
+    - **The start** is the booking's stored start, or for an ordinary booking the start stored with
+      the window (the one the caller gave, or the earliest it can be). Should neither exist, no full
+      basis is written and the record goes to a person.
+    - **Accepting terms later ends it.** After the traveller accepts another change, the terms are
+      agreed and nothing imposed is left to decline.
+    - **Only terms imposed on the traveller's own request.** A change the Buddy or the platform
+      imposed on their own and withdrew is not kept: the owner's decision was about a traveller's
+      request. Keeping it there too is one condition in `rab_material_change_kept_basis`.
+    - **A no-show cannot be reported while it is kept**, as before in a handed-back window. From the
+      start on it can, as on any booking.
+    The record written at such a cancellation has no steps and no price change (both prices are the
+    price in force); its initiator is the party that had imposed. Finance reads it as any other
+    `declined` record with a full basis. The cancel route still decides whether a traveller can
+    cancel at all at that moment; this draft only says on what basis.
 42. **Coordinated bookings and Trail stops.** A booking a coordinator confirmed has a standing
     operation with the amount its payer attested (4218, 4232). The payment owners refuse to collect
     a price above it. Recorded and accepted all the same, such a price left the booking unable to
@@ -403,7 +419,7 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 56 of 56 pass. The
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 57 of 57 pass. The
 suite installs the draft, rolls it back empty, installs it again, does the same with the Finance
 link (which refuses without Finance's function), and ends with the refused rollback. Concurrency: two declines at once; an acceptance served after the deadline beside the
 sweep; a decline and a payment completing together, in both orders; a decline and an ordinary
@@ -545,3 +561,12 @@ After the review of that commit, three low points:
 | Between the deadline of a handed-back window and the sweep, the route check still approved a screen that showed the full basis, while the cancellation already followed the original policy | the check answers `terms_changed` there |
 | After a hand-back a no-show could be reported before the deadline, which takes the traveller's cancellation away | refused until that deadline, at the report and at the booking |
 | The state did not say that terms had been imposed or whose they were | `imposed_from_step` and `handed_back_from` are returned for an open window |
+
+After the owner's decision that the full refund is kept until the service starts:
+
+| Before | Now |
+| --- | --- |
+| The full refund ended with the window: at its deadline, when the Buddy went back to the price in force, or when the traveller dropped the request | kept until the service starts; a cancellation after the window has ended gets a record of its own with `kept_from` |
+| The route check answered `terms_changed` for a handed-back window past its deadline | it answers that only when the start is reached, the traveller accepted terms since, nothing is kept, or a person has to decide |
+| A no-show was refused in a handed-back window until its deadline | refused while the full refund is kept, which is until the start |
+| | new: `rab_material_change_kept_basis(booking, at)`, read-only, for `service_role`; column `kept_from`, also in the refund-basis view; the rollback drops the function |

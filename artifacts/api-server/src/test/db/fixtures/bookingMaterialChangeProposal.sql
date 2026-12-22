@@ -37,7 +37,11 @@
 --     imposes a change while that request is open, the window becomes an imposed one.
 --   * If they take the imposed terms back, the window is the traveller's request again and silence
 --     restores the booking. The traveller keeps the full refund all the same (owner, 2026-12-22):
---     until that window ends, their ordinary cancellation still counts as declining what was imposed.
+--     their ordinary cancellation still counts as declining what was imposed, with a full basis, until
+--     the service starts. That outlasts the window: it holds after the window ran out, after the
+--     traveller dropped their request, and after the Buddy went back to the price in force. It ends
+--     when the traveller accepts terms afterwards. A cancellation after the window has ended gets a
+--     record of its own, which names the window it comes from.
 --   * A change the traveller asked for is recorded only with the Buddy's agreement to it (the Buddy's
 --     user is named and stored). A traveller cannot change terms, or lower the price, alone. A lower
 --     price from the platform needs the Buddy's agreement too: whether the platform may lower a
@@ -110,16 +114,22 @@ CREATE TABLE public.rab_material_changes (
  -- The party whose imposed terms were taken back when the window was last handed back to the traveller.
  handed_back_from text CHECK (handed_back_from IN ('buddy','platform')),
  -- The step at which terms were first imposed in a window that began as the traveller's request.
- -- From that step until the window ends, the traveller's cancellation has a full basis.
+ -- From that step on the traveller's cancellation has a full basis: while terms are imposed, and
+ -- after they were taken back until the service starts (rab_material_change_kept_basis).
  imposed_from_step integer CHECK (imposed_from_step>=2),
+ -- For a record written at a cancellation after the window had ended: the window whose imposed and
+ -- taken-back terms keep the traveller's full refund until the service starts. Such a record has no
+ -- steps; its prices are both the price in force.
+ kept_from uuid REFERENCES public.rab_material_changes(id) ON DELETE RESTRICT,
  CHECK ((outcome='open')=(decided_at IS NULL)),
  CHECK ((outcome='open')=(delivery IS NULL)),
  CHECK ((outcome='open')=(refund_scope IS NULL)),
  CHECK (outcome='applied' OR deadline IS NOT NULL),
  CHECK ((cause IS NOT NULL)=(outcome IN ('declined','expired','needs_review'))),
  -- A full refund basis exists only where the booking was cancelled with this record: by its own
- -- closing, by the traveller's ordinary cancellation while it was open, or by anybody's cancellation
- -- after the window had already run out.
+ -- closing, by the traveller's ordinary cancellation while it was open, by anybody's cancellation
+ -- after the window had already run out, or (a record with kept_from) by the traveller's
+ -- cancellation while a full refund was kept from a window that had ended.
  CHECK ((coalesce(refund_scope,'')='full')=(outcome IN ('declined','expired'))),
  CHECK (outcome NOT IN ('declined','expired') OR booking_status_after IN ('cancelled','cancelled_by_buddy','cancelled_by_traveler')),
  CHECK ((decline_pending_at IS NULL)=(decline_pending_by IS NULL)),
@@ -192,8 +202,9 @@ CREATE FUNCTION public.rab_material_change_state(p_change uuid) RETURNS jsonb
    'steps',(SELECT count(*) FROM public.rab_material_change_steps s WHERE s.change_id=c.id))
    ||CASE WHEN c.outcome='open' AND c.cancellation_refused IS NOT NULL THEN jsonb_build_object('cancellation_refused',c.cancellation_refused) ELSE '{}'::jsonb END
    ||CASE WHEN c.outcome='open' AND c.decline_pending_at IS NOT NULL THEN jsonb_build_object('decline_pending',true) ELSE '{}'::jsonb END
-   -- For the screen: terms were imposed from this step, and whose imposed terms were taken back. While the
-   -- window is open and before its deadline, the traveller's cancellation then has a full basis.
+   -- For the screen: terms were imposed from this step, and whose imposed terms were taken back. The
+   -- traveller's cancellation then has a full basis until the service starts, also after this window
+   -- has ended; rab_material_change_kept_basis answers that for a booking.
    ||CASE WHEN c.outcome='open' AND c.imposed_from_step IS NOT NULL THEN jsonb_build_object('imposed_from_step',c.imposed_from_step) ELSE '{}'::jsonb END
    ||CASE WHEN c.outcome='open' AND c.handed_back_from IS NOT NULL THEN jsonb_build_object('handed_back_from',c.handed_back_from) ELSE '{}'::jsonb END
  FROM public.rab_material_changes c WHERE c.id=p_change
@@ -274,40 +285,81 @@ REVOKE ALL ON FUNCTION public.rab_material_change_close(uuid,text,uuid) FROM PUB
 -- one direction only (a screen from before terms were imposed), and it matters when the window has
 -- ended meanwhile. rab_material_change_cancellation_check (below) is for the cancellation route to
 -- ask first.
+-- The full refund a traveller keeps (owner, 2026-12-22). Terms were imposed on the traveller's own
+-- request and taken back. From then until the service starts, the traveller's cancellation has a
+-- full basis, whether that window is still open or has ended without cancelling the booking. Empty
+-- when nothing is kept: no such window, the traveller accepted terms after it, the booking was
+-- cancelled with it already, or the start is reached. basis is full, or review where the start is
+-- not known and the window's own deadline has passed: a person decides then. p_at is the moment
+-- asked about; without it, now. It reads only, and it does not look at the booking's status.
+CREATE FUNCTION public.rab_material_change_kept_basis(p_booking uuid,p_at timestamptz DEFAULT NULL) RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $kept$
+DECLARE k public.rab_material_changes; st timestamptz; at_time timestamptz:=coalesce(p_at,clock_timestamp()); basis text;
+BEGIN
+ SELECT * INTO k FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.imposed_from_step IS NOT NULL AND m.handed_back_from IS NOT NULL
+   AND (m.outcome IN ('restored','applied') OR (m.outcome='open' AND m.initiator='traveller'))
+   AND NOT EXISTS (SELECT FROM public.rab_material_changes a WHERE a.booking_id=m.booking_id AND a.seq>m.seq AND a.outcome IN ('accepted','declined','expired','needs_review'))
+   ORDER BY m.seq DESC LIMIT 1;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ SELECT coalesce(b.rab_starts_at,k.starts_at) INTO st FROM public.rent_buddy_bookings b WHERE b.id=p_booking;
+ IF k.outcome='open' AND at_time<k.deadline THEN basis:='full';
+ ELSIF st IS NULL THEN basis:='review';
+ ELSIF at_time<st THEN basis:='full';
+ ELSE RETURN NULL; END IF;
+ RETURN jsonb_build_object('source',k.id,'imposed_by',k.handed_back_from,'imposed_from_step',k.imposed_from_step,'basis',basis,'until',st);
+END $kept$;
+
 CREATE FUNCTION public.rab_material_change_on_cancel() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $cancel$
-DECLARE c public.rab_material_changes; t timestamptz:=clock_timestamp(); ran_out boolean; pending boolean;
+DECLARE c public.rab_material_changes; t timestamptz:=clock_timestamp(); ran_out boolean; pending boolean; kept jsonb; price bigint;
 BEGIN
  SELECT * INTO c FROM public.rab_material_changes WHERE booking_id=NEW.id AND outcome='open' FOR UPDATE;
- IF NOT FOUND THEN RETURN NULL; END IF;
- pending:=c.decline_pending_at IS NOT NULL;
- IF NEW.status<>'cancelled_by_traveler' AND (c.initiator='traveller' OR (t<c.deadline AND NOT pending)) THEN RETURN NULL; END IF;
- IF c.initiator='traveller' AND c.handed_back_from IS NOT NULL AND t<c.deadline THEN
-  -- The window was imposed for a while and has been handed back. The traveller keeps the full refund
-  -- (owner, 2026-12-22): their cancellation counts as declining what was imposed, as it did while it
-  -- was imposed, so it means the same whichever of the two their screen showed. The reason is the
-  -- party that had imposed (not the one that took the terms back, which can be another). Once the
-  -- window has run out it has restored the booking, whether the sweep has found it or not, and the
-  -- cancellation is an ordinary one.
-  UPDATE public.rab_material_changes SET outcome='declined',decided_at=t,decided_by=NEW.traveler_id,cause='material_change_declined',
-    refund_scope='full',refund_reason=CASE c.handed_back_from WHEN 'buddy' THEN 'provider_cancelled' ELSE 'service_unavailable' END,
-    booking_status_after=NEW.status::text,delivery=public.rab_material_change_delivery(OLD.status::text,coalesce(NEW.cancelled_at,t),c.starts_at) WHERE id=c.id;
-  RETURN NULL;
- END IF;
- IF c.initiator='traveller' THEN
+ IF FOUND THEN
+  pending:=c.decline_pending_at IS NOT NULL;
+  IF NEW.status<>'cancelled_by_traveler' AND (c.initiator='traveller' OR (t<c.deadline AND NOT pending)) THEN RETURN NULL; END IF;
+  IF c.initiator<>'traveller' THEN
+   -- A window that had already run out when the traveller cancelled is an expiry that was not found yet.
+   ran_out:=t>=c.deadline AND NOT pending;
+   UPDATE public.rab_material_changes SET outcome=CASE WHEN ran_out THEN 'expired' ELSE 'declined' END,decided_at=t,
+     decided_by=CASE WHEN ran_out THEN NULL WHEN pending THEN c.decline_pending_by ELSE NEW.traveler_id END,
+     cause=CASE WHEN ran_out THEN 'reconfirmation_expired' ELSE 'material_change_declined' END,
+     refund_scope='full',refund_reason=CASE c.initiator WHEN 'buddy' THEN 'provider_cancelled' ELSE 'service_unavailable' END,
+     booking_status_after=NEW.status::text,
+     delivery=public.rab_material_change_delivery(OLD.status::text,
+       CASE WHEN ran_out THEN c.deadline WHEN pending THEN c.decline_pending_at ELSE coalesce(NEW.cancelled_at,t) END,c.starts_at) WHERE id=c.id;
+   RETURN NULL;
+  END IF;
+  kept:=public.rab_material_change_kept_basis(NEW.id,coalesce(NEW.cancelled_at,t));
+  IF kept IS NOT NULL AND (kept->>'source')::uuid=c.id THEN
+   -- The window was imposed for a while and has been handed back. The traveller keeps the full refund
+   -- until the service starts: their cancellation counts as declining what was imposed, as it did
+   -- while it was imposed, so it means the same whichever of the two their screen showed. The reason
+   -- is the party that had imposed (not the one that took the terms back, which can be another).
+   UPDATE public.rab_material_changes SET outcome=CASE kept->>'basis' WHEN 'full' THEN 'declined' ELSE 'needs_review' END,
+     decided_at=t,decided_by=NEW.traveler_id,cause='material_change_declined',
+     refund_scope=CASE kept->>'basis' WHEN 'full' THEN 'full' ELSE 'review' END,
+     refund_reason=CASE c.handed_back_from WHEN 'buddy' THEN 'provider_cancelled' ELSE 'service_unavailable' END,
+     booking_status_after=NEW.status::text,delivery=public.rab_material_change_delivery(OLD.status::text,coalesce(NEW.cancelled_at,t),c.starts_at) WHERE id=c.id;
+   RETURN NULL;
+  END IF;
+  -- The traveller's own request ends with the booking. An earlier window may still keep the full refund (below).
   UPDATE public.rab_material_changes SET outcome='restored',decided_at=t,decided_by=NEW.traveler_id,refund_scope='original_policy',
     booking_status_after=NEW.status::text,delivery=public.rab_material_change_delivery(OLD.status::text,coalesce(NEW.cancelled_at,t),c.starts_at) WHERE id=c.id;
-  RETURN NULL;
  END IF;
- -- A window that had already run out when the traveller cancelled is an expiry that was not found yet.
- ran_out:=t>=c.deadline AND NOT pending;
- UPDATE public.rab_material_changes SET outcome=CASE WHEN ran_out THEN 'expired' ELSE 'declined' END,decided_at=t,
-   decided_by=CASE WHEN ran_out THEN NULL WHEN pending THEN c.decline_pending_by ELSE NEW.traveler_id END,
-   cause=CASE WHEN ran_out THEN 'reconfirmation_expired' ELSE 'material_change_declined' END,
-   refund_scope='full',refund_reason=CASE c.initiator WHEN 'buddy' THEN 'provider_cancelled' ELSE 'service_unavailable' END,
-   booking_status_after=NEW.status::text,
-   delivery=public.rab_material_change_delivery(OLD.status::text,
-     CASE WHEN ran_out THEN c.deadline WHEN pending THEN c.decline_pending_at ELSE coalesce(NEW.cancelled_at,t) END,c.starts_at) WHERE id=c.id;
+ -- No window is open, or only the traveller's own request was. If a window that has ended keeps the
+ -- traveller's full refund, this cancellation uses it: it gets a record of its own, since a decided
+ -- window is never written over. Its prices are both the price in force, and it has no steps.
+ IF NEW.status<>'cancelled_by_traveler' THEN RETURN NULL; END IF;
+ kept:=public.rab_material_change_kept_basis(NEW.id,coalesce(NEW.cancelled_at,t));
+ IF kept IS NULL THEN RETURN NULL; END IF;
+ price:=coalesce(public.rab_material_change_price_in_force(NEW.id),(SELECT m.original_minor FROM public.rab_material_changes m WHERE m.id=(kept->>'source')::uuid));
+ INSERT INTO public.rab_material_changes(booking_id,initiator,original_minor,revised_minor,currency,opened_at,starts_at,deadline,outcome,decided_at,decided_by,
+   cause,refund_scope,refund_reason,booking_status_after,delivery,kept_from)
+  VALUES (NEW.id,kept->>'imposed_by',price,price,'USD',t,(kept->>'until')::timestamptz,t,
+   CASE kept->>'basis' WHEN 'full' THEN 'declined' ELSE 'needs_review' END,t,NEW.traveler_id,'material_change_declined',
+   CASE kept->>'basis' WHEN 'full' THEN 'full' ELSE 'review' END,
+   CASE kept->>'imposed_by' WHEN 'buddy' THEN 'provider_cancelled' ELSE 'service_unavailable' END,NEW.status::text,
+   public.rab_material_change_delivery(OLD.status::text,coalesce(NEW.cancelled_at,t),(kept->>'until')::timestamptz),(kept->>'source')::uuid);
  RETURN NULL;
 END $cancel$;
 REVOKE ALL ON FUNCTION public.rab_material_change_on_cancel() FROM PUBLIC,anon,authenticated,service_role;
@@ -317,38 +369,49 @@ CREATE TRIGGER zz_rab_material_change_on_cancel AFTER UPDATE OF status ON public
 
 -- For the cancellation route, before it cancels: does a cancellation still mean what the traveller's
 -- screen said it means? The route passes the change and the step the screen showed (nothing, if it
--- showed no change). Empty: yes. terms_changed: terms were first imposed after that step, so the
--- cancellation has a full basis the screen did not show, or the window has ended without cancelling
--- the booking, so a full basis the screen showed is gone. A hand-back changes nothing here: the
--- full basis stays until the window ends. A handed-back window ends at its deadline, whether the
--- sweep has found it or not: from then on a screen that showed the full basis is out of date too.
--- It reads only, and it
--- is not one transaction with the cancellation: a step can still land between the two. The cancel
--- trigger above keeps the record honest for that case; it cannot keep the booking.
+-- showed no change). Empty: yes. terms_changed: no. The screen showed a full basis if terms were
+-- imposed at the step it showed. A cancellation gives one while imposed terms are open, and while
+-- the full refund of this change is kept (rab_material_change_kept_basis): a hand-back, the end of
+-- the window and its deadline change nothing before the service starts. So a screen is out of date
+-- when it is from before terms were imposed; when the start is reached and the kept refund is gone;
+-- when the window ended in a way that keeps nothing (accepted, or imposed terms withdrawn that were
+-- not imposed on a request of the traveller's); and when only a person can decide. It reads only,
+-- and it is not one transaction with the cancellation: a step can still land between the two. The
+-- cancel trigger above keeps the record honest for that case; it cannot keep the booking.
 CREATE FUNCTION public.rab_material_change_cancellation_check(p_booking uuid,p_change uuid,p_seen_step integer) RETURNS text
- LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $check$
- SELECT CASE WHEN p_change IS NULL THEN NULL
-   WHEN m.id IS NULL THEN 'no_such_change'
-   WHEN m.outcome='open' AND m.initiator='traveller' AND m.handed_back_from IS NOT NULL AND m.deadline<=clock_timestamp()
-     THEN CASE WHEN coalesce(p_seen_step,0)>=m.imposed_from_step THEN 'terms_changed' END
-   WHEN m.outcome='open' AND (m.imposed_from_step IS NULL OR coalesce(p_seen_step,0)>=m.imposed_from_step) THEN NULL
-   WHEN m.outcome IN ('declined','expired') THEN NULL
-   ELSE 'terms_changed' END
- FROM (SELECT 1) one LEFT JOIN public.rab_material_changes m ON m.id=p_change AND m.booking_id=p_booking
-$check$;
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $check$
+DECLARE m public.rab_material_changes; kept jsonb; showed_full boolean; gives_full boolean;
+BEGIN
+ IF p_change IS NULL THEN RETURN NULL; END IF;
+ SELECT * INTO m FROM public.rab_material_changes WHERE id=p_change AND booking_id=p_booking;
+ IF NOT FOUND THEN RETURN 'no_such_change'; END IF;
+ IF m.outcome IN ('declined','expired') THEN RETURN NULL; END IF;
+ showed_full:=CASE WHEN m.imposed_from_step IS NOT NULL THEN coalesce(p_seen_step,0)>=m.imposed_from_step ELSE m.initiator<>'traveller' END;
+ kept:=public.rab_material_change_kept_basis(p_booking);
+ IF kept IS NOT NULL AND (kept->>'source')::uuid<>m.id THEN kept:=NULL; END IF;
+ IF kept->>'basis'='review' THEN RETURN 'terms_changed'; END IF;
+ IF m.outcome='open' THEN
+  gives_full:=m.initiator<>'traveller' OR kept IS NOT NULL;
+  RETURN CASE WHEN showed_full=gives_full THEN NULL ELSE 'terms_changed' END;
+ END IF;
+ -- The window has ended without cancelling the booking. Only a kept full refund leaves a screen that showed one right.
+ IF kept IS NOT NULL AND showed_full THEN RETURN NULL; END IF;
+ RETURN 'terms_changed';
+END $check$;
 
 -- A no-show cannot be reported while an imposed change waits for its answer or has run out and is not
 -- cancelled yet. The deadline is capped by the start, so before it nobody can have failed to appear,
 -- and after it the booking is to be cancelled with a full basis: a report in between would turn that
 -- into a dispute against the traveller, by the party answerable for the change. The start is refused
 -- in the same state (below). A request of the traveller's own does not stop a report, unless terms
--- were imposed in it and taken back: until its deadline the traveller can still cancel with a full
--- basis, and a report before that would take the cancellation away.
+-- were imposed in it and taken back: until the service starts the traveller can still cancel with a
+-- full basis, whether that window is open or has ended, and a report before that would take the
+-- cancellation away.
 CREATE FUNCTION public.rab_material_change_no_show_gate() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $noshow$
 BEGIN
- IF EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=NEW.id AND m.outcome='open'
-     AND (m.initiator<>'traveller' OR (m.handed_back_from IS NOT NULL AND clock_timestamp()<m.deadline)))
+ IF EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=NEW.id AND m.outcome='open' AND m.initiator<>'traveller')
+    OR public.rab_material_change_kept_basis(NEW.id)->>'basis'='full'
  THEN RAISE EXCEPTION 'booking_no_show_blocked' USING DETAIL='reconfirmation_open'; END IF;
  RETURN NEW;
 END $noshow$;
@@ -365,8 +428,9 @@ CREATE FUNCTION public.rab_material_change_no_show_report_gate() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $report$
 BEGIN
  IF EXISTS (SELECT FROM public.rab_material_changes m JOIN public.rent_buddy_bookings b ON b.id=m.booking_id
-     WHERE m.booking_id=NEW.booking_id AND m.outcome='open' AND b.status IN ('confirmed','scheduled')
-       AND (m.initiator<>'traveller' OR (m.handed_back_from IS NOT NULL AND clock_timestamp()<m.deadline)))
+     WHERE m.booking_id=NEW.booking_id AND m.outcome='open' AND b.status IN ('confirmed','scheduled') AND m.initiator<>'traveller')
+    OR (EXISTS (SELECT FROM public.rent_buddy_bookings b WHERE b.id=NEW.booking_id AND b.status IN ('confirmed','scheduled'))
+        AND public.rab_material_change_kept_basis(NEW.booking_id)->>'basis'='full')
  THEN RAISE EXCEPTION 'booking_no_show_blocked' USING DETAIL='reconfirmation_open'; END IF;
  RETURN NEW;
 END $report$;
@@ -695,11 +759,11 @@ END $due$;
 REVOKE ALL ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz),
   public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due(integer),
   public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid),
-  public.rab_material_change_cancellation_check(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+  public.rab_material_change_cancellation_check(uuid,uuid,integer),public.rab_material_change_kept_basis(uuid,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz),
   public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due(integer),
   public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid),
-  public.rab_material_change_cancellation_check(uuid,uuid,integer) TO service_role;
+  public.rab_material_change_cancellation_check(uuid,uuid,integer),public.rab_material_change_kept_basis(uuid,timestamptz) TO service_role;
 
 -- What the payment owners read. Facts only: no amount to refund is worked out here beyond the two
 -- price differences, and nothing says whether money was taken. One row per change, so change_id can
@@ -717,7 +781,9 @@ GRANT EXECUTE ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boole
 -- A window can hold several steps by different parties. initiator says whose window it was when it
 -- ended. For a cancelled booking (declined, expired) the answerable party is in refund_reason, not
 -- in initiator: a window whose imposed terms were taken back ends as the traveller's, and its
--- cancellation still has the imposing party as its reason. price_set_by says who made the step that set its final price, and agreed_by is the Buddy's
+-- cancellation still has the imposing party as its reason. A record with kept_from was written at a
+-- cancellation after its window had ended: it has no steps and no price change, and its initiator is
+-- the party that had imposed. price_set_by says who made the step that set its final price, and agreed_by is the Buddy's
 -- user who agreed to that price, at that step or a later one at the same price. So a price the Buddy
 -- set in a window that the platform opened is shown as the Buddy's.
 -- decrease_minor and increase_minor are differences of agreed prices. They are not amounts to refund
@@ -735,7 +801,9 @@ CREATE VIEW public.rab_material_change_refund_basis WITH (security_invoker=true)
    CASE WHEN c.outcome IN ('accepted','applied') AND c.revised_minor<>c.original_minor THEN CASE WHEN nx.id IS NULL THEN 'latest_price' ELSE 'superseded' END END AS price_role,
    nx.id AS replaced_by,
    (SELECT f.original_minor FROM public.rab_material_changes f WHERE f.booking_id=c.booking_id ORDER BY f.seq LIMIT 1) AS booking_original_minor,
-   st.reference AS change_reference
+   st.reference AS change_reference,
+   -- Set on a record written at a cancellation after its window had ended: the window that kept the full refund.
+   c.kept_from
  FROM public.rab_material_changes c
  LEFT JOIN LATERAL (SELECT s.reference FROM public.rab_material_change_steps s WHERE s.change_id=c.id ORDER BY s.step_no DESC LIMIT 1) st ON true
  LEFT JOIN LATERAL (SELECT x.initiator AS price_set_by,
