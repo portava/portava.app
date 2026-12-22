@@ -24,16 +24,19 @@ import pg from "pg";
 
 import { _setTestServiceClient } from "../../lib/supabase.ts";
 import { createRentABuddyPaymentsRouter } from "../../routes/rentABuddyPayments.ts";
+import { quoteBookingCharge } from "../../services/payments/bookingPayments/bookingQuote.ts";
 import { confirmBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
 import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/deps.ts";
 import { settleDispute, supabaseDisputeFinance, writeOffDebt } from "../../services/payments/bookingPayments/disputeReconciliation.ts";
 import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/ledgerAdapter.ts";
+import { creationOf } from "../../services/payments/bookingPayments/openAttempts.ts";
 import { reconcilePayout, supabasePayoutFinance, type PayoutFinance } from "../../services/payments/bookingPayments/payoutReconciliation.ts";
 import { executePlannedPayouts, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
 import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
+import { requestBookingRefund } from "../../services/payments/bookingPayments/refunds.ts";
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
 import { processPaymentWebhook } from "../../services/payments/bookingPayments/webhookProcessor.ts";
-import { guardPaymentProvider } from "../../services/payments/PaymentProvider.ts";
+import { guardPaymentProvider, intentHandle } from "../../services/payments/PaymentProvider.ts";
 import { enforcePaymentPolicy } from "../../services/payments/providerRegistry.ts";
 import { STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV, createStripeConnectProvider, type StripeTransport } from "../../services/payments/StripeConnectProvider.ts";
 import { createFakeTaxProvider } from "../../services/payments/TaxProvider.ts";
@@ -1260,6 +1263,67 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     await deliver();
     assert.deepEqual([(await atStripe(first.recipient)).map((x) => [x["amount"], x["status"]]), await heldBy(first), (await books({ ...first, payout: released })).payable, (await send(payout))["result"]],
       [[[NET, "paid"], [NET, "paid"]], released, 0, "skipped_carried_forward"], "each charge is paid once");
+  });
+
+  // ── a booking that was paid twice ──────────────────────────────────────────
+
+  /**
+   * An earlier attempt of this booking that is still open at Stripe, though the booking was paid by a later one. Checkout never
+   * leaves two open, so its row is written here. Answers how the traveller's bank completes it, and its payment id.
+   */
+  async function stillOpen(b: Earned): Promise<{ id: string; ref: string; goesThrough: () => Promise<void> }> {
+    const read = await deps.store.listPaymentsForBooking(b.booking); assert.ok(read.ok);
+    const p = read.value[0]!, id = randomUUID(), key = `rab-checkout:${b.booking}:late`;
+    const quote = await quoteBookingCharge({ serviceMinor: p.components.serviceMinor, tipMinor: p.components.tipMinor, currency: p.amount.currency, buyerMarket: p.buyerMarket, sellerMarket: p.sellerMarket }, deps.tax);
+    assert.ok(quote.ok, JSON.stringify(quote));
+    const made = await deps.provider.createPaymentIntent(creationOf({ ...p, idempotencyKey: key }, w.id.ana, quote.quote.tax));
+    assert.ok(made.status === "ok", JSON.stringify(made));
+    const intent = made.value;
+    await w.db.query(`INSERT INTO public.rent_buddy_booking_payments SELECT (jsonb_populate_record(p, jsonb_build_object('id',$2::uuid,'attempt_no',2,'idempotency_key',$3::text,'intent_ref',$4::text,'state','awaiting_payment',
+      'intent_state','requires_payment_method','amount_captured_minor',0,'platform_fee_collected_minor',0,'settlement',null,'last_snapshot',null,'payout_id',null))).* FROM public.rent_buddy_booking_payments p WHERE p.id=$1`, [p.id, id, key, intent.intentRef]);
+    return { id, ref: intent.intentRef, goesThrough: async () => {
+      const paid = await deps.provider.confirmPaymentIntent({ idempotencyKey: `${key}:confirm`, intent: intentHandle(intent), paymentMethodRef: "pm_card_visa", returnUrl: null });
+      assert.equal(paid.status, "ok", JSON.stringify(paid));
+      assert.deepEqual([...new Set(await deliver())], [200]);
+      assert.deepEqual(await w.all("SELECT state, amount_captured_minor::int AS captured FROM public.rent_buddy_booking_payments WHERE id=$1", [id]), [{ state: "succeeded", captured: 4400 }]);
+    } };
+  }
+  /** Plan a month, and answer why each of these payments is left out, or null. */
+  async function planning(back: number, ...payments: string[]): Promise<(string | null)[]> {
+    const r = await planMonthlyPayouts(deps, { minimumByCurrency: { USD: 100 } }, month(back));
+    assert.equal(r.httpStatus, 200, JSON.stringify(r.body));
+    return payments.map((id) => (r.body["ineligible"] as Json[]).find((i) => i["paymentId"] === id)?.["reason"] ?? null);
+  }
+  const paidOut = async (b: Earned) => (await atStripe(b.recipient)).map((x) => [x["amount"], x["status"]]);
+
+  it("a booking paid twice: neither payment is paid out until one went back by a recorded refund, and the Buddy is paid for it once", async () => {
+    const b = await earned("paid_twice"), other = await booked(b), late = await stillOpen(b);
+    await late.goesThrough();
+    assert.deepEqual(await planning(2, b.payment, late.id, other.payment), ["booking_paid_twice", "booking_paid_twice", null]);
+    const others = (await heldBy(other))!;
+    assert.deepEqual([(await row(others))["amount"], (await send(others))["result"], await named(b.booking)], [NET, "requested", ["booking_paid_twice"]], "the Buddy's other booking is paid");
+    const back = await requestBookingRefund(deps, { bookingId: b.booking, paymentId: late.id, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor: 4400 });
+    assert.ok(back.httpStatus < 300, JSON.stringify(back.body));
+    await deliver();
+    assert.deepEqual([await planning(1, b.payment, late.id), await named(b.booking), await named(late.id)], [[null, null], [], []]);
+    const once = (await heldBy(b))!;
+    assert.deepEqual([(await row(once))["amount"], (await send(once))["result"]], [NET, "requested"]);
+    for (const p of [others, once]) sim.control.payPayout((await row(p))["payout_ref"]);
+    await deliver();
+    assert.deepEqual([await paidOut(b), (await books({ ...b, payout: once })).payable], [[[NET, "paid"], [NET, "paid"]], 0], "two bookings, two payouts, and nothing is left");
+  });
+
+  it("a payment that goes through late after the plan: nothing of its booking leaves, and one given back by hand is still for Finance to decide", async () => {
+    const b = await earned("late_after_plan"), other = await booked(b), late = await stillOpen(b), payout = await plan(b);
+    assert.deepEqual((await row(payout))["amount"], 2 * NET);
+    await late.goesThrough();
+    assert.equal((await send(payout))["result"], "booking_paid_twice");
+    assert.deepEqual([await paidOut(b), (await row(payout))["state"], await heldBy(b), await heldBy(other)], [[], "carried_forward", null, null]);
+    sim.control.refundByHand(late.ref, 4400);
+    await deliver();
+    assert.deepEqual(await w.all("SELECT state, amount_refunded_minor::int AS back FROM public.rent_buddy_booking_payments WHERE id=$1", [late.id]), [{ state: "refunded", back: 4400 }]);
+    assert.deepEqual([await planning(2, b.payment, other.payment), await named(b.booking), await named(late.id)], [["booking_paid_twice", null], [], ["refund_fee_not_returned", "second_payment_unresolved"]]);
+    assert.deepEqual([(await send((await heldBy(other))!))["result"], (await paidOut(b)).map(([amount]) => amount), await heldBy(b)], ["requested", [NET - 800], null], "only the other booking is paid, less the fee that Portava still has of the refund by hand: the report names it");
   });
 
   // ── how Stripe is read ─────────────────────────────────────────────────────
