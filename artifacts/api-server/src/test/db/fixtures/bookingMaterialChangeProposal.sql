@@ -177,7 +177,7 @@ GRANT SELECT ON public.rab_material_changes,public.rab_material_change_steps TO 
 CREATE FUNCTION public.rab_material_change_fixed() RETURNS trigger
  LANGUAGE plpgsql SET search_path=pg_catalog,public AS $fixed$
 BEGIN
- IF TG_TABLE_NAME='rab_material_change_steps' OR TG_OP='DELETE' THEN RAISE EXCEPTION 'material_change_record_fixed'; END IF;
+ IF TG_TABLE_NAME IN ('rab_material_change_steps','rab_material_change_no_show_notes') OR TG_OP='DELETE' THEN RAISE EXCEPTION 'material_change_record_fixed'; END IF;
  IF OLD.outcome<>'open' THEN RAISE EXCEPTION 'material_change_record_fixed'; END IF;
  IF NEW.id<>OLD.id OR NEW.booking_id<>OLD.booking_id OR NEW.original_minor<>OLD.original_minor OR NEW.currency<>OLD.currency
     OR NEW.opened_at<>OLD.opened_at
@@ -287,6 +287,27 @@ BEGIN
  RETURN public.rab_material_change_state(c.id);
 END $close$;
 REVOKE ALL ON FUNCTION public.rab_material_change_close(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- A no-show that was let through while nobody could say whether the service had begun (the span of
+-- an estimated start, see rab_material_change_kept_basis below). The traveller's kept full refund
+-- may still have applied at that moment, so the person who decides the no-show has to see it. It is
+-- a record of its own, written when the booking moves to no_show_pending whichever route moves it,
+-- and not a note on the report: a report is shown to the party who filed it. The service role reads
+-- it, for the dispute and alert screens, and nobody else does.
+CREATE TABLE public.rab_material_change_no_show_notes (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ booking_id uuid NOT NULL REFERENCES public.rent_buddy_bookings(id) ON DELETE RESTRICT,
+ kept_from uuid NOT NULL REFERENCES public.rab_material_changes(id) ON DELETE RESTRICT,
+ noted_at timestamptz NOT NULL,
+ -- What rab_material_change_kept_basis answered at that moment: basis, the earliest and the latest start.
+ kept jsonb NOT NULL
+);
+CREATE INDEX rab_material_change_no_show_notes_booking ON public.rab_material_change_no_show_notes(booking_id);
+ALTER TABLE public.rab_material_change_no_show_notes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.rab_material_change_no_show_notes FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT ON public.rab_material_change_no_show_notes TO service_role;
+CREATE TRIGGER rab_material_change_no_show_notes_fixed BEFORE UPDATE OR DELETE ON public.rab_material_change_no_show_notes
+ FOR EACH ROW EXECUTE FUNCTION public.rab_material_change_fixed();
 
 -- The full refund a traveller keeps (owner, 2026-12-22). Terms were imposed on the traveller's own
 -- request and taken back. From then until the service starts, the traveller's cancellation has a
@@ -407,7 +428,8 @@ CREATE TRIGGER zz_rab_material_change_on_cancel AFTER UPDATE OF status ON public
 
 -- For the cancellation route, before it cancels: does a cancellation still mean what the traveller's
 -- screen said it means? The route passes the change and the step the screen showed (nothing, if it
--- showed no change), and whether the screen said that a person decides. Empty: yes.
+-- showed no change), and whether the screen said that a person decides. Empty: yes. With no change
+-- named the answer is empty too, unless a person decides now and the screen did not say so.
 -- What a cancellation gives now: a full basis while imposed terms are open (that is judged first,
 -- whatever an earlier window keeps), and while a full refund is kept
 -- (rab_material_change_kept_basis); a person's decision inside the span of an estimated start; else
@@ -423,7 +445,14 @@ CREATE FUNCTION public.rab_material_change_cancellation_check(p_booking uuid,p_c
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $check$
 DECLARE m public.rab_material_changes; showed text; gives text;
 BEGIN
- IF p_change IS NULL THEN RETURN NULL; END IF;
+ IF p_change IS NULL THEN
+  -- The screen showed no change. That is not checked against what a cancellation gives, with one
+  -- exception: where a person decides now, the traveller is told before the cancellation is held.
+  IF NOT coalesce(p_showed_review,false)
+     AND NOT EXISTS (SELECT FROM public.rab_material_changes o WHERE o.booking_id=p_booking AND o.outcome='open' AND o.initiator<>'traveller')
+     AND public.rab_material_change_kept_basis(p_booking)->>'basis'='review' THEN RETURN 'review_required'; END IF;
+  RETURN NULL;
+ END IF;
  SELECT * INTO m FROM public.rab_material_changes WHERE id=p_change AND booking_id=p_booking;
  IF NOT FOUND THEN RETURN 'no_such_change'; END IF;
  IF m.outcome IN ('declined','expired') THEN RETURN NULL; END IF;
@@ -455,10 +484,17 @@ END $check$;
 -- has to check the real start itself.
 CREATE FUNCTION public.rab_material_change_no_show_gate() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $noshow$
+DECLARE kept jsonb;
 BEGIN
  IF EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=NEW.id AND m.outcome='open' AND m.initiator<>'traveller')
-    OR public.rab_material_change_kept_basis(NEW.id)->>'basis'='full'
  THEN RAISE EXCEPTION 'booking_no_show_blocked' USING DETAIL='reconfirmation_open'; END IF;
+ kept:=public.rab_material_change_kept_basis(NEW.id);
+ IF kept->>'basis'='full' THEN RAISE EXCEPTION 'booking_no_show_blocked' USING DETAIL='reconfirmation_open'; END IF;
+ -- Inside the span of an estimated start the no-show is let through, and what was kept for the
+ -- traveller at that moment is noted for the person who decides. It stands or falls with the move.
+ IF kept IS NOT NULL THEN
+  INSERT INTO public.rab_material_change_no_show_notes(booking_id,kept_from,noted_at,kept) VALUES (NEW.id,(kept->>'source')::uuid,clock_timestamp(),kept);
+ END IF;
  RETURN NEW;
 END $noshow$;
 REVOKE ALL ON FUNCTION public.rab_material_change_no_show_gate() FROM PUBLIC,anon,authenticated,service_role;
@@ -472,18 +508,14 @@ CREATE TRIGGER zz_rab_material_change_no_show_gate BEFORE UPDATE OF status ON pu
 -- (rent_buddy_safety_events, type no_show). A safety check-in is never refused by this draft.
 CREATE FUNCTION public.rab_material_change_no_show_report_gate() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $report$
-DECLARE kept jsonb;
 BEGIN
+ -- Nothing is written onto the report: it is shown to the party who filed it. What was kept for the
+ -- traveller when a no-show was let through is noted with the booking's move (the rule above).
  IF EXISTS (SELECT FROM public.rab_material_changes m JOIN public.rent_buddy_bookings b ON b.id=m.booking_id
      WHERE m.booking_id=NEW.booking_id AND m.outcome='open' AND b.status IN ('confirmed','scheduled') AND m.initiator<>'traveller')
+    OR (EXISTS (SELECT FROM public.rent_buddy_bookings b WHERE b.id=NEW.booking_id AND b.status IN ('confirmed','scheduled'))
+        AND public.rab_material_change_kept_basis(NEW.booking_id)->>'basis'='full')
  THEN RAISE EXCEPTION 'booking_no_show_blocked' USING DETAIL='reconfirmation_open'; END IF;
- IF EXISTS (SELECT FROM public.rent_buddy_bookings b WHERE b.id=NEW.booking_id AND b.status IN ('confirmed','scheduled')) THEN
-  kept:=public.rab_material_change_kept_basis(NEW.booking_id);
-  IF kept->>'basis'='full' THEN RAISE EXCEPTION 'booking_no_show_blocked' USING DETAIL='reconfirmation_open'; END IF;
-  -- Inside the span of an estimated start the report is let through. It then says so itself, for the
-  -- person who decides: a full refund was kept for the traveller and may still have applied.
-  IF kept IS NOT NULL THEN NEW.metadata:=coalesce(NEW.metadata,'{}'::jsonb)||jsonb_build_object('kept_refund_at_report',kept); END IF;
- END IF;
  RETURN NEW;
 END $report$;
 REVOKE ALL ON FUNCTION public.rab_material_change_no_show_report_gate() FROM PUBLIC,anon,authenticated,service_role;

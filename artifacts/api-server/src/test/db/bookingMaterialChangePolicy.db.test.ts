@@ -30,7 +30,7 @@ const CHANGES = "public.rab_material_changes";
 const PAYMENTS = "public.rent_buddy_booking_payments";
 const OBJECTS = `SELECT (to_regclass('${CHANGES}') IS NOT NULL)::int + (to_regclass('public.rab_material_change_steps') IS NOT NULL)::int
   + (to_regclass('public.rab_material_change_refund_basis') IS NOT NULL)::int + (to_regclass('public.rab_material_change_price_state') IS NOT NULL)::int
-  + (to_regclass('public.rab_material_change_payment_state') IS NOT NULL)::int
+  + (to_regclass('public.rab_material_change_payment_state') IS NOT NULL)::int + (to_regclass('public.rab_material_change_no_show_notes') IS NOT NULL)::int
   + (SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname LIKE 'rab\\_material\\_change\\_%')
   + (SELECT count(*)::int FROM pg_trigger WHERE tgname LIKE 'zz\\_rab\\_material\\_change\\_%')`;
 /** TEST STAND-IN for the capture owner's rule (bookingCaptureOutcomeProposal.sql, not on this branch): which attempt can still be captured. */
@@ -1315,6 +1315,11 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     // has said it: otherwise the traveller would be refused until the latest instant, and by then nothing is kept.
     assert.deepEqual([(await kept(span.a))?.basis, await check(span.a, span.change, 2), await check(span.a, span.change, 1), await check(span.a, span.change, 2, true)],
       ["review", "review_required", "review_required", null]);
+    // A screen that showed no change at all is told as well, also by a route that sends the three arguments it always sent.
+    assert.deepEqual([await check(span.a, null, null), await check(span.a, null, null, true),
+      await r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,NULL,NULL) v", [span.a.booking]),
+      await r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,$2,2) v", [span.a.booking, span.change])],
+      ["review_required", null, "review_required", "review_required"]);
     assert.equal(await span.a.cancel(), 1);
     assert.deepEqual((await records(span.a)).map((x) => [x.outcome, x.scope, x.reason, x.source, x.delivery]),
       [["restored", "original_policy", null, null, "not_started"], ["needs_review", "review", "provider_cancelled", span.change, "unknown"]]);
@@ -1322,9 +1327,18 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.change(reported.a, "buddy", 4000, `back-${reported.op}`, { other: false })).state, "restored");
     await ordinary(reported.a, ...NOW_LOCAL);
     assert.deepEqual(await noShow(reported.a), [null, null]);
-    // The report that was let through says itself what stood at that moment, for the person who decides.
-    const trace = await w.root.one<Json>("SELECT metadata->'kept_refund_at_report' FROM public.rent_buddy_safety_events WHERE booking_id=$1 AND event_type::text='no_show'", [reported.a.booking]);
-    assert.deepEqual([trace?.basis, trace?.source, trace?.start], ["review", reported.change, "estimated"]);
+    // What stood for the traveller at that moment is noted for the person who decides, with the booking's move, so whichever
+    // route moved it. Nothing of it is on the report, which is shown to the party who filed it; only the service role reads the note.
+    const NOTES = "public.rab_material_change_no_show_notes";
+    const note = (await w.root.all<Json>(`SELECT kept_from AS source,kept->>'basis' AS basis,kept->>'start' AS start FROM ${NOTES} WHERE booking_id=$1`, [reported.a.booking]));
+    assert.deepEqual(note, [{ source: reported.change, basis: "review", start: "estimated" }]);
+    assert.equal(await w.root.one<string>("SELECT metadata::text FROM public.rent_buddy_safety_events WHERE booking_id=$1 AND event_type::text='no_show'", [reported.a.booking]), "{}");
+    assert.deepEqual(await w.root.all<Json>(`SELECT r AS role,has_table_privilege(r,'${NOTES}','SELECT') AS reads,has_table_privilege(r,'${NOTES}','INSERT,UPDATE,DELETE') AS writes
+      FROM unnest(ARRAY['anon','authenticated','service_role']) r ORDER BY 1`),
+      [{ role: "anon", reads: false, writes: false }, { role: "authenticated", reads: false, writes: false }, { role: "service_role", reads: true, writes: false }]);
+    await assert.rejects(w.root.all(`UPDATE ${NOTES} SET kept='{}' WHERE booking_id=$1`, [reported.a.booking]), /material_change_record_fixed/);
+    // A no-show that was refused, or one from the start on where nothing is kept, leaves no note.
+    assert.equal(await w.root.one<number>(`SELECT count(*)::int FROM ${NOTES} WHERE booking_id<>$1`, [reported.a.booking]), 0);
 
     // An imposed change that is open is judged first: it gives a full basis whatever an earlier window keeps, also inside the span.
     const both = await imposed(async (a) => { await ordinary(a, IN_THREE_DAYS, "'14:00'"); return undefined; });
@@ -1388,6 +1402,18 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.deepEqual([await check(laterDate.a, laterDate.change, 2), await noShow(laterDate.a)], [null, BLOCKED]);
     assert.equal(await laterDate.a.cancel(), 1);
     assert.deepEqual((await records(laterDate.a)).map((x) => [x.outcome, x.scope]), [["restored", "original_policy"], ["declined", "full"]]);
+
+    // A handed-back window that ran out and was not swept, a date moved later, and a cancellation after the old start: the record
+    // says the service had not begun, by the start the booking has now. (Fixture only: the window's old start is put in the past.)
+    const unswept = await given();
+    assert.equal((await c.change(unswept.a, "buddy", 6000, `back-${unswept.op}`, { other: false })).initiator, "traveller");
+    await w.root.all("SET session_replication_role=replica");
+    try { await w.root.all(`UPDATE ${CHANGES} m SET starts_at=x.t,deadline=x.t FROM (SELECT clock_timestamp()-interval '1 second' AS t) x WHERE m.booking_id=$1 AND m.outcome='open'`, [unswept.a.booking]); }
+    finally { await w.root.all("SET session_replication_role=origin"); }
+    await moves(unswept.a, 6);
+    assert.deepEqual([(await kept(unswept.a))?.basis, (await kept(unswept.a))?.start], ["full", "estimated"]);
+    assert.equal(await unswept.a.cancel(), 1);
+    assert.deepEqual((await records(unswept.a)).map((x) => [x.outcome, x.scope, x.delivery]), [["declined", "full", "not_started"]]);
 
     // Moved by one hour only (fixture only, as above). The instant given for 14:00 could still be 15:00 somewhere, but it was not
     // given for 15:00: it is no longer the start, and at that instant a person decides where the given start would have ended it.

@@ -60,12 +60,13 @@ Revised after Finance read the first version (section 8).
 | `rab_material_change_open` | records a change. Opens a window, or adds to the open one without moving its deadline, or records a lower price at once |
 | `rab_material_change_answer` | the traveller accepts or declines. The answer names the change it answers, for an acceptance and for a decline. If that change is decided already, its stored outcome is returned and whatever window is open now is left alone. At or after the deadline the answer is too late. An acceptance also names the step the traveller saw; if the terms moved since, it is refused (`terms_changed`) |
 | `rab_material_change_expire_due(limit)` | the sweep: closes every window that has run out, and every decline that could not cancel yet, at most `limit` a pass (200 unless told), and returns how many. It never waits for a booking that somebody else holds; that one is left for the next pass. A cancellation that another installed rule refuses leaves that window open, with the refusal noted on the record (`cancellation_refused`), and does not stop the others |
-| `rab_material_change_cancellation_check(booking, change, seen step, showed review)` | for the cancellation route to ask before it cancels: does a cancellation still mean what the traveller's screen said? Empty for yes. `terms_changed` when what the screen showed and what a cancellation gives now differ, or the named window has ended and nothing is kept from it. `review_required` when a person decides now (the span of an estimated start, finding 41) and the screen did not say so: the route shows that, and the next try, sent with `showed review`, goes through and is stored for a person. An open imposed change is judged first: it gives a full basis whatever an earlier window keeps. It judges the booking, so a screen that shows a kept refund names the window it is kept from. It reads only. The route has to call it in one transaction with the cancellation |
+| `rab_material_change_cancellation_check(booking, change, seen step, showed review)` | for the cancellation route to ask before it cancels: does a cancellation still mean what the traveller's screen said? Empty for yes. `terms_changed` when what the screen showed and what a cancellation gives now differ, or the named window has ended and nothing is kept from it. `review_required` when a person decides now (the span of an estimated start, finding 41) and the screen did not say so: the route shows that, and the next try, sent with `showed review`, goes through and is stored for a person. An open imposed change is judged first: it gives a full basis whatever an earlier window keeps. With no change named the answer is empty, except `review_required` in that span. It judges the booking, so a screen that shows a kept refund names the window it is kept from. It reads only. The route has to call it in one transaction with the cancellation |
 | `rab_material_change_kept_basis(booking, at)` | for the routes and their screens: is a full refund kept for this booking (finding 41), from which window, since which step, until when (`until`, and `until_latest` where the start is only known as a span), and whether the start is `known` or `estimated`. `basis` is `full`, or `review` inside that span. Empty when nothing is kept. It reads only |
 | trigger `zz_rab_material_change_on_cancel` on `rent_buddy_bookings` | ends the open window when the traveller cancels the ordinary way. It writes these records only; it never changes the booking or refuses the cancellation. The one object the draft adds to an installed table |
 | the same trigger, for a cancellation by anybody else | taken up only when the imposed window had already run out: the record is then `expired` with a full basis, and says who ended the booking in `booking_status_after`. Before the deadline such a cancellation is left as it was (finding 9) |
 | trigger `zz_rab_material_change_no_show_gate` on `rent_buddy_bookings` | refuses a no-show report (`booking_no_show_blocked`) while an imposed change is open or has run out and is not cancelled yet, and while a full refund is kept (finding 41). A request of the traveller's own does not stop a report otherwise. Where the start is only known as a span, it does not refuse inside the span |
-| trigger `zz_rab_material_change_no_show_report_gate` on `rent_buddy_safety_events` | refuses the no-show report itself in the same state, before it is stored. The routes store the report first and move the booking second, so a refusal at the booking alone would leave a report against the other party on every try. A safety check-in is never refused. A report let through inside the span of an estimated start gets the kept refund of that moment written into its `metadata` (`kept_refund_at_report`), for the person who decides |
+| trigger `zz_rab_material_change_no_show_report_gate` on `rent_buddy_safety_events` | refuses the no-show report itself in the same state, before it is stored. The routes store the report first and move the booking second, so a refusal at the booking alone would leave a report against the other party on every try. A safety check-in is never refused. It writes nothing onto the report |
+| `rab_material_change_no_show_notes` | one record for a no-show that was let through inside the span of an estimated start (finding 41): the booking, the window the full refund was kept from, and what was kept at that moment. Written by the no-show rule on the booking when it moves to `no_show_pending`, so whichever route moves it. Fixed once written. Read by the service role only, for the dispute and alert screens; never shown to the party who reported |
 | trigger `zz_rab_material_change_terms_gate` on `rent_buddy_bookings` | refuses a change of date, time, length or service by another way while a change is open (`booking_terms_change_blocked`) |
 | trigger `zz_rab_material_change_start_gate` on `rent_buddy_bookings` | refuses the start of a service while a change waits for its answer and, once the Finance link is installed, while Finance reports a payment as outstanding. A booking without a record is never refused. The second object the draft adds to an installed table |
 | `rab_material_change_start_block` | says why a service cannot start, or nothing |
@@ -367,7 +368,14 @@ Added with the price rules of decision 6:
     cancel from, and with that ends the kept refund in practice. And the routes that open a change
     should pass the real start (`p_starts_at`), which they know from the place; without it every
     ordinary booking has the span above. The no-show routes' own check of the real start is a
-    condition for installing this: inside the span the rule here lets a report through.
+    condition for installing this: inside the span the rule here lets a no-show through, and
+    notes for the person who decides what was kept for the traveller at that moment
+    (`rab_material_change_no_show_notes`; the dispute and alert screens have to show it).
+    Conditions for the routes before this is installed, in one place: the start route refuses an
+    early start while a full refund is kept; the cancel route calls the check in one transaction
+    with the cancellation and passes the change and step its screen showed and whether it showed
+    that a person decides; the routes that open a change pass the start; and that start is worked
+    out from the place, never taken from the Buddy's own value.
     For Finance: the record written in the span has delivery `unknown` and waits for Finance's
     decision on what was delivered, as its contract says for `unknown`. Finance confirmed on
     2026-12-22 that its decision function takes that record, also with the answer "nothing", and
@@ -439,7 +447,8 @@ it:
 The Finance link rolls back first. It holds nothing, so it can go while records exist; the start
 rule then falls back to the open change alone. The rollback of the records refuses while the link
 is installed. It drops everything, the start rule included, while no change is recorded. Once one is, it refuses and changes
-nothing: a decided record is what a refund is worked out from, and an open one holds a deadline. To
+nothing: a decided record is what a refund is worked out from, and an open one holds a deadline. A
+note on a no-show that was let through counts the same. To
 take the feature out of use then, revoke EXECUTE on `rab_material_change_open` from the service role,
 and on nothing else. The refusals of this draft stay on after that (finding 39). The answer function and the sweep have to stay in use until no change is open:
 an open change that can neither be answered nor run out would hold its booking's start for good
@@ -620,3 +629,11 @@ After the second review of that commit:
 | A no-show report let through in the span left no trace | the kept refund of that moment is written into the report |
 | A start given with a further step, or with a later record, was dropped | kept, once per window; a different one after that is refused |
 | The document said 26 hours for every ordinary booking | 50 where the booking has no time of day |
+
+After the third review, three low points:
+
+| Fault | Now |
+| --- | --- |
+| With no change named, the check answered empty inside the span as well, so a traveller whose screen showed no change had the cancellation held without being told | `review_required` there too, also for a call with three arguments |
+| The note for the person who decides was written onto the no-show report. One of the two no-show routes writes no such report, and a report is shown to the party who filed it | a record of its own, written with the booking's move, read by the service role only |
+| Nothing failed if the record of a cancellation took the service's start from the window after the booking's date had moved | tested: a handed-back window that ran out unswept, a date moved later, a cancellation after the old start |
