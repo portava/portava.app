@@ -3841,7 +3841,11 @@
       "review20261222LateCredit": "The refund tests distinguish operator closure from processor settlement. The admin screen explains that closing an unanswered case stops retries. The rollback guard still requires removing the operator hold first.",
       "review20261222Combined": "The payment test clone checks each dependency before removal. The target check also simulates a missing 4403 while 4411 remains. K43 reinstalls both when present. The merged worker fixtures preserve trip clocks and refused refunds.",
       "review20261222ReconfirmRollback": "Consolidated the proposed co-host rules in one trigger in a test fixture. The new meeting-move and recovery tests exercise expiry, repeated changes, concurrency, refusal of rollback over an amended function and reinstallation. These cover isolated tests only. Paired recovery and payment capture are separate.",
+      "review20261222Crew": "Reviewed TR109, TR110, TR165 and TR383. The owner controls and tests cover saved visibility, refused stops, session replacement and removal of expired crew cards. They do not prove precise-location consent, trip-map pin expiry or trip closeout. Keep the historical grades and totals unchanged pending full remeasurement and native verification.",
       "files": [
+        "travel-buddy-standalone/src/features/trips/crew/__tests__/CrewMapSection.ownShare.component.test.tsx",
+        "travel-buddy-standalone/src/features/trips/crew/tripCrewLocation.ts",
+        "travel-buddy-standalone/src/features/trips/crew/useCrewSharing.ts",
         "artifacts/api-server/src/test/db/fixtures/bookingRecoveryRollbackProposal.sql",
         "artifacts/api-server/src/test/db/bookingRecoveryRollbackProposal.db.test.ts",
         "artifacts/api-server/src/test/db/bookingReconfirmWorld.ts",
@@ -4738,6 +4742,9 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "travel-buddy-standalone/src/features/trips/crew/__tests__/CrewMapSection.ownShare.component.test.tsx": "67218af3dedddfc383c1f8c5af18238797d9b58a",
+        "travel-buddy-standalone/src/features/trips/crew/tripCrewLocation.ts": "4f0395c2ae366ee03a9fe61ae401431c0819d0a0",
+        "travel-buddy-standalone/src/features/trips/crew/useCrewSharing.ts": "0b5dd6166705e8c1ff87f79e2a38741e1d42a0f4",
         "artifacts/api-server/src/test/db/fixtures/bookingRecoveryRollbackProposal.sql": "59cb7186a4bd3f6b4073eb5b633a5c39d7a6f600",
         "artifacts/api-server/src/test/db/bookingRecoveryRollbackProposal.db.test.ts": "ce79995ce13b7a1d8be72dd5e544dec7e9ec3600",
         "artifacts/api-server/src/test/db/bookingReconfirmWorld.ts": "f98b345bd786fa0d15faf029fa0731565472a5eb",
