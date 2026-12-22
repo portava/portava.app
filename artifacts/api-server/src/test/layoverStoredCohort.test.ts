@@ -49,6 +49,7 @@ import * as currentSafety from "../services/airport/LayoverSafetyEngine.js";
 import { REPLAY_COMPARED_COLUMNS, replayStoredComputations } from "../services/airport/layoverReplay.js";
 import { adaptedReplay, legacyEngine, strictNativeReplay } from "../services/layover/replay/layoverLegacyReplayAdapter.js";
 import { engineSource, sourcesOnDisk } from "../services/layover/replay/layoverEngineSource.js";
+import { boundaryProblems, sideOf, splitCohort, type DeploymentBoundary } from "../services/layover/replay/layoverDeploymentBoundary.js";
 import { HISTORICAL_ENGINES, ruleSetsOf, treatmentOf } from "../services/layover/replay/layoverHistoricalEngines.js";
 import { certifiedComputationRowFor } from "../services/layover/LayoverDecisionStore.js";
 import { COHORT_SESSIONS, COHORT_WINDOW, resolvedSteps, sessionIdOf, travellerIdOf } from "./fixtures/layoverStoredCohortSpec.js";
@@ -1091,6 +1092,128 @@ export const replayStoredComputations = (rows: any[]) => {
       assert.equal(r.status, 1);
       assert.deepEqual(r.json.comparison.failed, [{ row: handleOf(two[0]!), engine: "candidate", error: "decision failed" }]);
       assert.doesNotMatch(r.text + JSON.stringify(r.json) + readFileSync(path.join(audit, "audit.json"), "utf8"), /cannot read|private\/place/);
+    }));
+  });
+
+  describe("a version pair with two rule sets, split at the deployment boundary", { concurrency: 3 }, () => {
+    const TWO_RULES: Pair = ["2026.09.22-1", "2026.10.06-1"];
+    const listed = (ruleSet: 1 | 2) => HISTORICAL_ENGINES.filter((e) => e.engineVersion === TWO_RULES[0] && e.feasibilityVersion === TWO_RULES[1] && e.ruleSet === ruleSet).map((e) => e.source);
+    const pairRows = ordered([...ROWS].map((r) => writtenBy(r, TWO_RULES)));
+    const times = [...new Set(pairRows.map((r) => r.computed_at))];
+    const mid = times[Math.floor(times.length / 2)]!, prior = times[Math.floor(times.length / 2) - 1]!;
+    const boundary = (over: Record<string, unknown> = {}): DeploymentBoundary => ({
+      format: "rumazi.layover.deployment-boundary/1", record: marker, confirmedBy: marker, engineVersion: TWO_RULES[0], feasibilityVersion: TWO_RULES[1],
+      before: { lastServedAt: prior, sources: listed(1).slice(0, 1) }, after: { firstServedAt: mid, sources: listed(2).slice(0, 1) }, noOverlap: true, noRollback: true, ...over,
+    } as DeploymentBoundary);
+
+    it("a record that leaves any doubt about who served is refused", () => {
+      assert.deepEqual(boundaryProblems(boundary()), []);
+      const b = boundary();
+      for (const [name, over] of Object.entries({
+        overlap: { noOverlap: false }, rollback: { noRollback: false }, unsaid: { noRollback: undefined }, extra: { note: "x" }, unsourced: { record: "" }, unconfirmed: { confirmedBy: " " },
+        crossed: { before: { ...b.before, lastServedAt: mid }, after: { ...b.after, firstServedAt: prior } }, touching: { before: { ...b.before, lastServedAt: mid } },
+        dayOnly: { after: { ...b.after, firstServedAt: "2026-10-10" } }, noSuchDay: { before: { ...b.before, lastServedAt: "2026-02-30T00:00:00Z" } },
+        noBuild: { before: { ...b.before, sources: [] } }, unknownBuild: { before: { ...b.before, sources: ["0".repeat(64)] } }, mixedBuilds: { before: { ...b.before, sources: [listed(1)[0], listed(2)[0]] } },
+        sameRules: { after: { ...b.after, sources: b.before.sources } }, otherPair: { feasibilityVersion: "2026.10.04-1" },
+      })) assert.ok(boundaryProblems(boundary(over)).length > 0, name);
+      assert.ok(boundaryProblems(null).length > 0);
+    });
+
+    it("every row goes to exactly one side, and a row at the boundary refuses the split", () => {
+      const original = frozenOf(pairRows), before = stableJson(original), split = splitCohort(original, boundary());
+      assert.ok(split.ok);
+      assert.deepEqual([...split.before.rows, ...split.after.rows].map((e) => e.sha256).sort(), original.rows.map((e) => e.sha256).sort());
+      assert.ok(split.before.rows.every((e) => e.row.computed_at < mid) && split.after.rows.every((e) => e.row.computed_at >= mid));
+      for (const f of [split.before, split.after]) assert.deepEqual(verifyFrozenCohort(f), []);
+      assert.equal(new Set([original.cohortSha256, split.before.cohortSha256, split.after.cohortSha256]).size, 3);
+      assert.equal(stableJson(original), before, "the original is untouched");
+      assert.deepEqual(splitCohort(original, boundary()), split, "deterministic");
+      const early = new Date(Date.parse(prior) - 1).toISOString();
+      assert.equal(sideOf(boundary({ before: { lastServedAt: early, sources: listed(1) } }), prior), null);
+      assert.equal(splitCohort(original, boundary({ before: { lastServedAt: early, sources: listed(1) } })).ok, false, "a row while neither build served");
+      assert.equal(splitCohort(original, boundary({ before: { lastServedAt: "2030-01-01T00:00:00Z", sources: listed(1) }, after: { firstServedAt: "2030-01-02T00:00:00Z", sources: listed(2) } })).ok, false, "nothing to split");
+      assert.equal(splitCohort(split.before, boundary()).ok, false, "a part is not split again");
+    });
+
+    it("without a record, across the boundary, or with an engine the record does not name, matching rows stay blocked", () => inDirAsync(async (dir) => {
+      const owned = frozenOf(pairRows, { origin: "owner-export" }), file = evidence(dir, owned), record = evidence(dir, boundary(), "record.json"), passes = past(dir, "passes", TWO_RULES);
+      const figures = ["--expect-rows", String(owned.counts.rows), "--expect-sha256", owned.cohortSha256];
+      const split = await run(["split", "--export", file, ...figures, "--deployment-record", record, "--out-before", path.join(dir, "b.json"), "--out-after", path.join(dir, "a.json")], { dir });
+      assert.equal(split.status, 0, split.text);
+      assert.equal(readFileSync(file, "utf8"), stableJson(owned));
+      const b = JSON.parse(readFileSync(path.join(dir, "b.json"), "utf8"));
+      const [none, spans, wrong, again, doubtful] = await Promise.all([
+        run(["--export", file, ...figures, "--require-replay-all", ...withEngines([passes])], { dir }),
+        run(["--export", file, ...figures, "--require-replay-all", "--deployment-record", record, ...withEngines([passes])], { dir }),
+        run(["--export", path.join(dir, "b.json"), "--expect-rows", String(b.counts.rows), "--expect-sha256", b.cohortSha256, "--require-replay-all", "--deployment-record", record, ...withEngines([passes])], { dir }),
+        run(["split", "--export", file, ...figures, "--deployment-record", record, "--out-before", path.join(dir, "new.json"), "--out-after", path.join(dir, "a.json")], { dir }),
+        run(["--export", file, ...figures, "--require-replay-all", "--deployment-record", evidence(dir, boundary({ noRollback: false }), "doubt.json"), ...withEngines([passes])], { dir }),
+      ]);
+      for (const [r, why] of [[none!, /no deployment record/], [spans!, /span the deployment boundary/], [wrong!, /not a build the record says was serving/]] as const) {
+        assert.equal(r.status, 1, r.text);
+        assert.equal(r.json.coverage.matched, r.json.coverage.rows, "every row matches: passing is not what settles it");
+        assert.match(r.json.findings.join(), why);
+        assert.equal(r.json.certification.eligible, false);
+      }
+      assert.equal(again!.status, 2);
+      assert.equal(existsSync(path.join(dir, "new.json")), false, "no half of a failed split is left behind");
+      assert.equal(doubtful!.status, 2);
+    }));
+
+    it("a part that passes is not eligible alone; both real audits together are", () => inDirAsync(async (dir) => {
+      // This tree's own rows, so that every other certification requirement is really met.
+      const own = [...new Set(ROWS.map((r) => r.computed_at))], cut = Math.floor(own.length / 2);
+      const b = boundary({ before: { lastServedAt: own[cut - 1], sources: listed(1) }, after: { firstServedAt: own[cut], sources: listed(2) } });
+      const owned = frozenOf(ROWS, { origin: "owner-export" }), split = splitCohort(owned, b);
+      assert.ok(split.ok);
+      const record = ["--deployment-record", evidence(dir, b, "record.json")];
+      const figures = (f: FrozenCohort, name: string) => ["--export", evidence(dir, f, `${name}.json`), "--expect-rows", String(f.counts.rows), "--expect-sha256", f.cohortSha256, ...record];
+      const [whole, ...parts] = await Promise.all([["whole", owned], ["before", split.before], ["after", split.after]].map(([name, f]) =>
+        run([...figures(f as FrozenCohort, name as string), "--require-replay-all", "--audit-report", path.join(dir, `${name as string}-audit`)], { dir })));
+      assert.deepEqual([whole!.status, whole!.json.certification.eligible], [0, true], whole!.text);
+      for (const r of parts) {
+        assert.equal(r.status, 0, r.text);
+        assert.equal(r.json.certification.eligible, false);
+        assert.equal(r.json.certification.blockedBy.length, 1, "being half is the only reason left");
+        assert.match(r.json.certification.blockedBy[0], /one part of a split/);
+      }
+      const both = await run(["combine", ...figures(owned, "again"), "--before-audit", path.join(dir, "before-audit"), "--after-audit", path.join(dir, "after-audit")], { dir });
+      assert.deepEqual([both.status, both.json.certification.eligible], [0, true], both.text);
+    }));
+
+    it("combined eligibility needs both parts, each finished, passing and bound to this original and record", () => inDirAsync(async (dir) => {
+      const owned = frozenOf(pairRows, { origin: "owner-export" }), b = boundary(), split = splitCohort(owned, b);
+      assert.ok(split.ok);
+      const file = evidence(dir, owned), record = evidence(dir, b, "record.json");
+      const HALF = "this cohort is one part of a split: eligibility needs both parts, through `combine`";
+      const audit = (name: string, side: "before" | "after", change: (a: any) => void = () => {}) => {
+        const n = split[side].counts.rows;
+        const a = { command: "check:layover-stored-replay", audience: "restricted", complete: true, exit: { code: 0 }, certification: { eligible: false, blockedBy: [HALF] }, coverage: { rows: n, matched: n, mismatched: 0, unreplayed: 0 },
+          engines: { supplied: [{ role: "candidate", sourceSha256: "c" }] }, restricted: { cohortSha256: split[side].cohortSha256, deploymentRecordSha256: sha256(stableJson(b)) } };
+        change(a);
+        mkdirSync(path.join(dir, name)); writeFileSync(path.join(dir, name, "audit.json"), JSON.stringify(a));
+        return path.join(dir, name);
+      };
+      const before = audit("before", "before"), after = audit("after", "after");
+      const combine = (x: string, y: string) => run(["combine", "--export", file, "--expect-rows", String(owned.counts.rows), "--expect-sha256", owned.cohortSha256, "--deployment-record", record, "--before-audit", x, "--after-audit", y], { dir });
+      const cases: Array<[string, string, number]> = [
+        [before, after, 0],
+        [before, audit("failed", "after", (a) => { a.exit.code = 1; }), 1],
+        [before, audit("mismatch", "after", (a) => { a.coverage.matched -= 1; a.coverage.mismatched = 1; }), 1],
+        [before, audit("othertool", "after", (a) => { a.engines.supplied[0].sourceSha256 = "d"; }), 1],
+        [before, audit("onecompared", "after", (a) => { a.comparison = {}; }), 1],
+        [before, before, 2],
+        [before, audit("stopped", "after", (a) => { a.complete = false; }), 2],
+        [before, audit("preflight", "after", (a) => { delete a.coverage; }), 2],
+        [before, audit("otherrecord", "after", (a) => { a.restricted.deploymentRecordSha256 = "0"; }), 2],
+      ];
+      for (let i = 0; i < cases.length; i += 3) await Promise.all(cases.slice(i, i + 3).map(async ([x, y, code]) => {
+        const r = await combine(x, y);
+        assert.equal(r.status, code, `${path.basename(y)}: ${r.text}`);
+        assert.equal(r.json.certification.eligible, code === 0, path.basename(y));
+      }));
+      const blocked = await combine(before, audit("unreviewed", "after", (a) => { a.certification.blockedBy.push("an open reason"); }));
+      assert.deepEqual(blocked.json.certification, { eligible: false, blockedBy: ["an open reason"] }, "a part's own reason carries over");
     }));
   });
 
