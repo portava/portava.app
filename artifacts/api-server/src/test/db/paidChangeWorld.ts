@@ -120,6 +120,19 @@ class Worker {
   async stop(): Promise<void> { this.child.kill("SIGKILL"); await this.exited; }
 }
 
+// A long suite can outlive the first departure. Keep one origin per trip
+// so later days and reschedules stay relative to the same point in time.
+export function tripTimeOrigin(now: () => number) {
+  const origins = new Map<string, number>();
+  return (trip: string) => {
+    const existing = origins.get(trip);
+    if (existing !== undefined) return existing;
+    const origin = now();
+    origins.set(trip, origin);
+    return origin;
+  };
+}
+
 export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; payoutsOff?: boolean } = {}) {
   const name = `paid_change_${process.pid}_${randomUUID().slice(0, 8)}`;
   const urlFor = (db: string) => LOCAL_DB_URL.replace(/\/[^/?]*(\?.*)?$/, `/${db}$1`);
@@ -170,8 +183,8 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   const place = async (title: string) => one<string>(
     "INSERT INTO public.places(name,normalized_name,city) VALUES($1,lower($1),'Lisbon') RETURNING id", [title]);
   const home = await place("Synthetic lodging");
-  const t0 = Number(await one<string>("SELECT floor(extract(epoch FROM statement_timestamp()))::bigint"));
   const clock = () => Math.floor(Date.now() / 1000);
+  const originFor = tripTimeOrigin(clock);
 
   // ── the outside world ────────────────────────────────────────────────────
   const processor: FakePaymentProvider = opts.processor ?? createFakePaymentProvider();
@@ -211,6 +224,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   /** One day: its own trail, places, route and device session. `offer` replaces whatever is current on it. */
   async function day(title: string, opts: { currency: string; hour: number; budget: number; crew: readonly Person[]; trip?: string }) {
     const trip = opts.trip ?? shared;
+    const t0 = originFor(trip);
     if (!trips.includes(trip)) trips.push(trip);
     const stopPlaces = [await place(`${title} activity`), await place(`${title} viewpoint`)];
     const trail = await one<string>(
@@ -534,7 +548,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   async function choice(b: Booking, who: Person, instruction?: string) {
     const r = await b.read(who), desked = desk.bookings.get(keyOf(b.locator));
     return { payer: who, approval: { payment: r.payment_approved, attendance: r.attendance_approved, amount: Number(r.my_amount), currency: r.currency, generation: r.generation },
-      limit: { budget: r.my_facts?.budget_minor, reserve: r.my_facts?.reserve_minor }, quoted: { line: b.locator.line, price: b.price, start: b.start - t0, occurrence: b.service.occurrence, passengers: b.crew },
+      limit: { budget: r.my_facts?.budget_minor, reserve: r.my_facts?.reserve_minor }, quoted: { line: b.locator.line, price: b.price, start: b.start - originFor(b.locator.trip), occurrence: b.service.occurrence, passengers: b.crew },
       receipt: desked ? { booking: desked.booking, receipt: desked.receipt, billing: { ...desked.billing, shares: Object.fromEntries(Object.entries(desked.billing.shares).map(([k, v]) => [person(k), v])) } } : null,
       processor: instruction ? await standing(instruction) : null };
   }
