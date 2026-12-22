@@ -8,15 +8,16 @@ interface Props {
   isRestricted: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  onDismiss?: () => void;
   loading?: boolean;
   failed?: boolean;
 }
 
-export function RestrictUserSheet({ visible, displayName, isRestricted, onConfirm, onCancel, loading, failed }: Props) {
+export function RestrictUserSheet({ visible, displayName, isRestricted, onConfirm, onCancel, onDismiss, loading, failed }: Props) {
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} onDismiss={onDismiss}>
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
-        <Pressable accessible={false} accessibilityViewIsModal style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+        <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
           <Text accessibilityRole="header" style={styles.title}>{isRestricted ? 'Unrestrict' : 'Restrict'} {displayName}?</Text>
           <Text style={styles.body}>
             {isRestricted
