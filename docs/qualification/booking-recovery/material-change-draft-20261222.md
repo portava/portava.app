@@ -118,7 +118,8 @@ take the functions out of use then, revoke their EXECUTE from the service role. 
 Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 14 of 14 pass. The suite
 installs the draft, rolls it back empty, installs it again, and ends with the refused rollback.
 Concurrency: two declines at once; an acceptance served after the deadline beside the sweep; a
-decline and a payment completing together, in both orders. PostgreSQL 16 comes from hosted CI.
+decline and a payment completing together, in both orders. PostgreSQL 16: not run yet. The hosted run for this
+draft starts when it is pushed.
 
 ## 7. Not done
 

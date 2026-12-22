@@ -125,9 +125,10 @@ lease lives, then closes the job), and a worker killed while its request was wit
 Concurrency in the edge and regression suites: two changes of co-hosts at once, two acceptances at
 once, an acceptance and a withdrawal at once. Each runs in sessions of its own.
 
-PostgreSQL 16: not run locally. PostGIS is not installed for 16 on this machine. The hosted database
-job runs PostgreSQL 16 (`postgis/postgis:16-3.4`) and runs every `*.db.test.ts` file; its result is to
-be added here once the branch has been pushed and has run.
+PostgreSQL 16 (hosted CI, `postgis/postgis:16-3.4`), run 51041062371 at `c464b73b8`: all four database
+shards pass with no failed or skipped test. The three new suites pass there: the edge tests and the
+regression tests in shard 4/4, the rollback suite in shard 1/4. Typecheck and static checks pass.
+The run's verdict is a failure because of two jobs that this branch does not touch and that fail the same way on both of my branches: the api-server unit suite has 5 failing tests (they name Safe Return, Telegraph conversation memory and roster files) and the mobile suite has 2 skipped tests where none is allowed. They come with release `e36764455`.
 
 The 16 implementation-dependent tests on `claude/rc-booking-decisions-pending` assert against the
 installed code with nothing loaded, so they keep failing by design until the change is installed.
@@ -167,7 +168,6 @@ the four co-host cases for admitted and unsent parties are in Codex's Roam suite
 
 ## 7. Not done
 
-- Not pushed and not run on hosted CI yet; no PostgreSQL 16 result.
 - No physical device, live coordinator or push check.
 - No registry, census or pin was updated; that is Codex's.
 - The exact deadline instant cannot be produced with the database clock. The tests set the deadline to
