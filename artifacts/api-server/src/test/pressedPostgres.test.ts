@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assertSnapshotFixturesEmpty, assertSnapshotRestorable, reusableDatabaseName, assertReusableDatabaseIdentity, assertSnapshotToolchain } from "./db/pressedSnapshot.js";
+import { resetFixtureTransaction, assertSnapshotFixturesEmpty, assertSnapshotRestorable, reusableDatabaseName, assertReusableDatabaseIdentity, assertSnapshotToolchain } from "./db/pressedSnapshot.js";
 import { Client } from 'pg';
 import { pressedPostgresServer, pressedPostgresConnection } from "./db/pressedPostgres.js";
 import { pressedMigrationOmissions, executePressedMigrationChain, pressedMigrationSql } from './db/pressedLayoverDb.js';
@@ -117,4 +117,40 @@ test('snapshot preflight names a row whose parent is gone, before anything is cl
     await db.exec('DELETE FROM terms WHERE booking_id = 1; DELETE FROM "Odd name" WHERE "Day" = 5');
     await assertSnapshotRestorable(db);
   } finally { await db.close(); }
+});
+
+test("fixture reset restarts the whole transaction after a deadlock and commits once", async () => {
+  const log: string[] = [];
+  const db = { async query(sql: string) { log.push(sql); } };
+  let attempts = 0;
+  await resetFixtureTransaction(db, async () => {
+    log.push("publications", "postgis");
+    if (++attempts === 1) throw Object.assign(new Error("deadlock"), { code: "40P01" });
+    log.push("schemas");
+  });
+  assert.deepEqual(log, ["BEGIN", "publications", "postgis", "ROLLBACK",
+    "BEGIN", "publications", "postgis", "schemas", "COMMIT"]);
+});
+
+test("fixture reset bounds deadlock retries and propagates the last failure", async () => {
+  const log: string[] = [];
+  const db = { async query(sql: string) { log.push(sql); } };
+  let attempts = 0;
+  await assert.rejects(resetFixtureTransaction(db, async () => {
+    throw Object.assign(new Error("deadlock " + ++attempts), { code: "40P01" });
+  }), /deadlock 3/);
+  assert.deepEqual(log, ["BEGIN", "ROLLBACK", "BEGIN", "ROLLBACK", "BEGIN", "ROLLBACK"]);
+});
+
+test("fixture reset never retries an unrelated error, failed rollback or uncertain commit", async () => {
+  for (const failure of ["reset", "ROLLBACK", "COMMIT"]) {
+    const log: string[] = [];
+    const error = Object.assign(new Error(failure), { code: failure === "reset" ? "42501" : "40P01" });
+    const db = { async query(sql: string) { log.push(sql); if (failure === sql) throw error; } };
+    await assert.rejects(resetFixtureTransaction(db, async () => {
+      if (failure === "reset") throw error;
+      if (failure === "ROLLBACK") throw Object.assign(new Error("deadlock"), { code: "40P01" });
+    }), (err: unknown) => err === error);
+    assert.deepEqual(log, ["BEGIN", failure === "COMMIT" ? "COMMIT" : "ROLLBACK"]);
+  }
 });
