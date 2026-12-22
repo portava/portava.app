@@ -11,7 +11,9 @@ import { processDueDeletions } from '../../lib/accountDeletionScheduler.js';
 import { interruptionHarness, nth, type Fault, type Mode, type Row } from '../helpers/accountDeletionInterruption.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
 
+import { enableSyntheticDeletion } from "../helpers/permanentDeletionRollout.js";
 describe('interrupted account deletion', { skip: PRESSED_SKIP_REASON }, () => {
+  enableSyntheticDeletion();
   let db: Awaited<ReturnType<typeof openPressedLayoverDb>>, h: ReturnType<typeof interruptionHarness>, admin: string;
   let bystander: string, untouched: Row;
   before(async () => {

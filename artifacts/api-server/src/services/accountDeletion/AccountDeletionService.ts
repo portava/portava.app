@@ -469,6 +469,13 @@ function isMissingSensingRelation(err: any): boolean {
  */
 export { LAYOVER_AUDIT_RETENTION_DAYS } from "../../lib/layoverEventPseudonymisation.js"; // defined once there, with the 3621 missing-column test this file uses
 
+// A server deployment setting, independent of the retired scheduler flag.
+// A missing or unreadable setting is never permission to start an erasure.
+export function permanentDeletionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  try { return env.ACCOUNT_PERMANENT_DELETION_ENABLED === 'true'; }
+  catch { return false; }
+}
+
 /**
  * Execute a deletion request end to end.
  *
@@ -485,11 +492,14 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   // No scheduler or stale client can begin erasure without an explicit admin
   // command against the exact deletion generation reviewed in the UI.
   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
+  if (!permanentDeletionEnabled()) return refused(PERMANENT_DELETION_PAUSED);
   try {
     const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 4 });
     const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE);
   } catch { return refused(RULES_UNAVAILABLE); }
   const hold = await accountErasureHold(sc, userId); if (hold) return refused(hold); const token = randomUUID();
+  // The readiness and hold reads can take time. Recheck before claiming.
+  if (!permanentDeletionEnabled()) return refused(PERMANENT_DELETION_PAUSED);
   let claim: { requestId: string; token: string };
   try {
     const { data, error } = await sc.rpc('claim_account_permanent_deletion', { p_actor: opts.actorId, p_user: userId, p_generation: opts.generation, p_token: token, p_reason: opts.reason, p_protocol: 1 });
@@ -1816,7 +1826,7 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 // Appended at the foot so no cited line moves.
 import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 import { identityRedactionJournal, type IdentityRedactionJournal } from './identityRedactionJournal.js';
-import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, isAbsentTable, LASTING_RECORDS, ownedIds, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
+import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, isAbsentTable, LASTING_RECORDS, ownedIds, PERMANENT_DELETION_PAUSED, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
 import { mustKeepReferences, settleVendorCopies, unresolvedReferences } from '../identityVerification/providerErasure.js';
 
 const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified, deleted_counts';

@@ -17,7 +17,7 @@ import { lit, makeBridge, type BridgeEngine } from '../db/postgrestSqlBridge.js'
 const [databaseUrl, providerUrl, name] = process.argv.slice(2) as [string, string, string];
 if (!process.send) throw new Error('erasureWorker runs only as a child of its test');
 for (const url of [databaseUrl, providerUrl]) if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname)) throw new Error('erasureWorker reaches loopback only');
-Object.assign(process.env, { IDENTITY_PROVIDER: 'stripe', STRIPE_IDENTITY_SECRET_KEY: 'sk_test_synthetic' });
+Object.assign(process.env, { ACCOUNT_PERMANENT_DELETION_ENABLED: 'true', IDENTITY_PROVIDER: 'stripe', STRIPE_IDENTITY_SECRET_KEY: 'sk_test_synthetic' });
 
 const pool = new pg.Pool({ connectionString: databaseUrl, max: 4, application_name: `erasure-worker-${name}` });
 pool.on('error', () => {});

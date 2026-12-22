@@ -47,7 +47,9 @@ const it = (name: string, run: () => Promise<void>) => test(name, { timeout: 120
 
 type ReconciliationOutcome = Awaited<ReturnType<typeof reconcileAccountDeletion>>;
 
+import { enableSyntheticDeletion } from "../helpers/permanentDeletionRollout.js";
 describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_REASON, concurrency: 4 }, () => {
+  enableSyntheticDeletion();
   let db: Awaited<ReturnType<typeof openPressedLayoverDb>>, h: ReturnType<typeof interruptionHarness>, admin: string;
   let auth: pg.Pool, providers: ErasureProviders, pool: ReturnType<typeof erasureWorkers>, folder: string;
   const idle: Worker[] = [];

@@ -478,6 +478,17 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
       assert.equal(result.status,400); assert.deepEqual(updates,[]);
     }
   });
+  it("returns a conflict for a valid request during a deletion pause without writing", async () => {
+    const updates: any[] = [];
+    setClient([], updates);
+    delete process.env.ACCOUNT_PERMANENT_DELETION_ENABLED;
+    try {
+      const { generation, reason } = PERMANENT_DELETION_TEST_OPTIONS;
+      const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation, reason });
+      assert.deepEqual([status, body.error, updates], [409, "conflict", []]);
+      assert.match(body.message, /Permanent account deletion is paused/);
+    } finally { process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = "true"; }
+  });
   it("anonymises user data and marks request completed", async () => {
     const updates: any[] = [];
     setClient([], updates);

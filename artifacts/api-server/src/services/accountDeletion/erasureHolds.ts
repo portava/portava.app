@@ -47,6 +47,7 @@ export const FILE_NAMES_UNREAD = 'file_names_unread';
 /** Not a hold either: the claim was made, its reply was lost, and it was given back. */
 export const UNSTARTED_CLAIM_RELEASED = 'Deletion authorization reply was lost before any removal; the request is ready for another reviewed attempt';
 /** Not a hold either: the database lacks what this worker needs, or did not say. */
+export const PERMANENT_DELETION_PAUSED = 'Permanent account deletion is paused';
 export const RULES_UNAVAILABLE = 'Permanent deletion reconciliation schema is unavailable';
 export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
   | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'buddy_booking' | 'trail_payment' | 'trail_payment_operator' | MediaHold;
@@ -277,6 +278,7 @@ export const RECOVERY_CLOSED = 'It had already claimed the request, so the accou
 const CONTENT_GONE = 'This attempt already erased content, so the account can no longer be recovered. The sign-in identity is still there, with everything that is only removed together with it.';
 const MAY_BE_CLAIMED = 'Its release could not be confirmed, so the request may still be held. Read the reconciliation report before another attempt.';
 const REFUSALS: Record<string, string> = {
+  [PERMANENT_DELETION_PAUSED]: 'Permanent account deletion is paused. Wait for the rollout to resume before starting another reviewed attempt.',
   [RULES_UNAVAILABLE]: 'Permanent deletion is not available on this database. The current deletion rules are not installed there, or could not be checked. Trying again helps only once they are.',
   [ERASURE_HOLD_UNREADABLE]: 'Records that could block this deletion could not be read.',
   [EARLIER_EVIDENCE_UNREADABLE]: 'What an earlier attempt could not confirm could not be read.',

@@ -2,6 +2,12 @@
 
 Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. Synthetic accounts and disposable databases only. No provider contacted. Three provisional migrations: 4397, which only grants a read, 4402, which carries [two decisions of the owner](#two-decisions-of-the-owner), and 4403, which carries the [repairs after the review of the release](#repairs-after-the-review-of-the-release). 4403 is in the release since `d62ade48a`. A second review looked at it there, see [Repairs after the review of 22 December](#repairs-after-the-review-of-22-december). Its two questions are decided, and [both stop a deletion now](#two-more-reasons-to-stop). That brings 4411, also provisional: Codex assigns the final number. It was 4410 in the first commit, a number that `4410_story_publication_receipts.sql` already uses on another branch.
 
+## Permanent deletion during rollout
+
+Keep `ACCOUNT_PERMANENT_DELETION_ENABLED` unset on every API instance during rehearsal, deployment and rollback. The service accepts only the exact string `true`. A missing, malformed or unreadable value pauses new permanent deletions. The admin endpoint returns HTTP 409 for a valid request while paused. Recovery and reconciliation of existing receipts remain available. The retired worker flag has no effect.
+
+A configuration change takes effect on each process when it receives the new environment. Drain older instances and check outstanding execution claims before database changes. A pause cannot undo a claim already taken, interrupt ongoing erasure, or control direct database calls. Do not resume deletion until the remaining holds, event history, rollback and provider checks pass. No deletion has been enabled by this change.
+
 ## Answer
 
 **Keep account deletion off.** Nothing here makes it ready to turn on. The [decisions](#decisions-for-the-owner), the [two open defects](#open-defects-outside-the-deletion) that lose a provider's copy, the [records this service cannot read](#what-the-service-cannot-check), and the [gaps that are known and not closed](#not-closed-and-needed-before-deletion-is-on) all come first.

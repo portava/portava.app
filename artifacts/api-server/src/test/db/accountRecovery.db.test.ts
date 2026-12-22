@@ -18,7 +18,9 @@ import { logger } from '../../lib/logger.js';
 import { executeAccountDeletion, reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js'; import { OBJECT_MISSING, storedKey } from '../helpers/storageAddress.js';
 
+import { enableSyntheticDeletion } from "../helpers/permanentDeletionRollout.js";
 describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
+  enableSyntheticDeletion();
   let db: Awaited<ReturnType<typeof openPressedLayoverDb>>, admin: string, adminToken: string, server: Server, base: string;
   const sessions: Client[] = [];
   before(async () => {
@@ -42,6 +44,23 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
   const restore = (s: { user: string; generation: string }, actor = s.user) => rpc('recover_deleted_account', { p_actor: actor, p_user: s.user, p_generation: s.generation, p_reason: 'Synthetic recovery proof' });
   const claim = (s: { user: string; generation: string }, actor: string | null = admin) => rpc('claim_account_permanent_deletion', { p_actor: actor, p_user: s.user, p_generation: s.generation, p_token: randomUUID(), p_reason: 'Synthetic permanent deletion proof', p_protocol: 1 });
   const state = (user: string) => db.query(`SELECT status,requested_at,recovery_generation,execution_started_at,execution_token FROM user_deletion_requests WHERE user_id='${user}'`);
+
+  it('keeps a reviewed account recoverable during a pause even on a ready database', async () => {
+    const s = await source();
+    const prior = await state(s.user);
+    assert.equal(await rpc('account_deletion_terminal_ready', { p_protocol: 4 }), true);
+    assert.equal(await rpc('account_deletion_rules_ready', {}), true);
+    assert.equal(await rpc('account_deletion_checks_ready', {}), true);
+    delete process.env.ACCOUNT_PERMANENT_DELETION_ENABLED;
+    try {
+      const response = await http('POST', `/admin/deletion-requests/${s.user}/execute`, adminToken,
+        { generation: s.generation, reason: 'Synthetic rollout pause' });
+      assert.equal(response.status, 409);
+      assert.match(String(response.body.message), /Permanent account deletion is paused/);
+      assert.deepEqual(await state(s.user), prior);
+      assert.equal((await restore(s)).ok, true);
+    } finally { process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = 'true'; }
+  });
 
   async function withMediaDelivery(run:(signed:string[])=>Promise<void>){
     const from=db.client.storage.from,getBucket=db.client.storage.getBucket,signed:string[]=[];_clearMediaAccessCache();db.client.storage.getBucket=(async(id:string)=>({data:{id,public:false},error:null})) as any;
