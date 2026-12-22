@@ -150,7 +150,7 @@ describe.each(['ios', 'android'] as const)('a menu button that disappears on %s'
     await press('Close');
     await settle();
     if (os === 'android') {
-      await act(async () => { jest.advanceTimersByTime(799); });
+      await act(async () => { jest.advanceTimersByTime(1799); });
       expect(focus).not.toHaveBeenCalled();
       await act(async () => { jest.advanceTimersByTime(1); });
     }
@@ -225,7 +225,7 @@ describe.each(['ios', 'android'] as const)('a menu button that disappears on %s'
     focus.mockClear();
     covered = true;
     await finish();
-    await wait();
+    await act(async () => { jest.advanceTimersByTime(3000); });
     expect(focus).not.toHaveBeenCalled();
     expect(announce.mock.calls).toEqual([['b blocked', { queue: true }]]);
   });

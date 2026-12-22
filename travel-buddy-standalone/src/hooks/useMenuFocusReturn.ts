@@ -1,11 +1,11 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
-import { Platform, type View } from 'react-native';
+import { AppState, Platform, type View } from 'react-native';
 import { useIsOnScreen } from './useIsOnScreen.ts';
 import { moveAccessibilityFocusTo } from '../platform/input-assistance/components/a11yFocus.ts';
 
 /** Request focus only on dismissal. A sheet or alert opened by a menu item
  * owns focus instead. Retain the ref so a recycled row cannot focus a stale node. */
-export function useMenuFocusReturn(visible: boolean, androidDelayMs = 0) {
+export function useMenuFocusReturn(visible: boolean, androidReturn?: { delayMs: number; onSchedule: () => void }) {
   const onScreen = useIsOnScreen();
   const opener = useRef<View>(null);
   const pending = useRef<RefObject<View | null> | null>(null);
@@ -25,12 +25,28 @@ export function useMenuFocusReturn(visible: boolean, androidDelayMs = 0) {
   useLayoutEffect(() => {
     if (visible) pending.current = null;
     // UIKit owns the transition until the native dismissal event.
-    else if (Platform.OS === 'android' && pending.current && androidDelayMs) {
-      // TalkBack can replace an early focus request when the dialog window disappears.
-      const timer = setTimeout(onDismiss, androidDelayMs);
-      return () => clearTimeout(timer);
+    else if (Platform.OS === 'android' && pending.current && androidReturn) {
+      // Android returns the activity window after the Modal unmounts. TalkBack
+      // then restores its own window focus, overwriting earlier requests.
+      // Start a fallback now in case the window already regained focus.
+      const finish = () => {
+        subscription.remove();
+        onDismiss();
+      };
+      androidReturn.onSchedule();
+      let timer = setTimeout(finish, androidReturn.delayMs);
+      const subscription = AppState.addEventListener('focus', () => {
+        if (!pending.current) return;
+        clearTimeout(timer);
+        androidReturn.onSchedule();
+        timer = setTimeout(finish, androidReturn.delayMs);
+      });
+      return () => {
+        clearTimeout(timer);
+        subscription.remove();
+      };
     } else if (Platform.OS !== 'ios') onDismiss();
-  }, [visible, onDismiss, androidDelayMs]);
+  }, [visible, onDismiss, androidReturn]);
   useLayoutEffect(() => () => { pending.current = null; }, []);
   return { opener, request, onDismiss, cancelReturn };
 }
