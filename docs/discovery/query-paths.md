@@ -329,6 +329,7 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | table | `trail_fare_intent_links` | `trail_fare_intent_links` | 4278 | QP-32 | Links each payment instruction to its processor intent. |
 | table | `trail_fare_observations` | `trail_fare_observations` | 4278 | QP-32 | Retains distinct observed processor snapshots so redelivery preserves the original amounts. |
 | index | `trail_fare_bookings_by_trip` | `trail_fare_bookings` | 4278 | QP-32 | Finds existing native obligations when calculating a trip budget. |
+| index | `trail_fare_instructions_by_trip` | `trail_fare_instructions` | 4395 | QP-32 | Finds payment instructions for a trip across all payers when checking cancellations and refunds. |
 | index | `trail_fare_payer_history` | `trail_fare_instructions` | 4278 | QP-32 | Pages one payer’s trip history by descending creation time and instruction ID. |
 | index | `trail_fare_single_intent` | `trail_fare_intent_links` | 4278 | QP-32 | Prevents one processor and recipient intent from being attached to multiple instructions. |
 | index | `trail_fare_bookings_quote_id_line_index_key` | `trail_fare_bookings` | 4278 | QP-32 | Enforces one native booking for a particular quote line. |
