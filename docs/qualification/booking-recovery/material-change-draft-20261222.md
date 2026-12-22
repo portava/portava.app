@@ -24,6 +24,15 @@ report row is written by it, and no provider is called.
 5. **An ordinary cancellation while an imposed change is open** counts as declining the change: a full
    refund (decided 2026-12-22, later).
 
+6. **The agreed price is kept apart from its payment** (decided 2026-12-22, later still). The booking
+   tells apart the price first agreed, the latest accepted price, a proposed price that waits for
+   consent, superseded prices, and the payment status of each. An agreed increase that was not paid is
+   never treated as collected. Finance says what is outstanding; the capture owner authorises and
+   takes the money. A higher price needs the traveller's fresh consent. A reduction the Buddy
+   authorises may apply by itself and cannot authorise a new charge. A reduction the traveller asks
+   for needs the Buddy. A service must not start while a reconfirmation or a further payment is
+   open. A stale approval or payment callback never activates a superseded price.
+
 Requirements: no duplicate refund, capture or release; the original price, the revised price, who
 initiated the change and the refund reason are kept; a failed refund stays recorded for retry and
 reconciliation; repeated changes never extend a reconfirmation deadline; concurrent expiry, decline,
@@ -32,7 +41,8 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (26 tests).
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (38 tests, all
+expected to pass; no test in it is an expected failure).
 
 Revised after Finance read the first version (section 8).
 
@@ -41,10 +51,14 @@ Revised after Finance read the first version (section 8).
 | `rab_material_changes` | one window per booking at a time: who is answerable (Buddy, platform, traveller), original and revised price, one deadline, the outcome, the cause, the refund basis and reason |
 | `rab_material_change_steps` | every change made in a window, in order, each under a key stored once |
 | `rab_material_change_open` | records a change. Opens a window, or adds to the open one without moving its deadline, or records a lower price at once |
-| `rab_material_change_answer` | the traveller accepts or declines. At or after the deadline the answer is too late |
+| `rab_material_change_answer` | the traveller accepts or declines. At or after the deadline the answer is too late. An acceptance names the step the traveller saw; if the terms moved since, it is refused (`terms_changed`) |
 | `rab_material_change_expire_due` | the sweep: closes every window that has run out |
 | trigger `zz_rab_material_change_on_cancel` on `rent_buddy_bookings` | ends the open window when the traveller cancels the ordinary way. It writes these records only; it never changes the booking or refuses the cancellation. The one object the draft adds to an installed table |
-| `rab_material_change_refund_basis` | what the payment owners read: outcome, cause, who was answerable, `full` / `difference` / `original_policy` / `none`, the two price differences |
+| `rab_material_change_payments` | the payment status of each accepted or applied price, as a history that is only added to: `pending`, `processing`, `paid`, `awaiting_finance`, `not_required`, `refund_due`, `superseded` |
+| `rab_material_change_payment` | the payment owners report on one price, each report under a key stored once. The capture owner reports an attempt, its failure and the capture; Finance confirms that nothing is owed. It works out no amount |
+| trigger `zz_rab_material_change_start_gate` on `rent_buddy_bookings` | refuses the start of a service while a change waits for its answer or a price for its payment. It reads these records only, so a booking without any is never refused. The second object the draft adds to an installed table |
+| `rab_material_change_refund_basis` | what the payment owners read, one row per decided change: outcome, cause, who was answerable, `full` / `difference` / `original_policy` / `none`, the price before, the price it is measured from, the two differences, whether the price is the latest accepted or superseded, its payment status and last report, the traveller's acceptance that covers it, and the caller's reference |
+| `rab_material_change_price_state` | one row per booking: the price first agreed, the latest accepted price and its payment status, a proposed price with its step and deadline, how many prices were superseded, and why the service cannot start |
 
 Rules, each tested:
 
@@ -56,6 +70,12 @@ Rules, each tested:
 | Traveller's own request, declined or run out | `restored`; the booking is untouched; basis `original_policy` |
 | Imposed change while the traveller's request is open | the window becomes an imposed one, on the same deadline. A later request of the traveller's does not take it back |
 | Further changes in an open window | the deadline never moves later, whoever makes them and whatever window they ask for. A direct write that moves it later is refused |
+| A higher price is accepted | payment status `pending`. The price is the latest accepted one; it is not counted as paid until the capture owner reports `paid` |
+| A new price while an earlier one is not paid | the earlier one becomes `superseded`, with what replaced it and the status it had. The new price is measured from the last price with no open payment, never from the unpaid one |
+| The booking is cancelled, by anybody | every price that still waited for its payment becomes `superseded` |
+| A report for a superseded price | activates nothing. A capture is kept as it came (`late_paid_reference`), for Finance to reconcile; anything else is refused and names the price in force |
+| An acceptance of terms that have moved since | refused; the window stays open with its deadline |
+| Start of the service with an answer or a payment open | refused (`booking_start_blocked`) |
 | The traveller cancels the ordinary way while an imposed change is open | the window ends in the cancellation's own transaction as `declined`, cause `material_change_declined`, basis `full`; nobody waits for the deadline. If the window had already run out, it is the expiry it already was |
 | The traveller cancels while their own request is open | the window ends as `restored`; the original policy applies |
 | Imposed change that is declined or runs out after the booking has started, or after it was ended in a way that is not the traveller's cancellation | nothing is cancelled or written over; outcome `needs_review`, basis `review`, cause and answerable party kept. A full basis cannot be stored for it |
@@ -141,6 +161,30 @@ unpaid higher one is none either.
 13. **A paired Roam and Buddy booking.** Nothing here is written when the Roam side of a pair ends
     because of a change. Whatever cancels the Buddy booking then has to record it in the same way.
 
+Added with the price rules of decision 6:
+
+14. **A lower price that is still above the paid one.** 40 paid, 50 accepted and not paid, lowered
+    to 45: the traveller owes 5 and never answered the 45. The record names the acceptance of 50 as
+    the consent that covers it (`consent_change_id`, `consent_minor`). That is consent to a price.
+    Whether it is enough to charge, or the traveller has to authorise the 5 again, is the capture
+    owner's rule: the owner's text says the reduction itself cannot authorise a charge.
+15. **The start time with a payment still open.** The draft refuses the start and does nothing else.
+    It does not cancel the booking and does not fall back to the paid price. What should happen then
+    is not decided. A Buddy can lower the price back to the paid one, and Finance then confirms.
+16. **Finance's confirmation holds the start.** After 40 paid, 50 not paid, back to 40, the status is
+    `awaiting_finance` and the service cannot start until Finance reports `not_required`. That report
+    has to come without a person, or bookings wait.
+17. **The reports are the payment owners' to send.** If the capture owner never reports `paid`, the
+    price stays `pending` and the start stays refused. Who calls what, and when, is in the contract
+    the three chats still have to agree.
+18. **The first price is taken as the price to measure from.** The record does not know whether it
+    was paid. Finance works that out; a reduction below it is recorded as `refund_due` either way.
+19. **A decline needs no step.** A traveller who declines refuses the change whatever it has become.
+    Only an acceptance is tied to the terms that were seen.
+20. **A no-show is not a start** and is not refused by the start rule.
+21. **Two triggers on an installed table.** Both are on `rent_buddy_bookings`. The start rule is the
+    first object of the draft that can refuse an installed action.
+
 ## 4. Expected outcomes for the payment owners
 
 Synthetic figures: a booking of 40.00, paid. Not tested here; these are the outcomes the owner's
@@ -163,9 +207,18 @@ decisions ask of the payment code, for Chat 01 and Chat 02 to implement and test
 | Booking ended by support or the Buddy with an imposed change open | `needs_review`, `review` | not decided (finding 9) |
 | A second payer's charge is under way or done | not in this draft | reconciliation; no automatic refund |
 
+Prices that follow an increase that was not paid (40.00 paid, 50.00 accepted and not paid):
+
+| Next price | Recorded | For the payment owners |
+| --- | --- | --- |
+| 55.00, accepted | latest accepted 55.00, `pending`, measured from 40.00; the 50.00 is `superseded` | 15.00 is the difference of the agreed prices; Finance says what is outstanding |
+| 45.00, applied | latest accepted 45.00, `pending`, measured from 40.00; consent: the acceptance of 50.00 | 5.00 is the difference; no refund |
+| 40.00, applied | latest accepted 40.00, `awaiting_finance` | nothing more is asked once Finance reports `not_required` |
+| 35.00, applied | latest accepted 35.00, `refund_due`, basis `difference` | 5.00 is the difference to give back, not 15.00 |
+
 ## 5. Rollback
 
-The rollback drops everything while no change is recorded. Once one is, it refuses and changes
+The rollback drops everything, the start rule included, while no change is recorded. Once one is, it refuses and changes
 nothing: a decided record is what a refund is worked out from, and an open one holds a deadline. To
 take the functions out of use then, revoke their EXECUTE from the service role. It restores no booking.
 It is its own transaction, so the refusal also stops everything when the file is fed to plain `psql`
@@ -173,15 +226,20 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 26 of 26 pass. The suite
-installs the draft, rolls it back empty, installs it again, and ends with the refused rollback.
-Concurrency: two declines at once; an acceptance served after the deadline beside the sweep; a
-decline and a payment completing together, in both orders. PostgreSQL 16: the first version (14
-tests) ran on hosted CI; this revision has not run there yet.
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 38 of 38 pass, twice.
+The suite installs the draft, rolls it back empty, installs it again, and ends with the refused
+rollback. Concurrency: two declines at once; an acceptance served after the deadline beside the
+sweep; a decline and a payment completing together, in both orders; a decline and an ordinary
+cancellation at once; two changes arriving at once; an acceptance and a start at once.
+
+PostgreSQL 16, hosted CI: the first version (14 tests) passed in run 51056066191 at `ecdd54eeb`, in
+database shard 4 of 4. All four database shards of that run passed with nothing skipped. The run's
+verdict is a failure because of two jobs this branch does not touch (the api-server unit suite and
+the standalone checks), as in the earlier runs. The 38-test version has not run there yet.
 
 ## 7. Not done
 
-- No payment, refund or Finance code, and no test of a refund.
+- No payment, refund or Finance code, no test of a refund, and no amount outstanding worked out.
 - No notice, no client, no connection to the installed change requests.
 - Changes after the start of the service.
 - Paired Roam and Buddy bookings and Trail fares.
@@ -211,3 +269,9 @@ After the capture owner's review:
 After the owner's decision on an ordinary cancellation: the draft adds a trigger to
 `rent_buddy_bookings` that ends the open window when the traveller cancels. Before, such a window
 waited for its deadline and then went to a person.
+
+After the owner's decision to keep the agreed price apart from its payment: the payment history, the
+report function, the start rule, the price-state view and the step an acceptance names were added.
+The two differences in the view are now measured from the last price with no open payment. Before,
+they were measured from the latest agreed price, so a reduction after an unpaid increase read as
+money to give back.
