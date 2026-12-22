@@ -698,6 +698,28 @@ it can: repeated, never lost.
 - N29: when that send is stopped because the alert no longer stands, the
   reason is recorded as a suppressed push attempt. For an erased notice the
   record cannot be stored and only the log line remains.
+- Follow-ups to the review of ec99d466e (branch
+  `claude/rc-notification-followups-r7`, not part of the approved c6862eb3f):
+  - N17 rest: the dispatch that is about to send under a new claim asks the
+    worker's whole stop rule (audience, left or muted conversation, the
+    alert itself), through one shared function.
+  - N28: when that dispatch cannot read what became of its lost claim or of
+    the notice, it stores a fresh early claim before it gives up, so that a
+    worker looks again.
+  - N30, first half: a worker that carries out a started handoff asks the
+    audience again with the handoff's context. NOT done, second half: a
+    producer that leaves the push to a worker still removes the handoff, so
+    that worker has no context. Keeping the handoff changes what K8.2, K8.3
+    and K8.6 expect and needs a hosted run.
+  - N31: the privacy guard marks a block that comes from a failed read of
+    the trip membership as `unreadable`, as for the Ghost Mode setting.
+  - N32: a refusal whose insert got no answer is read once more before it
+    counts as not stored.
+  - N33: a decision not to push (switch off, attention, preferences) made
+    under a claim must leave its record; if it cannot, the claim is kept for
+    a worker. NOT covered: "no push tokens" and "too old", which carry the
+    loss record's metadata.
+  - RH7: not done.
 - RELEASE CONDITION (N15): a server with an older claim rule can still delete
   the claim that a server with this rule gave way to. Older API servers and
   workers must be stopped before a server with this rule dispatches (see

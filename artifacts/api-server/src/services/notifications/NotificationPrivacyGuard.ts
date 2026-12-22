@@ -96,19 +96,20 @@ export class NotificationPrivacyGuard {
 
     // 5. Removed trip member: stop receiving trip/plan updates
     if (ctx.tripId && (ctx.category === 'trips' || ctx.category === 'plans')) {
-      const isRemoved = await this.isTripMemberRemoved(ctx.recipientId, ctx.tripId);
-      if (isRemoved) {
+      const member = await this.tripRoleOf(ctx.recipientId, ctx.tripId);
+      if (member === 'unreadable' || member === null || member === 'removed') {
         logger.info('PrivacyGuard: blocked — recipient removed from trip');
-        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'removed_from_trip', privacyLevel: 'standard' };
+        // N31: a failed read still blocks, and says that it is no decision (as for the Ghost Mode setting).
+        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'removed_from_trip', privacyLevel: 'standard', ...(member === 'unreadable' ? { unreadable: true as const } : {}) };
       }
     }
 
     // 6. Pending (invited) users: block private plan location delivery
     if (ctx.tripId && ctx.category === 'plans' && ctx.eventType === 'plan.item_added') {
-      const isPending = await this.isTripMemberPending(ctx.recipientId, ctx.tripId);
-      if (isPending) {
+      const member = await this.tripRoleOf(ctx.recipientId, ctx.tripId);
+      if (member === 'unreadable' || member === 'invited') {
         logger.info('PrivacyGuard: blocked — recipient is pending trip member');
-        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'pending_member', privacyLevel: 'sensitive' };
+        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'pending_member', privacyLevel: 'sensitive', ...(member === 'unreadable' ? { unreadable: true as const } : {}) };
       }
     }
 
@@ -147,28 +148,12 @@ export class NotificationPrivacyGuard {
     }
   }
 
-  private async isTripMemberRemoved(userId: string, tripId: string): Promise<boolean> {
-    try {
-      const { data } = await this.db
-        .from('trip_members')
-        .select('role')
-        .eq('user_id', userId)
-        .eq('trip_id', tripId)
-        .maybeSingle();
-      // No row = removed/never member; "removed" role if that exists
-      if (!data) return true;
-      return (data as any).role === 'removed';
-    } catch (err) {
-      // A throw here previously returned false -- "not removed" -- and delivered
-      // trip updates to someone who may have been removed from the trip. The
-      // resolved-error path above already yields true via `if (!data)`; this
-      // makes the thrown path agree with it instead of contradicting it.
-      logger.error('PrivacyGuard: trip-member read threw; treating as REMOVED and suppressing');
-      return true;
-    }
-  }
-
-  private async isTripMemberPending(userId: string, tripId: string): Promise<boolean> {
+  /**
+   * The recipient's role in the trip: the role, null when there is no row (removed or never a member), or
+   * 'unreadable'. A failed read used to be indistinguishable from "no row" (removed) and from "invited"; both block,
+   * as before, and the caller is now told which blocks are no decision (review of ec99d466e, N31).
+   */
+  private async tripRoleOf(userId: string, tripId: string): Promise<string | null | 'unreadable'> {
     try {
       const { data, error } = await this.db
         .from('trip_members')
@@ -177,13 +162,14 @@ export class NotificationPrivacyGuard {
         .eq('trip_id', tripId)
         .maybeSingle();
       if (error) {
-        logger.error('PrivacyGuard: pending-member read failed; treating as PENDING and suppressing');
-        return true;
+        logger.error('PrivacyGuard: trip-member read failed; suppressing');
+        return 'unreadable';
       }
-      return (data as any)?.role === 'invited';
+      if (!data) return null;
+      return String((data as { role?: unknown }).role ?? '');
     } catch (err) {
-      logger.error('PrivacyGuard: pending-member read threw; treating as PENDING and suppressing');
-      return true;
+      logger.error('PrivacyGuard: trip-member read threw; suppressing');
+      return 'unreadable';
     }
   }
 }

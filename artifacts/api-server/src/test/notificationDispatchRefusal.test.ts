@@ -18,7 +18,7 @@ type Row = Record<string, unknown>;
  * Reads answer empty unless the table is listed in `fail`; attempts are kept, and their writes can be made to fail or
  * to lose the reply; the claim can be deleted; every call is logged in order.
  */
-function fake(opts: { fail?: string[]; record?: "fails"; start?: "no-answer"; attempts?: Row[]; rowsOf?: Record<string, Row[]> } = {}) {
+function fake(opts: { fail?: string[]; record?: "fails" | "stored-reply-lost"; start?: "no-answer"; attempts?: Row[]; rowsOf?: Record<string, Row[]> } = {}) {
   const log: string[] = [];
   const claim: Row & { gone?: boolean } = { id: CLAIM.id, claim_nonce: CLAIM.nonce, status: "processing", user_id: USER, notification_id: NOTICE, payload: { early: "true" } };
   const attempts: Row[] = [...(opts.attempts ?? [])];
@@ -28,7 +28,9 @@ function fake(opts: { fail?: string[]; record?: "fails"; start?: "no-answer"; at
       log.push(`${verb} ${table}`);
       if (opts.fail?.includes(table)) return { data: null, error: { message: "unreadable", code: "XX000" } };
       if (table === "notification_delivery_attempts") {
-        if (verb === "insert") { if (opts.record === "fails") return { data: null, error: { message: "write failed", code: "XX000" } }; attempts.push({ id: `a-${attempts.length + 1}`, ...row }); return { data: [attempts.at(-1)], error: null }; }
+        if (verb === "insert") { if (opts.record === "fails") return { data: null, error: { message: "write failed", code: "XX000" } };
+          if (opts.record === "stored-reply-lost") { attempts.push({ id: `a-${attempts.length + 1}`, ...row }); return { data: null, error: { message: "socket hang up" } }; }
+          attempts.push({ id: `a-${attempts.length + 1}`, ...row }); return { data: [attempts.at(-1)], error: null }; }
         return { data: attempts.filter((a) => String(a.id) > after && eqs.every(([c, v]) => a[c] === v)), error: null };
       }
       if (table === "push_retry_queue" && verb === "delete") { claim.gone = true; return { data: [], error: null }; }
@@ -132,7 +134,7 @@ describe("a worker's refusal while it carries out a started handoff (N23), throu
   it("the refusal cannot be stored: thrown, and the claim stays for the next look", async () => {
     const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
     const f = fake({ ...hidden, record: "fails" });
-    await assert.rejects(new NotificationRouter(f.db).resumePush(notice({}), CLAIM, { senderId: SENDER }));
+    await assert.rejects(new NotificationRouter(f.db).resumePush(notice({}), CLAIM, { senderId: SENDER }), /could not be recorded/); // the named refusal, not a fault of the stand-in
     assert.deepEqual([f.claim.gone ?? false, f.attempts.length], [false, 0], f.log.join(" | "));
   });
 
@@ -141,5 +143,42 @@ describe("a worker's refusal while it carries out a started handoff (N23), throu
     const f = fake(hidden);
     await new NotificationRouter(f.db).resumePush(notice({}), CLAIM, { senderId: SENDER });
     assert.deepEqual([f.claim.gone, f.attempts.map((a) => a.status)], [true, ["suppressed"]], f.log.join(" | "));
+  });
+});
+
+describe("follow-ups to the review of ec99d466e", () => {
+  it("N32: a refusal that was stored with its reply lost counts as stored: the worker's claim ends, and it is written once", async () => {
+    const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+    const f = fake({ rowsOf: { location_preferences: [{ location_mode: "ghost" }] }, record: "stored-reply-lost" });
+    await new NotificationRouter(f.db).resumePush(notice({}), CLAIM, { senderId: SENDER });
+    assert.deepEqual([f.claim.gone, f.attempts.length], [true, 1], f.log.join(" | "));
+  });
+
+  it("N30: a worker that carries out a started handoff asks the audience again; a refusal ends the claim only once it is stored", async () => {
+    const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+    const refused = notice({ sourceType: "trips", sourceId: null }); // refused by the audience check before it reads anything
+    const stored = fake();
+    await new NotificationRouter(stored.db).resumePush(refused, CLAIM, {});
+    assert.deepEqual([stored.claim.gone, stored.attempts.map((a) => [a.status, a.error_message])], [true, [["suppressed", REFUSED_AUDIENCE]]], stored.log.join(" | "));
+    const unstored = fake({ record: "fails" });
+    await assert.rejects(new NotificationRouter(unstored.db).resumePush(refused, CLAIM, {}), /could not be recorded/);
+    assert.equal(unstored.claim.gone ?? false, false);
+    // With no handoff there is no context, and the worker's own audience check stands: nothing is asked here.
+    const bare = fake();
+    await new NotificationRouter(bare.db).resumePush(refused, CLAIM, null).catch(() => {});
+    assert.equal(bare.attempts.some((a) => a.error_message === REFUSED_AUDIENCE), false);
+  });
+
+  it("N31: the guard tells an unreadable trip membership from a decision; both still block", async () => {
+    const { NotificationPrivacyGuard } = await import("../services/notifications/NotificationPrivacyGuard.js");
+    const ctx = { recipientId: USER, category: "trips", eventType: "trip.updated", tripId: "00000000-0000-4000-8000-0000000000cc", isPushPreview: true };
+    const unread = await new NotificationPrivacyGuard(fake({ fail: ["trip_members"] }).db).sanitise("t", "b", ctx);
+    assert.deepEqual([unread.blocked, unread.blockReason, unread.unreadable], [true, "removed_from_trip", true]);
+    const noRow = await new NotificationPrivacyGuard(fake().db).sanitise("t", "b", ctx);
+    assert.deepEqual([noRow.blocked, noRow.blockReason, noRow.unreadable], [true, "removed_from_trip", undefined]);
+    const member = await new NotificationPrivacyGuard(fake({ rowsOf: { trip_members: [{ role: "member" }] } }).db).sanitise("t", "b", ctx);
+    assert.equal(member.blocked, false);
+    const invited = await new NotificationPrivacyGuard(fake({ rowsOf: { trip_members: [{ role: "invited" }] } }).db).sanitise("t", "b", { ...ctx, category: "plans", eventType: "plan.item_added" });
+    assert.deepEqual([invited.blocked, invited.blockReason, invited.unreadable], [true, "pending_member", undefined]);
   });
 });
