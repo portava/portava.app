@@ -209,7 +209,7 @@ describe("over HTTP", () => {
 
   const LISTED = { instruction: PAYMENT, trip: TRIP, request: OLD, payer: BEN, provider: "synthetic-desk", amount: 1200, currency: "USD", linked: true, over: false, capture_started_at: "2026-12-18T10:00:00Z", permission_ended_at: null,
     cancel_requested_at: null, operator_canceled_at: null, operator_case: null, release_tries: 0, release_tried_at: null, last_verified: null, carrier_answered_at: "2026-12-19T13:00:00Z", taken: false, others_unpaid: false, blocks_new_fare: false, share_waiting: true, earlier_payment: null,
-    withdrawal_paused: false, withdrawal_requested_at: null, others_withdrawing: false, case_closed_at: null, case_closed_ref: null, refund_refused: false, refund_unanswered: false, case_open: false, returned_twice: false, return_owed: 0, returned_outside: 0 };
+    withdrawal_paused: false, withdrawal_requested_at: null, others_withdrawing: false, case_closed_at: null, case_closed_ref: null, refund_refused: false, refund_unanswered: false, case_open: false, dispute_open: false, returned_twice: false, return_owed: 0, returned_outside: 0 };
   const cancel = `/admin/trail-payments/${PAYMENT}/cancel`, close = `/admin/trail-payments/${PAYMENT}/close`;
   const ENTRY = uid(90), record = `/admin/trail-payments/${PAYMENT}/returns`, correct = `/admin/trail-payments/returns/${ENTRY}/correct`, BY_HAND = { case: "CASE-1", entry: ENTRY, amount_minor: 600 };
 

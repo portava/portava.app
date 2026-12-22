@@ -10,7 +10,7 @@ const payment = z.object({
   instruction: id, trip: id, request: id, payer: id, provider: z.string(), amount: z.number().int().nonnegative().safe(), currency: z.string().regex(/^[A-Z]{3}$/),
   over: z.boolean(), taken: z.boolean(), capture_started_at: when, permission_ended_at: when, withdrawal_paused: z.boolean(), cancel_requested_at: when, operator_case: when, case_closed_ref: when,
   others_unpaid: z.boolean(), others_withdrawing: z.boolean(), blocks_new_fare: z.boolean(), refund_refused: z.boolean(), refund_unanswered: z.boolean(),
-  case_open: z.boolean(), returned_twice: z.boolean(), return_owed: z.number().int().nonnegative().safe(), returned_outside: z.number().int().nonnegative().safe(),
+  case_open: z.boolean(), dispute_open: z.boolean().optional(), returned_twice: z.boolean(), return_owed: z.number().int().nonnegative().safe(), returned_outside: z.number().int().nonnegative().safe(),
   last_verified: z.object({ at: z.string(), state: z.string() }).nullable(), release_tries: z.number().int().nonnegative(),
 });
 export type OpenTrailPayment = z.infer<typeof payment>;

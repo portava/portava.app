@@ -41,6 +41,15 @@ const list = (payments: unknown[], next: string | null = null) => request.mockRe
 const posts = () => request.mock.calls.filter(([, o]) => o?.method === 'POST').map(([url, o]) => [url, JSON.parse(String(o!.body))]);
 const twice = (id: string) => act(async () => { void fireEvent.press(screen.getByTestId(id)); void fireEvent.press(screen.getByTestId(id)); });
 
+it('distinguishes an open bank dispute from missing data and a settled dispute', async () => {
+  list([{ ...paid, dispute_open: true }, { ...paid, instruction: uid(6) }, { ...paid, instruction: uid(7), dispute_open: false }]);
+  await render(<AdminTrailPaymentsScreen />);
+  await screen.findByTestId('trail-payment-' + uid(5));
+  expect(screen.getByText(/A bank dispute is open/)).toBeTruthy();
+  expect(screen.getByText(/Bank dispute status is unavailable/)).toBeTruthy();
+  expect(screen.getAllByText(/Record only money already returned/)).toHaveLength(2);
+});
+
 it('says why each payment is listed', async () => {
   list([started, paid, { ...started, instruction: uid(6), capture_started_at: null, withdrawal_paused: true }, { ...paid, instruction: uid(7), others_unpaid: false, blocks_new_fare: true, refund_refused: true, refund_unanswered: true },
     { ...started, instruction: uid(8), capture_started_at: null, permission_ended_at: '2026-12-22T10:00:00Z', over: true }, { ...paid, instruction: uid(9), others_unpaid: false, others_withdrawing: true, case_closed_ref: 'CASE-3' }]);
@@ -52,7 +61,7 @@ it('says why each payment is listed', async () => {
     'The permission ended, and the hold is not confirmed as released', 'The trip, the review or its terms have ended, so it cannot be charged any more']) expect(screen.getByText(text)).toBeTruthy();
   expect([screen.getAllByText('Ask to cancel').length, screen.getAllByText('Close case').length]).toEqual([3, 2]);
   expect(screen.queryByTestId('trail-payment-act-' + uid(9))).toBeNull();
-  expect(screen.getAllByText(/^Close the case before you send this money back yourself\./)).toHaveLength(1);
+  expect(screen.getAllByText(/^The refund may still go through\./)).toHaveLength(1);
 });
 
 it('closes the case of a paid one once, under a reference, and reads the list again', async () => {

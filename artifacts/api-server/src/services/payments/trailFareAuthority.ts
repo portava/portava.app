@@ -287,7 +287,7 @@ const openPayment=z.object({instruction:id,trip:id,request:id,payer:id,provider:
   last_verified:z.object({at:z.string(),state:z.string()}).nullable(),carrier_answered_at:z.string(),taken:z.boolean(),others_unpaid:z.boolean(),blocks_new_fare:z.boolean(),
   withdrawal_paused:z.boolean(),withdrawal_requested_at:z.string().nullable(),others_withdrawing:z.boolean(),case_closed_at:z.string().nullable(),case_closed_ref:z.string().nullable(),
   refund_refused:z.boolean(),refund_unanswered:z.boolean(),share_waiting:z.boolean(),earlier_payment:earlierPayment,
-  case_open:z.boolean(),returned_twice:z.boolean(),return_owed:n,returned_outside:n});
+  case_open:z.boolean(),dispute_open:z.boolean(),returned_twice:z.boolean(),return_owed:n,returned_outside:n});
 /** For operators: payments without an outcome, and those that were taken and have to be settled, fifty at a time. */
 export async function openFarePayments(after:string|null) {
   const payments=z.array(openPayment).parse(await rpc('trail_fare_open_payments',{after_id:after}));

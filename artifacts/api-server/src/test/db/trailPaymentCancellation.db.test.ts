@@ -1437,7 +1437,9 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     for (const [state, minute, refunded] of [["needs_response", 1, 0], ["won", 2, 1200]] as const) {
       const said = await w.one<any>("SELECT public.trail_record_fare_dispute('fake',$1)", [{ disputeRef, intentRef, recipientRef: null, state, amount: { amountMinor: 1200, currency: "USD" }, updatedAt: new Date(Date.UTC(2026, 11, 19, 1, minute)).toISOString(), postsLoss: true }]);
       assert.equal(said.state, state);
-      await triesAgain(f.ids.ben!); await other.call("tick"); await w.deliver(other);
+      await triesAgain(f.ids.ben!);
+      assert.equal((await f.listed("ben"))?.dispute_open, state !== "won", "the operator sees the latest dispute before the retry");
+      await other.call("tick"); await w.deliver(other);
       assert.deepEqual([state, (await w.standing(f.ids.ben!))!.refunded, (await f.listed("ben"))?.refund_unanswered ?? false], [state, refunded, !refunded]);
     }
   });

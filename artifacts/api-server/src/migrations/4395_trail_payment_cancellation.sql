@@ -808,6 +808,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
   'carrier_answered_at',coalesce(g.carrier_said_at,g.created_at),'taken',public.trail_fare_settled(g.id),'others_unpaid',due.now ? 'others_unpaid','blocks_new_fare',public.trail_fare_blocks_new(g.id),
   'withdrawal_paused',public.trail_fare_paused(g.id),'withdrawal_requested_at',g.withdrawal_requested_at,'others_withdrawing',public.trail_fare_others_withdrawing(g.id),
   'case_closed_at',g.case_closed_at,'case_closed_ref',g.case_closed_ref,'refund_refused',due.now ? 'refunds_refused','refund_unanswered',due.now ? 'refunds_unanswered',
+  -- Use the same final-state ordering as the fare budget. A won or lost dispute supersedes older open reports.
+  'dispute_open',EXISTS (SELECT FROM (
+    SELECT DISTINCT ON (d.processor,d.dispute) d.state FROM public.trail_fare_disputes d WHERE d.instruction=g.id
+    ORDER BY d.processor,d.dispute,d.state_rank DESC,(d.state='lost') DESC,d.provider_time DESC
+  ) latest WHERE latest.state IN ('needs_response','under_review')),
   'case_open',public.trail_fare_open_case(g.id),'returned_twice',due.now ? 'returned_twice','return_owed',public.trail_fare_return_owed(g.id),'returned_outside',public.trail_fare_returned_outside(g.id),
   'share_waiting',public.trail_fare_share_waiting(g.payer,g.quote_id,g.line_index),'earlier_payment',public.trail_fare_earlier(g.payer,g.quote_id,g.activity))
  FROM public.trail_fare_instructions g LEFT JOIN public.trail_fare_intent_links l ON l.instruction=g.id

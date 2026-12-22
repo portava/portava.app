@@ -104,8 +104,8 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
         <View style={a.card}>
           <Text style={a.meta}>Asking to cancel ends a payment that has no outcome yet. It counts as cancelled only when the card processor confirms it.</Text>
           <Text style={a.meta}>Closing a case takes a paid one off this list, unless money still has to go back. It moves no money, refunds nobody and allows no new charge. It comes back when something else has to be settled.</Text>
-          <Text style={a.meta}>Close the case before you send money back yourself. While a refund was just asked for, the case cannot be closed: do not send the money then.</Text>
-          <Text style={a.meta}>Record the money after you sent it. From then on it is not refunded again, and nobody waits for it any more. Closing a case does not record it.</Text>
+          <Text style={a.meta}>Check the processor and the bank dispute status before returning money. If either outcome is uncertain, pause and reconcile the payment.</Text>
+          <Text style={a.meta}>Record any money already returned before closing the case. Closing alone does not record a return or prevent a late refund.</Text>
         </View>
         {said && <Text style={said.failed ? a.formError : a.notice} accessibilityRole={said.failed ? 'alert' : undefined} accessibilityLiveRegion="polite" testID="trail-payment-said">{said.text}</Text>}
         {data.state === 'loading' && <AdminLoading testID="trail-payments-loading" />}
@@ -117,6 +117,11 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
             <View key={row.instruction} style={a.card} testID={`trail-payment-${row.instruction}`}>
               <Text style={a.cardTitle}>{row.provider} · {row.currency} {displayAmount(row.amount, row.currency)}</Text>
               {reasonsOf(row).map(why => <Text key={why} style={a.formError}>{why}</Text>)}
+              {row.taken && row.dispute_open !== false && (
+                <Text style={a.formError} accessibilityRole="alert">
+                  {row.dispute_open ? 'A bank dispute is open.' : 'Bank dispute status is unavailable.'} Check with the processor before sending money. Record only money already returned.
+                </Text>
+              )}
               {row.return_owed > 0 && <Text style={a.meta}>{stillOwed(row.return_owed, row.currency)}</Text>}
               {row.returned_outside > 0 && <Text style={a.meta}>{row.currency} {displayAmount(row.returned_outside, row.currency)} is on record as sent back by hand.</Text>}
               <Text style={a.mono} selectable>Payment {row.instruction}</Text>
@@ -124,7 +129,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
               <Text style={a.mono} selectable>Payer {row.payer}</Text>
               <Text style={a.meta}>{row.last_verified ? `The processor last said “${row.last_verified.state.replace(/_/g, ' ')}”, ${new Date(row.last_verified.at).toLocaleString()}` : 'The processor has not confirmed this payment yet'}
                 {row.release_tries ? ` · Release tried ${row.release_tries} times` : ''}</Text>
-              {row.taken && row.refund_unanswered && <Text style={a.meta}>Close the case before you send this money back yourself. Until then the refund is sent again automatically. After closing, wait a few minutes and check at the card processor whether it went through.</Text>}
+              {row.taken && row.refund_unanswered && <Text style={a.meta}>The refund may still go through. Do not send another payment while the outcome is unknown, even after closing the case.</Text>}
               {!!row.case_closed_ref && <Text style={a.meta}>Closed before, case {row.case_closed_ref}</Text>}
               {!!row.operator_case && <Text style={a.meta}>A cancellation was asked for before, case {row.operator_case}</Text>}
               <TextInput style={a.input} accessibilityLabel="Case reference" placeholder="Case reference, for example CASE-123" autoCapitalize="none" autoCorrect={false} value={reference} editable={!busy}
