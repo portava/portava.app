@@ -7,6 +7,7 @@
  * worker then puts the row back without sending and without using an attempt.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { logger } from "./logger.js";
 
 /** A read that failed before anything was sent. The row goes back without using up an attempt. */
 export class RetryCheckUnreadable extends Error {}
@@ -42,6 +43,32 @@ export async function currentPushAddresses(db: SupabaseClient, userId: string): 
   if (profile.error && found.length === 0) throw new RetryCheckUnreadable("push retry: profile address unreadable");
   found.push((profile.data as { expo_push_token?: unknown } | null)?.expo_push_token);
   return [...new Set(found.filter((t): t is string => typeof t === "string" && t.length > 0))];
+}
+
+/**
+ * The device rows of several people, for the pushes sent without the router (waitlist offer and withdrawal; 47-item
+ * check, D33-2: they used only the profile's copy, which holds the last phone to register and is emptied when that one
+ * is removed). Null when the registry cannot be read: the caller then has the profile copy only, as before.
+ */
+export async function deviceAddressesOf(db: SupabaseClient, userIds: string[]): Promise<Map<string, string[]> | null> {
+  const out = new Map<string, string[]>();
+  if (!userIds.length) return out;
+  try {
+    const { data, error } = await db.from("notification_devices").select("user_id, push_token").in("user_id", userIds);
+    if (error || !Array.isArray(data)) return null;
+    for (const d of data as Array<{ user_id?: unknown; push_token?: unknown }>) {
+      if (typeof d.user_id !== "string" || typeof d.push_token !== "string" || !d.push_token) continue;
+      out.set(d.user_id, [...new Set([...(out.get(d.user_id) ?? []), d.push_token])]);
+    }
+    return out;
+  } catch { return null; }
+}
+
+/** One person's device rows plus the profile's copy the caller has read. An unreadable registry is logged and leaves that copy. */
+export async function everyPushAddressOf(db: SupabaseClient, userId: string, profileCopy: unknown): Promise<string[]> {
+  const devices = await deviceAddressesOf(db, [userId]);
+  if (!devices) logger.warn({ userId }, "push: device registry unreadable, only the profile's push address is used");
+  return [...new Set([...(devices?.get(userId) ?? []), profileCopy].filter((t): t is string => typeof t === "string" && t.length > 0))];
 }
 
 /** The help request itself (SAFETY_ALERT_EVENT in safetyNotifications.ts; a test pins that they agree). The ALL CLEAR is a different event. */
@@ -258,12 +285,22 @@ const EVENT_PUSH_NEEDS: Readonly<Record<string, "cancelled" | "not_cancelled">> 
  * are ended when the event is gone or cancelled, "cancelled" when the event is not cancelled
  * any more. Null to send, also for every other push. Unreadable throws.
  */
-export async function eventNoLongerStands(db: SupabaseClient, data: { type?: unknown; eventId?: unknown } | undefined): Promise<string | null> {
+export const OFFER_NO_LONGER_STANDS = "the waitlist offer behind this push no longer stands";
+export async function eventNoLongerStands(db: SupabaseClient, data: { type?: unknown; eventId?: unknown } | undefined, userId?: string, nowMs: number = Date.now()): Promise<string | null> {
   const needs = typeof data?.type === "string" && Object.hasOwn(EVENT_PUSH_NEEDS, data.type) ? EVENT_PUSH_NEEDS[data.type] : undefined;
   if (!needs || typeof data?.eventId !== "string" || !data.eventId) return null;
   const { data: row, error } = await db.from("events").select("state").eq("id", data.eventId).maybeSingle();
   if (error) throw new RetryCheckUnreadable("push retry: the event could not be read");
   const state = (row as { state?: unknown } | null)?.state;
   if (!row) return EVENT_NO_LONGER_STANDS;
-  return (state === "cancelled") === (needs === "cancelled") ? null : EVENT_NO_LONGER_STANDS;
+  if ((state === "cancelled") !== (needs === "cancelled")) return EVENT_NO_LONGER_STANDS;
+  // "A spot opened up" promises 24 hours to accept (47-item check, D33-3): the recipient's own offer is read too. Accepted,
+  // left, withdrawn or run out ends the retry; an unreadable row keeps it queued.
+  if (data.type === "event_waitlist_offer" && userId) {
+    const offer = await db.from("event_waitlist").select("offer_expires_at").eq("event_id", data.eventId).eq("user_id", userId).maybeSingle();
+    if (offer.error) throw new RetryCheckUnreadable("push retry: the waitlist offer could not be read");
+    const until = (offer.data as { offer_expires_at?: unknown } | null)?.offer_expires_at;
+    if (typeof until !== "string" || !(Date.parse(until) > nowMs)) return OFFER_NO_LONGER_STANDS;
+  }
+  return null;
 }

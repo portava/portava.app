@@ -1277,7 +1277,7 @@ export class PushRetryQueue {
       }
 
       if (!noticeId) {
-        const over = await eventNoLongerStands(this.db, payload?.data as { type?: unknown; eventId?: unknown } | undefined);
+        const over = await eventNoLongerStands(this.db, payload?.data as { type?: unknown; eventId?: unknown } | undefined, item.user_id, Date.parse(getNow()));
         if (over) { await end("failed", prevAttemptCount, over); return; }
       }
       const notice = await getNotice();

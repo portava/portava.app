@@ -215,7 +215,7 @@ import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
 import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js";
 import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile, isOwnStoredRef, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { COHOST_COVER_ACTION } from "../lib/sharedCover.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
-import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
+import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { everyPushAddressOf } from "../lib/pushRetrySafety.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
   recordTrustEvent,
@@ -718,10 +718,10 @@ async function promoteNextWaitlisted(sc: any, eventId: string, req?: any): Promi
     .select("expo_push_token")
     .eq("id", userId)
     .maybeSingle(); if (profileErr) req?.log?.warn?.({ err: profileErr, eventId, userId }, "waitlist promotion: push token unreadable — the offer stands, its push was not sent");
-  if ((profile as any)?.expo_push_token) {
+  const offerTokens = await everyPushAddressOf(sc, userId, (profile as any)?.expo_push_token); if (offerTokens.length) { // every phone of theirs, not only the last to register (D33-2)
     await sendPushWithRetry(
       sc,
-      { userId, tokens: [(profile as any).expo_push_token] },
+      { userId, tokens: offerTokens },
       { title: "A spot opened up!", body: "You're next on the waitlist. You have 24 hours to accept.", data: { type: "event_waitlist_offer", eventId, actionUrl: `/event/${eventId}` } },
     );
   }

@@ -59,6 +59,8 @@ interface WorldOpts {
   ev?: Record<string, any>;
   rsvps?: Record<string, any>[];
   waitlist?: Record<string, any>[];
+  /** W1's rows in notification_devices (none by default). */
+  w1Devices?: string[];
   /** W1's push token on profiles (absent by default). */
   w1Token?: string | null;
   /** The push-token read (profiles.select("expo_push_token")) resolves an error. */
@@ -99,6 +101,7 @@ function world(o: WorldOpts = {}): { spec: FakeClientSpec; client: any; writes: 
       event_roles: [], blocks: [], event_reports: [], event_attendee_states: [], identity_verifications: [],
       event_rsvps: o.rsvps ?? [{ event_id: EVENT, user_id: VIEWER, status: "going" }],
       event_waitlist: o.waitlist ?? [queueRow(W1, 1), queueRow(W2, 2)],
+      notification_devices: (o.w1Devices ?? []).map((push_token) => ({ user_id: W1, push_token })),
       profiles: people.map((id) => ({ id, handle: `h${id.slice(0, 4)}`, name: "N", date_of_birth: "1990-06-15", location_country: "US", verified: true,
         expo_push_token: id === W1 ? (o.w1Token ?? null) : null })),
     },
@@ -292,6 +295,16 @@ describe("wave 5 follow-up B — a held seat and a told offer", () => {
     assert.equal(pushes[0][0].to, W1_TOKEN); assert.equal(pushes[0][0].title, "A spot opened up!");
     assert.equal(pushes[0][0].data?.actionUrl, `/event/${EVENT}`, `the push does not open the event: ${JSON.stringify(pushes[0][0])}`);
     assert.equal(inAppRows(w.writes).length, 1);
+  });
+  it("ON4b the offer push goes to every phone of the holder, also when the profile's address was cleared (D33-2)", async () => {
+    const OLD = "ExponentPushToken[w1-old-phone]";
+    world({ w1Token: W1_TOKEN, w1Devices: [OLD, W1_TOKEN] }); let r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(pushes.flat().map((m: any) => m.to).sort(), [OLD, W1_TOKEN].sort(), "both phones, each once");
+    pushes.length = 0;
+    world({ w1Token: null, w1Devices: [OLD] }); r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(pushes.flat().map((m: any) => m.to), [OLD], "the phone that is still registered");
   });
   it("ON5 POST /leave promotes → the in-app row tells W1 there too (every route promoter shares it)", async () => {
     const w = world({ w1Token: null }); const r = await req("t-viewer", "POST", `/events/${EVENT}/leave`, {});

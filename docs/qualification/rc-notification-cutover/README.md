@@ -650,6 +650,19 @@ each such pass, until a worker looks at them (then all but one or two go).
 With N4 a dead dispatch's started handoff is resumed up to two minutes later
 than before.
 
+#### Waitlist offer pushes (47-item check, D33-2 and D33-3)
+
+- The offer push ("A spot opened up!") and the withdrawal push used only the
+  profile's copy of the push address: the last phone to register, and nothing
+  once that phone was removed. Both now go to every device row of the holder
+  plus that copy. The withdrawal push still drops an address that is not
+  registered to the holder. If the device registry cannot be read, the
+  profile's copy alone is used, as before, and that is logged.
+  `pushOfferWithdrawals` returns the number of messages, so two for a holder
+  with two phones.
+- A retry of the offer push reads the recipient's waitlist row and ends
+  unless the offer still runs. An unreadable row keeps the retry queued.
+
 ### Where the alarm is logged
 
 One log line containing `ALARM`, for a push in the categories `safety` or
