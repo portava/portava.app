@@ -13,6 +13,14 @@
 -- provider_cancel_owed); this is the same rule where no route can skip it.
 --
 -- The test for "can still be captured" is openAttempts.ts `mayStillBeTaken`, term for term.
+--
+-- It also refuses a new attempt for a booking that has been paid: an earlier attempt holds captured
+-- money or is in one of checkout's paid states (checkout.ts PAID_STATES), also after a full refund.
+-- Checkout answers already_paid or waits for reconciliation there. The error carries the name the
+-- one-capture rehearsal uses for the same fact, so callers see one name whichever rule answers first.
+--
+-- On INSERT only: a late capture, refund or dispute of an attempt that exists is an UPDATE and is
+-- never refused here, so money the provider took can always be recorded.
 
 CREATE FUNCTION public.rab_attempt_may_still_be_taken(p public.rent_buddy_booking_payments) RETURNS boolean
  LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,public AS $taken$
@@ -30,6 +38,12 @@ BEGIN
             WHERE p.booking_id=NEW.booking_id AND p.id<>NEW.id AND public.rab_attempt_may_still_be_taken(p))
  THEN RAISE EXCEPTION 'earlier_payment_outcome_required'
    USING HINT='An earlier attempt for this booking can still be captured. End it at the provider, or read its outcome, first.';
+ END IF;
+ IF EXISTS (SELECT FROM public.rent_buddy_booking_payments p
+            WHERE p.booking_id=NEW.booking_id AND p.id<>NEW.id
+              AND (p.amount_captured_minor>0 OR p.state IN ('succeeded','partially_refunded','refunded','disputed','reversed')))
+ THEN RAISE EXCEPTION 'booking_already_captured'
+   USING HINT='An earlier attempt for this booking was paid. A booking is paid for once.';
  END IF;
  RETURN NEW;
 END $open$;

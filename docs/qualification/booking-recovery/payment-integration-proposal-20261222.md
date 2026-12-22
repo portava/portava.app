@@ -85,11 +85,13 @@ intent or is still `creating`. Checkout already resumes such an attempt or answe
 `provider_cancel_owed`. The proposal applies the same rule to every insert, so no route and no SQL
 can skip it.
 
-The proposal alone, on the release as it is (five tests): it installs without the rehearsal; a second
+The proposal alone, on the release as it is (six tests): it installs without the rehearsal; a second
 attempt is refused while the first is open and the first's late confirmation is stored on the first;
 a second attempt is taken once the provider has ended the first; two first attempts at once leave
-one. Its limit: once the first attempt is captured it says nothing, so a further attempt for a paid
-booking is still stored. That is the one-capture question, not this rule's.
+one; a paid booking takes no further attempt, charged or only opened, also after a full refund
+(`booking_already_captured`, as checkout answers `already_paid` or waits for reconciliation); and
+money the provider took on an attempt that exists is always recorded, because the rule acts on INSERT
+only. The paid-booking part was added on Finance's suggestion after its review.
 
 Compatibility, for Chat 1 to confirm:
 
@@ -214,7 +216,7 @@ Local PostgreSQL 17.11 with PostGIS, a disposable cluster, each suite in its own
 | --- | --- | --- |
 | `bookingCaptureOutcomeProposal.db.test.ts`, rehearsal as it is | 4 | 4 pass (one documents the gap) |
 | `bookingCaptureOutcomeProposal.db.test.ts`, with the proposal, rollback and second install | 7 | 7 pass |
-| `bookingCaptureOutcomeProposal.db.test.ts`, the proposal alone on the release | 5 | 5 pass (one documents its limit) |
+| `bookingCaptureOutcomeProposal.db.test.ts`, the proposal alone on the release | 6 | 6 pass |
 | `bookingCaptureRehearsal.db.test.ts` (Codex, unchanged) | 5 | 5 pass |
 
 PostgreSQL 16: not run locally, because PostGIS is not installed for 16 on this machine. The hosted

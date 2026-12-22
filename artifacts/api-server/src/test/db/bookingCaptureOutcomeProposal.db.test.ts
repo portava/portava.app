@@ -240,11 +240,27 @@ describe("PROPOSED, alone on the release as it is: no new attempt while an earli
     assert.equal((await c.rows(a)).length, 1);
   });
 
-  it("LIMIT: it says nothing once the first attempt is captured, so a further attempt is still stored on the release as it is", async () => {
+  it("a paid booking takes no further attempt, charged or only opened, also after a full refund", async () => {
     const { a, op } = await c.confirmed();
     assert.equal(await a.charge(`paid-${op}`), "charged");
-    // Not this rule's case: no attempt is open. Whether a paid booking may be charged again is the one-capture question.
-    assert.equal(await a.charge(`again-${op}`, r.service, 0, 2), "charged");
-    assert.deepEqual((await c.rows(a)).map((p) => [p.no, p.captured]), [[1, 4000], [2, 4000]]);
+    const PAID = { raised: "booking_already_captured" };
+    assert.deepEqual(await a.charge(`again-${op}`, r.service, 0, 2), PAID);
+    assert.deepEqual(await c.open(a, `again-${op}`, 2), PAID);
+    // Refunded in full, as the payment store records it. Checkout refuses a new attempt here too.
+    await w.root.all(`UPDATE ${PAYMENTS} SET state='refunded',amount_refunded_minor=amount_captured_minor WHERE booking_id=$1`, [a.booking]);
+    assert.deepEqual(await c.open(a, `after-refund-${op}`, 2), PAID);
+    assert.deepEqual((await c.rows(a)).map((p) => [p.no, p.state, p.captured]), [[1, "refunded", 4000]]);
+  });
+
+  it("money the provider took on an attempt that exists is always recorded, whatever else the booking holds", async () => {
+    // Two open attempts cannot arise under the rule, so the second is written with the rule's trigger off, as a duplicate from before it would be.
+    const { a, op } = await c.confirmed();
+    assert.equal(await c.open(a, `first-${op}`, 1), "opened");
+    await w.root.all(`ALTER TABLE ${PAYMENTS} DISABLE TRIGGER rab_one_open_attempt`);
+    try { assert.equal(await c.open(a, `second-${op}`, 2), "opened"); }
+    finally { await w.root.all(`ALTER TABLE ${PAYMENTS} ENABLE TRIGGER rab_one_open_attempt`); }
+    assert.deepEqual(await c.lands(a, 2), [{ no: 2 }]);
+    assert.deepEqual(await c.lands(a, 1), [{ no: 1 }]);
+    assert.deepEqual((await c.rows(a)).map((p) => [p.no, p.state, p.captured]), [[1, "succeeded", 4000], [2, "succeeded", 4000]]);
   });
 });
