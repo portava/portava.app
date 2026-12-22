@@ -8,7 +8,15 @@ case "$URL" in postgresql://postgres@127.0.0.1:*) ;; *) echo "suite: only a loca
 mkdir -p "$OUT"; TAP=$OUT/$ARM.tap
 FENCE=src/test/db/trailWithdrawalFence.db.test.ts; STOPS=src/test/db/trailPaidInterruptions.db.test.ts; CANCEL=src/test/db/trailPaymentCancellation.db.test.ts
 export LOCAL_DB_URL=$URL PAID_CHANGE_EVIDENCE=$OUT/$ARM SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy
-run() { set +e; (cd "$API" && node --import tsx/esm --test --test-concurrency=2 --test-timeout=900000 --test-reporter=tap "$@") > "$TAP" 2>&1; rc=$?; set -e; }
+run() {
+  # Keep the complete TAP artifact and stream case names even if a later
+  # case stalls and the runner times out before the artifact upload.
+  set +e
+  (cd "$API" && node --import tsx/esm --test --test-concurrency=2 --test-timeout=900000 --test-reporter=tap "$@") 2>&1 |
+    tee "$TAP" | awk '/^ *(# Subtest: |(not )?ok [0-9]+ - )/ { print; fflush() }'
+  rc=$? # pipefail preserves a failing runner or an incomplete evidence file
+  set -e
+}
 count() { awk -v k="# $1" 'index($0, k " ") == 1 { print $3 }' "$TAP"; }
 fail() { echo "::error::$ARM: $1"; grep -E '^ *(not ok|# (pass|fail|skipped|todo))|^ +[+-] |error:' "$TAP" | head -60; exit 1; }
 
@@ -38,4 +46,3 @@ case "$ARM" in
     echo "$ARM: $(count pass) passed, 0 failed, 0 skipped" ;;
   *) echo "suite: unknown arm $ARM" >&2; exit 2 ;;
 esac
-grep -E '^ *(not ok|ok) ' "$TAP"
