@@ -625,6 +625,31 @@ Two passes at once still raise one alarm. If the mark cannot be taken off
 after the alarm, the alarm is raised again after two minutes, and so on until
 it can: repeated, never lost.
 
+#### Claims that pile up, and two pushes in one order (N3, N4)
+
+- N3: while no dispatch could start (the start call refused, or the audience
+  or text check unreadable), every recovery pass left one more claim for each
+  waiting alert: 1,210 after ten minutes with ten waiting, and they were read
+  before newer alerts. Two changes. A dispatch that could not start, for
+  certain, removes the claim it made when the notice already has another. A
+  start call with no answer at all is not "for certain" and keeps its claim.
+  And a worker that finds a claim giving way to another early claim removes
+  it when a lower one has already been put back by a worker (payload mark
+  `waited`); otherwise it puts it back with that mark. So one claim waits for
+  each alert, and it still ends the alert with its alarm if it grows too old.
+- N4: a worker read the other claims, found none, and then a recovery
+  dispatch started the handoff. The worker took the started handoff for a
+  dead dispatch's and sent as well. A handoff started less than two minutes
+  ago is now left alone: the claim is put back and looked at again.
+- An owed alarm also corrects a delivery record the first dispatch stored as
+  failed or suppressed with an interim text ("…; queued for retry"), not only
+  a pending one, and logs when the record changed meanwhile.
+
+Limits: claims left by starts whose answer never came still add up, one for
+each such pass, until a worker looks at them (then all but one or two go).
+With N4 a dead dispatch's started handoff is resumed up to two minutes later
+than before.
+
 ### Where the alarm is logged
 
 One log line containing `ALARM`, for a push in the categories `safety` or

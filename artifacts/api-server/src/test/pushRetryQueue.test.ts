@@ -6185,15 +6185,17 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
       });
       return run;
     };
-    const attempts = (run: ReturnType<typeof life>) => run.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => [c.patch.status, c.patch.error_message, c.filters.status]);
+    const attempts = (run: ReturnType<typeof life>) => run.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts" && c.filters.status === "pending").map((c) => [c.patch.status, c.patch.error_message, c.filters.status]);
     const found = left(120);
     await new PushRetryQueue(found.db as never).processQueue();
     assert.deepEqual([found.alarms.length, found.alarms[0]!.outcome, found.sends.length], [1, "undelivered", 0]);
     assert.match(found.alarmTexts[0]!, /ALARM .* a later pass does/);
     assert.deepEqual(attempts(found), [["failed", "push provider refused the request (HTTP 403)", "pending"]], "only an attempt that is still pending is written");
+    // And a second write for an attempt the first dispatch stored with an interim text (its filter is checked against PostgreSQL in K7).
+    assert.equal(found.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts" && c.filters.status !== "pending").length, 1);
     assert.equal((found.item.payload as { alarmOwed?: boolean }).alarmOwed, undefined);
     // The attempt reads as a lost safety alert, as the one a living worker writes does (decision J's record).
-    assert.deepEqual(found.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => (c.patch.metadata as { operationalFailure?: boolean }).operationalFailure), [true]);
+    assert.deepEqual(found.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => (c.patch.metadata as { operationalFailure?: boolean }).operationalFailure), [true, true]); // the pending write and the interim one
     await new PushRetryQueue(found.db as never).processQueue();
     assert.equal(found.alarms.length, 1, "reported once");
 

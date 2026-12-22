@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationPrivacyGuard } from "./NotificationPrivacyGuard.js";
 import { noticeAudienceAllowed } from "./noticeAudience.js";
-import { NotificationRouter } from "./NotificationRouter.js";
+import { DispatchNotStarted, NotificationRouter } from "./NotificationRouter.js";
 import { rowToDto, type CreateNotificationInput, type NotificationRow } from "./NotificationService.js";
 import { RealtimeActivityService } from "./RealtimeActivityService.js";
 import type { StartedDispatch } from "../../lib/pushRetryQueue.js";
@@ -26,20 +26,27 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
   try {
     const router = new NotificationRouter(db);
     await router.route(notice, async () => {
-      const allowed = await stillAllowed(db, notice, context);
-      const safe = await new NotificationPrivacyGuard(db).sanitise(notice.title, notice.body, {
-        recipientId: notice.userId, category: notice.category, eventType: notice.eventType,
-        senderId: context.senderId, tripId: context.tripId, isLiveShare: context.isLiveShare, isPushPreview: true,
-      });
+      // Nothing has been started while these two are read: a failure here is "not started" for certain (N3).
+      let allowed: boolean; let safe: Awaited<ReturnType<NotificationPrivacyGuard["sanitise"]>>;
+      try {
+        allowed = await stillAllowed(db, notice, context);
+        safe = await new NotificationPrivacyGuard(db).sanitise(notice.title, notice.body, {
+          recipientId: notice.userId, category: notice.category, eventType: notice.eventType,
+          senderId: context.senderId, tripId: context.tripId, isLiveShare: context.isLiveShare, isPushPreview: true,
+        });
+      } catch (err) { throw new DispatchNotStarted("the audience or the text could not be checked", { cause: err }); }
       const args = {
         p_notification_id: notice.id, p_recipient_id: notice.userId, p_claim_id: claim, p_blocked: !allowed || safe.blocked,
       };
       // Only an unknown result permits one retry using the identical claim.
       // A negative acknowledgement is final, even on the first attempt.
-      const claimOnce = async (): Promise<boolean | null> => {
+      // "refused": the database answered with an error of its own (an SQLSTATE or a PostgREST code). The call is one
+      // transaction, so nothing was started. No answer at all stays unknown: it may have been stored.
+      const claimOnce = async (): Promise<boolean | null | "refused"> => {
         try {
           const { data, error } = await db.rpc("notification_dispatch_start", args);
-          return !error && typeof data === "boolean" ? data : null;
+          if (error) return typeof (error as { code?: unknown }).code === "string" && /^([0-9A-Z]{5}|PGRST\d+)$/.test((error as { code: string }).code) ? "refused" : null;
+          return typeof data === "boolean" ? data : null;
         } catch {
           return null;
         }
@@ -47,6 +54,7 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
       // A worker told to stop makes no new claim: the row stays unstarted for the next worker.
       if (stopping()) return false;
       const claimed = (await claimOnce()) ?? (await claimOnce());
+      if (claimed === "refused") throw new DispatchNotStarted("the start call was refused by the database");
       if (claimed === null) throw new Error("Unconfirmed dispatch claim");
       if (!allowed || safe.blocked) {
         await router.recordPushRefused(notice, !allowed ? "refused at dispatch: the recipient may no longer get it" : "refused at dispatch: blocked by the privacy guard");
@@ -80,18 +88,25 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
  * started handoff is removed afterwards. Throws when the handoff cannot be read: nothing is sent
  * blind, and the worker puts the claim back.
  */
-export async function carryOutDispatch(db: SupabaseClient, notice: NotificationRow, claim: StartedDispatch, stopping: () => boolean = () => false): Promise<void> {
+export async function carryOutDispatch(db: SupabaseClient, notice: NotificationRow, claim: StartedDispatch, stopping: () => boolean = () => false, nowMs: number = Date.now()): Promise<void> {
   const handoff = await db.from("notification_dispatch_pending").select("notification_id, sender_id, trip_id, is_live_share, started_at").eq("notification_id", notice.id).limit(1);
   if (handoff.error || !Array.isArray(handoff.data)) throw new Error("Cannot read the handoff of an early claim");
   const handed = handoff.data[0] as { sender_id?: string | null; trip_id?: string | null; is_live_share?: boolean; started_at?: string | null } | undefined;
   const context = { senderId: handed?.sender_id ?? undefined, tripId: handed?.trip_id ?? undefined, isLiveShare: handed?.is_live_share ?? undefined };
   if (handed && !handed.started_at) { await dispatchStoredNotice(db, notice, context, stopping, claim); return; }
+  // Independent tests of 2026-12-22, N4: a handoff started less than the stale-claim time ago is not a dead dispatch's.
+  // A recovery dispatch that began after this worker read the other claims has it, and both used to send. Thrown: the
+  // worker puts the claim back and looks again.
+  if (handed?.started_at && nowMs - Date.parse(handed.started_at) < HANDOFF_LIVE_MS) throw new Error("The handoff of an early claim was started moments ago; its dispatch may be running");
   await new NotificationRouter(db).resumePush(notice, claim, handed ? context : null);
   if (handed) {
     const { error } = await db.from("notification_dispatch_pending").delete().eq("notification_id", notice.id).not("started_at", "is", null);
     if (error) logger.warn("A resumed dispatch could not remove its started handoff; it stays for reconciliation");
   }
 }
+
+/** A started handoff younger than this may belong to a running dispatch (the retry queue's stale-claim time). */
+const HANDOFF_LIVE_MS = 2 * 60_000;
 
 /** Notices one recovery pass hands to the router at most. The pass did this before; it is unchanged. */
 export const RECOVERY_PASS_SENDS = 20;
