@@ -6,7 +6,7 @@
  * decision is installed. The file lives on its own branch for that reason and
  * is not evidence that anything is deployed. Each test first asserts its own
  * setup, with ordinary messages, and then the decided outcome, whose message
- * starts with "DECISION n". A run in which only those messages fail shows the
+ * starts with "DECISION n" (or "DECISION CO-HOST"). A run in which only those messages fail shows the
  * gap and nothing else.
  *
  * The tests call only what exists today. They age a row by moving every
@@ -84,6 +84,58 @@ describe("owner decisions of 2026-12-22, Roam: not in the database yet", { skip:
     assert.notEqual(fresh.operation, s.operation, "DECISION 2: handing over again gave the earlier job back");
     assert.equal(await dispatch(s), "submitted");
     assert.equal((await s.durable()).requests.filter((q) => q.action === "request").length, 1);
+  });
+
+  /** The co-hosts of an outing change the way they do in the product: the host invites, the invited person accepts, the host revokes. */
+  function cohosts(s: Stop) {
+    const id = randomUUID();
+    const checkpoint = () => w.root.one<number>("SELECT checkpoint FROM public.roam_occurrences WHERE id=$1", [s.outing]);
+    const invite = async (who: string, body: Json) =>
+      r.service.one<Json>("SELECT public.roam_host_invites($1,$2,$3) v", [who, s.outing, JSON.stringify({ id, checkpoint: await checkpoint(), ...body })]);
+    const has = (who: string) => w.root.one<boolean>("SELECT $2=ANY(cohosts) FROM public.roam_occurrences WHERE id=$1", [s.outing, who]);
+    return { checkpoint, has,
+      async add(who: string) {
+        const handle = await w.root.one<string>("SELECT handle FROM public.profiles WHERE id=$1", [who]);
+        assert.equal((await invite(s.host, { action: "invite", handle })).state, "pending");
+        assert.deepEqual(await invite(who, { action: "accept" }), { state: "accepted" });
+        assert.equal(await has(who), true);
+      },
+      async remove(who: string) {
+        assert.equal((await s.hostAction("revoke_cohost", { cohostId: who, checkpoint: await checkpoint() })).outcome, "cohost_removed");
+        assert.equal(await has(who), false);
+      } };
+  }
+  /** What the co-host decision asks once the hosts changed: the earlier job requests nothing, and only everybody's new approval hands the outing over. */
+  async function approvedAgain(s: Stop, earlier: string, what: string) {
+    const outcomes: string[] = [];
+    for (let n = 0; n < 4; n++) { const v = await dispatch(s); if (v === "idle") break; outcomes.push(v); }
+    assert.equal(await s.request(), null, `DECISION CO-HOST: ${what}, and the request was made on the approval from before`);
+    assert.ok(!outcomes.includes("submitted"));
+    assert.deepEqual(await s.enqueue(), { error: "party_review_required" }, `DECISION CO-HOST: ${what}, and the booker could hand over on the approval from before`);
+    const checkpoint = await w.root.one<number>("SELECT checkpoint FROM public.roam_occurrences WHERE id=$1", [s.outing]);
+    for (const who of s.people) assert.equal((await s.action(who, "consent", { checkpoint })).myConsent, true);
+    const fresh = await s.enqueue();
+    assert.equal(fresh.state, "queued");
+    assert.notEqual(fresh.operation, earlier);
+    assert.equal(await dispatch(s), "submitted");
+    assert.equal((await s.durable()).requests.filter((q) => q.action === "request").length, 1);
+  }
+
+  it("co-host decision: a co-host who joins after the party approved ends that approval", async () => {
+    const s = await r.stop();
+    await cohosts(s).add(s.outsider);
+    await approvedAgain(s, s.operation, "a co-host joined after the party approved");
+  });
+
+  it("co-host decision: a co-host the host removes after the party approved ends that approval", async () => {
+    const s = await r.stop({ enqueue: false }), hosts = cohosts(s);
+    await hosts.add(s.outsider);
+    // The party approves the outing as it now is, with its co-host, and the booker hands it over.
+    for (const who of s.people) assert.equal((await s.action(who, "consent", { checkpoint: await hosts.checkpoint() })).myConsent, true);
+    const job = await s.enqueue();
+    assert.equal(job.state, "queued");
+    await hosts.remove(s.outsider);
+    await approvedAgain(s, job.operation, "the host removed a co-host after the party approved");
   });
 
   it("decision 4: a retry does not restart the 15 minutes", async () => {
