@@ -17,6 +17,7 @@ import {
   BOOKING_UNAVAILABLE_CODES,
   isBookingUnavailable,
   bookingErrorCopy,
+  bookingFailureCode,
   classifyBookingRefusal,
 } from '../rentABuddyBookingErrors.ts';
 
@@ -126,5 +127,26 @@ describe('bookingErrorCopy', () => {
     assert.equal(bookingErrorCopy(undefined), generic);
     assert.equal(bookingErrorCopy(''), generic);
     assert.equal(bookingErrorCopy('   '), generic);
+  });
+});
+
+describe('booking changes and saved reports', () => {
+  it('uses known guidance without displaying provider details', () => {
+    for (const code of ['booking_start_blocked', 'booking_terms_change_blocked', 'booking_addons_payment_pending',
+      'booking_addons_changed', 'booking_price_change_unrecorded', 'booking_no_show_blocked']) {
+      const copy = bookingErrorCopy(bookingFailureCode({ error: code, message: 'raw details' }, 409), 'fallback');
+      assert.doesNotMatch(copy, /fallback|raw details|_/);
+      assert.match(copy, /booking|payment|price/);
+    }
+  });
+  it('distinguishes a saved check-in or report from an unsuccessful report', () => {
+    const refusal = { error: 'booking_no_show_blocked' };
+    const copy = (flags: object) => bookingErrorCopy(bookingFailureCode({ ...refusal, ...flags }, 409));
+    assert.match(copy({ reportRecorded: true }), /report was saved/);
+    assert.match(copy({ checkinRecorded: true }), /check-in was saved/);
+    assert.doesNotMatch(copy({ reportRecorded: false }), /saved/);
+    assert.doesNotMatch(copy({ checkinRecorded: 'true' }), /saved/);
+    assert.equal(bookingFailureCode({ error: 'other', reportRecorded: true }, 409), 'other');
+    assert.equal(bookingFailureCode(null, 503), 'HTTP 503');
   });
 });
