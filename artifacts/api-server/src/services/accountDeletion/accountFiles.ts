@@ -159,12 +159,13 @@ export async function addUnwritten(sc: any, userId: string, targets: FileTargets
   return left;
 }
 
-type FileSource = { table: string; by: string; read: (sc: any) => any; order?: string; bare?: string; only?: readonly [column: string, values: readonly string[]] };
+type FileSource = { table: string; by: string; read: (sc: any) => any; order?: string; bare?: string; only?: readonly [column: string, values: readonly string[]]; since?: number };
 /** Columns that can name a file, in rows that go with the sign-in identity.
  * `by`: the column that names the person. `read`: written out for each table, so
  * the scans that read every select in the source can check it. `order`: a unique
  * column, where there is no id. `bare`: the column holds a path without its bucket.
- * `only`: the rows worth reading, by one column. */
+ * `only`: the rows worth reading, by one column. `since`: the migration that adds
+ * the table, where this service may run before it. */
 const FILE_SOURCES: readonly FileSource[] = [
   // An album and a GIF keep their files inside the message text.
   { table: 'messages', by: 'sender_id', read: sc => sc.from('messages').select('body'), only: ['msg_type', ['media_album', 'gif']] },
@@ -184,6 +185,8 @@ const FILE_SOURCES: readonly FileSource[] = [
   { table: 'memory_command_receipts', by: 'actor_user_id', read: sc => sc.from('memory_command_receipts').select('result_json'), order: 'idempotency_key' },
   // The original of a recording that was never published has no other record.
   { table: 'recording_capture_stamps', by: 'owner_id', read: sc => sc.from('recording_capture_stamps').select('storage_path'), bare: 'post-media' },
+  // The upload of a cancelled share has no Story. A published one is named by its Story.
+  { table: 'story_publication_receipts', by: 'owner_id', read: sc => sc.from('story_publication_receipts').select('upload_key'), only: ['state', ['cancelled']], since: 4410 },
 ];
 /** The same, with the names of the columns each one reads. */
 export const ACCOUNT_FILE_COLUMNS: ReadonlyArray<FileSource & { columns: readonly string[] }> = FILE_SOURCES.map(source =>

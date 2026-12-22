@@ -697,6 +697,15 @@ it can: repeated, never lost.
   a refusal: nothing is written on the claim, the handoff stays, and a later
   pass tries again. Nothing is sent while the setting is unknown. The first
   send in NotificationService still suppresses, as before.
+- N34, found while writing the database case for a worker's refusal, NOT
+  repaired and not decided: the privacy guard blocks a location or Safe
+  Return notice when the sender's `location_preferences.location_mode` is
+  `ghost`. The check constraint of that column (baseline, and migration
+  0131) allows `off`, `city_only`, `nearby`, `live_during_activity`,
+  `trusted_circle_live`, `precise` and `city`, not `ghost`. By the files in
+  this repository no row can hold the value, so the guard's Ghost Mode block
+  can only come from an unreadable read. Whether `off` (or another stored
+  value) is meant to hide the sender is a product decision.
 - The start call cannot keep answering "no" for a handoff that stays: when it
   refuses because of an attempt, a dismissal or an expiry it deletes the
   handoff in the same call (migration 4362), so the next look finds none.

@@ -174,7 +174,7 @@ function makeFakeClient(
     return obj;
   }
   return {
-    from(table: string) { return chain(table); },
+    from(table: string) { return chain(table); }, rpc: async (name: string) => ({ data: null, error: { code: "PGRST202", message: `no function ${name}: before migration 4410` } }),
     storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
     // The bearer token IS the viewer id, so one app serves every viewer.
     auth: { getUser: async (token: string) => ({ data: { user: { id: token } }, error: null }) },

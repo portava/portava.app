@@ -311,7 +311,8 @@ const dependencies: Record<string, readonly string[]> = {
   media_perspective_vantage_enabled: entityMentions,
   memory_public_feed_projection_enabled: ["memory_public_feed_scoped()"],
   push_notifications_enabled: ["notification_insert_unless_duplicate()", "push_retry_queue.claim_nonce"],
-  safe_return_enabled: [...buddyQuoteColumns, "start_reviewed_safe_return()"],
+  stories_enabled: ["publish_story()"],
+  safe_return_enabled: [...buddyQuoteColumns, "start_reviewed_safe_return()", "safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], safe_return_trusted_circle_alerts_enabled: ["safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"],
   airport_mode_enabled: [
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
@@ -350,7 +351,7 @@ const dependencies: Record<string, readonly string[]> = {
     "trip_open_return_invite()", "trail_fare_pending_payers()",
   ],
   rent_buddy_enabled: ["notification_dispatch_pending", "notification_dispatch_pending.claim_id", "notification_dispatch_pending.notification_id", "notification_dispatch_start()", // the safety alert's notice to administrators
-    "rab_accept_team_role()",
+    "rab_attach_booking_addons()", "rab_accept_team_role()",
     "rab_answer_open_request()",
     "rab_appointment_notices",
     "rab_appointment_notices.id",

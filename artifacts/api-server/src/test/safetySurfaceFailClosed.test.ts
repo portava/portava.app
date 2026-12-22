@@ -246,12 +246,9 @@ describe("safe-return: escalation must report who was NOT alerted", () => {
   }
 
   it("an unreadable safe_return_contacts yields alertsIncomplete: true, not a clean { ok: true }", async () => {
-    install({
-      rows: escalationRows(),
-      // Scoped to the CONTACTS table only. Failing safe_return_sessions too
-      // would abort at markMissed and never reach the escalation under test.
-      failOn: (ctx) => (ctx.table === "safe_return_contacts" ? READ_FAIL : null),
-    });
+    // Scoped to the CONTACTS table only. Failing safe_return_sessions too
+    // would abort at markMissed and never reach the escalation under test.
+    installStored(escalationRows(), (ctx) => (ctx.table === "safe_return_contacts" ? READ_FAIL : null));
 
     const res = await req("POST", `/api/me/safe-return/sessions/${SESSION}/trigger-missed`);
 
@@ -268,12 +265,13 @@ describe("safe-return: escalation must report who was NOT alerted", () => {
   it("a readable, genuinely empty circle is NOT reported as incomplete", async () => {
     const rows = escalationRows();
     rows.safe_return_contacts = [];
-    install({ rows });
+    installStored(rows);
 
     const res = await req("POST", `/api/me/safe-return/sessions/${SESSION}/trigger-missed`);
 
     assert.equal(res.status, 200);
     assert.equal(res.body.alerts.trustedCircle.incomplete, false);
+    assert.equal(res.body.alerts.trustedCircle.reason, undefined, "the circle was read, not skipped as a closed session");
     assert.equal(res.body.alerts.trustedCircle.attempted, 0);
   });
 });
@@ -545,3 +543,15 @@ describe("moderation: a report is still filed when a supporting read fails", () 
     );
   });
 });
+
+/**
+ * The fake records an update without applying it, so a session marked missed would still read as active, and every alert
+ * would be skipped as "the traveller has checked in since". Here a later read of the session sees the recorded update.
+ */
+function installStored(rows: NonNullable<FakeClientSpec["rows"]>, failOn: NonNullable<FakeClientSpec["failOn"]> = () => null) {
+  const updated: NonNullable<FakeClientSpec["updated"]> = {};
+  return install({ rows, updated, failOn: (ctx) => {
+    if (ctx.table === "safe_return_sessions") Object.assign(rows.safe_return_sessions![0]!, updated.safe_return_sessions?.at(-1));
+    return failOn(ctx);
+  } });
+}

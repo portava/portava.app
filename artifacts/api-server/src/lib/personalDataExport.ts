@@ -118,6 +118,7 @@ export const NOT_INCLUDED: readonly string[] = Object.freeze([
   "Photo and video files. Posts, stories, highlights and postcards list their media by link; the files themselves are not inside this download.",
   "What Compass has learned about you. Download that from Compass memory in the app; it is a separate export.",
   "Location history, safety check-ins, Rent-a-Buddy bookings and payments, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
+  "Technical receipts that stop a story from being shared twice. They hold an upload's name, a fingerprint of the request and the story's id, and are deleted with your account.",
   "Other people's data, staff notes, and who on the Portava team handled a report or appeal.",
 ]);
 

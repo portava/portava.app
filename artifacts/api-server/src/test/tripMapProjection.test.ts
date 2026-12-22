@@ -422,22 +422,18 @@ const crewTables = (o: Record<string, Row[]> = {}) => ({
 });
 
 describe("§14.1 crew presence — drawn only through the crew map's grant, over a current position (§14.4, §10.2)", () => {
-  it("an active live-share grant to the viewer over a LIVE position is a point, carrying the §10 fields", async () => {
-    install(crewTables());
-    const r = await get();
-    assert.equal(r.status, 200);
-    assert.equal(r.body.crewPresenceSummaries.status, "ok");
-    const pts = r.body.crewPresenceSummaries.items;
-    assert.equal(pts.length, 1);
-    assert.equal(pts[0].id, CREW_ID);
-    assert.equal(pts[0].kind, "crew_member");
-    assert.equal(pts[0].label, "Mai");
-    assert.ok(Math.abs(pts[0].lat - 38.7139) < 1e-9 && Math.abs(pts[0].lng + 9.1334) < 1e-9);
-    assert.equal(pts[0].meta.freshnessClass, "LIVE");
-    assert.equal(pts[0].meta.observedAt, iso(NOW - 2 * 60_000));
-    assert.equal(pts[0].meta.confidence, "HIGH");
-    assert.match(r.body.crewPresenceReading, /1 crew member\(s\) read; 1 drawn at exact coordinates/);
-    assert.equal(r.body.census.ok >= 1, true);
+  it("an active live-share grant over a LIVE position shares an area, never a point: no crew choice permits an exact pin (D42-6)", async () => {
+    for (const visibility_level of ["nearby", "neighborhood", "city_only"]) {
+      install(crewTables({ trip_crew_location_sessions: [grant({ visibility_level })] }));
+      const r = await get();
+      assert.equal(r.status, 200);
+      assert.equal(r.body.crewPresenceSummaries.status, "ok");
+      assert.deepEqual(r.body.crewPresenceSummaries.items, [], visibility_level);
+      assert.match(r.body.crewPresenceReading, /1 crew member\(s\) read; 0 drawn at exact coordinates/);
+      assert.match(r.body.crewPresenceReading, /1 under a grant with no publishable position/);
+      assert.doesNotMatch(JSON.stringify(r.body), /38\.7139|9\.1334/, "the position itself never leaves the server");
+      assert.equal(r.body.census.ok >= 1, true);
+    }
   });
 
   it("the same grant over a LAST_KNOWN position (three hours old) is summarised, not drawn — §10.2 at the projection", async () => {

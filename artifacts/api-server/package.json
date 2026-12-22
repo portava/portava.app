@@ -108,6 +108,7 @@
     "test:reported-content-native": "node scripts/run-memory-native-tests.mjs content src/test/reportedContentRemoval.native.test.ts",
     "test:reported-review-native": "node scripts/run-memory-native-tests.mjs review src/test/reportedReviewRemoval.native.test.ts",
     "test:media-translation-native": "node scripts/run-memory-native-tests.mjs media-translation src/test/mediaCaptionTranslationHardDelete.native.test.ts",
+    "test:story-publication-native": "node scripts/run-memory-native-tests.mjs story-publication src/test/storyPublication.native.test.ts",
     "test:account-media-native": "node scripts/run-memory-native-tests.mjs account-media src/test/accountDeletionMediaBoundary.native.test.ts",
     "test:media-encoding": "node scripts/run-media-encoding-tests.mjs src/test/mediaAdaptiveEncoding.real.test.ts",
     "test:memory-native": "node scripts/run-memory-native-tests.mjs all src/test/MemorySnapshot.postgres.test.ts src/test/memoryVideoSegments.postgres.test.ts src/test/memoryImportBatches.postgres.test.ts src/test/resurfacingPolicy.native.test.ts",

@@ -1,4 +1,7 @@
 # Portava Media v2 — Requirement Census
+
+> [Story recovery 4410, 2026-12-22](../qualification/story-recovery/apply-4410.md) — Story sharing adds service-only publication receipts, retry and cancellation RPCs, and encrypted per-account native recovery. Historical scores are unchanged.
+
 > **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../media/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement.
 | Field | Value |
 | --- | --- |
@@ -3670,7 +3673,7 @@ This section's moves: 14 `W → C` and 4 `N → C`. No row moved backward.
 
 ### 20.5 Production verification — stated separately, per the owner's rule
 
-**P1** — `media_canonical_enabled` is TRUE in production while migration 2250/2470's columns are absent (`artifacts/api-server/src/lib/mediaAssets.ts:15#media_canonical_enabled = TRUE`), so the schema-capability guard refuses every canonical write there. Removing it is the owner decision `docs/architecture/migration-disposition-ledger.md:154#MEDIA_CANONICAL_FLAG` (take the flag down and apply 2250, or apply 2470 under the live flag). **P2** — `media_canonical_read_enabled` is FALSE in portava-ci and absent in production (`artifacts/api-server/src/lib/media/mediaCanonicalRead.ts:162#export const MEDIA_CANONICAL_READ_FLAG`); turning it on is an operator act gated on that file's B1–B5 (2250 applied, the writer seen landing a row, a dimension sweep, coverage measured, rollback by flag). **P3** — `MEDIA_WORLD_SHELL_ENABLED` is seeded false (§14.4 F1), so no user reaches a World projection. **P4** — migrations 3320 and 3321 are applied NOWHERE; the integrator applies them to portava-ci after review, and 3321 refuses production until P1. *(Corrected in §23.2 against production's catalog: 2470's columns are present there and `media_canonical_enabled` reads FALSE, so P1 is the flag, not the schema. 3321's precondition would pass on production. 3320 and 3321 are now applied to portava-ci.)*
+**P1** — `media_canonical_enabled` is TRUE in production while migration 2250/2470's columns are absent (`artifacts/api-server/src/lib/mediaAssets.ts:15#media_canonical_enabled = TRUE`), so the schema-capability guard refuses every canonical write there. Removing it is the owner decision `docs/architecture/migration-disposition-ledger.md:157#MEDIA_CANONICAL_FLAG` (take the flag down and apply 2250, or apply 2470 under the live flag). **P2** — `media_canonical_read_enabled` is FALSE in portava-ci and absent in production (`artifacts/api-server/src/lib/media/mediaCanonicalRead.ts:162#export const MEDIA_CANONICAL_READ_FLAG`); turning it on is an operator act gated on that file's B1–B5 (2250 applied, the writer seen landing a row, a dimension sweep, coverage measured, rollback by flag). **P3** — `MEDIA_WORLD_SHELL_ENABLED` is seeded false (§14.4 F1), so no user reaches a World projection. **P4** — migrations 3320 and 3321 are applied NOWHERE; the integrator applies them to portava-ci after review, and 3321 refuses production until P1. *(Corrected in §23.2 against production's catalog: 2470's columns are present there and `media_canonical_enabled` reads FALSE, so P1 is the flag, not the schema. 3321's precondition would pass on production. 3320 and 3321 are now applied to portava-ci.)*
 
 | Row | Implementation | What keeps it out of production — RED WHEN it is realized | WHO |
 | --- | --- | --- | --- |
@@ -4884,7 +4887,7 @@ Each record is marked superseded in place, so none of the citations into it move
   The note is appended to the same line. The 09-07 text is kept as the record
   it was, so §20.5's and §23.2's citations still resolve.
 - `docs/architecture/blocker-ledger.md`, the `MEDIA_CANONICAL_FLAG` row.
-- `docs/architecture/migration-disposition-ledger.md:154#MEDIA_CANONICAL_FLAG`.
+- `docs/architecture/migration-disposition-ledger.md:157#MEDIA_CANONICAL_FLAG`.
 
 Both ledger rows now say the original condition no longer holds. What remains
 the owner's is whether to turn the canonical writer back on, which 3321

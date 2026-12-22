@@ -30,7 +30,7 @@ import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import type { StoryVisibility } from '../services/stories.ts';
 import { listMyTrips, type TripRow } from '../services/trips.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import { confirmStoryPublication, createStory, uploadStoryMedia, type CreateStoryInput, type Story } from '../services/stories.ts';
+import { cancelStoryPublication, confirmStoryPublication, createStory, uploadStoryMedia, type CreateStoryInput, type Story } from '../services/stories.ts';
 import {
   fetchStoryRetentionPolicy,
   composerRetentionLine,
@@ -212,8 +212,19 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       if (!current()) return;
       if (!item || item.id !== pending.id || item.stage !== pending.stage) { await readProgress(); return; }
       if (forget) {
+        const answer = await cancelStoryPublication(item.id, item.input, owner);
+        if (!current()) return;
+        if (!answer) {
+          setNotice('Couldn’t get a final answer, so this check is still saved. Connect and try again later.');
+          return;
+        }
         await journal.clear(item);
-        if (current()) { onClose(); onCheckLater?.(); }
+        if (!current()) return;
+        onClose();
+        if (answer === 'shared') {
+          Alert.alert('This story was shared', 'It was already posted, so there is nothing to cancel. Look for it in Your story.');
+          onCheckLater?.();
+        } else Alert.alert('Share cancelled', 'This story was not posted and won’t be. You can share the photo or video again.');
         return;
       }
       const story = await confirmStoryPublication(item.input, owner);
@@ -362,7 +373,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       await journal.save(item);
       if (!current() || !session.isCurrent()) return;
       setPending(item);
-      const result = await createStory(input, session);
+      const result = await createStory(input, session, item.id);
       if (!current() || !session.isCurrent()) return;
       if (result.ok) await published(result.story, item);
       else if (!result.uncertain) {
@@ -418,7 +429,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
 
   if (restore !== 'editor') {
     const close = () => { if (!postLockRef.current) { onClose(); if (pending) onCheckLater?.(); } };
-    const forget = () => Alert.alert('Forget this check?', 'This only removes the saved check on this device. Your story may already be shared. Check Your story before sharing again.', [
+    const forget = () => Alert.alert('Forget this check?', 'If your story wasn’t posted yet, this cancels it for good. If it was already posted, it stays up. This needs a connection.', [
       { text: 'Keep check', style: 'cancel' },
       { text: 'Forget', style: 'destructive', onPress: () => { void recover(true); } },
     ]);

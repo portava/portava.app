@@ -1,5 +1,8 @@
 # Production migration log
 
+> [Story recovery 4410, 2026-12-22](../qualification/story-recovery/apply-4410.md) — Pending only. Do not count 4410 as applied until the production receipt and postconditions are verified.
+
+
 Migrations applied to **production** (`ajrurzioarfkagpuxfnb`) during the
 autonomous pass, in the order applied. Each passed the migration safety gate:
 contents inspected, dependencies established, preconditions run, postconditions

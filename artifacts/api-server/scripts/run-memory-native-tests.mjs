@@ -155,6 +155,12 @@ const manifests = {
     reusable: true,
     expectedTests: 15,
   },
+  "story-publication": {
+    file: "src/test/storyPublication.native.test.ts",
+    suite: "Story publication receipts on PostgreSQL",
+    binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
+    expectedTests: 19,
+  },
 };
 const memoryProfiles = ["snapshot", "video", "import", "policy"];
 const eventTypes = new Set(["test:start", "test:pass", "test:fail", "test:summary"]);

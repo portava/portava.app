@@ -179,6 +179,7 @@ describe("v2 migration checks on the service client", () => {
       'rpc/trail_fare_operator_cancel','rpc/trail_fare_payer_told','rpc/trail_fare_pending_payers','rpc/trail_fare_unreleased']],
     ['4405', ['rpc/rab_open_booking_chat']],
     ['4406', ['rpc/rab_claim_ending_notices','rab_ending_notices?id=eq.x','rab_internal_holds?select=booking_id']],
+    ['4410', ['rpc/publish_story','rpc/cancel_story_publication','story_publication_receipts?select=id']],
     ['4390', ['rpc/roam_issue_last_call']],
     ['4389', ['rpc/roam_calendar']],
     ['4388', ['rpc/roam_upcoming_panel']],
@@ -984,4 +985,26 @@ describe("Memory source capability refusal", () => {
     const sc = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }), rpc: async () => { throw new Error("Never invoke the writer as a probe"); } };
     assert.equal((await probeSchemaReadiness(sc, PASSPORT_MEMORY_SOURCES)).state, "ready");
   });
+});
+
+describe("Story publication when the 4410 receipt cannot be verified", () => {
+  for (const code of ["SCHEMA_UNKNOWN", "SCHEMA_MISSING"]) {
+    it(`returns a retryable result without taking the old insert path on ${code}`, async () => {
+      const { answerPublication, cancelStoryPublication } = await import("../services/stories/storyPublication.js");
+      const service = { rpc: async () => ({ data: null, error: { code } }) };
+      const upload = { bucket: "post-media", path: "owner/upload" };
+      for (const operation of [null, "operation"]) {
+        let status = 0;
+        let body: unknown;
+        const res = {
+          status(value: number) { status = value; return this; },
+          json(value: unknown) { body = value; },
+        };
+        assert.equal(await answerPublication(res as never, service, "owner", operation, upload, {}, "id"), true);
+        assert.equal(status, 503);
+        assert.equal((body as { error: string }).error, "degraded_unavailable");
+      }
+      assert.deepEqual(await cancelStoryPublication(service, "owner", "operation", upload), { outcome: "unavailable" });
+    });
+  }
 });

@@ -1,4 +1,4 @@
-import { keychain } from '../../../components/__tests__/postcardStorageFixture.ts';
+import { checks, disk, keychain } from '../../../services/media/__tests__/storyStorageFixture.ts';
 import React from 'react';
 import { act, render, fireEvent, screen, waitFor, cleanup } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -52,7 +52,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   setDiscoveryViewerFromSession('creator');
   seedObservedOwnerSession('creator', 's');
-  jest.clearAllMocks(); mockOwner.sessionId = 's'; mockOwner.isCurrent = () => true; mockAsset = { uri: 'file:///clip.mov', type: 'video', mimeType: 'video/quicktime', duration: 4000, fileSize: 400 };
+  jest.clearAllMocks(); Object.assign(mockOwner, { ownerId: 'creator', sessionId: 's' }); mockOwner.isCurrent = () => true; mockAsset = { uri: 'file:///clip.mov', type: 'video', mimeType: 'video/quicktime', duration: 4000, fileSize: 400 };
   jest.mocked(uploadMedia).mockResolvedValue({ ok: true, url: 'post-media/creator/clip.mov', mediaType: 'video/quicktime', captureAccepted: true });
   mockPostCreate.mockResolvedValue({ ok: true, data: { id: 'post' } });
   jest.mocked(createStory).mockResolvedValue({ ok: true, story: { id: 'story' } as any });
@@ -73,7 +73,7 @@ it('offers the creator an optional stamp for a camera Story and issues only afte
  await fireEvent.press(screen.getByText('Share'));
  await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
  expect(uploadMedia).toHaveBeenCalledWith(expect.objectContaining({ uri: mockAsset.uri }), expect.objectContaining({ recording: expect.objectContaining({ uri: mockAsset.uri }) }), mockOwner);
- expect(createStory).toHaveBeenCalledWith(expect.objectContaining({ mediaUrl: 'post-media/creator/clip.mov' }), mockOwner);
+ expect(createStory).toHaveBeenCalledWith(expect.objectContaining({ mediaUrl: 'post-media/creator/clip.mov' }), mockOwner, expect.any(String));
  expect(issueRecordingStamp).toHaveBeenCalledWith(expect.any(Object), 'story', 'story');
  expect(uploadStoryMedia).not.toHaveBeenCalled();
 });
@@ -215,7 +215,7 @@ it('uses the explicitly selected crew after a failed trip read, with the same dr
   await fireEvent.press(screen.getByText('Second trip'));
   expect(screen.getByText('Second trip · 2026-12-31')).toBeTruthy();
   await fireEvent.press(screen.getByText('Share'));
-  expect(createStory).toHaveBeenCalledWith(expect.objectContaining({ visibility: 'trip_crew', tripId: 'second' }), mockOwner);
+  expect(createStory).toHaveBeenCalledWith(expect.objectContaining({ visibility: 'trip_crew', tripId: 'second' }), mockOwner, expect.any(String));
 });
 
 describe('Story confirmation after reopening', () => {
@@ -262,7 +262,7 @@ describe('Story confirmation after reopening', () => {
     expect(uploadMedia).toHaveBeenCalledTimes(1);
     expect(createStory).toHaveBeenCalledTimes(1);
     expect(posted).toHaveBeenCalledTimes(1);
-    expect(keychain.values.size).toBe(0);
+    expect(checks()).toHaveLength(0);
   });
 
   it('keeps the original checkpoint if the session ends during a status read', async () => {
@@ -275,7 +275,7 @@ describe('Story confirmation after reopening', () => {
     });
     await fireEvent.press(await screen.findByText('Check status'));
     expect(posted).not.toHaveBeenCalled();
-    expect(keychain.values.size).toBe(1);
+    expect(checks()).toHaveLength(1);
   });
 
   it('a second open editor checks the first uncertain share before uploading anything else', async () => {
@@ -290,7 +290,7 @@ describe('Story confirmation after reopening', () => {
     expect(screen.getAllByText('Check status')).toHaveLength(2);
     expect(uploadStoryMedia).toHaveBeenCalledTimes(1);
     expect(createStory).toHaveBeenCalledTimes(1);
-    expect(keychain.values.size).toBe(1);
+    expect(checks()).toHaveLength(1);
   });
 
   it('restores editing after an authoritative refusal and clears the check', async () => {
@@ -301,14 +301,14 @@ describe('Story confirmation after reopening', () => {
     await fireEvent.press(screen.getByText('Share'));
     expect(createStory).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Share')).toBeTruthy();
-    expect(keychain.values.size).toBe(0);
+    expect(checks()).toHaveLength(0);
   });
 
   it('writes the original audience before submitting and only reads after a remount', async () => {
     jest.mocked(uploadStoryMedia).mockResolvedValueOnce('post-media/creator/gallery.mov');
     let stored = false;
     jest.mocked(createStory).mockImplementationOnce(async () => {
-      stored = keychain.values.size === 1;
+      stored = checks().length === 1;
       return {ok:false,uncertain:true,message:'offline'};
     });
     const first = await render(<StoryComposer visible onClose={jest.fn()} />);
@@ -320,7 +320,7 @@ describe('Story confirmation after reopening', () => {
     expect(stored).toBe(true);
     const original = jest.mocked(createStory).mock.calls[0][0];
     expect(original).toMatchObject({closeFriendsOnly:true,hideViewerList:true});
-    expect([...keychain.values.values()][0]).not.toMatch(/file:|https?:|access_token|captureToken/);
+    expect(JSON.stringify(checks()[0])).not.toMatch(/file:|https?:|access_token|captureToken/);
     await first.unmount();
     const posted = jest.fn();
     await render(<StoryComposer visible onPosted={posted} onClose={jest.fn()} />);
@@ -330,26 +330,30 @@ describe('Story confirmation after reopening', () => {
     jest.mocked(confirmStoryPublication).mockResolvedValueOnce(null).mockResolvedValueOnce({id:'original'} as any);
     await fireEvent.press(await screen.findByText('Check status'));
     expect(posted).not.toHaveBeenCalled();
-    expect(keychain.values.size).toBe(1);
+    expect(checks()).toHaveLength(1);
     await fireEvent.press(screen.getByText('Check status'));
     expect(confirmStoryPublication).toHaveBeenCalledWith(original,mockOwner);
     expect(uploadStoryMedia).toHaveBeenCalledTimes(1);
     expect(createStory).toHaveBeenCalledTimes(1);
     expect(posted).toHaveBeenCalledTimes(1);
-    expect(keychain.values.size).toBe(0);
+    expect(checks()).toHaveLength(0);
   });
 
-  it('preserves uncertainty across a new login and never reads the old publication there', async () => {
+  it('restores the warning when the same account signs in again, and never for another account', async () => {
     await interrupt();
-    mockOwner.sessionId = 'next';
-    const next = await render(<StoryComposer visible onClose={jest.fn()} />);
+    const original = mockOwner.ownerId;
+    Object.assign(mockOwner, { ownerId: 'other', sessionId: 'other-login' });
+    const other = await render(<StoryComposer visible onClose={jest.fn()} />);
     expect(await screen.findByText('Share')).toBeTruthy();
     expect(screen.queryByText('Check status')).toBeNull();
-    expect(confirmStoryPublication).not.toHaveBeenCalled();
-    await next.unmount();
-    mockOwner.sessionId = 's';
+    await other.unmount();
+    Object.assign(mockOwner, { ownerId: original, sessionId: 'next' });
     await render(<StoryComposer visible onClose={jest.fn()} />);
     expect(await screen.findByText('Check status')).toBeTruthy();
+    expect(screen.queryByText('Share')).toBeNull();
+    // Restoring only reads the device. The server is asked after an explicit choice.
+    expect(confirmStoryPublication).not.toHaveBeenCalled();
+    expect(checks()).toHaveLength(1);
   });
 
   it('retains unreadable progress and offers a read retry before allowing a new publication', async () => {
@@ -363,7 +367,7 @@ describe('Story confirmation after reopening', () => {
   });
 
   it('does not submit if saving the pending check fails', async () => {
-    keychain.setItemAsync.mockRejectedValueOnce(new Error('locked'));
+    disk.failSql = 'INSERT';
     jest.mocked(uploadStoryMedia).mockResolvedValueOnce('post-media/creator/gallery.mov');
     await render(<StoryComposer visible onClose={jest.fn()} />);
     await fireEvent.press(screen.getByTestId('test-device-picker'));

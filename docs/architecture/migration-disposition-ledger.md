@@ -1,5 +1,8 @@
 # Migration disposition ledger
 
+> [Story recovery 4410, 2026-12-22](../qualification/story-recovery/apply-4410.md) — 4410 is pending separate approval after 4399. No hosted receipt has been verified.
+
+
 **Measured 2026-09-07.** Companion to `manual-production-migration-runbook.md`,
 which says *how* to apply. This says *whether*, and *on what evidence*.
 

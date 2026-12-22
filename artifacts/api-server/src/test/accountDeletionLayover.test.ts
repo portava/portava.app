@@ -62,6 +62,8 @@ function makeStub(opts: { fail?: Record<string, Record<string, any>> } = {}) {
           if (err) return Promise.resolve({ data: null, error: err });
           return Promise.resolve({ data: null, error: null });
         }
+        const unread = opts.fail?.[`${table}:select`];
+        if (unread) return Promise.resolve({ data: null, error: unread });
         if (q._single) return Promise.resolve({ data: null, error: null });
         return Promise.resolve({ data: [], error: null });
       },
@@ -186,6 +188,13 @@ describe("account deletion — layover (census-layover L163, OD-MAP-4)", () => {
     assert.ok(!layoverOps(c).some((o) => o.table === "layover_sessions"));
   });
 
+  it("without 4410 there are no cancelled Story shares to look up, and any other refusal is reported", async () => {
+    for (const [code, collected] of [["42P01", undefined], ["PGRST205", undefined], ["SCHEMA_MISSING", false], ["SCHEMA_UNKNOWN", false], ["42501", false]] as const) {
+      const c = makeStub({ fail: { "story_publication_receipts:select": { code, message: "synthetic" } } });
+      const out = await executeAccountDeletion(c as any, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
+      assert.equal(out.steps.find((s) => s.step === "collect_story_publication_receipts_file_paths")?.ok, collected, code);
+    }
+  });
   it("a database without 2984's crew tables (42P01) is nothing to erase there, not a failure", async () => {
     const c = makeStub({ fail: { "layover_crew_members:delete": { code: "42P01", message: "relation does not exist" } } });
     const out = await executeAccountDeletion(c as any, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);

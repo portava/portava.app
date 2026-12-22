@@ -1789,7 +1789,10 @@ async function collectNamedFiles(
   warnings: string[],
   targets: FileTargets,
 ): Promise<void> {
-  for (const { table, by, columns, read, order = "id", bare, only } of ACCOUNT_FILE_COLUMNS) {
+  for (const { table, by, columns, read, order = "id", bare, only, since } of ACCOUNT_FILE_COLUMNS) {
+    // A missing table is distinct from an unreadable or mismatched migration receipt.
+    // Leave those errors to the ordinary paged collector so deletion cannot lose a file.
+    if (since && isAbsentTable((await read(sc).eq(by, userId).limit(1))?.error)) continue;
     await pagedCollectStep(steps, warnings, { name: `collect_${table}_file_paths`, subject: table.replaceAll("_", " "), noun: "references", files: targets }, (readAll) =>
       readAll(
         () => {

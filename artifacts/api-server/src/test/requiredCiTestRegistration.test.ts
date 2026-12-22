@@ -25,10 +25,11 @@ describe("required CI test registration cannot substitute optional or missing ex
       "src/test/inputOutcomeConsent.postgres.test.ts",
       "src/test/wallOutcomeConsent.postgres.test.ts",
       "src/test/mediaEventPrivacy.postgres.test.ts",
+      "src/test/storyPublication.native.test.ts",
     ]);
   });
 
-  for (const script of ["test:memory-import-sql", "test:account-media-native", "test:media-encoding", "test:input-outcome-native", "test:wall-outcome-native", "test:media-events-native"]) {
+  for (const script of ["test:memory-import-sql", "test:account-media-native", "test:media-encoding", "test:input-outcome-native", "test:wall-outcome-native", "test:media-events-native", "test:story-publication-native"]) {
     for (const [label, change] of [
       ["missing", () => ""],
       ["filtered", (command: string) => command + " --test-only"],
@@ -36,12 +37,12 @@ describe("required CI test registration cannot substitute optional or missing ex
       ["masked failure", (command: string) => command + " || true"],
     ] as const) it(`refuses ${label} ${script}`, async () => {
       const { requiredCiTestFiles, scripts, workflow } = await load();
-      assert.throws(() => requiredCiTestFiles({ ...scripts, [script]: change(scripts[script]!) }, workflow), /Mandatory (?:account Media or encoding|signal privacy) command/);
+      assert.throws(() => requiredCiTestFiles({ ...scripts, [script]: change(scripts[script]!) }, workflow), /Mandatory (?:account Media or encoding|native) command/);
     });
   }
 
   for (const name of [
-    "Require native account media erasure suite", "Require reusable memory import SQL suite", "Cache pinned media encoding source archives",
+    "Require native Story publication receipt suite", "Require native account media erasure suite", "Require reusable memory import SQL suite", "Cache pinned media encoding source archives",
     "Build verified media encoding tools", "Require real media encoding suite",
   ]) {
     for (const [label, replace] of [
@@ -75,7 +76,7 @@ describe("required CI test registration cannot substitute optional or missing ex
   });
 
   for (const [name, predecessor] of [
-    ["Require native account media erasure suite", "Build verified PostgreSQL for native Memory tests"],
+    ["Require native Story publication receipt suite", "Require native account media erasure suite", "Build verified PostgreSQL for native Memory tests"],
     ["Build verified media encoding tools", "Cache pinned media encoding source archives"],
     ["Require real media encoding suite", "Build verified media encoding tools"],
   ]) it(`refuses ${name} before its preparation`, async () => {
@@ -181,6 +182,7 @@ describe("required CI test registration cannot substitute optional or missing ex
       "src/test/inputOutcomeConsent.postgres.test.ts",
       "src/test/wallOutcomeConsent.postgres.test.ts",
       "src/test/mediaEventPrivacy.postgres.test.ts",
+      "src/test/storyPublication.native.test.ts",
     ]);
   });
 });

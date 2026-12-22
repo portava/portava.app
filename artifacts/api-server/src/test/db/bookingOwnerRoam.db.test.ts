@@ -774,4 +774,26 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.equal(await run2, "fenced");
     await settled(t, null);
   });
+
+  it("the trip changes organizer: both approvals stand while both stay members, and end when the former organizer leaves (13.B3)", async () => {
+    const s = await r.stop(), before = await s.durable();
+    assert.equal(before.delegations, 1);
+    await w.root.all(`INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ($1,$2,'owner','accepted')
+      ON CONFLICT(trip_id,user_id) DO UPDATE SET role='owner',status='accepted'`, [s.trip, s.booker]);
+    // The two writes of an accepted handover (4291), in its order.
+    const organiser = await w.session("owner");
+    await organiser.all("BEGIN");
+    await organiser.all(`UPDATE public.trip_members SET role=CASE WHEN user_id=$2 THEN 'owner'::public.member_role ELSE 'member'::public.member_role END,
+      permissions_version=coalesce(permissions_version,0)+1,updated_at=statement_timestamp() WHERE trip_id=$1 AND user_id IN ($2,$3)`, [s.trip, s.guest, s.booker]);
+    await organiser.all("UPDATE public.trips SET owner_id=$2 WHERE id=$1", [s.trip, s.guest]);
+    await organiser.all("COMMIT");
+    const handed = await s.durable();
+    assert.deepEqual([handed.delegations, handed.consented], [before.delegations, before.consented]);
+
+    await w.root.all("UPDATE public.trip_members SET status='left' WHERE trip_id=$1 AND user_id=$2", [s.trip, s.booker]);
+    const left = await s.durable();
+    assert.deepEqual([left.delegations, left.consented], [0, [s.guest]]);
+    assert.notEqual(await (await r.worker(s)).run(), "submitted");
+    await settled(s, null);
+  });
 });

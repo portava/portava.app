@@ -1990,8 +1990,14 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     recovery.arm("claim", "lose-then-fail500", c.id);
     await control(recovery, "recover").catch(() => {});
     assert.deepEqual([queued(c.id, true), live(c.id).length], [1, 2], `the handoff is started, and the recovery pass keeps its claim: ${state(c)}`);
+    // /send answered long ago, so its answer is no sign that the producer has ended. Its last read is: it asks whether
+    // another claim answers for the push, and after that it only removes its own claim, or leaves it.
+    producer.arm("others-read", "hold", c.id);
     producer.release("claim");
     await answer;
+    await producer.reached("others-read");
+    producer.release("others-read");
+    await sleep(500);
     // The producer gives its claim up only if the recovery pass's has the lower id (N15); either way one is left.
     assert.deepEqual([got(c), live(c.id).length >= 1], [0, true], `the producer is refused; the claim with the lower id stays: ${state(c)}`);
     await laterPasses(c, "a worker carries the started handoff out once");
@@ -2010,6 +2016,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await worker.reached("claim");
     producer.release("claim");
     await answer;
+    await until(`the producer of ${c.id} to remove its handoff`, () => queued(c.id) === 0);
     assert.deepEqual([got(c), queued(c.id)], [0, 0], `the producer sent nothing and removed the handoff: ${state(c)}`);
     worker.release("claim");
     await looking;
@@ -2032,6 +2039,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual([got(c), live(c.id).length, queued(c.id, false)], [0, 1, 1], `the stopped worker keeps the claim and starts nothing: ${state(c)}`);
     producer.release("claim");
     await answer;
+    await until(`the producer of ${c.id} to remove its handoff`, () => queued(c.id) === 0);
     assert.deepEqual([got(c), queued(c.id)], [0, 0], `the producer finds its claim taken and leaves the push to a worker: ${state(c)}`);
     await laterPasses(c, "the next look sends it once");
   });
@@ -2057,14 +2065,18 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.ok(second, `the recovery pass stored its own claim: ${state(c)}`);
     producer.release("claim");
     await answer;
+    await until(`the producer of ${c.id} to remove its handoff`, () => queued(c.id) === 0);
     assert.deepEqual([got(c), queued(c.id)], [0, 0], `the producer sent nothing and removed the handoff: ${state(c)}`);
     // Each is held at the removal of its own claim, if it gets there, so that both have read before either removes.
     worker.arm("claim-end", "hold", first);
     recovery.arm("claim-end", "hold", second);
     const at = { worker: false, recovery: false };
-    const atRemoval = [worker.reached("claim-end").then(() => { at.worker = true; }, () => {}), recovery.reached("claim-end").then(() => { at.recovery = true; }, () => {})];
+    const arrivals = { worker: worker.reached("claim-end").then(() => { at.worker = true; }, () => {}), recovery: recovery.reached("claim-end").then(() => { at.recovery = true; }, () => {}) };
     worker.release("claim"); recovery.release("claim");
-    await Promise.race([Promise.all(atRemoval), sleep(4_000)]);
+    // The holder of the higher id must get to the removal of its claim: waited for by name. The other must not: it is
+    // given two seconds more to arrive wrongly.
+    await arrivals[first > second ? "worker" : "recovery"];
+    await sleep(2_000);
     // Only the holder of the higher id gets as far as removing its claim. Which one that is, is this run's chance; the
     // unit test (notificationUnsentDispatchClaim) runs both orders.
     assert.deepEqual(at, { worker: first > second, recovery: second > first }, `only the holder with the higher id removes its claim (${first} the worker's, ${second} the recovery pass's): ${state(c)}`);
@@ -2083,7 +2095,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     // read as "nobody has it", and the producer sent the dismissed alert under a new claim.
     const c = person("k8_n17");
     const producer = await startWorker("k8-n17");
-    producer.arm("upgraded", "hold", c.tokens[0]);
+    producer.arm("upgraded", "hold"); // a fresh process that makes this one dispatch: nothing else can take the arming
     const answer = send(producer, safe(c.id)).catch((err: unknown) => ({ status: 0, body: String(err) }));
     await producer.reached("upgraded");
     exec(`UPDATE public.notifications SET dismissed_at = now() WHERE user_id='${c.id}'`);
@@ -2095,8 +2107,61 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual([ended.map((r) => r.status), pushAttempts(c.id)], [["failed"], 0], `the worker ended the claim for the dismissal and stored no attempt: ${state(c)} ${JSON.stringify(ended)}`);
     producer.release("upgraded");
     await answer;
-    await sleep(500);
+    await until(`the producer of ${c.id} to end and remove its handoff`, () => queued(c.id) === 0);
     assert.equal(got(c), 0, `nothing is sent for the dismissed alert: ${state(c)}`);
+  });
+
+  // Review of ec99d466e, test point 2. In K8.7 the ended row still exists, so the producer never reaches its last
+  // question. Here the row is gone and nobody else answers for the push: the producer sends under a new claim, unless
+  // the alert no longer stands (PushRetryQueue.alertStopped; N17 rest, N18).
+  for (const fate of ["dismissed", "erased", "valid"] as const) {
+    it(`K8.8 (N17 rest, N18) a dispatch whose claim row has vanished ${fate === "valid" ? "sends the alert that still stands, once" : `sends nothing for ${fate === "dismissed" ? "a dismissed alert" : "an erased notice"}`}`, async () => {
+      const { got, state, safe, live } = k8();
+      const c = person(`k8_gone_${fate}`);
+      const producer = await startWorker(`k8-gone-${fate}`);
+      producer.arm("upgraded", "hold");
+      const answer = send(producer, safe(c.id)).catch((err: unknown) => ({ status: 0, body: String(err) }));
+      await producer.reached("upgraded");
+      assert.deepEqual([queued(c.id, true), live(c.id).length], [1, 1], `the handoff is started and the claim is held: ${state(c)}`);
+      exec(`DELETE FROM public.push_retry_queue WHERE user_id='${c.id}'`);
+      if (fate === "dismissed") exec(`UPDATE public.notifications SET dismissed_at = now() WHERE user_id='${c.id}'`);
+      if (fate === "erased") exec(`DELETE FROM public.notification_dispatch_pending WHERE recipient_id='${c.id}'; DELETE FROM public.notifications WHERE user_id='${c.id}'`);
+      producer.release("upgraded");
+      await answer;
+      if (fate === "valid") {
+        await until(`the push of ${c.id}`, () => got(c) === 1);
+        await until(`the producer of ${c.id} to remove its handoff`, () => queued(c.id) === 0);
+        await sleep(500);
+        assert.equal(got(c), 1, `one push under the new claim: ${state(c)}`);
+      } else {
+        await until(`the producer of ${c.id} to end`, () => queued(c.id) === 0);
+        await sleep(1_000);
+        assert.deepEqual([got(c), live(c.id)], [0, []], `nothing is sent and no claim is made: ${state(c)}`);
+      }
+    });
+  }
+
+  // Review of ec99d466e, test point 3 (N20 and N23 at the worker). A dead dispatch left a STARTED handoff with a sender.
+  // The worker that carries it out asks the privacy guard again. The guard's block by a readable setting cannot be set
+  // up here: the database does not allow the value the guard looks for (see the README, N34). The unreadable setting can.
+  it("K8.9 (N20 at the worker) a worker that cannot read the sender's Ghost Mode setting sends nothing and keeps claim and handoff; once it can, the alert is sent once", async () => {
+    const { got, state, pass, safe, stale, live } = k8();
+    const c = person("k8_ghost_unread"); const sender = person("k8_ghost_sender");
+    const victim = await startWorker("k8-ghost-victim");
+    victim.arm("claim", "die-after");
+    void send(victim, { ...safe(c.id), senderId: sender.id }).catch(() => {});
+    await victim.reached("claim"); await victim.exited;
+    assert.deepEqual([queued(c.id, true), live(c.id).length, got(c)], [1, 1, 0], `the dead dispatch left a started handoff and its claim: ${state(c)}`);
+    exec(`UPDATE public.notification_dispatch_pending SET started_at = started_at - interval '3 minutes' WHERE recipient_id='${c.id}'`);
+    stale(c.id);
+    const worker = await startWorker("k8-ghost-worker");
+    worker.arm("ghost-read", "fail500-all", sender.id);
+    await pass(worker, Date.now() + 1_000).catch(() => {});
+    assert.deepEqual([got(c), live(c.id).length, queued(c.id, true), pushAttempts(c.id)], [0, 1, 1, 0], `nothing sent, nothing recorded, claim and started handoff kept: ${state(c)}`);
+    worker.arm("ghost-read", "off");
+    const from = Date.now();
+    for (const minutes of [3, 6, 10]) { stale(c.id); await pass(worker, from + minutes * 60_000); }
+    assert.deepEqual([got(c), live(c.id), queued(c.id)], [1, [], 0], `with the setting readable the alert is sent once, and claim and handoff end: ${state(c)}`);
   });
 
   // N4, the rest. A worker has looked at the other claims of a dead dispatch's notice and found none. A recovery pass then

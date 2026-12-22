@@ -4270,8 +4270,8 @@ scenario or replay test existed.
   **tampered** snapshot fails to verify (`:149#snapshot`); RLS hides a private
   trip and its events from a non-member (`:163#RLS`).
 - A CI job runs it on a `postgis/postgis:16-3.4` service container
-  (`.github/workflows/ci.yml:936#api-server-local-db:`); the verdict job requires
-  it (`.github/workflows/ci.yml:1813-1822#ci-verdict:`). The same files sit in the ordinary `test` list and skip there without a
+  (`.github/workflows/ci.yml:946#api-server-local-db:`); the verdict job requires
+  it (`.github/workflows/ci.yml:1823-1832#ci-verdict:`). The same files sit in the ordinary `test` list and skip there without a
   database, exactly as `tripKernelLive.test.ts` skips without credentials.
 
 **What it does not prove.** Drift. `docs/ci/BOOTSTRAP.md` §1's argument
@@ -5090,7 +5090,7 @@ re-derives and cites rather than argues.
   `server/trips/readRoutes/tripMapProjection.ts:456#transport_endpoint`); a layer is one status,
   so `safetyLogisticsReading` on the response says which half was assembled
   (`server/trips/readRoutes/tripMapProjection.ts:402#safetyLogisticsReading`;
-  `src/test/tripMapProjection.test.ts:581#guards,`). One layer has no producer
+  `src/test/tripMapProjection.test.ts:577#guards,`). One layer has no producer
   now: crew presence summaries.
 - **§20.2 the two deferred steps** — `close_operational_decision_tasks` is
   actionable when pending tasks exist and the service issues
@@ -6473,7 +6473,7 @@ production flag (`0041:63`).
   plan. Rolled back and re-applied twice on the fresh replica; the 2779
   and 2795 suites 11 / 11, every database suite on it green.
 - **Pinned.** The projection suite grows five cases
-  (`src/test/tripMapProjection.test.ts:477#crewPresencePoints refuses a coordinate over a non-current class`),
+  (`src/test/tripMapProjection.test.ts:473#crewPresencePoints refuses a coordinate over a non-current class`),
   the readiness suite four pure and two route assertions
   (`src/test/tripReadiness.test.ts:1048#§8 readiness explained, never scored`),
   the client two node suites and four jest suites (the pin, the crew card,
@@ -6813,7 +6813,7 @@ share a suffix — was found by the compiler and fixed by hand
   (`test/tripsCensusRederivation.test.ts:200#is imported AND invoked in index.ts — since §61`);
   the mount tests pin the moved routers
   (`test/tripCommandsEndpoint.test.ts:113#tripCommandsRouter from`,
-  `test/tripMapProjection.test.ts:568#tripMapProjectionRouter from`).
+  `test/tripMapProjection.test.ts:564#tripMapProjectionRouter from`).
 - **TR439 — `src/features/trips/`, six concerns, real files.** `crew/`
   gained the five crew components, the presence card and the presence and
   crew-location API clients (10 files, 3 suites); `map/` the map model, the
@@ -11527,7 +11527,7 @@ Measured on branch `claude/wave4-build-20261017` against the working tree, 2026-
 
 | row | was | now | evidence |
 | --- | --- | --- | --- |
-| TR255 Layer: stage | W | **C** | **Its last stated reason is false, and the gap behind it is closed.** §68's ledger held TR255 at W on one line, *"2760 `trip_stages` is in portava-ci and in no other database — apply 2760 + 2764"*. Both are in the production-applied ledger (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `:323#2764_trip_kernel_stage_family`), as the trips wave-5 section records for TR78. There was a second gap, which that section named and did not fix: the layer read only `place_id`, so every stage the product issues (city-anchored, by TripStructureComposer) was absent from it. It now resolves both anchors. A place stage is unchanged. A city stage is drawn at its city's centre and says it is coarse (`artifacts/api-server/src/test/tripMapProjection.test.ts:661#a city-anchored stage is drawn at its canonical city`). Every stage that cannot be drawn is listed with its reason (`artifacts/api-server/src/test/tripMapProjection.test.ts:674#never fabricates a position`), and the route is pinned to select `city_id`, because this file's fake returns whole rows. TR254–TR262 grade §14.1's projection contract, not a geographic renderer. TR259 and TR260 are C on the same footing, and the projection's consumer is TripMapLayersCard. |
+| TR255 Layer: stage | W | **C** | **Its last stated reason is false, and the gap behind it is closed.** §68's ledger held TR255 at W on one line, *"2760 `trip_stages` is in portava-ci and in no other database — apply 2760 + 2764"*. Both are in the production-applied ledger (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `:323#2764_trip_kernel_stage_family`), as the trips wave-5 section records for TR78. There was a second gap, which that section named and did not fix: the layer read only `place_id`, so every stage the product issues (city-anchored, by TripStructureComposer) was absent from it. It now resolves both anchors. A place stage is unchanged. A city stage is drawn at its city's centre and says it is coarse (`artifacts/api-server/src/test/tripMapProjection.test.ts:657#a city-anchored stage is drawn at its canonical city`). Every stage that cannot be drawn is listed with its reason (`artifacts/api-server/src/test/tripMapProjection.test.ts:670#never fabricates a position`), and the route is pinned to select `city_id`, because this file's fake returns whole rows. TR254–TR262 grade §14.1's projection contract, not a geographic renderer. TR259 and TR260 are C on the same footing, and the projection's consumer is TripMapLayersCard. |
 
 ### Tests and mutation proofs, run for this section on 2026-10-17
 

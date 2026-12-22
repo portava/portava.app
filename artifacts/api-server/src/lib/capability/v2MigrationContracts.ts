@@ -176,6 +176,7 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4403_account_deletion_open_ends.sql", "7932d5102dde23b63fd9c6413ca5e5ab0dc954fbe35ffff280523a5ce782ff9d", ["account_deletion_checks_ready()", "account_deletion_files_unconfirmed", "account_deletion_receipt_checks", "account_trail_payment_open()", "close_account_deletion_receipt()", "forget_settled_identity_requests()", "identity_redaction_requests", "open_account_deletion_receipts()"]],
   ["4405_rab_booking_chat.sql", "29c99705696747c0b2678af3e9d019ef3e62b657bf3a698fb8e565d42ce69e1f", ["rab_open_booking_chat()"]],
   ["4406_rab_discreet_endings.sql", "061db7a49467f68718eb9219f5ed8ec6909327a73336fa627c0e45df70040c43", ["rab_claim_ending_notices()", "rab_ending_notices", "rab_internal_holds"]],
+  ["4410_story_publication_receipts.sql", "483aca39c615cfc6bba2f7aaaafa0e78ff75d3c9c53d7593fafee1ff2cdcae3e", ["cancel_story_publication()", "publish_story()", "story_publication_receipts"]],
   ["4412_rab_attach_booking_addons.sql", "46bc67c1b2e2ba0f63eecdef353da91042dbaba6d23bc028e801973ddba253ff", ["rab_attach_booking_addons()"]],
   ["4413_safe_return_missed_alerts.sql", "2277915332bb8aaf0c6f83f2b3f233fd07e7ed542e1f402c00e4b8a2d41160f2", ["safe_return_pending_alerts"]],
 ];

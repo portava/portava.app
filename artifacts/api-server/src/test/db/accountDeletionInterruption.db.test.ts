@@ -946,6 +946,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     'post_media.recovery_snapshot': (u, f) => `${postOf(u)} INSERT INTO post_media(post_id,user_id,media_type,mime_type,recovery_snapshot) SELECT id,'${u}','image','image/jpeg','{"thumbnail_url":"${f}"}' FROM p`,
     'memory_command_receipts.result_json': (u, f) => `WITH m AS (INSERT INTO memories(owner_id) VALUES('${u}') RETURNING id), e AS (INSERT INTO memory_domain_events(memory_id,sequence,type,actor_user_id,occurred_at) SELECT id,1,'memory.corrected','${u}',now() FROM m RETURNING event_id,memory_id)
       INSERT INTO memory_command_receipts(actor_user_id,idempotency_key,command_id,command_type,memory_id,event_id,event_type,result_json) SELECT '${u}','${randomUUID()}',gen_random_uuid(),'ADD_MEDIA',memory_id,event_id,'memory.corrected','{"media_url":"${f}"}' FROM e`,
+    'story_publication_receipts.upload_key': (u, f) => `INSERT INTO story_publication_receipts(owner_id,operation_id,upload_key,state) VALUES('${u}',gen_random_uuid(),'${f}','cancelled')`,
     'appeals.evidence_url': (u, f) => `INSERT INTO appeals(appellant_id,target_type,target_id,reason,evidence_url) VALUES('${u}','post','${randomUUID()}','SYNTHETIC','${f}')`,
   };
   const keep = async (user: string, file: string) => db.exec(`INSERT INTO media_assets(owner_user_id,uploader_user_id,storage_bucket,storage_path,thumbnail_path,media_type,mime_type,size_bytes,width,height,moderation_status,processing_status)

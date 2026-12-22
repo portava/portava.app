@@ -353,5 +353,22 @@
       "function recover_deleted_account"
     ],
     "why": "The sole recover_deleted_account call validates required actor/user/generation/reason, returns unavailable for an error/malformed receipt, and has no legacy state-update fallback.4040 executes owner/admin authorization and serialized restore atomically; missing migration cannot report recovery. No production application or original834 closure is claimed."
+  },
+  {
+    "file": "src/services/stories/storyPublication.ts",
+    "verdict": "fail-soft",
+    "names": [
+      "function cancel_story_publication",
+      "function publish_story"
+    ],
+    "why": "The service client requires the 4410 checksum. A missing, mismatched or unreadable receipt stops both calls with a 503. If the RPC itself is absent after verification, PostgREST returns PGRST202. A share from an app that sends no operationId then uses the former insert, as before. A share with one, and every cancellation, gets a stated 503, so no app is told that it has a receipt (storyPublication.native.test.ts)."
+  },
+  {
+    "file": "src/services/accountDeletion/accountFiles.ts",
+    "verdict": "gated",
+    "names": [
+      "table story_publication_receipts"
+    ],
+    "why": "The entry says since: 4410. collectNamedFiles first asks for one row, and a missing table (42P01 or PGRST205) skips this source, because without the table there are no cancelled shares. An unverified 4410 receipt or other read error is reported as a failed step (accountDeletionLayover.test.ts)."
   }
 ]

@@ -183,7 +183,8 @@ function matchesPublication(row: unknown, input: CreateStoryInput, owner: Messag
     && typeof s.expires_at === 'string' && Date.parse(s.expires_at) > Date.now();
 }
 
-export async function createStory(input: CreateStoryInput, owner = captureMessagingOwnerRequest()): Promise<
+/** `operationId` names this share. The server publishes it once, however often it arrives. */
+export async function createStory(input: CreateStoryInput, owner = captureMessagingOwnerRequest(), operationId?: string): Promise<
   { ok: true; story: Story } | { ok: false; message: string; uncertain?: boolean }
 > {
   if (!owner?.isCurrent()) return { ok: false, message: 'Sign in again before posting your story.' };
@@ -199,12 +200,16 @@ export async function createStory(input: CreateStoryInput, owner = captureMessag
         closeFriendsOnly: input.closeFriendsOnly ?? false,
         tripId: input.tripId ?? null,
         hideViewerList: input.hideViewerList ?? false,
+        operationId,
       },
     });
     const story = await res.json();
     if (!owner.isCurrent()) return uncertain;
     if (res.ok && res.status === 201 && matchesPublication(story, input, owner)) return { ok: true, story };
-    if (!res.ok && [400, 401, 403, 413, 429].includes(res.status) && typeof story?.error === 'string') {
+    // Final too: this share was published before and is over, or it was cancelled. A
+    // conflict is not listed, because the upload may still be live as another Story.
+    const settled = res.status === 409 && ['story_already_shared', 'story_share_cancelled'].includes(story?.error);
+    if (settled || (!res.ok && [400, 401, 403, 413, 429].includes(res.status) && typeof story?.error === 'string')) {
       return { ok: false, message: typeof story.message === 'string' ? story.message : 'Story refused. Check your draft and try again.' };
     }
   } catch { /* The server may have committed before the connection ended. */ }
@@ -220,6 +225,23 @@ export async function confirmStoryPublication(input: CreateStoryInput, owner: Me
   if (!owner.isCurrent() || !mine.ok || mine.user.userId !== owner.ownerId || mine.user.stories.length >= 100) return null;
   const candidates = mine.user.stories.filter(row => row?.media_url === input.mediaUrl);
   return candidates.length === 1 && matchesPublication(candidates[0], input, owner) ? candidates[0]! : null;
+}
+
+/**
+ * Ask for the final answer to an unconfirmed share. 'cancelled' means that it can never
+ * publish, even if the first request is still on its way. 'shared' means that it did.
+ * Null means that there is no answer, and the warning must stay.
+ */
+export async function cancelStoryPublication(operationId: string, input: CreateStoryInput, owner: MessagingOwnerRequest): Promise<'cancelled' | 'shared' | null> {
+  if (!owner.isCurrent()) return null;
+  try {
+    const res = await fetchOwnedApi('/api/stories/publication/cancel', {
+      owner, method: 'POST', body: { operationId, mediaUrl: input.mediaUrl },
+    });
+    if (res.status !== 200) return null;
+    const outcome = (await res.json())?.outcome;
+    return owner.isCurrent() && (outcome === 'cancelled' || outcome === 'shared') ? outcome : null;
+  } catch { return null; }
 }
 
 export function storyUploadRef(input: CreateStoryInput, owner: MessagingOwnerRequest) {

@@ -808,6 +808,16 @@ jobs:
           set -euo pipefail
           bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:sensing-privacy-native 2>&1 | tee "$RUNNER_TEMP/sensing-privacy-native.log"
 
+      - name: Require native Story publication receipt suite
+        timeout-minutes: 5
+        shell: bash
+        env:
+          PORTAVA_TEST_POSTGRES_BIN: ${{ steps.memory-postgres.outputs.bin }}
+          TMPDIR: /tmp
+        run: |
+          set -euo pipefail
+          bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:story-publication-native 2>&1 | tee "$RUNNER_TEMP/story-publication-native.log"
+
       - name: Require native Telegraph sequence and receipt suite
         timeout-minutes: 5
         shell: bash

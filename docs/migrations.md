@@ -1,5 +1,7 @@
 # Applied Migrations
 
+> Pending release supplement: [4410 Story receipts](qualification/story-recovery/apply-4410.md) follows 4399 and requires separate approval. Hosted status is unverified.
+
 All migrations have been applied to production Supabase unless noted otherwise.
 
 > **Warning — "applied" claims in this file are not authoritative.** Always verify against the live database (`information_schema.tables` / `information_schema.columns`) before relying on a row here. Example: `0108_rent_buddy_spec_tables.sql` was recorded as applied on 2026-07-05 but was never actually run (it contains invalid `ADD CONSTRAINT IF NOT EXISTS` syntax and would have failed), and the whole `0047`–`0113` rent_buddy chain was found unapplied on 2026-07-16 despite being listed here — the live tables still had a pre-0047 legacy shape. See `0134_rent_buddy_schema_rebuild.sql`.

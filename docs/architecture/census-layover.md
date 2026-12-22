@@ -9361,7 +9361,7 @@ Account deletion now runs a FATAL layover block (`artifacts/api-server/src/servi
 Migration 3621 makes that representable: a nullable user and session, the session FK set to SET NULL, and the `layover_events_identity_or_pseudonym` CHECK (`artifacts/api-server/src/migrations/3621_layover_erasure_audit_pseudonym.sql:87#layover_events_identity_or_pseudonym CHECK`). That CHECK refuses a pseudonym next to a user id, and any retention past 12 months. `artifacts/api-server/src/lib/layoverAuditRetentionScheduler.ts:302#export function runLayoverAuditRetentionSweep(` deletes each row at `retain_until`. The dispositions manifest records `layover_events` as RETAINED_WITH_REASON (`artifacts/api-server/src/lib/deletionDispositions.ts:306#table: "layover_events",`) and the rest as erased.
 
 Tests:
-- `artifacts/api-server/src/test/accountDeletionLayover.test.ts:122#pseudonymises the events, then deletes the crew memberships, then the sessions` and `artifacts/api-server/src/test/accountDeletionLayover.test.ts:163#a FAILED pseudonymisation deletes no session`, eight cases;
+- `artifacts/api-server/src/test/accountDeletionLayover.test.ts:124#pseudonymises the events, then deletes the crew memberships, then the sessions` and `artifacts/api-server/src/test/accountDeletionLayover.test.ts:165#a FAILED pseudonymisation deletes no session`, eight cases;
 - `artifacts/api-server/src/test/layoverAuditRetention.test.ts:74#deletes pseudonymised rows past retain_until, and only those`, ten cases including 3621's static shape;
 - the real-database suite's B7, which runs only on CI's harness.
 

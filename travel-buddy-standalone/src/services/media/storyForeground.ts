@@ -4,8 +4,10 @@ import { newClientEventId } from '../discoveryDwell.ts';
 import type { MessagingOwnerRequest } from '../observedOwnerSnapshot.ts';
 import { storyUploadRef, type CreateStoryInput } from '../stories.ts';
 import { identifier, publicationCheckpoint } from './publicationCheckpoint.ts';
+import { storyCheckStore } from './storyCheckStore.ts';
 
 export type StoryCheck = {
+  /** Also the operation ID the server uses to publish this share at most once. */
   id: string;
   input: CreateStoryInput;
   wantsStamp: boolean;
@@ -23,7 +25,7 @@ export function prepareStoryCheck(input: CreateStoryInput, recording: CameraReco
 export function storyForeground(owner: MessagingOwnerRequest, trip: string | null) {
   if (!identifier(owner.ownerId) || !identifier(owner.sessionId) || (trip !== null && !identifier(trip))) return null;
   const key = ['story', 'v1', owner.ownerId, owner.sessionId, trip ?? ''].join('.');
-  return publicationCheckpoint<StoryCheck>(owner, key, 'publication', item => {
+  const validate = (item: StoryCheck) => {
     const input = item.input;
     if (!input || !storyUploadRef(input, owner) || typeof input.mediaType !== 'string' ||
         !/^(image|video)\//.test(input.mediaType) || (input.caption !== null && typeof input.caption !== 'string') ||
@@ -36,5 +38,8 @@ export function storyForeground(owner: MessagingOwnerRequest, trip: string | nul
           !matchesSealedUpload(owner, input.mediaUrl, item.seal)))) {
       throw new Error('Could not verify saved Story progress.');
     }
-  });
+  };
+  // The web preview has no encrypted store. Its check stays in the tab, for this login only.
+  return isNative() ? storyCheckStore<StoryCheck>(owner, trip ?? '', key, validate)
+    : publicationCheckpoint<StoryCheck>(owner, key, 'publication', validate);
 }

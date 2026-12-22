@@ -2,15 +2,25 @@
  * Story interruption and restart recovery.
  *
  * The composer, surface key, session observer, upload, publication, stamp and
- * checkpoint code all run for real. Only the device and the network are
- * simulated: keychain, local files, auth SDK and HTTP.
+ * recovery store code all run for real. Only the device and the network are
+ * simulated: keychain, encrypted database, local files, auth SDK and HTTP.
  *
  * kill() freezes everything the old process had in flight, then boot() loads
- * the whole module graph again. Only the keychain, local files, stored session
- * and server survive. This is not a physical process kill or a real keychain.
+ * the whole module graph again. Only the keychain, database, local files, stored
+ * session and server survive. This is not a physical process kill or a real keychain.
+ *
+ * STORY_RECOVERY_SERVER runs the same scenarios with the real Story API and PostgreSQL
+ * (artifacts/api-server/src/test/helpers/storyPublicationServer.ts). Uploads and stamps stay simulated.
  */
 import type * as RNTL from '@testing-library/react-native';
+import { newKeyPair as mockNewKeyPair, savedChecks, sqliteOn as mockSqliteOn, storyDisk } from '../../services/media/__tests__/storyDatabaseFixture.ts';
 
+const LIVE = process.env.STORY_RECOVERY_SERVER;
+// The first test also compiles the app, next to a real database and server.
+if (LIVE) jest.setTimeout(90_000);
+// The two synthetic accounts of the server fixture.
+const ANA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const BEN = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 type Row = Record<string, any>;
 type Fault = 'drop-before' | 'drop-after' | 'hang-before' | 'hang-after' | Promise<void>;
 
@@ -18,24 +28,60 @@ const mockDevice = {
   process: 0,
   files: new Set<string>(),
   keychain: new Map<string, string>(),
+  disk: storyDisk(),
   keychainFault: {} as Partial<Record<'get' | 'set' | 'delete', 'fail' | 'hang'>>,
   session: null as null | { user: { id: string }; access_token: string; expires_at: number },
   online: true,
   camera: false,
   asset: null as any,
 };
+/** Checks waiting on this device, in the database or where older versions kept them. */
+const saved = () => savedChecks(mockDevice.disk).length + [...mockDevice.keychain.keys()].filter(k => k.startsWith('story.v1.')).length;
 const never = () => new Promise<never>(() => {});
 /** Work started by a killed process never completes and has no further effect. */
 const mockIn = (process: number) => async <T,>(work: () => T | Promise<T>): Promise<T> =>
   process === mockDevice.process ? work() : never();
 
 const server = {
-  uploads: [] as string[], stories: [] as Row[], stamps: new Map<string, string>(),
-  calls: [] as string[], faults: {} as Record<string, Fault>,
+  uploads: [] as string[], stories: [] as Row[], cancelled: new Set<string>(), stamps: new Map<string, string>(),
+  calls: [] as string[], faults: {} as Record<string, Fault>, answers: {} as Record<string, [number, any]>,
 };
 const count = (call: string) => server.calls.filter(c => c === call).length;
 const CAPTURE = 'c52da031-10c9-445d-866c-e5daa4d38ae0';
 const SEAL = CAPTURE + '.' + 'x'.repeat(43);
+
+/** Requests to the real server that have not been answered yet. */
+let waiting = 0;
+function live(method: string, path: string, headers: Row = {}, body?: any): Promise<[number, any]> {
+  waiting += 1;
+  return new Promise<[number, any]>((done, failed) => {
+    const request = jest.requireActual('node:http').request(LIVE + path, { method, headers }, (res: any) => {
+      let text = '';
+      res.on('data', (part: any) => { text += part; }).on('end', () => done([res.statusCode, text ? JSON.parse(text) : null]));
+    });
+    request.on('error', failed);
+    request.end(body ? JSON.stringify(body) : undefined);
+  }).finally(() => { waiting -= 1; });
+}
+async function sync() {
+  const [, state] = await live('GET', '/fixture/state');
+  server.stories = state.stories;
+  server.cancelled = new Set(state.receipts.filter((r: Row) => r.state === 'cancelled').flatMap((r: Row) => [r.operation_id, r.upload_key]));
+}
+/** The owner deletes the story from another device. */
+async function deleteStory(story: Row) {
+  if (!LIVE) { story.state = 'deleted'; return; }
+  const [status] = await live('DELETE', '/api/stories/' + story.id, { Authorization: 'Bearer ' + mockDevice.session!.access_token });
+  expect(status).toBe(204);
+  await sync();
+}
+async function answer(route: string, headers: Row, body: any): Promise<[number, any]> {
+  if (!LIVE || !route.includes('stories')) return handle(route, headers, body);
+  const [method, path] = route.split(' ') as [string, string];
+  const reply = await live(method, path, { ...headers, 'Content-Type': 'application/json' }, body);
+  await sync();
+  return reply;
+}
 
 function handle(route: string, headers: Row, body: any): [number, any] {
   const claims = JSON.parse(atob(String(headers.Authorization).split('.')[1]!));
@@ -50,14 +96,23 @@ function handle(route: string, headers: Row, body: any): [number, any] {
     return [201, { path, url: 'post-media/' + path, captureAccepted: !!sealed }];
   }
   if (route === 'POST /api/stories') {
-    // Like the production route, this has no duplicate protection of its own.
-    const row = { id: 'story-' + (server.stories.length + 1), owner_id: user, media_url: body.mediaUrl,
+    // As migration 4410 answers. storyRecovery.integration runs the real one.
+    const shared = server.stories.find(s => s.operation === body.operationId || s.media_url === body.mediaUrl);
+    if (shared) return [201, shared];
+    if (server.cancelled.has(body.operationId) || server.cancelled.has(body.mediaUrl)) return [409, { error: 'story_share_cancelled', message: 'This share was cancelled.' }];
+    const row = { operation: body.operationId, id: 'story-' + (server.stories.length + 1), owner_id: user, media_url: body.mediaUrl,
       media_type: body.mediaType, caption: body.caption, visibility: body.visibility,
       close_friends_only: body.closeFriendsOnly, trip_id: body.tripId, hide_viewer_list: body.hideViewerList,
       event_id: null, place_id: null, state: 'active', hidden_user_ids: [], allowed_user_ids: [],
       expires_at: new Date(Date.now() + 86_400_000).toISOString() };
     server.stories.push(row);
     return [201, row];
+  }
+  if (route === 'POST /api/stories/publication/cancel') {
+    const story = server.stories.find(s => s.operation === body.operationId || s.media_url === body.mediaUrl);
+    if (story) return [200, { outcome: 'shared', story: story.state === 'active' ? story : null }];
+    server.cancelled.add(body.operationId).add(body.mediaUrl);
+    return [200, { outcome: 'cancelled' }];
   }
   if (route === 'GET /api/me/stories') {
     const media = 'post-media/' + user + '/' + headers['X-Story-Upload'];
@@ -88,7 +143,7 @@ async function mockSend(process: number, method: string, url: string, headers: R
     if (!mockDevice.online || fault === 'drop-before') throw new Error('Network request failed');
     if (fault === 'hang-before') return never();
     server.calls.push(key);
-    const reply = handle(route, headers, body);
+    const reply = server.answers[key] ?? await answer(route, headers, body);
     if (fault === 'drop-after') throw new Error('Network request failed');
     if (fault === 'hang-after') return never();
     if (fault) await fault;
@@ -109,6 +164,9 @@ jest.mock('expo-secure-store', () => {
     deleteItemAsync: (key: string) => run(async () => { await step('delete'); mockDevice.keychain.delete(key); }),
   };
 });
+// NOTE: intentionally exhaustive. The database file is outside the JS process.
+jest.mock('@op-engineering/op-sqlite', () => mockSqliteOn(mockDevice.disk));
+jest.mock('expo-openmls', () => ({ generateIdentityKeyPair: mockNewKeyPair }));
 jest.mock('expo-file-system/legacy', () => {
   const process = mockDevice.process;
   // NOTE: intentionally exhaustive. The local file system is outside the JS process.
@@ -214,14 +272,16 @@ async function open() {
   await settle();
 }
 async function settle() {
-  await ui.act(async () => { for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve)); });
+  await ui.act(async () => {
+    do { for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve)); } while (waiting);
+  });
 }
 async function kill() {
   mockDevice.process += 1;
   await ui.cleanup();
   for (const timer of timers.splice(0)) clearTimeout(timer);
 }
-async function restart() { await kill(); mockDevice.keychainFault = {}; await boot(); }
+async function restart() { await kill(); mockDevice.keychainFault = {}; mockDevice.disk.failSql = ''; await boot(); }
 async function auth(session: typeof mockDevice.session) {
   mockDevice.session = session;
   await ui.act(async () => { emit(session ? 'SIGNED_IN' : 'SIGNED_OUT'); });
@@ -254,9 +314,11 @@ beforeEach(async () => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.example.test';
   jest.clearAllMocks();
   mockDevice.process += 1;
-  Object.assign(mockDevice, { keychainFault: {}, online: true, session: stored('ana', 'ana-login') });
+  Object.assign(mockDevice, { keychainFault: {}, online: true, session: stored(ANA, 'ana-login') });
   mockDevice.keychain.clear(); mockDevice.files.clear();
-  Object.assign(server, { uploads: [], stories: [], stamps: new Map(), calls: [], faults: {} });
+  Object.assign(mockDevice, { disk: storyDisk() });
+  if (LIVE) await live('POST', '/fixture/reset');
+  Object.assign(server, { uploads: [], stories: [], cancelled: new Set(), stamps: new Map(), calls: [], faults: {}, answers: {} });
   await boot();
 });
 afterEach(async () => { await kill(); jest.restoreAllMocks(); });
@@ -265,14 +327,14 @@ describe('uninterrupted control', () => {
   it('uploads and publishes a photo once, then leaves nothing to recover', async () => {
     await share();
     expect(events.posted).toHaveBeenCalledTimes(1);
-    expect([server.uploads.length, server.stories.length, mockDevice.keychain.size]).toEqual([1, 1, 0]);
+    expect([server.uploads.length, server.stories.length, saved()]).toEqual([1, 1, 0]);
     await restart();
     expect(sees('Share')).toBe(true);
   });
   it('publishes and stamps a camera recording once', async () => {
     await share({ stamp: true });
     expect(events.posted).toHaveBeenCalledTimes(1);
-    expect([server.uploads.length, server.stories.length, server.stamps.size, mockDevice.keychain.size]).toEqual([1, 1, 1, 0]);
+    expect([server.uploads.length, server.stories.length, server.stamps.size, saved()]).toEqual([1, 1, 1, 0]);
   });
 });
 
@@ -280,7 +342,7 @@ describe('interrupted before publication', () => {
   it.each(['hang-before', 'hang-after'] as const)('has nothing to confirm after an upload %s, and a new share publishes once', async fault => {
     server.faults['POST /api/media/upload'] = fault;
     await share();
-    expect(mockDevice.keychain.size).toBe(0);
+    expect(saved()).toBe(0);
     await restart();
     expect(sees(MAYBE)).toBe(false);
     expect(count('POST /api/stories')).toBe(0);
@@ -297,14 +359,122 @@ describe('interrupted before publication', () => {
     expect(sees('Share')).toBe(false);
     await press('Check status');
     expect(sees('No matching active story was confirmed. Check again later.')).toBe(true);
-    expect([server.stories.length, count('POST /api/stories'), mockDevice.keychain.size]).toEqual([0, 0, 1]);
+    expect([server.stories.length, count('POST /api/stories'), saved()]).toEqual([0, 0, 1]);
     // Forgetting is the only way out, and only after an explicit choice.
     await press('Forget saved check');
-    expect(mockDevice.keychain.size).toBe(1);
+    expect(saved()).toBe(1);
     await confirmAlert('Forget');
-    expect(mockDevice.keychain.size).toBe(0);
-    expect(events.checkLater).toHaveBeenCalledTimes(1);
+    expect(saved()).toBe(0);
+    expect(server.cancelled.size).toBe(2);
+    expect(alertSpy).toHaveBeenLastCalledWith('Share cancelled', expect.any(String));
+    expect(events.closed).toHaveBeenCalledTimes(1);
     expect(events.posted).not.toHaveBeenCalled();
+  });
+});
+
+describe('Forget needs a final answer', () => {
+  const lostShare = async (fault: Fault) => {
+    server.faults['POST /api/stories'] = fault;
+    await share();
+    await restart();
+  };
+  const forget = async () => { await press('Forget saved check'); await confirmAlert('Forget'); };
+  const kept = /this check is still saved/;
+
+  it('keeps the warning while offline, and settles it once connected', async () => {
+    await lostShare('hang-before');
+    mockDevice.online = false;
+    await forget();
+    expect(sees(kept)).toBe(true);
+    expect([saved(), server.cancelled.size]).toEqual([1, 0]);
+    await restart();
+    expect(sees(MAYBE)).toBe(true);
+    mockDevice.online = true;
+    await forget();
+    expect(saved()).toBe(0);
+  });
+  it('keeps the warning when the answer is lost, and repeats the same question', async () => {
+    await lostShare('hang-before');
+    server.faults['POST /api/stories/publication/cancel'] = 'drop-after';
+    await forget();
+    expect(sees(kept)).toBe(true);
+    expect([saved(), server.cancelled.size]).toEqual([1, 2]);
+    await forget();
+    expect([saved(), server.cancelled.size]).toEqual([0, 2]);
+  });
+  it.each([[429, 'rate_limited'], [503, 'degraded_unavailable'], [404, 'not_found'], [200, undefined]])(
+    'keeps the warning after a %s answer that is not final', async (status, error) => {
+      await lostShare('hang-before');
+      server.answers['POST /api/stories/publication/cancel'] = [status, { error }];
+      await forget();
+      expect(sees(kept)).toBe(true);
+      expect(saved()).toBe(1);
+    });
+  it('says that the story was shared instead of cancelling it', async () => {
+    await lostShare('hang-after');
+    await forget();
+    expect(alertSpy).toHaveBeenLastCalledWith('This story was shared', expect.any(String));
+    expect(events.checkLater).toHaveBeenCalledTimes(1);
+    expect([server.stories.length, server.cancelled.size, saved()]).toEqual([1, 0, 0]);
+  });
+  it('keeps the check if it cannot be removed after the answer, and can finish later', async () => {
+    await lostShare('hang-before');
+    mockDevice.disk.failSql = 'DELETE';
+    await forget();
+    expect(saved()).toBe(1);
+    expect(events.closed).not.toHaveBeenCalled();
+    mockDevice.disk.failSql = '';
+    await forget();
+    expect(saved()).toBe(0);
+  });
+  it('does nothing for the next account when the answer arrives late', async () => {
+    await lostShare('hang-before');
+    let release!: () => void;
+    const late = new Promise<void>(resolve => { release = resolve; });
+    server.faults['POST /api/stories/publication/cancel'] = late;
+    await forget();
+    await auth(stored(BEN, 'ben-login'));
+    alertSpy.mockClear();
+    await ui.act(async () => { release(); await late; });
+    await settle();
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(events.closed).not.toHaveBeenCalled();
+    expect(sees('Share')).toBe(true);
+    expect(savedChecks(mockDevice.disk).map(c => c.owner)).toEqual([ANA]);
+  });
+});
+
+describe('the same account in a new login', () => {
+  it.each([false, true])('restores the warning and confirms the original (stamp %s)', async stamp => {
+    server.faults['POST /api/stories'] = 'hang-after';
+    await share({ stamp });
+    await kill();
+    mockDevice.session = stored(ANA, 'ana-next-login');
+    await boot();
+    expect(sees(MAYBE)).toBe(true);
+    expect(sees('Share')).toBe(false);
+    await press('Check status');
+    if (stamp) await press('Retry stamp');
+    expect(events.posted).toHaveBeenCalledTimes(1);
+    expect([server.stories.length, server.stamps.size, saved()]).toEqual([1, stamp ? 1 : 0, 0]);
+  });
+});
+
+describe('captions', () => {
+  it.each([
+    ['CJK', '旅'.repeat(1000)], ['emoji', '🧳'.repeat(500)], ['joined emoji', '👩‍👩‍👧‍👦'.repeat(90)],
+    ['combining marks', 'e\u0301'.repeat(500)], ['Arabic', 'سفر '.repeat(249) + 'سفر'],
+  ])('keeps a full %s caption through a kill and confirms it unchanged', async (_name, caption) => {
+    server.faults['POST /api/stories'] = 'hang-after';
+    await choose();
+    await ui.fireEvent.changeText(ui.screen.getByPlaceholderText(/Add a caption/), caption);
+    await press('Share');
+    await restart();
+    expect(savedChecks(mockDevice.disk)[0].item.input.caption).toBe(caption);
+    await press('Check status');
+    expect(events.posted).toHaveBeenCalledTimes(1);
+    expect(server.stories.map(s => s.caption)).toEqual([caption]);
+    for (const value of mockDevice.keychain.values()) expect(value.length).toBeLessThan(100);
   });
 });
 
@@ -320,18 +490,22 @@ describe('interrupted after publication', () => {
       await press('Retry stamp');
     }
     expect(events.posted).toHaveBeenCalledTimes(1);
-    expect([count('POST /api/media/upload'), count('POST /api/stories'), server.stamps.size, mockDevice.keychain.size])
+    expect([count('POST /api/media/upload'), count('POST /api/stories'), server.stamps.size, saved()])
       .toEqual([1, 1, stamp ? 1 : 0, 0]);
   });
 
   it('confirms again after a kill between the reply and local cleanup', async () => {
-    mockDevice.keychainFault.delete = 'hang';
+    let release!: () => void;
+    server.faults['POST /api/stories'] = new Promise<void>(resolve => { release = resolve; });
     await share();
+    mockDevice.keychainFault.get = 'hang';
+    await ui.act(async () => { release(); });
+    await settle();
     expect(events.posted).not.toHaveBeenCalled();
     await restart();
     await press('Check status');
     expect(events.posted).toHaveBeenCalledTimes(1);
-    expect([server.stories.length, mockDevice.keychain.size]).toEqual([1, 0]);
+    expect([server.stories.length, saved()]).toEqual([1, 0]);
   });
 
   it('reads an issued stamp instead of requesting another when its reply was lost', async () => {
@@ -340,7 +514,7 @@ describe('interrupted after publication', () => {
     await restart();
     await press('Check status');
     expect(events.posted).toHaveBeenCalledTimes(1);
-    expect([server.stories.length, count('POST /api/capture-stamps/issue'), mockDevice.keychain.size]).toEqual([1, 1, 0]);
+    expect([server.stories.length, count('POST /api/capture-stamps/issue'), saved()]).toEqual([1, 1, 0]);
   });
 });
 
@@ -359,18 +533,20 @@ describe('interrupted during recovery', () => {
     await restart();
     await press('Check status');
     expect(events.posted).toHaveBeenCalledTimes(1);
-    expect([server.uploads.length, server.stories.length, server.stamps.size, count('POST /api/capture-stamps/issue'), mockDevice.keychain.size])
+    expect([server.uploads.length, server.stories.length, server.stamps.size, count('POST /api/capture-stamps/issue'), saved()])
       .toEqual([1, 1, 1, 1, 0]);
   });
 });
 
 describe('unavailable secure storage', () => {
-  it('does not publish when progress cannot be written', async () => {
-    mockDevice.keychainFault.set = 'fail';
+  it.each(['keychain', 'database'])('does not publish when the %s cannot be written', async fault => {
+    if (fault === 'keychain') mockDevice.keychainFault.set = 'fail';
+    else mockDevice.disk.failSql = 'INSERT';
     await share();
     expect(count('POST /api/stories')).toBe(0);
     expect(sees('Share')).toBe(true);
     mockDevice.keychainFault = {};
+    mockDevice.disk.failSql = '';
     await press('Share');
     expect(server.stories).toHaveLength(1);
   });
@@ -390,14 +566,14 @@ describe('unavailable secure storage', () => {
     expect(server.stories).toHaveLength(1);
   });
   it('keeps a published story recoverable when cleanup fails', async () => {
-    mockDevice.keychainFault.delete = 'fail';
+    mockDevice.disk.failSql = 'DELETE';
     await share();
     expect(events.posted).not.toHaveBeenCalled();
     expect(sees('Share')).toBe(false);
-    mockDevice.keychainFault = {};
+    mockDevice.disk.failSql = '';
     await press('Check status');
     expect(events.posted).toHaveBeenCalledTimes(1);
-    expect([server.stories.length, mockDevice.keychain.size]).toEqual([1, 0]);
+    expect([server.stories.length, saved()]).toEqual([1, 0]);
   });
 });
 
@@ -407,7 +583,7 @@ describe('deleted media', () => {
     mockDevice.files.clear();
     await press('Share');
     expect(alertSpy).toHaveBeenCalledWith('Upload failed', expect.any(String));
-    expect([server.uploads.length, count('POST /api/stories'), mockDevice.keychain.size]).toEqual([0, 0, 0]);
+    expect([server.uploads.length, count('POST /api/stories'), saved()]).toEqual([0, 0, 0]);
   });
   it('recovers after the local file is gone, because recovery never uploads', async () => {
     server.faults['POST /api/stories'] = 'hang-after';
@@ -421,12 +597,12 @@ describe('deleted media', () => {
   it('does not claim success for a story deleted before it was confirmed', async () => {
     server.faults['POST /api/stories'] = 'hang-after';
     await share({ stamp: true });
-    server.stories[0]!.state = 'deleted';
+    await deleteStory(server.stories[0]!);
     await restart();
     await press('Check status');
     expect(sees('No matching active story was confirmed. Check again later.')).toBe(true);
     expect(events.posted).not.toHaveBeenCalled();
-    expect([count('POST /api/stories'), server.stamps.size, mockDevice.keychain.size]).toEqual([1, 0, 1]);
+    expect([count('POST /api/stories'), server.stamps.size, saved()]).toEqual([1, 0, 1]);
   });
 });
 
@@ -434,7 +610,7 @@ describe('logout and account switch during a delayed reply', () => {
   it.each([
     ['publication', 'POST /api/stories'],
     ['status', 'GET /api/me/stories'],
-  ])('ignores a late %s reply under another account and recovers only for the original login', async (_name, route) => {
+  ])('ignores a late %s reply under another account and recovers only for the original account', async (_name, route) => {
     let release!: () => void;
     const late = new Promise<void>(resolve => { release = resolve; });
     if (route === 'GET /api/me/stories') {
@@ -447,28 +623,29 @@ describe('logout and account switch during a delayed reply', () => {
       server.faults[route] = late;
       await share();
     }
-    const saved = [...mockDevice.keychain];
-    expect(saved).toHaveLength(1);
+    const anas = savedChecks(mockDevice.disk);
+    expect(anas).toHaveLength(1);
     await auth(null);
-    await auth(stored('ben', 'ben-login'));
+    await auth(stored(BEN, 'ben-login'));
     await ui.act(async () => { release(); await late; });
     await settle();
     expect(events.posted).not.toHaveBeenCalled();
     expect(sees('Share')).toBe(true);
     expect(sees('Check status')).toBe(false);
-    expect([...mockDevice.keychain]).toEqual(saved);
+    expect(savedChecks(mockDevice.disk)).toEqual(anas);
     await restart();
     expect(sees('Share')).toBe(true);
     expect(sees(MAYBE)).toBe(false);
     // Ben's own share neither reads nor clears Ana's saved check.
     await share();
     expect(events.posted).toHaveBeenCalledTimes(1);
-    expect([...mockDevice.keychain]).toEqual(saved);
-    await auth(stored('ana', 'ana-login'));
+    expect(savedChecks(mockDevice.disk)).toEqual(anas);
+    await auth(stored(ANA, 'ana-next-login'));
+    expect(sees(MAYBE)).toBe(true);
     await press('Check status');
     expect(events.posted).toHaveBeenCalledTimes(2);
-    expect(server.stories.map(s => s.owner_id)).toEqual(['ana', 'ben']);
-    expect(mockDevice.keychain.size).toBe(0);
+    expect(server.stories.map(s => s.owner_id)).toEqual([ANA, BEN]);
+    expect(saved()).toBe(0);
   });
 });
 
@@ -484,11 +661,11 @@ describe('sign-in that cannot be refreshed while offline', () => {
       await press('Check status');
       expect(sees('Couldn’t finish the check. Try again later.')).toBe(true);
     }
-    expect(mockDevice.keychain.size).toBe(1);
+    expect(saved()).toBe(1);
     mockDevice.online = true;
     await press('Check status');
     expect(events.posted).toHaveBeenCalledTimes(1);
-    expect([server.stories.length, count('POST /api/stories'), mockDevice.keychain.size]).toEqual([1, 1, 0]);
+    expect([server.stories.length, count('POST /api/stories'), saved()]).toEqual([1, 1, 0]);
   });
 
   it('says the share did not finish and keeps the draft for one later share', async () => {
@@ -498,7 +675,7 @@ describe('sign-in that cannot be refreshed while offline', () => {
     await press('Share');
     expect(alertSpy).toHaveBeenCalledTimes(1);
     expect(alertSpy).toHaveBeenCalledWith('Couldn’t finish sharing', expect.any(String));
-    expect(mockDevice.keychain.size).toBe(0);
+    expect(saved()).toBe(0);
     mockDevice.online = true;
     await press('Share');
     expect(events.posted).toHaveBeenCalledTimes(1);
@@ -518,7 +695,7 @@ describe('sign-in that cannot be refreshed while offline', () => {
     mockDevice.online = true;
     await press('Check status');
     expect(alertSpy).toHaveBeenLastCalledWith('No matching active story was confirmed. Check again later.');
-    expect([count('POST /api/stories'), mockDevice.keychain.size]).toEqual([0, 1]);
+    expect([count('POST /api/stories'), saved()]).toEqual([0, 1]);
   });
 
   it('finishes a camera story in place from its sealed upload, with one post and one stamp', async () => {
@@ -536,7 +713,7 @@ describe('sign-in that cannot be refreshed while offline', () => {
     await press('Check status');
     await press('Retry stamp');
     expect(events.posted).toHaveBeenCalledTimes(1);
-    expect([count('POST /api/media/upload'), count('POST /api/stories'), server.stamps.size, mockDevice.keychain.size]).toEqual([1, 1, 1, 0]);
+    expect([count('POST /api/media/upload'), count('POST /api/stories'), server.stamps.size, saved()]).toEqual([1, 1, 1, 0]);
   });
 
   it('says a camera upload did not finish when its own access is lost', async () => {
@@ -553,11 +730,11 @@ describe('sign-in that cannot be refreshed while offline', () => {
     const late = new Promise<void>(resolve => { release = resolve; });
     server.faults['POST /api/media/upload'] = late;
     await share();
-    await auth(stored('ana', 'ana-next-login'));
+    await auth(stored(ANA, 'ana-next-login'));
     await ui.act(async () => { release(); await late; });
     await settle();
     expect(alertSpy).not.toHaveBeenCalled();
-    expect([count('POST /api/stories'), mockDevice.keychain.size]).toEqual([0, 0]);
+    expect([count('POST /api/stories'), saved()]).toEqual([0, 0]);
     expect(sees('Share')).toBe(true);
   });
 });

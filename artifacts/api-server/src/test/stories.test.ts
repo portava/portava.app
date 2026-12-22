@@ -186,7 +186,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
   };
 
   return {
-    auth,
+    auth, rpc: async (name: string) => ({ data: null, error: { code: "PGRST202", message: `no function ${name}: before migration 4410` } }),
     from(table: string) {
       const t = db[table] ?? (db[table] = { rows: [] });
       return chain(table, [...t.rows]);

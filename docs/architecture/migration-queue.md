@@ -1,5 +1,8 @@
 # Live migration queue
 
+> [Story recovery 4410, 2026-12-22](../qualification/story-recovery/apply-4410.md) — Verify 4399, then apply and verify 4410 before server A and app B. This supplement is outside the historical batches below.
+
+
 Sequential, dependency-ordered. **Nothing is batch-applied**; each row completes
 its gate before the next begins. Updated as rows land.
 

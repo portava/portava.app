@@ -1,7 +1,7 @@
 /**
  * Stories routes
  *
- * POST   /stories                       — create story (auto-sets expires_at = +24h)
+ * POST   /stories                       — create story (auto-sets expires_at = +24h); a retry returns the original (4410). POST /stories/publication/cancel settles an unconfirmed one
  * GET    /stories/feed                  — active stories from followed/crew/circle (grouped by owner)
  * GET    /stories/:id                   — get story (privacy + block + expiry gated); records view
  * DELETE /stories/:id                   — owner soft-delete
@@ -21,7 +21,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { appStorageUrlInfo } from "../lib/mediaUrl.js";
-import { ownerFromPath } from "../lib/mediaAccess.js";
+import { ownerFromPath } from "../lib/mediaAccess.js"; import { answerPublication, cancelStoryPublication, pickColumns } from "../services/stories/storyPublication.js";
 import { excludesStoryViewer, resolveHighlightVisibilityForStory, PROMOTABLE_STORY_VISIBILITIES } from "../lib/storyHighlightVisibility.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js";
@@ -278,7 +278,7 @@ const createStorySchema = z.object({
   tripId:         z.string().uuid().nullable().optional(),
   eventId:        z.string().uuid().nullable().optional(),
   placeId:        z.string().max(200).nullable().optional(),
-  hideViewerList: z.boolean().optional().default(false),
+  hideViewerList: z.boolean().optional().default(false), operationId: z.string().uuid().optional(), // one share across retries; app versions before 4410 send none
 });
 
 router.post("/stories", asyncHandler(async (req, res) => {
@@ -345,9 +345,7 @@ router.post("/stories", asyncHandler(async (req, res) => {
 
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
-  const { data, error } = await client
-    .from("stories")
-    .insert({
+  const row = {
       owner_id:           user.id,
       media_url:          d.mediaUrl,
       media_type:         d.mediaType,
@@ -362,9 +360,11 @@ router.post("/stories", asyncHandler(async (req, res) => {
       hide_viewer_list:   d.hideViewerList,
       expires_at:         expiresAt,
       state:              "active",
-    })
-    .select(STORY_COLS)
-    .single();
+  };
+  // One upload, one Story: storyPublication.ts answers, unless migration 4410 is not
+  // installed and the app sent no operation. Only then is the former insert used.
+  if (await answerPublication(res, sc, user.id, d.operationId ?? null, mediaRef, row, STORY_COLS)) return;
+  const { data, error } = await client.from("stories").insert(row).select(STORY_COLS).single();
 
   if (error) {
     req.log.error({ err: error }, "Failed to create story");
@@ -1088,6 +1088,38 @@ router.get("/me/stories", asyncHandler(async (req, res) => {
     },
     stories: rows ?? [],
   });
+}));
+
+// ── POST /stories/publication/cancel ──────────────────────────────────────────
+//
+// "Forget" in the composer. The answer is final either way: the story was shared, or
+// this operation and its upload can never publish. It stays open while Stories are
+// switched off, because someone may still need to settle an earlier share.
+const cancelPublicationSchema = z.object({
+  operationId: z.string().uuid(),
+  mediaUrl:    z.string().min(1).nullable().optional(),
+});
+
+router.post("/stories/publication/cancel", asyncHandler(async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
+  const parsed = cancelPublicationSchema.safeParse(req.body);
+  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload"); return; }
+  const { operationId, mediaUrl } = parsed.data;
+  const ref = mediaUrl ? appStorageUrlInfo(mediaUrl) : null;
+  if (mediaUrl && (!ref || ownerFromPath(ref.path) !== auth.user.id)) {
+    sendError(res, "invalid_payload", "mediaUrl must be media you uploaded");
+    return;
+  }
+  const result = await cancelStoryPublication(sc, auth.user.id, operationId, ref);
+  if (result.outcome === "unavailable") { sendError(res, "degraded_unavailable", "This share could not be checked. Please try again later."); return; }
+  if (result.outcome === "rate_limited") { sendError(res, "rate_limited", "Too many requests. Please try again later."); return; }
+  res.set("Cache-Control", "private, no-store");
+  res.status(200).json(result.outcome === "published"
+    ? { outcome: "shared", story: result.story && pickColumns(result.story, STORY_COLS) }
+    : { outcome: "cancelled" });
 }));
 
 export default router;
