@@ -1,8 +1,10 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
+import { NavigationContext } from '@react-navigation/native';
 import { moveAccessibilityFocusTo } from '../../platform/input-assistance/components/a11yFocus.ts';
 import { UserOverflowMenu } from '../interaction/UserOverflowMenu.tsx';
+import { _resetMenuAnnouncementsForTests } from '../interaction/menuAnnouncements.ts';
 import { CrewMemberCard } from '../../features/trips/crew/CrewMemberCard.tsx';
 import { setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../../services/discoveryViewerScope.ts';
 
@@ -37,11 +39,17 @@ const mockBlocked = new Set<string>();
 jest.mock('../../context/BlockedIdsContext.tsx', () => ({
   useBlockedIds: () => ({ blockedIds: mockBlocked, blockerIds: new Set(), addBlock: jest.fn(), isLoading: false }),
 }));
+// The real block and mute services retire cached content before they resolve, which moves the discovery epoch.
+async function mockAccessWrite(result: Promise<{ ok: boolean }>) {
+  const settled = await result;
+  if (settled.ok) jest.requireActual('../../services/discoveryViewerScope.ts').invalidateDiscoveryCaches();
+  return settled;
+}
 // NOTE: intentionally exhaustive. These network writes use controlled results.
-jest.mock('../../services/blocks.ts', () => ({ blockUser: (id: string) => mockBlock(id) }));
+jest.mock('../../services/blocks.ts', () => ({ blockUser: (id: string) => mockAccessWrite(mockBlock(id)) }));
 // NOTE: intentionally exhaustive. No account writes.
 jest.mock('../../services/mutes.ts', () => ({
-  muteUser: (id: string) => mockMute(id), unmuteUser: (id: string) => mockUnmute(id),
+  muteUser: (id: string) => mockAccessWrite(mockMute(id)), unmuteUser: (id: string) => mockAccessWrite(mockUnmute(id)),
 }));
 // NOTE: intentionally exhaustive. No account writes.
 jest.mock('../../services/restrict.ts', () => ({
@@ -55,6 +63,14 @@ jest.mock('../ui/Avatar.tsx', () => ({ Avatar: () => null }));
 
 const button = (name: string) => screen.getByRole('button', { name });
 async function choose(action: string) {
+  // The closing sheet covers the button until iOS reports that it has gone.
+  await act(async () => {
+    for (const entry of [...mockMounted]) {
+      if (!entry.shown || entry.props.visible) continue;
+      entry.shown = false;
+      entry.props.onDismiss?.();
+    }
+  });
   await fireEvent.press(button('More options for Mai'));
   const dismiss = [...mockModal.mock.calls].reverse().find(([props]) => props.visible && props.animationType === 'fade')?.[0].onDismiss;
   await fireEvent.press(button(action));
@@ -68,6 +84,7 @@ async function choose(action: string) {
 afterEach(async () => { await cleanup(); jest.clearAllTimers(); jest.useRealTimers(); });
 beforeEach(() => {
   jest.useFakeTimers();
+  _resetMenuAnnouncementsForTests();
   _resetDiscoveryViewerScopeForTests();
   setDiscoveryViewerFromSession('viewer');
   mockBlocked.clear();
@@ -281,6 +298,7 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
     await expectReturned();
     await act(async () => { finish({ ok: true }); });
     await settle();
+    await later(1300);
     expect(announce.mock.calls).toEqual([['Mai muted', { queue: true }]]);
     expect(focus).toHaveBeenCalledTimes(1);
   });
@@ -294,6 +312,7 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
     await settle();
     expect(screen.getByRole('alert')).toBeTruthy();
     expect(focus).not.toHaveBeenCalled();
+    await later(1300);
     // Android reads the alert through its live region. iOS has no live regions.
     expect(announce).toHaveBeenCalledTimes(os === 'ios' ? 1 : 0);
   });
@@ -307,6 +326,126 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
     await openSheet('Block');
     await fireEvent.press(button('Cancel'));
     await expectReturned();
+  });
+
+  const later = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+  const spoken = () => announce.mock.calls.map(([message]) => message);
+  const slowMute = () => {
+    let finish!: (result: { ok: boolean }) => void;
+    mockMute.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    return async (ok: boolean) => act(async () => { finish({ ok }); });
+  };
+
+  it('still announces a result when its screen has gone away with the sheet open', async () => {
+    announce.mockClear();
+    const finish = slowMute();
+    const ui = await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    await openSheet('Mute');
+    await act(async () => { void fireEvent.press(button('Mute')); });
+    await ui.unmount();
+    await finish(true);
+    await later(3000);
+    expect(spoken()).toEqual(['Mai muted']);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('still announces a result when its screen goes away while the sheet is closing', async () => {
+    announce.mockClear();
+    const ui = await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    await openSheet('Restrict');
+    await submit('Restrict');
+    await ui.unmount();
+    await later(3000);
+    expect(spoken()).toEqual(['Mai restricted']);
+  });
+
+  it.each([true, false])('names the action and person in a late failure (left the screen: %s)', async left => {
+    announce.mockClear();
+    const finish = slowMute();
+    const ui = await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    await openSheet('Mute');
+    await act(async () => { void fireEvent.press(button('Mute')); });
+    if (left) await ui.unmount();
+    else { await fireEvent.press(button('Close')); await settle(); }
+    await finish(false);
+    await later(3000);
+    expect(spoken()).toEqual(['Could not mute Mai. Try again.']);
+  });
+
+  it('holds a result until focus has settled in a menu reopened straight away', async () => {
+    announce.mockClear();
+    await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    await openSheet('Mute');
+    await submit('Mute');
+    await settle();
+    await later(1000);
+    await open();
+    await act(async () => { shownModal().props.onShow?.(); });
+    await later(900);
+    expect(spoken()).toEqual([]);
+    await later(1000);
+    expect(spoken()).toEqual(['Mai muted']);
+  });
+
+  // iOS drops a Modal shown while the last one is closing, leaving the button dead.
+  it('opens once iOS has finished closing when the button is pressed too soon', async () => {
+    await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    await open();
+    await fireEvent.press(button('Cancel'));
+    await open();
+    if (os === 'ios') expect(screen.queryByRole('header')).toBeNull();
+    await settle();
+    expect(screen.getByRole('header', { name: 'Mai' })).toBeTruthy();
+    if (os === 'ios') expect(focus).not.toHaveBeenCalled();
+    focus.mockClear();
+    await fireEvent.press(button('Cancel'));
+    await expectReturned();
+  });
+
+  it('still opens if iOS never reports the last dismissal', async () => {
+    await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    await open();
+    await fireEvent.press(button('Cancel'));
+    await later(1500);
+    await open();
+    expect(screen.getByRole('header', { name: 'Mai' })).toBeTruthy();
+  });
+
+  it('speaks every result, in order, when actions follow each other quickly', async () => {
+    announce.mockClear();
+    await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    for (const action of ['Mute', 'Restrict', 'Report']) {
+      await openSheet(action);
+      await submit(action);
+      await settle();
+      await later(300);
+    }
+    expect(spoken()).toEqual([]);
+    await later(3000);
+    expect(spoken()).toEqual(['Mai muted', 'Mai restricted', 'Report sent']);
+  });
+
+  it('says and signals nothing once another account is signed in', async () => {
+    announce.mockClear();
+    const finish = slowMute(), success = jest.fn();
+    await render(<UserOverflowMenu userId="mai" displayName="Mai" onMuteSuccess={success} />);
+    await openSheet('Mute');
+    await act(async () => { void fireEvent.press(button('Mute')); });
+    await act(async () => { setDiscoveryViewerFromSession('someone-else'); });
+    await finish(true);
+    await later(3000);
+    expect(spoken()).toEqual([]);
+    expect(success).not.toHaveBeenCalled();
+  });
+
+  it('does not move focus to the button while another screen covers it', async () => {
+    const navigation = { isFocused: () => false } as never;
+    await render(<NavigationContext.Provider value={navigation}><UserOverflowMenu userId="mai" displayName="Mai" /></NavigationContext.Provider>);
+    await openSheet('Mute');
+    await fireEvent.press(button('Cancel'));
+    await settle();
+    await later(3000);
+    expect(focus).not.toHaveBeenCalled();
   });
 
   it('does not focus a row that was recycled while closing', async () => {

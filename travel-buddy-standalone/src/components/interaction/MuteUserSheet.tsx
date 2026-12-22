@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
+import { holdAnnouncements } from './menuAnnouncements.ts';
 
 interface Props {
   visible: boolean;
@@ -15,7 +16,7 @@ interface Props {
 }
 
 export function MuteUserSheet({ visible, displayName, isMuted, onConfirm, onCancel, onDismiss, loading, failed }: Props) {
-  const sheet = useSheetFocus();
+  const sheet = useSheetFocus(holdAnnouncements);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} onShow={sheet.onShow} onDismiss={onDismiss}>
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>

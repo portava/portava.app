@@ -291,7 +291,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
     >
       {/* Back nav */}
       <View style={[styles.backRow, { paddingTop: insets.top + 8 }]}>
-        {tabBottomInset === undefined && <Pressable accessibilityLabel="Back" onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)} hitSlop={8} style={{ padding: 4 }}>
+        {tabBottomInset === undefined && <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)} hitSlop={8} style={{ padding: 4 }}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>}
       </View>

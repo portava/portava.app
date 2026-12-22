@@ -3,6 +3,7 @@ import { View, Text, Pressable, Modal, ScrollView, TextInput, StyleSheet } from 
 import { REPORT_REASON_LABELS, type ReportReason } from '../../services/reports.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
+import { holdAnnouncements } from './menuAnnouncements.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 
 interface Props {
@@ -18,7 +19,7 @@ interface Props {
 const REASONS = Object.entries(REPORT_REASON_LABELS) as [ReportReason, string][];
 
 export function ReportUserSheet({ visible, onDismiss, ...form }: Props) {
-  const sheet = useSheetFocus();
+  const sheet = useSheetFocus(holdAnnouncements);
   // iOS reports dismissal only to a mounted Modal, so keep it here. Drop the form as
   // soon as it closes, even if the native dismissal animation is still running.
   return (
