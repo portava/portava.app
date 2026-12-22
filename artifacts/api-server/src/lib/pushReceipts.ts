@@ -7,8 +7,8 @@
  * ok, and until now every such push, an SOS included, stayed recorded as `sent` for good.
  *
  * What this reads: push attempts recorded `sent` with their ticket ids (the router and the
- * retry worker store them as `pushTicketIds`), between RECEIPT_WAIT_MS and RECEIPT_WINDOW_MS
- * old, not read before. For each:
+ * retry worker store them as `pushTicketIds`), older than RECEIPT_WAIT_MS and not read before.
+ * A missed provider window is recorded as unknown without a new provider request. For each:
  *   - every receipt ok: the attempt is marked read and stays `sent`;
  *   - no receipt ok and at least one error: the attempt becomes `failed` with the provider's
  *     codes; for a safety notice that is a lost alert: the failure record and one ALARM;
@@ -70,7 +70,7 @@ export async function readDueReceipts(
   const due = await db.from("notification_delivery_attempts")
     .select("id, notification_id, user_id, created_at, metadata")
     .eq("channel", "push").eq("status", "sent")
-    .lt("created_at", new Date(nowMs - RECEIPT_WAIT_MS).toISOString()).gt("created_at", new Date(nowMs - RECEIPT_WINDOW_MS).toISOString())
+    .lt("created_at", new Date(nowMs - RECEIPT_WAIT_MS).toISOString())
     .not("metadata->pushTicketIds", "is", null).is("metadata->>receiptsReadAt", null)
     .order("created_at", { ascending: true }).limit(RECEIPT_ATTEMPTS_PER_PASS);
   if (due.error || !Array.isArray(due.data)) { logger.warn({ err: due.error }, "push receipts: could not read the attempts whose receipts are due"); return null; }
@@ -81,7 +81,16 @@ export async function readDueReceipts(
   for (const row of due.data as Attempt[]) {
     const stored = row.metadata?.pushTicketIds;
     const tickets = Array.isArray(stored) ? [...new Set(stored.filter((t): t is string => typeof t === "string" && t.length > 0 && t.length <= 128))] : [];
-    if (tickets.length === 0 || tickets.length > RECEIPT_IDS_PER_REQUEST) continue;
+    // An invalid ticket list cannot be retried safely. Retain the evidence,
+    // mark the outcome unknown, and let subsequent pages make progress.
+    if (!Array.isArray(stored) || !tickets.length || tickets.length > RECEIPT_IDS_PER_REQUEST ||
+        stored.some(t => typeof t !== "string" || t.length === 0 || t.length > 128)) {
+      const metadata = { ...row.metadata, receiptsReadAt: new Date(nowMs).toISOString(), receiptEvidenceInvalid: true };
+      const invalid = await db.from("notification_delivery_attempts").update({ metadata })
+        .eq("id", row.id).eq("status", "sent").is("metadata->>receiptsReadAt", null).select("id");
+      if (invalid.error) logger.warn({ id: row.id }, "push receipts: could not record invalid ticket evidence");
+      continue;
+    }
     if (asked + tickets.length > RECEIPT_IDS_PER_REQUEST) break;
     asked += tickets.length;
     attempts.push({ ...row, tickets });
@@ -89,7 +98,9 @@ export async function readDueReceipts(
   const result: ReceiptPassResult = { attempts: attempts.length, marked: 0, failed: 0, waiting: 0 };
   if (attempts.length === 0) return result;
 
-  const receipts = await fetchReceipts(attempts.flatMap((a) => a.tickets));
+  const expired = (attempt: Attempt) => nowMs - Date.parse(attempt.created_at) >= RECEIPT_WINDOW_MS;
+  const ask = attempts.filter((a) => !expired(a)).flatMap((a) => a.tickets);
+  const receipts = ask.length ? await fetchReceipts(ask) : {};
   if (receipts === null) return null;
 
   // The class of each notice, for the alarm of a lost safety alert. Unreadable: no alarm is raised blind; the attempt is still corrected.
@@ -107,7 +118,7 @@ export async function readDueReceipts(
     let ok = 0, missing = 0;
     const errors: Record<string, number> = {};
     for (const ticket of attempt.tickets) {
-      const receipt = receipts[ticket];
+      const receipt = expired(attempt) ? undefined : receipts[ticket];
       if (!receipt || (receipt.status !== "ok" && receipt.status !== "error")) { missing += 1; continue; }
       if (receipt.status === "ok") { ok += 1; continue; }
       const raw = receipt.details?.error;
@@ -128,6 +139,7 @@ export async function readDueReceipts(
     const metadata = {
       ...(attempt.metadata ?? {}),
       receiptsReadAt: new Date(nowMs).toISOString(),
+      ...(expired(attempt) ? { receiptWindowExpired: true } : {}),
       receipts: { ok, ...(failedCount ? { errors } : {}), ...(missing ? { missing } : {}) },
       ...(lostSafety ? LOST_ALERT : {}),
     };

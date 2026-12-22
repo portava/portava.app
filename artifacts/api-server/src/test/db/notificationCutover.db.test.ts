@@ -1818,6 +1818,12 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     const fresh = await startWorker("l1-fresh");
     await control(fresh, "retry", { now: new Date(Date.now() + 60_000).toISOString() });
     assert.deepEqual([sent, failed, live].map((id) => state(id).status), ["pending", "pending", "pending"], "inside two minutes the worker that ended the row may still be writing the attempt");
+    // Simulate a three-day outage. Older pending rows without a matching
+    // retry must not block the real repairs when a bounded pass resumes.
+    exec(`UPDATE public.notification_delivery_attempts SET created_at=now()-interval '3 days' WHERE id IN ('${sent}', '${failed}');
+      INSERT INTO public.notification_delivery_attempts(notification_id,user_id,channel,status,created_at)
+        SELECT notification_id,user_id,'push','pending',now()-interval '4 days'
+        FROM public.notification_delivery_attempts CROSS JOIN generate_series(1,51) WHERE id='${sent}';`);
     const later = await startWorker("l1-later");
     await control(later, "retry", { now: new Date(Date.now() + 5 * 60_000).toISOString() });
     assert.deepEqual(state(sent), { status: "sent", error_message: null, later: "true", tries: "2" });

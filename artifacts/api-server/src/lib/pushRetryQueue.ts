@@ -139,9 +139,8 @@ const HOUSEKEEPING_EVERY_MS = 60_000;
 let housekeepingEveryMs: number = HOUSEKEEPING_EVERY_MS;
 /** @internal Only call from tests: 0 runs the housekeeping on every pass. Pass null to restore the pace. */
 export function _setTestHousekeepingEveryMs(ms: number | null): void { housekeepingEveryMs = ms ?? HOUSEKEEPING_EVERY_MS; }
-/** A pending attempt is left to its own worker for this long, and looked for no longer than a day. */
+/** A pending attempt is left to its own worker for this long. Older unfinished attempts remain eligible. */
 const LEFT_ATTEMPT_GRACE_MS = 2 * 60_000;
-const LEFT_ATTEMPT_WINDOW_MS = 24 * 60 * 60_000;
 const LEFT_ATTEMPTS_PER_PASS = 50;
 
 /**
@@ -991,14 +990,15 @@ export class PushRetryQueue {
    */
   private async finishLeftAttempts(): Promise<number> {
     const nowMs = _testNowFn ? Date.parse(getNow()) : Date.now();
-    const left = await this.db.from("notification_delivery_attempts").select("id")
-      .eq("channel", "push").eq("status", "pending")
-      .lt("created_at", new Date(nowMs - LEFT_ATTEMPT_GRACE_MS).toISOString()).gt("created_at", new Date(nowMs - LEFT_ATTEMPT_WINDOW_MS).toISOString())
-      .order("created_at", { ascending: true }).limit(LEFT_ATTEMPTS_PER_PASS);
-    if (left.error || !Array.isArray(left.data) || left.data.length === 0) return 0;
-    const ids = (left.data as Array<{ id?: unknown }>).map((r) => r.id).filter((id): id is string => typeof id === "string");
-    const ended = await this.db.from("push_retry_queue").select("delivery_attempt_id, status, attempt_count, last_error, updated_at")
-      .in("delivery_attempt_id", ids).in("status", ["sent", "failed", ACCEPTED_UNCONFIRMED]);
+    // Filter the relationship before limiting the page. Old pending attempts
+    // with no final retry row must not permanently occupy all fifty slots.
+    const before = new Date(nowMs - LEFT_ATTEMPT_GRACE_MS).toISOString();
+    const ended = await this.db.from("push_retry_queue")
+      .select("delivery_attempt_id, status, attempt_count, last_error, updated_at, notification_delivery_attempts!inner(id)")
+      .in("status", ["sent", "failed", ACCEPTED_UNCONFIRMED]).lt("updated_at", before)
+      .eq("notification_delivery_attempts.channel", "push").eq("notification_delivery_attempts.status", "pending")
+      .lt("notification_delivery_attempts.created_at", before)
+      .order("updated_at", { ascending: true }).order("id", { ascending: true }).limit(LEFT_ATTEMPTS_PER_PASS);
     if (ended.error || !Array.isArray(ended.data)) return 0;
     let finished = 0;
     for (const row of ended.data as Array<{ delivery_attempt_id: string; status: string; attempt_count: number; last_error: string | null; updated_at: string }>) {

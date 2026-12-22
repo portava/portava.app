@@ -271,10 +271,30 @@ describe("repair 7: the provider's delayed receipts are read", () => {
       attempt("read", "n-chat", ["r"], 20, { receiptsReadAt: sentAt(1) }),
       { ...attempt("none", "n-chat", [], 20), metadata: { tokenCount: 1 } },
       { ...attempt("pending", "n-chat", ["p"], 20), status: "pending" },
-      attempt("old", "n-chat", ["o"], 25 * 60),
     ], {});
     assert.deepEqual(await w.run(), { attempts: 0, marked: 0, failed: 0, waiting: 0 });
     assert.equal(w.asked.length, 0, "no request when nothing is due");
+  });
+
+  it("after a three-day outage records unavailable receipts as unknown without contacting the provider", async () => {
+    const w = world([attempt("old", "n-sos", ["lost"], 72 * 60)], {});
+    assert.deepEqual(await w.run(), { attempts: 1, marked: 1, failed: 0, waiting: 0 });
+    assert.deepEqual([w.asked, w.alarms, w.pages], [[], [], []]);
+    const patch = w.writes()[0]!.patch;
+    assert.equal(patch.status, undefined);
+    assert.equal(patch.metadata.receiptWindowExpired, true);
+    assert.deepEqual(patch.metadata.receipts, { ok: 0, missing: 1 });
+  });
+
+  it("invalid stored ticket evidence cannot keep valid attempts behind it indefinitely", async () => {
+    const w = world([attempt("bad", "n-sos", [""]), attempt("good", "n-chat", ["ok"])], { ok: { status: "ok" } });
+    await w.run();
+    assert.deepEqual(w.asked, [["ok"]]);
+    assert.equal(w.writes().length, 2);
+    const invalid = w.writes().find(({ patch }) => patch.metadata.receiptEvidenceInvalid);
+    assert.equal(invalid?.patch.metadata.receiptsReadAt, new Date(now).toISOString());
+    assert.equal(invalid?.patch.status, undefined);
+    assert.deepEqual(w.alarms, []);
   });
 
   it("the provider does not answer: nothing is marked, a later pass asks again; refused credentials page", async () => {
