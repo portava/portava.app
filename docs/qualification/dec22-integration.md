@@ -104,3 +104,15 @@ On a separate clone of that populated replay, candidate `79dba2943` applied 4407
 The release passed 132 Layover checks and 144 menu, focus and Buddy checks. A new test reproduced a premature announcement on both platforms when dismissal shortened the delay for a removed row. The longer delay now wins. Physical screen reader verification remains open.
 
 Profile analytics returned zero for a recent impression in a regression test. It now uses the existing creation timestamp, excludes other users and older rows, and still handles missing data. The release passed 67 profile and schema tests. The combined Story and deletion tree passed 149 including capability tests. No application writer for new impression events was identified.
+
+## Co-host notice and payment holds
+
+The [recovery rehearsal](../../artifacts/api-server/src/test/db/fixtures/bookingRoamExpiryRehearsal.sql) advances the checkpoint and starts a deadline for admitted parties after a co-host change. It writes no activity asking them to reconfirm. The [Roam inbox](../../travel-buddy-standalone/app/roam/activity.tsx) has a meeting update label but no co-host change label. The owner decision recorded in the local booking handoff at `d8add76e8` makes this a release blocker. A meeting update alone would misstate what changed.
+
+Before rollout, prove that each affected member can receive and act on the correct request before expiry. Cover additions, removals, repeated changes, late delivery and stale responses. A previous checkpoint must never approve a newer change. Separately, prove that the booker receives a notice when a job closes for review. Check the installed client and a previous client during mixed deployment.
+
+The local payment handoff at `24b6ea4f5` also requires a block on a second payment during an unresolved provider attempt, an auditable resolution of duplicate captures before releasing payouts or replacement holds, and a recorded cancellation cause for full refunds when changed terms are declined, including after the start. These are acceptance criteria. The isolated SQL rehearsal cannot certify provider or refund behavior.
+
+## Mobile timing check
+
+The rehearsal [mobile job](https://github.com/portava/portava.app/actions/runs/51034622941/job/157573994209) failed its zero-skip gate. The two timing suites now check compiler behavior even in ordinary Jest. All 11 tests passed in each of four local configurations (ordinary Jest, compiler off, compiler on, and the Trip Detail opt-out). This verifies the assertions only. Phone performance and a full mobile CI run remain open.
