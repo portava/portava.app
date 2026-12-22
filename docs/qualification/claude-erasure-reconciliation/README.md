@@ -636,9 +636,12 @@ The new cases of the interruption suite:
 | `accountDeletionTargetCheck.db.test.ts` | 18 pass | Not run | 18 pass |
 | `accountDeletionRecovery` and `accountRecovery` | 82 and 58 pass | Not run | Not run |
 | `layoverPressedErasure`, `layoverServiceAuditBoundary` and `layoverObjectiveErasure` | 8, 7 and 2 pass | Not run | Not run |
+| `trailPaymentCancellation.db.test.ts` with 4411 installed | K45 only, above | K45 only, above | 133 pass |
 | 4411, 4403 and 4395 undone and installed again, in the right order and with 4403 undone first | Same functions, grants and triggers as before | The same | The same |
 
-47 unit files pass (1,414, 1 skipped), and the source typecheck is clean.
+The interruption suite, the target check and K45 were repeated on `A` once more after the release at `389aad9e6` was merged, with the same results. 47 unit files pass (1,414, 1 skipped), and the source typecheck is clean. Of 62 repository checks, 60 pass and the two named above do not.
+
+With the revised 4395 in place, three tests fail until the integration renews its checksums: one in `capabilityRegistry.test.ts` and two in `certifyPostconditionAmendments.test.ts`. They compare 4395 with the older file.
 
 - **The first full run on `A` had one failure in 189.** A test altered a table while the identity deletion of the case before it was still finishing, and the two locked the same tables in opposite order. That test waits for it now. The run after that passed in full.
 - **With the changed 4403 both questions say yes for an open case.** Nobody is let go who should be held, and closing the case releases them. But the database asks 4403 first, so the administrator reads that the payment is still open and waits to be taken, cancelled or refunded, which is not so. With 4403 as in the release they read what is the matter. 4411 needs no change in 4403.
