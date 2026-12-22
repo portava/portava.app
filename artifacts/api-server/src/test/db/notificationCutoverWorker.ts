@@ -146,6 +146,8 @@ function pointOf(method: string, path: string, body: string, search = ""): strin
   // A dispatch that sent nothing asks whether another claim answers for the push; the privacy guard reads the sender's setting.
   if (method === "GET" && path === "/push_retry_queue" && search.includes("id=neq.")) return "others-read";
   if (method === "GET" && path === "/location_preferences") return "ghost-read";
+  // The whole state of one notice, read before a retry or before a send under a new claim (PushRetryQueue readNotice).
+  if (method === "GET" && path === "/notifications" && decodeURIComponent(search).includes("dismissed_at") && decodeURIComponent(search).includes("expires_at")) return "notice-state";
   // A delivery attempt being stored (review of 945d9a31f: a worker that ends a claim with its record not stored).
   if (method === "POST" && path === "/notification_delivery_attempts") return "attempt-store";
   // The retry of a postponed push stored as a row of its own, and the read of the device registry (review of 2026-12-22, N2).

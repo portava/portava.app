@@ -166,3 +166,22 @@ describe("the producer's answer when no notification was stored", () => {
     });
   }
 });
+
+describe("a worker's refusal while it carries out a started handoff (N23), through resumePush", () => {
+  // The database does not allow the value today (README, N34); the rule is pinned for when a readable setting can hide a sender.
+  const hidden = { ghost: true };
+
+  it("the refusal cannot be stored: thrown, and the claim stays for the next look", async () => {
+    const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+    const f = fake({ ...hidden, record: "fails" });
+    await assert.rejects(new NotificationRouter(f.db).resumePush(notice({}), CLAIM, { senderId: SENDER }));
+    assert.deepEqual([f.claim.gone ?? false, f.attempts.length], [false, 0], f.log.join(" | "));
+  });
+
+  it("the refusal is stored: the claim ends, and nothing is sent", async () => {
+    const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+    const f = fake(hidden);
+    await new NotificationRouter(f.db).resumePush(notice({}), CLAIM, { senderId: SENDER });
+    assert.deepEqual([f.claim.gone, f.attempts.map((a) => a.status)], [true, ["suppressed"]], f.log.join(" | "));
+  });
+});
