@@ -19,6 +19,13 @@ import React from 'react';
 import { submitReport } from '../../../src/services/reports';
 import { blockUser } from '../../../src/services/blocks';
 import { Alert, Platform } from 'react-native';
+import { moveAccessibilityFocusTo } from '../../../src/platform/input-assistance/components/a11yFocus.ts';
+
+// NOTE: replace only the native focus bridge.
+jest.mock('../../../src/platform/input-assistance/components/a11yFocus.ts', () => ({
+  ...jest.requireActual('../../../src/platform/input-assistance/components/a11yFocus.ts'),
+  moveAccessibilityFocusTo: jest.fn(() => true),
+}));
 
 const mockMoreModal = jest.fn();
 // NOTE: expose actual dismissal timing instead of relying on a timer in the renderer.
@@ -346,5 +353,95 @@ describe('Public passport screen — ⋯ button visibility for unauthenticated v
 
     // Owner view: no block/report options, button absent.
     expect(screen.queryByLabelText('More options')).toBeNull();
+  });
+});
+
+describe('Public passport menu — focus return and refused actions', () => {
+  const native = Platform.OS;
+  const { router } = jest.requireMock('expo-router');
+  const button = (name: string) => screen.getByRole('button', { name });
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    router.canGoBack.mockReturnValue(true);
+    mockUsePublicPassport.mockReturnValue(BASE_PASSPORT_STATE);
+    mockUseSession.mockReturnValue({ isAuthed: true, userId: 'viewer-user-99' });
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(async () => { await act(async () => {}); alert.mockRestore(); Platform.OS = native; });
+  const confirmBlock = async () => {
+    await fireEvent.press(button('More options'));
+    await fireEvent.press(button('Block'));
+    await finishMenuDismissal();
+    return alert.mock.calls[0][2].find((b: { style: string }) => b.style === 'destructive').onPress as () => Promise<void>;
+  };
+
+  describe.each(['ios', 'android'] as const)('on %s', os => {
+    it.each(['Cancel', 'Cancel from the report reasons', 'escape', 'system back'])('returns focus to the opener once after %s', async exit => {
+      Platform.OS = os;
+      await render(<PassportDeepLinkScreen />);
+      await fireEvent.press(button('More options'));
+      if (exit === 'Cancel from the report reasons') await fireEvent.press(button('Report'));
+      if (exit === 'escape') await fireEvent(screen.getByTestId('passport-actions-content'), 'accessibilityEscape');
+      else if (exit === 'system back') await act(async () => { mockMoreModal.mock.lastCall![0].onRequestClose(); });
+      else await fireEvent.press(button('Cancel'));
+      expect(screen.queryByText('Cancel')).toBeNull();
+      if (os === 'ios') expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
+      await finishMenuDismissal();
+      expect(moveAccessibilityFocusTo).toHaveBeenCalledTimes(1);
+      expect((moveAccessibilityFocusTo as jest.Mock).mock.calls[0][0]).toBeTruthy();
+    });
+
+    it('leaves focus to the confirmation when Block is chosen', async () => {
+      Platform.OS = os;
+      await render(<PassportDeepLinkScreen />);
+      await confirmBlock();
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(['refused', 'thrown'])('reports a %s report and keeps the menu usable', async kind => {
+    if (kind === 'refused') (submitReport as jest.Mock).mockResolvedValueOnce({ ok: false, error: 'Offline' });
+    else (submitReport as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    await render(<PassportDeepLinkScreen />);
+    await fireEvent.press(button('More options'));
+    await fireEvent.press(button('Report'));
+    await fireEvent.press(button('Spam'));
+    await finishMenuDismissal();
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith('Could not submit report', kind === 'refused' ? 'Offline' : 'Please try again.');
+    await fireEvent.press(button('More options'));
+    expect(button('Report')).toBeTruthy();
+  });
+
+  it.each(['refused', 'thrown'])('reports a %s block and stays on the passport', async kind => {
+    if (kind === 'refused') (blockUser as jest.Mock).mockResolvedValueOnce({ ok: false, error: 'Offline' });
+    else (blockUser as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    await render(<PassportDeepLinkScreen />);
+    const confirm = await confirmBlock();
+    await act(async () => { await confirm(); });
+    expect(alert).toHaveBeenLastCalledWith('Error', kind === 'refused' ? 'Offline' : 'Could not block user');
+    expect(router.back).not.toHaveBeenCalled();
+  });
+
+  it('does not navigate away from a later screen when a block finishes after leaving', async () => {
+    let finish!: (result: { ok: boolean }) => void;
+    (blockUser as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const ui = await render(<PassportDeepLinkScreen />);
+    const confirm = await confirmBlock();
+    await act(async () => { void confirm(); });
+    await ui.unmount();
+    await act(async () => { finish({ ok: true }); });
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('still leaves the passport after a confirmed block on the current screen', async () => {
+    await render(<PassportDeepLinkScreen />);
+    const confirm = await confirmBlock();
+    await act(async () => { await confirm(); });
+    expect(blockUser).toHaveBeenCalledTimes(1);
+    expect(router.back).toHaveBeenCalledTimes(1);
   });
 });

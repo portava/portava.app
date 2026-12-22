@@ -557,7 +557,7 @@ function PassportContent({
   }, [reload, refreshAvailability, projection.reload]);
   // usePassport's `loading` isn't exposed here, so clear the spinner once the
   // shared pipeline stamps a fresh lastLoadedAt (successful reload landed).
-  const refreshStartedAt = React.useRef(0);
+  const refreshStartedAt = React.useRef(0); const menuButtonRef = React.useRef<View>(null);
   React.useEffect(() => {
     if (!refreshing) return;
     refreshStartedAt.current = Date.now();
@@ -758,7 +758,7 @@ function PassportContent({
         <PassportIdentityCard
           profile={profile}
           isOwner
-          onMenuPress={() => setMenuOpen(true)}
+          onMenuPress={() => setMenuOpen(true)} menuButtonRef={menuButtonRef}
           onAvatarPress={() => openSettings('profile')}
           onChangeCover={handleChangeCover}
           coverUploading={coverUploading}
@@ -939,7 +939,7 @@ function PassportContent({
       {/* Owner action menu — five-section scrollable sheet */}
       <PassportOwnerMenuSheet
         visible={menuOpen}
-        onClose={() => setMenuOpen(false)}
+        onClose={() => setMenuOpen(false)} returnFocusRef={menuButtonRef}
         username={profile.username}
         onEditProfile={() => { setMenuOpen(false); handleEditProfile(); }}
         onChangeAvatar={() => { setMenuOpen(false); onChangeAvatar?.(); }}

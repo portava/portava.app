@@ -10,6 +10,7 @@
  */
 
 import React from 'react';
+import type { View } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { PassportIdentityCard } from '../PassportIdentityCard.tsx';
 
@@ -134,4 +135,13 @@ describe('PassportIdentityCard — Saved shortcut', () => {
     await waitFor(() => expect(screen.queryByTestId('saved-btn')).toBeNull());
     expect(onSavedPress).not.toHaveBeenCalled();
   });
+});
+
+it('names the menu button as a button and exposes it for focus return', async () => {
+  const menu = React.createRef<View>();
+  const open = jest.fn();
+  await render(<PassportIdentityCard profile={ownProfile} isOwner onMenuPress={open} menuButtonRef={menu} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Passport menu' }));
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(menu.current).toBeTruthy();
 });

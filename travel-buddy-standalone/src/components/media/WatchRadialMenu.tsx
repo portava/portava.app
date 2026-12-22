@@ -68,7 +68,8 @@ function degToRad(deg: number) {
 
 export interface WatchRadialMenuProps {
   visible: boolean;
-  onDismiss: () => void;
+  /** True when the traveler closed the menu without choosing an action. */
+  onDismiss: (returnFocus: boolean) => void;
   onSaveGem: () => void;
   onAddToTrip: () => void;
   onShareTelegraph: () => void;
@@ -87,7 +88,12 @@ export function WatchRadialMenu({
   const opacityAnim = useRef(new Animated.Value(0)).current;
   const autoDismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const dismiss = useCallback(() => {
+  // The buttons stay mounted while the menu animates out. Accept one choice.
+  const closing = useRef(false);
+
+  const dismiss = useCallback((returnFocus: boolean) => {
+    if (closing.current) return;
+    closing.current = true;
     if (autoDismissTimer.current) {
       clearTimeout(autoDismissTimer.current);
       autoDismissTimer.current = null;
@@ -95,11 +101,12 @@ export function WatchRadialMenu({
     Animated.parallel([
       Animated.timing(scaleAnim, { toValue: 0, duration: 160, useNativeDriver: true }),
       Animated.timing(opacityAnim, { toValue: 0, duration: 160, useNativeDriver: true }),
-    ]).start(() => onDismiss());
+    ]).start(() => onDismiss(returnFocus));
   }, [scaleAnim, opacityAnim, onDismiss]);
 
   useEffect(() => {
     if (visible) {
+      closing.current = false;
       Animated.parallel([
         Animated.spring(scaleAnim, {
           toValue: 1,
@@ -121,7 +128,7 @@ export function WatchRadialMenu({
       function schedule(reader: boolean) {
         if (!live) return;
         if (autoDismissTimer.current) clearTimeout(autoDismissTimer.current);
-        autoDismissTimer.current = reader ? null : setTimeout(dismiss, 4000);
+        autoDismissTimer.current = reader ? null : setTimeout(() => dismiss(false), 4000);
       }
       const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', enabled => {
         changed = true;
@@ -157,8 +164,9 @@ export function WatchRadialMenu({
 
   return (
     // Full-screen backdrop (tap to dismiss)
-    <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
-      <Pressable style={StyleSheet.absoluteFill} onPress={dismiss}
+    <View testID="watch-radial-menu" style={StyleSheet.absoluteFill} accessibilityViewIsModal
+      onAccessibilityEscape={() => dismiss(true)}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={() => dismiss(true)}
         accessibilityRole="button" accessibilityLabel="Close menu" />
       <Animated.View
         style={[
@@ -190,7 +198,8 @@ export function WatchRadialMenu({
                 { left: x, top: y, backgroundColor: item.bgColor },
               ]}
               onPress={() => {
-                dismiss();
+                if (closing.current) return;
+                dismiss(false);
                 callbacks[item.key]?.();
               }}
               accessibilityRole="button"
