@@ -323,7 +323,9 @@ describe("B3.2 — the accept route's expired and visibility-refused branches re
     const originalClock = Date.now;
     const cutoffMs = Date.parse(FUTURE);
     let elapsed = false;
-    const d = install(world({ going: [A1] }), { overrides: {
+    const seeded = world({ going: [A1] });
+    Object.assign(seeded.seed.events![0]!, { starts_at: "2100-01-01T00:00:00.000Z" }); // the event is still ahead when the offer ends
+    const d = install(seeded, { overrides: {
       events: () => { elapsed = true; return null; },
     } });
     Date.now = () => elapsed ? cutoffMs : cutoffMs - 1;
