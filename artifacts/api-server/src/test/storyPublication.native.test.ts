@@ -8,7 +8,8 @@ import { randomUUID } from "node:crypto";
 import type { StoryWorld } from "./helpers/storyPublicationWorld.js";
 
 const binaries = process.env.PORTAVA_TEST_POSTGRES_BIN;
-process.env.SUPABASE_URL ??= "http://127.0.0.1:9";
+// The native test launcher pins this synthetic storage origin in the child process.
+const storageOrigin = "http://127.0.0.1:9";
 
 describe("Story publication receipts on PostgreSQL", { skip: binaries ? false : "requires PORTAVA_TEST_POSTGRES_BIN" }, () => {
   let world: StoryWorld, fixture: typeof import("./helpers/storyPublicationWorld.js"), http: typeof import("../lib/http.js");
@@ -84,7 +85,7 @@ describe("Story publication receipts on PostgreSQL", { skip: binaries ? false : 
     assert.deepEqual((await cancel(body)).body, { outcome: "cancelled" });
     assert.deepEqual((await cancel(body)).body, { outcome: "cancelled" }, "asking again gives the same answer");
     const path = body.mediaUrl.slice("post-media/".length);
-    for (const late of [body, without(body), { ...body, operationId: randomUUID() }, { ...body, mediaUrl: `${process.env.SUPABASE_URL}/storage/v1/object/public/post-media/${path}?t=1` },
+    for (const late of [body, without(body), { ...body, operationId: randomUUID() }, { ...body, mediaUrl: `${storageOrigin}/storage/v1/object/public/post-media/${path}?t=1` },
       { ...without(body), mediaUrl: `post-media/${path.replace(".jpg", "%2Ejpg")}` }]) refused(await post(late), "story_share_cancelled");
     await assert.rejects(() => insertDirectly(body.mediaUrl), /story_upload_already_used/);
     assert.equal(await count(), 0);

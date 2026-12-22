@@ -15,7 +15,7 @@ const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`,
 const LAYER = fixture("tripMemberLimitProposal"), UNDO = fixture("tripMemberLimitRollbackProposal");
 const CATALOG = `SELECT jsonb_build_object(
   'function',(SELECT jsonb_build_array(md5(prosrc),prosecdef,proconfig,proacl::text,proowner) FROM pg_proc WHERE oid='public.enforce_trip_max_members()'::regprocedure),
-  'triggers',(SELECT jsonb_agg(pg_get_triggerdef(oid)||tgenabled ORDER BY tgname) FROM pg_trigger WHERE tgfoid='public.enforce_trip_max_members()'::regprocedure)) v`;
+  'triggers',(SELECT jsonb_agg(pg_get_triggerdef(oid)||tgenabled::text ORDER BY tgname) FROM pg_trigger WHERE tgfoid='public.enforce_trip_max_members()'::regprocedure)) v`;
 
 describe("PROPOSED: an invited traveler can accept the last place of a limited trip", { skip: !HAVE_DB }, () => {
   let w: World;

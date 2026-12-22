@@ -1019,7 +1019,10 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     const session = await w.session();
     const proposal = readFileSync(new URL("./fixtures/bookingPaymentWriteGuardProposal.sql", import.meta.url), "utf8");
     const attempt = `SELECT public.rab_commit_payment(p.id, to_jsonb(p),
-      jsonb_build_object('updated_at', p.updated_at + interval '1 second') ||
+      -- A timestamp-only change on a succeeded payment is correctly refused
+      -- by 4344. Supply a new intent snapshot on each control write.
+      jsonb_build_object('updated_at', p.updated_at + interval '1 second',
+        'last_snapshot', coalesce(p.last_snapshot, '{}'::jsonb) || jsonb_build_object('probe_with_state', $2::boolean)) ||
       CASE WHEN $2::boolean THEN jsonb_build_object('state', p.state) ELSE '{}'::jsonb END,
       CASE WHEN $3::boolean THEN jsonb_build_array(jsonb_build_object(
         'idempotency_key', 'rabpay:' || p.id || ':probe', 'entries', '{}'::jsonb))

@@ -17,7 +17,7 @@ const INSTALLED = "SELECT to_regprocedure('public.resume_trip_chats_after_protec
 const CATALOG = `SELECT jsonb_build_object(
   'functions',(SELECT jsonb_object_agg(proname,md5(prosrc)||coalesce(proacl::text,'')) FROM pg_proc WHERE pronamespace='public'::regnamespace
      AND proname IN ('guard_trip_chat_access','resume_trip_chat_after_acceptance','trip_members_end_thread_membership')),
-  'triggers',(SELECT jsonb_agg(pg_get_triggerdef(oid)||tgenabled ORDER BY tgname) FROM pg_trigger WHERE NOT tgisinternal
+  'triggers',(SELECT jsonb_agg(pg_get_triggerdef(oid)||tgenabled::text ORDER BY tgname) FROM pg_trigger WHERE NOT tgisinternal
      AND tgrelid IN ('public.feature_flags'::regclass,'public.message_thread_members'::regclass,'public.trip_members'::regclass))) v`;
 
 describe("PROPOSED: turning chat history protection on opens the chats of travelers who returned meanwhile", { skip: !HAVE_DB }, () => {
