@@ -554,13 +554,14 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.deepEqual([(await records(b)).map((x) => [x["change_id"], x["request"], x["refund"]]), (await charges(b)).map((c) => c["back"]), asked(b), await f.payable(b)], [[[own!["id"], `rab-refund:${b.payment}:provider_cancelled:full`, 4400]], [4400], 1, 0]);
   });
 
-  it("the same, and nobody knows when the service was to begin: it waits for Finance, and can be settled after that", async () => {
+  it("the same, and the start is only known to within a day: she cancels inside that time, it waits for Finance, and can be settled after that", async () => {
     const b = await paid("kept_without_a_start"), change = await opened(b, 6000, { by: "traveller", seconds: 1 });
     assert.deepEqual([await opened(b, 6500, { seconds: 1 }), await opened(b, 6000, { seconds: 1 })], [change, change]);
-    await w.db.query("BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rab_material_changes SET starts_at=NULL WHERE id='" + change + "'; COMMIT");
     await new Promise((r) => setTimeout(r, 1_100));
+    // A booking has a date and no zone: it is today somewhere from 14 hours before to 12 hours after this day in UTC.
+    await w.db.query("BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rent_buddy_bookings SET rab_starts_at=NULL, booking_date=(now() AT TIME ZONE 'UTC')::date, start_time=NULL WHERE id='" + b.booking + "'; COMMIT");
     await w.db.query("UPDATE public.rent_buddy_bookings SET status='cancelled_by_traveler', cancelled_at=now() WHERE id=$1", [b.booking]);
-    assert.deepEqual(await w.all("SELECT outcome, initiator, refund_scope AS scope, refund_reason AS reason FROM public.rab_material_changes WHERE id=$1", [change]), [{ outcome: "needs_review", initiator: "traveller", scope: "review", reason: "provider_cancelled" }]);
+    assert.deepEqual(await w.all("SELECT outcome, initiator, refund_scope AS scope, refund_reason AS reason, delivery FROM public.rab_material_changes WHERE id=$1", [change]), [{ outcome: "needs_review", initiator: "traveller", scope: "review", reason: "provider_cancelled", delivery: "unknown" }]);
     assert.deepEqual([await settle(b), asked(b)], ["held:delivery_unknown", 0]);
     assert.equal((await deliveredBy(fin, change, 0))["replayed"], false);
     await done(b);
@@ -598,16 +599,24 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.deepEqual([(await deliveredBy(fin, change, 2000))["refused"], await settle(b)], ["carried_out_already", "settled"], "what was carried out is not decided again");
   });
 
-  it("the time to answer ended when the service was to begin, so nobody knows whether it did: Finance says that nothing was given, and everything goes back", async () => {
-    const b = await paid("ended_at_the_start"), change = await opened(b, 5000, { seconds: 1 });
-    await w.db.query("BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rab_material_changes SET starts_at=deadline WHERE id='" + change + "'; COMMIT");
-    await new Promise((r) => setTimeout(r, 1_100));
-    await w.one("SELECT public.rab_material_change_expire_due()");
-    assert.deepEqual(await w.all("SELECT outcome, delivery FROM public.rab_material_changes WHERE id=$1", [change]), [{ outcome: "expired", delivery: "unknown" }]);
+  it("Ana declined, and nobody knows whether the service had begun: Finance says that nothing was given, and everything goes back", async () => {
+    const b = await paid("declined_without_a_start"), change = await opened(b, 5000);
+    await w.db.query("BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rab_material_changes SET starts_at=NULL WHERE id='" + change + "'; COMMIT");
+    assert.equal((await answered(b, change, "decline"))["state"], "declined");
+    assert.deepEqual(await w.all("SELECT outcome, delivery FROM public.rab_material_changes WHERE id=$1", [change]), [{ outcome: "declined", delivery: "unknown" }]);
     assert.deepEqual([await settle(b), asked(b)], ["held:delivery_unknown", 0]);
     await deliveredBy(fin, change, 0);
     await done(b);
     assert.deepEqual([(await records(b)).map((x) => [x["refund"], x["delivery"]]), await f.payable(b)], [[[4400, "unknown"]], 0]);
+  });
+
+  it("the time to answer ended at the moment the service was to begin: it had not begun, and everything goes back by itself", async () => {
+    const b = await paid("ended_at_the_start"), change = await opened(b, 5000, { seconds: 1 });
+    await w.db.query("BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rab_material_changes SET starts_at=deadline WHERE id='" + change + "'; COMMIT");
+    await new Promise((r) => setTimeout(r, 1_100));
+    await w.one("SELECT public.rab_material_change_expire_due()");
+    await done(b);
+    assert.deepEqual([(await records(b)).map((x) => [x["refund"], x["delivery"]]), asked(b), await f.payable(b)], [[[4400, "not_started"]], 1, 0]);
   });
 
   it("a delivery decision is asked for only where something was given, and one that waits for a conduct review pays nothing", async () => {
