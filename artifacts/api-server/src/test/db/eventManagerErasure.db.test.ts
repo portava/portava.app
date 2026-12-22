@@ -42,7 +42,7 @@ describe("PROPOSED: erasing an event manager keeps the decisions and removes the
     return { event, guests, api };
   }
   const history = (event: string) => w.root.all(`
-    SELECT 'request' kind,user_id::text,to_jsonb(r)-'reviewed_by' kept,reviewed_by::text actor,NULL::text second FROM public.event_join_requests r WHERE event_id=$1
+    SELECT 'request' kind,user_id::text,to_jsonb(r)-'reviewed_by' kept,reviewed_by::text actor,NULL::text AS "second" FROM public.event_join_requests r WHERE event_id=$1
     UNION ALL SELECT 'attendance',user_id::text,to_jsonb(a)-'confirmed_by'-'no_show_by',confirmed_by::text,no_show_by::text FROM public.event_attendee_states a WHERE event_id=$1
     ORDER BY 1,2`, [event]);
   const erase = (id: string) => w.root.all("DELETE FROM auth.users WHERE id=$1", [id]);
