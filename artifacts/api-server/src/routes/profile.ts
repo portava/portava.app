@@ -261,7 +261,7 @@ router.get("/me/profile/analytics", async (req, res) => {
     .from("post_impressions")
     .select("id", { count: "exact", head: true })
     .eq("user_id", user.id)
-    .gte("viewed_at", d7)
+    .gte("created_at", d7)
     .then(
       (r: any) => countOrZero(r, "post_impressions_7d", req.log),
       () => 0,

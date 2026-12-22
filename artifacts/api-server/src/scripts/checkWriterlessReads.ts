@@ -154,10 +154,8 @@ export const KNOWN_WRITERLESS_READS: Record<
     readers: 1,
     classification: "dead-lane",
     note:
-      "Writerless AND the single read filters on `viewed_at`, a column the table does not have. " +
-      "Two independent reasons it can never return a row. This is also why " +
-      "CreatorActivityScoreService could not source a reach denominator, and why its " +
-      "positiveResponse component had to become a count rather than a rate.",
+      "Profile analytics reads existing impressions by created_at. No application writer records new " +
+      "impressions here, so this table still cannot supply a reliable reach denominator.",
   },
   // shared_moment_suggestions: struck off 2026-09-29 (testing-mode WP-07). The
   // recipient can now DISMISS a suggestion (routes/sharedMoments.ts, an UPDATE),

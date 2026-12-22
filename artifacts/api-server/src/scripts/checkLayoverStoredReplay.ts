@@ -27,6 +27,17 @@
  *       which engines the cohort needs, which are supplied, and how their rows
  *       would count. Verifies the evidence, replays nothing, certifies nothing.
  *
+ *     [--deployment-record <boundary.json>]    for a version pair released with two rule sets: which build served when, from
+ *                                              the owner's deployment records (layoverDeploymentBoundary.ts). Without it an
+ *                                              owner export's rows of that pair stay blocked
+ *
+ *   … split --export <frozen.json> --deployment-record <boundary.json> --out-before <new.json> --out-after <new.json>
+ *       two cohorts for an export that spans the boundary. The original is only
+ *       read. A row the record does not place on one side refuses the split.
+ *   … combine --export <the original> --deployment-record <the same> --before-audit <dir> --after-audit <dir>
+ *       the only place a split export can become eligible: both parts must have
+ *       passed, each under its own digest, this record and one candidate engine.
+ *
  *   node --import tsx/esm src/scripts/checkLayoverStoredReplay.ts freeze --origin owner-export|synthetic-lab \
  *     --rows <rows.json> --counted-rows N --from <ISO> --to <ISO> \
  *     --label <export id> --writer-revision <rev> --collected-at <ISO> --out <frozen.json>
@@ -101,6 +112,7 @@ import {
 } from "../services/layover/replay/layoverStoredCohort.js";
 import { engineSource, sourcesOnDisk } from "../services/layover/replay/layoverEngineSource.js";
 import { HISTORICAL_ENGINES, ruleSetsOf, treatmentOf, type Treatment } from "../services/layover/replay/layoverHistoricalEngines.js";
+import { boundaryProblems, partOf, sideOf, SIDES, splitCohort, type DeploymentBoundary, type Side } from "../services/layover/replay/layoverDeploymentBoundary.js";
 import { LAYOVER_ENGINE_VERSION } from "../services/airport/LayoverSafetyEngine.js";
 import { LAYOVER_FEASIBILITY_VERSION } from "../services/airport/LayoverFeasibility.js";
 
@@ -135,6 +147,7 @@ const reportDir = directory("--report");
 let auditDir = directory("--audit-report");
 /** Every finding, in the order it was found. The exit line names the first; none is lost. */
 const findings: string[] = [];
+const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === "object" && !Array.isArray(v);
 const flag = (why: string) => { if (!findings.includes(why)) findings.push(why); };
 
 function writeReport(dir: string, name: string, text: string, body: unknown): void {
@@ -199,10 +212,13 @@ function finish(code: 0 | 1 | 2, why: string): never {
 
 // ── options: a mistyped or valueless check must not read as a check that passed ──
 const FREEZING = process.argv[2] === "freeze", PREFLIGHT = process.argv[2] === "preflight";
+const SPLITTING = process.argv[2] === "split", COMBINING = process.argv[2] === "combine";
 const REPEATABLE = "--replay-engine";
 const VALUE_OPTIONS = new Set(FREEZING
   ? ["--origin", "--rows", "--counted-rows", "--from", "--to", "--label", "--writer-revision", "--collected-at", "--out", "--report", "--audit-report"]
-  : ["--export", "--expect-rows", "--expect-sha256", "--expect-sessions", "--previous-engine", "--candidate-engine", REPEATABLE, ...(PREFLIGHT ? [] : ["--accept"]), "--report", "--audit-report"]);
+  : SPLITTING || COMBINING
+  ? ["--export", "--expect-rows", "--expect-sha256", "--expect-sessions", "--deployment-record", ...(SPLITTING ? ["--out-before", "--out-after"] : ["--before-audit", "--after-audit"]), "--report", "--audit-report"]
+  : ["--export", "--expect-rows", "--expect-sha256", "--expect-sessions", "--deployment-record", "--previous-engine", "--candidate-engine", REPEATABLE, ...(PREFLIGHT ? [] : ["--accept"]), "--report", "--audit-report"]);
 {
   if (reportDir && auditDir) {
     const inside = path.relative(path.resolve(reportDir), path.resolve(auditDir));
@@ -212,14 +228,14 @@ const VALUE_OPTIONS = new Set(FREEZING
     }
   }
   startReports();
-  const given = process.argv.slice(FREEZING || PREFLIGHT ? 3 : 2);
+  const given = process.argv.slice(FREEZING || PREFLIGHT || SPLITTING || COMBINING ? 3 : 2);
   if (given[0] === "--") given.shift(); // the package runner's separator
   const seen = new Set<string>();
   for (let i = 0; i < given.length; i += 1) {
     const name = given[i]!;
     const takesValue = VALUE_OPTIONS.has(name);
     // The unknown text itself is not echoed: it can be a value that lost its option.
-    if (!takesValue && (FREEZING || name !== "--require-replay-all")) finish(2, `argument ${i + 1} is not an option of this command`);
+    if (!takesValue && (FREEZING || SPLITTING || COMBINING || name !== "--require-replay-all")) finish(2, `argument ${i + 1} is not an option of this command`);
     if (seen.has(name) && name !== REPEATABLE) finish(2, `${name} is given twice`);
     seen.add(name);
     if (takesValue) {
@@ -388,7 +404,7 @@ const synthetic = frozen.provenance.origin !== "owner-export";
 if (!synthetic && (arg("--expect-rows") === null || arg("--expect-sha256") === null)) {
   finish(2, "an owner export needs the producer's --expect-rows and --expect-sha256");
 }
-if (!synthetic && !PREFLIGHT && !process.argv.includes("--require-replay-all")) {
+if (!synthetic && !PREFLIGHT && !SPLITTING && !COMBINING && !process.argv.includes("--require-replay-all")) {
   finish(2, "an owner export needs --require-replay-all: a missing engine blocks certification");
 }
 if (arg("--accept") && !arg("--previous-engine")) finish(2, "--accept reviews a comparison: it needs --previous-engine");
@@ -408,6 +424,81 @@ sayRestricted(`  cohort sha256 ${frozen.cohortSha256}`);
 say(`  engine versions in the cohort: ${Object.entries(frozen.counts.byEngineVersion).map(([v, n]) => `${v} ×${n}`).join(", ")}`);
 sayRestricted(`  decision instants: ${frozen.clock.firstComputedAt} … ${frozen.clock.lastComputedAt}`);
 
+// ── the deployment boundary: who wrote a row whose version does not say ──────
+let boundary: DeploymentBoundary | null = null;
+const boundaryFile = arg("--deployment-record");
+if (boundaryFile) {
+  let read: unknown;
+  try { read = JSON.parse(readFileSync(boundaryFile, "utf8")); } catch { finish(2, "unreadable deployment record"); }
+  const wrong = boundaryProblems(read);
+  if (wrong.length) { for (const w of wrong) say(`  ✗ ${w}`); finish(2, "the deployment record does not establish the boundary: the affected rows stay blocked"); }
+  boundary = read as DeploymentBoundary;
+  restricted.deploymentRecordSha256 = sha256(stableJson(boundary));
+}
+const HALF = "this cohort is one part of a split: eligibility needs both parts, through `combine`";
+if (SPLITTING || COMBINING) {
+  if (!boundary) finish(2, "a split needs --deployment-record");
+  const split = splitCohort(frozen, boundary);
+  if (!split.ok) finish(2, split.reason);
+  if (SPLITTING) {
+    block("a split replays nothing");
+    const outs = { before: arg("--out-before"), after: arg("--out-after") };
+    if (!outs.before || !outs.after) finish(2, "split needs --out-before and --out-after");
+    const made: string[] = [];
+    try { for (const side of SIDES) { writeFileSync(outs[side]!, stableJson(split[side]) + "\n", { mode: 0o600, flag: "wx" }); made.push(outs[side]!); } }
+    catch { for (const f of made) rmSync(f); finish(2, "could not create two new frozen files"); }
+    say();
+    for (const side of SIDES) { say(`  ${side} the boundary: ${split[side].counts.rows} row(s), ${split[side].counts.sessions} session(s)`); sayRestricted(`    cohort sha256 ${split[side].cohortSha256}`); }
+    say(`  every one of the ${rows.length} original row(s) is in exactly one part; the original file was only read`);
+    json.split = Object.fromEntries(SIDES.map((side) => [side, split[side].counts.rows]));
+    restricted.split = Object.fromEntries(SIDES.map((side) => [side, split[side].cohortSha256]));
+    finish(0, "split; replay each part against the engine the record names, then combine");
+  }
+  say();
+  say("COMBINED RESULT (both parts, or neither)");
+  const candidates = new Set<string>(), previous = new Set<string>(), compared = new Set<boolean>();
+  for (const side of SIDES) {
+    const dir = arg(`--${side}-audit`);
+    if (!dir) finish(2, "combine needs --before-audit and --after-audit");
+    let audit: any;
+    try { audit = JSON.parse(readFileSync(path.join(dir, "audit.json"), "utf8")); } catch { finish(2, `unreadable audit report for the part ${side} the boundary`); }
+    const part = split[side];
+    // Bound to this original and this record: the part's digest is recomputed here, never taken from the caller.
+    if (audit?.command !== json.command || audit.audience !== "restricted" || audit.complete !== true || audit.restricted?.cohortSha256 !== part.cohortSha256
+      || audit.restricted?.deploymentRecordSha256 !== restricted.deploymentRecordSha256 || !Array.isArray(audit.certification?.blockedBy) || !audit.coverage) {
+      finish(2, `the audit report for the part ${side} the boundary is not a finished replay of that part under this record`);
+    }
+    const c = audit.coverage, ok = audit.exit?.code === 0 && c.rows === part.counts.rows && c.matched === c.rows && c.unreplayed === 0 && c.mismatched === 0;
+    say(`  ${side} the boundary: ${c.matched} of ${part.counts.rows} row(s) matched — ${ok ? "passed" : "DID NOT PASS"}`);
+    if (!ok) flag(`the part ${side} the boundary did not pass on its own`);
+    for (const why of audit.certification.blockedBy) if (why !== HALF) block(String(why));
+    // Both halves must use the same comparison baseline as well as the same candidate.
+    const supplied: unknown[] = Array.isArray(audit.engines?.supplied) ? audit.engines.supplied : [];
+    const comparing = audit.comparison !== undefined;
+    compared.add(comparing);
+    for (const role of ["candidate", "previous"] as const) {
+      const entries = supplied.filter(isObject).filter((e) => e.role === role);
+      if (role === "previous" && !comparing) {
+        if (entries.length) flag("a previous engine was supplied without a comparison");
+        continue;
+      }
+      const digest = entries[0]?.sourceSha256;
+      if (entries.length !== 1 || typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) {
+        flag(`the part ${side} the boundary has no unique ${role} source`);
+        continue;
+      }
+      (role === "candidate" ? candidates : previous).add(digest);
+    }
+  }
+  if (candidates.size !== 1) flag("the two parts were not checked with one candidate engine");
+  if (compared.has(true) && previous.size !== 1) flag("the two parts were not compared with one previous engine");
+  if (compared.size !== 1) flag("only one part was compared with a previous engine");
+  if (findings.length) finish(1, findings[0]!);
+  finish(0, "both parts passed on their own and account for every original row");
+}
+const part = partOf(frozen);
+if (part) { block(HALF); say(`  this cohort is the part ${part} the deployment boundary`); json.part = part; }
+
 // ── 2. same-version replay and the owner boundary ────────────────────────────
 const candidateRoot = path.resolve(arg("--candidate-engine") ?? THIS_TREE);
 const previousRoot = arg("--previous-engine") ? path.resolve(arg("--previous-engine")!) : null;
@@ -419,7 +510,16 @@ type Mode = "describe" | "decide" | "replay";
 const running = new Set<ChildProcess>();
 const stopAll = () => { for (const p of running) p.kill("SIGKILL"); };
 process.once("exit", stopAll);
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, () => { stopAll(); finish(2, "interrupted before it finished: nothing is verified"); });
+// Keep handlers installed through synchronous report writes and exit cleanup.
+// A one-shot listener restores default termination before scratch removal.
+let stopping = false;
+function interruptReplay(): void {
+  if (stopping) return;
+  stopping = true;
+  stopAll();
+  finish(2, "interrupted before it finished: nothing is verified");
+}
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, interruptReplay);
 
 /** One engine tree in its own process. Any end but a clean one refuses the whole run. */
 async function runner(mode: Mode, root: string, input: string | null, out: string): Promise<unknown> {
@@ -443,7 +543,6 @@ async function inPairs<T, R>(items: readonly T[], run: (item: T, i: number) => P
   return out;
 }
 
-const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === "object" && !Array.isArray(v);
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const isVersion = (v: unknown) => typeof v === "string" && VERSION.test(v);
 
@@ -546,7 +645,7 @@ say("ENGINES REQUIRED (by the version and record format that wrote each row)");
 for (const q of required) {
   say(`  ${q.pair}: ${q.rows} row(s) in ${q.sessions} session(s) — ${q.supplied.length ? q.supplied.map((e) => `${e.role}: ${TREATMENTS[e.treatment]}`).join("; ") : "MISSING"}`);
   if (!q.supplied.length) say(`      ${q.known.length ? `released at ${q.known.map((k) => `${k.commit} (${k.replay}${q.ruleSets > 1 ? `, rule set ${k.ruleSet}` : ""})`).join(", ")}` : "no released engine with a stored-decision writer is known for this pair: it cannot be replayed faithfully"}`);
-  if (q.ruleSets > 1) say(`      ! ${q.ruleSets} rule sets were released under this pair, and a stored row does not say which wrote it. A row of the other rule set can only mismatch here.`);
+  if (q.ruleSets > 1) say(`      ! ${q.ruleSets} rule sets were released under this pair, and a stored row does not say which wrote it. Only a deployment record can.`);
 }
 const idle = engines.filter((e) => !rowPairs.includes(enginePair(e)));
 for (const e of idle) say(`  ${enginePair(e)}: supplied (${e.role}), wrote no row of this cohort`);
@@ -560,6 +659,25 @@ for (const q of required) for (const e of q.supplied) {
   const why = `${q.rows} row(s) of ${q.pair} rest on ${e.treatment === "adapter_unreviewed" ? "a compatibility adapter awaiting independent review" : "an engine source that is not in the verified register"} (${e.role})`;
   block(why);
   if (!synthetic) flag(why);
+}
+// Which rule set wrote a row is settled by the deployment record alone, before any engine has answered.
+for (const q of required.filter((x) => x.ruleSets > 1)) {
+  const settle = (): string | null => {
+    if (!boundary || pairOf(boundary.engineVersion, boundary.feasibilityVersion) !== q.pair) return `which rule set wrote ${q.rows} row(s) of ${q.pair} is not established: no deployment record`;
+    const sides = new Set<Side | null>(rows.filter((_, i) => rowPairs[i] === q.pair).map((row) => sideOf(boundary!, row.computed_at)));
+    if (sides.has(null)) return `row(s) of ${q.pair} were decided at the boundary, when the record says neither build served`;
+    if (sides.size > 1) return `the rows of ${q.pair} span the deployment boundary: split the export`;
+    const side = [...sides][0]!;
+    if (part && part !== side) return `the rows of ${q.pair} are not on the side this part was split for`;
+    const wrong = q.supplied.filter((e) => e.source === null || !boundary![side].sources.includes(e.source));
+    if (wrong.length) return `the ${wrong.map((e) => e.role).join(" and ")} engine for ${q.pair} is not a build the record says was serving`;
+    say(`  ${q.pair}: the deployment record places every row ${side} the boundary${q.supplied.length ? ", and the engine supplied is one it names" : ""}`);
+    return null;
+  };
+  const why = settle();
+  if (!why) continue;
+  block(why);
+  if (!synthetic || boundary) flag(why);
 }
 if (PREFLIGHT) {
   if (missing.length) flag(`${missing.reduce((n, q) => n + q.rows, 0)} row(s) need ${missing.length} engine(s) that were not supplied`);

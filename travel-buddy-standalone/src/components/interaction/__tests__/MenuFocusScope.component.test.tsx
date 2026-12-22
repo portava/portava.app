@@ -1,10 +1,12 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform, Text } from 'react-native';
+import { NavigationContext } from '@react-navigation/native';
 import { moveAccessibilityFocusTo } from '../../../platform/input-assistance/components/a11yFocus.ts';
 import { MenuFocusScope } from '../MenuFocusScope.tsx';
 import { UserMiniProfileCard } from '../UserMiniProfileCard.tsx';
 import { UserOverflowMenu } from '../UserOverflowMenu.tsx';
+import { _resetMenuAnnouncementsForTests } from '../menuAnnouncements.ts';
 
 const mockMounted = new Set<{ shown: boolean; props: any }>();
 // NOTE: iOS delivers dismissal after native animation, and only to a mounted modal.
@@ -28,7 +30,12 @@ jest.mock('../../../platform/input-assistance/components/a11yFocus.ts', () => ({
 }));
 const mockBlock = jest.fn();
 // NOTE: intentionally exhaustive. No account writes.
-jest.mock('../../../services/blocks.ts', () => ({ blockUser: (id: string) => mockBlock(id) }));
+jest.mock('../../../services/blocks.ts', () => ({ blockUser: async (id: string) => {
+  const result = await mockBlock(id);
+  // The real service retires cached content before it resolves.
+  if (result.ok) jest.requireActual('../../../services/discoveryViewerScope.ts').invalidateDiscoveryCaches();
+  return result;
+} }));
 const mockStore: { ids: Set<string>; notify: () => void } = { ids: new Set(), notify: () => {} };
 // NOTE: a live block list without the network load.
 jest.mock('../../../context/BlockedIdsContext.tsx', () => ({
@@ -81,6 +88,7 @@ const focused = () => focus.mock.calls.map(([node]) => node.props.accessibilityL
 const native = Platform.OS;
 beforeEach(() => {
   jest.useFakeTimers();
+  _resetMenuAnnouncementsForTests();
   focus.mockClear(); announce.mockClear();
   mockBlock.mockReset().mockResolvedValue({ ok: true });
   mockStore.ids = new Set();
@@ -160,6 +168,42 @@ describe.each(['ios', 'android'] as const)('a menu button that disappears on %s'
     await act(async () => { finish({ ok: true }); });
     await wait();
     expect(focus).not.toHaveBeenCalled();
+  });
+
+  const slowBlock = async () => {
+    let finish!: (result: { ok: boolean }) => void;
+    mockBlock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await openBlock('b');
+    await act(async () => { void press('Block'); });
+    await press('Close');
+    await settle();
+    return () => act(async () => { finish({ ok: true }); });
+  };
+
+  it('leaves focus alone when another menu was used while the block was pending', async () => {
+    await render(<List />);
+    const finish = await slowBlock();
+    await press('More options for a');
+    await press('Cancel');
+    await settle();
+    focus.mockClear();
+    await finish();
+    await wait();
+    expect(focus).not.toHaveBeenCalled();
+    expect(announce.mock.calls).toEqual([['b blocked', { queue: true }]]);
+  });
+
+  it('does not move focus into the list while another screen covers it', async () => {
+    let covered = false;
+    const navigation = { isFocused: () => !covered } as never;
+    await render(<NavigationContext.Provider value={navigation}><List /></NavigationContext.Provider>);
+    const finish = await slowBlock();
+    focus.mockClear();
+    covered = true;
+    await finish();
+    await wait();
+    expect(focus).not.toHaveBeenCalled();
+    expect(announce.mock.calls).toEqual([['b blocked', { queue: true }]]);
   });
 
   it('does nothing after the whole screen has gone', async () => {
