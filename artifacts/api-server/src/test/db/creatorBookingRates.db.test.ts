@@ -9,11 +9,13 @@ test("two designated signers publish effective rates; admitted bookings retain t
   const outcome = psql(`
     BEGIN;
     SET LOCAL plpgsql.check_asserts = on;
+    -- Different service days keep the release overlap constraint in force.
+    CREATE TEMP SEQUENCE booking_days START 7 INCREMENT 2;
     CREATE FUNCTION pg_temp.assert_launch_booking(booking uuid,buddy uuid,traveler uuid) RETURNS void LANGUAGE plpgsql AS $check$
     DECLARE terms jsonb;
     BEGIN
       INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,group_size,city,category,payment_mode,total_usd,deposit_usd,cash_balance_usd,status,country_code,booking_rate_terms)
-        VALUES(booking,buddy,traveler,current_date+7,1,1,'Miami','local_tour','full_in_app',40,40,0,'confirmed','US','{"version":"unapproved"}') RETURNING booking_rate_terms INTO terms;
+        VALUES(booking,buddy,traveler,current_date+nextval('pg_temp.booking_days')::int,1,1,'Miami','local_tour','full_in_app',40,40,0,'confirmed','US','{"version":"unapproved"}') RETURNING booking_rate_terms INTO terms;
       ASSERT terms = public.published_creator_booking_rates()->'launchBaseline';
       ASSERT terms->>'kind'='owner_launch' AND terms->>'version'='owner-launch/v1' AND terms->>'buddyCommissionBps'='1000'
         AND terms->>'launchCashShareBps'='0' AND terms->>'referralNetCommissionBps'='0' AND terms->'effectiveFrom'='null'::jsonb;
@@ -69,7 +71,7 @@ test("two designated signers publish effective rates; admitted bookings retain t
     DECLARE f jsonb:=current_setting('qa.rate_fixture')::jsonb; t jsonb; denied boolean:=false; party uuid; payment uuid:=gen_random_uuid();
     BEGIN
       INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,group_size,city,category,payment_mode,total_usd,deposit_usd,cash_balance_usd,status,country_code,created_at)
-        VALUES((f->>'old')::uuid,(f->>'buddy')::uuid,(f->>'traveler')::uuid,current_date+7,1,1,'Miami','local_tour','full_in_app',40,40,0,'confirmed','US',now()-interval '1 day') RETURNING booking_rate_terms INTO t;
+        VALUES((f->>'old')::uuid,(f->>'buddy')::uuid,(f->>'traveler')::uuid,current_date+13,1,1,'Miami','local_tour','full_in_app',40,40,0,'confirmed','US',now()-interval '1 day') RETURNING booking_rate_terms INTO t;
       ASSERT t->>'version'=f->>'pilot' AND t->>'buddyCommissionBps'='1000' AND t->>'referralNetCommissionBps'='2000';
       ASSERT NOT EXISTS(SELECT FROM public.verified_booking_referral_rate_terms WHERE booking_id=(f->>'old')::uuid);
       INSERT INTO public.payment_parties(kind,profile_id) VALUES('user',(f->>'traveler')::uuid) RETURNING id INTO party;
@@ -87,7 +89,7 @@ test("two designated signers publish effective rates; admitted bookings retain t
       EXCEPTION WHEN check_violation THEN denied:=true; END;
       ASSERT denied;
       INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,group_size,city,category,payment_mode,total_usd,deposit_usd,cash_balance_usd,status,country_code)
-        VALUES((f->>'next')::uuid,(f->>'buddy')::uuid,(f->>'traveler')::uuid,current_date+7,1,1,'Miami','local_tour','full_in_app',40,40,0,'confirmed','US');
+        VALUES((f->>'next')::uuid,(f->>'buddy')::uuid,(f->>'traveler')::uuid,current_date+15,1,1,'Miami','local_tour','full_in_app',40,40,0,'confirmed','US');
       ASSERT (SELECT booking_rate_terms IS NULL FROM public.rent_buddy_bookings WHERE id=(f->>'next')::uuid);
     END $book$;
     ROLLBACK;

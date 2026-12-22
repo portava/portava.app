@@ -28,6 +28,14 @@ it("only a qualifying independent listing tap becomes one verified referral afte
       UPDATE public.feature_flags SET enabled=false WHERE flag='discovery_booking_referral_pilot';
       ASSERT NOT EXISTS(SELECT FROM public.issue_discovery_booking_links(winner,winning_code,NULL,trail));
       UPDATE public.feature_flags SET enabled=true WHERE flag='discovery_booking_referral_pilot';
+      -- Neither serving a card nor a timestamp outside its exposure can qualify.
+      ASSERT NOT EXISTS(SELECT FROM public.issue_discovery_booking_links(winner,winning_code,NULL,trail));
+      UPDATE public.rank_events SET first_visible_at=served_at-interval '1 second' WHERE recommendation_id=winning_code;
+      ASSERT NOT EXISTS(SELECT FROM public.issue_discovery_booking_links(winner,winning_code,NULL,trail));
+      UPDATE public.rank_events SET first_visible_at=created+interval '1 second' WHERE recommendation_id=winning_code;
+      ASSERT NOT EXISTS(SELECT FROM public.issue_discovery_booking_links(winner,winning_code,NULL,trail));
+      UPDATE public.rank_events SET first_visible_at=served_at+interval '1 second'
+        WHERE recommendation_id IN(first_code,winning_code);
       ASSERT NOT EXISTS(SELECT FROM public.issue_discovery_booking_links(outsider,winning_code,NULL,trail));
       ASSERT NOT EXISTS(SELECT FROM public.issue_discovery_booking_links(winner,first_code,NULL,trail));
       ASSERT NOT EXISTS(SELECT FROM public.issue_discovery_booking_links(winner,winning_code,profile,NULL));
