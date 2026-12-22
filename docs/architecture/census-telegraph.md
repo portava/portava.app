@@ -13508,7 +13508,7 @@ unconditional right to leave are unchanged.
 - **Importance.** It now comes from the installed enum, never a literal (`travel-buddy-standalone/src/lib/callNotificationChannel.ts:42#importance: AndroidImportance.MAX,`).
 - **New channel id.** Android fixes a channel's importance when the channel is created, and only the user can change it after that. Every install that had already run the app would keep `incoming_calls` at DEFAULT. So the channel moves to a new id (`travel-buddy-standalone/src/lib/callNotificationChannel.ts:35#export const CALL_CHANNEL_ID = 'incoming_calls_v2';`).
 - **Old id deleted.** Start-up deletes the old id before creating the new one (`travel-buddy-standalone/src/lib/callNotificationChannel.ts:54#for (const id of LEGACY_CALL_CHANNEL_IDS) await deps.remove(id);`).
-- **Server.** The server's push now names the new id (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:386#notification.eventType === "call.incoming" ? "incoming_calls_v2" : undefined;`). `travel-buddy-standalone/app.json` and the comments in `artifacts/api-server/src/lib/push.ts` name it too.
+- **Server.** The server's push now names the new id (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:391#notification.eventType === "call.incoming" ? "incoming_calls_v2" : undefined;`). `travel-buddy-standalone/app.json` and the comments in `artifacts/api-server/src/lib/push.ts` name it too.
 - **Deploy order.** The app and server can ship in either order. A push that names a channel the device does not have is posted to expo's fallback channel, which is IMPORTANCE_HIGH with the default sound. That is already louder than the silent DEFAULT `incoming_calls` channel every Android install has today.
 
 **Tests.**
