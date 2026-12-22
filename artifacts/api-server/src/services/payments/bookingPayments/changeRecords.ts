@@ -191,12 +191,13 @@ const otherMoneySince = (decidedAt: string, c: BookingPaymentRecord, own: readon
 /**
  * Other money has to be enough for all that it is said to cover: the changes it paid, by the record or by Finance's word, what
  * it had covered when Finance closed a refund, and `adding`, which are not recorded yet. Each change can only have been paid
- * since it was decided, so this holds from each of them on. Null when it is enough.
+ * since it was decided, so this holds from each of them on. A change whose own refund went out needs none of it, whatever was
+ * said before that was known. Null when it is enough.
  */
 function otherMoneyShort(c: BookingPaymentRecord, own: readonly RefundRecord[], view: ChangeView, adding: readonly Part[] = []): { readonly gone: number; readonly covered: number } | null {
   const last = lastAttempts(own);
   const uses = [
-    ...view.recorded.filter((a) => a.paymentId === c.id).map((a) => ({ decidedAt: a.decidedAt, minor: paidByOther(a, view) ? a.refundMinor : ownRefund(a, c, last)?.givenUpByHandMinor ?? 0 })),
+    ...view.recorded.filter((a) => a.paymentId === c.id && ownRefund(a, c, last)?.state !== "succeeded").map((a) => ({ decidedAt: a.decidedAt, minor: paidByOther(a, view) ? a.refundMinor : ownRefund(a, c, last)?.givenUpByHandMinor ?? 0 })),
     ...adding.map((p) => ({ decidedAt: decidedAtOf(p, view), minor: p.refundMinor })),
   ].filter((u) => u.minor > 0);
   for (const { decidedAt } of uses) {

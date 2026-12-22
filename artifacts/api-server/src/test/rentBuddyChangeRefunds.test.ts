@@ -851,6 +851,27 @@ describe("money that went back for something else", () => {
     }
   });
 
+  it("the change's own refund was recorded as refused, and Finance named support's 11.00 for it. Then Stripe reports that the own refund went out after all, and support's fails: the change is paid by its own refund, and the Buddy by the lower price", async () => {
+    for (const ownFails of [false, true]) {
+      world(); const p = await paid(4000, 0);
+      agree(4000, 3000); await settle(); await deliver();
+      const own = [...store.refunds.values()][0]!, recorded = (state: RefundRecord["state"]) => store.refunds.set(own.id, { ...store.refunds.get(own.id)!, state });
+      recorded("failed");
+      const support = await goodwill(first(), 1100);
+      changes.covers.push({ id: "said-1", changeId: "c1", paymentId: p.id, covers: true });
+      recorded("succeeded");
+      await bounce(support); close(support, 0);
+      completed(); sent = [];
+      if (ownFails) {
+        await bounce(own); close(own, 0);
+        assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] }, "nothing has paid the change now");
+        continue;
+      }
+      assert.deepEqual([await why(), await money()], ["settled", [4400, 1100, 0, 0, 0]], "11.00 went back, once");
+      assert.deepEqual([await plan(), sent], [{ planned: [2700 + 200], waits: [] }, []], "27.00, and the 2.00 of Portava's fee that had gone back with support's refund and stayed when that failed");
+    }
+  });
+
   it("money that had made up for a refund that Finance closed does not pay the next lower price as well", async () => {
     const p = await paid(4000, 0);
     agree(4000, 3000); await settle(); await deliver();
