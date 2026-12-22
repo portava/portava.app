@@ -1792,6 +1792,59 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     }
   });
 
+  // Independent tests of 2026-12-22 (N1, N2): a process that stops between recording a loss and raising its alarm.
+  it("K6 an owed alarm survives the process that was about to raise it: the queue's later pass, and a receipt that reports a dead device", async () => {
+    const got = (c: { tokens: string[] }) => sunk().filter((r) => c.tokens.includes(r.to));
+    const victim = async (label: string, arms: Array<[string, Mode]>, last: string, run: (w: Worker) => Promise<unknown>) => {
+      const v = await startWorker(`k6-${label}`);
+      for (const [point, mode] of arms) v.arm(point, mode);
+      void run(v).catch(() => {});
+      await v.reached(last); await v.exited;
+    };
+    const owedPass = async (w: Worker) => await (await fetch(`${w.url}/__control/retry-pass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pass: "reportOwedAlarms" }) })).json() as { ok: boolean; alarms: Array<{ id: unknown; message: string }> };
+    const receipts = async (w: Worker, now: string) => (await (await fetch(`${w.url}/__control/receipts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ now }) })).json()) as
+      { ok: boolean; result: { failed: number; marked: number } | null; alarms: string[] };
+
+    // 1. N1. A worker ended a safety push and died before its alarm; the row carries the owed mark. The pass that reports it
+    // dies too, after it has taken the row. The mark used to be gone by then, and no alarm ever came.
+    {
+      const who = person("k6_owed");
+      const id = scalar(`INSERT INTO public.push_retry_queue (user_id, tokens, payload, attempt_count, status, last_error, claim_nonce, updated_at)
+        VALUES ('${who.id}', ARRAY['${who.tokens[0]}'], '${JSON.stringify({ title: "t", body: "b", data: { category: "safe_return" }, alarmOwed: true })}'::jsonb, 2, 'failed', 'push provider refused the request (HTTP 403)', gen_random_uuid(), now() - interval '2 minutes') RETURNING id`)!;
+      const mark = () => rows<{ owed: string | null; taken: string | null }>(`SELECT payload->>'alarmOwed' AS owed, payload->>'alarmTakenAt' AS taken FROM public.push_retry_queue WHERE id='${id}'`)[0]!;
+      await victim("owed", [["alarm-taken", "die-after"]], "alarm-taken", owedPass);
+      assert.equal(mark().owed, "true", "the mark is still on the row after the pass died");
+      const soon = await owedPass(G1);
+      assert.deepEqual([soon.alarms.filter((a) => a.id === id).length, mark().owed], [0, "true"], "inside two minutes the row is left to the pass that took it");
+      exec(`UPDATE public.push_retry_queue SET payload = jsonb_set(payload, '{alarmTakenAt}', to_jsonb(to_char((now() - interval '3 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))) WHERE id='${id}'`);
+      const [a, b] = await Promise.all([owedPass(G1), owedPass(G2)]);
+      const third = await owedPass(G1);
+      assert.deepEqual([[...a.alarms, ...b.alarms, ...third.alarms].filter((x) => x.id === id).length, mark()], [1, { owed: null, taken: null }], "reported once by a later pass, and the mark is off");
+    }
+
+    // 2. N2. A receipt says a safety push reached no device. The pass stores that and dies, or never hears that it was stored.
+    // The dead device used to go unreported for good.
+    for (const mode of ["die-after", "lose-reply"] as Mode[]) {
+      const base = Date.now() + 20 * 60_000;
+      for (let i = 0; i < 50 && ((await receipts(G1, new Date(base).toISOString())).result?.marked ?? 0) > 0; i++);
+      const c = person("k6_receipt");
+      await control(G1, "trusted-circle", { travellerId: person("k6_traveller").id, contactId: c.id, sessionId: randomUUID() });
+      const attempt = () => rows<{ status: string; lost: string | null; owed: string | null }>(
+        `SELECT status, metadata->>'operationalFailure' AS lost, metadata->>'alarmOwed' AS owed FROM public.notification_delivery_attempts WHERE user_id='${c.id}' AND channel='push'`);
+      await until("the alert to be delivered", () => got(c).length === 1 && attempt()[0]?.status === "sent");
+      sinkReceipts.set(got(c)[0]!.attempt, { status: "error" as const, details: { error: "DeviceNotRegistered" } });
+      const at = new Date(base + 60_000).toISOString();
+      if (mode === "die-after") await victim("receipt", [["receipt-loss", "die-after"]], "receipt-loss", (w) => receipts(w, at));
+      else { G1.arm("receipt-loss", "lose-reply"); assert.deepEqual((await receipts(G1, at)).alarms, [], "the pass that heard nothing raises no alarm"); }
+      assert.deepEqual(attempt(), [{ status: "failed", lost: "true", owed: "true" }], `${mode}: the loss is stored with its owed mark`);
+      assert.deepEqual((await receipts(G1, new Date(base + 2 * 60_000).toISOString())).alarms, [], `${mode}: inside two minutes it is left to the pass that stored it`);
+      const later = new Date(base + 5 * 60_000).toISOString();
+      const [a, b] = await Promise.all([receipts(G1, later), receipts(G2, later)]);
+      const third = await receipts(G1, later);
+      assert.deepEqual([[...a.alarms, ...b.alarms, ...third.alarms].filter((m) => /a later pass does/.test(m)).length, attempt()], [1, [{ status: "failed", lost: "true", owed: null }]], `${mode}: reported once by a later pass`);
+    }
+  });
+
   it("T1 the provider is told what is left of the lifetime: thirty minutes for a new Safe Return alert, and at a retry ten minutes on what is left of the same thirty", async () => {
     const contact = person("t1_contact");
     const ttls = () => sunk().filter((r) => contact.tokens.includes(r.to)).map((r) => r.ttl);

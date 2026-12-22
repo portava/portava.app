@@ -133,6 +133,9 @@ function pointOf(method: string, path: string, body: string, search = ""): strin
   if (method === "DELETE" && path === "/push_retry_queue") return "claim-end";
   // The retry of a postponed push stored as a row of its own, and the read of the device registry (review of 2026-12-22, N2).
   if (method === "POST" && path === "/push_retry_queue") return "deferred-store";
+  // The pass that reports an owed alarm takes the row first; the receipt reader stores a loss (independent tests of 2026-12-22, N1 and N2).
+  if (method === "PATCH" && path === "/push_retry_queue" && body.includes('"alarmTakenAt"')) return "alarm-taken";
+  if (method === "PATCH" && path === "/notification_delivery_attempts" && body.includes('"receiptsReadAt"') && body.includes('"status":"failed"')) return "receipt-loss";
   if (method === "GET" && path === "/notification_devices") return "devices";
   if (method === "GET" && path === "/notification_preferences") return "preferences";
   if (method === "PATCH" && path === "/notifications" && body.includes("dismissed_at")) return "receipt";

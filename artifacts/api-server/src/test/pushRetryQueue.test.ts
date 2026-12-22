@@ -195,7 +195,14 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
           if (fault) delete opts.alarmClearFault;
           if (fault === "drop") return { data: null, error: { message: "write not stored" } as never };
           if (final && (opts.dropFinalWrites ?? 0) > 0) { opts.dropFinalWrites!--; updateCalls.pop(); return { data: null, error: { message: "connection reset" } as never }; }
-          const matched = queueRows.filter(matchesFilters);
+          // The pass that reports an owed alarm takes the row with `.or(alarmTakenAt is null, alarmTakenAt < two minutes ago)`:
+          // this stand-in applies that condition, which the database applies in the same statement.
+          const takenAt = (pendingUpdate.payload as { alarmTakenAt?: string } | undefined)?.alarmTakenAt;
+          const free = (row: { payload?: unknown }): boolean => {
+            const held = (row.payload as { alarmTakenAt?: string } | undefined)?.alarmTakenAt;
+            return !takenAt || !held || Date.parse(held) < Date.parse(takenAt) - 2 * 60_000;
+          };
+          const matched = queueRows.filter(matchesFilters).filter(free);
           for (const row of matched) Object.assign(row, pendingUpdate);
           if (fault === "throw") throw new Error("connection lost after commit");
           if (fault === "reply") return { data: null, error: { message: "reply lost" } as never };
@@ -6192,7 +6199,8 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
       const replay = left(120, { alarmClearFault });
       const queue = new PushRetryQueue(replay.db as never);
       await queue.processQueue();
-      assert.equal(replay.alarms.length, alarmClearFault === "drop" ? 0 : 1, alarmClearFault);
+      // Independent tests of 2026-12-22, N1: the alarm is raised before the mark is taken off, so also when that write is not stored.
+      assert.equal(replay.alarms.length, 1, alarmClearFault);
       await queue.processQueue();
       assert.deepEqual([replay.alarms.length, attempts(replay).length, replay.sends.length], [1, 1, 0], alarmClearFault);
     }
