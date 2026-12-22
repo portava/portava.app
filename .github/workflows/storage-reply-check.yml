@@ -33,7 +33,7 @@ jobs:
           npx supabase --version
           npx supabase init --force < /dev/null
           if [ '${{ matrix.storage }}' != cli-default ]; then mkdir -p supabase/.temp; printf '%s' '${{ matrix.storage }}' > supabase/.temp/storage-version; fi
-          npx supabase start -x gotrue,realtime,imgproxy,studio,mailpit,edge-runtime,logflare,vector,supavisor,postgres-meta > start.log 2>&1 || { grep -viE 'key|secret|token' start.log | tail -40; exit 1; }
+          npx supabase start -x realtime,imgproxy,studio,mailpit,edge-runtime,logflare,vector,supavisor,postgres-meta > start.log 2>&1 || { grep -viE 'key|secret|token' start.log | tail -40; exit 1; }
           docker ps --format '{{.Image}} {{.Status}}'
       - name: Ask it
         run: |

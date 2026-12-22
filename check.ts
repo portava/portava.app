@@ -4,7 +4,8 @@ import { provesObjectMissing, removeObjects } from './objectRemoval.js';
 import { keyInAddress } from './purgePaths.js';
 
 const status = JSON.parse(readFileSync('status.json', 'utf8'));
-const url: string = status.API_URL, service: string = status.SERVICE_ROLE_KEY, anon: string = status.ANON_KEY;
+const url: string = status.API_URL, service: string = status.SERVICE_ROLE_KEY ?? status.SECRET_KEY, anon: string = status.ANON_KEY ?? status.PUBLISHABLE_KEY;
+console.log('fields', Object.keys(status).join(' '));
 if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(url)) throw new Error('not a local server');
 const make = (key: string) => createClient(url, key, { auth: { persistSession: false } });
 const sc = make(service), visitor = make(anon), BUCKET = 'synthetic-files';
