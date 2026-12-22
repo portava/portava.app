@@ -15,7 +15,7 @@ import {
   TravelSectionHeader, HorizontalScrollStrip,
 } from '../../src/components/primitives';
 import { Stamp } from '../../src/components/ui';
-import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard';
+import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusScope } from '../../src/components/interaction/MenuFocusScope';
 import { searchBuddies, getLaunchStatus, getAvailableNow, type BuddyProfile, type LaunchStatusResponse } from '../../src/services/rentABuddy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { OfflineMeetingCard } from '../../src/components/rentBuddy/OfflineMeetingCard';
@@ -292,6 +292,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
   // the cursor to a new screen itself; Android leaves it on an unnamed view.
   const { afterBlock } = useLocalSearchParams<{ afterBlock?: string }>();
   const back = useRef<View>(null);
+  const savedRow = useRef<View>(null);
   const onScreen = useIsOnScreen();
   useEffect(() => {
     if (Platform.OS !== 'android' || !afterBlock) return;
@@ -390,7 +391,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.md }}
         >
-          {availableNow.map(b => (
+          <MenuFocusScope order={availableNow.map(b => b.id)} fallback={savedRow}>{availableNow.map(b => (
             <Pressable
               key={b.id}
               style={{ width: 140 }}
@@ -403,7 +404,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
                 onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
               />
             </Pressable>
-          ))}
+          ))}</MenuFocusScope>
         </ScrollView>
       ) : suggestedCityBuddies.length > 0 && suggestedCity ? (
         // Viewer's city is live but empty — show real buddies from the nearest
@@ -421,7 +422,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.md }}
           >
-            {suggestedCityBuddies.map(b => (
+            <MenuFocusScope order={suggestedCityBuddies.map(b => b.id)} fallback={savedRow}>{suggestedCityBuddies.map(b => (
               <Pressable
                 key={b.id}
                 style={{ width: 140 }}
@@ -434,7 +435,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
                   onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
                 />
               </Pressable>
-            ))}
+            ))}</MenuFocusScope>
           </ScrollView>
           <Pressable
             style={{ paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.sm }}
@@ -471,6 +472,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
 
       {/* Saved Buddies */}
       <Pressable
+        ref={savedRow} accessibilityRole="button"
         style={styles.savedRow}
         onPress={() => router.push('/(rent-a-buddy)/saved' as any)}
       >
@@ -491,13 +493,13 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
             {loadingTop ? (
               <><BuddyCardSkeleton /><BuddyCardSkeleton /></>
             ) : topBuddies.length > 0 ? (
-              topBuddies.map(b => (
+              <MenuFocusScope order={topBuddies.map(b => b.id)} fallback={savedRow}>{topBuddies.map(b => (
                 <BuddyCard
                   key={b.id}
                   buddy={b}
                   onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
                 />
-              ))
+              ))}</MenuFocusScope>
             ) : (
               <View style={styles.noCity}>
                 <Text style={styles.noCityText}>No verified Buddies in {city} yet.</Text>

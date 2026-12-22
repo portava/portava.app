@@ -178,14 +178,14 @@ function AuthorRow({
       <View style={{ flex: 1 }}>
         {badge ? <View style={[s.kindBadge, { backgroundColor: badge.bg }]}><Text style={[s.kindText, { color: badge.fg }]}>{badge.label}</Text></View> : null}
         {item.author ? (
-          <Pressable onPress={handleAuthorPress} style={s.authorNameRow}>
+          <Pressable accessibilityRole={handleAuthorPress ? 'button' : undefined} onPress={handleAuthorPress} style={s.authorNameRow}>
             <Text style={[s.author, light ? { color: color.onInk } : undefined]}>{authorText}</Text>
             {item.author.isOfficial ? <OfficialBadge size="sm" /> : item.author.verified ? <VerifiedStamp size="sm" dark={light} /> : null}
           </Pressable>
         ) : null}
         <Text style={[s.meta, light ? { color: color.onInkMute } : undefined]}>{item.timeAgo}{item.neighborhood ? ` · ${item.neighborhood}` : item.city ? ` · ${item.city}` : ''}</Text>
       </View>
-      <Pressable hitSlop={layout.hitSlop} onPress={openOverflow} testID="overflow-menu-btn">
+      <Pressable accessibilityRole="button" accessibilityLabel="Post options" hitSlop={layout.hitSlop} onPress={openOverflow} testID="overflow-menu-btn">
         <MoreHorizontal size={18} color={light ? color.onInkMute : color.faint} />
       </Pressable>
 
@@ -351,6 +351,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
         </View>
 
         <View style={s.postFooter}>
+          {!item.caption || share?.legacyPostId ? <OpenPostStop label="Open post" onOpen={() => setPhotoOpen(true)} /> : null}
           {share && <PostSharePreview target={share} />}
           {item.caption && !share?.legacyPostId ? (
             <View>
@@ -359,7 +360,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
                 <RichText content={item.caption} tags={item.spanTags} hashtagUsages={item.spanHashtags} style={s.caption} numberOfLines={8} />
               </TranslatedContent>
             </View>
-          ) : <OpenPostStop label="Open post" onOpen={() => setPhotoOpen(true)} />}
+          ) : null}
           {item.updatedAt && item.updatedAt > item.createdAt ? (
             <Text style={s.editedLabel}>Edited</Text>
           ) : null}
@@ -909,11 +910,11 @@ function RentABuddyCard({ item }: { item: PulseFeedItem }) {
         <Text style={rab.sub}>Arrival help, city tours, nightlife, language support & more in {item.city}.</Text>
       </View>
       <View style={rab.ctaRow}>
-        <Pressable style={rab.ctaSolid} onPress={() => router.push('/(rent-a-buddy)/search' as any)}>
+        <Pressable accessibilityRole="button" style={rab.ctaSolid} onPress={() => router.push('/(rent-a-buddy)/search' as any)}>
           <Users size={13} color="#fff" />
           <Text style={rab.ctaSolidText}>Find a Buddy</Text>
         </Pressable>
-        <Pressable style={rab.ctaOutline} onPress={() => router.push('/(rent-a-buddy)/become' as any)}>
+        <Pressable accessibilityRole="button" style={rab.ctaOutline} onPress={() => router.push('/(rent-a-buddy)/become' as any)}>
           <Text style={rab.ctaOutlineText}>Become a Buddy</Text>
         </Pressable>
       </View>

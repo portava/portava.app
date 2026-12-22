@@ -217,6 +217,19 @@ describe.each(['ios', 'android'] as const)('a menu button that disappears on %s'
     expect(announce.mock.calls).toEqual([['b blocked', { queue: true }]]);
   });
 
+  it('keeps the return another menu is waiting for when a late block finishes', async () => {
+    await render(<List />);
+    const finish = await slowBlock();
+    await wait();
+    focus.mockClear();
+    await press('More options for c');
+    await press('Cancel');
+    await finish();
+    await settle();
+    await wait();
+    expect(focused()).toEqual(['More options for c']);
+  });
+
   it('does not move focus into the list while another screen covers it', async () => {
     let covered = false;
     const navigation = { isFocused: () => !covered } as never;

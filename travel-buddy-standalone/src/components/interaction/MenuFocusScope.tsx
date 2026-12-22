@@ -15,9 +15,10 @@ interface Scope { using: (id: string) => void; register: (id: string, row: Row) 
 const ScopeContext = createContext<Scope | null>(null);
 export const useMenuFocusScope = () => useContext(ScopeContext);
 
-/** Wrap a list whose rows carry a UserOverflowMenu. When a row disappears with
+/** Wrap a list whose rows carry a UserOverflowMenu or a CompassFeedbackMenu. When a row disappears with
  * focus in its menu, focus moves to the next row's button, then the previous
- * one, then `fallback`. `order` is the list order of user ids. */
+ * one, then `fallback`. `order` is the list order of user ids,
+ * or of the recommendation ids the menus are given. */
 export function MenuFocusScope({ order, fallback, children }: {
   order: readonly string[];
   fallback: RefObject<unknown>;
@@ -47,11 +48,13 @@ export function MenuFocusScope({ order, fallback, children }: {
         const ids = latest.current.order;
         const at = ids.indexOf(id);
         const nearest = [id, ...ids.slice(at + 1), ...ids.slice(0, Math.max(at, 0)).reverse()];
+        // The traveler has since used another menu, or another screen covers the list.
+        const elsewhere = () => last !== id || !onScreen() || [...rows.values()].some(row => row.isOpen());
+        if (elsewhere()) return;
         cancelMove.current?.();
         const move = () => {
           cancelMove.current = null;
-          // The traveler has since used another menu, or another screen covers the list.
-          if (last !== id || !onScreen() || [...rows.values()].some(row => row.isOpen())) return;
+          if (elsewhere()) return;
           const target = nearest.map(next => rows.get(next)?.opener.current).find(Boolean) ?? latest.current.fallback.current;
           holdAnnouncements();
           if (Platform.OS === 'web') (target as { focus?: () => void } | null)?.focus?.();

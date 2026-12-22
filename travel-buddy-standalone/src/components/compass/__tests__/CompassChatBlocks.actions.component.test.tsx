@@ -24,6 +24,7 @@ import React from 'react';
 import { AccessibilityInfo, Linking } from 'react-native';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
+import { moveAccessibilityFocusTo } from '../../../platform/input-assistance/components/a11yFocus.ts';
 import { CompassChatBlocks } from '../CompassChatBlocks.tsx';
 import { fetchCompassWhy, reportCompassViewed, type CompassUiBlock, type CompassUiPlace } from '../../../services/compass.ts';
 
@@ -39,6 +40,11 @@ jest.mock('../../../services/compass.ts', () => ({
   ...jest.requireActual('../../../services/compass.ts'),
   reportCompassViewed: jest.fn(),
   fetchCompassWhy: jest.fn(),
+}));
+// NOTE: replace only the native focus bridge.
+jest.mock('../../../platform/input-assistance/components/a11yFocus.ts', () => ({
+  ...jest.requireActual('../../../platform/input-assistance/components/a11yFocus.ts'),
+  moveAccessibilityFocusTo: jest.fn(() => true),
 }));
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const pushMock = (require('expo-router') as { __push: jest.Mock }).__push;
@@ -252,4 +258,20 @@ it('does not announce a late map failure after the card is removed', async () =>
   await act(async () => { refuse(); });
   await pending;
   expect(announce).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['place', { type: 'place_cards', places: [PLACE] }, 'Why am I seeing Cafe Uno?'],
+  ['event', { type: 'event_cards', events: [EVENT] }, 'Why am I seeing Beach Meetup?'],
+])('returns focus to the %s card\'s Why button when its sheet closes', async (_, block, name) => {
+  const focus = jest.mocked(moveAccessibilityFocusTo);
+  await mount([block as unknown as CompassUiBlock]);
+  await fireEvent.press(button(name));
+  await screen.findByText('Synthetic: near your saved cafes');
+  const find = (node: any): any => !node || typeof node === 'string' ? null
+    : node.props?.onRequestClose ? node : (node.children ?? []).map(find).find(Boolean);
+  const { onDismiss } = find(screen.container).props;
+  await fireEvent.press(button('Got it'));
+  await act(async () => { onDismiss?.(); });
+  expect(focus.mock.calls.map(([node]) => (node as any).props.accessibilityLabel)).toEqual([name]);
 });

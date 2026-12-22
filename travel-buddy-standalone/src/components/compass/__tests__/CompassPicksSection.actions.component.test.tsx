@@ -104,6 +104,12 @@ function hostWith(prop: string) {
   }
   throw new Error(`No host with ${prop}`);
 }
+/** Choose Why in an open menu, then let iOS report that the menu has gone. */
+async function chooseWhy() {
+  const dismissed = (hostWith('onRequestClose') as unknown as { props: { onDismiss?: () => void } }).props.onDismiss;
+  await fireEvent.press(button('Why am I seeing this?'));
+  if (Platform.OS === 'ios') await act(async () => { dismissed?.(); });
+}
 function expectNoSaveAddFollowOrFeedback() {
   for (const path of posted()) {
     expect(path).not.toMatch(/feedback|follow|save|plan|trip|rsvp|join|report/i);
@@ -266,7 +272,7 @@ describe('CompassFeedbackMenu in a pick — target and dismissal', () => {
   it('Why from the menu explains this pick and never saves, adds, follows or navigates', async () => {
     await render(<CompassPicksSection city="Paris" enabled />);
     await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
-    await fireEvent.press(button('Why am I seeing this?'));
+    await chooseWhy();
     await act(async () => {});
     expect(posted()).toEqual(['/api/compass/why/' + EVENT.recommendationToken]);
     await fireEvent.press(button('Got it'));
@@ -334,8 +340,54 @@ describe.each(['ios', 'android'] as const)('screen reader focus after a Compass 
 
     focus.mockClear();
     await fireEvent.press(more());
-    await fireEvent.press(button('Why am I seeing this?'));
+    await chooseWhy();
     await closeWith('Close');
     expect(focused()).toEqual(['More options']);
   });
+});
+
+describe.each(['ios', 'android'] as const)('a pick that leaves the list on %s', (os) => {
+  const native = Platform.OS;
+  const focus = jest.mocked(moveAccessibilityFocusTo);
+  const announce = jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions);
+  beforeEach(() => { Platform.OS = os; announce.mockClear(); });
+  afterEach(() => { Platform.OS = native; });
+  const later = () => act(async () => { jest.advanceTimersByTime(4000); });
+  const targets = () => focus.mock.calls.map(([node]) => (node as { props: { accessibilityLabel: string } }).props.accessibilityLabel);
+
+  it('moves focus to the next pick, then says what happened', async () => {
+    post.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ updated: true }) } as never);
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
+    await fireEvent.press(button('Hide this'));
+    expect(screen.queryByText('Night market')).toBeNull();
+    await later();
+    expect(targets()).toEqual(['More options']);
+    expect(announce.mock.calls).toEqual([['This item will be hidden', { queue: true }]]);
+    expect(announce.mock.invocationCallOrder[0]).toBeGreaterThan(focus.mock.invocationCallOrder[0]!);
+  });
+
+  it('says so when a refused change brings the pick back', async () => {
+    post.mockResolvedValueOnce({ ...ok, ok: false, status: 503 } as never);
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
+    await fireEvent.press(button('Not now'));
+    await later();
+    expect(screen.getByText('Night market')).toBeTruthy();
+    expect(announce.mock.calls).toEqual([['Could not update your picks. Try again.', { queue: true }]]);
+  });
+});
+
+it('opens Why from the menu only after iOS has closed the menu, and again for the next pick', async () => {
+  await render(<CompassPicksSection city="Paris" enabled />);
+  await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
+  const dismissed = (hostWith('onRequestClose') as unknown as { props: { onDismiss?: () => void } }).props.onDismiss;
+  await fireEvent.press(button('Why am I seeing this?'));
+  expect(screen.queryByRole('button', { name: 'Got it' })).toBeNull();
+  await act(async () => { dismissed?.(); });
+  await fireEvent.press(button('Got it'));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[1]!);
+  await chooseWhy();
+  expect(posted()).toEqual([EVENT, GEM].map(item => '/api/compass/why/' + item.recommendationToken));
+  expect(button('Got it')).toBeTruthy();
 });

@@ -30,6 +30,7 @@ import { router } from 'expo-router';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts';
 import { CompassWhySheet } from './CompassWhySheet.tsx';
+import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx';
 import { CompassFeedbackMenu } from './CompassFeedbackMenu.tsx';
 import { postCompassAnalyticsEvent, reportCompassViewed, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
 import type { CompassFeedItem } from '../../services/compass.ts';
@@ -452,13 +453,14 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
 interface SectionHeaderProps {
   city: string | null;
   onSwitchCity?: () => void;
+  titleRef?: RefObject<Text | null>;
 }
 
-function SectionHeader({ city, onSwitchCity }: SectionHeaderProps) {
+function SectionHeader({ city, onSwitchCity, titleRef }: SectionHeaderProps) {
   return (
     <View style={s.header}>
       <Sparkles size={12} color={color.signal} />
-      <Text style={s.sectionTitle}>Compass Picks</Text>
+      <Text ref={titleRef} style={s.sectionTitle}>Compass Picks</Text>
       {city && onSwitchCity ? (
         <Pressable style={s.cityTarget} onPress={onSwitchCity}
           accessibilityRole="button" accessibilityLabel={`Change city, ${city}`}>
@@ -508,6 +510,7 @@ export function CompassPicksSection({
   const [hidden, setHidden] = useState<Set<CompassFeedItem>>(new Set());
   const [explaining, setExplaining] = useState<CompassFeedItem | null>(null);
   const whyOpener = useRef<RefObject<View | null> | null>(null);
+  const heading = useRef<Text>(null);
   const displayItems = page.items.filter(item => !hidden.has(item)).slice(0, 8);
   const why = explaining && displayItems.includes(explaining) ? explaining.recommendationToken : undefined;
 
@@ -563,12 +566,13 @@ export function CompassPicksSection({
   return (
     <>
       <View style={s.container}>
-        <SectionHeader city={effectiveCity} onSwitchCity={onSwitchCity} />
+        <SectionHeader city={effectiveCity} onSwitchCity={onSwitchCity} titleRef={heading} />
         <EventMenuScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={s.row}
         >
+          <MenuFocusScope order={displayItems.map(item => item.recommendationToken ?? item.id)} fallback={heading}>
           {displayItems.map(item => (
             <VisibleRecommendation key={item.recommendationToken ?? item.id} surface="compass"
               item={item.id} token={item.recommendationToken} page={page}
@@ -584,6 +588,7 @@ export function CompassPicksSection({
               />
             </VisibleRecommendation>
           ))}
+          </MenuFocusScope>
         </EventMenuScrollView>
       </View>
       <CompassWhySheet visible={!!why} session={page.session} recommendationId={why ?? null}

@@ -174,6 +174,18 @@ jest.mock('../interaction/UserIdentityLink.tsx', () => ({
 // require native module setup.
 jest.mock('../FeaturedBadge.tsx', () => ({ FeaturedBadge: () => null }));
 
+const mockShared = jest.fn();
+// NOTE: the shared post's own buttons, without its network read.
+jest.mock('../PostReferenceCard.tsx', () => {
+  const React = require('react');
+  const { Pressable, Text } = require('react-native');
+  return {
+    postShareTarget: (id?: string | null) => (id ? { referenceId: id } : null),
+    PostSharePreview: () => ['View shared photo', 'Previous attachment', 'Next attachment', 'Open original post', 'Retry'].map(name =>
+      React.createElement(Pressable, { key: name, accessibilityRole: 'button', accessibilityLabel: name, onPress: () => mockShared(name) },
+        React.createElement(Text, null, name))),
+  };
+});
 let mockTakeovers = 0;
 // NOTE: intentional stub — the full-screen post loads media and comments.
 jest.mock('../PostTakeover.tsx', () => ({ PostTakeover: () => {
@@ -290,5 +302,20 @@ describe('PulseFeedCard PostCard — no-media renders as compact text card', () 
     await act(async () => { jest.advanceTimersByTime(1000); });
     expect(mockTakeovers).toBe(1);
     jest.useRealTimers();
+  });
+
+  it('keeps every button of a shared post without a note above the open action', async () => {
+    mockTakeovers = 0;
+    await render(<PulseFeedCard item={makePostItem({ caption: null, postReferenceId: 'shared' } as never)} />);
+    // Later siblings lie on top and take the touch, so the open action must come first.
+    const drawn = JSON.stringify(screen.toJSON());
+    const open = drawn.indexOf('"post-card-open"');
+    expect(open).toBeGreaterThan(-1);
+    for (const name of ['View shared photo', 'Previous attachment', 'Next attachment', 'Open original post', 'Retry']) {
+      expect(drawn.indexOf(`"${name}"`)).toBeGreaterThan(open);
+      await fireEvent.press(screen.getByRole('button', { name }));
+      expect(mockShared).toHaveBeenLastCalledWith(name);
+    }
+    expect(mockTakeovers).toBe(0);
   });
 });

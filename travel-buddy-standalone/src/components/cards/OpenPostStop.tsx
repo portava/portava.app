@@ -1,8 +1,8 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 
-/** The screen reader's way to open a card that is not itself one stop. It lies behind its
- * siblings, so links, translation and buttons stay reachable, and takes no space. */
+/** The screen reader's way to open a card that is not itself one stop. It takes no space.
+ * Draw it before its siblings: whatever it is drawn over can no longer be touched. */
 export function OpenPostStop({ label, onOpen }: { label: string; onOpen: () => void }) {
   return (
     <View

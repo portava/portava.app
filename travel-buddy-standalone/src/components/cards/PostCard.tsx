@@ -118,6 +118,7 @@ export function PostCard({
       ) : null}
 
       <View style={styles.body}>
+        {captionNode || displayText ? null : <OpenPostStop label="Open post" onOpen={onPress} />}
         {/* Featured by Portava badge — rendered above the type badge */}
         {featuredByPortava ? (
           <FeaturedBadge category={featuredByPortava} size="sm" />
@@ -145,14 +146,13 @@ export function PostCard({
 
         {/* Post text — captionNode takes priority for rich-text rendering. It is
             the stop that opens the post, named as the whole card was. A card
-            with no text has nothing to wrap: its stop takes no space, so the
-            body gap shows no empty row. */}
+            with no text has nothing to wrap: its stop is drawn first in the body. */}
         {captionNode || displayText ? (
           <View>
             <OpenPostStop label={displayText ?? 'Post'} onOpen={onPress} />
             {captionNode ?? <Text accessible={false} style={styles.text} numberOfLines={4}>{displayText}</Text>}
           </View>
-        ) : <OpenPostStop label="Open post" onOpen={onPress} />}
+        ) : null}
 
         {/* Translation toggle — rendered by caller when content language differs from viewer's */}
         {translationToggleNode ?? null}

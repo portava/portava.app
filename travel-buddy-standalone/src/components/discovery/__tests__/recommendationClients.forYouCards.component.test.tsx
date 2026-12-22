@@ -58,15 +58,33 @@ jest.mock('../DiscoveryMapView', () => ({
     { testID: 'first-pin', onPress: () => onSelectPlace(places[0]) }),
 }));
 const mockMenus = new Map<string, any>();
+const mockLeaving: { id?: string; using?: (id: string) => void } = {};
+const mockWhy: { props?: any } = {};
 // NOTE: the menu is represented by the callbacks its host gives it.
 jest.mock('../../compass/CompassFeedbackMenu', () => ({
-  CompassFeedbackMenu: (props: any) => { mockMenus.set(props.recommendationId, props); return null; },
+  // It takes part in the list's focus as the real one does.
+  CompassFeedbackMenu: (props: any) => {
+    const id = props.recommendationId;
+    mockMenus.set(id, props);
+    const scope = require('../../interaction/MenuFocusScope.tsx').useMenuFocusScope();
+    require('react').useLayoutEffect(() => {
+      const leave = scope?.register(id, { opener: { current: `button:${id}` }, isOpen: () => false, cancelReturn() {} });
+      return () => { leave?.(); if (mockLeaving.id === id) scope?.leave(id); };
+    }, [scope, id]);
+    mockLeaving.using = scope?.using;
+    return null;
+  },
 }));
 const Null = () => null;
 // NOTE: intentional stubs — none of these render recommendation cards under test.
 jest.mock('../../DiscoveryShareSheet', () => ({ DiscoveryShareSheet: Null }));
 // NOTE: not under test.
-jest.mock('../../compass/CompassWhySheet', () => ({ CompassWhySheet: Null }));
+jest.mock('../../compass/CompassWhySheet', () => ({ CompassWhySheet: (props: any) => { mockWhy.props = props; return null; } }));
+// NOTE: replace only the native focus bridge.
+jest.mock('../../../platform/input-assistance/components/a11yFocus.ts', () => ({
+  ...jest.requireActual('../../../platform/input-assistance/components/a11yFocus.ts'),
+  moveAccessibilityFocusTo: jest.fn(() => true),
+}));
 // NOTE: not under test.
 jest.mock('../../compass/CompassTravelerRow', () => ({ CompassTravelerRow: Null }));
 // NOTE: not under test.
@@ -79,6 +97,7 @@ jest.mock('../PlaceSkeleton', () => ({ PlaceSkeletonList: Null }));
 jest.mock('../../DiscoveryWall', () => ({ HiddenGemsSection: Null, TravelerPicksSection: Null, prefillSavedPlaceIds: jest.fn() }));
 
 import { ForYouTab } from '../ForYouTab.tsx';
+import { moveAccessibilityFocusTo } from '../../../platform/input-assistance/components/a11yFocus.ts';
 
 const exposure = (letter: string) => letter.repeat(22);
 const row = (id: string, recommendationId: string) => ({
@@ -168,6 +187,46 @@ describe('hiding a place painted from the cache', () => {
     await act(async () => setDiscoveryViewerFromSession('traveler-b'));
     await live();
     expect(screen.getByText('card:noodles')).toBeTruthy();
+    await view.unmount();
+  });
+});
+
+describe('screen reader focus', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); mockLeaving.id = undefined; });
+  const hide = async (id: string) => {
+    mockLeaving.id = id;
+    mockLeaving.using?.(id);
+    await act(async () => mockMenus.get(id).onDismiss());
+    await act(async () => { jest.advanceTimersByTime(600); });
+  };
+
+  it('moves to the next card after a hide, and to the list label after the last one', async () => {
+    const focus = jest.mocked(moveAccessibilityFocusTo);
+    const { view } = await mount();
+    await act(async () => {});
+    await hide('noodles');
+    expect(focus.mock.calls).toEqual([['button:bakery']]);
+    focus.mockClear();
+    await hide('bakery');
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect((focus.mock.calls[0]![0] as any).props.testID).toBe('for-you-source');
+    await view.unmount();
+  });
+
+  it('gives the Why sheet the button to return focus to, for one pick after another', async () => {
+    mockFeed.mockReturnValue({ compassEnabled: true, refresh: jest.fn(), data: { sections: [{ name: 'for_you', items: ['a', 'b'].map(id => (
+      { id, type: 'place', category: 'cafe', title: id, data: {}, recommendationToken: `token-${id}` })) }], safeItems: [] } });
+    const { view } = await mount();
+    await act(async () => {});
+    for (const id of ['token-a', 'token-b']) {
+      const opener = { current: null };
+      await act(async () => { mockMenus.get(id).onWhyPress(opener); });
+      expect(mockWhy.props).toMatchObject({ visible: true, recommendationId: id });
+      expect(mockWhy.props.returnFocusRef).toBe(opener);
+      await act(async () => { mockWhy.props.onClose(); });
+      expect(mockWhy.props.visible).toBe(false);
+    }
     await view.unmount();
   });
 });
