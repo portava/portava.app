@@ -10,6 +10,22 @@ Do not install the current 4395. The owner approved these rules for its revision
 
 Require concurrent database tests, a rollback and reapply rehearsal, refreshed SQL and function hashes, a new target comparison and green CI on the revised commit before release. The backup restore and drain requirements still apply.
 
+### Account deletion depends on the shared payment revision
+
+Keep the revised 4395 and its matching 4403 together during qualification.
+On a disposable PostgreSQL 17 database, the proposed 4395 at `a8f9ec57f`
+with the previous 4403 reported an open case for a captured share after
+the operator cancelled the other hold. The deletion check incorrectly
+returned false for that payer (K45). This comparison concerns the proposed
+payment rules. The approved 83 files remain unchanged.
+
+With the 4403 proposal from `41df61bf0`, the same synthetic case blocked
+the captured payer's deletion claim, cleared the other payer after cancellation
+and allowed the claim after operator closure. K16 and K43 passed on separate
+local copies with the revised pair. Check for the 4403 dependency before
+rolling back 4395. Rehearse removing 4403 first under its own drain rules,
+then restoring it after 4395. Repeat on the combined candidate before rollout.
+
 ## Installation order
 
 4395 extends 4385. It installs after it and comes off before it; the database
