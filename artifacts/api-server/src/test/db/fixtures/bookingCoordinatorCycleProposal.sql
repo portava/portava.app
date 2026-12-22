@@ -3,6 +3,10 @@
 -- pairs are used, bookingPairedExpiryRehearsal.sql. Those decide when approvals end. This layer
 -- records it, tells the members, and refuses an approval that was given for an earlier coordinator.
 --
+-- Drain the Roam API and the workers first, and stop trip edits. A first approval still in flight would
+-- be stored without a coordinator and count for whoever appears later. A withdrawal or a stop deletion
+-- takes its locks in the opposite order, so it or this installation could end in a deadlock (40P01).
+--
 -- bookingCoordinatorCycleRollbackProposal.sql removes it, and runs before bookingRecoveryRollbackProposal.sql.
 BEGIN;
 SET LOCAL lock_timeout='10s';
