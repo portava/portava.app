@@ -419,7 +419,16 @@ type Mode = "describe" | "decide" | "replay";
 const running = new Set<ChildProcess>();
 const stopAll = () => { for (const p of running) p.kill("SIGKILL"); };
 process.once("exit", stopAll);
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, () => { stopAll(); finish(2, "interrupted before it finished: nothing is verified"); });
+// Keep handlers installed through synchronous report writes and exit cleanup.
+// A one-shot listener restores default termination before scratch removal.
+let stopping = false;
+function interruptReplay(): void {
+  if (stopping) return;
+  stopping = true;
+  stopAll();
+  finish(2, "interrupted before it finished: nothing is verified");
+}
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, interruptReplay);
 
 /** One engine tree in its own process. Any end but a clean one refuses the whole run. */
 async function runner(mode: Mode, root: string, input: string | null, out: string): Promise<unknown> {

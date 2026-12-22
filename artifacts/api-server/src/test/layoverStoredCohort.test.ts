@@ -878,13 +878,14 @@ export const replayStoredComputations = (rows: any[]) => {
   }
   let runs = 0;
   /** `cli`, but several can run at once: each has its own report and temporary directory. */
-  async function run(args: string[], o: { stop?: { signal: NodeJS.Signals; when: () => boolean }; report?: string; dir: string }) {
+  async function run(args: string[], o: { stop?: { signal: NodeJS.Signals; when: () => boolean; preload?: string }; report?: string; dir: string }) {
     const own = path.join(o.dir, `run-${runs += 1}`), report = o.report ?? path.join(own, "report");
     mkdirSync(own, { recursive: true });
-    const p = spawn(process.execPath, ["--import", "tsx/esm", "src/scripts/checkLayoverStoredReplay.ts", ...args, "--report", report], { cwd: API_DIR, env: { ...process.env, TMPDIR: own, TSX_DISABLE_CACHE: "1" } });
+    const preload = o.stop?.preload ? ["--require", o.stop.preload] : [];
+    const p = spawn(process.execPath, [...preload, "--import", "tsx/esm", "src/scripts/checkLayoverStoredReplay.ts", ...args, "--report", report], { cwd: API_DIR, env: { ...process.env, TMPDIR: own, TSX_DISABLE_CACHE: "1" } });
     let stdout = "", stderr = "";
     p.stdout.on("data", (d) => { stdout += d; }); p.stderr.on("data", (d) => { stderr += d; });
-    const watch = o.stop && setInterval(() => { if (o.stop!.when()) p.kill(o.stop!.signal); }, 25);
+    const watch = o.stop && setInterval(() => { if (!p.killed && o.stop!.when()) p.kill(o.stop!.signal); }, 25);
     const status = await new Promise<number | null>((done) => p.once("close", done));
     if (watch) clearInterval(watch);
     // SIGKILL cannot be caught, so its temporary directory is the one thing left to the operating system.
@@ -1031,10 +1032,14 @@ export const replayStoredComputations = (rows: any[]) => {
       assert.equal(control!.json.certification.eligible, true);
     }));
 
-    it("a stopped run leaves INCOMPLETE or a refusal, never the previous run's pass", () => inDirAsync(async (dir) => {
-      const file = evidence(dir, frozenOf(two));
-      const slow = (name: string) => { const mark = path.join(dir, `${name}.started`); return { mark, root: engine(dir, name, { version: NEXT_ENGINE, replay: `require("node:fs").writeFileSync(${JSON.stringify(mark)}, "x"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000)` }) }; };
-      await Promise.all((["SIGTERM", "SIGKILL"] as const).map(async (signal) => {
+    for (const scenario of ["SIGTERM", "SIGKILL", "report", "cleanup"] as const) {
+      const repeat = scenario === "report" || scenario === "cleanup";
+      const title = repeat ? `repeated SIGTERM during ${scenario} preserves refusal and removes scratch files`
+        : `a stopped run leaves INCOMPLETE or a refusal, never the previous run's pass (${scenario})`;
+      it(title, () => inDirAsync(async (dir) => {
+        const file = evidence(dir, frozenOf(two));
+        const slow = (name: string) => { const mark = path.join(dir, `${name}.started`); return { mark, root: engine(dir, name, { version: NEXT_ENGINE, replay: `require("node:fs").writeFileSync(${JSON.stringify(mark)}, "x"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000)` }) }; };
+        const signal = scenario === "SIGKILL" ? "SIGKILL" : "SIGTERM";
         const report = path.join(dir, `report-${signal}`), audit = path.join(dir, `audit-${signal}`);
         const good = await run(["--export", file, "--audit-report", audit], { dir, report });
         assert.equal(good.status, 0, good.text);
@@ -1042,16 +1047,43 @@ export const replayStoredComputations = (rows: any[]) => {
         // The stand-in is ESM; give it `require`.
         const replayFile = path.join(root, "src/services/airport/layoverReplay.ts");
         writeFileSync(replayFile, `import { createRequire } from "node:module"; const require = createRequire(import.meta.url);\n${readFileSync(replayFile, "utf8")}`);
-        const stopped = await run(["--export", file, "--candidate-engine", root, "--audit-report", audit], { dir, report, stop: { signal, when: () => existsSync(mark) } });
-        assert.notEqual(stopped.status, 0);
+        // Deliver the second real signal inside the synchronous shutdown work.
+        // Only the CLI under test loads this hook. No timer races or production test switches.
+        const marker = path.join(dir, "second-signal");
+        const preload = repeat ? path.join(dir, "interrupt.cjs") : undefined;
+        if (preload) {
+          writeFileSync(preload, `
+            const fs = require("node:fs");
+            const method = ${JSON.stringify(scenario === "report" ? "writeFileSync" : "rmSync")};
+            const original = fs[method];
+            fs[method] = function(file, data, ...rest) {
+              const ready = method === "writeFileSync"
+                ? String(data).includes("interrupted before it finished")
+                : require("node:path").basename(file).startsWith("layover-stored-replay-");
+              if (ready) {
+                fs[method] = original;
+                require("node:module").syncBuiltinESMExports();
+                fs.writeFileSync(${JSON.stringify(marker)}, "sent");
+                process.kill(process.pid, "SIGTERM");
+              }
+              return original.call(this, file, data, ...rest);
+            };
+            require("node:module").syncBuiltinESMExports();
+          `);
+        }
+        const stopped = await run(["--export", file, "--candidate-engine", root, "--audit-report", audit], { dir, report, stop: { signal, preload, when: () => existsSync(mark) } });
+        if (repeat) assert.ok(existsSync(marker), "the second signal was triggered");
+        assert.equal(stopped.status, signal === "SIGKILL" ? null : 2);
         assert.notEqual(stopped.json.exit.code, 0);
         assert.equal(stopped.json.certification.eligible, false);
         const restricted = JSON.parse(readFileSync(path.join(audit, "audit.json"), "utf8"));
-        assert.notEqual(restricted.exit.code, 0);
+        assert.equal(restricted.exit.code, stopped.json.exit.code);
+        assert.equal(restricted.certification.eligible, false);
+        if (signal === "SIGTERM") assert.equal(stopped.json.exit.code, 2);
         assert.doesNotMatch(stopped.text + readFileSync(path.join(audit, "audit.txt"), "utf8"), /exit 0|eligible for/);
         assert.match(stopped.text, signal === "SIGKILL" ? /^INCOMPLETE/ : /interrupted before it finished/);
       }));
-    }));
+    }
 
     it("an engine's own error text reaches neither report", () => inDirAsync(async (dir) => {
       const file = evidence(dir, frozenOf(two)), audit = path.join(dir, "audit");
