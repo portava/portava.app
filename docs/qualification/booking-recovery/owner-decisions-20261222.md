@@ -227,3 +227,9 @@ The two tests for the price decision (P) and the two for the co-host decision we
 ## What these results are not
 
 Every result here is from synthetic rows on a throwaway PostgreSQL database in GitHub Actions. Nothing here exercises a provisioned coordinator with real credentials, real push delivery, a payment provider or a phone. Those checks are listed in the README under "Still open" and none has been run.
+
+## Co-host change rehearsal
+
+Codex reproduced both cases from `5d6ff2adf` against the earlier standalone SQL proposal. Each old job submitted a request after the hosts changed. With the revised disposable fixture, accepting or removing a co-host invalidates the old checkpoint, the grant and the unsent approvals. The new tests reject a delayed consent for the prior checkpoint, require every party member to approve again and verify a single new request.
+
+This experiment covers outings without existing party records only. It deliberately refuses changes on an outing with a submitted party until the owner decides the admitted-party rule. Do not deploy this fixture. No hosted schema or existing booking has changed.
