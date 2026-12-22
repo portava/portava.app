@@ -39,7 +39,7 @@ Decided: require fresh approval. Never infer consent from incomplete history. Ke
 - New test (passes today): "fresh approval for every grant not yet used" applies exactly that statement to every unsent grant, also one whose worker died holding a lease, and shows that no request is made, every member's approval is kept, sent requests and their receipts are unchanged, and running the step twice changes nothing.
 - When the step is in a migration, the assertions for "course A" in `bookingOwnerLegacyGrants.db.test.ts` (lines 149 to 153 and 167 to 173) change: a grant left alone no longer dispatches.
 
-Owner question: is the booker's new handover enough, with each member's stored approval kept (what 4363 does today), or must every member approve again? The tests assume the first.
+Owner's answer (follow-up of 2026-12-22): the booker must delegate again. Each member's approval is kept while the itinerary, participants, price and terms are unchanged and the consent is still valid; otherwise the affected members approve again. The blocking rules stay. See "Follow-up decisions" below: the database already behaves this way.
 
 ## Decision 2: a Buddy reservation that cannot execute
 
@@ -63,7 +63,7 @@ A `held` operation becomes unexecutable in these ways. Only the first two have a
 - Not written yet, because the test needs to know where the time is stored: the other causes, and the 10-minute boundary for them.
 - Pinned assertions that change with the migration, all in `bookingOwnerBuddy.db.test.ts`: lines 169 to 174 (buddy withdraws: "can only be fenced"), 208 to 213 (contract off), 230 to 233 (attestation lapsed) and the matching lines in "the traveler cancels while execute waits".
 
-Owner question: is switching off the traveler's coordinator permission a withdrawal of consent (release at once) or an operational pause (release after 10 minutes)? The table does not say who switched it off.
+Owner's answer (follow-up of 2026-12-22): switching the permission off is withdrawn consent. Execution is prevented and unused reservations are released at once; switching it on again never revives an old operation. See "Follow-up decisions" below.
 
 ## Decision 3: a Buddy coordinator switched back on
 
@@ -84,9 +84,9 @@ Decided: expire 15 minutes after the original enqueue time, not reset by retries
 - New test (passes today): "a dispatched job is closed on its receipt, however old".
 - The tests age a job by moving every timestamp column of its `roam_core_jobs` row back. If the enqueue time is stored in another table, the helper needs that table added.
 
-Owner questions:
-1. Jobs that are already queued when the rule is installed have no enqueue time. Expire them at installation (in line with decision 1), or give them 15 minutes from installation?
-2. Does the same 15 minutes apply to a Roam job that belongs to a paired Buddy and Roam recovery (`trail_mixed_recoveries`)? Those are claimed by another function and are outside this assignment.
+Owner's answers (follow-up of 2026-12-22):
+1. Jobs already queued when the rule is installed expire at installation as `needs_review`. No enqueue time is invented and nothing is resubmitted automatically. The booker is told that fresh approval is required.
+2. The same 15 minutes applies to the unexecuted requests of a paired Buddy and Roam recovery. That owner is outside this assignment and is documented in `paired-recovery-expiry-20261222.md`.
 
 ## Decision 5: duplicate captured payments
 
@@ -104,14 +104,53 @@ Decided: enforce in the database too. One successful capture per checkout. Keep 
 
 Confirmed at 600 seconds. New test (passes today): the value is 600. The comment above `roam_withdrawal_hold_seconds()` in 4391 still says the owner has not decided; it is left alone because changing the file changes its recorded hash.
 
+## Follow-up decisions of 2026-12-22
+
+The owner answered the four questions above on the same day. What each answer means for the database:
+
+| # | Answer | Database today | Missing |
+|---|---|---|---|
+| A | Fresh approval is the booker's new handover. A member's approval is kept only while what they approved still stands | Already so | Nothing in the owner. Price is not stored on the Roam review (see below) |
+| B | A coordinator's permission switched off is withdrawn consent: no execution, unused reservations released at once, nothing revived when it is switched on | Execution is refused while it is off. The reservation stays `held`, and executes when it is switched on | Buddy: release at the switch. Roam: see the two cases below |
+| C | Jobs queued at installation expire then as `needs_review`; the booker is told | No such step. A job closed as `needs_review` tells the booker nothing | The cutover step, the end of the grant with it, and the notice |
+| D | The same 15 minutes for the unexecuted requests of a paired recovery | No expiry | In `paired-recovery-expiry-20261222.md` |
+
+### A. Fresh approval
+
+`roam_coordinate` already refuses a handover with `party_review_required` unless every member of the party has approved the current checkpoint, and the owner already ends an approval when the member withdraws, leaves the trip, the host moves the meeting, or a block is placed between two members (for good, also after the block is lifted). A booker who hands over again after the grant ended therefore gets a new operation on the members' stored approvals only when nothing changed.
+
+- New test (passes today): "fresh approval: the booker hands over again on the members' approvals only while what they approved still stands". Five links, one per case: unchanged, a member withdrew, a member left the trip and rejoined, the host moved the meeting, a block was placed and lifted. Each ends with at most one request, and the job from before the grant ended makes none.
+- **Not covered, and a question for Codex:** price. The Roam review (`roam_trip_links`) stores the outing, checkpoint, people and approvals; it has no price column that I could find. If a Roam outing's price or terms can change without the checkpoint moving, that change does not end an approval today, and the rule needs a new field or a checkpoint bump. I did not find such a path, but I have only read the owner, not every writer of the occurrence.
+
+### B. Coordinator permission switched off
+
+Buddy (`rab_source_contracts.enabled`):
+
+- Today: `execute`, `reserve` and `fence` all answer `source_not_authorized` while it is off, so nothing executes. The `held` row stays, the traveler's own confirmation is refused with `coordinator_reservation_active`, and after the switch goes back on the old operation executes.
+- **Missing:** at the switch, in the same transaction, every `held` operation of that coordinator for that traveler becomes `no_effect`. That one step gives both "released at once" and "never revived", and it also satisfies decision 3. It needs no time column. An operation that is `executing` or whose payer reservation is uncertain must be reconciled, not released; the owner never rests in `executing`, so this concerns the payer's reservation only.
+- New tests (fail today, by design), all in the pending file: the reservation is released at once and nothing revives when the permission returns; the same when the caller died inside `execute` before the permission went off; the same when `execute` was waiting for the booking while the permission went off. In each, the traveler's own confirmation must go through with no coordinator call and no time passing.
+
+Roam (`roam_trip_coordinators`, one row per trip with `expires_at`):
+
+- Today, a permission that has **expired** closes the job: the next worker gets `needs_review`, no request is made, and a permission given again does not bring the job back. The booker's new handover under the new permission gives a new operation. New test (passes today): "a permission that expired and is given again does not revive the earlier job".
+- Today, a permission whose row is **removed and put back unchanged** before any worker looked leaves nothing behind: the stored grant and the queued job are untouched. New test (in the pending file): "a permission removed and restored exactly as it was does not revive the earlier job". I expect it to fail today; the hosted run will say. If it fails, the missing piece is the same as for Buddy: end the trip's grants when the permission row is removed or changed.
+- The 10-minute reconfirmation of an already approved Roam booking is separate and is kept: a new test (passes today) ends the permission under an approved booking, shows that nothing stored changes, and that a member's late withdrawal still holds the places for 600 seconds.
+
+### C. Jobs queued at installation
+
+- **Missing:** a step in the same migration as the 15-minute rule that sets every `queued` job to `needs_review` **and ends its grant**. Closing the job alone is not enough: `roam_core_enqueue` returns the stored job for the same review, so a booker who approves again is handed the closed job and nothing is ever sent. A new test (passes today) shows both halves: with the job closed only, approving again returns the closed operation and no request is made; with the grant ended too, approving again gives a new operation and exactly one request.
+- A job that is `queued` only because the reply to a committed request was lost must be reconciled first, as under decision 4. The step should run while the Roam owner is paused and after one reconciling pass of the worker.
+- **Missing: the notice.** I found no notification written when a job closes as `needs_review` (4244, 4293, 4309 and the worker). Telling the booker needs a new record or a call into the notification system; which channel and wording is a product and Task 4 matter. No test is written for it, because there is nothing yet to read.
+- This step also satisfies decision 1 for every grant that has a queued job. A grant with no job (the booker delegated but nothing was enqueued) still needs the decision 1 statement.
+
 ## Tests on this branch
 
 Two new files, both under `artifacts/api-server/src/test/db/`, and one helper. No existing file is changed.
 
 | File | State today | Content |
 |---|---|---|
-| `bookingDecisions.db.test.ts` | passes | What the decisions say to keep, and decision 6 |
-| `bookingDecisionsPending.db.test.ts` on branch `claude/rc-booking-decisions-pending` only | fails by design | The decided outcomes that need Codex's migration |
+| `bookingDecisions.db.test.ts` | meant to pass | 9 tests: what the decisions say to keep, decision 6, and follow-up answers A, B (Roam) and C |
+| `bookingDecisionsPending.db.test.ts` on branch `claude/rc-booking-decisions-pending` only | fails by design | 12 tests: the decided outcomes that need Codex's migration, including follow-up answer B |
 | `bookingDecisionsWorld.ts` | helper | Ages a row, and builds the Buddy and Roam fixtures the two files share |
 
 The failing file is kept on its own branch so that this branch stays mergeable. Each of its tests first asserts its own setup and then one decided outcome, whose message starts with `DECISION n`. A hosted run in which only those messages fail is the "before" record. They are not evidence that anything is deployed.

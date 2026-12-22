@@ -1,0 +1,51 @@
+# Paired Buddy and Roam recoveries: the 15-minute expiry
+
+Date: 2026-12-22. Base: `d046142d6` (head of pull request 832).
+
+This note is for Codex. The owner of paired recoveries (`trail_mixed_recoveries`, `trail_mixed_claim`, the Trail worker) is outside the booking-recovery assignment, which covers the standalone Roam coordinator, the standalone Buddy coordinator and the host's release of assisted-offer tickets. Nothing here was changed or tested by that assignment. It records the owner's decision and what the code does today, from reading it.
+
+## The decision
+
+Given by the owner on 2026-12-22:
+
+1. The same 15-minute expiry applies to the unexecuted requests of a paired recovery.
+2. Both sides must be valid before either executes.
+3. If either side has already executed, or a payment is under way, the recovery goes to reconciliation. It is not expired automatically and not retried automatically.
+
+The owner called the 15 minutes a proposed default, to be checked against real booking flows.
+
+## What the code does today
+
+Read from `4283_trail_mixed_recovery.sql`; later migrations that touch the table (4284, 4286, 4296, 4305, 4318, 4332 to 4334, 4346, 4348, 4353, 4354, 4368, 4369, 4391) were not read line by line for this note.
+
+- `trail_mixed_recoveries` has two time columns: `due`, and `original_release_observed_at` for a replacement. There is no creation or enqueue time.
+- `trail_mixed_claim` selects a row whose status is not `completed` and whose `due` has passed, and sets `due` to now plus 30 seconds at every claim. A recovery that is never completed is therefore claimed again every 30 seconds for as long as a worker runs, with no upper limit.
+- The Roam half of a pair is taken out of the standalone queue: `roam_core_claim` skips every job named in `trail_mixed_recoveries.roam`. A 15-minute rule written only into `roam_core_claim` does not reach it.
+- Status values written by the claim: `pending` (neither side done), `partial` (one side done), `completed`, `review_required`, `awaiting_original_release`, `awaiting_reapproval`. There is no expired status.
+- "One side done" is already computed by `trail_mixed_native`: `assigned` for the Buddy side (operation `confirmed` with a receipt and a live booking) and `admitted` for the Roam side. `rabReleased` in the same function already reads the payment rows of the booking.
+
+## What is missing
+
+1. A time of first enqueue on the recovery that the claim does not move.
+2. The expiry, in the claim so that it holds when no sweeper runs. Suggested rule, to be confirmed by Codex against the worker:
+   - `pending` and older than 15 minutes: neither side has executed. Close it as needing fresh approval, release the Buddy reservation and close the Roam job with its grant ended, so that approving again gives new operations on both sides.
+   - `partial`, or any payment attempt for the booking that is neither `failed` nor `canceled`, or a Roam request already sent: do not expire. Mark it for reconciliation and leave both sides as they are.
+3. The earlier deadline wins: a consent, offer, attestation (`rab_owner_operations.valid_until`) or meeting deadline before the 15 minutes ends the recovery at that time.
+4. "Both sides valid before execution" is partly there: the claim compares the reviewed plan (`trail_reviewed_job`, `trail_mixed_matches`) and sets `review_required` on a mismatch. Whether it also checks the Buddy coordinator's contract and the Roam trip permission at claim time I did not establish; the follow-up decision that a permission switched off is withdrawn consent applies to both.
+5. A recovery already waiting when the rule is installed has no enqueue time. The owner's answer for standalone Roam jobs was to expire them at installation without inventing a time. For a pair, the same answer is safe only for `pending` rows; `partial` rows go to reconciliation.
+6. The booker has to be told that fresh approval is required. I found no notice written by the claim.
+
+## Tests that would show it
+
+None are written. They belong with the paired-recovery suites (`trailRetiredReplacement.db.test.ts` and the fixture in `test/helpers/trailMixedRecoveryFixture.ts`), which another assignment owns. The cases, in the same shape as the standalone tests in `bookingDecisionsPending.db.test.ts`:
+
+1. A `pending` pair aged 14 minutes dispatches both sides; aged 16 minutes it executes neither, both sides are released, and approving again gives new operations and one request.
+2. A worker that dies holding the lease does not restart the 15 minutes.
+3. A `partial` pair aged 16 minutes is not expired: the executed side keeps its receipt, the other side does not execute, and the status says reconciliation.
+4. A pair with a payment attempt under way aged 16 minutes is not expired and not retried.
+5. The Buddy contract or the Roam trip permission goes off while the pair waits: neither side executes, and switching it back on revives nothing.
+6. Two workers claim the same aged pair at once: one outcome, no request.
+
+## What this note is not
+
+It is a reading of one migration and a list of proposed tests. Nothing was run. It makes no claim about hosted or production behaviour.
