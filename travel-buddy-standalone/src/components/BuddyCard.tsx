@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState, type RefObject } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Star, CheckCircle, Globe, Zap, Clock, Bookmark, BookmarkCheck, MapPin } from 'lucide-react-native';
@@ -48,7 +48,7 @@ export function BuddyCard({
   savedInitial = false, recommendationId,
 }: BuddyCardProps) {
   const [dismissed, setDismissed] = useState(false);
-  const [whyOpen, setWhyOpen] = useState(false);
+  const [whyOpen, setWhyOpen] = useState(false); const whyOpener = useRef<RefObject<View | null> | null>(null);
   const [saved, setSaved] = useState(savedInitial);
   const [savingInProgress, setSavingInProgress] = useState(false);
   const [coverImgFailed, setCoverImgFailed] = useState(false);
@@ -221,7 +221,7 @@ export function BuddyCard({
             recommendationId={buddy.id}
             itemType="buddy"
             category="rent_a_buddy"
-            onWhyPress={recommendationId ? () => setWhyOpen(true) : undefined}
+            onWhyPress={recommendationId ? (opener) => { whyOpener.current = opener; setWhyOpen(true); } : undefined}
             onDismiss={() => { setDismissed(true); onDismiss?.(); }}
           />
         </View>
@@ -230,7 +230,7 @@ export function BuddyCard({
       <CompassWhySheet
         visible={whyOpen}
         recommendationId={recommendationId ?? null}
-        onClose={() => setWhyOpen(false)}
+        onClose={() => setWhyOpen(false)} returnFocusRef={whyOpener.current}
       />
     </Pressable>
   );

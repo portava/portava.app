@@ -65,6 +65,19 @@ describe('PostCard — separate actions', () => {
     for (const other of ['answer', 'like', 'comment', 'save', 'dismiss'] as const) expect(calls[other]).not.toHaveBeenCalled();
   });
 
+  it('can still be opened when it has no text at all', async () => {
+    const { calls, view } = card({ title: null, caption: null, authorRow: <Text>synthetic author</Text> });
+    await render(view);
+    const open = screen.getByTestId('post-card-open');
+    expect(open.props.accessibilityLabel).toBe('Open post');
+    // Later siblings lie on top and take the touch.
+    const drawn = JSON.stringify(screen.toJSON());
+    expect(drawn.indexOf('synthetic author')).toBeGreaterThan(drawn.indexOf('"post-card-open"'));
+    expectSeparateAction(open);
+    await fireEvent(open, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+    expect(calls.open).toHaveBeenCalledTimes(1);
+  });
+
   it('offers More options, the caller\'s button and the engagement buttons as their own named stops', async () => {
     const { calls, view } = card();
     await render(view);

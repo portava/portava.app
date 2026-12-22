@@ -13,9 +13,9 @@
  * "Report" routes to the existing moderation endpoint (reportContent) AND
  * logs the action to the Compass feedback endpoint.
  */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, Platform, Animated, AccessibilityInfo,
+  View, Text, Pressable, Modal, StyleSheet, Platform, Animated,
 } from 'react-native';
 import {
   MoreHorizontal, HelpCircle, ThumbsUp, XCircle, EyeOff,
@@ -26,12 +26,18 @@ import { useCompassFeedback } from '../../hooks/compass/useCompassFeedback.ts';
 import { postCompassAnalyticsEvent, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
 import { reportGem } from '../../services/hiddenGems.ts';
 import { reportContent } from '../../services/reports.ts';
+import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
+import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
+import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
+import { useMenuFocusScope } from '../interaction/MenuFocusScope.tsx';
+import { announceResult, holdAnnouncements, holdForWindowReturn } from '../interaction/menuAnnouncements.ts';
 import type { CompassFeedbackAction } from '../../services/compass.ts';
 
 // Post action row icon-spacing spec: 20-21px icons with a 44x44 minimum
 // touch target via hitSlop. See src/components/PostActionRow.tsx.
 const MORE_ICON_SIZE = 20;
 const MORE_HIT_PAD = 12;
+const focusReturn = { onSchedule: holdForWindowReturn };
 
 interface Props {
   session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest;
@@ -49,7 +55,8 @@ interface Props {
   topic?:           string;
   targetUserId?:    string;
   sectionName?:     string;
-  onWhyPress?:      () => void;
+  /** Receives the More options button, for the Why sheet to return focus to. */
+  onWhyPress?:      (opener: RefObject<View | null>) => void;
   onDismiss?:       () => void;
   onRestore?:       () => void;
   onTagShowMore?:   () => void;
@@ -96,15 +103,6 @@ const TOAST_LABELS: Partial<Record<CompassFeedbackAction | 'why', string>> = {
 
 function FeedbackToast({ message, onHide }: { message: string; onHide: () => void }) {
   const opacity = useRef(new Animated.Value(0)).current;
-  // The toast is drawn, not focusable: say the same outcome to a screen reader.
-  // An announcement must never break the feedback itself.
-  useEffect(() => {
-    try {
-      AccessibilityInfo.announceForAccessibility(message);
-    } catch {
-      // best effort
-    }
-  }, [message]);
   useEffect(() => {
     Animated.sequence([
       Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }),
@@ -164,6 +162,29 @@ export function CompassFeedbackMenu({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const { sendFeedback } = useCompassFeedback(session);
   const pending = useRef(false);
+  const focus = useMenuFocusReturn(open, focusReturn);
+  const close = () => {
+    holdAnnouncements();
+    focus.request();
+    setOpen(false);
+  };
+  const onScreen = useIsOnScreen();
+  // iOS drops a sheet shown while the menu is still closing, so Why waits for the menu to go.
+  const whyAfterDismiss = useRef(false);
+  const showWhy = () => { if (onScreen()) onWhyPress?.(focus.opener); };
+
+  // The card, and this button with it, can leave the list while focus is in the menu.
+  const scope = useMenuFocusScope();
+  const leaving = useRef(false);
+  const isOpen = useRef(false);
+  useLayoutEffect(() => { isOpen.current = open; }, [open]);
+  useLayoutEffect(() => {
+    const unregister = scope?.register(recommendationId, { opener: focus.opener, isOpen: () => isOpen.current, cancelReturn: focus.cancelReturn });
+    return () => {
+      unregister?.();
+      if (isOpen.current || leaving.current) scope?.leave(recommendationId);
+    };
+  }, [scope, recommendationId, focus.opener, focus.cancelReturn]);
   const available = () => !pending.current && session?.isCurrent() !== false && canAct?.() !== false;
 
   const visibleActions = ACTIONS.filter(
@@ -172,15 +193,20 @@ export function CompassFeedbackMenu({
 
   const handleAction = async (key: CompassFeedbackAction | 'why') => {
     if (!available()) return;
-    setOpen(false);
-
     if (key === 'why') {
-      onWhyPress?.();
+      setOpen(false);
+      if (Platform.OS === 'ios') whyAfterDismiss.current = true;
+      else showWhy();
       return;
     }
 
+    close();
     const actionDef = visibleActions.find((a) => a.key === key);
     pending.current = true;
+    // The card can be gone by the time the answer arrives, and a toast with it.
+    const { viewer } = currentDiscoveryScope();
+    const failed = 'Could not update your picks. Try again.';
+    leaving.current = Boolean(actionDef?.dismisses);
     if (actionDef?.dismisses) onDismiss?.();
     // Dismissal can unmount this menu. The parent owns the response and
     // decides whether that specific card can still be restored.
@@ -202,22 +228,30 @@ export function CompassFeedbackMenu({
             }, session).then(result => result.ok && Boolean(result.data?.reportId));
         if (session?.isCurrent() === false) return;
         if (!confirmed) {
+          announceResult('Could not send the report. Try again.', viewer);
           onRestore?.();
           return;
         }
       } else if (!ok) {
+        announceResult(failed, viewer);
         if (actionDef?.dismisses) onRestore?.();
-        else setToastMsg('Could not update your picks. Try again.');
+        else setToastMsg(failed);
         return;
       }
       if (actionDef?.tags) onTagShowMore?.();
-      setToastMsg(TOAST_LABELS[key] ?? null);
+      const outcome = TOAST_LABELS[key] ?? null;
+      if (outcome) announceResult(outcome, viewer);
+      setToastMsg(outcome);
       if (!ok) return;
     } catch {
-      if (actionDef?.dismisses && session?.isCurrent() !== false) onRestore?.();
+      if (session?.isCurrent() !== false) {
+        announceResult(failed, viewer);
+        if (actionDef?.dismisses) onRestore?.();
+      }
       return;
     } finally {
       pending.current = false;
+      leaving.current = false;
     }
 
     // ── Analytics event ───────────────────────────────────────────────────────
@@ -234,7 +268,13 @@ export function CompassFeedbackMenu({
   return (
     <>
       <Pressable
-        onPress={() => { if (available()) setOpen(true); }}
+        ref={focus.opener}
+        onPress={() => {
+          if (!available()) return;
+          whyAfterDismiss.current = false;
+          scope?.using(recommendationId);
+          setOpen(true);
+        }}
         hitSlop={MORE_HIT_PAD}
         style={styles.trigger}
         accessibilityRole="button" accessibilityLabel="More options"
@@ -246,14 +286,21 @@ export function CompassFeedbackMenu({
         visible={open}
         transparent
         animationType={Platform.OS === 'android' ? 'fade' : 'slide'}
-        onRequestClose={() => setOpen(false)}
+        onRequestClose={close}
+        onDismiss={() => {
+          const why = whyAfterDismiss.current;
+          whyAfterDismiss.current = false;
+          if (why) { showWhy(); return; }
+          holdAnnouncements();
+          focus.onDismiss();
+        }}
       >
         {/* The iOS escape gesture closes the menu like system back does. */}
         <Pressable
           accessible={false}
           style={styles.backdrop}
-          onPress={() => setOpen(false)}
-          onAccessibilityEscape={() => setOpen(false)}
+          onPress={close}
+          onAccessibilityEscape={close}
         >
           <View style={styles.sheet}>
             <View style={styles.handle} />
@@ -272,7 +319,7 @@ export function CompassFeedbackMenu({
                 </Text>
               </Pressable>
             ))}
-            <Pressable accessibilityRole="button" style={styles.cancel} onPress={() => setOpen(false)}>
+            <Pressable accessibilityRole="button" style={styles.cancel} onPress={close}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </View>

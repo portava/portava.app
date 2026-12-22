@@ -40,7 +40,8 @@ jest.mock('react-native', () => {
   } });
 });
 async function finishMenuDismissal() {
-  if (Platform.OS !== 'ios') return;
+  // Android waits for its window to settle; iOS reports the dismissal.
+  if (Platform.OS !== 'ios') { await act(async () => { jest.advanceTimersByTime(5000); }); return; }
   const dismiss = mockMoreModal.mock.calls.at(-1)![0].onDismiss;
   await act(async () => { dismiss(); dismiss(); });
 }
@@ -377,6 +378,8 @@ describe('Public passport menu — focus return and refused actions', () => {
   };
 
   describe.each(['ios', 'android'] as const)('on %s', os => {
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => { jest.useRealTimers(); });
     it.each(['Cancel', 'Cancel from the report reasons', 'escape', 'system back'])('returns focus to the opener once after %s', async exit => {
       Platform.OS = os;
       await render(<PassportDeepLinkScreen />);
@@ -386,7 +389,7 @@ describe('Public passport menu — focus return and refused actions', () => {
       else if (exit === 'system back') await act(async () => { mockMoreModal.mock.lastCall![0].onRequestClose(); });
       else await fireEvent.press(button('Cancel'));
       expect(screen.queryByText('Cancel')).toBeNull();
-      if (os === 'ios') expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
+      expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
       await finishMenuDismissal();
       expect(moveAccessibilityFocusTo).toHaveBeenCalledTimes(1);
       expect((moveAccessibilityFocusTo as jest.Mock).mock.calls[0][0]).toBeTruthy();
@@ -397,6 +400,7 @@ describe('Public passport menu — focus return and refused actions', () => {
       await render(<PassportDeepLinkScreen />);
       await confirmBlock();
       expect(alert).toHaveBeenCalledTimes(1);
+      await finishMenuDismissal();
       expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
     });
   });

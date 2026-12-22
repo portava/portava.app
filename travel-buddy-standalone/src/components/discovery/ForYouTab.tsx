@@ -7,7 +7,7 @@
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { VisibleRecommendation } from './VisibleRecommendation.tsx';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, RefreshControl, Pressable,
   TextInput, Modal, Platform,
@@ -32,7 +32,7 @@ import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '.
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
 import { useCompassCards, compassDestinationId } from '../../hooks/compass/useCompassCards.ts';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts';
-import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx';
+import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx'; import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx';
 import { resolveCompassTitle } from '../../utils/compassFormat.ts';
 import { CompassWhySheet } from '../compass/CompassWhySheet.tsx';
 import { postCompassFrontloadEvent, postCompassContext } from '../../services/compass.ts';
@@ -134,10 +134,10 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const [dismissed, setDismissed] = useState<Set<ForYouItem | string>>(new Set());
   const [more, setMore] = useState<Set<ForYouItem | string>>(new Set());
   const items = useMemo(() => rows.filter(row => !dismissed.has(markKey(row))), [rows, dismissed]);
-  const source = personalized.length ? 'compass' : baselineSource;
+  const sourceLabel = useRef<Text>(null); const focusOrder = items.map(row => row.kind === 'compass' ? row.item.recommendationToken ?? row.item.id : row.place.id); const source = personalized.length ? 'compass' : baselineSource;
   const [selected, setDetail] = useState<ForYouItem | null>(null);
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);
-  const [explaining, setExplaining] = useState<ForYouItem | null>(null);
+  const [explaining, setExplaining] = useState<ForYouItem | null>(null); const whyOpener = useRef<RefObject<View | null> | null>(null);
   const current = (row: ForYouItem | null) => row?.kind === 'compass' && !items.includes(row) ? null : row;
   const detail = current(selected)?.place ?? null;
   const shareItem = current(sharing);
@@ -385,7 +385,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {/* Source label */}
         <View style={styles.sourceRow}>
           <Sparkles size={13} color={color.signal} />
-          <Text style={styles.sourceLabel}>
+          <Text ref={sourceLabel} testID="for-you-source" style={styles.sourceLabel}>
             {source === 'compass'
               ? 'Compass picks · personalised for you'
               : source === 'osm'
@@ -409,7 +409,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           </View>
         )}
         {liveUnchecked && items.length > 0 && !items.some((i) => i.kind === 'compass') ? <View style={styles.notice} testID="for-you-live-unchecked"><Text style={styles.noticeText}>{LIVE_UNCHECKED_NOTICE}</Text></View> : null}{/* §91 (A07): only over the GET /discovery page it describes, never over the Compass feed */}
-        {items.map((item) => {
+        <MenuFocusScope order={focusOrder} fallback={sourceLabel}>{items.map((item) => {
           const isShowMore = more.has(markKey(item));
           const canAct = () => item.kind === 'compass' ? page.current() : isCurrentDiscoveryScope(renderedScope);
           return (
@@ -433,7 +433,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     itemId={compassDestinationId(item.item)}
                     itemType={item.item.type}
                     category={item.item.category}
-                    onWhyPress={() => setExplaining(item)}
+                    onWhyPress={(opener) => { whyOpener.current = opener; setExplaining(item); }}
                     onDismiss={() => mark(item, 'dismiss')}
                     onRestore={() => mark(item, 'restore')}
                     onTagShowMore={() => mark(item, 'more')}
@@ -484,7 +484,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               </View>
             </VisibleRecommendation>
           );
-        })}
+        })}</MenuFocusScope>
 
         {source === 'none' && osmPartial && (<View style={styles.empty} testID="for-you-partial-empty"><Sparkles size={28} color={color.faint} /><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text></View>)}{source === 'none' && !osmPartial && (
           <View style={styles.empty}>
@@ -593,7 +593,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 
       {/* "Why am I seeing this?" sheet — Compass explanations */}
       <CompassWhySheet
-        key={whyId}
+        returnFocusRef={whyOpener.current}
         session={page.session}
         visible={whyId !== null}
         recommendationId={whyId}

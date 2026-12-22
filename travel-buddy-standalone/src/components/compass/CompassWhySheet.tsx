@@ -4,12 +4,13 @@
  * Fetches the explanation from GET /api/compass/why/:recommendationId and
  * displays it with a dismiss button.
  */
-import React, { useEffect } from 'react';
+import React, { useEffect, type RefObject } from 'react';
 import {
   View, Text, Pressable, Modal, StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { Sparkles, X } from 'lucide-react-native';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
+import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { useCompassWhyExplanation } from '../../hooks/compass/useCompassWhyExplanation.ts';
 
 interface Props {
@@ -17,9 +18,13 @@ interface Props {
   visible:          boolean;
   recommendationId: string | null;
   onClose:          () => void;
+  /** The control that opened the sheet. Keep the sheet mounted while it closes. */
+  returnFocusRef?:  RefObject<View | null> | null;
 }
 
-export function CompassWhySheet({ visible, recommendationId, onClose, session }: Props) {
+export function CompassWhySheet({ visible, recommendationId, onClose, session, returnFocusRef }: Props) {
+  const focus = useMenuFocusReturn(visible);
+  const dismiss = () => { if (returnFocusRef) focus.request(returnFocusRef); onClose(); };
   const {
     explanation, factors, compassMatch, communityScore, loading, fetch, clear,
   } = useCompassWhyExplanation(session);
@@ -38,12 +43,13 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session }:
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={dismiss}
+      onDismiss={focus.onDismiss}
     >
       {/* The tap-away layer keeps its touch, but is not one stop around the sheet:
           Close, the explanation and "Got it" are reached separately. The iOS
           escape gesture closes the sheet like system back does. */}
-      <Pressable style={styles.backdrop} onPress={onClose} accessible={false} onAccessibilityEscape={onClose}>
+      <Pressable style={styles.backdrop} onPress={dismiss} accessible={false} onAccessibilityEscape={dismiss}>
         <View style={styles.sheet}>
           <View style={styles.handle} />
 
@@ -55,7 +61,7 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session }:
             </View>
             {/* 4 points of padding, taken back by the margin, bring the target
                 to 44 without moving the X or the header. */}
-            <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
+            <Pressable style={styles.closeBtn} onPress={dismiss} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
               <X size={20} color={color.mute} />
             </Pressable>
           </View>
@@ -111,7 +117,7 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session }:
             </View>
           )}
 
-          <Pressable style={styles.dismissBtn} onPress={onClose} accessibilityRole="button">
+          <Pressable style={styles.dismissBtn} onPress={dismiss} accessibilityRole="button">
             <Text style={styles.dismissText}>Got it</Text>
           </Pressable>
         </View>

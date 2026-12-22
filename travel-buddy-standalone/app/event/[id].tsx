@@ -50,7 +50,7 @@ import {
 } from '../../src/services/events';
 import { scheduleLocalNotificationAt, cancelScheduledNotification } from '../../src/lib/safeNotifications';
 import { checkCityAvailable, getTopInCity, type BuddyProfile } from '../../src/services/rentABuddy';
-import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard';
+import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusScope } from '../../src/components/interaction/MenuFocusScope';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
 import { useEventRsvp } from '../../src/hooks/useEventRsvp';
@@ -182,7 +182,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   const [isSaved, setIsSaved] = useState<boolean | null>(null);
   const saving = useRef(false);
   const [hiding, setHiding] = useState(false);
-  const shareAttempt = useRef<symbol | null>(null);
+  const shareAttempt = useRef<symbol | null>(null); const buddyCta = useRef<View>(null);
   const hideAttempt = useRef<symbol | null>(null);
   useFocusEffect(useCallback(() => {
     setHiding(false);
@@ -1252,7 +1252,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               <View style={styles.findBuddySection}>
                 {/* Header — tapping navigates to the full search screen */}
                 <Pressable
-                  testID="find-buddy-cta"
+                  ref={buddyCta} accessibilityRole="button" testID="find-buddy-cta"
                   style={({ pressed }) => [styles.findBuddyCta, pressed && { opacity: 0.8 }]}
                   onPress={() => {
                     const url = buildRentBuddyCtaUrl(event);
@@ -1278,9 +1278,9 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                   </>
                 ) : previewBuddies && previewBuddies.length > 0 ? (
                   <>
-                    {previewBuddies.map((buddy) => (
+                    <MenuFocusScope order={previewBuddies.map(buddy => buddy.id)} fallback={buddyCta}>{previewBuddies.map((buddy) => (
                       <BuddyCard key={buddy.id} buddy={buddy} compact />
-                    ))}
+                    ))}</MenuFocusScope>
                     {/* See all — navigates to full search screen */}
                     <Pressable
                       testID="see-all-buddies"

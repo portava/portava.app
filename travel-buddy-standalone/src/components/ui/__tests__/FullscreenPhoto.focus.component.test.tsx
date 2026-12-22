@@ -28,13 +28,14 @@ jest.mock('../../../platform/input-assistance/components/a11yFocus.ts', () => ({
 const native = Platform.OS;
 const photo = () => <FullscreenPhoto uri="https://example.com/a.jpg"><Text>Thumbnail</Text></FullscreenPhoto>;
 async function dismissed() {
-  if (Platform.OS !== 'ios') return;
   expect(moveAccessibilityFocusTo).not.toHaveBeenCalled();
+  // Android waits for its window to settle; iOS reports the dismissal.
+  if (Platform.OS !== 'ios') { await act(async () => { jest.advanceTimersByTime(5000); }); return; }
   expect(mockModalUnmount).not.toHaveBeenCalled();
   await act(async () => { const { onDismiss } = mockModal.mock.lastCall![0]; onDismiss?.(); onDismiss?.(); });
 }
-beforeEach(() => { jest.clearAllMocks(); });
-afterEach(async () => { await cleanup(); jest.restoreAllMocks(); Platform.OS = native; });
+beforeEach(() => { jest.useFakeTimers(); jest.clearAllMocks(); });
+afterEach(async () => { await cleanup(); jest.restoreAllMocks(); Platform.OS = native; jest.useRealTimers(); });
 
 it('does not mount a native modal for a photo that has not been opened', async () => {
   await render(photo());

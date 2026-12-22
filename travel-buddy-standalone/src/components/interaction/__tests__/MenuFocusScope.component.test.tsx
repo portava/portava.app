@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, Platform, Text } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, Text } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { moveAccessibilityFocusTo } from '../../../platform/input-assistance/components/a11yFocus.ts';
 import { MenuFocusScope } from '../MenuFocusScope.tsx';
@@ -55,7 +55,7 @@ const focus = moveAccessibilityFocusTo as jest.Mock;
 const announce = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
 const button = (name: string) => screen.getByRole('button', { name });
 const press = (name: string) => fireEvent.press(button(name));
-const wait = () => act(async () => { jest.advanceTimersByTime(2000); });
+const wait = () => act(async () => { jest.advanceTimersByTime(3500); });
 const settle = () => act(async () => {
   if (Platform.OS !== 'ios') return;
   for (const entry of [...mockMounted]) {
@@ -217,6 +217,19 @@ describe.each(['ios', 'android'] as const)('a menu button that disappears on %s'
     expect(announce.mock.calls).toEqual([['b blocked', { queue: true }]]);
   });
 
+  it('keeps the return another menu is waiting for when a late block finishes', async () => {
+    await render(<List />);
+    const finish = await slowBlock();
+    await wait();
+    focus.mockClear();
+    await press('More options for c');
+    await press('Cancel');
+    await finish();
+    await settle();
+    await wait();
+    expect(focused()).toEqual(['More options for c']);
+  });
+
   it('does not move focus into the list while another screen covers it', async () => {
     let covered = false;
     const navigation = { isFocused: () => !covered } as never;
@@ -236,5 +249,40 @@ describe.each(['ios', 'android'] as const)('a menu button that disappears on %s'
     await ui.unmount();
     await wait();
     expect(focus).not.toHaveBeenCalled();
+  });
+});
+
+describe('a menu button that disappears while Android restores the window', () => {
+  beforeEach(() => { Platform.OS = 'android'; });
+  const later = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+  const windowFocused = (listen: jest.Mock) => act(async () => {
+    for (const [event, handler] of listen.mock.calls) if (event === 'focus') handler();
+  });
+
+  it('waits for the window, then moves once and speaks after it', async () => {
+    const listen = jest.mocked(AppState.addEventListener).mockClear() as unknown as jest.Mock;
+    await render(<List />);
+    await openBlock('b');
+    await press('Block');
+    await later(700);
+    await windowFocused(listen);
+    await later(1799);
+    expect(focus).not.toHaveBeenCalled();
+    expect(announce).not.toHaveBeenCalled();
+    await later(1);
+    expect(focused()).toEqual(['More options for c']);
+    expect(announce).not.toHaveBeenCalled();
+    await later(1200);
+    expect(announce.mock.calls).toEqual([['b blocked', { queue: true }]]);
+    await later(5000);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('still moves when the window came back before the row disappeared', async () => {
+    await render(<List />);
+    await openBlock('b');
+    await press('Block');
+    await later(1800);
+    expect(focused()).toEqual(['More options for c']);
   });
 });

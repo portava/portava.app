@@ -9,6 +9,7 @@ import { MapPin, MessageCircle, Bookmark } from 'lucide-react-native';
 import { ActionStampIcon } from '../ui/ActionRowIcon.tsx';
 import { POST_ACTION_ICON_SIZE, POST_ACTION_TOUCH_PAD } from '../PostActionRow.tsx';
 import { CachedImage } from '../CachedImage.tsx';
+import { OpenPostStop } from './OpenPostStop.tsx';
 import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 import { OfficialBadge } from '../OfficialBadge.tsx';
@@ -117,6 +118,7 @@ export function PostCard({
       ) : null}
 
       <View style={styles.body}>
+        {captionNode || displayText ? null : <OpenPostStop label="Open post" onOpen={onPress} />}
         {/* Featured by Portava badge — rendered above the type badge */}
         {featuredByPortava ? (
           <FeaturedBadge category={featuredByPortava} size="sm" />
@@ -143,21 +145,11 @@ export function PostCard({
         ) : null)}
 
         {/* Post text — captionNode takes priority for rich-text rendering. It is
-            the stop that opens the post, named as the whole card was. (A card
-            with no text at all has nothing to wrap, and the body gap would
-            show an empty row, so it gets no wrapper.) */}
+            the stop that opens the post, named as the whole card was. A card
+            with no text has nothing to wrap: its stop is drawn first in the body. */}
         {captionNode || displayText ? (
           <View>
-            {/* A sibling stop leaves links and translation controls reachable. */}
-            <View
-              style={StyleSheet.absoluteFill}
-              accessible
-              accessibilityRole="button"
-              accessibilityLabel={displayText ?? 'Post'}
-              accessibilityActions={[{ name: 'activate' }]}
-              onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') onPress(); }}
-              testID="post-card-open"
-            />
+            <OpenPostStop label={displayText ?? 'Post'} onOpen={onPress} />
             {captionNode ?? <Text accessible={false} style={styles.text} numberOfLines={4}>{displayText}</Text>}
           </View>
         ) : null}
