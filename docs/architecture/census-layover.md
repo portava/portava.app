@@ -10132,10 +10132,10 @@ LAY-4a (owner, 2026-10-12, on this PR; verbatim): *"Yes, approve PUSH_IOS_TIME_S
   - Its event type is `layover.return.<action>`, in category `airport`, at the ladder's priority: `important` to start back, `urgent` to leave now or get help (`artifacts/api-server/src/services/airport/LayoverOpportunityNotifier.ts:130#export function layoverReturnWarningPayload(`).
   - **Duplicates** share one identity, session plus action, with no time in it (`layover_return` / `<session>:<action>`), so the ledger's existing 30-minute rule suppresses a repeat however far the deadline moved.
   - **Essential warnings:** for an essential warning, an UNREADABLE ledger is no longer a duplicate; the warning is ATTEMPTED within a bound (`artifacts/api-server/src/services/notifications/NotificationDeduplicationService.ts:153#onUnreadable: 'duplicate' | (() => boolean) = 'duplicate'`; the bound is §66.6). Every other caller keeps the fail-closed answer.
-- **The router treats a return warning as the traveller's own flight, not a world change** (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:59#const returnAction = returnWarningActionOf(n.eventType);`).
+- **The router treats a return warning as the traveller's own flight, not a world change** (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:60#const returnAction = returnWarningActionOf(n.eventType);`).
   - `leave_now` and `get_help` map to `emergency_safety`, and `start_heading_back` to `trip_critical`. The Attention Engine's budget cannot touch either.
   - **User settings are unchanged and still decide first.** `filterChannels` lets the urgent rung through quiet hours or push-off only when the traveller's own `safety_override` is on. The `important` rung respects quiet hours.
-- **Push delivery (LAY-4, reworked for LAY-4a in §66.6)** (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:570#export function returnWarningPushDelivery(`, used at `artifacts/api-server/src/services/notifications/NotificationRouter.ts:408#const returnDelivery = returnWarningPushDelivery(`).
+- **Push delivery (LAY-4, reworked for LAY-4a in §66.6)** (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:570#export function returnWarningPushDelivery(`, used at `artifacts/api-server/src/services/notifications/NotificationRouter.ts:418#const returnDelivery = returnWarningPushDelivery(`).
   - An actionable warning gets FCM high priority / APNs 10 and the `layover_return` channel. A device without that channel gets expo's fallback channel.
   - iOS `interruptionLevel: "time-sensitive"` needs BOTH the rollout switch `PUSH_IOS_TIME_SENSITIVE_ENTITLED=true` (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:534#export function iosTimeSensitiveRolloutEnabled(`) AND the device's own report (§66.6). Anything else means the normal level. `critical` is never requested.
   - iOS applies the traveller's own Time Sensitive and Focus settings to the request.
@@ -10364,9 +10364,9 @@ built and reachable from a production entry point.
   (`artifacts/api-server/src/services/notifications/NotificationDeduplicationService.ts:153#onUnreadable: 'duplicate' | (() => boolean) = 'duplicate'`;
   `artifacts/api-server/src/services/notifications/essentialAttemptBudget.ts:66#export function takeEssentialAttempt(`).
 - **Router.** `leave_now` and `get_help` route as emergency safety, and `start_heading_back` as trip-critical
-  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:59#const returnAction = returnWarningActionOf(n.eventType);`).
+  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:60#const returnAction = returnWarningActionOf(n.eventType);`).
   Delivery attempts are logged, never "delivered"
-  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:408#const returnDelivery = returnWarningPushDelivery(`).
+  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:418#const returnDelivery = returnWarningPushDelivery(`).
 
 Every case LAY-1 names is pinned. All were green on `9e60178be`: `layoverReturnWarning` 23/23,
 `layoverReturnDeliveryBound` 30/30, `routerRegression` 5/5, and 208 tests across 10 router and dedup suites. The pinned

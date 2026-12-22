@@ -1183,19 +1183,7 @@ export class PushRetryQueue {
     const deliberateStop = (): Promise<{ stop: string | null; notice: RetryNotice | null }> => stopRead ??= (async () => {
       if (!noticeId) return { stop: null, notice: null };
       const notice = await getNotice();
-      if (!notice || notice.dismissed_at || (notice.expires_at && Date.parse(notice.expires_at) <= Date.parse(getNow()))) return { stop: NOTICE_GONE, notice };
-      if (notice.user_id) {
-        let allowed: boolean;
-        try {
-          allowed = await (_testAudienceFn ?? audienceStillAllowed)(this.db, notice, { account: marks.audienceChecked === true || !safety });
-        } catch (err) { throw new RetryCheckUnreadable(String(err)); }
-        if (!allowed) return { stop: "recipient may no longer receive this notice", notice };
-      }
-      return {
-        stop: await leftTheConversation(this.db, notice) ?? await conversationNoLongerWantsIt(this.db, notice, nowMs())
-          ?? (safety ? await alertNoLongerTrue(this.db, notice) : null),
-        notice,
-      };
+      return { stop: await this.stopReason(notice, { account: marks.audienceChecked === true || !safety, safety, nowMs: nowMs() }), notice };
     })();
     /** Back to the queue under this worker's claim. `fields` says whether an attempt is counted. */
     const putBack = async (delaySeconds: number, waitMs: number, lastError: string, fields: Record<string, unknown> = {}): Promise<string> => {
@@ -1659,9 +1647,25 @@ export class PushRetryQueue {
    * also N18, a notice erased with its account). Throws when it cannot be read.
    */
   async alertStopped(noticeId: string): Promise<string | null> {
-    const notice = await readNotice(this.db, noticeId);
+    // The worker's own rule, whole (review of ec99d466e, N17 rest): audience, left or muted conversation, the alert itself.
+    return this.stopReason(await readNotice(this.db, noticeId), { account: true, safety: true, nowMs: _testNowFn ? Date.parse(getNow()) : Date.now() });
+  }
+
+  /**
+   * What ends a push as a decision about the notice or its recipient, or null. One rule for the retry worker
+   * (deliberateStop) and for a dispatch about to send under a new claim (alertStopped). Unreadable throws.
+   */
+  private async stopReason(notice: RetryNotice | null, opts: { account: boolean; safety: boolean; nowMs: number }): Promise<string | null> {
     if (!notice || notice.dismissed_at || (notice.expires_at && Date.parse(notice.expires_at) <= Date.parse(getNow()))) return NOTICE_GONE;
-    return alertNoLongerTrue(this.db, notice);
+    if (notice.user_id) {
+      let allowed: boolean;
+      try {
+        allowed = await (_testAudienceFn ?? audienceStillAllowed)(this.db, notice, { account: opts.account });
+      } catch (err) { throw new RetryCheckUnreadable(String(err)); }
+      if (!allowed) return "recipient may no longer receive this notice";
+    }
+    return await leftTheConversation(this.db, notice) ?? await conversationNoLongerWantsIt(this.db, notice, opts.nowMs)
+      ?? (opts.safety ? await alertNoLongerTrue(this.db, notice) : null);
   }
 
   private async noticeOutcome(noticeId: string, exceptRowId: string, userId: string): Promise<NoticeOutcome | null> {
@@ -1875,14 +1879,20 @@ export class PushRetryQueue {
       if (error) logger.warn({ err: error, queueId }, "push retry: could not record the attempt of a first dispatch that died");
     }
     if (deliveryAttemptId) {
-      const { error } = await this.db
-        .from("notification_delivery_attempts")
-        .update({
-          status:        attemptStatus,
-          error_message: errorMessage ?? null,
-          metadata:      { retryAttempts: attemptCount, ...evidence },
-        })
-        .eq("id", deliveryAttemptId);
+      // RH7: the queue row is final from here on and no later pass comes back to it, so an attempt whose update fails
+      // kept its interim text ("...; queued for retry") for good. The write is safe to repeat and is made once more.
+      const write = async () => {
+        try {
+          return (await this.db.from("notification_delivery_attempts")
+            .update({
+              status:        attemptStatus,
+              error_message: errorMessage ?? null,
+              metadata:      { retryAttempts: attemptCount, ...evidence },
+            })
+            .eq("id", deliveryAttemptId)).error;
+        } catch (err) { return err; }
+      };
+      const error = await write() && await write();
 
       if (error) {
         logger.warn(
