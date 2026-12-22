@@ -20,17 +20,17 @@ export type ShareDuration = "15m" | "30m" | "1h" | "plan_end";
 function expiresAtFromDuration(
   duration: ShareDuration,
   planEndAt?: string | null,
-): string {
+): string | null {
   const now = Date.now();
   if (duration === "15m") return new Date(now + 15 * 60_000).toISOString();
   if (duration === "30m") return new Date(now + 30 * 60_000).toISOString();
   if (duration === "1h")  return new Date(now + 60 * 60_000).toISOString();
-  // plan_end: use plan item end time, or fall back to 1 hour
+  // Never extend an expired or unknown plan by silently choosing a fixed duration.
   if (duration === "plan_end" && planEndAt) {
     const end = new Date(planEndAt).getTime();
     if (end > now) return new Date(end).toISOString();
   }
-  return new Date(now + 60 * 60_000).toISOString();
+  return null;
 }
 
 // ── Audit helper ──────────────────────────────────────────────────────────────
@@ -81,6 +81,7 @@ export async function startLiveShare(
   const { tripId, userId, duration, allowedMemberIds, planEndAt } = input;
   const visibilityLevel = input.visibilityLevel ?? "neighborhood";
   const expiresAt = expiresAtFromDuration(duration, planEndAt);
+  if (!expiresAt) return { ok: false, error: "A future plan end is required." };
 
   // Stop any existing active session.
   //

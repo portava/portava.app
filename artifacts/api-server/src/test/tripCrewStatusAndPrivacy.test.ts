@@ -409,6 +409,27 @@ describe("B. POST /trips/:tripId/crew/live-share/start — recipient allow-list"
     );
   });
 
+  it("the map distinguishes accepted recipients from both kinds of pending invitations", async () => {
+    setClients(baseState());
+    const r = await req("GET", `/api/trips/${TRIP_ID}/crew/map`, undefined, OWNER_TOKEN);
+    assert.equal(r.status, 200);
+    const eligible = (id: string) => r.body.members.find((m: any) => m.userId === id)?.canReceiveLiveShare;
+    assert.equal(eligible(ACCEPTED_ID), true);
+    assert.equal(eligible(INVITED_ID), false);
+    assert.equal(eligible(PENDING_ID), false);
+  });
+
+  it("plan_end with no future deadline refuses before a session can be written", async () => {
+    const rec = setClients(baseState());
+    for (const planEndAt of [undefined, null, "2000-01-01T00:00:00Z"]) {
+      const r = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/start`,
+        { ...liveShareBody([ACCEPTED_ID]), duration: "plan_end", planEndAt }, OWNER_TOKEN);
+      assert.equal(r.status, 400);
+      assert.equal(r.body.error, "invalid_payload");
+    }
+    assert.equal(rec.inserts.filter(i => i.table === "trip_crew_location_sessions").length, 0);
+  });
+
   it("B2. CONTROL — an accepted member IS a valid recipient", async () => {
     const rec = setClients(baseState());
     const r = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/start`, liveShareBody([ACCEPTED_ID]), OWNER_TOKEN);

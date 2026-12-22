@@ -21,6 +21,8 @@ export type CrewStatusLabel =
   | 'location_hidden';
 
 export interface CrewMemberCard {
+  /** Only the roster can confirm an eligible share recipient. */
+  canReceiveLiveShare?: boolean;
   userId: string;
   name: string | null;
   handle: string | null;

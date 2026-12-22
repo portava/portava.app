@@ -24,7 +24,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { revokeAccessForMember } from "../domain/trips/services/TripCrewLiveShareService.js";
+import { revokeAccessForMember, startLiveShare } from "../domain/trips/services/TripCrewLiveShareService.js";
 
 const TRIP = "11111111-1111-4111-8111-111111111111";
 const REMOVED = "22222222-2222-4222-8222-222222222222";
@@ -149,4 +149,15 @@ describe("revokeAccessForMember fails closed", () => {
     assert.match(src, /error: updateError/, "the session update must bind its error");
     assert.match(src, /access_revoke_failed/, "a failed revocation must be recordable in the audit trail");
   });
+});
+
+it("refuses an unknown or elapsed plan end before stopping the previous share", async () => {
+  const db = { from() { throw new Error("invalid duration reached storage"); } };
+  for (const planEndAt of [null, undefined, "invalid", "2000-01-01T00:00:00Z"]) {
+    const result = await startLiveShare(db as never, {
+      userId: "me", tripId: "trip", allowedMemberIds: ["accepted"], duration: "plan_end", planEndAt,
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.error ?? "", /plan end/i);
+  }
 });

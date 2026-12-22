@@ -247,9 +247,9 @@ export async function getCrewMap(
   const [ownerRes, membersRes] = await Promise.all([
     db.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
     db.from("trip_members")
-      .select("user_id, status")
+      .select("user_id, role, status")
       .eq("trip_id", tripId)
-      .in("role", ["owner", "member", "invited"]),
+      .in("role", ["owner", "co_host", "member", "invited"]),
   ]);
 
   // REFUSE, do not shrink. An unreadable trip_members returned `[]`, which this
@@ -282,6 +282,13 @@ export async function getCrewMap(
   if (blockedSet === null) {
     return { members: [], totalCount: 0 };
   }
+
+  // Invitations stay on the map but are not recipients. Mirror getAcceptedMemberIds,
+  // including legacy null status, without exposing the member's role.
+  const recipients = new Set(memberRows.filter(r =>
+    ["owner", "co_host", "member"].includes(r.role) && (r.status === null || r.status === "accepted")
+  ).map(r => r.user_id));
+  if (ownerId) recipients.add(ownerId);
 
   // Collect all user IDs (owner + accepted members + invited), excluding viewer
   // and anyone in a block relationship with the viewer.
@@ -498,7 +505,8 @@ export async function getCrewMap(
     //
     // Then through the presence fusion layer, at that same instant: the card's
     // coordinate is the one the store admitted, or none. See admitCrewPresence.
-    return admitCrewPresence(buildCrewCard(raw, nowMs), raw, nowMs, tripId).card;
+    const card = admitCrewPresence(buildCrewCard(raw, nowMs), raw, nowMs, tripId).card;
+    return { ...card, canReceiveLiveShare: recipients.has(uid) };
   });
 
   return { members: cards, totalCount: cards.length, checkInsUnreadable };

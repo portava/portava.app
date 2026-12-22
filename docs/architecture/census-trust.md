@@ -2034,7 +2034,7 @@ section is the later statement. Each was re-measured here, not inherited from th
 3. **§14.6, TRV2-08** — *"`getRestrictionState` still has exactly **five** non-Trust callers"*.
    I counted them: **seven** modules — `services/interactionPermissions.ts:354`,
    `services/passport/PassportProjectionService.ts:2172#getRestrictionState(sc, userId),`, `lib/calls/callGatewayAdapter.ts:273#getRestrictionState(sc, userId)`,
-   `domain/telegraph/policies/conversationCapabilityPolicy.ts:199`, `routes/tripCrewLocation.ts:484#getRestrictionState(sc, user.id)`,
+   `domain/telegraph/policies/conversationCapabilityPolicy.ts:199`, `routes/tripCrewLocation.ts:485#getRestrictionState(sc, user.id)`,
    `routes/messaging.ts:599#getRestrictionState(sc, user.id)`, and `lib/tripTrustGate.ts:265#getRestrictionState(client, viewerId)` (the hosting check now calls `routes/trips.ts:1237#refuseIfTrustRestricted(`). **TRV2-08 does not move**, and
    I checked the half that decides it rather than the half that is wrong: `grep -rn
    getRestrictionState src/compass src/routes/discovery*.ts` returns **nothing**, so *"`src/compass/`
@@ -3348,7 +3348,7 @@ Each of these granted access on a read that never answered. Each is now closed, 
    `POST /trips/:id/accept-invite` answered `200`. All four types now close
    (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:250#canJoinLocationPlans: false,`),
    and both gates refuse retryably BEFORE the restriction message, because an outage is not a
-   restriction on this person (`artifacts/api-server/src/routes/tripCrewLocation.ts:486#sendError(res, "degraded_unavailable",`,
+   restriction on this person (`artifacts/api-server/src/routes/tripCrewLocation.ts:487#sendError(res, "degraded_unavailable",`,
    `artifacts/api-server/src/lib/tripTrustGate.ts:267#sendError(res, "degraded_unavailable",`).
 2. **Interaction permissions, two ways** (`resolveInteractionPermissions`, the gate 15+ routes call).
    (a) The same broad "does not exist" classifier turned column drift on a DENY table into "nobody has
@@ -3622,7 +3622,7 @@ the gap in 32.2 cost no verdict.
 accept-invite gate and the crew live-share gate that §31.1 item 2(b) wired
 (`artifacts/api-server/src/lib/tripTrustGate.ts:265#const inviteTrust = await getRestrictionState(client, viewerId);`
 and
-`artifacts/api-server/src/routes/tripCrewLocation.ts:484#const locTrust = await getRestrictionState(sc, user.id);`),
+`artifacts/api-server/src/routes/tripCrewLocation.ts:485#const locTrust = await getRestrictionState(sc, user.id);`),
 and the Telegraph conversation-capability policy
 (`artifacts/api-server/src/domain/telegraph/policies/conversationCapabilityPolicy.ts:208#const restriction = await getRestrictionState(sc, viewerId);`).
 Two of the three additions are §31's own work, which is the ordinary way a count in a cell goes stale:

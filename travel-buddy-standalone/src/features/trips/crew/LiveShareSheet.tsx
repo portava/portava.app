@@ -1,6 +1,6 @@
 /**
  * LiveShareSheet — bottom sheet for starting a temporary live location share
- * with selected trip crew members. Duration options: 15m / 30m / 1h / plan_end.
+ * with selected trip crew members. Duration options: 15m / 30m / 1h.
  * Visibility is capped at "neighborhood" by default (never exact).
  */
 import React, { useState } from 'react';
@@ -25,7 +25,6 @@ const DURATIONS: { value: ShareDuration; label: string }[] = [
   { value: '15m', label: '15 minutes' },
   { value: '30m', label: '30 minutes' },
   { value: '1h', label: '1 hour' },
-  { value: 'plan_end', label: 'Until plan ends' },
 ];
 
 const VISIBILITY_OPTIONS = [
@@ -42,7 +41,8 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const eligibleMembers = members.filter((m) => !m.ghostMode && m.statusLabel !== 'location_hidden');
+  const eligibleMembers = members.filter((m) => m.canReceiveLiveShare === true && !m.ghostMode && m.statusLabel !== 'location_hidden');
+  const audienceLabel = `Share with all ${eligibleMembers.length} crew member${eligibleMembers.length === 1 ? '' : 's'}`;
 
   function toggleMember(userId: string) {
     setSelectedIds((prev) => {
@@ -149,11 +149,11 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
         {/* Share with all toggle */}
         <View style={s.toggleRow}>
           <View style={{ flex: 1 }}>
-            <Text style={s.toggleLabel}>Share with all {eligibleMembers.length} crew members</Text>
+            <Text style={s.toggleLabel}>{audienceLabel}</Text>
             <Text style={s.toggleSub}>Turn off to choose specific crew members</Text>
           </View>
           <Switch
-            accessibilityLabel={`Share with all ${eligibleMembers.length} crew members`}
+            accessibilityLabel={audienceLabel}
             value={shareWithAll}
             onValueChange={(v) => { setShareWithAll(v); setError(null); }}
             trackColor={{ true: color.signal }}

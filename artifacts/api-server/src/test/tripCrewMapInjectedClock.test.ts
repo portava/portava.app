@@ -275,3 +275,17 @@ describe("the two injected-clock projections carry their clock all the way down"
     assertAllWindowReadsAt(s.windowReads, PAST_MS, "the Today projection");
   });
 });
+
+it("the map keeps invitees visible without including them in share recipients", async () => {
+  for (const [role, status, eligible] of [
+    ["invited", "invited", false], ["member", "invited", false], ["invited", null, false],
+    ["member", "accepted", true], ["co_host", "accepted", true], ["member", null, true],
+  ] as const) {
+    const tables = crewAt(PAST_MS);
+    const row = tables.trip_members!.find(r => r.user_id === SHARER)!;
+    Object.assign(row, { role, status });
+    const map = await getCrewMap(fake(tables) as any, TRIP_ID, VIEWER, PAST_MS);
+    assert.equal(map.members.find(m => m.userId === SHARER)?.canReceiveLiveShare, eligible, role + "/" + status);
+    assert.equal(map.members.find(m => m.userId === OWNER_ID)?.canReceiveLiveShare, true);
+  }
+});

@@ -13603,13 +13603,13 @@ own (T215's example: Nearby).
   - `SHARE_STORE_FORBIDDEN_READERS` (`artifacts/api-server/src/lib/locationSharePurpose.ts:141#export const SHARE_STORE_FORBIDDEN_READERS`)
     names the Nearby files, which must never name the table.
 - **Writer.** `startLiveShare` stamps `live_session_sharing`
-  (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:128#purpose: CREW_LIVE_SHARE_PURPOSE,`). Only when
+  (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:129#purpose: CREW_LIVE_SHARE_PURPOSE,`). Only when
   the column is absent does it write the pre-3753 row
-  (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:132#isPurposeColumnAbsent(error)`).
+  (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:133#isPurposeColumnAbsent(error)`).
 - **Readers.**
-  - `getCrewMap` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:430#const purposeAdmitted`)
-  - `getViewerOwnPresence` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:677#const ownShares`)
-  - `getActiveLiveShares` (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:237#admitted = await admitSharesForPurpose`)
+  - `getCrewMap` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:437#const purposeAdmitted`)
+  - `getViewerOwnPresence` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:685#const ownShares`)
+  - `getActiveLiveShares` (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:238#admitted = await admitSharesForPurpose`)
   - the conversation capability's INPUT 8
     (`artifacts/api-server/src/domain/telegraph/policies/conversationCapabilityPolicy.ts:278#admitSharesForPurpose(sc`)
 

@@ -12,10 +12,14 @@ jest.mock('../../../../context/BlockedIdsContext.tsx', () => ({
 const mockMember = (userId: string, name: string) => ({ userId, name, handle: userId, avatarUrl: null, statusLabel: 'not_shared',
   areaLabel: null, planCheckInStatus: null, safeReturnActive: false, liveShareActive: false, liveShareExpiresAt: null,
   ghostMode: false, updatedAt: '2026-12-16T12:00:00Z' });
-const mockCrew = [mockMember('a', 'Ana'), mockMember('b', 'Ben')];
-// NOTE: intentionally exhaustive. A loaded crew of two.
+const mockCrew = [
+  { ...mockMember('a', 'Ana'), canReceiveLiveShare: true },
+  { ...mockMember('b', 'Ben'), canReceiveLiveShare: false },
+  mockMember('c', 'Unknown'),
+];
+// NOTE: intentionally exhaustive. Accepted, invited and unconfirmed members.
 jest.mock('../../../../hooks/useTripCrewMap.ts', () => ({ useTripCrewMap: () => ({
-  members: mockCrew, totalCount: 2, featureEnabled: true, loading: false, error: null, refresh: jest.fn(),
+  members: mockCrew, totalCount: mockCrew.length, featureEnabled: true, loading: false, error: null, refresh: jest.fn(),
 }) }));
 // NOTE: intentional stub. Not under test.
 jest.mock('../../../../components/ui/Avatar.tsx', () => ({ Avatar: () => null }));
@@ -96,4 +100,26 @@ it('a failed preference read cannot invent privacy settings or prevent stopping 
 it('drops a legacy server pin before the map or crew list can retain it', async () => {
   const result = await getCrewMap('trip');
   expect(result.ok && result.data.members[0]).toMatchObject({ areaLabel: 'Cebu City', exactCoords: null });
+});
+
+it('only confirmed recipients appear in the count, picker and share request', async () => {
+  await render(<CrewMapSection tripId="trip" />);
+  await fireEvent.press(await screen.findByText('Share location temporarily'));
+  const all = screen.getByLabelText('Share with all 1 crew member');
+  await fireEvent(all, 'valueChange', false);
+  expect(screen.getByLabelText('Share with Ana')).toBeTruthy();
+  expect(screen.queryByLabelText('Share with Ben')).toBeNull();
+  expect(screen.queryByLabelText('Share with Unknown')).toBeNull();
+  await fireEvent(all, 'valueChange', true);
+  await fireEvent.press(screen.getByLabelText('Start sharing'));
+  await screen.findByText(/Audience .*Ana/);
+  const sent = jest.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith('/crew/live-share/start'));
+  expect(JSON.parse(String(sent?.[1]?.body)).allowedMemberIds).toEqual(['a']);
+});
+
+it('offers only fixed durations without a plan end', async () => {
+  await render(<CrewMapSection tripId="trip" />);
+  await fireEvent.press(await screen.findByText('Share location temporarily'));
+  expect(screen.queryByText('Until plan ends')).toBeNull();
+  for (const label of ['15 minutes', '30 minutes', '1 hour']) expect(screen.getByText(label)).toBeTruthy();
 });
