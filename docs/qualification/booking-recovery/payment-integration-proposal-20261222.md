@@ -75,20 +75,26 @@ compares the rehearsal alone with the rehearsal plus the proposal; the proposal 
 | Provider confirms late, on the open attempt | lands on that attempt once | same |
 | The same confirmation written again as a bare update | refused by the installed dispute fence (4344) | same |
 | Capture lands after the traveller cancelled | kept on its attempt; the booking stays cancelled; no new attempt can be opened | same |
-| **Second attempt while the first is still open** | **charged. The first then lands as a reported duplicate: the traveller paid twice** | refused, `earlier_payment_outcome_required` |
+| **Second unpaid attempt while the first is still open** | **opened and then charged. The first then lands as a reported duplicate: the traveller paid twice** | refused, `earlier_payment_outcome_required` |
+| Money taken outside, written as an attempt with its capture, while another attempt is open | recorded | recorded; the rule does not act on it (corrected, see below) |
 | Two first attempts at once | not run; nothing in the rehearsal orders two inserts that capture nothing | one stored |
 | Unexpected provider duplicate | kept as a private report, payout and replacement held (Codex's tests) | same |
 
 The rule is the checkout service's own, `mayStillBeTaken` in `openAttempts.ts`, term for term:
 nothing captured, and either a provider cancellation is owed, or the attempt is not cancelled and has an
 intent or is still `creating`. Checkout already resumes such an attempt or answers
-`provider_cancel_owed`. The proposal applies the same rule to every insert, so no route and no SQL
-can skip it.
+`provider_cancel_owed`. The proposal applies the same rule to every insert of an attempt that records
+no captured money, so no route and no SQL can skip it.
 
-The proposal alone, on the release as it is (six tests): it installs without the rehearsal; a second
+Corrected after the independent review: the first version acted on every insert, also one that
+records money already taken. Such a capture then left neither an attempt nor a report. The rule now
+acts only where the new attempt has captured nothing. It stops an attempt from being opened; it
+cannot stop a capture that happens outside, and it never refuses the record of one.
+
+The proposal alone, on the release as it is (seven tests): it installs without the rehearsal; a second
 attempt is refused while the first is open and the first's late confirmation is stored on the first;
 a second attempt is taken once the provider has ended the first; two first attempts at once leave
-one; a paid booking takes no further attempt, charged or only opened, also after a full refund
+one; a paid booking takes no further unpaid attempt, also after a full refund
 (`booking_already_captured`, as checkout answers `already_paid` or waits for reconciliation); and
 money the provider took on an attempt that exists is always recorded, because the rule acts on INSERT
 only. The paid-booking part was added on Finance's suggestion after its review.
@@ -215,14 +221,21 @@ Local PostgreSQL 17.11 with PostGIS, a disposable cluster, each suite in its own
 | Suite | Tests | Result |
 | --- | --- | --- |
 | `bookingCaptureOutcomeProposal.db.test.ts`, rehearsal as it is | 4 | 4 pass (one documents the gap) |
-| `bookingCaptureOutcomeProposal.db.test.ts`, with the proposal, rollback and second install | 7 | 7 pass |
-| `bookingCaptureOutcomeProposal.db.test.ts`, the proposal alone on the release | 6 | 6 pass |
+| `bookingCaptureOutcomeProposal.db.test.ts`, with the proposal, rollback and second install | 8 | 8 pass |
+| `bookingCaptureOutcomeProposal.db.test.ts`, the proposal alone on the release | 7 | 7 pass |
 | `bookingCaptureRehearsal.db.test.ts` (Codex, unchanged) | 5 | 5 pass |
 
 PostgreSQL 16 (hosted CI), run 51041061413 at `dc9b2431b`: all four database shards pass with no failed
 or skipped test. The capture suite as it stood at that commit (11 tests, the first two groups) passes
 in shard 1/4, Codex's capture tests in shard 2/4. Typecheck and static checks pass. The run's verdict is a failure because of two jobs that this branch does not touch and that fail the same way on both of my branches: the api-server unit suite has 5 failing tests (they name Safe Return, Telegraph conversation memory and roster files) and the mobile suite has 2 skipped tests where none is allowed. They come with release `e36764455`.
-The six tests of the proposal alone were added after that run and have no PostgreSQL 16 result yet.
+The independent review ran the same 11 tests on a local PostgreSQL 16.15: 11 of 11. The tests of the
+proposal alone and the corrected rule were added after those runs and have no PostgreSQL 16 result yet.
+
+Before either capture rule is adopted, the existing payment suites have to run with it installed.
+The independent review ran some of them and found that the one-capture rehearsal, as it stands,
+stops an automatic refund that works today (a second payment taken after a cancellation), and that
+two existing tests write rows by hand that the rules forbid. The closing step for a reported
+duplicate is therefore a condition for the one-capture rule, not a follow-up. Details are with Codex.
 
 ## 7. Not done
 

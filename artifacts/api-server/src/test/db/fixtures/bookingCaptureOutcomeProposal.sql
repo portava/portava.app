@@ -19,8 +19,10 @@
 -- Checkout answers already_paid or waits for reconciliation there. The error carries the name the
 -- one-capture rehearsal uses for the same fact, so callers see one name whichever rule answers first.
 --
--- On INSERT only: a late capture, refund or dispute of an attempt that exists is an UPDATE and is
--- never refused here, so money the provider took can always be recorded.
+-- It acts only on a new attempt that records no captured money. Money the provider took can always
+-- be recorded: a late capture, refund or dispute of an attempt that exists is an UPDATE, and an
+-- attempt inserted with captured money (a capture that happened outside) is not this rule's to
+-- refuse. Whether a booking may hold two captures is the one-capture rule's question, not this one's.
 
 CREATE FUNCTION public.rab_attempt_may_still_be_taken(p public.rent_buddy_booking_payments) RETURNS boolean
  LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,public AS $taken$
@@ -49,4 +51,4 @@ BEGIN
 END $open$;
 REVOKE ALL ON FUNCTION public.rab_one_open_attempt() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER rab_one_open_attempt BEFORE INSERT ON public.rent_buddy_booking_payments
- FOR EACH ROW EXECUTE FUNCTION public.rab_one_open_attempt();
+ FOR EACH ROW WHEN (NEW.amount_captured_minor=0) EXECUTE FUNCTION public.rab_one_open_attempt();
