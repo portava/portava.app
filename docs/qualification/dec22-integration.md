@@ -82,3 +82,13 @@ The provisional 4409 proposal was tested in isolation after 4407 and 4408. Rollb
 At `98ecf9318`, all 127 local Layover tests passed. The new cases interrupt the offline runner during report writing and cleanup and check that a previous passing report cannot stand in for an interrupted run. This used synthetic data. Historical adapter acceptance and a real authorized cohort remain open.
 
 The older five-suite payment run completed with 91 passes, 14 failures and six cancellations. Twelve errors named the dependency from 4403 to 4395. All failed and cancelled case names appeared among the subsequent focused passes, including the cases blocked by setup. The focused results overlap the earlier run and cannot certify the combined suite. The new six-suite run uses payment candidate `a8f9ec57f` with the revised 4395 checksum verified against its local ledger.
+
+## Isolated integration checks on December 22
+
+The PostgreSQL 17 run on payment candidate `a8f9ec57f` applied 118 release files, 53 PR 827 files and all 83 pending files. Commission stayed off. The verifier requested review of the withheld SELECT permission on `public.ranking_debug_samples`. The revised 4395 added 121 catalog facts and changed three. Its rollback left 30 differences. The existing release records 89 additions and 23 differences for its earlier SQL.
+
+Restoring the local physical backup reproduced 25,499 catalog facts, 13 populated tables and 1,072 receipts exactly. This diagnostic omitted the full data fixture, pg_cron and vector. That matters because 82 SQL rollbacks ran and none refused, unlike the populated GitHub runs. The diagnostic cannot replace the populated rehearsal or establish recovery on portava-ci. Local PostgreSQL 16 lacked PostGIS for the full schema.
+
+The combined deletion and Story proposal `02b307374` passed all 19 native Story tests on each of PostgreSQL 16 and 17 using synthetic accounts. The five registry entries are applied in the isolated proposal. The deletion inventory was regenerated from the combined source. Migration 4410, device checks and publication of the mobile changes remain outside the release.
+
+The copied-itinerary payment case V6 failed during the full six-suite run and passed in isolation on the same revision. Its failure remains open until the cause is understood.
