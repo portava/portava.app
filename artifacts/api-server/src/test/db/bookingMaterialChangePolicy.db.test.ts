@@ -37,10 +37,10 @@ function changeWorld(w: World, r: BuddyWorld) {
   }
   /** A change of terms is recorded. `other` says whether anything but the price changed. */
   /** A change the traveller asked for carries the Buddy's agreement unless `agreed` says otherwise. */
-  const change = (a: Appointment, initiator: string, revised: number, key: string, how: { other?: boolean; window?: number; agreed?: string | null } = {}, s: Session = r.service) =>
-    r.call<Json>(s, "SELECT public.rab_material_change_open($1,$2,$3,$4,$5,$6,$7,$8) v",
+  const change = (a: Appointment, initiator: string, revised: number, key: string, how: { other?: boolean; window?: number; agreed?: string | null; starts?: string } = {}, s: Session = r.service) =>
+    r.call<Json>(s, "SELECT public.rab_material_change_open($1,$2,$3,$4,$5,$6,$7,$8,$9) v",
       [a.booking, initiator, revised, how.other ?? true, how.window ?? 600, `fixture change ${key}`, key,
-        how.agreed === undefined ? (initiator === "traveller" ? a.providers[0] : null) : how.agreed]) as Promise<Json>;
+        how.agreed === undefined ? (initiator === "traveller" ? a.providers[0] : null) : how.agreed, how.starts ?? null]) as Promise<Json>;
   const answer = (a: Appointment, actor: string, what: "accept" | "decline", s: Session = r.service) =>
     r.call<Json>(s, "SELECT public.rab_material_change_answer($1,$2,$3) v", [a.booking, actor, what]) as Promise<Json>;
   const sweep = (s: Session = r.service) => r.call<number>(s, "SELECT public.rab_material_change_expire_due() v", []);
@@ -51,7 +51,7 @@ function changeWorld(w: World, r: BuddyWorld) {
   const booking = async (a: Appointment) => (await w.root.all<Json>("SELECT status::text AS status,cancelled_at::text AS cancelled FROM public.rent_buddy_bookings WHERE id=$1", [a.booking]))[0]!;
   /** What the payment owners read. */
   const basis = (a: Appointment) => w.root.all<Json>(`SELECT outcome,initiator,cause,refund_scope AS scope,refund_reason AS reason,original_minor::int AS original,
-      revised_minor::int AS revised,decrease_minor::int AS decrease,increase_minor::int AS increase,booking_status_after AS booking
+      revised_minor::int AS revised,decrease_minor::int AS decrease,increase_minor::int AS increase,booking_status_after AS booking,kind,delivery
     FROM public.rab_material_change_refund_basis WHERE booking_id=$1 ORDER BY seq`, [a.booking]);
   const payments = (a: Appointment) => w.root.all<Json>(`SELECT attempt_no AS no,state,amount_captured_minor::int AS captured FROM ${PAYMENTS} WHERE booking_id=$1 ORDER BY attempt_no`, [a.booking]);
   /** An attempt as checkout stores it before the provider has answered. */
@@ -62,11 +62,17 @@ function changeWorld(w: World, r: BuddyWorld) {
       FROM public.payment_parties p WHERE p.profile_id=$6 RETURNING 'opened'`, [a.booking, key, `pi_${key}`, a.terms.amount, a.terms.amount / 10, a.providers[0]]);
   const lands = (a: Appointment, s: Session = r.service) =>
     s.all<Json>(`UPDATE ${PAYMENTS} SET state='succeeded',intent_state='succeeded',amount_captured_minor=amount_minor WHERE booking_id=$1 AND attempt_no=1 RETURNING attempt_no AS no`, [a.booking]);
+  /** Fixture only: the booking's own start instant is set or removed. The installed guard fixes an appointment's terms, so it is written with triggers off. */
+  const startsAt = async (a: Appointment, sql: string) => {
+    await w.root.all("SET session_replication_role=replica");
+    try { await w.root.all(`UPDATE public.rent_buddy_bookings SET rab_starts_at=${sql} WHERE id=$1`, [a.booking]); }
+    finally { await w.root.all("SET session_replication_role=origin"); }
+  };
   /** The rollback is its own transaction; after a refusal the session has to leave the failed one. */
   const rollback = async () => {
     try { await w.root.all(fixture("bookingMaterialChangeRollbackProposal")); } catch (e) { await w.root.all("ROLLBACK"); throw e; }
   };
-  return { confirmed, change, answer, sweep, leaves, deadline, booking, basis, payments, attempt, lands, rollback };
+  return { confirmed, change, answer, sweep, leaves, deadline, booking, basis, payments, attempt, lands, rollback, startsAt };
 }
 
 describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's side", { skip: !HAVE_DB }, () => {
@@ -103,7 +109,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     }
     assert.deepEqual(await c.booking(a), cancelled);
     assert.deepEqual(await c.basis(a), [{ outcome: "declined", initiator: "buddy", cause: "material_change_declined", scope: "full", reason: "provider_cancelled",
-      original: a.terms.amount, revised: a.terms.amount + 1000, decrease: 0, increase: 1000, booking: "cancelled_by_traveler" }]);
+      original: a.terms.amount, revised: a.terms.amount + 1000, decrease: 0, increase: 1000, booking: "cancelled_by_traveler", kind: "cancelled", delivery: "not_started" }]);
     assert.equal((await c.change(a, "buddy", a.terms.amount, `late-${op}`)).error, "booking_not_changeable");
   });
 
@@ -117,8 +123,11 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     const cancelled = await c.booking(a);
     assert.equal(cancelled.status, "cancelled_by_traveler");
     assert.ok(cancelled.cancelled);
-    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.initiator, b.cause, b.scope, b.reason]),
-      [["expired", "platform", "reconfirmation_expired", "full", "service_unavailable"]]);
+    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.initiator, b.cause, b.scope, b.reason, b.kind, b.delivery]),
+      [["expired", "platform", "reconfirmation_expired", "full", "service_unavailable", "cancelled", "not_started"]]);
+    // The cancellation is timed at the deadline, when the window ran out, not when the sweep found it.
+    assert.equal(await w.root.one<boolean>(`SELECT b.cancelled_at=m.deadline AND m.decided_at>m.deadline FROM public.rent_buddy_bookings b
+      JOIN ${CHANGES} m ON m.booking_id=b.id WHERE b.id=$1`, [a.booking]), true);
     // A second pass and a late answer find it decided.
     assert.equal(await c.sweep(), 0);
     assert.deepEqual([(await c.answer(a, traveller, "accept")).state, (await c.booking(a)).cancelled], ["expired", cancelled.cancelled]);
@@ -143,7 +152,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.answer(a, other, "accept")).error, "not_the_traveller");
     const accepted = await c.answer(a, traveller, "accept");
     assert.deepEqual([accepted.state, accepted.refund_scope, accepted.cause], ["accepted", "none", null]);
-    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.scope, b.increase, b.decrease]), [["accepted", "none", 1500, 0]]);
+    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.scope, b.increase, b.decrease, b.kind, b.delivery]), [["accepted", "none", 1500, 0, "price_increased", "not_started"]]);
     assert.equal((await c.booking(a)).status, "scheduled");
     assert.deepEqual(await c.payments(a), paid, "the acceptance writes no payment");
     assert.equal(await c.sweep(), 0);
@@ -183,7 +192,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     await c.leaves(a, 0);
     assert.equal(await c.sweep(), 1);
     assert.deepEqual(await c.booking(a), { status: "scheduled", cancelled: null });
-    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.scope, b.cause]), [["restored", "original_policy", null], ["restored", "original_policy", null]]);
+    assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.scope, b.cause, b.kind]), [["restored", "original_policy", null, null], ["restored", "original_policy", null, null]]);
     // The traveller's ordinary cancellation afterwards is the installed route and stores no cause here.
     assert.equal(await a.cancel(), 1);
     assert.equal((await c.booking(a)).status, "cancelled_by_traveler");
@@ -233,8 +242,8 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.change(a, "buddy", price - 1000, `to30-${op}`, { other: false })).state, "applied");
     assert.equal((await c.change(a, "buddy", price - 1500, `to25-${op}`, { other: false })).state, "applied");
     // 40 to 30 to 25: 10 and 5, together what the traveller is owed.
-    assert.deepEqual((await c.basis(a)).map((b) => [b.original, b.revised, b.decrease, b.reason]),
-      [[price, price - 1000, 1000, "price_decreased"], [price - 1000, price - 1500, 500, "price_decreased"]]);
+    assert.deepEqual((await c.basis(a)).map((b) => [b.original, b.revised, b.decrease, b.reason, b.kind]),
+      [[price, price - 1000, 1000, "price_decreased", "price_reduced"], [price - 1000, price - 1500, 500, "price_decreased", "price_reduced"]]);
     // Up again, even to less than the first price, is a higher price: it waits for an answer.
     const up = await c.change(a, "buddy", price - 500, `to35-${op}`, { other: false });
     assert.deepEqual([up.state, up.original_minor, up.revised_minor], ["open", price - 1500, price - 500]);
@@ -258,10 +267,40 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     const applied = await c.change(a, "traveller", price - 1000, `agreed-${op}`, { other: false });
     assert.deepEqual([applied.state, applied.refund_scope, applied.refund_reason], ["applied", "difference", "price_decreased"]);
     assert.equal(await w.root.one<string>("SELECT agreed_by FROM public.rab_material_change_refund_basis WHERE booking_id=$1", [a.booking]), a.providers[0]);
+    // A lower price from the platform needs the Buddy's agreement too; other terms from the platform do not.
+    assert.equal((await c.change(a, "platform", price - 1100, `platform-alone-${op}`, { other: false })).error, "buddy_agreement_required");
+    assert.equal((await c.change(a, "platform", price - 1100, `platform-agreed-${op}`, { other: false, agreed: a.providers[0] })).state, "applied");
     // An imposed change stores no agreement, whatever is sent with it.
     assert.equal((await c.change(a, "buddy", price - 1200, `imposed-${op}`, { other: false, agreed: a.providers[0] })).state, "applied");
     assert.deepEqual((await w.root.all<Json>("SELECT initiator,agreed_by FROM public.rab_material_change_refund_basis WHERE booking_id=$1 ORDER BY seq", [a.booking]))
-      .map((b) => [b.initiator, b.agreed_by]), [["traveller", a.providers[0]], ["buddy", null]]);
+      .map((b) => [b.initiator, b.agreed_by]), [["traveller", a.providers[0]], ["platform", a.providers[0]], ["buddy", null]]);
+  });
+
+  it("an ordinary booking has no start instant of its own: the window is capped by the start the caller gives, or by the earliest it can be", async () => {
+    const FOREVER = 2_000_000_000; // seconds: far past any start
+    const local = (a: Appointment, zone: string) => w.root.one<string>(
+      `SELECT ((booking_date+start_time::time) AT TIME ZONE '${zone}')::text FROM public.rent_buddy_bookings WHERE id=$1`, [a.booking]);
+    const one = await c.confirmed();
+    await c.startsAt(one.a, "NULL");
+    // No start given: the earliest instant the local date and time can be anywhere.
+    assert.equal((await c.change(one.a, "buddy", one.a.terms.amount + 1000, `far-${one.op}`, { window: FOREVER })).state, "open");
+    assert.equal(await c.deadline(one.a), await local(one.a, "Etc/GMT-14"));
+    const two = await c.confirmed();
+    await c.startsAt(two.a, "NULL");
+    // A start that the local date and time cannot be is refused; one that it can be is the cap.
+    const impossible = await w.root.one<string>("SELECT ((booking_date+start_time::time) AT TIME ZONE 'Etc/GMT+12'+interval '1 second')::text FROM public.rent_buddy_bookings WHERE id=$1", [two.a.booking]);
+    assert.equal((await c.change(two.a, "buddy", two.a.terms.amount + 1000, `bad-${two.op}`, { window: FOREVER, starts: impossible })).error, "invalid_change");
+    const starts = await local(two.a, "UTC");
+    assert.equal((await c.change(two.a, "buddy", two.a.terms.amount + 1000, `given-${two.op}`, { window: FOREVER, starts })).state, "open");
+    assert.equal(await c.deadline(two.a), starts);
+  });
+
+  it("no window is opened once the start is reached, and a lower price recorded then does not claim the service had not begun", async () => {
+    const { a, op } = await c.confirmed();
+    await c.startsAt(a, "clock_timestamp()-interval '1 minute'");
+    const refused = await c.change(a, "buddy", a.terms.amount + 1000, `late-${op}`);
+    assert.deepEqual([refused.error, refused.reason], ["booking_not_changeable", "start_reached"]);
+    assert.equal((await c.change(a, "buddy", a.terms.amount - 1000, `cheaper-${op}`, { other: false })).delivery, "unknown");
   });
 
   it("a window still open when the service has started cancels nothing: the record goes to a person, not to a full refund", async () => {
@@ -275,6 +314,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.deepEqual(await c.booking(a), { status: "in_progress", cancelled: null });
     assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.cause, b.scope, b.reason, b.booking]),
       [["needs_review", "reconfirmation_expired", "review", "provider_cancelled", "in_progress"]]);
+    assert.deepEqual((await c.basis(a)).map((b) => [b.kind, b.delivery]), [[null, "started"]]);
     assert.equal(await c.sweep(), 0);
     // A change imposed after the start is not recorded here at all.
     assert.equal((await c.change(a, "buddy", a.terms.amount + 2000, `later-${op}`)).error, "booking_not_changeable");
@@ -388,7 +428,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
       ? "SELECT has_function_privilege($1,$2,'EXECUTE')" : "SELECT has_table_privilege($1,$2,'SELECT')", [role, what]);
     for (const role of ["anon", "authenticated"]) {
       for (const what of [CHANGES, "public.rab_material_change_steps", "public.rab_material_change_refund_basis",
-        "public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid)", "public.rab_material_change_answer(uuid,uuid,text)",
+        "public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz)", "public.rab_material_change_answer(uuid,uuid,text)",
         "public.rab_material_change_expire_due()", "public.rab_material_change_close(uuid,text,uuid)"]) {
         assert.equal(await may(role, what), false, `${role} may use ${what}`);
       }

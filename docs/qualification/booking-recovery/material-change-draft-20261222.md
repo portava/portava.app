@@ -29,7 +29,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (20 tests).
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (22 tests).
 
 Revised after Finance read the first version (section 8).
 
@@ -57,6 +57,10 @@ Rules, each tested:
 | The traveller's own request | recorded only with the Buddy's user named as agreeing. Without it: `buddy_agreement_required`. The agreement is stored |
 | Lower price, nothing else changed | recorded at once as `applied`; basis `difference`, reason `price_decreased`; no deadline; booking and payment untouched. For a traveller's request, only with the Buddy's agreement |
 | Prices one after another | each change is measured from the price in force: the last one applied or accepted, the reviewed total before any. 40 to 30 to 25 gives 10 and 5. Up again from 30 to 35 waits for the traveller |
+| A lower price from the platform | needs the Buddy's agreement as well, and stores it. Whether the platform may lower a Buddy's price alone is not decided |
+| Expiry found late | the cancellation is timed at the deadline, when the window ran out, not when the sweep found it |
+| An ordinary booking, which stores a local date and time and no instant | the window is capped by the start the caller gives, which must be possible for that date and time, or else by the earliest instant it can be anywhere |
+| A change to answer, at or after the start | not opened (`booking_not_changeable`, `start_reached`) |
 | Higher price | recorded as accepted only on the traveller's answer; the additional amount is in the basis; nothing is collected |
 | Any step sent again, or twice at once | one record, one cancellation |
 | A decided record | cannot be changed or deleted; readable by the service role only |
@@ -67,6 +71,18 @@ The refund reason in the basis follows who was answerable: `provider_cancelled` 
 
 The prices and both differences are the price of the service, the booking's reviewed total. No tip,
 no tax and no payer fee are in them. `change_id` is one row per change and can key one refund.
+
+The view also gives, for each decided change: `seq` (rises with every record and orders a booking's
+decisions), `kind` (`cancelled`, `price_reduced`, `price_increased`, empty where no price changed and
+nothing was cancelled, and for a record that waits for a person), `decided_by` (the traveller who
+answered), `agreed_by` (the Buddy's user who agreed, where that was required) and `delivery`
+(`not_started`, `started` or `unknown` at the decision, as far as the booking side can tell).
+
+The prices are what was agreed, and they are absolute. The booking side does not know whether an
+agreed higher price was paid, or what was captured at all. What is owed back or still to pay has to be
+worked out by the payment owners from these prices and from what was captured, not copied from the
+differences: a lower price agreed before anything was paid is no refund, and a lower price after an
+unpaid higher one is none either.
 
 ## 3. Findings
 
@@ -108,6 +124,15 @@ no tax and no payer fee are in them. `change_id` is one row per change and can k
     by another route would no longer agree with these records. Whoever applies an accepted price to
     the booking has to keep the two in step.
 
+11. **Checkout still charges the booking's own price.** A lower price agreed before payment is in these
+    records and not on the booking. Until an agreed price reaches the booking, or checkout reads the
+    price in force, a first charge at the replaced price has to be refused. The payment owner does that.
+12. **An expiry at the start.** Where the deadline is the start, a cancellation timed at the deadline
+    is not before the start, and the installed refund rule then sends the refund to support. The
+    refund rule has to read the cause (finding 1).
+13. **A paired Roam and Buddy booking.** Nothing here is written when the Roam side of a pair ends
+    because of a change. Whatever cancels the Buddy booking then has to record it in the same way.
+
 ## 4. Expected outcomes for the payment owners
 
 Synthetic figures: a booking of 40.00, paid. Not tested here; these are the outcomes the owner's
@@ -139,7 +164,7 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 20 of 20 pass. The suite
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 22 of 22 pass. The suite
 installs the draft, rolls it back empty, installs it again, and ends with the refused rollback.
 Concurrency: two declines at once; an acceptance served after the deadline beside the sweep; a
 decline and a payment completing together, in both orders. PostgreSQL 16: the first version (14
@@ -164,3 +189,12 @@ Finance read the first version and found faults that are corrected here:
 | A traveller could lower the price alone | the Buddy's agreement is required and stored for every change the traveller asked for |
 | A lower price had no stored reason | `price_decreased` |
 | It was not said what the differences contain | the service price only |
+
+After the capture owner's review:
+
+| Fault | Correction |
+| --- | --- |
+| An expiry at the start was timed by the sweep, after the start, and so got no refund from the installed rule | timed at the deadline; at the start itself the refund rule must read the cause |
+| The cap used the appointment's instant only, so a window on an ordinary booking ran past its start | capped by the given or the earliest possible start |
+| An acceptance was stored for a booking that had ended | refused (already corrected above) |
+| The platform could lower a price alone | needs the Buddy's agreement until the owner decides |
