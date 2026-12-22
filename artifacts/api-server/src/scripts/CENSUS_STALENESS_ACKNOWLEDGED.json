@@ -3803,7 +3803,7 @@
       "review20261222CoHostChange": "The disposable Roam fixture ends unsent approvals when the co-hosts change. Tests cover both host actions and reject stale or incomplete approvals. No installed owner behavior changes.",
       "review20261222ReconfirmHosts": "Admitted parties reconfirm in the disposable Roam test fixture. Both host actions and repeated changes require fresh consent without extending the deadline. No installed schema or interface changes.",
       "review20261222TimingCompiler": "The checkout and Trip Detail timing tests now assert the default compiler mode in ordinary Jest runs. No screen implementation or API call changed.",
-      "review20261222NotificationRecovery": "K3 and K4 exercise notification worker crashes and competing push claims with synthetic fixtures on a local clone. These tests add no trip routes or data access to the application.",
+      "review20261222NotificationRecovery": "K3 and K4 exercise notification worker crashes, competing push claims, loss alarms and paginated acceptance history with synthetic fixtures on a local clone. These tests add no trip routes or data access to the application.",
       "review20261222ReconfirmRollback": "Consolidated the proposed co-host rules in one trigger in a test fixture. The new meeting-move and recovery tests exercise expiry, repeated changes, concurrency, refusal of rollback over an amended function and reinstallation. These cover isolated tests only. Paired recovery and payment capture are separate.",
       "files": [
         "artifacts/api-server/src/test/db/fixtures/bookingRecoveryRollbackProposal.sql",
@@ -4806,7 +4806,7 @@
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "fb5c0d9195d6a1032794c0c58864a055f850a37a",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
-        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "4cc63ca47690c371cb1ef99f9a2fad7aa3257283",
+        "artifacts/api-server/src/test/db/notificationCutover.db.test.ts": "f0f4fc574603694c88cf9757732639dc9af7dd7f",
         "artifacts/api-server/src/test/db/notificationCutoverWorker.ts": "8001b2fae8ee3ef8d851e2ac48ba8cf27cd85608",
         "artifacts/api-server/src/test/db/withdrawalSchedules.ts": "5f6d951b3bb60204f3868da776680c5960ea0904",
         "artifacts/api-server/src/test/db/proposals/pr827_4059_discovery_request_event_retention.sql": "0ac773ac9710db91d359958e69aa8ed9e2444b79",

@@ -446,6 +446,24 @@ export const EARLY_CLAIM_RECHECK_SECONDS = 120;
 export const UPGRADE_CLAIM_TRIES = 3;
 export const UPGRADE_CLAIM_WAIT_MS = 100;
 /**
+ * Did this ended queue row reach the provider? `sent` and `accepted_unconfirmed`, and a `failed` row whose text starts
+ * with "accepted_unconfirmed:" (a database without migration 4400, or one rolled back past it, stores the status so).
+ * Any other `failed` row is NOT proof of anything: some failures raise no alarm and others still owe theirs.
+ */
+export function queueRowAccepted(status: unknown, lastError: unknown): boolean {
+  if (status === "sent" || status === ACCEPTED_UNCONFIRMED) return true;
+  return status === "failed" && typeof lastError === "string" && lastError.startsWith(`${ACCEPTED_UNCONFIRMED}:`);
+}
+/** What the recorded history of a notice's push says. "accepted": the provider took it. "reported": a loss was recorded
+ *  with its alarm (the alarm is raised before the record is written). "decided": deliberately not sent. "other": a final
+ *  record that proves none of these. */
+export type NoticeOutcome = "accepted" | "reported" | "decided" | "other";
+export function pushAttemptOutcome(status: unknown, metadata: unknown): NoticeOutcome {
+  if (status === "sent" || status === "delivered" || status === ACCEPTED_UNCONFIRMED) return "accepted";
+  if (metadata && typeof metadata === "object" && (metadata as { operationalFailure?: unknown }).operationalFailure === true) return "reported";
+  return status === "suppressed" ? "decided" : "other";
+}
+/**
  * A push attempt written when the push was only postponed, not decided: `pending` beside a queued retry, or the
  * record of a failed read ("...; queued for retry", "push_tokens_unreadable"). The texts are NotificationRouter's.
  */
@@ -1027,7 +1045,7 @@ export class PushRetryQueue {
       // The worker that ended the row may still be writing the attempt itself.
       if (nowMs - Date.parse(row.updated_at) < LEFT_ATTEMPT_GRACE_MS) continue;
       // 4400's fallback: the queue could not hold the status, the attempt can.
-      const status = row.status === "failed" && row.last_error === NO_STATUS_YET ? ACCEPTED_UNCONFIRMED : row.status;
+      const status = queueRowAccepted(row.status, row.last_error) && row.status === "failed" ? ACCEPTED_UNCONFIRMED : row.status;
       const { data, error } = await this.db.from("notification_delivery_attempts")
         .update({ status, error_message: row.last_error, metadata: { retryAttempts: row.attempt_count, finishedLater: true } })
         .eq("id", row.delivery_attempt_id).eq("status", "pending").select("id");
@@ -1179,7 +1197,10 @@ export class PushRetryQueue {
         try { gone = (await deliberateStop()).stop; }
         catch (err) { logger.warn({ err, id }, "push retry: the notice could not be checked; ending the overdue push with its alarm"); }
         // Review of 2026-12-22, R4: a spare early claim of an alert that WAS delivered is removed, not recorded as a lost alert.
-        if (marks.early === true && noticeId && await this.noticeHasOutcome(noticeId, id).catch(() => false)) { await this.endFirstDispatch({ id, nonce: claim }); return; }
+        // Quietly only when the record shows the push was accepted, a loss already reported, or a decision not to send. Any
+        // other record, none, or an unreadable one ends with the alarm: a repeated alarm is the safe side.
+        const known = marks.early === true && noticeId ? await this.noticeOutcome(noticeId, id).catch(() => null) : null;
+        if (known && known !== "other") { await this.endFirstDispatch({ id, nonce: claim }); return; }
         await end("failed", prevAttemptCount, gone ?? SWITCH_UNREADABLE_TOO_LONG);
         return;
       }
@@ -1501,14 +1522,24 @@ export class PushRetryQueue {
     const others = await this.db.from("push_retry_queue").select("id, early:payload->>early")
       .in("status", ["queued", "processing"]).neq("id", item.id)
       .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`)
-      .or(`payload->>early.is.null,payload->>early.neq.true,id.lt.${item.id},created_at.gte.${youngFrom}`).limit(1);
+      .or(`payload->>early.is.null,payload->>early.neq.true,id.lt.${item.id},created_at.gte.${youngFrom}`)
+      .order("payload->>early", { nullsFirst: true }).order("id").limit(1);
     if (others.error || !Array.isArray(others.data)) throw new RetryCheckUnreadable("push retry: the other claims of a notice are unreadable");
     const rival = others.data[0] as { id: string; early: string | null } | undefined;
     if (rival && rival.early !== "true") { await drop(OTHER_DISPATCH_HAS_IT); return; }
     // A dispatch can record delivery and remove its claim while we read.
-    if (await this.noticeHasOutcome(noticeId, item.id)) { await drop(OTHER_DISPATCH_HAS_IT); return; }
+    if (await this.noticeOutcome(noticeId, item.id) !== null) { await drop(OTHER_DISPATCH_HAS_IT); return; }
+    const nowMs = Date.parse(getNow());
+    const since = lifetimeStart(storedEventTime(item.payload) ?? (typeof stored.created_at === "string" ? noticeEventTime(stored.created_at, (stored as { metadata?: unknown }).metadata) : stored.created_at), item.created_at);
+    const useful = (at: number): boolean => stillUseful(item.payload, since, new Date(at).toISOString(), true, stored.event_type);
+    // Review of the R2 repair (A1): while a fault keeps leaving younger claims behind, waiting for them never ended, and a
+    // lost alert got no alarm. The ONE claim with the lowest id stops waiting once the lifetime has been over for the
+    // stale-claim time (a live dispatch at the boundary has ended by then), and ends with the alarm. Its loss record then
+    // ends the spare claims without an alarm of their own.
+    const lowest = !rival || rival.id > item.id;
+    if (lowest && !useful(nowMs - STALE_PROCESSING_THRESHOLD_MS)) { await h.tooOld(); return; }
     if (rival) { await h.putBack(EARLY_CLAIM_RECHECK_SECONDS, 0, EARLY_CLAIM); return; }
-    if (!stillUseful(item.payload, lifetimeStart(storedEventTime(item.payload) ?? (typeof stored.created_at === "string" ? noticeEventTime(stored.created_at, (stored as { metadata?: unknown }).metadata) : stored.created_at), item.created_at), getNow(), true, stored.event_type)) { await h.tooOld(); return; }
+    if (!useful(nowMs)) { await h.tooOld(); return; }
     const checked = await h.deliberateStop();
     if (checked.stop) { await h.end("failed", item.attempt_count, checked.stop); return; }
     if (this.stopping()) { await h.putBack(0, 0, EARLY_CLAIM); return; }
@@ -1524,26 +1555,46 @@ export class PushRetryQueue {
   }
 
   /**
-   * Has any dispatch of this notice come to an end? True for a push attempt that is not interim, and (review of
-   * 2026-12-22, R5) for another queue row of the notice that ended: a retry that delivered may have died before it
-   * updated its attempt. Throws RetryCheckUnreadable when it cannot be read.
-   * Interim attempts can fill a whole page: the entire history is read before the answer is no.
+   * What has been recorded about this notice's push, or null when nothing final has. A push attempt that is not interim
+   * counts, and (review of 2026-12-22, R5) another queue row of the notice that the provider accepted: a retry that
+   * delivered may have died before it updated its attempt. A plain `failed` row does not count. The strongest answer
+   * wins (accepted, reported, decided, other). Throws RetryCheckUnreadable when it cannot be read.
+   * Interim attempts can fill a whole page: the entire history is read before the answer is null.
    */
-  private async noticeHasOutcome(noticeId: string, exceptRowId: string): Promise<boolean> {
-    const ended = await this.db.from("push_retry_queue").select("id").in("status", ["sent", "failed", ACCEPTED_UNCONFIRMED]).neq("id", exceptRowId)
-      .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`).limit(1);
-    if (ended.error || !Array.isArray(ended.data)) throw new RetryCheckUnreadable("push retry: the ended rows of a notice are unreadable");
-    if (ended.data.length > 0) return true;
+  private async noticeOutcome(noticeId: string, exceptRowId: string): Promise<NoticeOutcome | null> {
+    // A page of ordinary failures cannot rule out an earlier acceptance.
+    let cursor: string | undefined;
+    for (;;) {
+      let query = this.db.from("push_retry_queue").select("id, status, last_error")
+        .in("status", ["sent", "failed", ACCEPTED_UNCONFIRMED]).neq("id", exceptRowId)
+        .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`).order("id").limit(50);
+      if (cursor) query = query.gt("id", cursor);
+      const ended = await query;
+      if (ended.error || !Array.isArray(ended.data)) throw new RetryCheckUnreadable("push retry: the ended rows of a notice are unreadable");
+      const rows = ended.data as Array<{ id: string; status: string; last_error: string | null }>;
+      if (!rows.length) break;
+      if (rows.some(r => queueRowAccepted(r.status, r.last_error))) return "accepted";
+      const last = rows[rows.length - 1]?.id;
+      if (!last || (cursor && last <= cursor)) throw new RetryCheckUnreadable("push retry: queue history did not advance");
+      cursor = last;
+    }
+    const rank: NoticeOutcome[] = ["other", "decided", "reported", "accepted"];
+    let best: NoticeOutcome | null = null;
     let afterId: string | undefined;
     for (;;) {
-      let query = this.db.from("notification_delivery_attempts").select("id, status, error_message")
+      let query = this.db.from("notification_delivery_attempts").select("id, status, error_message, metadata")
         .eq("notification_id", noticeId).eq("channel", "push").order("id").limit(50);
       if (afterId) query = query.gt("id", afterId);
       const recorded = await query;
       if (recorded.error || !Array.isArray(recorded.data)) throw new RetryCheckUnreadable("push retry: the delivery attempts of an early claim are unreadable");
-      const attempts = recorded.data as Array<{ id: string; status: string; error_message: string | null }>;
-      if (!attempts.length) return false;
-      if (attempts.some(a => !pushAttemptIsInterim(a.status, a.error_message))) return true;
+      const attempts = recorded.data as Array<{ id: string; status: string; error_message: string | null; metadata: unknown }>;
+      if (!attempts.length) return best;
+      for (const a of attempts) {
+        if (pushAttemptIsInterim(a.status, a.error_message)) continue;
+        const got = pushAttemptOutcome(a.status, a.metadata);
+        if (got === "accepted") return got;
+        if (best === null || rank.indexOf(got) > rank.indexOf(best)) best = got;
+      }
       const last = attempts[attempts.length - 1]?.id;
       if (!last || (afterId && last <= afterId)) throw new RetryCheckUnreadable("push retry: delivery history did not advance");
       afterId = last;

@@ -1569,8 +1569,10 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
           WHERE id=(SELECT id FROM public.push_retry_queue WHERE user_id='${c.id}' ORDER BY created_at DESC LIMIT 1)`);
       }
       await pass(passAt);
-      assert.equal(got(c), 0, `the old claim (${low ? "lower" : "higher"} id) waits for the live dispatch: ${state(c)}`);
       if (low) exec(`DELETE FROM public.push_retry_queue WHERE user_id='${c.id}' AND id::text LIKE 'eeeeeeee-0000-4000-8000-%'`);
+      // The round with the higher id also sends once on the unrepaired code (there the old claim is deleted, and only the
+      // live dispatch sends); what it shows is that the old claim is KEPT while the live one has no outcome. The lower id proves R2.
+      assert.deepEqual([got(c), claims(c.id).length], [0, 2], `the old claim (${low ? "lower" : "higher"} id) waits for the live dispatch and is kept: ${state(c)}`);
       G2.release("devices"); await live;
       assert.deepEqual(sunk().filter((r) => c.tokens.includes(r.to)).map((r) => r.worker), [G2.label], state(c));
       await pass(Date.now() + 125_000); await pass(Date.now() + 250_000);
@@ -1619,6 +1621,73 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       exec(`UPDATE public.notification_delivery_attempts SET status='pending', error_message='transient failure — retry requested' WHERE user_id='${c.id}' AND channel='push'`);
       await pass(T + 121_000); await pass(T + 122_000);
       assert.deepEqual([got(c), claims(c.id).map((r) => r.status)], [1, ["sent"]], `not sent a second time; the spare claim is removed: ${state(c)}`);
+    }
+
+    // Review of the follow-up (A1, B1 to B3, B6, B7).
+    const live = (id: string) => claims(id).filter((r) => r.status === "queued" || r.status === "processing");
+    const overduePass = async () => await (await fetch(`${G1.url}/__control/retry-pass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pass: "endOverdueSafetyRows" }) })).json() as { ok: boolean; alarms: unknown[] };
+
+    // 6. B7. What the ended retry row says decides whether a spare claim sends again. A plain failed row proves nothing: the
+    // alert is sent. A row the provider accepted (also one stored as failed with the accepted text, where migration 4400 is
+    // missing or rolled back) is not sent a second time.
+    for (const [kind, set, pushes] of [
+      ["failed", `status='failed', last_error='push provider refused the request (HTTP 400)'`, 2],
+      ["accepted", `status='accepted_unconfirmed', last_error=NULL`, 1],
+      ["accepted, stored as failed", `status='failed', last_error='accepted_unconfirmed: the provider answered with success and no ticket; this database has no such status yet (migration 4400)'`, 1],
+    ] as Array<[string, string, number]>) {
+      const c = person("k4_row");
+      sinkPlan.push(503);
+      G2.arm("started", "lose-reply"); await circle(c.id)(G2);
+      await until("the retry to be queued", () => claims(c.id).some((r) => r.status === "queued"));
+      const T = Date.now();
+      await pass(T + 6_000);
+      assert.equal(got(c), 1, state(c));
+      exec(`UPDATE public.notification_delivery_attempts SET status='pending', error_message='transient failure — retry requested' WHERE user_id='${c.id}' AND channel='push';
+        UPDATE public.push_retry_queue SET ${set} WHERE user_id='${c.id}' AND status='sent'`);
+      if (kind === "accepted, stored as failed") {
+        exec(`UPDATE public.push_retry_queue SET id='ffffffff-0000-4000-8000-000000000001' WHERE user_id='${c.id}' AND status='failed';
+          INSERT INTO public.push_retry_queue(id, notification_id, user_id, tokens, payload, status, next_retry_at, created_at, updated_at)
+          SELECT ('11111111-0000-4000-8000-' || lpad(n::text,12,'0'))::uuid, notification_id, user_id, tokens, payload,
+            'failed', now(), created_at, updated_at
+          FROM public.push_retry_queue CROSS JOIN generate_series(1,201) n WHERE user_id='${c.id}' AND status='failed'`);
+        assert.equal(claims(c.id).filter(r => r.status === "failed").length, 202);
+      }
+      await pass(T + 121_000); await pass(T + 122_000);
+      assert.deepEqual([got(c), live(c.id)], [pushes, []], `${kind} retry row beside a spare claim: ${state(c)}`);
+    }
+
+    // 7. A1. An alert past its lifetime while a fault leaves a new claim behind at every pass. The old claim used to wait for
+    // each of them, and no alarm was ever raised. It ends with the loss record; the spare claims then end without another.
+    {
+      const c = person("k4_fault");
+      await victim("fault", [["guarded-store", "die-after"]], "guarded-store", (w) => send(w, safe(c.id)));
+      exec(`UPDATE public.notifications SET created_at=created_at-interval '40 minutes' WHERE user_id='${c.id}';
+        UPDATE public.push_retry_queue SET id='${"00000000" + randomUUID().slice(8)}', updated_at=now()-interval '40 minutes', created_at=now()-interval '40 minutes', payload=payload-'eventAt' WHERE user_id='${c.id}'`);
+      const lost = () => attempts(c.id).filter((a) => a.lost === "true").length;
+      for (let n = 1; n <= 3; n++) {
+        exec(`INSERT INTO public.push_retry_queue SELECT (r).* FROM (SELECT jsonb_populate_record(q, jsonb_build_object('id',gen_random_uuid(),'status','processing','created_at',now(),'updated_at',now(),'next_retry_at',now())) AS r FROM public.push_retry_queue q WHERE user_id='${c.id}' ORDER BY id LIMIT 1) s;
+          UPDATE public.push_retry_queue SET next_retry_at=now()-interval '1 second' WHERE user_id='${c.id}' AND status='queued'`);
+        await pass(Date.now());
+        assert.deepEqual([got(c), lost()], [0, 1], `pass ${n}: the loss is recorded at the first pass, once: ${state(c)}`);
+      }
+      await pass(Date.now() + 125_000); await pass(Date.now() + 250_000);
+      assert.deepEqual([got(c), lost(), live(c.id)], [0, 1, []], `the spare claims end without a second loss record: ${state(c)}`);
+    }
+
+    // 8. B6 and B1. The pass that runs while the push switch is unreadable, on an overdue early claim: nothing recorded, or only
+    // a record that proves nothing, ends with ONE alarm and a loss record; a loss that was already reported ends quietly.
+    for (const [kind, record, alarms] of [
+      ["nothing recorded", "", 1],
+      ["a failure that raised no alarm", `'failed', 'preferences_unreadable', '{}'`, 1],
+      ["a loss already reported", `'failed', 'too old', '{"operationalFailure":true}'`, 0],
+    ] as Array<[string, string, number]>) {
+      const c = person("k4_overdue");
+      await victim("overdue", [["guarded-store", "die-after"]], "guarded-store", (w) => send(w, safe(c.id)));
+      exec(`UPDATE public.push_retry_queue SET status='queued', created_at=created_at-interval '31 minutes', payload = payload - 'eventAt' WHERE user_id='${c.id}'`);
+      if (record) exec(`INSERT INTO public.notification_delivery_attempts(notification_id, user_id, channel, status, error_message, metadata) SELECT id, user_id, 'push', ${record}::jsonb FROM public.notifications WHERE user_id='${c.id}'`);
+      const ran = await overduePass();
+      assert.deepEqual([ran.ok, ran.alarms.length, got(c), live(c.id)], [true, alarms, 0, []], `${kind}: ${JSON.stringify(ran)} ${state(c)}`);
+      if (alarms) assert.equal(attempts(c.id).filter((a) => a.lost === "true").length, 1, `${kind}: the loss is recorded: ${state(c)}`);
     }
     t.diagnostic("after R2 and R3 a claim that gives way to another early claim waits two minutes at a time; it is removed when an outcome is recorded");
   });
