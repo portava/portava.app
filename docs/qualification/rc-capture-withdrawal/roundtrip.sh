@@ -31,6 +31,11 @@ accepted fence_after "$PREFLIGHT" "installed preflight"
 sql fence_roundtrip -c 'ALTER FUNCTION public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb) RENAME TO fixture_missing'
 refused fence_roundtrip "$PREFLIGHT" "missing payment owner" "PRECONDITION FAILED"
 sql fence_roundtrip -c 'ALTER FUNCTION public.fixture_missing(uuid,uuid,uuid,text,jsonb) RENAME TO trail_fare_instruction_internal'
+# 4385 leaves this function intact. Its security mode and body must match what 4395 extends.
+sql fence_roundtrip -c 'ALTER FUNCTION public.trail_fare_credit(uuid,uuid,uuid,jsonb) SECURITY INVOKER'
+refused fence_roundtrip "$PREFLIGHT" "unverified refund function before 4385" "PRECONDITION FAILED (4385): public.trail_fare_credit"
+sql fence_roundtrip -c 'ALTER FUNCTION public.trail_fare_credit(uuid,uuid,uuid,jsonb) SECURITY DEFINER'
+accepted fence_roundtrip "$PREFLIGHT" "refund function restored before 4385"
 accepted fence_roundtrip "$INSTALL" "install (round trip)"
 sql fence_roundtrip -c 'REVOKE EXECUTE ON FUNCTION public.trail_fare_capture_pending(uuid,uuid,uuid,uuid) FROM service_role'
 refused fence_roundtrip "$PREFLIGHT" "missing service execution grant" "wrong access"

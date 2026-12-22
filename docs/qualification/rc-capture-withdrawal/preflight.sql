@@ -20,6 +20,7 @@ BEGIN
   END IF;
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', true, '6c604d9815e3d2c6f7ebf60b5cf71da3edbff79fca9ccc0bc5e1fdd40777c9df'),
+    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', true, '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, '01d52722e01f278b704f76d50ce373e827ff05e36d5c1bdab471d96a7e31ec24')
   ) AS v(owner, definer, body) LOOP
     IF NOT EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure(item.owner) AND prosecdef = item.definer
