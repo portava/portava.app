@@ -1827,7 +1827,7 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 // Appended at the foot so no cited line moves.
 import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 import { identityRedactionJournal, type IdentityRedactionJournal } from './identityRedactionJournal.js';
-import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, isAbsentTable, LASTING_RECORDS, ownedIds, PERMANENT_DELETION_PAUSED, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
+import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, ERASURE_HOLD_UNREADABLE, isAbsentTable, LASTING_RECORDS, ownedIds, PERMANENT_DELETION_PAUSED, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
 import { mustKeepReferences, settleVendorCopies, unresolvedReferences } from '../identityVerification/providerErasure.js';
 
 const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified, deleted_counts';
@@ -2003,9 +2003,9 @@ async function reportKeptRestorations(sc: any, steps: DeletionStepResult[], warn
   if (kept.size > 0) warnings.push(`${kept.size} restored file(s) named by their posts belong to the media record of another account and were kept — those objects may remain in storage`);
 }
 
-/** The same four holds, refused by the database itself (4402, 4403, 4411). */
-const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: 'buddy_booking', buddy_dispute_open: 'open_dispute', trail_payment_open: 'trail_payment', trail_payment_needs_operator: 'trail_payment_operator' };
-const heldInDatabase = (error: any): string | null => error?.code === 'P0001' && Object.hasOwn(HELD_IN_DATABASE, error.message) ? `${ERASURE_HELD}:${HELD_IN_DATABASE[error.message]}` : null;
+/** The same four holds, refused by the database itself (4402, 4403, 4411), and the one question it may find no answer to. */
+const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: `${ERASURE_HELD}:buddy_booking`, buddy_dispute_open: `${ERASURE_HELD}:open_dispute`, trail_payment_open: `${ERASURE_HELD}:trail_payment`, trail_payment_needs_operator: `${ERASURE_HELD}:trail_payment_operator`, trail_payment_operator_unknown: ERASURE_HOLD_UNREADABLE };
+const heldInDatabase = (error: any): string | null => error?.code === 'P0001' && Object.hasOwn(HELD_IN_DATABASE, error.message) ? HELD_IN_DATABASE[error.message]! : null;
 function heldOrReply<T extends { error?: any }>(reply: T): T { const held = heldInDatabase(reply?.error); if (held) throw new Error(held); return reply; }
 
 /** Files an earlier attempt could not confirm removed. Their rows are gone, so only

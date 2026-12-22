@@ -11,8 +11,8 @@
 -- earlier payment for it has no outcome or was not refunded: the same activity can be paid twice. A share
 -- can be withdrawn again although somebody else's share of the same fare is being taken or was taken. A withdrawal of a
 -- payment that was taken is confirmed again, although no money goes back. What operators recorded as returned outside the
--- processor counts no longer: a credit of the carrier can be refunded once more, and the same money can go back twice. This
--- says how many payments that concerns. Do not let their refunds through until 4395 is back. A refund that never reached the processor is
+-- processor counts no longer: a credit of the carrier can be refunded once more, and the same money can go back twice. So can one
+-- that was held after a case was closed. This says how many payments have such a record. Do not let their refunds through until 4395 is back. A refund that never reached the processor is
 -- not sent again by itself, and one that was refused at once is not noted.
 --
 -- Stop the payment workers first. Refused, as the preflight does, while one of these has no outcome on
@@ -24,7 +24,8 @@
 -- And while a refund was asked for and has no answer, however recently: nothing would send it again. Let the
 -- sweep finish. If the processor never answers, close the case as an operator, which is possible an hour after the
 -- refund was asked for: then it is not sent again. Only after that look at the processor, and settle what it does not have.
--- If such a refund turns out to have gone through once 4395 is off, its event is refused until 4395 is back.
+-- While there are refunds that ended that way, trail_fare_late_credit stays installed: it books one that turns out to have gone
+-- through once 4395 is off, and records one that failed. Installing 4395 again replaces it.
 --
 -- The columns are kept on purpose: they say who asked to cancel what, what the carrier last confirmed,
 -- what each payment is for, what its payer was told, which cases were closed and when each refund was
@@ -49,7 +50,7 @@ BEGIN
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '475a0e4915e197f0d9eb4162cd6af265470795250099a99f7d7322f2feeb2d9f'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30'),
-    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', '64bbc2193127d001707d1a1513f7b66d4fd8150cc15332db21e54e11de31a316')
+    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', 'ba10f6305e01b627ea85cfb7516e09626f8330b50c8f9eaa9fd598670ed8fcad')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
       RAISE EXCEPTION '4395 rollback: unexpected installed definition for %', item.owner;
@@ -84,17 +85,34 @@ BEGIN
     RAISE EXCEPTION '4395 rollback: Unreleased Trail fare holds: % payment(s) whose permission ended have no outcome on record', held
       USING HINT = 'Stop the payment workers, then release each one and read it back.';
   END IF;
-  SELECT count(DISTINCT r.instruction) INTO by_hand FROM public.trail_fare_outside_returns r WHERE r.corrected_at IS NULL;
+  SELECT count(DISTINCT r.instruction) INTO by_hand FROM public.trail_fare_outside_returns r WHERE r.corrected_at IS NULL AND r.amount_minor > 0;
   IF by_hand > 0 THEN
     RAISE WARNING '4395 rollback: % payment(s) have money on record that was returned outside the processor. The record is kept, and without 4395 it does not stop a second refund', by_hand;
   END IF;
 END $guard$;
 
 DO $limit$
-DECLARE body text:=pg_get_functiondef('public.trail_fare_credit(uuid,uuid,uuid,jsonb)'::regprocedure); added text:='+public.trail_fare_returned_outside(g.id)';
+DECLARE body text:=pg_get_functiondef('public.trail_fare_credit(uuid,uuid,uuid,jsonb)'::regprocedure); change record;
 BEGIN
- IF length(body)-length(replace(body,added,''))<>length(added) THEN RAISE EXCEPTION '4395 rollback: the limit of a refund does not read as expected'; END IF;
- EXECUTE replace(body,added,'');
+ FOR change IN SELECT * FROM (VALUES
+  ($new$  IF NOT p?'operation' AND prior.no_effect_event IS NULL THEN
+   UPDATE public.trail_fare_credit_requests SET tried_at=statement_timestamp() WHERE instruction=g.id AND credit=prior.credit;
+  END IF;
+$new$),
+  ($new$ IF g.case_closed_at IS NOT NULL OR public.trail_fare_returned_outside(g.id)>0 THEN
+  UPDATE public.trail_fare_instructions i SET held_credits=i.held_credits||jsonb_build_object(p->>'credit',jsonb_build_object('amount_minor',due,'at',clock_timestamp()))
+   WHERE i.id=g.id AND NOT i.held_credits?(p->>'credit');
+  IF NOT EXISTS(SELECT FROM public.trail_fare_held(g.id) h WHERE h.credit=p->>'credit' AND h.answered AND h.minor=due AND h.minor<=public.trail_fare_credit_gap(g.id)) THEN
+   RETURN '{"state":"held"}';
+  END IF;
+ END IF;
+$new$),
+  ('+public.trail_fare_returned_outside(g.id)')
+ ) AS v(added) LOOP
+  IF length(body)-length(replace(body,change.added,''))<>length(change.added) THEN RAISE EXCEPTION '4395 rollback: the refund owner does not read as expected'; END IF;
+  body:=replace(body,change.added,'');
+ END LOOP;
+ EXECUTE body;
 END $limit$;
 
 DO $patch$
@@ -169,8 +187,15 @@ END; $$;
 
 DROP FUNCTION public.trail_fare_due_credits(integer);
 DROP FUNCTION public.trail_fare_credit_refused(uuid,text,text);
-DROP FUNCTION public.trail_fare_late_credit(uuid,text,jsonb,jsonb);
-DROP FUNCTION public.trail_fare_operator_close(uuid,uuid,text);
+-- 4285 takes a failure of a refund that ended with its case for one that is on record already, and nobody would hear of it.
+DO $late$
+BEGIN
+ IF EXISTS (SELECT FROM public.trail_fare_credit_requests c WHERE c.no_effect_event LIKE 'closed:%') THEN
+  RAISE WARNING '4395 rollback: trail_fare_late_credit stays, because refunds ended with their case and the processor may still say how';
+ ELSE DROP FUNCTION public.trail_fare_late_credit(uuid,text,jsonb,jsonb);
+ END IF;
+END $late$;
+DROP FUNCTION public.trail_fare_operator_close(uuid,uuid,text,text);
 DROP FUNCTION public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_withdrawal_paused(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_operator_return(uuid,uuid,uuid,text,bigint);
@@ -178,7 +203,11 @@ DROP FUNCTION public.trail_fare_operator_correct(uuid,uuid,text);
 DROP FUNCTION public.trail_fare_operator_returns(uuid);
 DROP FUNCTION public.trail_fare_open_case(uuid);
 DROP FUNCTION public.trail_fare_to_settle(uuid);
+DROP FUNCTION public.trail_fare_case_seen(uuid);
 DROP FUNCTION public.trail_fare_return_owed(uuid);
+DROP FUNCTION public.trail_fare_refund_underway(uuid);
+DROP FUNCTION public.trail_fare_credit_gap(uuid);
+DROP FUNCTION public.trail_fare_held(uuid);
 DROP FUNCTION public.trail_fare_others_withdrawing(uuid);
 DROP FUNCTION public.trail_fare_others_charged(uuid);
 DROP FUNCTION public.trail_fare_carrier_said(uuid,jsonb);

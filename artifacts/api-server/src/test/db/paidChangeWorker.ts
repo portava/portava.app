@@ -164,7 +164,12 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   sweep: async (most?: number, limitMs?: number) => { const { since: _, ...run } = await fares.releaseDueHolds(owners, { most, limitMs }); return run; },
   open: (after: string | null = null) => fares.openFarePayments(after),
   operator: (who: string, instruction: string, reference: string) => fares.operatorCancelFare(who, instruction, reference, owners),
-  closeCase: (who: string, instruction: string, reference: string) => fares.closeFareCase(who, instruction, reference),
+  /** Closes what is on the list now, unless `seen` says what the operator had before them. */
+  closeCase: async (who: string, instruction: string, reference: string, seen?: string) => {
+    let after: string | null = null, row: any = null;
+    if (!seen) do { const page = await fares.openFarePayments(after); row = page.payments.find((x) => x.instruction === instruction); after = page.next; } while (!row && after);
+    return fares.closeFareCase(who, instruction, { case: reference, seen: seen ?? row?.seen ?? "0".repeat(64) });
+  },
   byHand: (who: string, instruction: string, said: Parameters<typeof fares.recordReturn>[2]) => fares.recordReturn(who, instruction, said),
   correct: (who: string, entry: string, reference: string) => fares.correctReturn(who, entry, reference),
   returns: (before: string | null) => fares.returnedByHand(before),

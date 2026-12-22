@@ -1586,7 +1586,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     return id;
   }
   /** What the operators have: they end a share that was not taken, and close the case of one that was. */
-  const operator = async (act: 'cancel' | 'close', id: string) => { const { data, error } = await db.client.rpc(`trail_fare_operator_${act}`, { operator: admin, instruction_id: id, case_ref: 'SYNTHETIC-45' }); assert.equal(error, null); return data as Row; };
+  const operator = async (act: 'cancel' | 'close', id: string) => { const { data, error } = await db.client.rpc(`trail_fare_operator_${act}`, { operator: admin, instruction_id: id, case_ref: 'SYNTHETIC-45', ...(act === 'close' ? { seen: (await db.query<Row>(`SELECT trail_fare_case_seen('${id}') AS seen`))[0]!.seen } : {}) }); assert.equal(error, null); return data as Row; };
   /** They sent money back by hand, or say that such an entry was wrong. */
   const sentBack = async (id: string, amount: number, entry = randomUUID()) => { const { data, error } = await db.client.rpc('trail_fare_operator_return', { operator: admin, instruction_id: id, entry, case_ref: `SYNTHETIC-${entry}`, amount }); assert.equal(error, null); return data as Row; };
   const corrected = async (entry: unknown) => { const { data, error } = await db.client.rpc('trail_fare_operator_correct', { operator: admin, entry, case_ref: 'SYNTHETIC-WRONG' }); assert.equal(error, null); return data as Row; };
@@ -1630,7 +1630,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       const answer = async () => (await asked.query(`SELECT account_trail_payment_needs_operator('${user}') AS needs, trail_fare_blocks_new('${taken}') AS blocks`)).rows[0];
       assert.deepEqual(await answer(), { needs: true, blocks: true });
       // An operator closes the case. The next fare that waits for the same money opens it again.
-      await asked.query('SAVEPOINT closed'); assert.deepEqual((await asked.query(`SELECT trail_fare_operator_close('${admin}','${taken}','SYNTHETIC-45') AS said`)).rows[0].said, { closed: true }); assert.deepEqual(await answer(), { needs: false, blocks: false });
+      await asked.query('SAVEPOINT closed'); assert.deepEqual((await asked.query(`SELECT trail_fare_operator_close('${admin}','${taken}','SYNTHETIC-45',trail_fare_case_seen('${taken}')) AS said`)).rows[0].said, { closed: true }); assert.deepEqual(await answer(), { needs: false, blocks: false });
       await asked.query(`INSERT INTO trail_fare_instructions(id,request_id,trip_id,version_id,quote_id,line_index,payer,issuer,booking,native_receipt,material,valid_until,activity,created_at) SELECT gen_random_uuid(),gen_random_uuid(),trip_id,version_id,gen_random_uuid(),line_index,payer,issuer,'another',native_receipt,material,0,activity,clock_timestamp()+interval '1 minute' FROM trail_fare_instructions WHERE id='${waits}'`);
       assert.deepEqual(await answer(), { needs: true, blocks: true }); await asked.query('ROLLBACK TO SAVEPOINT closed');
       await asked.query(`UPDATE trail_fare_instructions SET withdrawn_at=now() WHERE id='${waits}'`); assert.deepEqual(await answer(), { needs: false, blocks: false });
@@ -1723,16 +1723,65 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await unguarded(`UPDATE trail_fare_credit_requests SET no_effect_event=NULL WHERE instruction='${id}'; INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${id}','refund',50,'EUR','${`${id}${id}`.replaceAll('-', '')}')`); await wentBack(id, 50);
     assert.deepEqual([await openCase(id), await needsOperator(user), await onOperatorsList(id)], [true, true, true], 'it went back twice'); await closeCases(user); assert.deepEqual([await needsOperator(user), await onOperatorsList(id)], [false, false], 'an operator closed it');
   });
+  // In these nobody asked for a refund. Only the entry said that the money has to go back, so 4395 has to remember that it was wrong.
+  const WRONG_ENTRIES = [['recorded', ['all']], ['closed, then recorded', ['close', 'all']], ['a part recorded, then closed', ['part', 'close']]] as const;
+  for (const [told, steps] of WRONG_ENTRIES) it(`a corrected entry holds again without a refund that was asked for, where the other share cannot follow: ${told}`, async () => {
+    const user = await stranger(), id = await fare(user, { seen: 'captured', shared: true }); let entry: unknown;
+    const stands = async (needs: boolean, when: string) => assert.deepEqual([await needsOperator(user), await onOperatorsList(id)], [needs, needs], when);
+    await stands(true, 'before'); for (const step of steps) { if (step === 'close') assert.deepEqual(await operator('close', id), { closed: true }); else entry = (await sentBack(id, step === 'all' ? 100 : 40)).entry; }
+    await stands(false, 'settled'); assert.equal((await corrected(entry)).corrected, true); await stands(true, 'the entry was wrong');
+    assert.equal((await sentBack(id, 100)).owed, 0); await stands(false, 'a right entry for all of it');
+  });
+  /** A taken payment that a newer fare of the same person waits for, until the newer one is taken as well. Whether that one can still be paid depends
+   * on a whole trip: only here, and only until the end of this transaction, it can. */
+  async function paidTwice(run: (on: { taken: string; needs: (expected: boolean, when: string) => Promise<void>; said: (call: string) => Promise<Row>; newerIsTaken: () => Promise<void>; reports: (refunded: number, hours: number) => Promise<void> }) => Promise<void>): Promise<void> {
+    const user = await stranger(), taken = await fare(user, { seen: 'captured' }), newer = await fare(user, { claimed: false }), asked = await auth.connect();
+    try {
+      await asked.query('BEGIN'); await asked.query(`SET LOCAL session_replication_role=replica; UPDATE trail_fare_instructions SET activity='{"is":"synthetic","departs":null}' WHERE id IN ('${taken}','${newer}'); UPDATE trail_fare_instructions SET capture_claimed_at=now()-interval '1 hour' WHERE id='${taken}';
+        CREATE OR REPLACE FUNCTION public.trail_fare_over(instruction_id uuid) RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$ SELECT false $$`);
+      await run({ taken,
+        needs: async (expected, when) => assert.deepEqual((await asked.query(`SELECT account_trail_payment_needs_operator('${user}') AS needs, EXISTS(SELECT FROM trail_fare_open_payments(NULL) x WHERE x->>'instruction'='${taken}') AS listed`)).rows, [{ needs: expected, listed: expected }], when),
+        said: async call => (await asked.query(`SELECT ${call} AS said`)).rows[0].said,
+        newerIsTaken: async () => { await asked.query(`UPDATE trail_fare_instructions SET claimed_at=now(),capture_claimed_at=now() WHERE id='${newer}'; INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${newer}',now(),0,100,1,0,'succeeded')`); },
+        reports: async (refunded, hours) => { await asked.query(`INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${taken}',now()+interval '${hours} hours',${refunded},100,1,0,'succeeded')`); } });
+    } finally { await asked.query('ROLLBACK'); asked.release(); }
+  }
+  for (const [told, steps] of WRONG_ENTRIES) it(`a corrected entry holds again without a refund that was asked for, where the newer fare was paid meanwhile: ${told}`, () => paidTwice(async ({ taken, needs, said, newerIsTaken }) => {
+    const byHand = (entry: string, amount: number) => said(`trail_fare_operator_return('${admin}','${taken}','${entry}','SYNTHETIC-${entry}',${amount})`), entry = randomUUID(), right = randomUUID();
+    await needs(true, 'before'); for (const step of steps) { if (step === 'close') assert.deepEqual(await said(`trail_fare_operator_close('${admin}','${taken}','SYNTHETIC-45',trail_fare_case_seen('${taken}'))`), { closed: true }); else assert.deepEqual(await byHand(entry, step === 'all' ? 100 : 40), { entry, owed: 0 }); }
+    await needs(false, 'settled'); await newerIsTaken(); await needs(false, 'the newer fare is paid');
+    assert.equal((await said(`trail_fare_operator_correct('${admin}','${entry}','SYNTHETIC-WRONG')`)).corrected, true); await needs(true, 'the entry was wrong, and both are paid');
+    assert.deepEqual(await byHand(right, 100), { entry: right, owed: 0 }); await needs(false, 'a right entry for all of it');
+  }));
+  it('a repeated observation of a reversal keeps its review identity, a later reversal gets a new one', () => paidTwice(async ({ taken, needs, newerIsTaken, reports, said }) => {
+    const seen = () => said(`trail_fare_case_seen('${taken}')`);
+    await reports(100, 1);
+    await newerIsTaken();
+    await reports(0, 2);
+    await needs(true, 'reversed');
+    const first = await seen();
+    await reports(0, 3);
+    assert.equal(await seen(), first);
+    await reports(100, 4);
+    await needs(false, 'returned again');
+    await reports(0, 5);
+    await needs(true, 'second reversal');
+    assert.notEqual(await seen(), first);
+  }));
+  it('a refund at the processor that nobody asked for here, and that fails after the newer fare was paid, holds until the money went back', () => paidTwice(async ({ needs, newerIsTaken, reports }) => {
+    await needs(true, 'before'); await reports(100, 1); await needs(false, 'it went back'); await newerIsTaken(); await needs(false, 'the newer fare is paid');
+    await reports(0, 2); await needs(true, 'the refund failed, and both are paid'); await reports(100, 3); await needs(false, 'it went back after all');
+  }));
   it('a payer is deleted once the money is on record, not when the case is closed, and a corrected entry stops them again', async () => {
     const s = await subject(), id = await fare(s.user, { seen: 'captured', credit: 'no effect' }), before = await snapshot(s), refused = [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:trail_payment_operator' }];
     const stopped = async (told: string) => { for (const outcome of await replay(s)) { assert.deepEqual(outcome.steps, refused, told); assert.match(erasureHoldRefusal(outcome)!, /an operator records that they sent it back by hand.*This attempt erased nothing/); } assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true], told); };
     await stopped('refused'); await closeCases(s.user); await stopped('closed, and nothing recorded'); const wrong = await sentBack(id, 50);
     // The entry is corrected between the question of the worker and the claim, and once more just before the identity goes. The database asks again both times.
     const worker = await take(), run = execute(worker, s, { call: 'rpc/claim_account_permanent_deletion', at: 'before', then: 'pause' }); await run.paused; await corrected(wrong.entry); run.resume();
-    assert.deepEqual((await run.result)!.steps, refused); assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true], 'nothing was claimed'); const again = await sentBack(id, 50);
+    assert.deepEqual((await run.result)!.steps, refused); assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true], 'nothing was claimed'); const again = await sentBack(id, 50); await closeCases(s.user); // 4395 may keep the case of a corrected entry open until somebody closes it.
     const late = execute(worker, s, { call: 'rpc/prepare_account_auth_deletion', at: 'before', then: 'pause' }); await late.paused; await corrected(again.entry); late.resume(); const outcome = (await late.result)!; give(worker);
     assert.deepEqual([outcome.steps.find(step => !step.ok), (await receipt(s)).status, (await h.content(s.user)).auth, providers.requests('auth.delete', s.user).length], [{ step: 'prepare_auth_deletion', ok: false, error: 'erasure_held:trail_payment_operator' }, 'failed', 1, 0]);
-    await sentBack(id, 50); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+    await sentBack(id, 50); await closeCases(s.user); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
     // What the operators wrote down is about the money. It stays without them, and names no account but the operator's.
     assert.deepEqual(await db.query<Row>(`SELECT count(*)::int AS entries, count(*) FILTER (WHERE corrected_at IS NULL)::int AS standing, count(*) FILTER (WHERE recorded_by<>'${admin}')::int AS others FROM trail_fare_outside_returns WHERE instruction='${id}'`), [{ entries: 3, standing: 1, others: 0 }]);
   });

@@ -77,13 +77,14 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
     }
   }
   const act = (row: OpenTrailPayment) => send(row.instruction, (reference, session) => row.taken
-    ? closeTrailPayment(row.instruction, reference, session).then(r => r.ok ? 'The case is closed. No money moved.' : { error: r.error })
+    ? closeTrailPayment(row.instruction, reference, row.seen, session).then(r => r.ok ? 'The case is closed. No money moved.' : { error: r.error })
     : cancelTrailPayment(row.instruction, reference, session).then(r => r.ok ? cancelled(r.data.state) : { error: r.error }));
   const record = (row: OpenTrailPayment, minor: number) => send(row.instruction, (reference, session) => {
     const key = `${row.instruction}:${reference}:${minor}`, entry = entries.current[key] ??= newClientEventId(), money = `${row.currency} ${displayAmount(minor, row.currency)}`;
     return recordReturnedByHand(row.instruction, { entry, case: reference, amount_minor: minor }, session).then(r => {
       if (!r.ok) return { error: r.error };
       delete entries.current[key];
+      if (!minor) return `Recorded: nothing was sent back by hand. ${r.data.owed ? stillOwed(r.data.owed, row.currency) : 'The payer can ask for the refund now.'}`;
       return (r.data.entry === entry ? `Recorded: ${money} was sent back by hand. ` : `${money} was on record under this case already, and counts once. If you sent it a second time, record that under another case. `) + stillOwed(r.data.owed, row.currency);
     });
   });
@@ -106,6 +107,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
           <Text style={a.meta}>Closing a case takes a paid one off this list, unless money still has to go back. It moves no money, refunds nobody and allows no new charge. It comes back when something else has to be settled.</Text>
           <Text style={a.meta}>Check the processor and the bank dispute status before returning money. If either outcome is uncertain, pause and reconcile the payment.</Text>
           <Text style={a.meta}>Record any money already returned before closing the case. Closing alone does not record a return or prevent a late refund.</Text>
+          <Text style={a.meta}>If the carrier credits money after that, nothing is refunded until you say what already went back by hand.</Text>
         </View>
         {said && <Text style={said.failed ? a.formError : a.notice} accessibilityRole={said.failed ? 'alert' : undefined} accessibilityLiveRegion="polite" testID="trail-payment-said">{said.text}</Text>}
         {data.state === 'loading' && <AdminLoading testID="trail-payments-loading" />}
@@ -130,6 +132,8 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
               <Text style={a.meta}>{row.last_verified ? `The processor last said “${row.last_verified.state.replace(/_/g, ' ')}”, ${new Date(row.last_verified.at).toLocaleString()}` : 'The processor has not confirmed this payment yet'}
                 {row.release_tries ? ` · Release tried ${row.release_tries} times` : ''}</Text>
               {row.taken && row.refund_unanswered && <Text style={a.meta}>The refund may still go through. Do not send another payment while the outcome is unknown, even after closing the case.</Text>}
+              {row.taken && (row.refund_accepted || row.refund_after_close) && <Text style={a.meta}>Do not send this money yourself: the refund is at the card processor, and closing the case does not stop it. Ask the processor how it ended, and to send its result again.</Text>}
+              {row.taken && row.refund_waiting && <Text style={a.meta}>A refund was asked for or sent again a short time ago and may be on its way. Do not send the money yourself. The case can be closed later, at the latest in an hour.</Text>}
               {!!row.case_closed_ref && <Text style={a.meta}>Closed before, case {row.case_closed_ref}</Text>}
               {!!row.operator_case && <Text style={a.meta}>A cancellation was asked for before, case {row.operator_case}</Text>}
               <TextInput style={a.input} accessibilityLabel="Case reference" placeholder="Case reference, for example CASE-123" autoCapitalize="none" autoCorrect={false} value={reference} editable={!busy}
@@ -138,7 +142,9 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
               {row.taken && !row.returned_twice && <>
                 <TextInput style={a.input} accessibilityLabel={`Amount sent back by hand, in ${row.currency}`} placeholder={`Amount you sent back, in ${row.currency}`} keyboardType="decimal-pad" value={typed} editable={!busy}
                   onChangeText={value => setAmounts(old => ({ ...old, [row.instruction]: value }))} testID={`trail-payment-amount-${row.instruction}`} />
+                {minor !== null && row.return_owed > 0 && minor > row.return_owed && <Text style={a.formError}>This is more than what still has to go back.</Text>}
                 <AdminButton label="Record money sent back" disabled={busy || minor === null || !isCaseReference(reference.trim())} testID={`trail-payment-record-${row.instruction}`} onPress={() => { if (minor !== null) void record(row, minor); }} />
+                {row.credit_held && <AdminButton label="Nothing was sent back by hand" disabled={busy || !isCaseReference(reference.trim())} testID={`trail-payment-nothing-${row.instruction}`} onPress={() => void record(row, 0)} />}
               </>}
             </View>
           );
@@ -150,7 +156,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
           const reference = cases[row.entry] ?? '';
           return (
             <View key={row.entry} style={a.card} testID={`trail-return-${row.entry}`}>
-              <Text style={a.cardTitle}>{row.provider} · {row.currency} {displayAmount(row.amount, row.currency)} sent back by hand</Text>
+              <Text style={a.cardTitle}>{row.provider} · {row.amount ? `${row.currency} ${displayAmount(row.amount, row.currency)} sent back by hand` : 'Nothing was sent back by hand'}</Text>
               <Text style={a.meta}>Case {row.case}, recorded {new Date(row.recorded_at).toLocaleString()}</Text>
               <Text style={a.mono} selectable>Payment {row.instruction}</Text>
               <Text style={a.mono} selectable>Payer {row.payer}</Text>

@@ -380,6 +380,8 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
           const b = desk.bookings.get(keyOf(locator))!;
           desk.credits.set(keyOf(locator) + id[who], { locator, issuer: DESK, booking: b.booking, native_receipt: b.receipt, credit: ref, payer: id[who], currency: money, amount_minor: minor, state: "refund_authorized" });
         },
+        /** What the desk states as this payer's credit now. */
+        credited: (who: Person) => desk.credits.get(keyOf(locator) + id[who]),
         /** The desk releases the booking without charge. */
         cancel(ref: string) {
           const b = desk.bookings.get(keyOf(locator))!;

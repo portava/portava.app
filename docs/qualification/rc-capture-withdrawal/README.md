@@ -137,17 +137,13 @@ no money. It is listed with `linked: false` until then.
 under a case reference: it was settled in a way that is not on record here, or it can stay. That refunds nothing,
 releases nothing and allows no charge. A new fare that waits for the payment goes on waiting, and a further one opens the
 case again. So does anything else that has to be settled later: what was closed is on record (K48). It is refused while
-somebody who shares the fare is still waiting to withdraw.
+somebody who shares the fare is still waiting to withdraw. The request also carries `seen`, from the list: what the operator
+had before them. If something else has to be settled by now, nothing is closed. Whoever closes it a second time under
+another case hears which case closed it, so that two operators do not both send the money (K59).
 
-For the first hour, an unresolved refund blocks case closure with `refund_waiting` (K52d). A later failure reopens the case (K52e).
-When the processor has not acknowledged the request for an hour, closing the case stops retries (K52).
-A prior attempt can still arrive. Keep the refund in reconciliation until the processor confirms its outcome.
-Elapsed time and case closure alone cannot establish that it is safe to issue another refund.
+The first hour after a refund request or retry blocks closure (K52d, K58). Closing a case stops retries for an unanswered request and preserves the case reference. An accepted refund awaiting its final event remains distinct from an unanswered request (K52c). Check the processor and any bank dispute before returning money. A late failure or acceptance can reopen the case. Elapsed time and case closure alone give no assurance that a second payment is safe.
 
-An accepted refund awaiting its final event can also appear as `refund_unanswered` (K52c). Closing the case removes
-the listing while the payment remains open under 4403. Do not issue a second refund. Request the missing event
-and check the posted amount and remaining holds before resuming deletion. A failed refund can still require
-operator review under 4411.
+**Reversals without a local refund request** also require reconciliation. A corrected positive manual entry with no linked refused credits, or a fall in the processor's reported return total when there was no local credit request, can reopen review while money remains captured. The operator sees `return_review`. An earlier closure cannot cover that new evidence. The hold uses the existing 4411 case check and creates no new charge or refund. Test this with the account deletion interruption suite before enabling permanent deletion.
 
 **Money that an operator sent back by hand is recorded** (`POST /admin/trail-payments/:instruction/returns`, K53 to K56;
 rehearsal proposal of 2026-12-22): the amount, under a case reference. Closing a case alone says nothing about the
@@ -165,6 +161,20 @@ as money that went back everywhere in these rules:
 | The same entry again, or the same amount under the same case | The entry that is there. It counts once |
 | Another amount under the same case, or an entry that was corrected | `other_entry` |
 
+**A credit that the carrier states after that is held** (K57): after a case was closed, or after money was recorded, it may be
+for money that went back by hand already. It is neither offered to the payer nor sent, and the payment is on the list as
+`credit_held`. The operator then records how much went back, or `0`: nothing did. `0` is taken only as this answer.
+
+| After the operator's answer | |
+| --- | --- |
+| Nothing went back | The payer can ask for the credit, once |
+| All of it went back | Nothing is offered. The payment leaves the list |
+| A part went back | The rest has to go back by hand as well (`credit_short`), because the carrier's credit is one sum |
+
+An answer counts for the credits that were there. The next credit waits for its own, and closing the case again asks once
+more. If the carrier states one credit in place of another, both are on record, so `return_owed` can be more than the carrier
+owes, but never more than what is left of the charge. The payer's screen does not say that a credit is held.
+
 A wrong entry is corrected (`POST /admin/trail-payments/returns/:entry/correct`), never changed or removed. From then on it does not
 count, and what waited for the money waits again. A charge that was made in the meantime stands. All entries can be
 read (`GET /admin/trail-payments/returns`). If the processor returns the same money later after all, that refund is booked
@@ -174,11 +184,12 @@ What this does not do: an entry is no refund of the processor. It is in no journ
 goes on saying that the payment was charged, and the trip's budget goes on counting it. A dispute that is lost after money went
 back by hand is not reported as `returned_twice`.
 
-No case can be closed within an hour after a refund was asked for that has no outcome yet, because that refund may still
-be sent. The answer says so, and that the operator must not send the money back then. If a refund whose case was closed
-fails later, the payment comes back to the list as `refund_refused`.
+No case can be closed within an hour after a refund was asked for that has no outcome yet, nor within ten minutes after the sweep
+or the payer sent it again (`refund_waiting`, K58), because it may be on its way. The answer says so, and that the operator must
+not send the money back then. If a refund whose case was closed fails or is refused later, the payment comes back to the list
+as `refund_refused`. If the processor takes it up after all, it comes back as `refund_after_close`, before the event that books it.
 
-A refund that the processor accepted, but whose final event never came, is also listed as `refund_unanswered`. Closing
+A refund that the processor accepted, but whose final event never came, is listed as `refund_accepted`. Closing
 the case does not end this one, because the money is probably on its way: do not send it again by hand. It is off the
 list then, but it still stops the deletion of the payer's account (4403). Have the processor send the event again. That
 books the refund and ends the block.
@@ -493,6 +504,9 @@ the processor's file, not from what a worker says.
 | A wrong entry is corrected, and what waited waits again | K54 |
 | The processor returns the same money after all | K55 |
 | A new fare for the activity after everything went back by hand | K56 |
+| A credit after the case was closed, or after money was recorded: held until the operator answers, for all, a part or nothing | K57 |
+| No case is closed while a refund is being sent. One that the processor takes up or refuses afterwards is a case again | K58 |
+| Two operators at once, and a case that changed since the list was read | K59 |
 | The test harness itself | K21: a message to a worker that was just killed is reported as a lost worker, and nothing else is |
 | Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |
@@ -518,7 +532,7 @@ payment. `TripLifecycleCard.component.test.tsx` covers a trip that ends while a 
 `tripPayments.component.test.tsx` the screen that the notice opens.
 
 Deliberate faults, 108 in 4395, 46 in the server code, five in the screens and one in the test harness,
-were each caught by at least one of these tests. That was before K46 to K56. For what these cover, and the
+were each caught by at least one of these tests. That was before K46 to K59. For what these cover, and the
 rules next to it, another 80 were tried in 4395, nine in the server code and four in the support screen: 89 were caught, and four
 change nothing that can be observed, because another check always comes first or gives the same answer.
 

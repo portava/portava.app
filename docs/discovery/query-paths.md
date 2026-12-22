@@ -329,9 +329,6 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | table | `trail_fare_intent_links` | `trail_fare_intent_links` | 4278 | QP-32 | Links each payment instruction to its processor intent. |
 | table | `trail_fare_observations` | `trail_fare_observations` | 4278 | QP-32 | Retains distinct observed processor snapshots so redelivery preserves the original amounts. |
 | index | `trail_fare_bookings_by_trip` | `trail_fare_bookings` | 4278 | QP-32 | Finds existing native obligations when calculating a trip budget. |
-| table | `trail_fare_outside_returns` | `trail_fare_outside_returns` | 4395 | QP-32 | Records manual returns and corrections for one payment instruction so reconciliation can count the amount already returned. |
-| index | `trail_fare_outside_returns_once` | `trail_fare_outside_returns` | 4395 | QP-32 | Limits each payment instruction and case reference to one uncorrected return and supports looking up an earlier entry on retry. |
-| index | `trail_fare_instructions_by_trip` | `trail_fare_instructions` | 4395 | QP-32 | Finds payment instructions for a trip across all payers when checking cancellations and refunds. |
 | index | `trail_fare_payer_history` | `trail_fare_instructions` | 4278 | QP-32 | Pages one payer’s trip history by descending creation time and instruction ID. |
 | index | `trail_fare_single_intent` | `trail_fare_intent_links` | 4278 | QP-32 | Prevents one processor and recipient intent from being attached to multiple instructions. |
 | index | `trail_fare_bookings_quote_id_line_index_key` | `trail_fare_bookings` | 4278 | QP-32 | Enforces one native booking for a particular quote line. |
@@ -352,6 +349,9 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | table | `trail_service_observations` | `trail_service_observations` | 4296 | QP-32 | One confirmed service receipt per itinerary version and stop. |
 | table | `trail_fare_disputes` | `trail_fare_disputes` | 4320 | QP-32 | Records the processor dispute observations that affect the fare budget. |
 | index | `trail_fare_disputes_instruction` | `trail_fare_disputes` | 4320 | QP-32 | Finds the dispute history for one payment instruction. |
+| index | `trail_fare_instructions_by_trip` | `trail_fare_instructions` | 4395 | QP-32 | Finds the payments of one trip: other payments for the same activity, and payers to tell once a trip was cancelled. |
+| table | `trail_fare_outside_returns` | `trail_fare_outside_returns` | 4395 | QP-32 | Money that an operator returned outside the processor. An entry is corrected, never removed. |
+| index | `trail_fare_outside_returns_once` | `trail_fare_outside_returns` | 4395 | QP-32 | Counts the same money once for a case of a payment, and finds what was returned for one payment. |
 | table | `trail_retired_replacements` | `trail_retired_replacements` | 4369 | QP-32 | Stores each unsubmitted registration by its original pair ID when Roam permanently retires its consent. |
 | index | `trail_retired_replacements_rab_key` | `trail_retired_replacements` | 4369 | QP-32 | Refuses reuse of the fenced Buddy operation during registration. |
 | index | `trail_retired_replacements_roam_key` | `trail_retired_replacements` | 4369 | QP-32 | Refuses reuse of the fenced Roam operation during registration. |

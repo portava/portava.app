@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 import fc from "fast-check";
 
 import { persistentPaymentProcessor, type PersistentPaymentProcessor } from "../helpers/persistentPaymentProcessor.ts";
+import { rankingDigest } from "../../lib/masterRanking/rank.ts";
 import { HAVE_DB } from "./localDb.ts";
 import { paidChangeWorld, tripTimeOrigin, removeDeletionDependency, WorkerGone, type World } from "./paidChangeWorld.ts";
 import { approvedPayment, BEING_TAKEN, cancellations, DOORS, heldPayment, payment, scheduleRunner, UNNAMED, type Payment, type Schedule } from "./withdrawalSchedules.ts";
@@ -429,10 +430,16 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
   }
 
   /** A payment that was taken goes back through the carrier's credit, all of it or a part. */
+  /** The token of the refund that `who` is offered. If the credit is held, an operator says first that nothing went back by hand for it. */
+  const offered = async (p: { booking: Payment["booking"]; instruction: string }, who: "ana" | "ben"): Promise<string> => {
+    const offer = async () => (await other.call("history", w.id[who], p.booking.locator.trip)).find((x: any) => x.id === p.instruction).refund_offer;
+    const first = await offer(); if (first) return first.token;
+    assert.equal((await other.call("byHand", w.id.admin, p.instruction, { entry: randomUUID(), case: "CASE-NOTHING", amount_minor: 0 })).error, undefined, "nothing is offered, and no credit is held either");
+    return (await offer()).token;
+  };
   const goesBack = async (p: { booking: Payment["booking"]; instruction: string }, who: "ana" | "ben", minor: number) => {
     p.booking.credit(`back-${randomUUID().slice(0, 8)}`, who, minor);
-    const row = (await other.call("history", w.id[who], p.booking.locator.trip)).find((x: any) => x.id === p.instruction);
-    const { state } = await other.call("decide", p.booking.scope(who), { action: "request_refund", instruction: p.instruction, token: row.refund_offer.token });
+    const { state } = await other.call("decide", p.booking.scope(who), { action: "request_refund", instruction: p.instruction, token: await offered(p, who) });
     await w.deliver(other); // a further credit is only taken once this one is in the books
     return state;
   };
@@ -1332,10 +1339,14 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
   /** Asks the whole or a part of `who`'s money back, without waiting for the processor's event. */
   const asksBack = async (f: Fare, who: Two, minor: number, by = other) => {
     f.booking.credit(`back-${randomUUID().slice(0, 8)}`, who, minor);
-    return by.call("decide", f.booking.scope(who), { action: "request_refund", instruction: f.ids[who], token: (await f.row(who)).refund_offer.token });
+    return by.call("decide", f.booking.scope(who), { action: "request_refund", instruction: f.ids[who], token: await offered({ booking: f.booking, instruction: f.ids[who]! }, who) });
   };
+  /** Asks for the credit that the carrier states now, whether or not it is offered: the page may be an old one. */
+  const asksFor = (f: Fare, who: Two, by = other) => by.call("decide", f.booking.scope(who), { action: "request_refund", instruction: f.ids[who], token: rankingDigest(f.booking.credited(who)) });
   /** The time until the sweep tries this payment's refunds again has passed. */
   const triesAgain = (id: string) => w.all("UPDATE public.trail_fare_credit_requests SET asked_at=asked_at-interval '2 hours',tried_at=NULL WHERE instruction=$1", [id]);
+  /** The sweep, or the payer, sent it again more than ten minutes ago. */
+  const stopped = (id: string) => w.all("UPDATE public.trail_fare_credit_requests SET tried_at=tried_at-interval '11 minutes' WHERE instruction=$1", [id]);
   const refusal = (id: string) => w.one<string | null>("SELECT no_effect_event FROM public.trail_fare_credit_requests WHERE instruction=$1", [id]);
   const answers = (reason: string, retriable = false) => w.refuse({ method: "refundPayment", answer: { status: "failed", provider: "fake", reason, detail: "refused", retriable } });
   const refundsSent = async (id: string) => { const { intentRef } = await intentOf(id); return w.operations.filter((o) => o.method === "refundPayment" && o.intent === intentRef).map((o) => o.key); };
@@ -1470,9 +1481,16 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
       let late: Promise<unknown> | null = null, held: { arrived: Promise<void>; release: () => void } | null = null;
       w.loseReply("refundPayment", how === "lost" ? "after" : "before"); await assert.rejects(asksBack(f, "ben", 1200, await w.worker()), WorkerGone);
       await triesAgain(id);
-      if (how === "on its way") { held = w.stall("refundPayment"); late = worker.call("tick"); await held.arrived; }
+      if (how === "on its way") {
+        held = w.stall("refundPayment"); late = worker.call("tick"); await held.arrived;
+        assert.deepEqual([(await f.listed("ben")).refund_waiting, await other.call("closeCase", w.id.admin, id, "CASE-53"), await refusal(id)], [true, { error: "refund_waiting" }, null], "the sweep is sending it just now");
+        await stopped(id);
+      }
       assert.deepEqual([how, await other.call("closeCase", w.id.admin, id, "CASE-53"), await refusal(id)], [how, { closed: true }, "closed:CASE-53"]);
-      if (held) { held.release(); await late; }
+      if (held) {
+        held.release(); await late;
+        const after = await f.listed("ben"); assert.deepEqual([after.refund_after_close, after.refund_unanswered, after.case_open, (await w.standing(id))!.refunded, after.return_owed], [true, false, true, 1200, 0], "the processor took it up after all, and the operator has to know before its event comes");
+      }
       const { intentRef } = await intentOf(id), command = await w.one<string>("SELECT command_key FROM public.trail_fare_credit_requests WHERE instruction=$1", [id]);
       const said = (state: string, amount: number) => w.one<boolean>("SELECT public.trail_fare_late_credit($1,'fake',jsonb_build_object('intentRef',$2::text,'chargeModel','platform','recipientRef',NULL),$3)",
         [id, intentRef, { command_key: command, operation: "somebody-elses", event: "evt-52", state, currency: "USD", amount_minor: amount }]);
@@ -1488,7 +1506,8 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     await asksBack(f, "ben", 1200);
     assert.equal(await w.one("SELECT operation IS NOT NULL AND no_effect_event IS NULL FROM public.trail_fare_credit_requests WHERE instruction=$1", [id]), true, "accepted, and its event has not come");
     await triesAgain(id);
-    assert.deepEqual([(await f.listed("ben")).refund_unanswered, await other.call("closeCase", w.id.admin, id, "CASE-55"), await refusal(id), await f.listed("ben")], [true, { closed: true }, null, null]);
+    const had = await f.listed("ben"); assert.deepEqual([had.refund_accepted, had.refund_unanswered, had.refund_waiting], [true, false, false], "it is not sent again, so nobody is told that it is");
+    assert.deepEqual([await other.call("closeCase", w.id.admin, id, "CASE-55"), await refusal(id), await f.listed("ben")], [{ closed: true }, null, null]);
     await w.deliver(other);
     assert.deepEqual([(await w.standing(id))!.refunded, await refusal(id), await f.listed("ben")], [1200, null, null]);
   });
@@ -1518,16 +1537,17 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
       if (how === "lost") w.processor.control.script.rejectNextFareRefund();
       w.loseReply("refundPayment", how === "lost" ? "after" : "before"); await assert.rejects(asksBack(f, "ana", 600, await w.worker()), WorkerGone);
       await triesAgain(id);
-      if (how === "on its way") { w.processor.control.script.rejectNextFareRefund(); held = w.stall("refundPayment"); late = worker.call("tick"); await held.arrived; }
+      if (how === "on its way") { w.processor.control.script.rejectNextFareRefund(); held = w.stall("refundPayment"); late = worker.call("tick"); await held.arrived; await stopped(id); }
       assert.deepEqual([how, await other.call("closeCase", w.id.admin, id, "CASE-56"), await refusal(id), await stands(f, "ana"), await f.why("ben")], [how, { closed: true }, "closed:CASE-56", { open: false, owed: 600 }, "share_unsettled"]);
       if (held) { held.release(); await late; }
       await w.deliver(other, { duplicates: 1 });
       const again = await f.listed("ana");
       assert.deepEqual([how, again?.refund_refused, again?.refund_unanswered, again?.case_closed_ref], [how, true, false, "CASE-56"], "the operator looked while it was on its way, and has to hear that it did not arrive");
       assert.doesNotMatch((await refusal(id))!, /^closed:/, "what the processor said is on record");
-      assert.deepEqual([(await w.standing(id))!.refunded, await f.why("ben")], [0, "may pay"]);
-      assert.deepEqual([await other.call("closeCase", w.id.admin, id, "CASE-57"), await stands(f, "ana")], [{ closed: true }, { open: false, owed: 600 }]);
+      assert.deepEqual([(await w.standing(id))!.refunded, await f.why("ben"), await f.act("ben", "capture"), f.took("ben")], [0, "share_unsettled", null, 0], "nobody knows yet whether the operator sent the money by hand");
+      assert.deepEqual([await other.call("closeCase", w.id.admin, id, "CASE-57"), await stands(f, "ana"), await f.why("ben")], [{ closed: true }, { open: false, owed: 600 }, "share_unsettled"]);
       await w.deliver(other); assert.deepEqual(await stands(f, "ana"), { open: false, owed: 600 }, "once");
+      assert.deepEqual([(await byHand(f, "ana", 600, "CASE-58")).owed, await stands(f, "ana"), await f.why("ben")], [0, null, "share_ended"], "the record settles it");
     }
   });
   // ── money that an operator sent back outside the processor ─────────────────
@@ -1552,8 +1572,8 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
   it("K53 money that went back by hand is recorded: nothing refunds it once more, and who shares the fare is done waiting", async () => {
     const { f, id } = await lostAndClosed("CASE-60");
     f.booking.credit("second-60", "ana", 600);
-    const { token } = (await f.row("ana")).refund_offer, ask = (by = other) => by.call("decide", f.booking.scope("ana"), { action: "request_refund", instruction: id, token });
-    assert.ok(token, "closing alone does not stop a new credit of the carrier");
+    const ask = (by = other) => asksFor(f, "ana", by);
+    assert.deepEqual([(await f.row("ana")).refund_offer, await ask()], [null, null], "a new credit of the carrier waits for what the operator did");
     const sent = await refundsSent(id), entry = randomUUID();
     assert.deepEqual(await byHand(f, "ana", 600, "CASE-60", entry), { entry, owed: 0 });
     assert.deepEqual([await stands(f, "ana"), (await f.row("ana")).refund_offer, await ask(), await ask(worker)], [null, null, null, null], "neither offered nor sent");
@@ -1571,9 +1591,11 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     assert.deepEqual([await stands(f, "ben"), (await byHand(f, "ben", 200, "CASE-61")).owed, (await f.listed("ben")).refund_refused, await stands(f, "ben")], [{ open: true, owed: 500 }, 300, true, { open: true, owed: 300 }]);
     assert.deepEqual([(await byHand(f, "ben", 300, "CASE-62")).owed, await stands(f, "ben")], [0, null], "nothing is left to settle");
     f.booking.credit("more-61", "ben", 701);
-    assert.equal((await f.row("ben")).refund_offer, null, "more than is left");
+    assert.equal((await f.row("ben")).refund_offer, null, "it waits for the operator");
+    assert.ok((await byHand(f, "ben", 0, "CASE-62")).entry);
+    assert.deepEqual([(await f.row("ben")).refund_offer, await asksFor(f, "ben")], [null, null], "more than is left");
     assert.deepEqual([await f.back("ben", 700), await stands(f, "ben"), (await w.standing(id))!.refunded], ["partially_refunded", null, 700], "nobody was paid back twice");
-    assert.deepEqual([await byHand(f, "ben", 1, "CASE-63"), (await entries(id)).length], [{ error: "too_much" }, 2]);
+    assert.deepEqual([await byHand(f, "ben", 1, "CASE-63"), (await entries(id)).filter((x) => x.amount).length], [{ error: "too_much" }, 2]);
     // Another refund that went through is not the one that was refused.
     const g = await fareOf({ shares: { ben: 1200 } }); await g.hold("ben"); assert.deepEqual(await g.act("ben", "capture"), { state: "captured" });
     await refusedRefund(g, "ben", 500);
@@ -1586,7 +1608,7 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     const f = await fareOf({ shares: { ben: 1200 } }), id = f.ids.ben!, none = async (says: string, minor: number, ref: string) => assert.deepEqual([await byHand(f, "ben", minor, ref), await entries(id)], [{ error: says }, []], `${says} ${minor} ${ref}`);
     await f.hold("ben"); await none("too_much", 1200, "CASE-64"); // only held
     assert.deepEqual(await f.act("ben", "capture"), { state: "captured" });
-    await none("too_much", 1201, "CASE-64"); await none("invalid", 0, "CASE-64"); await none("invalid", -1, "CASE-64"); await none("invalid", 100, "no");
+    await none("too_much", 1201, "CASE-64"); await none("conflict", 0, "CASE-64"); await none("invalid", -1, "CASE-64"); await none("invalid", 100, "no");
     assert.deepEqual(await other.call("byHand", w.id.admin, randomUUID(), { entry: randomUUID(), case: "CASE-64", amount_minor: 1 }), { error: "not_found" });
     assert.deepEqual(await other.call("correct", w.id.admin, randomUUID(), "CASE-64"), { error: "not_found" });
     // The processor accepted a refund, and its event has not come.
@@ -1660,6 +1682,130 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     // Corrected after the new fare was charged: that charge stands, and the first payment is a case again.
     await other.call("correct", w.id.admin, last.entry, "CASE-81");
     assert.deepEqual([next.took("ben"), (await next.row("ben")).state], [1, "captured"]);
+  });
+
+  // ── what the review of 22 December found ───────────────────────────────────
+  /** Ana's half was taken, Ben's was cancelled, and an operator closed the case for that. No refund was asked for. */
+  const paidAndClosed = async (ref: string) => {
+    const f = await fareOf({ shares: { ana: 600, ben: 600 } }), id = f.ids.ana!;
+    await f.hold("ana", "ben");
+    assert.deepEqual([await f.act("ana", "capture"), await f.act("ben", "withdraw"), await other.call("operator", w.id.admin, f.ids.ben, ref)], [{ state: "captured" }, { error: "withdrawal_paused" }, { state: "canceled" }]);
+    assert.deepEqual([(await f.listed("ana")).others_unpaid, await other.call("closeCase", w.id.admin, id, ref), await f.listed("ana")], [true, { closed: true }, null]);
+    return { f, id };
+  };
+  const heldNow = async (f: Fare, who: Two) => { const row = await f.listed(who); return row && [row.credit_held, row.credit_short, row.case_open, row.return_owed]; };
+  it("K57 a credit that comes after the case was closed is not refunded before the operator said what went back by hand", async () => {
+    // 600 went back by hand after the case was closed. Before anybody recorded it, the carrier issues a credit.
+    const { f, id } = await paidAndClosed("CASE-100"), sent = await refundsSent(id);
+    f.booking.credit("late-100", "ana", 600);
+    assert.deepEqual([(await f.row("ana")).refund_offer, await asksFor(f, "ana"), await asksFor(f, "ana", worker), await heldNow(f, "ana")], [null, null, null, [true, false, true, 600]], "no race is needed for this to pay twice");
+    assert.deepEqual([await other.call("closeCase", w.id.admin, id, "CASE-101"), await heldNow(f, "ana"), await asksFor(f, "ana")], [{ closed: true }, [true, false, false, 600], null], "closing again answers nothing");
+    assert.deepEqual([(await byHand(f, "ana", 600, "CASE-100")).owed, await f.listed("ana"), (await f.row("ana")).refund_offer, await asksFor(f, "ana")], [0, null, null, null]);
+    await triesAgain(id); await other.call("tick"); await w.deliver(other);
+    assert.deepEqual([await refundsSent(id), (await w.standing(id))!.refunded], [sent, 0]);
+    // The same, and the money was not sent: the payer can take the credit, once.
+    const g = await paidAndClosed("CASE-102"); g.f.booking.credit("late-102", "ana", 600);
+    assert.deepEqual([(await g.f.row("ana")).refund_offer, await heldNow(g.f, "ana")], [null, [true, false, true, 600]]);
+    const no = randomUUID(); for (const by of [other, worker]) assert.deepEqual(await byHand(g.f, "ana", 0, "CASE-102", no, by), { entry: no, owed: 0 });
+    assert.deepEqual([await g.f.listed("ana"), (await g.f.row("ana")).refund_offer?.amount_minor, await byHand(g.f, "ana", 0, "CASE-102")], [null, 600, { error: "conflict" }], "it is asked once");
+    assert.deepEqual((await Promise.all([asksFor(g.f, "ana"), asksFor(g.f, "ana", worker)])).filter((x) => x === null), []); await w.deliver(other);
+    assert.deepEqual([(await w.standing(g.id))!.refunded, await refundsBooked(g.id), await g.f.listed("ana")], [600, 1, null]);
+  });
+  it("K57b an answer holds for the credits that were there, until the case is closed again, and counts what went back", async () => {
+    // A part went back by hand. The rest has to as well, because the carrier's credit is one sum.
+    const { f } = await paidAndClosed("CASE-103"); f.booking.credit("late-103", "ana", 600); await f.row("ana");
+    assert.deepEqual([(await byHand(f, "ana", 200, "CASE-103")).owed, await heldNow(f, "ana"), await asksFor(f, "ana"), await byHand(f, "ana", 0, "CASE-103")], [400, [false, true, true, 400], null, { error: "conflict" }]);
+    assert.deepEqual([(await byHand(f, "ana", 400, "CASE-104")).owed, await f.listed("ana"), await asksFor(f, "ana")], [0, null, null]);
+    // The credit is for exactly what went back by hand: it is that money.
+    const g = await paidAndClosed("CASE-105"); g.f.booking.credit("late-105", "ana", 300); await g.f.row("ana");
+    assert.deepEqual([(await byHand(g.f, "ana", 300, "CASE-105")).owed, await g.f.listed("ana"), (await g.f.row("ana")).refund_offer, await asksFor(g.f, "ana")], [0, null, null, null]);
+    // An answer from before says nothing about the next credit, and none from before the case was closed again.
+    g.f.booking.credit("next-105", "ana", 100);
+    assert.deepEqual([(await g.f.row("ana")).refund_offer, await heldNow(g.f, "ana")], [null, [true, false, true, 100]]);
+    await byHand(g.f, "ana", 0, "CASE-106"); assert.equal((await g.f.row("ana")).refund_offer?.amount_minor, 100);
+    await w.all("UPDATE public.trail_fare_instructions SET case_closed_at=clock_timestamp() WHERE id=$1", [g.id]);
+    assert.deepEqual([await asksFor(g.f, "ana"), await heldNow(g.f, "ana")], [null, [true, false, true, 100]]);
+    // The answer was wrong.
+    const yes = await byHand(g.f, "ana", 0, "CASE-107"); assert.equal((await g.f.row("ana")).refund_offer?.amount_minor, 100);
+    await other.call("correct", w.id.admin, yes.entry, "CASE-108"); assert.deepEqual([await asksFor(g.f, "ana"), (await heldNow(g.f, "ana"))![0]], [null, true]);
+    // Nothing had gone back, and then an operator sends it by hand under the same case, before the payer asked.
+    const l = await paidAndClosed("CASE-119"); l.f.booking.credit("late-119", "ana", 600); await l.f.row("ana");
+    await byHand(l.f, "ana", 0, "CASE-119"); assert.equal((await l.f.row("ana")).refund_offer?.amount_minor, 600);
+    assert.deepEqual([(await byHand(l.f, "ana", 600, "CASE-119")).owed, (await l.f.row("ana")).refund_offer, await asksFor(l.f, "ana"), await l.f.listed("ana")], [0, null, null, null]);
+    // A refund without an answer, one that went back by hand and a further credit are more than the charge together.
+    const o = await fareOf({ shares: { ben: 1200 } }), both = o.ids.ben!; await o.hold("ben"); assert.deepEqual(await o.act("ben", "capture"), { state: "captured" });
+    await refusedRefund(o, "ben", 200); await byHand(o, "ben", 200, "CASE-122"); o.booking.credit("large-122", "ben", 600); await o.row("ben"); await byHand(o, "ben", 0, "CASE-123");
+    w.loseReply("refundPayment", "before"); await assert.rejects(asksFor(o, "ben", await w.worker()), WorkerGone);
+    for (const [minor, offered] of [[401, null], [400, 400]] as const) {
+      o.booking.credit(`rest-${minor}`, "ben", minor); await o.row("ben"); await byHand(o, "ben", 0, `CASE-${minor}`);
+      assert.deepEqual([minor, (await o.row("ben")).refund_offer?.amount_minor ?? null], [minor, offered], "1200 was charged");
+    }
+    // The refund was refused, and then the bank gave everything back in a dispute.
+    const q = await fareOf({ shares: { ben: 1200 } }), lost = q.ids.ben!; await q.hold("ben"); assert.deepEqual(await q.act("ben", "capture"), { state: "captured" });
+    await refusedRefund(q, "ben", 1200); assert.equal((await stands(q, "ben"))?.owed, 1200);
+    assert.equal((await w.one<any>("SELECT public.trail_record_fare_dispute('fake',$1)", [{ disputeRef: `dispute-124-${made}`, intentRef: (await intentOf(lost)).intentRef, recipientRef: null, state: "lost", amount: { amountMinor: 1200, currency: "USD" }, updatedAt: new Date(Date.UTC(2026, 11, 19, 1, 1)).toISOString(), postsLoss: true }])).state, "lost");
+    assert.equal(await stands(q, "ben"), null, "nothing has to go back any more");
+    // A held credit that was refunded after the answer is not held any more, also when an operator sends something on top.
+    const d = await paidAndClosed("CASE-120"); d.f.booking.credit("late-120", "ana", 300); await d.f.row("ana");
+    await byHand(d.f, "ana", 0, "CASE-120"); assert.ok(await asksFor(d.f, "ana")); await w.deliver(other);
+    assert.deepEqual([(await w.standing(d.id))!.refunded, (await byHand(d.f, "ana", 100, "CASE-121")).owed, await d.f.listed("ana")], [300, 0, null]);
+    // The carrier states one credit in place of another. Both are on record, and no more is owed than what is left of the charge.
+    const r = await paidAndClosed("CASE-117"); for (const [ref, minor] of [["first-117", 600], ["instead-117", 500]] as const) { r.f.booking.credit(ref, "ana", minor); await r.f.row("ana"); }
+    assert.deepEqual([await heldNow(r.f, "ana"), (await byHand(r.f, "ana", 601, "CASE-117")).error, (await byHand(r.f, "ana", 500, "CASE-117")).owed], [[true, false, true, 600], "too_much", 100]);
+    // Without any closed case: the refund was refused, went back by hand, and the carrier issues it anew.
+    const h = await fareOf({ shares: { ben: 1200 } }); await h.hold("ben"); assert.deepEqual(await h.act("ben", "capture"), { state: "captured" });
+    await refusedRefund(h, "ben", 500); await byHand(h, "ben", 500, "CASE-109"); h.booking.credit("anew-109", "ben", 500);
+    assert.deepEqual([(await h.row("ben")).refund_offer, await asksFor(h, "ben"), await heldNow(h, "ben")], [null, null, [true, false, true, 500]]);
+  });
+  it("K58 no case is closed while a refund is being sent, by the sweep or by its payer, and one that arrives after all is a case again", async () => {
+    for (const who of ["the sweep", "the payer"] as const) {
+      const f = await fareOf({ shares: { ben: 1200 } }), id = f.ids.ben!; await f.hold("ben"); assert.deepEqual(await f.act("ben", "capture"), { state: "captured" });
+      w.loseReply("refundPayment", "before"); await assert.rejects(asksBack(f, "ben", 1200, await w.worker()), WorkerGone); await triesAgain(id);
+      const { arrived, release } = w.stall("refundPayment"), late = who === "the sweep" ? worker.call("tick") : asksFor(f, "ben", worker); await arrived;
+      const now = await f.listed("ben");
+      assert.deepEqual([who, now.refund_waiting, now.refund_unanswered, await other.call("closeCase", w.id.admin, id, "CASE-110"), await refusal(id)], [who, true, true, { error: "refund_waiting" }, null]);
+      await stopped(id);
+      assert.deepEqual([(await f.listed("ben")).refund_waiting, await other.call("closeCase", w.id.admin, id, "CASE-110"), (await byHand(f, "ben", 1200, "CASE-110")).owed, await f.listed("ben")], [false, { closed: true }, 0, null]);
+      release(); await late;
+      const after = await f.listed("ben");
+      assert.deepEqual([who, after?.refund_after_close, after?.refund_accepted, after?.case_open, await refusal(id)], [who, true, false, true, "closed:CASE-110"], "it is on its way although the money went back by hand");
+      await w.deliver(other); assert.deepEqual([(await w.standing(id))!.refunded, (await f.listed("ben"))?.returned_twice], [1200, true]);
+    }
+  });
+  it("K58b closing waits for a sweep that is just taking the refund, and is refused then", async () => {
+    const f = await fareOf({ shares: { ben: 1200 } }), id = f.ids.ben!; await f.hold("ben"); assert.deepEqual(await f.act("ben", "capture"), { state: "captured" });
+    w.loseReply("refundPayment", "before"); await assert.rejects(asksBack(f, "ben", 1200, await w.worker()), WorkerGone); await triesAgain(id);
+    const { seen } = await f.listed("ben"), sweep = await w.session(); let closing: Promise<any>;
+    try {
+      await sweep.query("BEGIN");
+      assert.equal((await sweep.query("SELECT public.trail_fare_due_credits(100) AS d")).rows.filter((r: any) => r.d.instruction === id).length, 1);
+      closing = other.call("closeCase", w.id.admin, id, "CASE-118", seen);
+      while (!(await w.one<number>("SELECT count(*)::int FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'"))) await new Promise((done) => setTimeout(done, 20));
+      await sweep.query("COMMIT");
+    } finally { await sweep.end(); }
+    assert.deepEqual([await closing, await refusal(id)], [{ error: "refund_waiting" }, null], "the sweep is sending it now");
+  });
+  it("K58c the processor refuses a refund for good after its case was closed: that is on record, and the operator hears it", async () => {
+    const { f, id } = await lostAndClosed("CASE-111"), command = await w.one("SELECT command_key FROM public.trail_fare_credit_requests WHERE instruction=$1", [id]);
+    assert.deepEqual([await w.one("SELECT public.trail_fare_credit_refused($1,$2,'illegal_state')", [id, command]), await refusal(id)], [true, "answer:illegal_state"]);
+    const row = await f.listed("ana"); assert.deepEqual([row.refund_refused, row.case_open, row.return_owed, await f.why("ben")], [true, true, 600, "share_unsettled"]);
+  });
+  it("K59 a second operator hears under which case somebody closed it, and nobody closes what they have not seen", async () => {
+    const { id } = await paidAndClosed("CASE-112");
+    assert.deepEqual([await other.call("closeCase", w.id.admin, id, "CASE-112"), await other.call("closeCase", w.id.admin, id, "CASE-113")], [{ closed: true }, { error: "already_closed", case: "CASE-112" }], "both would send the money");
+    assert.equal(await w.one("SELECT case_closed_ref FROM public.trail_fare_instructions WHERE id=$1", [id]), "CASE-112");
+    for (let round = 0; round < 4; round++) {
+      const g = await fareOf({ shares: { ben: 1200 } }), mine = g.ids.ben!; await g.hold("ben"); assert.deepEqual(await g.act("ben", "capture"), { state: "captured" });
+      await refusedRefund(g, "ben", 100); const { seen } = await g.listed("ben");
+      const two = await Promise.all([worker.call("closeCase", w.id.admin, mine, "CASE-114", seen), other.call("closeCase", w.id.admin, mine, "CASE-115", seen)]);
+      const won = await w.one("SELECT case_closed_ref FROM public.trail_fare_instructions WHERE id=$1", [mine]);
+      assert.deepEqual(two.filter((x) => x.closed).length, 1); assert.deepEqual(two.find((x) => !x.closed), { error: "already_closed", case: won });
+    }
+    // Read before another refund was refused.
+    const h = await fareOf({ shares: { ben: 1200 } }); await h.hold("ben"); assert.deepEqual(await h.act("ben", "capture"), { state: "captured" });
+    await refusedRefund(h, "ben", 100); const { seen } = await h.listed("ben"); await refusedRefund(h, "ben", 200);
+    assert.deepEqual([await other.call("closeCase", w.id.admin, h.ids.ben, "CASE-116", seen), (await h.listed("ben")).case_open], [{ error: "changed" }, true]);
+    assert.deepEqual([await other.call("closeCase", w.id.admin, h.ids.ben, "CASE-116"), await stands(h, "ben")], [{ closed: true }, { open: false, owed: 300 }]);
   });
 
   it("K49 whoever had to wait hears once when they can pay, and nobody else does", async () => {
@@ -1888,12 +2034,14 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
         await tryAs(role, "SELECT public.trail_fare_unreleased()", []),
         await tryAs(role, "SELECT public.trail_fare_payer_told($1,$2)", [p.trip, w.id.ben]),
         await tryAs(role, "SELECT public.trail_fare_due_reads(0)", []), await tryAs(role, "SELECT public.trail_fare_untold_news()", []), await tryAs(role, "SELECT public.trail_fare_news_told($1,'none')", [p.instruction]),
-        await tryAs(role, "SELECT public.trail_fare_operator_close($1,$2,'CASE-5')", [w.id.admin, p.instruction]),
+        await tryAs(role, "SELECT public.trail_fare_operator_close($1,$2,'CASE-5','none')", [w.id.admin, p.instruction]),
         await tryAs(role, "SELECT public.trail_fare_due_credits(0)", []), await tryAs(role, "SELECT public.trail_fare_credit_refused($1,'none','none')", [p.instruction]),
         await tryAs(role, "SELECT public.trail_fare_occurrence_ambiguous('place',$1,'{}')", [w.id.ben]),
         await tryAs(role, "SELECT public.trail_fare_withdrawal_paused($1,$2,$3)", [w.id.ben, p.trip, p.booking.request]),
         await tryAs(role, "SELECT public.trail_fare_pause_withdrawal($1,$2,$3,NULL)", [w.id.ben, p.trip, p.booking.request]),
         await tryAs(role, "SELECT public.trail_fare_over($1)", [p.instruction]),
+        await tryAs(role, "SELECT public.trail_fare_held($1)", [p.instruction]), await tryAs(role, "SELECT public.trail_fare_credit_gap($1)", [p.instruction]),
+        await tryAs(role, "SELECT public.trail_fare_refund_underway($1)", [p.instruction]), await tryAs(role, "SELECT public.trail_fare_case_seen($1)", [p.instruction]),
         await tryAs(role, "SELECT public.trail_fare_paused($1)", [p.instruction]), await tryAs(role, "SELECT public.trail_fare_open_case($1)", [p.instruction]),
         await tryAs(role, "SELECT public.trail_fare_others_charged($1)", [p.instruction]), await tryAs(role, "SELECT public.trail_fare_others_withdrawing($1)", [p.instruction]),
         await tryAs(role, "SELECT public.trail_fare_plain('a')", []), await tryAs(role, "SELECT public.trail_fare_same_activity('{}','{}',true)", []),
@@ -1911,8 +2059,8 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
         await tryAs(role, "UPDATE public.trail_fare_instructions SET withdrawal_requested_at=NULL,case_closed_at=now() WHERE id=$1", [p.instruction]),
       ];
     } finally { await s.end(); }
-    const none = Array(44).fill("42501");
-    assert.deepEqual(seen, { anon: none, authenticated: none, service_role: [...Array(19).fill("allowed"), ...Array(25).fill("42501")] });
+    const none = Array(48).fill("42501");
+    assert.deepEqual(seen, { anon: none, authenticated: none, service_role: [...Array(19).fill("allowed"), ...Array(29).fill("42501")] });
     assert.equal(await w.one("SELECT public.trail_fare_end_permission($1,$2,$3)", [w.id.ben, p.trip, p.booking.request]).then(() => p.pending()), true, "ending permissions leaves a started capture alone");
   });
 });
@@ -2001,7 +2149,7 @@ describe("installing and removing 4395", { skip: !HAVE_DB }, () => {
       assert.deepEqual(await worker.call("operator", w.id.admin, ids.ben, "CASE-43"), { state: "canceled" });
       await refused(/4395 rollback: Unresolved Trail fare cases: 1/);
       assert.equal(await check(), "Not ready: 1 payment(s) were taken and wait to be settled");
-      assert.deepEqual([await worker.call("closeCase", w.id.admin, ids.ana, "CASE-43"), await worker.call("closeCase", w.id.admin, ids.ana, "CASE-44"), await check()], [{ closed: true }, { closed: true }, "ready"]);
+      assert.deepEqual([await worker.call("closeCase", w.id.admin, ids.ana, "CASE-43"), await worker.call("closeCase", w.id.admin, ids.ana, "CASE-44"), await check()], [{ closed: true }, { error: "already_closed", case: "CASE-43" }, "ready"]);
       const kept = await rows();
       assert.equal((kept as any[]).find((r) => r.id === ids.ana).case_closed_ref, "CASE-43", "the first case stays on record");
       await w.db.query(ROLLBACK);
@@ -2047,8 +2195,9 @@ describe("installing and removing 4395", { skip: !HAVE_DB }, () => {
       await refused(/4395 rollback: 4411 is installed/, "Not ready: 4411 is installed and still needs trail_fare_open_case(uuid)");
       await w.db.query("DROP FUNCTION public.account_trail_payment_needs_operator(uuid)");
       const [installed, kept] = [await functions(), await asked()];
-      assert.deepEqual([kept[0].no_effect_event, kept[0].operation], ["closed:CASE-50", null], "closing says that this one is not sent any more");
+      assert.deepEqual([kept[0].no_effect_event, kept[0].closed_ref, kept[0].operation], ["closed:CASE-50", "CASE-50", null], "closing says that this one is not sent any more");
       await w.db.query(ROLLBACK); assert.notEqual(await functions(), installed); assert.deepEqual(await asked(), kept, "no refund changes");
+      assert.equal(await w.one("SELECT to_regprocedure('public.trail_fare_late_credit(uuid,text,jsonb,jsonb)') IS NOT NULL"), true, "somebody has to hear how it ended");
       await w.db.query(MIGRATION); assert.deepEqual([await functions(), await asked(), (await worker.call("open")).payments.map((x: any) => [x.case_open, x.return_owed]), await check()], [installed, kept, [[false, 1200]], "ready"], "a closed case stays closed");
       await older(); await worker.call("tick"); await w.deliver(worker);
       assert.deepEqual([(await w.standing(p.instruction))!.refunded, processor.provider.id, await check()], [0, "fake", "ready"], "and what was closed is not sent after all");
@@ -2062,8 +2211,9 @@ describe("installing and removing 4395", { skip: !HAVE_DB }, () => {
       const p = await heldPayment(w, worker, "By hand"); assert.deepEqual(await p.act("capture", worker), { state: "captured" });
       const enter = (minor: number, ref: string) => worker.call("byHand", w.id.admin, p.instruction, { entry: randomUUID(), case: ref, amount_minor: minor });
       const wrong = await enter(1000, "CASE-82"); await worker.call("correct", w.id.admin, wrong.entry, "CASE-83"); await enter(400, "CASE-84");
-      const [installed, had] = [await functions(), await kept()]; assert.equal(had.length, 2);
       const refundable = (minor: number) => { p.booking.credit(`left-${minor}`, "ben", minor); return p.row(worker).then((r: any) => r.refund_offer?.amount_minor ?? null); };
+      assert.deepEqual([await refundable(801), await refundable(800), (await enter(0, "CASE-85")).owed], [null, null, 0], "both wait until the operator said that nothing went back for them");
+      const [installed, had] = [await functions(), await kept()]; assert.equal(had.length, 3);
       assert.deepEqual([await refundable(801), await refundable(800)], [null, 800]);
       w.db.on("notice", (n: any) => said.push(n.message));
       await w.db.query(ROLLBACK);

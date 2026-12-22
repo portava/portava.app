@@ -874,13 +874,13 @@ function aroundClaim(c: { _ops: Op[] }): { claim: Op; before: Op[]; after: Op[] 
 function asksOnly(op: Op): boolean { return op.op === "select" || ["rpc:account_deletion_rules_ready", "rpc:account_deletion_checks_ready", "rpc:account_trail_payment_open", "rpc:account_trail_payment_needs_operator"].includes(op.table); }
 
 describe("a hold that the database finds last", () => {
-  for (const [message, hold] of [["buddy_booking_underway", "buddy_booking"], ["buddy_dispute_open", "open_dispute"], ["trail_payment_open", "trail_payment"], ["trail_payment_needs_operator", "trail_payment_operator"]] as const) it(`names ${hold} at the claim and at the last step`, async () => {
+  for (const [message, hold] of [["buddy_booking_underway", "buddy_booking"], ["buddy_dispute_open", "open_dispute"], ["trail_payment_open", "trail_payment"], ["trail_payment_needs_operator", "trail_payment_operator"], ["trail_payment_operator_unknown", null]] as const) it(`${hold ? `names ${hold}` : "says that a hold could not be read"} at the claim and at the last step`, async () => {
     for (const [fn, step] of [["claim_account_permanent_deletion", "authorize_permanent_deletion"], ["prepare_account_auth_deletion", "prepare_auth_deletion"]] as const) {
       const run = async (code: string) => { const client = makeClient({ rpcRefusal: { fn, code, message } }); return { client, outcome: await executeAccountDeletion(client, USER_ID, PERMANENT_DELETION_TEST_OPTIONS) }; };
       const { client, outcome } = await run("P0001");
-      assert.deepEqual([outcome.ok, client._authDeleted, outcome.steps.find(entry => entry.step === step)?.error], [false, [], `erasure_held:${hold}`], fn);
-      assert.ok(erasureHoldRefusal(outcome), "an administrator reads why");
-      const other = await run("XX000"); assert.equal(other.outcome.ok, false); assert.doesNotMatch(other.outcome.steps.find(entry => entry.step === step)?.error ?? "", /erasure_held/, "the same words from another failure are not a hold");
+      assert.deepEqual([outcome.ok, client._authDeleted, outcome.steps.find(entry => entry.step === step)?.error], [false, [], hold ? `erasure_held:${hold}` : "erasure_hold_unreadable"], fn);
+      assert.match(erasureHoldRefusal(outcome) ?? "", hold ? /./ : fn === "claim_account_permanent_deletion" ? /could not be read\. This attempt erased nothing/ : /could not be read\. This attempt already erased content/, "an administrator reads why");
+      const other = await run("XX000"); assert.equal(other.outcome.ok, false); assert.doesNotMatch(other.outcome.steps.find(entry => entry.step === step)?.error ?? "", /erasure_h/, "the same words from another failure are not a hold");
     }
   });
 });

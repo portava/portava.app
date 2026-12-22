@@ -10,10 +10,13 @@
 -- back, or nothing is left to settle. It begins again when 4395 opens the case again.
 --
 -- Money that still has to go back is a hold of its own (trail_fare_return_owed): a refund was
--- granted, and the processor refused it, or it failed later. Closing a case moves no money, so
--- it does not end this hold. It ends when the processor reports the money as returned, or when
--- an operator records that they sent it back by hand (owner, 2026-12-22: "Yes, with a record").
--- It begins again when that entry is corrected. 4395 does the sum, and nothing here repeats it.
+-- granted and asked for, and the processor refused it, or it failed later. Closing a case moves
+-- no money, so it does not end this hold. It ends when the processor reports the money as
+-- returned, or when an operator records that they sent it back by hand (owner, 2026-12-22: "Yes,
+-- with a record"). 4395 does the sum, and nothing here repeats it.
+--
+-- When such an entry is corrected, the hold begins again. If no refund was asked for, only 4395
+-- can remember that (trail_fare_open_case). accountDeletionInterruption.db.test.ts asks for it.
 --
 -- Only the person who paid is held. Somebody whose own share was never taken is not, also
 -- while their withdrawal is paused. If that share was sent, it has no outcome, and 4403 holds them.
@@ -28,8 +31,8 @@
 -- record returned money, and stops with an error on one that cannot. Undo it before either of
 -- them. The rollback is db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql.
 -- A database that has an earlier version of 4411 needs the rollback of that version first.
--- No row changes here. This does not keep account deletion off: only the setting of each
--- server does (ACCOUNT_DELETION_ENABLED), and on servers that know it.
+-- No row changes here. This does not keep account deletion off: only the switch of each server
+-- does (services/accountDeletion/deletionSwitch.ts), and only on servers that know it.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 
