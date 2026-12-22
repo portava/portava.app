@@ -133,9 +133,18 @@ export const BOOKING_PAYMENT_STATES: readonly BookingPaymentState[] = [
 /** States in which another attempt for the same booking may be started. */
 export const RETRYABLE_PAYMENT_STATES: readonly BookingPaymentState[] = ["failed", "canceled"];
 
+/** What one agreed change gives back on a charge, and of Portava's fee on it. `request` is its refund's idempotency key. */
+export interface RefundPart {
+  readonly request: string;
+  readonly refundMinor: number;
+  readonly taxCreditMinor: number;
+  readonly commissionCreditMinor: number;
+}
+
 export interface BookingPaymentRecord {
   /** Immutable Finance decision linked to this original charge. */
-  readonly refundAllocation?: { taxCreditMinor: number; commissionCreditMinor: number; /** What it decided to refund. */ refundMinor?: number };
+  readonly refundAllocation?: { taxCreditMinor: number; commissionCreditMinor: number; /** What it decided to refund. */ refundMinor?: number;
+    /** Where agreed price changes make up these sums (changeAccounting.ts): each of them, in their order, with the request that refunds it. */ parts?: readonly RefundPart[] };
   readonly id: string;
   readonly bookingId: string;
   readonly attemptNo: number;

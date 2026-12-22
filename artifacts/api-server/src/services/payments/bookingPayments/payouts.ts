@@ -30,6 +30,7 @@
  *   settled         only the net after lost and open disputes, with no pending refund
  *   paid_once       no other payment of its booking took money, or Finance decided that it
  *                   counts for nothing and all of it is gone (duplicateDecisions.ts)
+ *   changes_settled what its booking's agreed changes give back was made (changeRecords.ts)
  *   same_currency   it settled in the currency it was charged in. A converted
  *                   settlement needs reconciliation by a person: no conversion
  *                   rate is invented here.
@@ -44,6 +45,8 @@
  * the owner's number for them.
  */
 import type { UnavailableReason } from "../PaymentProvider.js";
+import { bothAgreed } from "./changeAccounting.js";
+import { agreedSupplements, changesHold, readChanges } from "./changeRecords.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { duplicateStanding } from "./duplicateDecisions.js";
 import type { DisputeEvidence } from "./disputeEvidence.js";
@@ -89,6 +92,7 @@ export type IneligibleReason =
   | "refund_pending"
   | "refund_failed"
   | "booking_paid_twice"
+  | "change_not_settled"
   | "held_by_the_database"
   | "settled_in_other_currency"
   | "booking_unreadable";
@@ -164,12 +168,16 @@ async function available(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promi
  * A booking is paid once. When another payment of it took money as well, usually an earlier attempt that went through late,
  * nothing here can tell which of them is one too many. So neither is paid out until Finance decided it, however the money
  * went back: a refund alone does not settle it (duplicateDecisions.ts).
+ * A further charge that pays for an increase the traveller agreed to is not one too many: each pays for something else.
  * sql/rab-dispute-payout-reconciliation.sql names these bookings (booking_paid_twice, second_payment_unresolved).
  */
-async function bookingPaidTwice(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<"booking_paid_twice" | "unreadable" | null> {
+async function bookingPaidTwice(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<"booking_paid_twice" | "change_not_settled" | "unreadable" | null> {
+  const changes = deps.changes ? await readChanges(deps, p.bookingId) : null;
+  if (changes === "unreadable") return "unreadable";
+  const supplements = agreedSupplements(changes);
   const all = await deps.store.listPaymentsForBooking(p.bookingId);
   if (!all.ok) return "unreadable";
-  const others = all.value.filter((o) => o.id !== p.id && o.amountCapturedMinor > 0);
+  const others = all.value.filter((o) => o.id !== p.id && o.amountCapturedMinor > 0 && !bothAgreed(p, o, supplements));
   if (others.length > 0) {
     const decisions = deps.duplicates ? await deps.duplicates.forBooking(p.bookingId) : { ok: true as const, value: [] };
     if (!decisions.ok) return "unreadable";
@@ -180,7 +188,7 @@ async function bookingPaidTwice(deps: PaymentSliceDeps, p: BookingPaymentRecord)
       if (standing !== "settled") return standing === "unreadable" ? standing : "booking_paid_twice";
     }
   }
-  return null;
+  return changesHold(p, changes);
 }
 
 /** Reprice disputes and offsets only. A changed gross amount still requires refund review. */
@@ -489,7 +497,7 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       results.push({ payoutId: id, result: canceled.ok ? "carried_forward" : "changed_concurrently", ...(unsettled && { unresolved: unsettled.unresolved }) });
       continue;
     }
-    if (checked === "refund_failed" || checked === "segment_settlement_review" || checked === "booking_paid_twice") {
+    if (checked === "refund_failed" || checked === "segment_settlement_review" || checked === "booking_paid_twice" || checked === "change_not_settled") {
       // Each of these can last, and the other charges of this payout have nothing to do with it. The plan is taken back, and the next
       // one leaves this charge out. What this administrator is told depends on the charges that the plan is about to let go.
       const result = await said(id, checked), back = await takePlanBack(deps, payout);
@@ -623,7 +631,7 @@ const UNCERTAIN = (payout: Pick<MonthlyPayoutRecord, "state" | "failureCode">): 
   refusal(409, "payout_outcome_unknown", "This payout may already be with the payment provider: it is marked as possibly sent and no answer was recorded. Nothing was changed. Wait for the provider event, or 23 hours after it was marked have an administrator settle it from the provider's records with reconcile-payout.", { state: payout.state, failureCode: payout.failureCode });
 
 async function sayRefusal(deps: PaymentSliceDeps, payoutId: string, refusal: string, own: ReadonlySet<string>): Promise<string> {
-  if ((refusal !== "segment_settlement_review" && refusal !== "booking_paid_twice") || own.size === 0) return refusal;
+  if ((refusal !== "segment_settlement_review" && refusal !== "booking_paid_twice" && refusal !== "change_not_settled") || own.size === 0) return refusal;
   const payments = await deps.store.listPaymentsForPayout(payoutId);
   return payments.ok && !payments.value.some((p) => own.has(p.bookingId)) ? refusal : "payments_changed";
 }

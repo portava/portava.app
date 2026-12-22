@@ -202,6 +202,15 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
   const approved = credit ? credit.taxCreditMinor + credit.commissionCreditMinor : null;
   const refundedTax = (fee: number): number => {
     if (!credit || approved === null) return share(fee, payment.platformFee.taxMinor, feeTotal);
+    // Decision by decision, so a later one never changes how the fee of an earlier one was booked.
+    if (credit.parts && fee < approved) {
+      let left = fee, tax = 0;
+      for (const { taxCreditMinor, commissionCreditMinor } of credit.parts) {
+        const own = Math.min(left, taxCreditMinor + commissionCreditMinor);
+        tax += share(own, taxCreditMinor, taxCreditMinor + commissionCreditMinor); left -= own;
+      }
+      return tax;
+    }
     if (fee <= approved) return share(fee, credit.taxCreditMinor, approved);
     return credit.taxCreditMinor + share(fee - approved, payment.platformFee.taxMinor - credit.taxCreditMinor, feeTotal - approved);
   };

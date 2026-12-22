@@ -303,7 +303,7 @@ const PAYOUT_PAGES = 10;
 const STRIPE_INTENT_STATES: readonly PaymentIntentState[] = [
   "requires_payment_method", "requires_confirmation", "requires_action", "processing", "requires_capture", "succeeded", "canceled",
 ];
-const REFUND_REASONS: readonly RefundReason[] = ["provider_cancelled", "service_unavailable", "safety_issue_upheld", "cancelled_before_service", "support_decision", "duplicate"];
+const REFUND_REASONS: readonly RefundReason[] = ["provider_cancelled", "service_unavailable", "safety_issue_upheld", "cancelled_before_service", "support_decision", "price_reduced", "duplicate"];
 
 function declineReasonOf(code: unknown): DeclineReason {
   switch (code) {

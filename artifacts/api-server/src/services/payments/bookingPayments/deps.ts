@@ -5,6 +5,7 @@
 import type { PaymentProvider } from "../PaymentProvider.js";
 import type { TaxProvider } from "../TaxProvider.js";
 import type { BookingPartyEligibility } from "../../../lib/rentBuddyIdentityEligibility.js";
+import type { ChangeRecords } from "./changeRecords.js";
 import type { DuplicateDecisions } from "./duplicateDecisions.js";
 import type { BookingForPayment, BookingPaymentStore } from "./model.js";
 import type { PaymentLedgerPort } from "./ledgerPostings.js";
@@ -22,6 +23,8 @@ export interface PaymentSliceDeps {
   readonly bookingParties: (booking: BookingForPayment) => Promise<BookingPartyEligibility>;
   /** Current identity verification of one person, for payout eligibility. */
   readonly personVerified: (userId: string) => Promise<"verified" | "not_verified" | "unreadable">;
+  /** Agreed changes of a booking and what they give back (changeRecords.ts). Absent until their tables exist: then no booking has any. */
+  readonly changes?: ChangeRecords;
   /** Finance's decisions about second payments (duplicateDecisions.ts). Absent until their table exists: then nothing is decided, and such a booking waits. */
   readonly duplicates?: DuplicateDecisions;
   readonly newId: () => string;

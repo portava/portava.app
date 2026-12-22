@@ -9,7 +9,7 @@ import type { SettlementDetails } from "../PaymentProvider.js";
 import { heldDispute, type DisputeEvidence } from "./disputeEvidence.js";
 import { stampAfter, type PaymentSliceDeps } from "./deps.js";
 import { planChargebackPosting, planPaymentPostings, planProviderFeePosting, type LedgerPosting, type PreparedPosting } from "./ledgerPostings.js";
-import { lossShare, lostMinor, providerFeeMinor, type LossShare } from "./lossShare.js";
+import { agreedFee, lossShare, lostMinor, providerFeeMinor, type LossShare } from "./lossShare.js";
 import { writeFail, type BookingPaymentRecord, type PaymentMoneyPatch, type Write } from "./model.js";
 
 /** What the provider says has moved on one charge. */
@@ -22,12 +22,11 @@ export interface ChargeCounters {
 }
 
 export function lossShareOf(payment: Pick<BookingPaymentRecord, "amount" | "refundAllocation">, c: ChargeCounters, evidence: DisputeEvidence): LossShare {
-  const reviewed = payment.refundAllocation;
   return lossShare({
     capturedMinor: c.amountCapturedMinor, refundedMinor: c.amountRefundedMinor,
     feeCollectedMinor: c.platformFeeCollectedMinor, feeRefundedMinor: c.platformFeeRefundedMinor,
     providerFeeMinor: providerFeeMinor(c.settlement, payment.amount.currency),
-    approvedFeeMinor: reviewed ? reviewed.taxCreditMinor + reviewed.commissionCreditMinor : null, reviewedRefundMinor: reviewed?.refundMinor ?? null,
+    ...agreedFee(payment.refundAllocation, c.amountRefundedMinor),
     lostMinor: lostMinor(evidence),
   });
 }

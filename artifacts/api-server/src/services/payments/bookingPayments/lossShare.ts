@@ -18,11 +18,28 @@
  */
 import type { SettlementDetails } from "../PaymentProvider.js";
 import type { DisputeEvidence } from "./disputeEvidence.js";
+import type { BookingPaymentRecord } from "./model.js";
 
 /** floor(a × b / c) in integers, sign-preserving toward zero; 0 when c is 0. */
 export function share(a: number, b: number, c: number): number {
   if (c === 0) return 0;
   return Number((BigInt(a) * BigInt(b)) / BigInt(c));
+}
+
+/**
+ * What was decided to return of the fee, as far as it goes for this much refunded. A review is one decision. Agreed price
+ * changes are several, each with a refund of its own, and they count in their order as far as the refunds reach: one that is
+ * owed and not made returns no fee yet. Nulls where nothing was decided: then the fee goes back in proportion.
+ */
+export function agreedFee(a: BookingPaymentRecord["refundAllocation"], refundedMinor: number): Pick<ChargeFigures, "approvedFeeMinor"> & { readonly reviewedRefundMinor: number | null } {
+  if (!a) return { approvedFeeMinor: null, reviewedRefundMinor: null };
+  if (!a.parts) return { approvedFeeMinor: a.taxCreditMinor + a.commissionCreditMinor, reviewedRefundMinor: a.refundMinor ?? null };
+  let fee = 0, refund = 0;
+  for (const p of a.parts) {
+    if (refund + p.refundMinor > refundedMinor) break;
+    refund += p.refundMinor; fee += p.taxCreditMinor + p.commissionCreditMinor;
+  }
+  return refund > 0 ? { approvedFeeMinor: fee, reviewedRefundMinor: refund } : { approvedFeeMinor: null, reviewedRefundMinor: null };
 }
 
 export interface ChargeFigures {
