@@ -1,0 +1,178 @@
+# Booking recovery and payments: capture, refund and reconciliation proposal
+
+2026-12-22. Branch `claude/rc-booking-payment-integration-draft`, from release `e36764455`.
+For review by the capture and Trail payment owner (Chat 1), the refund and Finance owner (Chat 2) and Codex.
+Chat 08 reviews independently before anything is integrated.
+
+This is a proposal. Nothing here is installed, numbered or registered. No existing file was changed:
+not migration 4395 or its rollback, not the payment services, not the Finance code or tests, not the
+rehearsal fixtures. Every run used a disposable PostgreSQL database and rows written by the tests.
+No provider was called and no money moved.
+
+## 1. What I found, in short
+
+1. **Booking recovery never needs to talk to a payment provider.** The installed payment services
+   already act on the state of the booking: a cancelled Buddy booking ends its open payments and
+   refunds what was taken (`cancelledBookingStop.ts`, `openAttempts.ts`, `refunds.ts`). The interface I
+   propose is therefore the booking's own state and nothing else. No new ledger, queue or
+   reconciliation table for refunds.
+2. **A Roam outing has no payment.** Roam stores no price, currency or fee
+   (`bookingDecisions.db.test.ts`, "price decision: a Roam outing stores no price or currency").
+   A party that declines a change of co-hosts, or whose reconfirmation runs out, has nothing to be
+   refunded in standalone Roam. The refund rules of 2026-12-22 bind only where a Buddy booking or a
+   Trail fare is involved.
+3. **One capture gap is open in the database, and I propose SQL for it** (section 2): a second
+   attempt can be opened and charged while an earlier one is still open with the provider.
+4. **Two reconciliation cases have no way to be closed** (section 4): a reported duplicate capture, and
+   the attempt it leaves open.
+5. **Three refund rules need the payment owners' decision on where they attach** (section 3). I did
+   not write financial logic for them.
+
+## 2. Capture protection (for Chat 1)
+
+Files: `artifacts/api-server/src/test/db/fixtures/bookingCaptureOutcomeProposal.sql`, its rollback
+`bookingCaptureOutcomeRollbackProposal.sql`, and `bookingCaptureOutcomeProposal.db.test.ts`.
+The proposal sits after Codex's `bookingCaptureRehearsal.sql` and does not change it.
+
+| Case | Under the one-capture rehearsal today | With the proposal |
+| --- | --- | --- |
+| Duplicate capture for one booking | refused, `booking_already_captured` (Codex's tests) | same |
+| Two captures at once | one stored (Codex's tests) | same |
+| Capture answer lost, charge sent again under its key or as a new attempt | refused, one attempt, one capture | same |
+| Attempt opened twice under its key | one row (`rbbp_key_once`) | same |
+| Provider confirms late, on the open attempt | lands on that attempt once | same |
+| The same confirmation written again as a bare update | refused by the installed dispute fence (4344) | same |
+| Capture lands after the traveller cancelled | kept on its attempt; the booking stays cancelled; no new attempt can be opened | same |
+| **Second attempt while the first is still open** | **charged. The first then lands as a reported duplicate: the traveller paid twice** | refused, `earlier_payment_outcome_required` |
+| Two first attempts at once | not run; nothing in the rehearsal orders two inserts that capture nothing | one stored |
+| Unexpected provider duplicate | kept as a private report, payout and replacement held (Codex's tests) | same |
+
+The rule is the checkout service's own, `mayStillBeTaken` in `openAttempts.ts`, term for term:
+nothing captured, and either a provider cancellation is owed, or the attempt is not cancelled and has an
+intent or is still `creating`. Checkout already resumes such an attempt or answers
+`provider_cancel_owed`. The proposal applies the same rule to every insert, so no route and no SQL
+can skip it.
+
+Compatibility, for Chat 1 to confirm:
+
+- I read `checkout.ts` and found no path that opens a new attempt number while an earlier attempt may
+  still be taken. I did not run the payment service suites against the proposal. If any flow inserts
+  the new attempt before ending the old one, it will now be refused.
+- A failed attempt whose intent the provider has not ended counts as open, as in the service.
+- Trail fares use their own tables (`trail_fare_*`, 4395). The proposal does not touch them.
+  `trailPaymentCancellation.db.test.ts` (K1 to K5) already covers a cancellation racing a capture there.
+- Rollback: drops one trigger and two functions. It holds no state, changes no row and needs no pause.
+  A pair of attempts opened while it was rolled back is not undone by applying it again; the late one
+  is still reported as a duplicate (tested).
+
+## 3. Refund recovery (for Chat 2)
+
+The owner's rules of 2026-12-22 for a host- or platform-initiated material change, and where each
+lands in the installed code. "Covered" means an installed mechanism and an existing suite; I did not
+repeat those suites.
+
+| Rule | Where it lands today | Open |
+| --- | --- | --- |
+| Authorized, not captured: void | Every open attempt is ended at the provider when the booking is cancelled, asked again until the provider confirms (`openAttempts.ts`, `provider_cancel_owed`; `rabRefundRequests` Q1 to Q3) | none, once the booking is cancelled |
+| Captured: refund the eligible amount to the original method | `requestBookingRefund` by rule; `rab_refund_position` | see R1 |
+| Outcome unknown: reconcile before any further financial step | checkout refuses (`provider_cancel_owed`); section 2 adds the database rule | see section 4 |
+| Refund fails or its answer is lost: keep a durable pending record, retry safely | `rent_buddy_payment_refunds` states, `:again:` keys (`rabFailedRefunds`, 49 tests; `rabRefundByHand`, 25) | none found |
+| Duplicate refund callbacks | unique refund reference and key; `rabRefundReconciliation` ("the provider's event first…") | none found |
+| Partial refunds, then retries | `rab_refund_position` (owed, open, again); `rabFailedRefunds` | none found |
+| Traveller reconfirms unchanged financial terms: no second charge | reconfirmation writes no payment row; one capture per booking | none |
+| Price increase: explicit approval before collecting more | a new price is a superseding offer; a reservation or attempt for another amount is refused (`fresh_payer_approval_required`, `appointment_payment_review_required`) | none at the database |
+| Price decrease: refund the difference if captured | replacement finance and reviewed settlement (4317, `rabReplacementFinance`) | R3 |
+| Traveller declines the changed terms: full refund, no penalty | full when the Buddy cancels, or the traveller cancels before the start | R2 |
+| Reconfirmation expires: full refund, no penalty | nothing cancels a paid Buddy booking on a Roam expiry | R2 |
+| Another payer's charge is under way or done: no automatic refund | Trail: `trail_mixed_recoveries` goes to review | for Chat 1, section 5 |
+
+**R1. The database records no refund obligation of its own.** After a capture lands on a cancelled
+booking, `rab_refund_owed` is 0 and no refund row exists (tested). The refund is decided by the
+cancelled-booking stop and its sweep. That is by design; I only ask Chat 2 to confirm that Finance's
+report shows a captured payment on a cancelled booking that has no refund yet, so that a sweep that
+does not run is seen.
+
+**R2. A cancellation carries no cause.** The refund rule is chosen from the booking's status and
+times: the Buddy cancelled, or the traveller cancelled before the start. A traveller who cancels
+after the start because the terms were changed, or whose reconfirmation ran out after the start, falls
+to `support_decision`, where a person decides. The owner's rule is a full refund without penalty.
+Proposed: the write that cancels the booking also stores why (`material_change_declined`,
+`reconfirmation_expired`), and `refundRule` treats those as `provider_cancelled`. This changes a
+payment service and needs a column, so I did not draft it. Until then these cases go to support, which
+is safe and slower.
+
+**R3. Price decrease.** I did not verify which path returns the difference when a cheaper offer
+replaces a captured one. Please confirm it is the reviewed settlement of 4317 and that it is covered.
+
+## 4. Financial reconciliation
+
+How booking recovery and the payment systems should meet:
+
+- **Booking recovery writes booking state only.** It releases places, ends jobs and reservations, and
+  moves a party to confirm again. It never writes a payment, refund, report or ledger row.
+- **Payments read booking state.** A cancelled booking is the order to stop its payments; it is stored
+  in the same write, so an interruption loses nothing (`cancelledBookingStop.ts`).
+- **Places are released without waiting for money.** A Roam release and a Buddy hold release do not
+  depend on any payment row. A refund that arrives after the release changes nothing in the booking.
+- **Unresolved obligations stay where they are visible**, and are not expired by a booking timer.
+
+Cases an operator must be able to see, and what is missing:
+
+| Case | Seen where today | Missing |
+| --- | --- | --- |
+| Reported duplicate capture | `rab_duplicate_capture_reports`, service role only; payout and replacement held | **No way to close it.** The report has no outcome, and the hold on payout and replacement never lifts |
+| The attempt a duplicate leaves behind | stays `processing`, captured 0, though the provider took the money | **It counts as open for ever** (`mayStillBeTaken` stays true). I did not trace what checkout then does with it; with section 2 every later attempt for the booking is refused. It needs the same closing step |
+| Refund of a duplicate | refund reason `duplicate` exists | a refund is tied to an attempt and cannot exceed what that attempt captured, and this attempt shows 0 |
+| Captured payment on a cancelled booking, no refund yet | R1 | confirmation that Finance lists it |
+| Refund failed, pending or made by hand | `rab_refund_reconciliations`, Finance report | none found |
+| Roam job closed for review | job state `needs_review` | no notice to the booker (not financial; in the booking-recovery notes) |
+| Paired recovery with one side done | `trail_mixed_recoveries` review states; Codex's paired rehearsal | section 5 |
+
+Proposed closing step for the first three, for Chat 2 to shape: an operator command in the pattern of
+`rab_reconcile_refund` (operator, reason, time seen, evidence, snapshot), which records what happened
+to the duplicate money and ends the left-over attempt. Two ways to return the money, both inside the
+existing tables: let the late attempt carry its capture so the normal refund runs against it while it
+stays unpayable, or refund by hand at the provider and name that refund in the report. I recommend
+the first, because the refund then follows the tested path. I did not draft it: it changes what the
+capture rehearsal stores.
+
+Safe retry: every step above is keyed. A capture, an attempt, a refund request and a reconciliation
+each have a unique key or reference, and sending one again stores nothing more (section 2, and the
+suites named in section 3).
+
+Rollback: the capture proposal's rollback changes no row. The booking-recovery rollback (branch
+`claude/rc-booking-recovery-migration-draft`) contains no statement on a payment, refund, report or
+ledger table. Neither restores a booking, a reservation or an approval.
+
+## 5. Paired Roam and Buddy recovery (for Chat 1)
+
+Not run by me. From the code and Codex's paired rehearsal: an unexecuted pair expires 15 minutes after
+its original enqueue time; a pair with one side executed or a payment under way goes to review and is
+never expired or retried automatically. Questions:
+
+1. When the Roam side of a paid pair is released because the party declined or ran out of time, what
+   cancels the Buddy side, and with which refund rule? Under R2 it would be a full refund.
+2. Is a second payer's fare under 4395 left untouched in that case, as the owner requires?
+3. `trailPaymentCancellation` covers a cancellation racing a capture. Is there a case for a
+   reconfirmation that expires while a fare capture is pending?
+
+## 6. Verification
+
+Local PostgreSQL 17.11 with PostGIS, a disposable cluster, each suite in its own cloned database:
+
+| Suite | Tests | Result |
+| --- | --- | --- |
+| `bookingCaptureOutcomeProposal.db.test.ts`, rehearsal as it is | 4 | 4 pass (one documents the gap) |
+| `bookingCaptureOutcomeProposal.db.test.ts`, with the proposal, rollback and second install | 7 | 7 pass |
+| `bookingCaptureRehearsal.db.test.ts` (Codex, unchanged) | 5 | 5 pass |
+
+PostgreSQL 16: not run locally, because PostGIS is not installed for 16 on this machine. The hosted
+database job runs PostgreSQL 16 and will run these suites once the branch is pushed.
+
+## 7. Not done
+
+- No financial logic: no refund is issued, no cause column, no closing step for duplicates.
+- The payment service suites were not run against the capture proposal.
+- No refund or Finance test was added; the existing suites named above cover those paths.
+- Nothing about Trail fares was run.
+- An independent financial reconciliation review is still required before release, as the owner asked.
