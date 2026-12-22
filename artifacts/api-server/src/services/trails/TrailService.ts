@@ -65,7 +65,7 @@ import {
 import { trailAffinityMap, trailMomentumFromRankEvents, type TrailMembershipRow } from "../../lib/discoveryTrailAffinity.js";
 import { commitTrailProposal } from "./trailProposal.js"; // census-discovery §61: DC-03's serialised creation decision
 import { verifyAttachSources, type AttachSourceRefusal } from "./trailAttachIntegrity.js"; // §61: DC-20's check that attached content exists
-import { readAcceptedTripIds } from "../../lib/http.js"; // §64: a trip route's crew, as 2334's RLS and GET /route-plans/:id decide it
+
 import { logger as rootLogger } from "../../lib/logger.js"; import { isAbsentTableError } from "../../lib/absentTableError.js";
 import { fetchBlockedSet, submitterIsVisible } from "../../lib/blocks.js";
 import { decidePostReadable, isPostPublished } from "../../lib/postVisibility.js";
@@ -323,8 +323,8 @@ export interface ServableMember extends MemberRow {
  *  EVENTS AND   (§64) An event is served to everyone only when 2033's
  *  ROUTES       `events_public_read` admits it, the viewer is not banned and no
  *               age/trust/verified gate applies; else to its host only. A route
- *               plan: its owner, and its trip's accepted crew once active or
- *               completed (`requireTripMember`); no one else. `memberAccessFor`.
+ *               plan is visible only to its owner inside a Trail. Trip access
+ *               does not confer permission to share through Discovery.
  *  BLOCKS       lib/blocks.ts's symmetric rule (`submitterIsVisible`): a member
  *               contributed OR created by someone the viewer blocked, or who
  *               blocked the viewer, is not served to them; an unreadable block
@@ -365,7 +365,7 @@ export async function servableMembers(
       return new Map(rows.map(row => [String(row.id), row]));
     }),
   ]);
-  const access = await memberAccessFor(sc, events, routes, viewerId, unread); // §64: the ban and trip-crew reads, once per call, fail closed
+  const access = await memberAccessFor(sc, events, viewerId, unread);
   const resolved: ServableMember[] = [];
   for (const m of members) {
     let creatorId: string | null = null;
@@ -385,7 +385,7 @@ export async function servableMembers(
       creatorId = typeof e.host_id === "string" ? e.host_id : null; mediaType = "event";
     } else if (m.source_type === "route") {
       const r = routes?.get(m.source_id);
-      if (!r || !access.route(r)) continue;              // §64: its owner, or its trip's accepted crew once active
+      if (!r || !access.route(r)) continue;
       creatorId = typeof r.owner_user_id === "string" ? r.owner_user_id : null; mediaType = "route";
     } else if (m.source_type === "place") {
       if (!places) continue;
@@ -1734,23 +1734,14 @@ export { TRAIL_EDGE_TYPES };
 // POST /events/:id/link-circle keeps an event public unless the host asks), so
 // they scope nothing here either.
 //
-// ROUTES. A route plan has no public concept. It is readable by its owner, and
-// — when it belongs to a trip — by that trip's ACCEPTED crew: migration 2334's
-// `route_plans_member_select` (authz.is_trip_crew), GET /route-plans/:id and
-// lib/trailLiveIntel.ts all delegate to lib/http.ts `requireTripMember`, which
-// this reuses as it is. A draft or cancelled plan is its owner's alone
-// (stricter than those three, which admit the crew to a draft). No product
-// rule shares a route plan with a circle, so `circle_id` admits no one.
-//
-// FAIL CLOSED. The ban read and each trip's membership read are resolved once
-// per call; one that cannot be read withholds every member it would have
-// vouched for and is named in `unread` (attach answers 503). The host, the
-// owner and an anonymous viewer need neither read.
+// D4. Direct trip access is separate from Trail publication. A trip member
+// may be allowed to read a route on the trip screen, but only the route
+// owner may see or suggest it through a Trail. No crew lookup is needed.
+// Event ban lookup failures still withhold affected events at attach.
 
 /** `events_public_read`'s state allowlist (2033_rls_hardening.sql:266): the states in which anyone may read a public event. */
 export const EVENT_PUBLIC_READ_STATES: ReadonlySet<string> = new Set(["open", "full", "waitlist", "started", "completed"]);
-/** The route-plan statuses a trip's accepted crew is served; a draft or a cancelled plan is its owner's alone. */
-export const ROUTE_CREW_STATUSES: ReadonlySet<string> = new Set(["active", "completed"]);
+
 
 /** checkEventEligibility's viewer gates (verified, trust, age), which a Trail does not resolve per viewer. */
 function eventGatesItsViewers(e: any): boolean {
@@ -1768,7 +1759,7 @@ interface MemberAccess {
 }
 
 async function memberAccessFor(
-  sc: any, events: Map<string, any> | null, routes: Map<string, any> | null,
+  sc: any, events: Map<string, any> | null,
   viewerId: string | null, unread?: Set<string>,
 ): Promise<MemberAccess> {
   // Bans: only for the events this viewer could otherwise be served, and never for their own.
@@ -1788,23 +1779,12 @@ async function memberAccessFor(
     }
   }
 
-  // Resolve only trips that could admit this viewer on this page.
-  const crewTrips = viewerId
-    ? [...new Set([...(routes?.values() ?? [])]
-      .filter((r) => r.owner_user_id !== viewerId && typeof r.trip_id === "string" && ROUTE_CREW_STATUSES.has(String(r.status)))
-      .map((r) => r.trip_id as string))]
-    : [];
-  const crew = viewerId ? await readAcceptedTripIds(sc, crewTrips, viewerId) : null;
-  for (const input of crew?.unread ?? []) {
-    unread?.add(input);
-    logger.warn({ input }, "trail route crew unread — affected routes withheld");
-  }
+
 
   return {
     event: (e) => (viewerId !== null && e.host_id === viewerId)
       || (eventIsPubliclyReadable(e) && (viewerId === null || (banned !== null && !banned.has(String(e.id))))),
-    route: (r) => (viewerId !== null && r.owner_user_id === viewerId)
-      || (viewerId !== null && typeof r.trip_id === "string" && ROUTE_CREW_STATUSES.has(String(r.status)) && crew?.accepted.has(r.trip_id) === true),
+    route: (r) => viewerId !== null && r.owner_user_id === viewerId,
   };
 }
 

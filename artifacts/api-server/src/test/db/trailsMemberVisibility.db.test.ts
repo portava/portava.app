@@ -11,13 +11,12 @@
  *   TV2 events: a viewer gate (age, trust, verified) and a ban withhold
  *   TV3 routes: every status × with and without a trip × owner, stranger,
  *       anonymous, accepted crew, pending invitee, removed member, trip owner;
- *       and the crew's view is 2334's RLS minus draft and cancelled
+ *       direct trip access does not grant visibility in a Trail
  *   TV4 cross-viewer: A attaches A's own friends-only event and draft route; B's
  *       module listing holds neither, A's holds both; B's suggestion of it is
  *       refused exactly as a nonexistent id is
  *   TV5 revocation both ways by UPDATE, with no cache between reads
- *   TV6 failed reads: event_roles, trip_members and trips each withhold and are
- *       named; attach answers 503 and writes nothing
+ *   TV6 event role failures stop attachment. Trips do not authorize routes.
  *   TV7 counts: GET …/:id's memberCount and GET …/trending reveal no withheld
  *       member; a Trail of withheld members answers as an empty one
  *   TV8 retries: the same request twice is the same bytes
@@ -220,7 +219,7 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     assert.equal((await served({}, members, host)).size, 4);
   });
 
-  test("TV3. routes: every status × with and without a trip × eight viewers; the crew's view is 2334's RLS minus draft and cancelled", async () => {
+  test("TV3. route ownership controls Trail access even when direct trip reads allow crew", async () => {
     const [owner, stranger, crewMate, pending, removed, tripOwner] = [user("m3o"), user("m3s"), user("m3c"), user("m3p"), user("m3r"), user("m3t")];
     const tr = trip(tripOwner, { ownerRow: false });
     crew(tr, owner);
@@ -238,8 +237,7 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     }
     const members = membersOf(t);
     const all = new Set(byId.keys());
-    const crewSees = new Set([...byId].filter(([, v]) => v.trip && (v.status === "active" || v.status === "completed")).map(([id]) => id));
-    assert.equal(crewSees.size, 2);
+    const crewSees = new Set<string>();
     const viewers: Array<[string, string | null, Set<string>]> = [
       ["owner", owner, all], ["stranger", stranger, new Set()], ["anonymous", null, new Set()],
       ["accepted crew", crewMate, crewSees], ["pending invitee", pending, new Set()], ["removed member", removed, new Set()],
@@ -253,7 +251,7 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     const tripRoutes = [...byId].filter(([, v]) => v.trip).map(([id]) => id);
     assert.deepEqual([...rlsCrew].sort(), tripRoutes.sort(), "2334 admits the crew to every trip route");
     assert.deepEqual(asUser(stranger, `SELECT id FROM public.route_plans WHERE id IN (${ids});`), [], "and a stranger to none");
-    assert.ok([...crewSees].every((id) => rlsCrew.has(id)), "the Trail never serves what RLS would refuse");
+    assert.deepEqual([...await served({}, members, crewMate)], [], "direct route access grants no Trail access");
   });
 
   test("TV4. cross-viewer: A attaches A's own friends-only event and draft route; only A is served them; B's suggestion is refused as a ghost is", async () => {
@@ -297,7 +295,7 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     assert.deepEqual([...await moduleSourceIds(t, host)], [e], "and the host still sees their own");
   });
 
-  test("TV6. failed reads: event_roles, trip_members and trips each withhold, are named, and admit nothing at attach", async () => {
+  test("TV6. unread event roles block attachment and trip membership never authorizes a route", async () => {
     const [host, stranger, owner, crewMate, tripOwner] = [user("m6h"), user("m6s"), user("m6o"), user("m6c"), user("m6t")];
     const tr = trip(tripOwner, { ownerRow: false });
     crew(tr, crewMate);
@@ -310,10 +308,10 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     const timeout = { code: "57014", message: "canceling statement due to statement timeout" };
     const cases: Array<[string, string, string]> = [["event_roles", stranger, e], ["trip_members", crewMate, r], ["trips", tripOwner, r]];
     for (const [table, viewer, id] of cases) {
-      assert.ok((await served({}, members, viewer)).has(id), `${table}: the control`);
       const unread = new Set<string>();
-      assert.ok(!(await served({ failTables: { [table]: timeout } }, members, viewer, unread)).has(id), `${table}: served on a failed read`);
-      assert.deepEqual([...unread], [table]);
+      assert.equal((await served({}, members, viewer)).has(id), table === "event_roles");
+      assert.ok(!(await served({ failTables: { [table]: timeout } }, members, viewer, unread)).has(id));
+      assert.deepEqual([...unread], table === "event_roles" ? [table] : []);
     }
     // The owner and the host need no such read.
     assert.ok((await served({ failTables: { event_roles: timeout, trip_members: timeout, trips: timeout } }, members, host)).has(e));
@@ -323,8 +321,13 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     for (const [table, as, sourceType, sourceId] of [["event_roles", stranger, "event", e], ["trip_members", crewMate, "route", r], ["trips", tripOwner, "route", r]]) {
       useBridge({ failTables: { [table]: timeout } });
       const res = await call("POST", `/v1/discovery/trails/${t2}/suggestions`, as, { labels: [{ sourceType, sourceId, relationship: "supporting" }] });
-      assert.equal(res.status, 503, `${table}: ${res.text}`);
-      assert.equal(res.body.message, "the content could not be verified; nothing was attached");
+      if (sourceType === "route") {
+        assert.equal(res.status, 409, res.text);
+        assert.equal(res.body.contentRefusals[0].reason, "unknown_content");
+      } else {
+        assert.equal(res.status, 503, res.text);
+        assert.equal(res.body.message, "the content could not be verified; nothing was attached");
+      }
     }
     assert.equal(Number(scalar(`SELECT count(*) FROM public.content_trails WHERE trail_id = '${t2}';`)), 0);
   });
@@ -364,16 +367,16 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     const first = await call("GET", `/v1/discovery/trails/${t}/modules`, crewMate);
     const second = await call("GET", `/v1/discovery/trails/${t}/modules`, crewMate);
     assert.equal(first.status, 200);
-    assert.equal(first.body.modules[0].items.length, 2);
+    assert.equal(first.body.modules[0].items.length, 1);
     assert.equal(first.text, second.text);
     const d1 = await call("GET", `/v1/discovery/trails/${t}`, crewMate);
     const d2 = await call("GET", `/v1/discovery/trails/${t}`, crewMate);
     assert.equal(d1.text, d2.text);
-    assert.equal(d1.body.memberCount, 2);
+    assert.equal(d1.body.memberCount, 1);
     // A retry after a partial failure is the healthy answer again: nothing remembers the failure.
     useBridge({ failTables: { trip_members: { code: "57014", message: "canceling statement due to statement timeout" } } });
     const degraded = await call("GET", `/v1/discovery/trails/${t}/modules`, crewMate);
-    assert.equal(degraded.body.modules[0].items.length, 1, "the route is withheld while its crew cannot be read");
+    assert.equal(degraded.text, first.text, "membership failures cannot change Trail visibility");
     useBridge();
     assert.equal((await call("GET", `/v1/discovery/trails/${t}/modules`, crewMate)).text, first.text);
   });
