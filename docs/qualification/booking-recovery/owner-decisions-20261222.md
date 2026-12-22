@@ -241,3 +241,12 @@ The isolated PostgreSQL 17 run passed 33 tests across Buddy, Roam and paired rec
 The proposal through `dc19696b5` is integrated in the isolated fixtures. Both sets of co-host tests use the same Roam trigger. A change uses one time for all affected parties, and the deadline cannot exceed the outing end. The proposed rollback checks the complete body of the co-host function and refuses an amended one even if the old comment remains.
 
 The 38 local PostgreSQL 17 checks cover the existing meeting-move rules, the co-host proposal, standalone Roam expiry, rollback and reinstallation. This count overlaps the earlier run. The rollback covers standalone Buddy and Roam only. Paired recovery and payment capture remain separate.
+
+## Recovery handoff for the next rehearsal
+
+Use these interpretations for the follow-up tests. They describe intended behavior and do not certify the installed database.
+
+- For an unchanged booking, the booker can hand over again using valid member approvals. A changed party, obligation or agreed term requires fresh approval from everyone affected. Adding or removing a co-host affects the entire party. A stored approval must still match the current checkpoint.
+- Switching off coordinator permission withdraws consent immediately. Restoring permission requires a new review. The ten-minute pause applies only to temporary unavailability while consent remains valid.
+- Expire queued jobs with no trustworthy original enqueue time when installing the rule. A retry must preserve the original time. A new recovery request starts a new window.
+- Apply the same fifteen-minute limit to standalone and paired Buddy and Roam recoveries. Exercise the exact deadline, retries and installation over existing jobs in both modes. Preserve reconciliation evidence for charges already in flight.

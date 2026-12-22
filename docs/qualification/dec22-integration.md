@@ -76,3 +76,9 @@ The consolidated booking fixtures passed 38 tests including meeting changes, co-
 The payment proposal is still isolated. Its initial full cancellation run passed 123 tests. The later 4403 guard required changes to the rollback setup. Two focused runs passed 10 and 12 tests after that correction, including checks overlapping the original run. The earlier broader run used the old rollback setup. A fresh full run on a single revision is still required.
 
 The provisional 4409 proposal was tested in isolation after 4407 and 4408. Rollback returned all 25,708 catalog entries to their original definitions, and reinstallation reproduced all 25,718 updated entries. The combined application tests passed 99 unit cases. The first database run exhausted the local lock table during cleanup. A dedicated PostgreSQL 17 instance with 512 locks per transaction completed all seven targeted cases after adding the referral attribution table to the reviewed cascade list. A declined unpaid booking loses its attribution on deletion while the separate referral approval survives. These results do not add 4407–4409 to the 83-file release plan.
+
+## Interrupted replay and payment retest
+
+At `98ecf9318`, all 127 local Layover tests passed. The new cases interrupt the offline runner during report writing and cleanup and check that a previous passing report cannot stand in for an interrupted run. This used synthetic data. Historical adapter acceptance and a real authorized cohort remain open.
+
+The older five-suite payment run completed with 91 passes, 14 failures and six cancellations. Twelve errors named the dependency from 4403 to 4395. All failed and cancelled case names appeared among the subsequent focused passes, including the cases blocked by setup. The focused results overlap the earlier run and cannot certify the combined suite. The new six-suite run uses payment candidate `a8f9ec57f` with the revised 4395 checksum verified against its local ledger.
