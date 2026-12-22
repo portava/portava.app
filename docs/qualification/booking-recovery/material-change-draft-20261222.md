@@ -29,7 +29,9 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (14 tests).
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (20 tests).
+
+Revised after Finance read the first version (section 8).
 
 | Object | What it holds or does |
 | --- | --- |
@@ -50,13 +52,21 @@ Rules, each tested:
 | Traveller's own request, declined or run out | `restored`; the booking is untouched; basis `original_policy` |
 | Imposed change while the traveller's request is open | the window becomes an imposed one, on the same deadline. A later request of the traveller's does not take it back |
 | Further changes in an open window | the deadline never moves later, whoever makes them and whatever window they ask for. A direct write that moves it later is refused |
-| Lower price, nothing else changed | recorded at once as `applied`; basis `difference`; no deadline; booking and payment untouched |
+| Imposed change that is declined or runs out after the booking has started, or after it was cancelled another way | nothing is cancelled or written over; outcome `needs_review`, basis `review`, cause and answerable party kept. A full basis cannot be stored for it |
+| Acceptance for a booking that has started or ended | refused; the window stays and runs out |
+| The traveller's own request | recorded only with the Buddy's user named as agreeing. Without it: `buddy_agreement_required`. The agreement is stored |
+| Lower price, nothing else changed | recorded at once as `applied`; basis `difference`, reason `price_decreased`; no deadline; booking and payment untouched. For a traveller's request, only with the Buddy's agreement |
+| Prices one after another | each change is measured from the price in force: the last one applied or accepted, the reviewed total before any. 40 to 30 to 25 gives 10 and 5. Up again from 30 to 35 waits for the traveller |
 | Higher price | recorded as accepted only on the traveller's answer; the additional amount is in the basis; nothing is collected |
 | Any step sent again, or twice at once | one record, one cancellation |
 | A decided record | cannot be changed or deleted; readable by the service role only |
 
 The refund reason in the basis follows who was answerable: `provider_cancelled` for the Buddy,
-`service_unavailable` for the platform, as Finance proposed.
+`service_unavailable` for the platform, as Finance proposed. A lower price has the reason
+`price_decreased`.
+
+The prices and both differences are the price of the service, the booking's reviewed total. No tip,
+no tax and no payer fee are in them. `change_id` is one row per change and can key one refund.
 
 ## 3. Findings
 
@@ -67,10 +77,13 @@ The refund reason in the basis follows who was answerable: `provider_cancelled` 
    cause, these cancellations are handled as an ordinary traveller cancellation: money paid earlier
    is not returned by itself, and a trust event is recorded against the traveller. This is the main
    dependency on Chat 01 and Chat 02.
-2. **After the start.** The draft cancels a booking that is confirmed or scheduled. The deadline is
-   capped by the start, so a window cannot stay open into the service. A change imposed after the
-   service has started is refused here (`booking_not_changeable`). The owner's rule covers that case
-   (decision 3). It needs the delivered portion, which is Finance's, so it is not drafted.
+2. **After the start.** The draft cancels a booking only while it is confirmed or scheduled. The
+   deadline is capped by the start, but nothing stops a booking from starting with the window open.
+   A window that is declined or runs out then cancels nothing and is recorded as `needs_review` with
+   basis `review`: the owner's rule for it (a full eligible refund, the Buddy paid for what was
+   delivered, the platform bearing that part) needs the delivered portion, which is Finance's. A
+   change imposed after the start is refused here (`booking_not_changeable`). Nothing shows a
+   `needs_review` record to a person yet.
 3. **A higher price cannot be collected today.** Checkout refuses a new payment for a booking that has
    been paid, and so does the proposed open-attempt rule on the payment draft branch. The payment
    owners have to say how an accepted additional amount is collected.
@@ -88,6 +101,13 @@ The refund reason in the basis follows who was answerable: `provider_cancelled` 
 8. **The price of the booking is not changed.** A reviewed offer cannot change in place. The draft
    records the accepted price; how it reaches the booking is the Buddy owner's.
 
+9. **An ordinary cancellation while an imposed change is open.** If the traveller cancels the usual
+   way before answering, the draft does not choose between the original policy and a full refund. The
+   window ends as `needs_review` when it is declined or runs out. Open with the owner.
+10. **The price in force is kept here, not on the booking.** A booking whose reviewed total is changed
+    by another route would no longer agree with these records. Whoever applies an accepted price to
+    the booking has to keep the two in step.
+
 ## 4. Expected outcomes for the payment owners
 
 Synthetic figures: a booking of 40.00, paid. Not tested here; these are the outcomes the owner's
@@ -104,7 +124,9 @@ decisions ask of the payment code, for Chat 01 and Chat 02 to implement and test
 | Traveller then cancels | installed cancellation, no cause | the original policy |
 | Price falls to 30.00 | `applied`, `difference`, decrease 10.00 | 10.00 back; booking and the rest of the payment stay |
 | Price rises to 50.00, accepted | `accepted`, `none`, increase 10.00 | 10.00 collected only now; how is open (finding 3) |
-| Declined after 10.00 of service was delivered | not drafted (finding 2) | traveller 40.00 back; the Buddy keeps the pay for the 10.00; the platform bears it |
+| Price falls to 30.00, then to 25.00 | two records, decreases 10.00 and 5.00 | 15.00 back in all, one refund per record |
+| Declined or run out after the service started | `needs_review`, `review`, cause kept | a person: traveller's full eligible refund; the Buddy keeps the pay for what was delivered; the platform bears it |
+| Traveller cancelled the usual way with an imposed change open | `needs_review`, `review` | open with the owner (finding 9) |
 | A second payer's charge is under way or done | not in this draft | reconciliation; no automatic refund |
 
 ## 5. Rollback
@@ -112,14 +134,16 @@ decisions ask of the payment code, for Chat 01 and Chat 02 to implement and test
 The rollback drops everything while no change is recorded. Once one is, it refuses and changes
 nothing: a decided record is what a refund is worked out from, and an open one holds a deadline. To
 take the functions out of use then, revoke their EXECUTE from the service role. It restores no booking.
+It is its own transaction, so the refusal also stops everything when the file is fed to plain `psql`
+(tested), and it waits at most ten seconds for its locks; after a timeout or deadlock, run it again.
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 14 of 14 pass. The suite
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 20 of 20 pass. The suite
 installs the draft, rolls it back empty, installs it again, and ends with the refused rollback.
 Concurrency: two declines at once; an acceptance served after the deadline beside the sweep; a
-decline and a payment completing together, in both orders. PostgreSQL 16: not run yet. The hosted run for this
-draft starts when it is pushed.
+decline and a payment completing together, in both orders. PostgreSQL 16: the first version (14
+tests) ran on hosted CI; this revision has not run there yet.
 
 ## 7. Not done
 
@@ -128,3 +152,15 @@ draft starts when it is pushed.
 - Changes after the start of the service.
 - Paired Roam and Buddy bookings and Trail fares.
 - Roam: a Roam outing has no price and no payment; its reconfirmation is in `migration-draft-20261222.md`.
+
+## 8. Changes after the Finance review
+
+Finance read the first version and found faults that are corrected here:
+
+| Fault | Correction |
+| --- | --- |
+| A window that ran out after the booking had started, or after it was cancelled another way, was stored as a full-refund basis although nothing was cancelled | a full basis only where this record's closing cancelled the booking, enforced by the table; otherwise `needs_review` |
+| Every change was measured from the first price, so two decreases were counted twice over and a rise after a decrease passed as a decrease | the price in force |
+| A traveller could lower the price alone | the Buddy's agreement is required and stored for every change the traveller asked for |
+| A lower price had no stored reason | `price_decreased` |
+| It was not said what the differences contain | the service price only |
