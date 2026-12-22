@@ -98,14 +98,14 @@ export class NotificationRouter {
    * Route a notification to all appropriate channels.
    * Assumes the notification row has already been persisted by NotificationService.
    */
-  async route(notification: NotificationRow, beforeDispatch?: () => Promise<boolean>, claimIn?: StartedDispatch, pushOnly = false): Promise<void> {
+  async route(notification: NotificationRow, beforeDispatch?: (claim: StartedDispatch | null) => Promise<boolean>, claimIn?: StartedDispatch, pushOnly = false): Promise<void> {
     const { userId } = notification;
     // The claim comes first (review of 2026-12-19): a safety notice that will be pushed holds a claimed row of the retry queue before anything is read. See PushRetryQueue.startEarlyClaim.
     const given = claimIn ?? takePushClaim(notification);
     const claim: PushClaim = { started: given ?? await this.claimFirst(notification), settled: false };
     // Whether the start check said no: nothing was sent, and nothing may have been recorded.
     let unsent = false;
-    const before = beforeDispatch && (async (): Promise<boolean> => { const go = await beforeDispatch(); unsent = !go; return go; });
+    const before = beforeDispatch && (async (): Promise<boolean> => { const go = await beforeDispatch(claim.started); unsent = !go; return go; });
     try { await this.routeUnderClaim(notification, before, claim, pushOnly); }
     catch (err) {
       // Independent tests of 2026-12-22, N3: a dispatch that could not start used to leave its claim behind at every
