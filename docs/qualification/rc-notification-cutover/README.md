@@ -600,6 +600,17 @@ because recovery only takes claims older than two minutes.
 
 K4 also checks legacy acceptance after 201 failed queue entries.
 
+### After the independent tests of 2026-12-22 (N1, N2)
+
+| # | What the tests found | What changed | Tests |
+| --- | --- | --- | --- |
+| N1 | The later pass that reports an owed alarm took the mark off first. A process that stopped before the alarm left no mark and no alarm | The pass takes the row for itself for two minutes (`alarmTakenAt`; the mark stays), raises the alarm, then takes the mark off. A pass that dies in between leaves the mark, and another pass reports it after two minutes | Database case K6, step 1 |
+| N2 | The receipt reader stored the loss of a safety push and then stopped, or lost the reply: the dead device was never reported | The loss is stored with an owed mark in the same write. The pass raises the alarm and takes the mark off; every receipt pass first reports marks older than two minutes, in the same take, alarm, clear order | K6, step 2 (process killed; reply lost) |
+
+Two passes at once still raise one alarm. If the mark cannot be taken off
+after the alarm, the alarm is raised again after two minutes, and so on until
+it can: repeated, never lost.
+
 ### Where the alarm is logged
 
 One log line containing `ALARM`, for a push in the categories `safety` or

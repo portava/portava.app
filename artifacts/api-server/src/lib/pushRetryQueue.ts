@@ -499,6 +499,8 @@ async function readNotice(db: SupabaseClient, notificationId: string): Promise<R
 /** What the worker keeps with a queued payload. None of it is sent to the provider. */
 /** How long a final row keeps its owed-alarm mark before another worker reports it: longer than a worker needs to raise the alarm itself. */
 const OWED_ALARM_GRACE_MS = 60_000;
+/** How long a pass that took an owed alarm has to raise it and take the mark off, before another pass may. */
+const OWED_ALARM_TAKEN_MS = 2 * 60_000;
 /** How long a safety retry with no address to send to waits before it looks again. */
 const NO_ADDRESS_WAIT_SECONDS = 30;
 
@@ -1612,7 +1614,7 @@ export class PushRetryQueue {
       const { data, error } = await this.db.from("push_retry_queue").select("payload").eq("id", queueId).eq("status", "failed");
       const stored = (Array.isArray(data) ? data[0] as { payload?: Record<string, unknown> } | undefined : undefined)?.payload;
       if (error || !stored || stored.alarmOwed !== true) return false;
-      const { alarmOwed: _owed, ...rest } = stored;
+      const { alarmOwed: _owed, alarmTakenAt: _taken, ...rest } = stored;
       try {
         const cleared = await this.db.from("push_retry_queue").update({ payload: rest })
           .eq("id", queueId).eq("status", "failed").eq("payload->>alarmOwed", "true").select("id");
@@ -1630,6 +1632,22 @@ export class PushRetryQueue {
     } catch { return false; }
   }
 
+  /** Takes an owed alarm for this pass: true when this pass is the one to raise it. The mark stays on the row. */
+  private async takeOwedAlarm(queueId: string): Promise<boolean> {
+    try {
+      const { data, error } = await this.db.from("push_retry_queue").select("payload").eq("id", queueId).eq("status", "failed");
+      const stored = (Array.isArray(data) ? data[0] as { payload?: Record<string, unknown> } | undefined : undefined)?.payload;
+      if (error || !stored || stored.alarmOwed !== true) return false;
+      const nowMs = Date.parse(getNow());
+      const taken = await this.db.from("push_retry_queue").update({ payload: { ...stored, alarmTakenAt: new Date(nowMs).toISOString() } })
+        .eq("id", queueId).eq("status", "failed").eq("payload->>alarmOwed", "true")
+        .or(`payload->>alarmTakenAt.is.null,payload->>alarmTakenAt.lt.${new Date(nowMs - OWED_ALARM_TAKEN_MS).toISOString()}`).select("id");
+      // No usable answer: the alarm is raised. Twice is the safe side.
+      if (taken.error || !Array.isArray(taken.data)) return true;
+      return taken.data.length > 0;
+    } catch { return true; }
+  }
+
   /**
    * Safety pushes that ended undelivered while the worker that ended them died before it
    * raised the alarm (or before it wrote the attempt). Their final row still carries the owed
@@ -1645,7 +1663,11 @@ export class PushRetryQueue {
         .eq("status", "failed").eq("payload->>alarmOwed", "true").lt("updated_at", before);
       if (error || !Array.isArray(data)) return;
       for (const row of data as Array<{ id: string; user_id: string; notification_id: string | null; attempt_count: number; last_error: string | null; delivery_attempt_id: string | null; payload?: RetryMarks }>) {
-        if (!await this.alarmReported(row.id)) continue;
+        // Independent tests of 2026-12-22, N1: the mark used to be taken off BEFORE the alarm, and a process that stopped
+        // in between left no mark and no alarm. Now the pass first takes the row for itself for two minutes (the mark
+        // stays), raises the alarm, and only then takes the mark off. A pass that dies after taking it leaves the mark,
+        // and a later pass reports it. Two passes at once still raise one alarm.
+        if (!await this.takeOwedAlarm(row.id)) continue;
         const unknown = row.payload?.asked === true || row.payload?.outcomeUnknown === true || row.last_error === OUTCOME_UNKNOWN;
         (_testAlarmFn ?? logger.error.bind(logger))(
           { id: row.id, userId: row.user_id, notificationId: row.notification_id, attempt: row.attempt_count, reason: row.last_error, outcome: unknown ? "unknown" : "undelivered" },
@@ -1657,6 +1679,7 @@ export class PushRetryQueue {
             .eq("id", row.delivery_attempt_id).eq("status", "pending");
           if (attemptErr) logger.warn({ err: attemptErr, id: row.id }, "push retry: could not write the attempt of a safety push whose alarm was owed");
         }
+        if (!await this.alarmReported(row.id)) logger.warn({ id: row.id }, "push retry: the owed mark of a reported alarm could not be taken off; the alarm is raised once more after two minutes");
       }
     } catch (err) { logger.warn({ err }, "push retry: could not look for owed alarms"); }
   }

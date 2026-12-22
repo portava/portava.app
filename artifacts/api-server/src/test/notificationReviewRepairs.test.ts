@@ -232,7 +232,10 @@ describe("repair 7: the provider's delayed receipts are read", () => {
     const gone = { status: "error", details: { error: "DeviceNotRegistered" } };
     const w = world([attempt("a-sos", "n-sos", ["s1"]), attempt("a-chat", "n-chat", ["c1"])], { s1: gone, c1: gone });
     assert.deepEqual(await w.run(), { attempts: 2, marked: 2, failed: 2, waiting: 0 });
-    const writes = w.writes();
+    // N2: the loss of the safety push is stored with its owed mark, and one more write takes the mark off after the alarm.
+    const all = w.writes();
+    assert.deepEqual(all.map((x) => [x.patch.status, x.patch.metadata.alarmOwed]), [["failed", true], [undefined, undefined], ["failed", undefined]]);
+    const writes = all.filter((x) => x.patch.status !== undefined);
     assert.deepEqual(writes.map((x) => [x.patch.status, x.patch.error_message]), [
       ["failed", `${RECEIPTS_ALL_FAILED} (DeviceNotRegistered \u00d7 1)`], ["failed", `${RECEIPTS_ALL_FAILED} (DeviceNotRegistered \u00d7 1)`],
     ]);
