@@ -2,7 +2,7 @@ import {TripFareFollowup} from '../TrailFarePayments.tsx';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
 import { captureMessagingOwnerRequest } from '../../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, RequestNotSentError } from '../../../../services/ownedApiRequest.ts';
 import { noteDiscoveryViewer } from '../../../../services/discoveryViewerScope.ts';
 import { ReservationLinks } from '../../../../components/trip/ReservationLinks.tsx';
 import { WholeTrailReviews } from '../WholeTrailReviews.tsx';
@@ -51,6 +51,18 @@ it('sends only the chosen scope and resolves a lost reply from the current revie
   expect(screen.getByText('Proposed share awaiting approval')).toBeTruthy();
   expect(write()).toHaveLength(1);
   expect(write()[0]?.[1]?.body).toEqual({action:'approve_attendance',expected:1,version,generation:3,quote});
+});
+it.each([
+  ['never sent', new RequestNotSentError('Request timed out. Try again.'), /was not sent, so nothing was changed/, /reply was interrupted/],
+  ['sent without a reply', new Error('Request timed out. Try again.'), /reply was interrupted/, /was not sent/],
+] as const)('a share approval that was %s says so, is not repeated, and can be approved again', async (_, error, said, unsaid) => {
+  const ready = {...head, attendance_approved:true};
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(ready)).mockRejectedValueOnce(error).mockResolvedValueOnce(ok(ready));
+  await open(); await tap('Approve my proposed share');
+  expect(await screen.findByText(said)).toBeTruthy();
+  expect(screen.queryByText(unsaid)).toBeNull();
+  expect(await screen.findByRole('button',{name:'Approve my proposed share'})).toBeTruthy();
+  expect(write()).toHaveLength(1);
 });
 it('keeps the payment warning after withdrawing shared constraints and refreshing the review', async () => {
   call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved:true}))

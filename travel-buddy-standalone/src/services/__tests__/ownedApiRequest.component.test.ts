@@ -14,7 +14,7 @@ import { usePendingTripInvites } from '../../hooks/useBackend.ts';
 import { rsvpEvent, acceptWaitlistOffer, deleteDraft, listEvents, readEventBookmarks, saveEvent, selfCheckIn, unsaveEvent } from '../events.ts';
 import { blockUser } from '../blocks.ts';
 import { leaveThread } from '../messaging.ts';
-import { fetchOwnedApi } from '../ownedApiRequest.ts';
+import { fetchOwnedApi, requestNotSent } from '../ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken, emitObservedAuthEvent, observedOwnerSession } from './observedOwnerSessionFixture.ts';
@@ -707,3 +707,38 @@ it.each(['/api/users/me/saved-places', '/api/posts/post/share-preview', '/api/po
     } finally { globalThis.URL = originalURL; }
   },
 );
+
+describe('says whether a failed request was ever sent', () => {
+  const failure = (options = {}) => fetchOwnedApi('/api/route-plans', { method: 'POST', body: {}, ...options }).then(() => null, (error: unknown) => error);
+  it('a sign-in token that never arrives: not sent', async () => {
+    jest.useFakeTimers(); sdk(() => new Promise(() => {}));
+    const result = failure();
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(requestNotSent(await result)).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('no session, or a screen that already closed: not sent', async () => {
+    expect(requestNotSent(await failure({ isCurrent: () => false }))).toBe(true);
+    sdk(async () => ({ data: { session: null } }));
+    expect(requestNotSent(await failure())).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('a body that cannot be serialized never reaches dispatch', async () => {
+    const body: { self?: object } = {};
+    body.self = body;
+    expect(requestNotSent(await failure({ body }))).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('a reply that never arrives, a dropped connection or an unreadable body: may have been received', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('Network request failed'));
+    expect(requestNotSent(await failure())).toBe(false);
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => { throw new Error('cut short'); } });
+    const response = await fetchOwnedApi('/api/route-plans', { method: 'POST', body: {} });
+    expect(requestNotSent(await response.json().catch((error: unknown) => error))).toBe(false);
+    jest.useFakeTimers(); fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+    const result = failure();
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(requestNotSent(await result)).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});

@@ -12,7 +12,7 @@ import { TRAIL_PAYMENT_TEXT, trailPaymentNotice } from '../shared/trailPaymentNo
 import { ds } from '../../discovery/shared/discoveryStyles.ts';
 import { displayAmount, minorAmount } from '../../eventMenu/api.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { useScreenFocused } from '../../../hooks/useScreenFocused.ts';
 
@@ -469,8 +469,10 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
           refused.data.reason === 'withdrawal_paused' ? PAYMENT_PAUSED : refused.data.reason === 'payment_ended' ? PAYMENT_ENDED : refused.data.reason === 'share_ended' ? SHARE_ENDED :
           'This was not confirmed. Your payment was already started and may go through. Check your fare payment history.');
       }
-    } catch {
-      if (owner.isCurrent()) setOutcome('The reply was interrupted. Check your current approval below.');
+    } catch (error) {
+      if (owner.isCurrent()) setOutcome(requestNotSent(error)
+        ? 'Your request was not sent, so nothing was changed. Check your current approval below before trying again.'
+        : 'The reply was interrupted. Check your current approval below.');
     } finally {
       writing.current = false;
       if (owner.isCurrent()) setRefresh(x => x + 1);

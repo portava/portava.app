@@ -16,6 +16,10 @@ export function ownedApiEndpoint(path:string){
   return endpoint;
 }
 
+/** Only local failures before fetch can prove that no request went out. */
+export class RequestNotSentError extends Error {}
+export const requestNotSent = (error: unknown) => error instanceof RequestNotSentError;
+
 /** One initiating session and deadline for token, headers and body decoding. */
 export async function fetchOwnedApi(path: string, options: OwnedApiContext & { method?: string; body?: object; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<Pick<Response, 'ok' | 'status' | 'json'> & { headers?: Pick<Headers, 'get'>; timeToHeadersMs?: number }> {
   const owner = options.owner ?? captureMessagingOwnerRequest();
@@ -46,23 +50,32 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
       options.signal?.removeEventListener('abort', cancel);
     }
   }
-  current();
-  const endpoint = ownedApiEndpoint(path);
-  const token = await bounded(() => messagingOwnerToken(owner!));
-  if (!token) throw new Error('Sign in again to continue.');
-  // The deadline also covers session preparation. The network sample starts
-  // at dispatch and ends when fetch returns, before decoding the response.
-  const dispatchedAt = Date.now();
-  const response = await bounded(() => fetch(endpoint.href, {
-    method: options.method ?? 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal,
-    headers: { ...options.headers, Authorization: `Bearer ${token}`, ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-  }));
+  let dispatchedAt: number | undefined;
+  let endpoint: URL;
+  let response: Response;
+  try {
+    current();
+    endpoint = ownedApiEndpoint(path);
+    const token = await bounded(() => messagingOwnerToken(owner!));
+    if (!token) throw new Error('Sign in again to continue.');
+    const init: RequestInit = {
+      method: options.method ?? 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal,
+      headers: { ...options.headers, Authorization: `Bearer ${token}`, ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    };
+    response = await bounded(() => {
+      dispatchedAt = Date.now();
+      return fetch(endpoint.href, init);
+    });
+  } catch (error) {
+    if (dispatchedAt !== undefined) throw error;
+    throw new RequestNotSentError(error instanceof Error ? error.message : 'Request failed.');
+  }
   // React Native's URL constructor appends '/' when parsing an absolute URL
   // without a query. Re-parsing response.url rejects successful responses when
   // that implementation is installed. Compare the transport's final URL directly
   // with the exact URL we sent; a changed destination still fails closed.
-  const timeToHeadersMs = Date.now() - dispatchedAt;
+  const timeToHeadersMs = Date.now() - dispatchedAt!;
   if (response.redirected || response.url && response.url !== endpoint.href) throw new Error('API request redirected.');
   return { ok: response.ok, status: response.status, headers: response.headers, timeToHeadersMs, json: () => bounded(() => response.json()) };
 }
