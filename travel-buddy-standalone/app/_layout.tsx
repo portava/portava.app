@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState, type PropsWithChildren } from 'react'
 import { Stack, router, usePathname, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Sentry from '@sentry/react-native';
+import Constants from 'expo-constants';
 import { redactCrashBreadcrumb, redactCrashEvent } from '../src/lib/crashInputPrivacy.ts';
+import { sentryRelease } from '../src/lib/sentryRelease.ts';
 // Register the geofence background task at module root — must be imported
 // before any call to Location.startGeofencingAsync.
 import '../src/tasks/geofenceExitTask';
@@ -13,7 +15,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Platform, Linking, AppState } from 'react-native';
 
 // Initialize Sentry as early as possible — before any component tree mounts —
-// so that native crashes and JS errors during startup are captured.
+// so that JS errors during startup are captured. Native crashes are not: see
+// enableNative below.
 // EXPO_PUBLIC_SENTRY_DSN must be set in the EAS / Replit environment secrets.
 // When the DSN is absent (e.g. local dev without the secret) Sentry is a no-op.
 const startupSentryDsn = sentryDsnFor(process.env.EXPO_PUBLIC_DEPLOYMENT_ENV, process.env.EXPO_PUBLIC_SENTRY_DSN);
@@ -29,6 +32,14 @@ if (startupSentryDsn) Sentry.init({
   beforeBreadcrumb: redactCrashBreadcrumb,
   beforeSend: redactCrashEvent,
   beforeSendTransaction: redactCrashEvent,
+  // The SDK starts its iOS and Android side without the three hooks above, so
+  // native crashes and native HTTP breadcrumbs (which hold request addresses)
+  // would be sent unredacted. Android offers no option to turn those
+  // breadcrumbs off. Keep native collection off unless equivalent native
+  // filters are installed on both platforms.
+  enableNative: false,
+  // With the native side off, the SDK cannot look the version up itself.
+  ...sentryRelease(Constants, Platform.OS),
 });
 
 // Warn loudly in non-dev builds when the DSN is missing so the misconfiguration
