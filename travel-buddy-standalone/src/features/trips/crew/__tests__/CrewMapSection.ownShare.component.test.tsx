@@ -1,4 +1,5 @@
 import React from 'react';
+import { getCrewMap } from '../tripCrewLocation.ts';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { CrewMapSection } from '../CrewMapSection.tsx';
 
@@ -45,6 +46,10 @@ beforeEach(() => {
     const route = options.method + ' ' + String(path).split('/crew/')[1];
     calls.push(route);
     const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    if (route === 'undefined map') return { ok: true, json: async () => ({
+      members: [{ userId: 'a', areaLabel: 'Cebu City', liveShareActive: true, expiresAt, exactCoords: { lat: 10.3, lng: 123.9 } }],
+      totalCount: 1, featureEnabled: true,
+    }) };
     const session = { userId: 'alice', sessionId: 'share', expiresAt, allowedMemberIds: ['a'] };
     const answer = (data: unknown, status = 200) => ({ ok: status === 200, status, json: async () => data });
     if (route === 'undefined live-shares') return answer({ liveShares: active ? [session] : [] });
@@ -86,4 +91,9 @@ it('a failed preference read cannot invent privacy settings or prevent stopping 
   expect(await screen.findByText(/Could not load location settings/)).toBeTruthy();
   expect(screen.queryByLabelText('Ghost Mode')).toBeNull();
   expect(screen.getByText('Stop sharing')).toBeTruthy();
+});
+
+it('drops a legacy server pin before the map or crew list can retain it', async () => {
+  const result = await getCrewMap('trip');
+  expect(result.ok && result.data.members[0]).toMatchObject({ areaLabel: 'Cebu City', exactCoords: null });
 });

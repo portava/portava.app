@@ -13608,8 +13608,8 @@ own (T215's example: Nearby).
   the column is absent does it write the pre-3753 row
   (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:132#isPurposeColumnAbsent(error)`).
 - **Readers.**
-  - `getCrewMap` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:450#const purposeAdmitted`)
-  - `getViewerOwnPresence` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:700#const ownShares`)
+  - `getCrewMap` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:430#const purposeAdmitted`)
+  - `getViewerOwnPresence` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:677#const ownShares`)
   - `getActiveLiveShares` (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:237#admitted = await admitSharesForPurpose`)
   - the conversation capability's INPUT 8
     (`artifacts/api-server/src/domain/telegraph/policies/conversationCapabilityPolicy.ts:278#admitSharesForPurpose(sc`)

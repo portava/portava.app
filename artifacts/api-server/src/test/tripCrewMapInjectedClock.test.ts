@@ -143,10 +143,8 @@ describe("getCrewMap answers about the instant it is given (second-clock guard)"
       sharer!.liveShareActive, true,
       "the grant runs until 30 minutes after the asked-about instant; reading the wall clock instead calls it expired",
     );
-    assert.ok(
-      sharer!.exactCoords,
-      "an active 'nearby' grant is the only way a card carries exact coordinates; the wall clock withheld them",
-    );
+    assert.equal(sharer!.statusLabel, "live_sharing_active");
+    assert.equal(sharer!.exactCoords, null);
   });
 
   it("the position's freshness is judged on the asked-about instant, not on today", async () => {
@@ -180,7 +178,7 @@ describe("getCrewMap answers about the instant it is given (second-clock guard)"
     const map = await getCrewMap(db, TRIP_ID, VIEWER);
     const sharer = map.members.find((m) => m.userId === SHARER)!;
     assert.equal(sharer.liveShareActive, true);
-    assert.ok(sharer.exactCoords);
+    assert.equal(sharer.exactCoords, null);
   });
 });
 

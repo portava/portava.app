@@ -450,7 +450,8 @@ describe("C. the production revocation points reach the store", () => {
     admitCrewPresence(buildCrewCard(raw, NOW), raw, NOW, TRIP);
     admitCrewPresence(buildCrewCard(raw, NOW), raw, NOW, TRIP2);
     const crew = (trip: string) => presenceFusion.read("trip_crew_location_sessions", raw.userId, aud("precise", { kind: "trip_crew", id: trip }), NOW);
-    assert.ok(crew(TRIP)?.position, "the premise: a precise crew estimate is retained");
+    assert.ok(crew(TRIP), "the crew estimate exists before withdrawal");
+    assert.equal(crew(TRIP)?.position, null, "the retained estimate has no precise point");
 
     const db = fakeDb({ trip_crew_location_sessions: [{ id: "s1", trip_id: TRIP, user_id: raw.userId, status: "active" }] });
     const r = await stopLiveShare(db as any, TRIP, raw.userId);

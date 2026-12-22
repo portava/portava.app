@@ -5122,7 +5122,7 @@ nor §20 examined, and it would also be wrong on the merits.
 scope: `` `${RETENTION_KEY_SEP}${estimate.subjectKey}` `` (line 735 of `store.ts` as it stood at `2387bc306`; §25 changed it).
 The subject is the ACCOUNT for all three fusable sources —
 `` `artifacts/api-server/src/lib/locateFriendsSession.ts:915#subjectKey: memberId,` ``,
-`` `artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:181#subjectKey: raw.userId,` ``,
+`` `artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:170#subjectKey: raw.userId,` ``,
 and `circlePresenceEstimate` uses `profile.userId` — across every session,
 trip and circle that person is in. `resolve` selects on linkage
 (`` `artifacts/api-server/src/presence/fusion/store.ts:808#if (hit.linkage !== "account_scoped") continue;` ``),
@@ -5325,7 +5325,7 @@ weaker one.
 |---|---|---|
 | `locate_friends_session` | `{ locate_session, sessionId }` — `ProjectMemberInput` gains `sessionId`; the session IS the consent. | `` `artifacts/api-server/src/lib/locateFriendsSession.ts:917#scope: locateSessionScope(sessionId),` `` |
 | `circle_presence` | `{ circle, "trip:<id>" \| "event:<id>" }` — `circlePresenceEstimate` and `shapePresence` take the context; both route call sites pass the one they already had. | `` `artifacts/api-server/src/lib/circleResponseShaper.ts:209#scope: circleConsentScope(context.type, context.id),` ``; `` `artifacts/api-server/src/presence/fusion/sources.ts:147#export function circleConsentScope(` `` |
-| `trip_crew_location_sessions` | `{ trip_crew, tripId }` — `admitCrewPresence` takes the trip; `getCrewMap` passes it. The per-viewer `allowed_member_ids` grant stays a CEILING, folded at admit. | `` `artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:183#scope: { kind: "trip_crew", id: tripId },` `` |
+| `trip_crew_location_sessions` | `{ trip_crew, tripId }` — `admitCrewPresence` takes the trip; `getCrewMap` passes it. The per-viewer `allowed_member_ids` grant stays a CEILING, folded at admit. | `` `artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:172#scope: { kind: "trip_crew", id: tripId },` `` |
 | `map_social_presence` | `{ map_public, kind }` — one per map kind. Source-scoped subjects are never fused, so this scope makes the claim well-formed and revocable rather than unlocking a cross-source read. | `` `artifacts/api-server/src/lib/mapAggregation.ts:561#scope: mapPublicScope(kind),` ``; `` `artifacts/api-server/src/presence/fusion/sources.ts:294#export function mapPublicScope(` `` |
 
 §16.2's count stands: four writers, all through `admit`, and a fifth admit
@@ -5344,7 +5344,7 @@ from the surface rather than from a test."* Plus §18.6's audience conjunct and
 |---|---|
 | a production consumer calls `resolve` | `fuseMemberView`, called by `readSessionForViewer` for every member of a Locate session: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1086#const fused = presenceFusion.resolve(memberId, "locate_friends_session", audience, nowMs);` ``; `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1488#return fuseMemberView(own, id, sessionId, { ceiling: sessionCeiling, scopes }, nowMs);` `` |
 | the surface's output is derived from the fused estimate | When the winner is another source, the `MemberView` is rendered FROM it — rung, §10 state, age, `live`, and a new `fusedFrom` field naming the source: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1118#fusedFrom: fused.source,` ``. When the winner is this session's own entry, the current projection answers, never the store's retained copy: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1088#if (fused.source === "locate_friends_session") {` ``. |
-| a test asserts the resolver is reached from the surface | `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:671#describe("E. readSessionForViewer fuses a Circle estimate only through Circle's own guard, per member"` `` — the first case reads through the real `readSessionForViewer` with a fake database and a fake guard and asserts `fusedFrom: "circle_presence"`; deleting the `fuseMemberView` call reds two cases (§25.4). |
+| a test asserts the resolver is reached from the surface | `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:672#describe("E. readSessionForViewer fuses a Circle estimate only through Circle's own guard, per member"` `` — the first case reads through the real `readSessionForViewer` with a fake database and a fake guard and asserts `fusedFrom: "circle_presence"`; deleting the `fuseMemberView` call reds two cases (§25.4). |
 | §18.6 — the viewer's rung | The audience ceiling is the SESSION's ceiling, folded with the estimate's own bound; both only tighten. |
 | §24.3 — the viewer's MEMBERSHIP in the other source's audience | The circle scope is granted PER MEMBER, PER READ, only when Circle's own `canViewCirclePresenceBatch` allows THIS viewer to see THAT member in THAT context — kill switch, both memberships, bans, blocks, global and per-context pause, consent version, visibility mode — AND the row it read admits through `circlePresenceEstimate` now: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1021#circlePresenceBatch: canViewCirclePresenceBatch,` ``; `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1058#return fresh === null ? null : circleConsentScope(circle.type, circle.id);` ``. A guard that throws or answers `unavailable` grants nobody anything: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1465#circleAccess = await deps.circlePresenceBatch(db, viewerId, otherIds, circle.type, circle.id);` ``. Gate (5) still governs: with the §24 policy unreadable the fused step is not taken at all: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1461#const circle = zones === null ? null : circleContextOf(session);` ``. |
 
@@ -5354,7 +5354,7 @@ decision, unchanged). A pause handled by another server instance revokes THAT
 instance's copy and not this one's, and a copy lives up to 60 minutes. So the
 fused read does not trust a retained circle estimate: it re-derives from the
 row Circle's guard just read and admits it fresh under the scope, and a
-retained copy with no current row behind it is NOT served — `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:732#test("MULTI-PROCESS: a retained copy with no current row behind it is NOT served` ``.
+retained copy with no current row behind it is NOT served — `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:733#test("MULTI-PROCESS: a retained copy with no current row behind it is NOT served` ``.
 The in-store `revoke*` calls are defence in depth for the instance that
 handled the revocation. This is what makes the read correct across instances,
 and it is why "the store was revoked" is not the whole of §25.4's proof.
@@ -5387,7 +5387,7 @@ old and would have DOWNGRADED a live precise position to a coordinate-less
 
 The §24.3 scenario now resolves to the live sighting — `` `artifacts/api-server/src/test/presenceFusionStore.test.ts:231#test("one subject seen by two SAME-CLASS sources resolves to the CURRENT position` `` — and
 the case that ISOLATES rule 1 from rule 2 (a live `nearby` beating a stale
-`precise`, and losing to it while both are live) is `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:486#describe("D. how observations of different quality and freshness compete"` ``. Both were seen
+`precise`, and losing to it while both are live) is `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:487#describe("D. how observations of different quality and freshness compete"` ``. Both were seen
 red: deleting rule 1 reds 2 cases, deleting rule 2 reds 3.
 
 ### §25.4 Cross-audience denial and revocation — the proofs, and what turned them red

@@ -60,7 +60,7 @@ describe("the crew card carries §10.1's fields and never draws a stale position
     const card = buildCrewCard(sharer(), NOW);
     assert.equal(card.source, "gps"); assert.equal(card.confidence, "HIGH");
     assert.equal(card.freshnessClass, "LIVE"); assert.equal(card.observedAt, ago(60_000));
-    assert.deepEqual(card.exactCoords, { lat: 10.3157, lng: 123.8854 });
+    assert.equal(card.areaLabel, "IT Park, Cebu City"); assert.equal(card.exactCoords, null);
   });
   it("under an active grant, a LAST_KNOWN position withholds exact coordinates, says LAST_KNOWN, and counts the attempt", () => {
     const card = buildCrewCard(sharer({ lastKnownAt: ago(2 * 3_600_000) }), NOW);

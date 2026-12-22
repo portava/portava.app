@@ -458,7 +458,7 @@ function liveSharingState(over: Partial<FakeState> = {}): FakeState {
 }
 
 describe("C. GET /crew/map — an unreadable privacy table is not a permissive one", () => {
-  it("C1. CONTROL — with hotel blur OFF and everything readable, exact coords ARE served", async () => {
+  it("C1. CONTROL — with hotel blur OFF and everything readable, an approximate share still withholds the point", async () => {
     setClients(liveSharingState({
       locationPreferences: [{ user_id: ACCEPTED_ID, hotel_blur_enabled: false }],
     }));
@@ -467,7 +467,8 @@ describe("C. GET /crew/map — an unreadable privacy table is not a permissive o
     const card = r.body.members.find((m: any) => m.userId === ACCEPTED_ID);
     assert.ok(card, "member card missing");
     assert.equal(card.statusLabel, "live_sharing_active");
-    assert.deepEqual(card.exactCoords, { lat: 10.3273, lng: 123.9057 });
+    assert.equal(card.liveShareActive, true);
+    assert.equal(card.exactCoords, null);
   });
 
   it("C2. CONTROL — with hotel blur ON, exact coords are withheld", async () => {

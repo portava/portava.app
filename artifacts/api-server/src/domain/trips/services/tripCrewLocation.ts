@@ -5,8 +5,8 @@
  * translate raw crew data into safe display labels.
  *
  * PRIVACY CONTRACT:
- *   - Exact lat/lng are ONLY included when the viewer has an active live-share
- *     grant from that member AND the member has not enabled hotel/home blur.
+ *   - All current live-share choices disclose at most an area. Disabling
+ *     hotel/home blur never grants permission to show an exact point.
  *     "Active" is enforced here, against the `now` passed in: a grant whose
  *     `expiresAt` has passed — or cannot be parsed — releases nothing. The
  *     caller filtering expired rows in SQL is defence in depth, not the check.
@@ -61,7 +61,7 @@ export interface RawMemberLocation {
     source?: string | null;
     /** `user_location_state.accuracy_meters`. §10.1 `confidence`, banded by domain/trips/policies/tripPresenceFreshness.ts. */
     accuracyMeters?: number | null;
-    /** Exact coordinates — only populated when caller has active live-share access */
+    /** Legacy inputs ignored by all current crew grants */
     lat?: number | null;
     lng?: number | null;
   } | null;
@@ -112,8 +112,7 @@ export interface CrewMemberCard {
   /** Human-readable area label e.g. "IT Park, Cebu City" — null when hidden */
   areaLabel: string | null;
   /**
-   * Exact coordinates — only present when viewer has active live-share access
-   * from this member and hotel/home blur is not enabled.
+   * Legacy wire field. None of the current crew choices permits an exact point.
    */
   exactCoords?: { lat: number; lng: number } | null;
   planCheckInStatus: string | null;
@@ -148,12 +147,8 @@ export interface CrewMemberCard {
 /**
  * Transforms raw member data into a privacy-safe CrewMemberCard.
  *
- * Exact coordinates (exactCoords) are ONLY included when:
- *   1. The viewer has an active live-share grant from this member (raw.liveShare != null), AND
- *   2. The member has not enabled hotel/home blur (raw.hotelBlurEnabled != true), AND
- *   3. raw.locationState.lat and .lng are populated (passed in by the service).
- *
- * In all other cases exactCoords is absent/null.
+ * The three live-share levels permit area labels only. Visibility, freshness
+ * and duration are independent. A current fix does not authorize a map pin.
  */
 export function buildCrewCard(
   raw: RawMemberLocation,
@@ -246,20 +241,13 @@ export function buildCrewCard(
   if (raw.liveShare && grantIsActive) {
     const areaLabel = resolveAreaLabel(raw.locationState, raw.liveShare.visibilityLevel);
 
-    // Include exact coords only when hotel blur is disabled, coords are
-    // available, AND the position is one we can vouch for as current. An exact
-    // coordinate is the strongest possible claim that someone is somewhere
-    // RIGHT NOW; publishing a three-day-old one as a live-share pin is the
-    // §10.2 violation in its most acute form. The live share itself stays
-    // active (liveShareActive: true) because the GRANT has not expired — checked
-    // above, not assumed — what is stale is the position, and those are
-    // different facts.
+    // Freshness still controls the status and stale-position metric.
     const exactCoords = positionIsCurrent ? resolveExactCoords(raw) : null;
     // §21.1 stale_presence_render_attempt_total: an active GRANT over a
     // LAST_KNOWN or expired position is exactly the case §10.2 forbids
     // drawing as current. Counted where it is refused, so the regression the
     // metric exists for is measurable (census-trips TR399).
-    if (!positionIsCurrent && presence.observedAt !== null && resolveExactCoords(raw) !== null) {
+    if (!positionIsCurrent && presence.observedAt !== null) {
       incrementTripMetric("stale_presence_render_attempt_total", { reason: "live_share_grant_over_last_known_position" });
     }
 
@@ -312,20 +300,14 @@ export function buildCrewCard(
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /**
- * Returns exact coords for a live-share card — only when:
- *   - liveShare is active, AND
- *   - hotel blur is NOT enabled, AND
- *   - lat + lng are actually available in locationState.
+ * Compatibility entry point for canSeePreciseLocation. City, neighborhood
+ * and nearby share only an area. Never infer consent from disabled blur,
+ * an unrecognized level or a legacy grant.
  */
 export function resolveExactCoords(
-  raw: RawMemberLocation,
+  _raw: RawMemberLocation,
 ): { lat: number; lng: number } | null {
-  if (!raw.liveShare) return null;
-  if (raw.hotelBlurEnabled) return null;
-  const lat = raw.locationState?.lat;
-  const lng = raw.locationState?.lng;
-  if (lat == null || lng == null) return null;
-  return { lat, lng };
+  return null;
 }
 
 type BlurLevel = "city_only" | "neighborhood" | "nearby";
@@ -347,7 +329,7 @@ function resolveAreaLabel(
   level: BlurLevel,
 ): string | null {
   if (!loc) return null;
-  if (level === "city_only") {
+  if (level !== "neighborhood" && level !== "nearby") {
     return loc.city ?? null;
   }
   if (level === "neighborhood") {

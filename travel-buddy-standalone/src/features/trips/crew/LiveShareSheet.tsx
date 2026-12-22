@@ -106,7 +106,7 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
         </View>
 
         <Text style={s.note}>
-          Selected crew members may see your exact position on the trip map during a live share. The options below control the area label.
+          Choose the area label selected crew members can see and when sharing ends.
         </Text>
 
         {/* Duration picker */}

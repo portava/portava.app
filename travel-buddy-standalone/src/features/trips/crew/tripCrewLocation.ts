@@ -120,7 +120,12 @@ async function apiFetch<T>(
 // ── Crew map ──────────────────────────────────────────────────────────────────
 
 export async function getCrewMap(tripId: string, signal?: AbortSignal) {
-  return apiFetch<CrewMapResponse>(`/api/trips/${tripId}/crew/map`, { signal });
+  const result = await apiFetch<CrewMapResponse>(`/api/trips/${tripId}/crew/map`, { signal });
+  if (!result.ok) return result;
+  if (!Array.isArray(result.data?.members)) return { ok: false as const, error: 'Could not verify crew locations.' };
+  // Older servers returned a pin for approximate shares. None of the current
+  // choices authorizes displaying or retaining a point.
+  return { ...result, data: { ...result.data, members: result.data.members.map(member => ({ ...member, exactCoords: null })) } };
 }
 
 // ── Preferences ───────────────────────────────────────────────────────────────

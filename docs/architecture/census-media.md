@@ -9402,7 +9402,7 @@ the code, not the census sentence.
      "a photo is evidence, not a claim"
      (`artifacts/api-server/src/routes/mapObservations.ts:371#a photo is evidence, not a claim`).
      The client now wires the prompt
-     (`travel-buddy-standalone/app/map/index.tsx:3055#onRequestMedia={requestContributionMedia}`).
+     (`travel-buddy-standalone/app/map/index.tsx:3058#onRequestMedia={requestContributionMedia}`).
      Two flags gate it, `map_contributions_enabled` and
      `intel_capture_quick_signal`, plus intel consent
      (`artifacts/api-server/src/lib/intelEvidenceCapture.ts:210#if (!(await hasValidIntelConsent(sc, actorId))) return reject("consent_required");`).

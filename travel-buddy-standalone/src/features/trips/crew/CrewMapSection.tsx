@@ -102,7 +102,7 @@ function DensityMap({ members }: { members: CrewMemberCardType[] }) {
 
       <View style={dm.noteRow}>
         <Info size={11} color={color.mute} />
-        <Text style={dm.note}>These bubbles show approximate areas. Live shares may also show a pin on the trip map.</Text>
+        <Text style={dm.note}>These bubbles show approximate areas.</Text>
       </View>
     </View>
   );

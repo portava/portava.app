@@ -273,7 +273,7 @@ describe("getCrewMap: only a crew live-share grant discloses the sharer", () => 
     const map = await getCrewMap(fake(crew(CREW_LIVE_SHARE_PURPOSE)), TRIP_ID, VIEWER, NOW);
     const s = map.members.find((m) => m.userId === SHARER)!;
     assert.equal(s.liveShareActive, true);
-    assert.ok(s.exactCoords);
+    assert.equal(s.exactCoords, null);
   });
   it("a grant made for ANOTHER purpose is not a crew-map grant: no live share, no coordinates", async () => {
     const map = await getCrewMap(fake(crew(OTHER)), TRIP_ID, VIEWER, NOW);
