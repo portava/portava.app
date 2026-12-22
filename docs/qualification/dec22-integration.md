@@ -52,3 +52,19 @@ The release through `26a0c7908` includes the changes from `028639461`, `04bbd3b0
 The alert worker now follows the delivery history past a full page of interim attempts. The K3 test puts 51 pending records before a delivered result. Concurrent early claims keep one worker responsible. An accepted push can still be delivered twice if the worker dies before recording acceptance. A producer interrupted before storing its notice still needs caller recovery.
 
 The changed API suites passed 341 tests, with the remaining offline media SQL test passing separately under PGlite. After the pagination change the two notification suites passed 91 tests. Three mobile suites passed 121 tests. Both typechecks passed. The 153 schema, capability and deletion receipt tests passed separately on the release and the PR 827 rehearsal. These checks use synthetic data. Hosted storage behavior, real devices, the historical Layover cohort and live database convergence remain unverified.
+
+## December 22 follow-up through 2a6c33b81
+
+The [six-suite comparison](https://github.com/portava/portava.app/actions/runs/51013637843) passed on `907bc8da0`. Across the three histories, each release job passed 4,272 tests and each PR 827 job passed 26. These counts include repeated tests. The two mixed PR 827 runs used the adjusted fixtures. The comparison predates the revised payment proposal.
+
+The release includes one copy of the identical menu changes from `be2eb21ea` and `f5ef99dc3`. Six mounted suites passed 121 tests. Confirm the title focus and timing of spoken results on physical devices. The account deletion corrections from `563a95ffb` and historical Layover tooling from `dd5986572` passed a combined 207 API tests and 43 mobile admin tests. All 19 engine source digests matched their registered Git revisions. Eleven compatibility adapters still require independent review, and no authorized historical decisions were used. The API typecheck and documentation check passed.
+
+## Revised payment proposal in isolation
+
+The local PostgreSQL 17 rehearsal used the proposed 4395 with SHA-256 `514afd683e13ca7041ee4af65d1ac0a956be46a7225eb79273e43c607371ce77`. This proposal remains outside the published migration plan. The local environment lacks vector and cron support and ran without the hosted fixture.
+
+A logical restore preserved all 1,072 receipts and matched all 15 populated tables checked, including the ledger. Thirteen constraint and four trigger definitions differed in text. A fresh PostgreSQL template clone matched all 25,503 catalog entries and those tables exactly. Neither exercise verifies a hosted backup.
+
+The first local harness omitted the planner's skip receipt for 4383. The verifier stopped as expected. A fresh clone used the planner's skip record and applied the 83 ordered files with matching checksums. The resulting 1,156 receipts include one skip. The verifier returned zero stops and one review for withheld SELECT on ranking_debug_samples. The trial fee flag stayed off. Migration 4395 added 121 catalog facts and changed three. Fresh full PostgreSQL 16 and 17 CI comparisons remain required.
+
+On another disposable clone, the preflight and rollback from `9648108fb` both refused to remove 4395 under 4403. The account deletion check still worked after refusal. Removing 4403 before 4395 and reinstalling in reverse order restored the check. Hosted deployment remains on hold.

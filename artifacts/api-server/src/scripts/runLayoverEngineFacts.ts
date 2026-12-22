@@ -13,13 +13,19 @@
  *
  *   node --import tsx/esm src/scripts/runLayoverEngineFacts.ts replay --engine-root <dir> --rows <file> --out <file>
  *       That tree's `replayStoredComputation` over stored rows as written:
- *       same-version replay for its own rows, a refusal for anyone else's.
+ *       same-version replay for its own rows, a refusal for anyone else's. A
+ *       tree older than that function is replayed by layoverLegacyReplayAdapter:
+ *       its own arithmetic and ledger, with only the comparison supplied.
+ *
+ *   node --import tsx/esm src/scripts/runLayoverEngineFacts.ts describe --engine-root <dir> --out <file>
+ *       Which versions the tree declares and how it can replay. Decides nothing.
  *
  * Reads files, writes one file. No database, no network.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { adaptedReplay, legacyEngine } from "../services/layover/replay/layoverLegacyReplayAdapter.js";
 import { droppedFacts, sha256, stableJson, ENGINE_RUN_FORMAT, type EngineFacts, type EngineRun, type EngineRunRow } from "../services/layover/replay/layoverEngineRunFormat.js";
 
 
@@ -35,7 +41,7 @@ function fail(message: string): never {
 const mode = process.argv[2];
 const root = arg("--engine-root");
 const out = arg("--out");
-if (!root || !out || (mode !== "decide" && mode !== "replay")) fail("usage: decide|replay --engine-root <api-server dir> (--facts|--rows) <file> --out <file>");
+if (!root || !out || (mode !== "decide" && mode !== "replay" && mode !== "describe")) fail("usage: decide|replay|describe --engine-root <api-server dir> (--facts|--rows) <file> --out <file>");
 const engineRoot = path.resolve(root);
 const mod = async (rel: string) => {
   const file = path.join(engineRoot, "src/services/airport", rel);
@@ -45,15 +51,30 @@ const mod = async (rel: string) => {
 const feasibility = await mod("LayoverFeasibility.ts");
 const safety = await mod("LayoverSafetyEngine.ts");
 const ledger = await mod("layoverLedger.ts");
-const replay = await mod("layoverReplay.ts");
+const replay = existsSync(path.join(engineRoot, "src/services/airport/layoverReplay.ts")) ? await mod("layoverReplay.ts") : null;
 const engineVersion: string = safety.LAYOVER_ENGINE_VERSION;
 const feasibilityVersion: string = feasibility.LAYOVER_FEASIBILITY_VERSION;
 
+const native = typeof replay?.replayStoredComputations === "function";
+const legacy = native ? null : legacyEngine(safety, feasibility, ledger);
+const replayKind = native ? "native" : legacy ? "adapter" : null;
+
+if (mode === "describe") {
+  writeFileSync(out!, stableJson({ engineVersion, feasibilityVersion, replayKind }) + "\n");
+  process.exit(0);
+}
+
 if (mode === "replay") {
+  if (!replayKind) fail("this tree has no stored replay and lacks a part the adapter needs");
   const rowsFile = arg("--rows") ?? fail("--rows is required");
   const rows = JSON.parse(readFileSync(rowsFile, "utf8")) as unknown[];
-  const summary = replay.replayStoredComputations(rows);
-  writeFileSync(out!, stableJson({ engineRoot, engineVersion, feasibilityVersion, rowsSha256: sha256(stableJson(rows)), summary }) + "\n");
+  // Every recorded input, the instant included, is in the row. A clock read here would be an input nobody recorded.
+  const realClock = Date.now;
+  let clockReads = 0;
+  Date.now = () => { clockReads += 1; return realClock(); };
+  const summary = legacy ? adaptedReplay(legacy, rows as never) : replay.replayStoredComputations(rows);
+  Date.now = realClock;
+  writeFileSync(out!, stableJson({ engineRoot, engineVersion, feasibilityVersion, replayKind, clockReads, rowsSha256: sha256(stableJson(rows)), summary }) + "\n");
   console.log(`replay ${engineVersion}: read ${summary.read}, replayed ${summary.replayed}, matched ${summary.matched}, mismatched ${summary.mismatched}, refused ${summary.refused}`);
   process.exit(0);
 }

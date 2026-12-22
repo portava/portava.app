@@ -11,6 +11,8 @@
  *     [--expect-sessions N]                    (an owner export must state its rows and sha256)
  *     [--previous-engine <api-server dir>]     the engine to compare against, run in its own process
  *     [--candidate-engine <api-server dir>]    default: this tree
+ *     [--replay-engine <api-server dir>]…      a historical engine, run only to replay the rows it wrote. Repeatable, in any
+ *                                              order, at most one per engine version and record format
  *     [--accept <reviewed.json>]               [{ "row": "row:…", "outcome": "<sha256>", "reason" }] for changes a person
  *                                              has reviewed. `outcome` is printed beside each change and covers both
  *                                              decisions and both engine versions, so a review never outlives its result
@@ -20,6 +22,10 @@
  *                                              decision times and the export digest. Never inside the --report directory
  *     --require-replay-all                     mandatory for an owner export: every stored decision needs an engine that
  *                                              replays it. A row no supplied engine replays is a finding either way
+ *
+ *   node --import tsx/esm src/scripts/checkLayoverStoredReplay.ts preflight --export <frozen-cohort.json> [engines as above]
+ *       which engines the cohort needs, which are supplied, and how their rows
+ *       would count. Verifies the evidence, replays nothing, certifies nothing.
  *
  *   node --import tsx/esm src/scripts/checkLayoverStoredReplay.ts freeze --origin owner-export|synthetic-lab \
  *     --rows <rows.json> --counted-rows N --from <ISO> --to <ISO> \
@@ -36,7 +42,11 @@
  *      exit 2, nothing replayed.
  *   2. SAME-VERSION replay: each engine replays the rows as written
  *      (`replayStoredComputation`, in its own process); a row of other
- *      arithmetic is REFUSED and listed, never recomputed. The owner boundary:
+ *      arithmetic is REFUSED and listed, never recomputed. An engine answers for
+ *      a row only when both its version and its record format wrote it, and each
+ *      row is counted once. An engine tree older than stored replay goes through
+ *      layoverLegacyReplayAdapter: its own arithmetic, only the comparison added.
+ *      Which source each tree IS comes from its digest, not its version. The owner boundary:
  *      one owner per session, and the hashed inputs name the row's session.
  *   3. CROSS-VERSION comparison (only with --previous-engine): the facts each
  *      stored decision was made from are exported once, and BOTH engines
@@ -58,11 +68,14 @@
  *         refused, or the command could not run. Refusals name the problem and
  *         the row number, never a value from the file.
  *
+ * INTERRUPTED: both reports say INCOMPLETE from the first moment, so a run that
+ * was stopped, or an older report in the same directory, cannot read as a pass.
+ *
  * A synthetic cohort (`provenance.origin: synthetic-lab`) proves the tooling,
  * never history: the report says so on its first line.
  */
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -86,6 +99,8 @@ import {
   type EngineRun,
   type FrozenCohort,
 } from "../services/layover/replay/layoverStoredCohort.js";
+import { engineSource, sourcesOnDisk } from "../services/layover/replay/layoverEngineSource.js";
+import { HISTORICAL_ENGINES, ruleSetsOf, treatmentOf, type Treatment } from "../services/layover/replay/layoverHistoricalEngines.js";
 import { LAYOVER_ENGINE_VERSION } from "../services/airport/LayoverSafetyEngine.js";
 import { LAYOVER_FEASIBILITY_VERSION } from "../services/airport/LayoverFeasibility.js";
 
@@ -104,6 +119,9 @@ const num = (name: string) => {
   return Number(v);
 };
 
+/** Every value of a repeatable option. */
+const argsOf = (name: string) => process.argv.flatMap((a, i) => (a === name && process.argv[i + 1] !== undefined ? [process.argv[i + 1]!] : []));
+
 const lines: string[] = [], auditLines: string[] = [];
 /** One line in both reports. */
 const say = (s = "") => { lines.push(s); auditLines.push(s); };
@@ -112,8 +130,9 @@ const sayRestricted = (s: string) => { auditLines.push(s); };
 const json: Record<string, unknown> = { command: "check:layover-stored-replay" };
 /** What only the restricted audit report may hold. */
 const restricted: Record<string, unknown> = {};
-const reportDir = arg("--report");
-let auditDir = arg("--audit-report");
+const directory = (name: string) => { const d = arg(name); return d === null || d === "" || d.startsWith("--") ? null : d; };
+const reportDir = directory("--report");
+let auditDir = directory("--audit-report");
 /** Every finding, in the order it was found. The exit line names the first; none is lost. */
 const findings: string[] = [];
 const flag = (why: string) => { if (!findings.includes(why)) findings.push(why); };
@@ -121,11 +140,30 @@ const flag = (why: string) => { if (!findings.includes(why)) findings.push(why);
 function writeReport(dir: string, name: string, text: string, body: unknown): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const [ext, content] of [["txt", text], ["json", stableJson(body) + "\n"]] as const) {
-    const file = path.join(dir, `${name}.${ext}`);
-    writeFileSync(file, content, { mode: 0o600 });
-    chmodSync(file, 0o600); // an existing file keeps its old mode otherwise
+    // Whole or not at all: a reader never meets half a report.
+    const file = path.join(dir, `${name}.${ext}`), partial = `${file}.partial`;
+    writeFileSync(partial, content, { mode: 0o600 });
+    chmodSync(partial, 0o600); // an existing file keeps its old mode otherwise
+    renameSync(partial, file);
   }
 }
+
+/** Before anything is checked, both reports stop saying whatever an earlier run said. */
+function startReports(): void {
+  const why = "INCOMPLETE: this run has not finished, or was stopped. Nothing is verified.";
+  const body = { command: "check:layover-stored-replay", complete: false, certification: { eligible: false, blockedBy: ["the run did not finish"] }, exit: { code: null, why } };
+  try {
+    if (auditDir) writeReport(auditDir, "audit", `${why}\n`, { ...body, audience: "restricted" });
+    if (reportDir) writeReport(reportDir, "report", `${why}\n`, { ...body, audience: "shareable" });
+  } catch {
+    process.stderr.write("a report could not be written\n");
+    process.exit(2);
+  }
+}
+
+/** What stands between this result and certification, beyond the exit code. */
+const blockedBy: string[] = [];
+const block = (why: string) => { if (!blockedBy.includes(why)) blockedBy.push(why); };
 
 function finish(code: 0 | 1 | 2, why: string): never {
   if (findings.length) {
@@ -134,17 +172,24 @@ function finish(code: 0 | 1 | 2, why: string): never {
     for (const f of findings) say(`  ✗ ${f}`);
   }
   json.findings = findings;
+  json.complete = true;
+  if (!FREEZING) {
+    if (code !== 0) block(code === 1 ? "there are findings" : "the run was refused");
+    json.certification = { eligible: blockedBy.length === 0, blockedBy };
+    say();
+    say(blockedBy.length ? `certification: NOT ELIGIBLE — ${blockedBy.join("; ")}` : "certification: eligible for the gate owner's decision");
+  }
   say();
   say(`exit ${code}: ${why}`);
   json.exit = { code, why };
   const text = lines.join("\n") + "\n";
   process.stdout.write(text);
   try {
-    if (reportDir) writeReport(reportDir, "report", text, { ...json, audience: "shareable" });
     if (auditDir) {
       const note = "RESTRICTED AUDIT REPORT — holds exact decision times and the export digest. Share report.txt and report.json instead.";
       writeReport(auditDir, "audit", [note, ...auditLines].join("\n") + "\n", { ...json, audience: "restricted", restricted });
     }
+    if (reportDir) writeReport(reportDir, "report", text, { ...json, audience: "shareable" });
   } catch {
     process.stderr.write("a report could not be written\n");
     process.exit(2);
@@ -153,10 +198,11 @@ function finish(code: 0 | 1 | 2, why: string): never {
 }
 
 // ── options: a mistyped or valueless check must not read as a check that passed ──
-const FREEZING = process.argv[2] === "freeze";
+const FREEZING = process.argv[2] === "freeze", PREFLIGHT = process.argv[2] === "preflight";
+const REPEATABLE = "--replay-engine";
 const VALUE_OPTIONS = new Set(FREEZING
   ? ["--origin", "--rows", "--counted-rows", "--from", "--to", "--label", "--writer-revision", "--collected-at", "--out", "--report", "--audit-report"]
-  : ["--export", "--expect-rows", "--expect-sha256", "--expect-sessions", "--previous-engine", "--candidate-engine", "--accept", "--report", "--audit-report"]);
+  : ["--export", "--expect-rows", "--expect-sha256", "--expect-sessions", "--previous-engine", "--candidate-engine", REPEATABLE, ...(PREFLIGHT ? [] : ["--accept"]), "--report", "--audit-report"]);
 {
   if (reportDir && auditDir) {
     const inside = path.relative(path.resolve(reportDir), path.resolve(auditDir));
@@ -165,7 +211,8 @@ const VALUE_OPTIONS = new Set(FREEZING
       finish(2, "--audit-report must be outside the --report directory: the shared directory may not hold restricted evidence");
     }
   }
-  const given = process.argv.slice(FREEZING ? 3 : 2);
+  startReports();
+  const given = process.argv.slice(FREEZING || PREFLIGHT ? 3 : 2);
   if (given[0] === "--") given.shift(); // the package runner's separator
   const seen = new Set<string>();
   for (let i = 0; i < given.length; i += 1) {
@@ -173,7 +220,7 @@ const VALUE_OPTIONS = new Set(FREEZING
     const takesValue = VALUE_OPTIONS.has(name);
     // The unknown text itself is not echoed: it can be a value that lost its option.
     if (!takesValue && (FREEZING || name !== "--require-replay-all")) finish(2, `argument ${i + 1} is not an option of this command`);
-    if (seen.has(name)) finish(2, `${name} is given twice`);
+    if (seen.has(name) && name !== REPEATABLE) finish(2, `${name} is given twice`);
     seen.add(name);
     if (takesValue) {
       i += 1;
@@ -341,12 +388,14 @@ const synthetic = frozen.provenance.origin !== "owner-export";
 if (!synthetic && (arg("--expect-rows") === null || arg("--expect-sha256") === null)) {
   finish(2, "an owner export needs the producer's --expect-rows and --expect-sha256");
 }
-if (!synthetic && !process.argv.includes("--require-replay-all")) {
+if (!synthetic && !PREFLIGHT && !process.argv.includes("--require-replay-all")) {
   finish(2, "an owner export needs --require-replay-all: a missing engine blocks certification");
 }
 if (arg("--accept") && !arg("--previous-engine")) finish(2, "--accept reviews a comparison: it needs --previous-engine");
 say(`LAYOVER STORED REPLAY — ${synthetic ? "SYNTHETIC COHORT (tooling proof only, R-2 stays pending)" : "OWNER EXPORT"}`);
 json.synthetic = synthetic;
+if (synthetic) block("the cohort is synthetic");
+if (PREFLIGHT) block("a preflight replays nothing");
 json.provenance = { origin: frozen.provenance.origin };
 json.evidence = { rows: frozen.counts.rows, sessions: frozen.counts.sessions, owners: frozen.counts.owners, byEngineVersion: frozen.counts.byEngineVersion };
 Object.assign(restricted, {
@@ -366,21 +415,39 @@ const previousRoot = arg("--previous-engine") ? path.resolve(arg("--previous-eng
 const scratch = mkdtempSync(path.join(tmpdir(), "layover-stored-replay-"));
 process.once("exit", () => rmSync(scratch, { recursive: true, force: true }));
 
-function runner(mode: "decide" | "replay", root: string, input: string, out: string): unknown {
-  const r = spawnSync(process.execPath, ["--import", "tsx/esm", RUNNER, mode, "--engine-root", root, mode === "decide" ? "--facts" : "--rows", input, "--out", out], {
-    cwd: THIS_TREE, encoding: "utf8", env: { PATH: process.env["PATH"], TMPDIR: scratch, TSX_DISABLE_CACHE: "1", LOG_LEVEL: "silent" }, maxBuffer: 64 * 1024 * 1024,
+type Mode = "describe" | "decide" | "replay";
+const running = new Set<ChildProcess>();
+const stopAll = () => { for (const p of running) p.kill("SIGKILL"); };
+process.once("exit", stopAll);
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, () => { stopAll(); finish(2, "interrupted before it finished: nothing is verified"); });
+
+/** One engine tree in its own process. Any end but a clean one refuses the whole run. */
+async function runner(mode: Mode, root: string, input: string | null, out: string): Promise<unknown> {
+  const status = await new Promise<number | string | null>((done) => {
+    const p = spawn(process.execPath, ["--import", "tsx/esm", RUNNER, mode, "--engine-root", root, ...(input ? [mode === "decide" ? "--facts" : "--rows", input] : []), "--out", out], {
+      cwd: THIS_TREE, stdio: "ignore", env: { PATH: process.env["PATH"], TMPDIR: scratch, TSX_DISABLE_CACHE: "1", LOG_LEVEL: "silent" },
+    });
+    running.add(p);
+    const ended = (how: number | string | null) => { running.delete(p); done(how); };
+    p.once("error", () => ended("not started"));
+    p.once("close", (code, signal) => ended(code ?? signal));
   });
-  if (r.status !== 0 || !existsSync(out)) {
-    finish(2, `the ${mode} process failed (exit ${r.status})`);
-  }
+  if (status !== 0 || !existsSync(out)) finish(2, `the ${mode} process failed (exit ${status})`);
   try { return JSON.parse(readFileSync(out, "utf8")); }
   catch { finish(2, `the ${mode} process wrote no readable result`); }
+}
+/** At most two engines at once: each holds the whole cohort. */
+async function inPairs<T, R>(items: readonly T[], run: (item: T, i: number) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += 2) out.push(...await Promise.all(items.slice(i, i + 2).map((x, k) => run(x, i + k))));
+  return out;
 }
 
 const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === "object" && !Array.isArray(v);
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const isVersion = (v: unknown) => typeof v === "string" && VERSION.test(v);
 
+const REFUSALS = new Set(["ENGINE_VERSION_CHANGED", "RECORD_SHAPE_CHANGED", "INPUTS_UNUSABLE"]);
 /** The replay summary has the shape this command reads, answers the rows it was given, and its totals are its rows'. */
 function replayOutputOk(o: unknown, rowsSha256: string): o is ReplayOut {
   if (!isObject(o) || !isVersion(o.engineVersion) || !isVersion(o.feasibilityVersion) || o.rowsSha256 !== rowsSha256) return false;
@@ -388,8 +455,10 @@ function replayOutputOk(o: unknown, rowsSha256: string): o is ReplayOut {
   if (!isObject(s) || !Array.isArray(s.results) || !isObject(s.refusalsByReason)) return false;
   const count = { match: 0, mismatch: 0, refused: 0 };
   const reasons: Record<string, number> = {};
+  if (o.clockReads !== 0) return false; // the recorded instant is the only clock a replay may use
   for (const r of s.results) {
-    if (!isObject(r) || !Object.hasOwn(count, r.status) || !isTexts(r.mismatchedFields)) return false;
+    if (!isObject(r) || !Object.hasOwn(count, r.status) || !isTexts(r.mismatchedFields) || !r.mismatchedFields.every((f) => /^[a-z_]{1,40}$/.test(f))) return false;
+    if (r.refusal !== null && !REFUSALS.has(r.refusal)) return false;
     if ((r.status === "mismatch") !== (r.mismatchedFields.length > 0)) return false;
     if ((r.status === "refused") !== (typeof r.refusal === "string")) return false;
     count[r.status as keyof typeof count] += 1;
@@ -424,39 +493,125 @@ const owner = replayCohort(rows, null);
 const rowsFile = path.join(scratch, "rows.json");
 writeFileSync(rowsFile, stableJson(rows) + "\n");
 const rowsSha256 = sha256(stableJson(rows));
-type ReplayOut = { engineVersion: string; feasibilityVersion: string; summary: { read: number; replayed: number; matched: number; mismatched: number; refused: number; refusalsByReason: Record<string, number>; results: Array<{ sessionId: string; snapshotId: string; status: string; refusal: string | null; mismatchedFields: string[] }> } };
-const replays: Array<{ role: string; out: ReplayOut }> = [];
-replays.push({ role: "candidate", out: runner("replay", candidateRoot, rowsFile, path.join(scratch, "replay-candidate.json")) as ReplayOut });
-if (previousRoot) replays.push({ role: "previous", out: runner("replay", previousRoot, rowsFile, path.join(scratch, "replay-previous.json")) as ReplayOut });
+type ReplayOut = { replayKind: unknown; engineVersion: string; feasibilityVersion: string; summary: { read: number; replayed: number; matched: number; mismatched: number; refused: number; refusalsByReason: Record<string, number>; results: Array<{ sessionId: string; snapshotId: string; status: string; refusal: string | null; mismatchedFields: string[] }> } };
+
+// ── which engines the cohort needs, and which are here ───────────────────────
+interface Engine { role: string; root: string; engineVersion: string; feasibilityVersion: string; replayKind: "native" | "adapter"; source: string | null; treatment: Treatment | "this_tree" }
+const pairOf = (engineVersion: string, feasibilityVersion: string) => `${engineVersion} / ${feasibilityVersion}`;
+const enginePair = (e: { engineVersion: string; feasibilityVersion: string }) => pairOf(e.engineVersion, e.feasibilityVersion);
+const rowPairs = rows.map((r) => pairOf(r.engine_version, r.feasibility_version));
+const asked = [
+  { role: "candidate", root: candidateRoot },
+  ...(previousRoot ? [{ role: "previous", root: previousRoot }] : []),
+  ...argsOf(REPEATABLE).map((root) => ({ role: "historical", root: path.resolve(root) })),
+];
+const engines: Engine[] = await inPairs(asked, async ({ role, root }, i) => {
+  // The running tree is already loaded here, so it needs no process to say which engine it is.
+  const d = root === THIS_TREE ? { engineVersion: LAYOVER_ENGINE_VERSION, feasibilityVersion: LAYOVER_FEASIBILITY_VERSION, replayKind: "native" }
+    : await runner("describe", root, null, path.join(scratch, `describe-${i}.json`));
+  if (!isObject(d) || !isVersion(d.engineVersion) || !isVersion(d.feasibilityVersion)) finish(2, "an engine tree does not declare its versions");
+  if (d.replayKind !== "native" && d.replayKind !== "adapter") finish(2, `engine ${pairOf(d.engineVersion, d.feasibilityVersion)} cannot replay stored rows: it has no stored replay and no ledger to compare with`);
+  const source = (await engineSource(sourcesOnDisk(root)))?.digest ?? null;
+  const e = { role, root, engineVersion: d.engineVersion as string, feasibilityVersion: d.feasibilityVersion as string, replayKind: d.replayKind as Engine["replayKind"], source };
+  return { ...e, treatment: root === THIS_TREE ? "this_tree" as const : treatmentOf({ ...e, replay: e.replayKind }) };
+});
+// The order of the options is not evidence: historical engines are taken in version order, and two that answer for
+// the same rows are refused, because choosing between them would be choosing the result.
+const byPair = (a: Engine, b: Engine) => (enginePair(a) < enginePair(b) ? -1 : enginePair(a) > enginePair(b) ? 1 : 0);
+const primary = engines.filter((e) => e.role !== "historical");
+const historical = engines.filter((e) => e.role === "historical").sort(byPair);
+for (const h of historical) {
+  const rival = engines.find((e) => e !== h && enginePair(e) === enginePair(h));
+  if (rival) finish(2, `engine ${enginePair(h)} is registered twice, ${rival.source !== null && rival.source === h.source ? "from the same source" : "from two different sources"}: supply one engine per version and record format`);
+}
+engines.splice(0, engines.length, ...primary, ...historical);
+const TREATMENTS: Record<Engine["treatment"], string> = {
+  this_tree: "the running tree",
+  native: "native replay, verified source",
+  verified_adapter: "compatibility adapter, verified and independently reviewed",
+  adapter_unreviewed: "compatibility adapter, awaiting independent review",
+  unverified_source: "source not in the verified register",
+};
+const required = [...new Set(rowPairs)].sort().map((pair) => {
+  const mine = rows.filter((_, i) => rowPairs[i] === pair);
+  const { engine_version, feasibility_version } = mine[0]!;
+  return {
+    pair, engineVersion: engine_version, feasibilityVersion: feasibility_version, rows: mine.length, sessions: new Set(mine.map((r) => r.session_id)).size,
+    supplied: engines.filter((e) => enginePair(e) === pair), ruleSets: ruleSetsOf(engine_version, feasibility_version),
+    known: HISTORICAL_ENGINES.filter((e) => enginePair(e) === pair),
+  };
+});
+say();
+say("ENGINES REQUIRED (by the version and record format that wrote each row)");
+for (const q of required) {
+  say(`  ${q.pair}: ${q.rows} row(s) in ${q.sessions} session(s) — ${q.supplied.length ? q.supplied.map((e) => `${e.role}: ${TREATMENTS[e.treatment]}`).join("; ") : "MISSING"}`);
+  if (!q.supplied.length) say(`      ${q.known.length ? `released at ${q.known.map((k) => `${k.commit} (${k.replay}${q.ruleSets > 1 ? `, rule set ${k.ruleSet}` : ""})`).join(", ")}` : "no released engine with a stored-decision writer is known for this pair: it cannot be replayed faithfully"}`);
+  if (q.ruleSets > 1) say(`      ! ${q.ruleSets} rule sets were released under this pair, and a stored row does not say which wrote it. A row of the other rule set can only mismatch here.`);
+}
+const idle = engines.filter((e) => !rowPairs.includes(enginePair(e)));
+for (const e of idle) say(`  ${enginePair(e)}: supplied (${e.role}), wrote no row of this cohort`);
+json.engines = {
+  required: required.map((q) => ({ engineVersion: q.engineVersion, feasibilityVersion: q.feasibilityVersion, rows: q.rows, sessions: q.sessions, supplied: q.supplied.length > 0, releasedRuleSets: q.ruleSets, releasedAt: q.known.map((k) => ({ commit: k.commit, replay: k.replay, ruleSet: k.ruleSet })) })),
+  supplied: engines.map((e) => ({ role: e.role, engineVersion: e.engineVersion, feasibilityVersion: e.feasibilityVersion, replay: e.replayKind, treatment: e.treatment, sourceSha256: e.source, rows: rowPairs.filter((p) => p === enginePair(e)).length })),
+};
+const missing = required.filter((q) => !q.supplied.length);
+for (const q of required) for (const e of q.supplied) {
+  if (e.treatment !== "adapter_unreviewed" && e.treatment !== "unverified_source") continue;
+  const why = `${q.rows} row(s) of ${q.pair} rest on ${e.treatment === "adapter_unreviewed" ? "a compatibility adapter awaiting independent review" : "an engine source that is not in the verified register"} (${e.role})`;
+  block(why);
+  if (!synthetic) flag(why);
+}
+if (PREFLIGHT) {
+  if (missing.length) flag(`${missing.reduce((n, q) => n + q.rows, 0)} row(s) need ${missing.length} engine(s) that were not supplied`);
+  if (findings.length) finish(1, findings[0]!);
+  finish(0, "every required engine is supplied; nothing was replayed");
+}
+
+const replayed: Array<{ role: string; engine: Engine; out: ReplayOut }> = (await inPairs(engines, (e, i) => runner("replay", e.root, rowsFile, path.join(scratch, `replay-${i}.json`))))
+  .map((out, i) => ({ role: engines[i]!.role, engine: engines[i]!, out: out as ReplayOut }));
+/** The two engines the comparison is about. Historical engines never enter it, so supplying one changes no outcome digest. */
+const replays = replayed.filter((r) => r.role !== "historical");
 
 say();
 say("SAME-VERSION REPLAY (each engine replays the rows as written; other arithmetic is refused, never recomputed)");
 json.replay = {};
-for (const { role, out } of replays) {
-  if (!replayOutputOk(out, rowsSha256)) finish(2, "engine replay output is incompatible");
-  const s = out.summary;
+for (const { role: kind, engine, out } of replayed) {
+  if (!replayOutputOk(out, rowsSha256) || out.engineVersion !== engine.engineVersion || out.feasibilityVersion !== engine.feasibilityVersion || out.replayKind !== engine.replayKind) finish(2, "engine replay output is incompatible");
+  const s = out.summary, role = kind === "historical" ? `historical ${enginePair(engine)}` : kind;
   if (s.read !== rows.length || s.results.length !== rows.length ||
       rows.some((row, i) => row.snapshot_id !== s.results[i]?.snapshotId || row.session_id !== s.results[i]?.sessionId)) {
     finish(2, "engine replay did not return the ordered cohort");
   }
-  say(`  ${role} engine ${out.engineVersion} (${out.feasibilityVersion}): read ${s.read}, replayed ${s.replayed}, matched ${s.matched}, mismatched ${s.mismatched}, refused ${s.refused} ${JSON.stringify(s.refusalsByReason)}`);
+  if (s.results.some((r, i) => r.status !== "refused" && rowPairs[i] !== enginePair(engine))) finish(2, "an engine replayed a row that another version wrote");
+  say(`  ${kind} engine ${out.engineVersion} (${out.feasibilityVersion})${engine.replayKind === "adapter" ? " through the compatibility adapter" : ""}: read ${s.read}, replayed ${s.replayed}, matched ${s.matched}, mismatched ${s.mismatched}, refused ${s.refused} ${JSON.stringify(s.refusalsByReason)}`);
   for (const r of s.results.filter((x) => x.status === "mismatch")) say(`    ✗ MISMATCH ${rowHandle(`${r.sessionId}#${r.snapshotId}`)}: ${r.mismatchedFields.join(", ")}`);
   if (s.mismatched > 0) flag(`${s.mismatched} stored decision(s) do not reproduce under their own engine (${role})`);
-  (json.replay as Record<string, unknown>)[role] = { engineVersion: out.engineVersion, feasibilityVersion: out.feasibilityVersion, ...s, results: s.results.map((r) => ({ row: rowHandle(`${r.sessionId}#${r.snapshotId}`), status: r.status, refusal: r.refusal, mismatchedFields: r.mismatchedFields })) };
+  (json.replay as Record<string, unknown>)[role] = { engineVersion: out.engineVersion, feasibilityVersion: out.feasibilityVersion, replay: engine.replayKind, read: s.read, replayed: s.replayed, matched: s.matched, mismatched: s.mismatched, refused: s.refused, refusalsByReason: s.refusalsByReason, results: s.results.map((r) => ({ row: rowHandle(`${r.sessionId}#${r.snapshotId}`), status: r.status, refusal: r.refusal, mismatchedFields: r.mismatchedFields })) };
 }
 // A row no supplied engine replayed: its version is genuinely not running here. It is listed, never recomputed,
 // and it always blocks: a decision nobody replayed cannot be certified.
-const unreplayed = rows.filter((_, i) => replays.every((r) => r.out.summary.results[i]?.status === "refused"));
-const unusable = replays.reduce((n, r) => n + (r.out.summary.refusalsByReason["INPUTS_UNUSABLE"] ?? 0), 0);
+const unreplayed = rows.filter((_, i) => replayed.every((r) => r.out.summary.results[i]?.status === "refused"));
+// Each row counts once, for the first engine that answered: candidate, previous, then historical by version.
+const answeredBy = rows.map((_, i) => replayed.find((r) => r.out.summary.results[i]!.status !== "refused") ?? null);
+const coverage = replayed.map((r) => {
+  const at = answeredBy.flatMap((a, i) => (a === r ? [r.out.summary.results[i]!.status] : []));
+  return { role: r.role, engineVersion: r.out.engineVersion, feasibilityVersion: r.out.feasibilityVersion, rows: at.length, matched: at.filter((x) => x === "match").length, mismatched: at.filter((x) => x === "mismatch").length };
+});
+const counted = coverage.reduce((n, c) => n + c.rows, 0);
+if (counted + unreplayed.length !== frozen.counts.rows || coverage.some((c) => c.matched + c.mismatched !== c.rows)
+  || new Set(rows.map((r) => r.session_id)).size !== frozen.counts.sessions) finish(2, "the coverage does not account for every row exactly once");
+say(`  coverage: ${counted} of ${rows.length} row(s) replayed, each counted once (${coverage.reduce((n, c) => n + c.matched, 0)} matched, ${coverage.reduce((n, c) => n + c.mismatched, 0)} mismatched); ${unreplayed.length} by no engine`);
+json.coverage = { rows: rows.length, sessions: frozen.counts.sessions, replayed: counted, matched: coverage.reduce((n, c) => n + c.matched, 0), mismatched: coverage.reduce((n, c) => n + c.mismatched, 0), unreplayed: unreplayed.length, byEngine: coverage };
+const unusable = replayed.reduce((n, r) => n + (r.out.summary.refusalsByReason["INPUTS_UNUSABLE"] ?? 0), 0);
 if (unusable > 0) flag(`${unusable} stored input set(s) could not be decided by their own engine (INPUTS_UNUSABLE)`);
 if (unreplayed.length) flag(`${unreplayed.length} row(s) were replayed by no supplied engine: a missing engine blocks certification`);
 json.unreplayed = unreplayed.map((r) => ({ row: rowHandle(`${r.session_id}#${r.snapshot_id}`), engineVersion: r.engine_version, feasibilityVersion: r.feasibility_version }));
 const versions = Object.keys(frozen.counts.byEngineVersion);
-const covered = new Set(replays.map((r) => r.out.engineVersion));
+const covered = new Set(replayed.map((r) => r.out.engineVersion));
 const uncovered = versions.filter((v) => !covered.has(v));
 for (const v of uncovered) say(`  not replayed: ${frozen.counts.byEngineVersion[v]} row(s) of engine ${v} — no engine of that version was supplied (refused by every engine, listed in report.json "unreplayed")`);
 if (unreplayed.length && !uncovered.length) say(`  not replayed: ${unreplayed.length} row(s) whose record shape no supplied engine runs (RECORD_SHAPE_CHANGED), listed in report.json "unreplayed"`);
-const replayedTotal = replays.reduce((n, r) => n + r.out.summary.replayed, 0);
+const replayedTotal = replayed.reduce((n, r) => n + r.out.summary.replayed, 0);
 // The input set carries the version that wrote it. A column that disagrees is a cut or altered row, which the
 // replay can only refuse as another engine's.
 const inputVersionMismatch = rows.filter((r) => {
@@ -466,7 +621,7 @@ const inputVersionMismatch = rows.filter((r) => {
 json.inputVersionMismatch = inputVersionMismatch;
 for (const h of inputVersionMismatch.slice(0, 20)) say(`    ✗ ${h}: the stored inputs do not carry the row's own versions`);
 if (inputVersionMismatch.length) flag(`${inputVersionMismatch.length} stored input set(s) do not carry their row's own versions — truncated or altered`);
-say(`  preserved version refusals: ${replays.map((r) => `${r.role} refused ${r.out.summary.refusalsByReason["ENGINE_VERSION_CHANGED"] ?? 0} row(s) of other arithmetic`).join("; ")}`);
+say(`  preserved version refusals: ${replayed.map((r) => `${r.role} refused ${r.out.summary.refusalsByReason["ENGINE_VERSION_CHANGED"] ?? 0} row(s) of other arithmetic`).join("; ")}`);
 say(`  owner boundary: ${owner.ownerViolations.length === 0 ? `ok — every session has one owner and every stored input set names its own session (${owner.rows.length} rows)` : `${owner.ownerViolations.length} VIOLATION(S)`}`);
 for (const v of owner.ownerViolations.slice(0, 20)) say(`    ✗ ${rowHandle(`${v.sessionId}#${v.snapshotId}`)}: owner ${v.owner}, inputs session ${v.inputsSession}`);
 if (owner.ownerViolations.length) flag(`${owner.ownerViolations.length} row(s) violate the owner boundary`);
@@ -486,8 +641,8 @@ if (previousRoot) {
   const factsFile = path.join(scratch, "facts.json");
   const factText = stableJson({ format: "rumazi.layover.engine-facts/1", cohortSha256: frozen.cohortSha256, facts }) + "\n";
   writeFileSync(factsFile, factText);
-  const prev = decideOutput(runner("decide", previousRoot, factsFile, path.join(scratch, "decide-previous.json")), replays[1]!.out);
-  const cand = decideOutput(runner("decide", candidateRoot, factsFile, path.join(scratch, "decide-candidate.json")), replays[0]!.out);
+  const [prevOut, candOut] = await Promise.all([runner("decide", previousRoot, factsFile, path.join(scratch, "decide-previous.json")), runner("decide", candidateRoot, factsFile, path.join(scratch, "decide-candidate.json"))]);
+  const prev = decideOutput(prevOut, replays[1]!.out), cand = decideOutput(candOut, replays[0]!.out);
   const cmp: EngineComparison = compareEngineRuns(prev, cand, { keys: facts.map(f => f.rowKey), sha256: sha256(factText) });
   const factsByKey = new Map(facts.map((f) => [f.rowKey, f]));
   const storedByKey = new Map(rows.map((r) => [`${r.session_id}#${r.snapshot_id}`, r]));
@@ -534,8 +689,9 @@ if (previousRoot) {
 
   // What a review is OF: the stored row, how each engine replayed it, and both decisions in full under both engines.
   // Any of them moving makes it another result, and a review of the old one does not carry over.
+  const position = new Map(rows.map((r, i) => [`${r.session_id}#${r.snapshot_id}`, i]));
   const replayOf = (key: string) => replays.map(({ role, out }) => {
-    const r = out.summary.results.find((x) => `${x.sessionId}#${x.snapshotId}` === key)!;
+    const r = out.summary.results[position.get(key)!]!;
     return { role, engineVersion: out.engineVersion, status: r.status, refusal: r.refusal, mismatchedFields: r.mismatchedFields };
   });
   const decided = (run: EngineRun) => new Map(run.rows.map((r) => [r.rowKey, r.decision]));

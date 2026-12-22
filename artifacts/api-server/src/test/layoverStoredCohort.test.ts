@@ -13,7 +13,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -40,9 +40,16 @@ import {
   type EngineRun,
 } from "../services/layover/replay/layoverStoredCohort.js";
 import { canonicalJson } from "../services/layover/replay/layoverDecisionGolden.js";
-import { certifySessionFeasibility, feasibilityInputs, certifyFeasibility, LAYOVER_FEASIBILITY_VERSION } from "../services/airport/LayoverFeasibility.js";
+import { certifySessionFeasibility, feasibilityInputs, feasibilityInputHash, certifyFeasibility, LAYOVER_FEASIBILITY_VERSION } from "../services/airport/LayoverFeasibility.js";
 import { LAYOVER_ENGINE_VERSION } from "../services/airport/LayoverSafetyEngine.js";
-import { decisionRecordFor } from "../services/airport/layoverLedger.js";
+import { decisionRecordFor, snapshotIdFor } from "../services/airport/layoverLedger.js";
+import * as currentFeasibility from "../services/airport/LayoverFeasibility.js";
+import * as currentLedger from "../services/airport/layoverLedger.js";
+import * as currentSafety from "../services/airport/LayoverSafetyEngine.js";
+import { REPLAY_COMPARED_COLUMNS, replayStoredComputations } from "../services/airport/layoverReplay.js";
+import { adaptedReplay, legacyEngine } from "../services/layover/replay/layoverLegacyReplayAdapter.js";
+import { engineSource, sourcesOnDisk } from "../services/layover/replay/layoverEngineSource.js";
+import { HISTORICAL_ENGINES, ruleSetsOf, treatmentOf } from "../services/layover/replay/layoverHistoricalEngines.js";
 import { certifiedComputationRowFor } from "../services/layover/LayoverDecisionStore.js";
 import { COHORT_SESSIONS, COHORT_WINDOW, resolvedSteps, sessionIdOf, travellerIdOf } from "./fixtures/layoverStoredCohortSpec.js";
 
@@ -532,6 +539,9 @@ describe("offline stored replay — refusals, changed outcomes and stale reviews
     rmSync(report, { recursive: true, force: true });
     const r = spawnSync(process.execPath, ["--import", "tsx/esm", "src/scripts/checkLayoverStoredReplay.ts", ...args, "--report", report],
       { cwd: API_DIR, encoding: "utf8", env: { ...process.env, TMPDIR: dir, TSX_DISABLE_CACHE: "1", ...env } });
+    return inspect(dir, report, r);
+  }
+  function inspect(dir: string, report: string, r: { status: number | null; stdout: string; stderr: string }) {
     assert.ok(existsSync(path.join(report, "report.json")), `no report was written: ${r.stderr}`);
     const text = readFileSync(path.join(report, "report.txt"), "utf8"), json = readFileSync(path.join(report, "report.json"), "utf8");
     const all = [r.stdout, r.stderr, text, json].join("\n");
@@ -802,4 +812,314 @@ export const replayStoredComputations = (rows: any[]) => {
       assert.equal(existsSync(path.join(inside, "audit.json")), false);
     }
   }));
+
+  // ── several historical engines ─────────────────────────────────────────────
+  type Pair = readonly [engineVersion: string, feasibilityVersion: string];
+  const V1: Pair = ["2098.01.01-1", "2098.01.01-1"], V2: Pair = ["2098.02.01-1", "2098.01.01-1"], V2B: Pair = ["2098.02.01-1", "2098.02.02-1"];
+  const NOW: Pair = [LAYOVER_ENGINE_VERSION, LAYOVER_FEASIBILITY_VERSION];
+  /** The same decision as the named version would have stored it: its own tags, hash and snapshot. */
+  const writtenBy = (r: CohortRow, [engineVersion, feasibilityVersion]: Pair): CohortRow => {
+    const inputs = { ...(r.inputs as object), engineVersion, feasibilityVersion };
+    const input_hash = feasibilityInputHash(inputs as never);
+    return { ...r, engine_version: engineVersion, feasibility_version: feasibilityVersion, inputs, input_hash, snapshot_id: snapshotIdFor(r.session_id, input_hash) };
+  };
+  const ordered = (rows: CohortRow[]) => [...rows].sort((a, b) => Date.parse(a.computed_at) - Date.parse(b.computed_at) || (a.snapshot_id < b.snapshot_id ? -1 : 1));
+
+  /** A stand-in historical tree. `legacy` leaves out stored replay, as trees before 2026-10-14 do. */
+  function past(dir: string, name: string, pair: Pair, o: { legacy?: boolean; certify?: string; replay?: string; noLedger?: boolean; top?: string } = {}) {
+    const root = path.join(dir, name), at = path.join(root, "src/services/airport");
+    mkdirSync(at, { recursive: true });
+    writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
+    const real = (f: string) => JSON.stringify(pathToFileURL(path.join(API_DIR, "src/services/airport", f)).href);
+    const [ev, fv] = pair.map((v) => JSON.stringify(v));
+    writeFileSync(path.join(at, "LayoverSafetyEngine.ts"), `export const LAYOVER_ENGINE_VERSION = ${ev};\n${o.top ?? ""}\n`);
+    writeFileSync(path.join(at, "LayoverFeasibility.ts"), `import * as real from ${real("LayoverFeasibility.ts")};
+export const LAYOVER_FEASIBILITY_VERSION = ${fv};
+export const feasibilityInputHash = real.feasibilityInputHash;
+export const feasibilityInputs = (...a: any[]) => ({ ...(real.feasibilityInputs as any)(...a), engineVersion: ${ev}, feasibilityVersion: ${fv} });
+export const certifyFeasibility = (inputs: any) => { const d: any = structuredClone(real.certifyFeasibility(inputs)); ${o.certify ?? ""}; return d; };\n`);
+    if (!o.noLedger) writeFileSync(path.join(at, "layoverLedger.ts"), `import * as real from ${real("layoverLedger.ts")};
+export const LAYOVER_LEDGER_VERSION = real.LAYOVER_LEDGER_VERSION;
+export const snapshotIdFor = real.snapshotIdFor;
+export const decisionRecordFor = real.decisionRecordFor;\n`);
+    // Native stored replay under this tree's own version: the REAL comparator over the row's facts.
+    writeFileSync(path.join(at, "layoverReplay.ts"), o.legacy ? "export const replayLedger = () => { throw new Error('not stored replay'); };\n" : `import * as real from ${real("layoverReplay.ts")};
+import { feasibilityInputHash } from ${real("LayoverFeasibility.ts")};
+import { snapshotIdFor } from ${real("layoverLedger.ts")};
+export const replayStoredComputations = (rows: any[]) => {
+  const s: any = real.replayStoredComputations(rows.map((r) => {
+    if (r.engine_version !== ${ev}) return { ...r, engine_version: "other" };
+    if (r.feasibility_version !== ${fv}) return { ...r, engine_version: ${JSON.stringify(NOW[0])}, feasibility_version: "other", inputs: null };
+    const inputs = { ...r.inputs, engineVersion: ${JSON.stringify(NOW[0])}, feasibilityVersion: ${JSON.stringify(NOW[1])} };
+    const hash = feasibilityInputHash(inputs), own = feasibilityInputHash(r.inputs);
+    return { ...r, engine_version: ${JSON.stringify(NOW[0])}, feasibility_version: ${JSON.stringify(NOW[1])}, inputs, input_hash: r.input_hash === own ? hash : r.input_hash, snapshot_id: r.snapshot_id === snapshotIdFor(r.session_id, own) ? snapshotIdFor(r.session_id, hash) : r.snapshot_id };
+  }));
+  s.results.forEach((x: any, i: number) => { x.snapshotId = rows[i].snapshot_id; });
+  ${o.replay ?? ""}; return s; };\n`);
+    return root;
+  }
+
+  // One session of four decisions, written by four engines, plus one more session.
+  const four = ROWS.filter((r) => r.session_id === ROWS.find((x) => ROWS.filter((y) => y.session_id === x.session_id).length >= 4)!.session_id).slice(0, 4);
+  const other = ROWS.find((r) => r.session_id !== four[0]!.session_id)!;
+  const MIXED = ordered([writtenBy(four[0]!, V1), writtenBy(four[1]!, V2), writtenBy(four[2]!, V2B), four[3]!, writtenBy(other, V1)]);
+
+  async function inDirAsync(fn: (dir: string) => Promise<void>): Promise<void> {
+    const dir = mkdtempSync(path.join(tmpdir(), "layover-cli-case-"));
+    try { await fn(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  let runs = 0;
+  /** `cli`, but several can run at once: each has its own report and temporary directory. */
+  async function run(args: string[], o: { stop?: { signal: NodeJS.Signals; when: () => boolean }; report?: string; dir: string }) {
+    const own = path.join(o.dir, `run-${runs += 1}`), report = o.report ?? path.join(own, "report");
+    mkdirSync(own, { recursive: true });
+    const p = spawn(process.execPath, ["--import", "tsx/esm", "src/scripts/checkLayoverStoredReplay.ts", ...args, "--report", report], { cwd: API_DIR, env: { ...process.env, TMPDIR: own, TSX_DISABLE_CACHE: "1" } });
+    let stdout = "", stderr = "";
+    p.stdout.on("data", (d) => { stdout += d; }); p.stderr.on("data", (d) => { stderr += d; });
+    const watch = o.stop && setInterval(() => { if (o.stop!.when()) p.kill(o.stop!.signal); }, 25);
+    const status = await new Promise<number | null>((done) => p.once("close", done));
+    if (watch) clearInterval(watch);
+    // SIGKILL cannot be caught, so its temporary directory is the one thing left to the operating system.
+    if (o.stop?.signal === "SIGKILL") for (const n of readdirSync(own)) if (n.startsWith("layover-stored-replay-")) rmSync(path.join(own, n), { recursive: true });
+    return inspect(own, report, { status, stdout, stderr });
+  }
+  const withEngines = (roots: string[]) => roots.flatMap((r) => ["--replay-engine", r]);
+  const strip = (r: { text: string; json: unknown }) => ({ text: r.text, json: r.json });
+
+  describe("several historical engines", { concurrency: 3 }, () => {
+    it("one cohort, one session, four engines: every row counted once, in any registration order", () => inDirAsync(async (dir) => {
+      const frozen = frozenOf(MIXED), file = evidence(dir, frozen), before = readFileSync(file, "utf8");
+      const roots = [past(dir, "v1", V1), past(dir, "v2", V2, { legacy: true }), past(dir, "v2b", V2B)];
+      const base = ["--export", file, "--expect-rows", "5", "--expect-sha256", frozen.cohortSha256, "--expect-sessions", "2", "--require-replay-all"];
+      const [a, b, c] = await Promise.all([[0, 1, 2], [2, 0, 1], [1, 2, 0]].map((order) => run([...base, ...withEngines(order.map((i) => roots[i]!))], { dir })));
+      assert.equal(a!.status, 0, a!.text);
+      assert.deepEqual(strip(b!), strip(a!)); assert.deepEqual(strip(c!), strip(a!));
+      const cover = a!.json.coverage;
+      assert.deepEqual([cover.rows, cover.sessions, cover.replayed, cover.matched, cover.mismatched, cover.unreplayed], [5, 2, 5, 5, 0, 0]);
+      assert.deepEqual(cover.byEngine.map((e: any) => [e.engineVersion, e.feasibilityVersion, e.rows]), [[...NOW, 1], [...V1, 2], [...V2, 1], [...V2B, 1]]);
+      assert.deepEqual(a!.json.unreplayed, []);
+      assert.equal(readFileSync(file, "utf8"), before, "the frozen cohort is read, never rewritten");
+      assert.equal(a!.json.certification.eligible, false, "a synthetic cohort is never eligible");
+    }));
+
+    it("a missing engine, a right version with the wrong record format, and a tree that cannot replay all block", () => inDirAsync(async (dir) => {
+      const file = evidence(dir, frozenOf(MIXED)), v1 = past(dir, "v1", V1), v2 = past(dir, "v2", V2), v2b = past(dir, "v2b", V2B);
+      const [missing, wrongFormat, bare, empty] = await Promise.all([
+        run(["--export", file, ...withEngines([v1, v2])], { dir }),
+        run(["--export", file, ...withEngines([v1, v2, past(dir, "v3", [V2B[0], "2098.09.09-1"])])], { dir }),
+        run(["--export", file, ...withEngines([v1, v2, v2b, past(dir, "bare", ["2097.01.01-1", "2097.01.01-1"], { legacy: true, noLedger: true })])], { dir }),
+        run(["--export", file, ...withEngines([dir])], { dir }),
+      ]);
+      const gap = MIXED.find((r) => r.feasibility_version === V2B[1])!;
+      for (const r of [missing!, wrongFormat!]) {
+        assert.equal(r.status, 1, r.text);
+        assert.deepEqual(r.json.unreplayed.map((u: any) => u.row), [handleOf(gap)]);
+        assert.deepEqual([r.json.coverage.replayed, r.json.coverage.unreplayed], [4, 1]);
+      }
+      assert.equal(bare!.status, 2, "no ledger: it is refused, not given this tree's");
+      assert.equal(empty!.status, 2);
+    }));
+
+    it("two engines for the same rows are refused, whether or not they are the same source", () => inDirAsync(async (dir) => {
+      const file = evidence(dir, frozenOf(MIXED)), v1 = past(dir, "v1", V1);
+      const [twice, conflict, asPrevious, asCandidate] = await Promise.all([
+        run(["--export", file, ...withEngines([v1, v1])], { dir }),
+        run(["--export", file, ...withEngines([v1, past(dir, "v1x", V1, { top: "export const edited = 1;" })])], { dir }),
+        run(["--export", file, "--previous-engine", v1, ...withEngines([v1])], { dir }),
+        run(["--export", file, ...withEngines([API_DIR])], { dir }),
+      ]);
+      for (const r of [twice!, conflict!, asPrevious!, asCandidate!]) { assert.equal(r.status, 2, r.text); assert.match(r.text, /registered twice/); assert.equal(r.json.coverage, undefined, "nothing was replayed"); }
+      assert.match(twice!.text, /from the same source/);
+      assert.match(conflict!.text, /from two different sources/);
+    }));
+
+    it("a crash, an incomplete or miscounted result, a clock read or an answer for another engine's row refuses the run", () => inDirAsync(async (dir) => {
+      const file = evidence(dir, frozenOf(MIXED));
+      const bad: Record<string, Parameters<typeof past>[3]> = {
+        crash: { replay: "process.exit(3)" },
+        killed: { replay: 'process.kill(process.pid, "SIGKILL")' },
+        silent: { replay: "process.exit(0)" },
+        dropped: { replay: "s.results.pop()" },
+        miscounted: { replay: "s.matched += 1; s.replayed += 1" },
+        reordered: { replay: "s.results.reverse()" },
+        greedy: { replay: 's.results.forEach((r: any) => { r.status = "match"; r.refusal = null; }); s.matched = s.replayed = rows.length; s.refused = 0; s.refusalsByReason = {}' },
+        clock: { replay: "Date.now()" },
+      };
+      const names = Object.keys(bad);
+      for (let i = 0; i < names.length; i += 4) {
+        await Promise.all(names.slice(i, i + 4).map(async (name) => {
+          const r = await run(["--export", file, ...withEngines([past(dir, name, V1, bad[name])])], { dir });
+          assert.equal(r.status, 2, `${name}: ${r.text}`);
+          assert.equal(r.json.certification.eligible, false);
+        }));
+      }
+    }));
+
+    it("a changed historical decision is found natively and through the adapter; the wrong rules cannot pass", () => inDirAsync(async (dir) => {
+      const altered = MIXED.map((r) => (r.engine_version === V1[0] && r.session_id === other.session_id ? { ...r, hard_return_time: new Date(Date.parse(r.hard_return_time) + 15 * 60_000).toISOString() } : r));
+      const rest = withEngines([past(dir, "v2", V2), past(dir, "v2b", V2B)]);
+      const file = evidence(dir, frozenOf(altered)), honest = evidence(dir, frozenOf(MIXED), "honest.json");
+      const [native, legacy, wrong] = await Promise.all([
+        run(["--export", file, ...rest, ...withEngines([past(dir, "n", V1)])], { dir }),
+        run(["--export", file, ...rest, ...withEngines([past(dir, "a", V1, { legacy: true })])], { dir }),
+        // The right version tags over different arithmetic: every row it answers for is a mismatch.
+        run(["--export", honest, ...rest, ...withEngines([past(dir, "w", V1, { legacy: true, certify: "d.envelope.usableMinutes += 1" })])], { dir }),
+      ]);
+      const changed = altered.find((r) => r.session_id === other.session_id)!;
+      for (const r of [native!, legacy!]) {
+        assert.equal(r.status, 1, r.text);
+        assert.match(r.text, new RegExp(`MISMATCH ${handleOf(changed)}: hard_return_time`));
+        assert.deepEqual([r.json.coverage.matched, r.json.coverage.mismatched], [4, 1]);
+      }
+      assert.equal(wrong!.status, 1);
+      assert.deepEqual([wrong!.json.coverage.matched, wrong!.json.coverage.mismatched], [3, 2]);
+    }));
+
+    it("historical coverage leaves the comparison and its reviews alone, and a stale review stays stale", () => inDirAsync(async (dir) => {
+      const rows = ordered([two[0]!, two[1]!, writtenBy(other, V1)]), file = evidence(dir, frozenOf(rows)), v1 = past(dir, "v1", V1);
+      const compare = (candidate: string, extra: string[] = []) => run(["--export", file, "--previous-engine", API_DIR, "--candidate-engine", candidate, ...extra], { dir });
+      const later = engine(dir, "later", { version: NEXT_ENGINE, decision: LATER(20) });
+      const [without, withV1] = await Promise.all([compare(later), compare(later, withEngines([v1]))]);
+      assert.deepEqual(withV1!.json.comparison, without!.json.comparison, "same comparison, same outcome digests");
+      assert.equal(without!.json.coverage.unreplayed, 1);
+      assert.equal(withV1!.json.coverage.unreplayed, 0);
+      const list = evidence(dir, [{ row: handleOf(two[0]!), outcome: without!.json.comparison.changes[0].outcomeSha256, reason: "synthetic review of this case" }], "accept.json");
+      const [reviewed, stale] = await Promise.all([
+        compare(later, [...withEngines([v1]), "--accept", list]),
+        compare(engine(dir, "later45", { version: NEXT_ENGINE, decision: LATER(45) }), [...withEngines([v1]), "--accept", list]),
+      ]);
+      assert.equal(reviewed!.status, 0, reviewed!.text);
+      assert.equal(stale!.status, 1);
+      assert.equal(stale!.json.comparison.acceptances.stale, 1);
+    }));
+
+    it("preflight names required and missing engines and replays nothing", () => inDirAsync(async (dir) => {
+      const file = evidence(dir, frozenOf(MIXED));
+      const noisy = past(dir, "v1", V1, { replay: "throw new Error('replayed')" });
+      const [short, full] = await Promise.all([
+        run(["preflight", "--export", file, ...withEngines([noisy])], { dir }),
+        run(["preflight", "--export", file, ...withEngines([noisy, past(dir, "v2", V2, { legacy: true }), past(dir, "v2b", V2B)])], { dir }),
+      ]);
+      assert.equal(short!.status, 1, short!.text);
+      assert.deepEqual(short!.json.engines.required.filter((q: any) => !q.supplied).map((q: any) => [q.engineVersion, q.feasibilityVersion, q.rows]), [[...V2, 1], [...V2B, 1]]);
+      assert.equal(full!.status, 0, full!.text);
+      for (const r of [short!, full!]) { assert.equal(r.json.coverage, undefined); assert.equal(r.json.replay, undefined); assert.equal(r.json.certification.eligible, false); }
+      const cut = await run(["preflight", "--export", evidence(dir, "{", "cut.json")], { dir });
+      assert.equal(cut.status, 2, "the evidence is verified first");
+    }));
+
+    it("an owner export does not certify on an engine source nobody verified", () => inDirAsync(async (dir) => {
+      const rows = ordered([two[0]!, writtenBy(other, V1)]), frozen = frozenOf(rows, { origin: "owner-export" }), file = evidence(dir, frozen);
+      const figures = ["--expect-rows", "2", "--expect-sha256", frozen.cohortSha256, "--require-replay-all"];
+      const own = frozenOf([two[0]!], { origin: "owner-export" });
+      const [unlisted, control] = await Promise.all([
+        run(["--export", file, ...figures, ...withEngines([past(dir, "v1", V1)])], { dir }),
+        run(["--export", evidence(dir, own, "own.json"), "--expect-rows", "1", "--expect-sha256", own.cohortSha256, "--require-replay-all"], { dir }),
+      ]);
+      assert.equal(unlisted!.status, 1, unlisted!.text);
+      assert.equal(unlisted!.json.coverage.matched, 2, "the rows do replay; the source is what is unproven");
+      assert.match(unlisted!.json.findings.join(), /not in the verified register/);
+      assert.equal(control!.status, 0, control!.text);
+      assert.equal(control!.json.certification.eligible, true);
+    }));
+
+    it("a stopped run leaves INCOMPLETE or a refusal, never the previous run's pass", () => inDirAsync(async (dir) => {
+      const file = evidence(dir, frozenOf(two));
+      const slow = (name: string) => { const mark = path.join(dir, `${name}.started`); return { mark, root: engine(dir, name, { version: NEXT_ENGINE, replay: `require("node:fs").writeFileSync(${JSON.stringify(mark)}, "x"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000)` }) }; };
+      await Promise.all((["SIGTERM", "SIGKILL"] as const).map(async (signal) => {
+        const report = path.join(dir, `report-${signal}`), audit = path.join(dir, `audit-${signal}`);
+        const good = await run(["--export", file, "--audit-report", audit], { dir, report });
+        assert.equal(good.status, 0, good.text);
+        const { mark, root } = slow(signal);
+        // The stand-in is ESM; give it `require`.
+        const replayFile = path.join(root, "src/services/airport/layoverReplay.ts");
+        writeFileSync(replayFile, `import { createRequire } from "node:module"; const require = createRequire(import.meta.url);\n${readFileSync(replayFile, "utf8")}`);
+        const stopped = await run(["--export", file, "--candidate-engine", root, "--audit-report", audit], { dir, report, stop: { signal, when: () => existsSync(mark) } });
+        assert.notEqual(stopped.status, 0);
+        assert.notEqual(stopped.json.exit.code, 0);
+        assert.equal(stopped.json.certification.eligible, false);
+        const restricted = JSON.parse(readFileSync(path.join(audit, "audit.json"), "utf8"));
+        assert.notEqual(restricted.exit.code, 0);
+        assert.doesNotMatch(stopped.text + readFileSync(path.join(audit, "audit.txt"), "utf8"), /exit 0|eligible for/);
+        assert.match(stopped.text, signal === "SIGKILL" ? /^INCOMPLETE/ : /interrupted before it finished/);
+      }));
+    }));
+
+    it("an engine's own error text reaches neither report", () => inDirAsync(async (dir) => {
+      const file = evidence(dir, frozenOf(two)), audit = path.join(dir, "audit");
+      const r = await run(["--export", file, "--previous-engine", API_DIR, "--candidate-engine", engine(dir, "throws", { version: NEXT_ENGINE, decision: first('throw new Error("cannot read /private/place")') }), "--audit-report", audit], { dir });
+      assert.equal(r.status, 1);
+      assert.deepEqual(r.json.comparison.failed, [{ row: handleOf(two[0]!), engine: "candidate", error: "decision failed" }]);
+      assert.doesNotMatch(r.text + JSON.stringify(r.json) + readFileSync(path.join(audit, "audit.json"), "utf8"), /cannot read|private\/place/);
+    }));
+  });
+
+  describe("the compatibility adapter and the engine register", () => {
+    const adapter = legacyEngine(currentSafety, currentFeasibility, currentLedger)!;
+    const both = (rows: readonly unknown[]) => [adaptedReplay(adapter, rows as never), replayStoredComputations(rows as never)] as const;
+
+    it("agrees with native replay on every synthetic decision", () => {
+      const [adapted, native] = both([...ROWS, ...DST]);
+      assert.deepEqual(adapted, native);
+      assert.equal(native.matched, ROWS.length + DST.length);
+    });
+
+    it("agrees with native replay on every altered column, and neither lets one pass", () => {
+      const change: Record<string, unknown> = {
+        input_hash: "sha256:0", snapshot_id: "snap:0", computed_at: "2020-01-01T00:00:00.000Z", verdict: "maybe", confidence: "CERTAIN", buffer_percentile: "p99",
+        cutoff_at: "2020-01-01T00:00:00.000Z", hard_return_time: "2020-01-01T00:00:00.000Z", total_buffer_min: -1, usable_minutes: -1, breakdown: {}, reason_codes: ["NONE_SUCH"], rules_applied: ["none.such"],
+      };
+      assert.deepEqual(Object.keys(change).sort(), [...REPLAY_COMPARED_COLUMNS].sort(), "every compared column is altered once");
+      for (const [column, value] of Object.entries(change)) {
+        const [adapted, native] = both(ROWS.map((r) => ({ ...r, [column]: value })));
+        assert.deepEqual(adapted, native, column);
+        assert.equal(native.matched, 0, column);
+        assert.ok(native.results.every((r) => r.mismatchedFields.includes(column as never)), column);
+      }
+    });
+
+    it("refuses an incomplete record as native replay does, and supplies nothing for it", () => {
+      const r = two[0]!, inputs = r.inputs as Record<string, unknown>;
+      const without = (k: string) => Object.fromEntries(Object.entries(inputs).filter(([x]) => x !== k));
+      const incomplete: unknown[] = [null, [], "text", ...Object.keys(inputs).map(without), { ...inputs, session: { ...(inputs.session as object), departureTime: "soon" } }, { ...inputs, nowMs: null }].map((i) => ({ ...r, inputs: i }));
+      incomplete.push({ ...r, engine_version: V1[0] }, { ...r, feasibility_version: V1[1] }, { ...r, rules_applied: null }, { ...r, reason_codes: null }, { ...r, snapshot_id: null });
+      const [adapted, native] = both(incomplete);
+      assert.deepEqual(adapted, native);
+      assert.equal(adapted.matched, 2, "only the two columns a row may lack: snapshot_id and rules_applied");
+      const inputsOf = structuredClone(r);
+      adaptedReplay(adapter, [r] as never);
+      assert.deepEqual(r, inputsOf, "the stored row is not written to");
+    });
+
+    it("does not adapt a tree that lacks a part", () => {
+      assert.equal(legacyEngine(currentSafety, currentFeasibility, null), null);
+      assert.equal(legacyEngine(currentSafety, { ...currentFeasibility, feasibilityInputHash: undefined }, currentLedger), null);
+      assert.equal(legacyEngine({}, currentFeasibility, currentLedger), null);
+    });
+
+    it("identifies a tree by its source: an edit under an unchanged version is another engine", async () => {
+      const disk = sourcesOnDisk(API_DIR), real = (await engineSource(disk))!;
+      assert.ok(real.files.includes("src/services/airport/layoverReplay.ts") && real.files.includes("src/services/airport/LayoverConstraints.ts"));
+      assert.equal((await engineSource(disk))!.digest, real.digest);
+      for (const file of ["src/services/airport/LayoverConstraints.ts", "src/services/airport/layoverReplay.ts"]) {
+        const edited = (await engineSource((f) => (f === file ? `${disk(f)}\nexport const edited = 1;` : disk(f))))!;
+        assert.notEqual(edited.digest, real.digest, file);
+      }
+      assert.equal(await engineSource((f) => (f.endsWith("LayoverConstraints.ts") ? null : disk(f))), null, "an incomplete tree has no identity");
+    });
+
+    it("counts a listed native source and a reviewed adapter, and nothing else", () => {
+      const native = HISTORICAL_ENGINES.find((e) => e.replay === "native")!, adapted = HISTORICAL_ENGINES.find((e) => e.replay === "adapter")!;
+      assert.equal(treatmentOf(native), "native");
+      assert.equal(treatmentOf(adapted), "adapter_unreviewed");
+      assert.equal(treatmentOf(adapted, [{ ...adapted, independentReview: { reviewer: "someone else", evidence: "a record" } }]), "verified_adapter");
+      assert.equal(treatmentOf({ ...native, source: null }), "unverified_source");
+      assert.equal(treatmentOf({ ...native, replay: "adapter" }), "unverified_source", "a tree that lost its native replay");
+      assert.equal(treatmentOf({ ...native, feasibilityVersion: V1[1] }), "unverified_source");
+      assert.equal(new Set(HISTORICAL_ENGINES.map((e) => e.source)).size, HISTORICAL_ENGINES.length);
+      for (const e of HISTORICAL_ENGINES) { assert.match(e.source, /^[0-9a-f]{64}$/); assert.match(e.commit, /^[0-9a-f]{12}$/); }
+      assert.equal(ruleSetsOf("2026.09.22-1", "2026.10.06-1"), 2, "one released pair carried two rule sets");
+      assert.equal(ruleSetsOf(...NOW), 1);
+    });
+  });
 });

@@ -52,7 +52,7 @@ function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: s
         return { data: null, error: options.lose?.includes(table) ? broken : null };
       }
       let found = held.filter(row => tests.every(test => test(row)));
-      for (const [column, ascending] of orders.toReversed()) found = found.toSorted((a, b) => (a[column] < b[column] ? -1 : a[column] > b[column] ? 1 : 0) * (ascending ? 1 : -1));
+      for (const [column, ascending] of [...orders].reverse()) found = [...found].sort((a, b) => (a[column] < b[column] ? -1 : a[column] > b[column] ? 1 : 0) * (ascending ? 1 : -1));
       if (counted) return { data: null, count: found.length, error: null };
       found = found.slice(from, from + limit).map(row => structuredClone(row));
       return { data: single ? found[0] ?? null : found, error: null };
@@ -668,7 +668,7 @@ describe('finished deletions that still need a look', () => {
   const kept = (count: number): Row[] => Array.from({ length: count }, (_, index) => ({ deletion_request_id: REQUEST, bucket: index % 2 ? 'avatars' : 'post-media', path: `${USER}/${String(index).padStart(5, '0')}.jpg` }));
   const named = ({ bucket, path }: Row) => `${bucket}/${path}`;
   it('shows every kept name, also those the database holds back, and says when others are waiting', async () => {
-    const files = kept(1251), sorted = files.map(named).sort(), first = files.toSorted((a, b) => (named(a) < named(b) ? -1 : 1)).slice(0, 100);
+    const files = kept(1251), sorted = files.map(named).sort(), first = [...files].sort((a, b) => (named(a) < named(b) ? -1 : 1)).slice(0, 100);
     const row = { deletion_request_id: REQUEST, generation: GENERATION, completed_at: '2026-12-02', worker_version: `${KEEPS}+storage-unconfirmed`, file_count: files.length, files: first };
     const db = store({ account_deletion_files_unconfirmed: [...files, { ...files[0]!, deletion_request_id: TOKEN }] }, { rpc: { open_account_deletion_receipts: [row, row, row] } });
     const found = (await openReceipts(db.client, 2))!;
