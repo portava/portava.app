@@ -474,7 +474,8 @@ for 4395, which leaves eighteen columns.
 **4395 comes off before 4385, and the database enforces it.** 4385's rollback refuses while 4395 is
 installed, 4395 refuses to install without 4385, and 4395's own rollback refuses while a payment
 whose permission ended has no outcome on record, while a withdrawal is paused, and while a payment that was taken
-still has to be settled (K43): refund it in full, or close its case. The preflight says the same.
+still has to be settled (K43): refund it in full, or close its case. It also refuses while 4403 is installed, whose
+check before an account deletion calls a function of 4395: 4403 comes off first. The preflight says the same.
 
 ## Decisions
 

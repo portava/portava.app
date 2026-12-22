@@ -106,6 +106,10 @@ BEGIN
   -- What an operator has to settle: cancel the first, refund or close the second.
   SELECT count(*) INTO cases FROM public.trail_fare_instructions g WHERE public.trail_fare_open_case(g.id);
   IF cases > 0 THEN RAISE EXCEPTION 'Not ready: % payment(s) were taken and wait to be settled', cases; END IF;
+  -- 4403 asks trail_fare_settled(uuid) before an account is deleted, and 4395's rollback drops it.
+  IF to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL THEN
+   RAISE EXCEPTION 'Not ready: 4403 is installed and has to be rolled back before 4395';
+  END IF;
  END IF;
 END $$;
 \echo 'ready'

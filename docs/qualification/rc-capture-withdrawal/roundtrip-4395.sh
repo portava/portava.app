@@ -2,7 +2,8 @@
 # roundtrip-4395.sh <server url> <evidence dir> <template: 4385 installed, 4395 not>
 # Install 4395, refuse a repeat, roll back, refuse a repeat, and compare the whole schema with the
 # template's. Then the order with 4385: neither comes off under the other, and 4395 does not go on
-# without it. Leaves cancel_after (has both) for the suites. Throwaway servers only: it creates
+# without it. Last, with 4403 on top, which calls a function of 4395: neither 4395 nor the preflight goes
+# ahead under it, and 4403, 4395 and 4385 come off in that order and go on again. Leaves cancel_after (has both) for the suites. Throwaway servers only: it creates
 # databases and refuses a server that already has them.
 set -euo pipefail
 PG=${1:?server url}; OUT=${2:?evidence directory}; TEMPLATE=${3:?template}
@@ -11,6 +12,8 @@ FENCE=$ROOT/artifacts/api-server/src/migrations/4385_trail_capture_withdrawal_fe
 INSTALL=$ROOT/artifacts/api-server/src/migrations/4395_trail_payment_cancellation.sql
 FENCE_OFF=$ROOT/db/rollback/2026-12-18-4385-trail-capture-withdrawal-fence-rollback.sql
 ROLLBACK=$ROOT/db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql
+OPEN_ENDS=$ROOT/artifacts/api-server/src/migrations/4403_account_deletion_open_ends.sql
+OPEN_ENDS_OFF=$ROOT/db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql
 PREFLIGHT=$ROOT/docs/qualification/rc-capture-withdrawal/preflight.sql
 case "$PG" in postgresql://postgres@127.0.0.1:*) ;; *) echo "roundtrip: only a local throwaway server" >&2; exit 2 ;; esac
 mkdir -p "$OUT"
@@ -76,3 +79,22 @@ refused  cancel_roundtrip "$INSTALL" "install 4395 without 4385" "PRECONDITION F
 accepted cancel_roundtrip "$FENCE" "install 4385 again"
 accepted cancel_roundtrip "$INSTALL" "install 4395 again after both rollbacks"
 says cancel_roundtrip '4385 and 4395 are installed: 4395 has to be rolled back first'
+# 4403 names trail_fare_settled only inside a function body, so PostgreSQL would let it go.
+asks() { [ "$(sql "$1" -At -c "SELECT public.account_trail_payment_open('00000000-0000-4000-8000-000000000001')")" = f ] || { echo "::error::4403 gets no answer $2"; exit 1; }; echo "ok        4403 gets its answer $2" | tee -a "$LOG"; }
+for file in "$ROOT"/artifacts/api-server/src/migrations/*.sql; do
+  name=$(basename "$file")
+  if [[ "$name" > 4396 && "$name" < 4403 ]]; then accepted cancel_roundtrip "$file" "install ${name%%_*}"; fi
+done
+accepted cancel_roundtrip "$OPEN_ENDS" "install 4403"
+refused  cancel_roundtrip "$PREFLIGHT" "preflight while 4403 is installed" "Not ready: 4403 is installed"
+refused  cancel_roundtrip "$ROLLBACK" "roll back 4395 while 4403 is installed" "4403 is installed"
+asks cancel_roundtrip "after the refusal"
+accepted cancel_roundtrip "$OPEN_ENDS_OFF" "roll back 4403"
+says cancel_roundtrip 'ready'
+accepted cancel_roundtrip "$ROLLBACK" "roll back 4395 after 4403"
+accepted cancel_roundtrip "$FENCE_OFF" "roll back 4385 after both"
+accepted cancel_roundtrip "$FENCE" "install 4385 once more"
+refused  cancel_roundtrip "$OPEN_ENDS" "install 4403 without 4395" "trail_fare_settled"
+accepted cancel_roundtrip "$INSTALL" "install 4395 once more"
+accepted cancel_roundtrip "$OPEN_ENDS" "install 4403 once more"
+asks cancel_roundtrip "after all three went on again"
