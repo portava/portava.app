@@ -6782,7 +6782,11 @@
       "review20261019timingRoute": "2026-10-19 bounded continuation: sourced stage/joint-journey evidence, activity commitment and linked flight terminal context have explicit migrated and falsifying tests; current-position preview, selected-plan geometry and durable route fanout are undergoing final integration. All original165 LayoverW rows and Trips grades remain unchanged. No production activation, paid feed, airport data population, offline map permission or native-device proof is inferred. Requirement-level status and open dependencies are recorded in the Layover165 tracker; this acknowledgement covers the named implementation/test delta only.",
       "review20261218MobileControls": "The Trip screen reads display status and window expiry via useTripClock and preserves cleanup via settleThen. TripDetail.compiled covers the uncached clock, a midnight transition, compilation and cleanup on success and failure. It keeps the same status, end date, time zone and existing service calls. All 42 mounted Trip Detail and compiler checks passed. No native timing claim.",
       "review20261222Integration": "Passport passes a ref between its owner menu and opener. No airport data, timing rule or itinerary action changed on this screen. The separately tested offline replay checker does not certify real historical decisions.",
+      "review20261222HistoricalReplay": "The historical replay tooling identifies the engine by its source closure and compares stored decisions against the selected implementation. All 19 registered source digests matched their Git revisions locally. The 11 adapter entries still need independent review. No stored cohort was supplied and R-2 remains partial. No live engine or activation change.",
       "files": [
+        "artifacts/api-server/src/services/layover/replay/layoverLegacyReplayAdapter.ts",
+        "artifacts/api-server/src/services/layover/replay/layoverHistoricalEngines.ts",
+        "artifacts/api-server/src/services/layover/replay/layoverEngineSource.ts",
         "artifacts/api-server/src/index.ts",
         "artifacts/api-server/src/lib/discoveryLayoverMode.ts",
         "artifacts/api-server/src/lib/discoveryLayoverTiming.ts",
@@ -7318,6 +7322,9 @@
       "review20261215pr832": "2026-12-15 PR #832: TripExperienceCompiler adds EXPERIENCE_CLOSES_DURING_STAY ordering, carries the candidate's openingWindows on each compiled experience and exports openMinutesAfterArrival so the replanner rechecks hours when it re-times a fallback. ACTIVITY_PRIMITIVES, PRIMITIVE_DEFAULTS, primitiveFor and the rain rule cited at census lines 10579-10582 are unchanged (symbol anchors resolve). NO ROW MOVES.",
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. Section 21.8, controls 61\u201364 and L24. Safe Return now rechecks the current session, recipient and grant before disclosure. Expiry, settlement and read-failure distinctions remain. The overview test withholds offline data on access refusal and rejects a mismatched session. Neither change supplies the missing evidence for the complete airport return threshold.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/services/layover/replay/layoverLegacyReplayAdapter.ts": "a5e0cbcd8e9cf45cc1b2148b4fa63af5ff7d7583",
+        "artifacts/api-server/src/services/layover/replay/layoverHistoricalEngines.ts": "b9c951eec9abc8c1cc984d16b104fea8aadcfac4",
+        "artifacts/api-server/src/services/layover/replay/layoverEngineSource.ts": "641e9f9c60774b367b99b5e141e71128cf1596da",
         "artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts": "1a7f24281c8b0fec5c69a635a77eea666cf6839d",
         "travel-buddy-standalone/src/components/layover/__tests__/layoverOverviewRead.component.test.tsx": "6d999e9d3d930156fb0d0736c092170047a68936",
         "artifacts/api-server/src/routes/notifications.ts": "d41490fe8900ecb8bf2a4bf3585237300153be77",

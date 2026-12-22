@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, Pressable, Modal, ScrollView, TextInput, StyleSheet } from 'react-native';
 import { REPORT_REASON_LABELS, type ReportReason } from '../../services/reports.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 
 interface Props {
@@ -17,16 +18,17 @@ interface Props {
 const REASONS = Object.entries(REPORT_REASON_LABELS) as [ReportReason, string][];
 
 export function ReportUserSheet({ visible, onDismiss, ...form }: Props) {
+  const sheet = useSheetFocus();
   // iOS reports dismissal only to a mounted Modal, so keep it here. Drop the form as
   // soon as it closes, even if the native dismissal animation is still running.
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={form.onCancel} onDismiss={onDismiss}>
-      {visible ? <ReportForm {...form} /> : null}
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={form.onCancel} onShow={sheet.onShow} onDismiss={onDismiss}>
+      {visible ? <ReportForm {...form} title={sheet.title} /> : null}
     </Modal>
   );
 }
 
-function ReportForm({ displayName, onSubmit, onCancel, loading, failed }: Omit<Props, 'visible' | 'onDismiss'>) {
+function ReportForm({ displayName, onSubmit, onCancel, loading, failed, title }: Omit<Props, 'visible' | 'onDismiss'> & { title: React.RefObject<Text | null> }) {
   const [selected, setSelected] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState('');
 
@@ -39,7 +41,7 @@ function ReportForm({ displayName, onSubmit, onCancel, loading, failed }: Omit<P
     <KeyboardSafeScrollView>
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
         <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Text accessibilityRole="header" style={styles.title}>Report {displayName}</Text>
+          <Text ref={title} accessibilityRole="header" style={styles.title}>Report {displayName}</Text>
           <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
             {REASONS.map(([value, label]) => (
               <Pressable
