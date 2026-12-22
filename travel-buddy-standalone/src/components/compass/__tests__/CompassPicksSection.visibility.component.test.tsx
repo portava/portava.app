@@ -225,3 +225,47 @@ it.each([true,false])('uses the real place ID and waits for a moderation receipt
   expect(Boolean(view.queryByText('Night market'))).toBe(!accepted);
   expect(analytics).toHaveBeenCalledTimes(accepted?1:0);
 });
+
+it('still sends a report when the feed is replaced while the feedback is on its way',async()=>{
+  let finish!:(value:typeof ok)=>void;
+  post.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}))
+    .mockResolvedValueOnce({...ok,status:200,json:async()=>({ok:true,alreadyReported:false})} as never);
+  const view=await render(rail());
+  await fireEvent.press(view.getAllByLabelText('More options')[1]!);
+  await fireEvent.press(view.getByText('Report'));
+  page([{...event,recommendationToken:'z'.repeat(36)}]);
+  await view.rerender(rail());
+  await act(async()=>finish({...ok,json:async()=>({updated:true})}));
+  expect(post).toHaveBeenLastCalledWith('/api/hidden-gems/cafe/report',expect.objectContaining({
+    owner:expect.objectContaining({sessionId:'a1'})}));
+});
+
+it('shows on a returned pick why its report failed, until another choice succeeds',async()=>{
+  post.mockResolvedValueOnce({...ok,json:async()=>({updated:true})}).mockRejectedValueOnce(new Error('offline'));
+  const view=await render(rail());
+  await fireEvent.press(view.getAllByLabelText('More options')[1]!);
+  await fireEvent.press(view.getByText('Report'));
+  await act(async()=>{});
+  expect(view.getByText('Cafe')).toBeTruthy();
+  expect(view.getAllByText('Could not send the report. Try again.')).toHaveLength(1);
+  post.mockResolvedValueOnce({...ok,status:200,json:async()=>({updated:true})} as never);
+  await fireEvent.press(view.getAllByLabelText('More options')[1]!);
+  await fireEvent.press(view.getByText('Too expensive'));
+  await act(async()=>{});
+  expect(view.queryByText('Could not send the report. Try again.')).toBeNull();
+});
+
+it('keeps the heading, with a short line, after the last pick is hidden',async()=>{
+  page([event]);
+  post.mockResolvedValue({...ok,status:200,json:async()=>({updated:true})} as never);
+  const view=await render(rail());
+  await fireEvent.press(view.getByLabelText('More options'));
+  await fireEvent.press(view.getByText('Hide this'));
+  await act(async()=>{});
+  expect(view.queryByText('Night market')).toBeNull();
+  expect(view.getByText('Compass Picks')).toBeTruthy();
+  expect(view.getByText('No more picks')).toBeTruthy();
+  page([]);
+  await view.rerender(rail());
+  expect(view.queryByText('Compass Picks')).toBeNull();
+});

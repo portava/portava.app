@@ -187,6 +187,12 @@ describe('hiding a place painted from the cache', () => {
     await act(async () => mockMenus.get('noodles').onRestore('Synthetic refusal'));
     expect(screen.getAllByText('Synthetic refusal')).toHaveLength(1);
     await act(async () => mockMenus.get('bakery').onDismiss());
+    await act(async () => mockMenus.get('bakery').onAccepted?.());
+    expect(screen.getByText('Synthetic refusal')).toBeTruthy();
+    await act(async () => mockMenus.get('noodles').onAccepted?.());
+    expect(screen.queryByText('Synthetic refusal')).toBeNull();
+    expect(mockMenus.get('noodles').sectionName).toBe('for_you');
+    await act(async () => mockMenus.get('noodles').onRestore('Synthetic refusal'));
     expect(screen.getByText('Synthetic refusal')).toBeTruthy();
     await act(async () => mockMenus.get('noodles').onDismiss());
     expect(screen.queryByText('Synthetic refusal')).toBeNull();

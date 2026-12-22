@@ -137,7 +137,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const sourceLabel = useRef<Text>(null); const focusOrder = items.map(row => row.kind === 'compass' ? row.item.recommendationToken ?? row.item.id : row.place.id); const source = personalized.length ? 'compass' : baselineSource;
   const [selected, setDetail] = useState<ForYouItem | null>(null);
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);
-  const [explaining, setExplaining] = useState<ForYouItem | null>(null); const [failure, setFailure] = useState<{ key: ForYouItem | string; message: string; viewer: unknown } | null>(null); const whyOpener = useRef<RefObject<View | null> | null>(null);
+  const [explaining, setExplaining] = useState<ForYouItem | null>(null); const [failure, setFailure] = useState<{ key: ForYouItem | string; message: string; viewer: unknown } | null>(null); const clearFailure = (item: ForYouItem) => setFailure(last => last?.key === markKey(item) ? null : last); const whyOpener = useRef<RefObject<View | null> | null>(null);
   const current = (row: ForYouItem | null) => row?.kind === 'compass' && !items.includes(row) ? null : row;
   const detail = current(selected)?.place ?? null;
   const shareItem = current(sharing);
@@ -434,7 +434,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     itemType={item.item.type}
                     category={item.item.category}
                     onWhyPress={(opener) => { whyOpener.current = opener; setExplaining(item); }}
-                    onDismiss={() => { setFailure(last => last?.key === markKey(item) ? null : last); mark(item, 'dismiss'); }}
+                    sectionName="for_you" onAccepted={() => clearFailure(item)} onDismiss={() => { clearFailure(item); mark(item, 'dismiss'); }}
                     onRestore={message => { setFailure({ key: markKey(item), message, viewer: renderedScope.viewer }); mark(item, 'restore'); }}
                     onTagShowMore={() => mark(item, 'more')}
                   />
@@ -476,7 +476,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     recommendationId={item.place.id}
                     itemType="place"
                     category={item.place.category ?? undefined}
-                    onDismiss={() => { setFailure(last => last?.key === markKey(item) ? null : last); mark(item, 'dismiss'); }}
+                    sectionName="for_you" onAccepted={() => clearFailure(item)} onDismiss={() => { clearFailure(item); mark(item, 'dismiss'); }}
                     onRestore={message => { setFailure({ key: markKey(item), message, viewer: renderedScope.viewer }); mark(item, 'restore'); }}
                     onTagShowMore={() => mark(item, 'more')}
                   />
