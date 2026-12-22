@@ -12,6 +12,7 @@ export function useMenuFocusReturn(visible: boolean, androidDelayMs = 0) {
   const request = useCallback((source: RefObject<View | null> = opener) => {
     pending.current = source;
   }, []);
+  const cancelReturn = useCallback(() => { pending.current = null; }, []);
   const onDismiss = useCallback(() => {
     const target = pending.current?.current;
     pending.current = null;
@@ -31,5 +32,5 @@ export function useMenuFocusReturn(visible: boolean, androidDelayMs = 0) {
     } else if (Platform.OS !== 'ios') onDismiss();
   }, [visible, onDismiss, androidDelayMs]);
   useLayoutEffect(() => () => { pending.current = null; }, []);
-  return { opener, request, onDismiss };
+  return { opener, request, onDismiss, cancelReturn };
 }

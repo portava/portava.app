@@ -142,12 +142,12 @@ function UserMenuForTarget({
   useLayoutEffect(() => {
     if (isAlreadyBlocked) return;
     removing.current = false;
-    const unregister = scope?.register(userId, { opener: focus.opener, isOpen: () => isOpen.current });
+    const unregister = scope?.register(userId, { opener: focus.opener, isOpen: () => isOpen.current, cancelReturn: focus.cancelReturn });
     return () => {
       unregister?.();
       if (isOpen.current || closing.current || afterDismiss.current || inFlight.current || removing.current) scope?.leave(userId);
     };
-  }, [scope, userId, isAlreadyBlocked, focus.opener]);
+  }, [scope, userId, isAlreadyBlocked, focus.opener, focus.cancelReturn]);
 
   // After the row effect, whose cleanup reads these. A screen that goes away takes its sheet
   // with it, so no dismissal will arrive: a result still in flight is announced directly.
