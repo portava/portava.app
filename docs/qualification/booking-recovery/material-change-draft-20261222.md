@@ -41,7 +41,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (51 tests, all
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (53 tests, all
 expected to pass; no test in it is an expected failure). A second, small file is installed after
 Finance's own change: `bookingMaterialChangeFinanceLinkProposal.sql`, with its own rollback.
 
@@ -60,6 +60,7 @@ Revised after Finance read the first version (section 8).
 | `rab_material_change_open` | records a change. Opens a window, or adds to the open one without moving its deadline, or records a lower price at once |
 | `rab_material_change_answer` | the traveller accepts or declines. The answer names the change it answers, for an acceptance and for a decline. If that change is decided already, its stored outcome is returned and whatever window is open now is left alone. At or after the deadline the answer is too late. An acceptance also names the step the traveller saw; if the terms moved since, it is refused (`terms_changed`) |
 | `rab_material_change_expire_due(limit)` | the sweep: closes every window that has run out, and every decline that could not cancel yet, at most `limit` a pass (200 unless told), and returns how many. It never waits for a booking that somebody else holds; that one is left for the next pass. A cancellation that another installed rule refuses leaves that window open, with the refusal noted on the record (`cancellation_refused`), and does not stop the others |
+| `rab_material_change_cancellation_check(booking, change, seen step)` | for the cancellation route to ask before it cancels: does a cancellation still mean what the traveller's screen said? Empty for yes; `terms_changed` when the window has changed hands since that step, or has ended without cancelling the booking. It only reads. Nothing calls it yet |
 | trigger `zz_rab_material_change_on_cancel` on `rent_buddy_bookings` | ends the open window when the traveller cancels the ordinary way. It writes these records only; it never changes the booking or refuses the cancellation. The one object the draft adds to an installed table |
 | the same trigger, for a cancellation by anybody else | taken up only when the imposed window had already run out: the record is then `expired` with a full basis, and says who ended the booking in `booking_status_after`. Before the deadline such a cancellation is left as it was (finding 9) |
 | trigger `zz_rab_material_change_no_show_gate` on `rent_buddy_bookings` | refuses a no-show report (`booking_no_show_blocked`) while an imposed change is open or has run out and is not cancelled yet. A request of the traveller's own does not stop a report |
@@ -96,6 +97,9 @@ Rules, each tested:
 | A no-show reported while an imposed change is open or ran out | refused, and no report is stored |
 | The Buddy answers the traveller's own request with a price up to the one the traveller asked for last | the request stays the traveller's. Left unanswered it restores the booking |
 | The Buddy goes above the traveller's price and comes back to it, with nothing else changed | the window is handed back to the traveller. Left unanswered it restores the booking |
+| The traveller cancels the ordinary way while a window is open that was imposed for a while and has been handed back | the cancellation goes through; the record is `needs_review`, not a full basis and not the original policy (finding 40) |
+| The traveller's own step repeats a price that was imposed | the window stays imposed. Imposed terms are taken by an answer |
+| The platform sets a price below one the Buddy set or agreed to in the open window, without the Buddy | refused, also when it is above the price in force |
 | A decline sent from a screen that was loaded before the window changed hands | refused; nothing is cancelled and nothing restored until the traveller has seen what the window has become |
 | A decline that another rule refuses | kept on the record. The window ends as declined with a full basis when the booking is cancelled, by the sweep or by anybody, before or after the deadline |
 | The date or time is moved by the older change route while a change is open | refused; the request there stays pending |
@@ -306,6 +310,20 @@ Added with the price rules of decision 6:
     price in these records could then differ from the booking again. That is a decision for whoever
     takes it out of use, not a step this draft recommends.
 
+40. **A cancellation from an out-of-date screen is only half closed.** While a window is imposed, the
+    traveller's ordinary cancellation counts as declining, with a full basis. If the Buddy then takes
+    the imposition back and the traveller cancels from a screen that still shows it, the cancellation
+    would count as the traveller's own, on the original policy. The trigger cannot know what the
+    screen showed and cannot refuse a cancellation. So it stores `needs_review` for a window that was
+    handed back, and a person decides. The booking is cancelled all the same. To keep the booking,
+    the cancellation route has to send the change and the step its screen showed and ask
+    `rab_material_change_cancellation_check` first; that is a change to the route, and the two are not
+    one transaction. The same question covers a window that ended meanwhile without cancelling.
+41. **Does full-refund eligibility survive when an imposition is taken back?** The owner decided that
+    a change imposed after the traveller's own request restores it. Not decided: whether it stays
+    once the Buddy has gone back to what the traveller asked for. The draft sends that case to a
+    person (finding 40) and decides nothing.
+
 ## 4. Expected outcomes for the payment owners
 
 Synthetic figures: a booking of 40.00, paid. Not tested here; these are the outcomes the owner's
@@ -354,7 +372,7 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 51 of 51 pass. The
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 53 of 53 pass. The
 suite installs the draft, rolls it back empty, installs it again, does the same with the Finance
 link (which refuses without Finance's function), and ends with the refused rollback. Concurrency: two declines at once; an acceptance served after the deadline beside the
 sweep; a decline and a payment completing together, in both orders; a decline and an ordinary
@@ -457,3 +475,11 @@ After the next review, one fault that changed what an answer does, and five smal
 | A request of the traveller's own that had run out still held the date and the length until the sweep came | it holds nothing |
 | A kept decline was timed at the later cancellation, so the record could say the service might have begun | timed at the decline. The state and the price view show a kept decline |
 | The advice for taking the feature out of use did not say that the refusals stay | it says so, and it is tested |
+
+After the review of that commit, three more:
+
+| Fault | Now |
+| --- | --- |
+| A window was imposed, the Buddy took the imposition back, and the traveller cancelled from a screen that still showed it. The record said the traveller's own cancellation, on the original policy | the record goes to a person, and the route can ask first (finding 40). The route change itself is not made here |
+| The traveller asked for more hours at 60 and the Buddy agreed; the platform then set 45 alone, which is above the 40 in force | refused without the Buddy: the platform cannot go below a price the Buddy set or agreed to in the window |
+| The traveller's own step that repeated an imposed price handed the window back to the traveller | only somebody else's step hands a window back |

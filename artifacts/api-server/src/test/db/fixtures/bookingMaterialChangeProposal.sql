@@ -248,6 +248,8 @@ REVOKE ALL ON FUNCTION public.rab_material_change_close(uuid,text,uuid) FROM PUB
 -- declined, so the basis is full whoever ends the booking. Before the deadline, and without a decline,
 -- such a cancellation is not decided by the owner; the window stays and ends as needs_review. It
 -- writes this file's records only and never changes the booking or refuses the cancellation.
+-- What it cannot know is what the traveller's screen showed. rab_material_change_cancellation_check
+-- (below) is for the cancellation route to ask first.
 CREATE FUNCTION public.rab_material_change_on_cancel() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $cancel$
 DECLARE c public.rab_material_changes; t timestamptz:=clock_timestamp(); ran_out boolean; pending boolean;
@@ -256,6 +258,17 @@ BEGIN
  IF NOT FOUND THEN RETURN NULL; END IF;
  pending:=c.decline_pending_at IS NOT NULL;
  IF NEW.status<>'cancelled_by_traveler' AND (c.initiator='traveller' OR (t<c.deadline AND NOT pending)) THEN RETURN NULL; END IF;
+ IF c.initiator='traveller' AND c.effect_changed_at_step IS NOT NULL THEN
+  -- The window was imposed for a while and has been handed back. While it was imposed, a cancellation
+  -- counted as declining, with a full basis; now it would count as the traveller's own, on the
+  -- original policy. This trigger cannot know which of the two the traveller saw, and cannot refuse.
+  -- So it decides neither: the record goes to a person, with the party that had imposed as the reason.
+  UPDATE public.rab_material_changes SET outcome='needs_review',decided_at=t,decided_by=NEW.traveler_id,cause='material_change_declined',
+    refund_scope='review',refund_reason=(SELECT CASE s.initiator WHEN 'buddy' THEN 'provider_cancelled' ELSE 'service_unavailable' END
+      FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.initiator<>'traveller' ORDER BY s.step_no DESC LIMIT 1),
+    booking_status_after=NEW.status::text,delivery=public.rab_material_change_delivery(OLD.status::text,coalesce(NEW.cancelled_at,t),c.starts_at) WHERE id=c.id;
+  RETURN NULL;
+ END IF;
  IF c.initiator='traveller' THEN
   UPDATE public.rab_material_changes SET outcome='restored',decided_at=t,decided_by=NEW.traveler_id,refund_scope='original_policy',
     booking_status_after=NEW.status::text,delivery=public.rab_material_change_delivery(OLD.status::text,coalesce(NEW.cancelled_at,t),c.starts_at) WHERE id=c.id;
@@ -276,6 +289,22 @@ REVOKE ALL ON FUNCTION public.rab_material_change_on_cancel() FROM PUBLIC,anon,a
 CREATE TRIGGER zz_rab_material_change_on_cancel AFTER UPDATE OF status ON public.rent_buddy_bookings
  FOR EACH ROW WHEN (NEW.status IN ('cancelled','cancelled_by_buddy','cancelled_by_traveler') AND OLD.status IN ('confirmed','scheduled'))
  EXECUTE FUNCTION public.rab_material_change_on_cancel();
+
+-- For the cancellation route, before it cancels: does a cancellation still mean what the traveller's
+-- screen said it means? The route passes the change and the step the screen showed (nothing, if it
+-- showed no change). Empty: yes. terms_changed: the window has changed hands since that step, or it
+-- has ended without cancelling the booking, so the traveller has to look again. It reads only, and it
+-- is not one transaction with the cancellation: a step can still land between the two. The cancel
+-- trigger above keeps the record honest for that case; it cannot keep the booking.
+CREATE FUNCTION public.rab_material_change_cancellation_check(p_booking uuid,p_change uuid,p_seen_step integer) RETURNS text
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $check$
+ SELECT CASE WHEN p_change IS NULL THEN NULL
+   WHEN m.id IS NULL THEN 'no_such_change'
+   WHEN m.outcome='open' AND (m.effect_changed_at_step IS NULL OR coalesce(p_seen_step,0)>=m.effect_changed_at_step) THEN NULL
+   WHEN m.outcome IN ('declined','expired') THEN NULL
+   ELSE 'terms_changed' END
+ FROM (SELECT 1) one LEFT JOIN public.rab_material_changes m ON m.id=p_change AND m.booking_id=p_booking
+$check$;
 
 -- A no-show cannot be reported while an imposed change waits for its answer or has run out and is not
 -- cancelled yet. The deadline is capped by the start, so before it nobody can have failed to appear,
@@ -424,7 +453,7 @@ CREATE FUNCTION public.rab_material_change_open(p_booking uuid,p_initiator text,
   p_window_seconds integer,p_reference text,p_key text,p_agreed_by uuid DEFAULT NULL,p_starts_at timestamptz DEFAULT NULL) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $open$
 DECLARE b public.rent_buddy_bookings; c public.rab_material_changes; t timestamptz; known uuid; n integer; base bigint; agreed uuid;
-  starts timestamptz; earliest timestamptz; latest timestamptz; ask bigint; who text;
+  starts timestamptz; earliest timestamptz; latest timestamptz; ask bigint; who text; buddys bigint;
 BEGIN
  IF p_booking IS NULL OR p_initiator IS NULL OR p_initiator NOT IN ('buddy','platform','traveller') OR p_revised_minor IS NULL OR p_revised_minor<0
     OR p_other_terms IS NULL OR p_window_seconds IS NULL OR p_window_seconds<=0 OR p_reference IS NULL OR length(btrim(p_reference))=0
@@ -449,7 +478,13 @@ BEGIN
  IF b.reviewed_total_minor IS NULL THEN RETURN '{"error":"reviewed_total_required"}'; END IF;
  -- The price in force: the last one applied or accepted here, and the reviewed total before any.
  base:=public.rab_material_change_price_in_force(p_booking);
- IF p_initiator='traveller' OR (p_initiator='platform' AND p_revised_minor<base) THEN
+ -- In an open window the Buddy may have set or agreed to a price of its own. The platform cannot go
+ -- below that alone either: the Buddy agreed to 60 for more hours, not to 45.
+ IF c.id IS NOT NULL THEN
+  SELECT s.revised_minor INTO buddys FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND (s.initiator='buddy' OR s.agreed_by IS NOT NULL)
+   ORDER BY s.step_no DESC LIMIT 1;
+ END IF;
+ IF p_initiator='traveller' OR (p_initiator='platform' AND p_revised_minor<greatest(base,coalesce(buddys,0))) THEN
   IF p_agreed_by IS NULL OR NOT EXISTS (SELECT FROM public.rent_buddy_profiles bp WHERE bp.id=b.buddy_id AND bp.user_id=p_agreed_by)
   THEN RETURN '{"error":"buddy_agreement_required"}'; END IF;
   agreed:=p_agreed_by;
@@ -463,13 +498,17 @@ BEGIN
   -- price stands above both the agreed price and the price the traveller asked for last: the Buddy
   -- who answers 55 to a request for 60, or repeats the 60, imposes nothing, and one who went to 65 and
   -- comes back to 60 hands the window back. Otherwise it is the traveller's, and silence restores.
+  -- Only somebody else's step hands a window back, and the price the traveller asked for is the last
+  -- one from while the window was theirs: a traveller who repeats an imposed 65 has not asked for it.
+  -- Imposed terms are taken by an answer, not by a step.
   who:=c.initiator;
   IF EXISTS (SELECT FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.step_no=1 AND s.initiator='traveller') THEN
-   SELECT s.revised_minor INTO ask FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.initiator='traveller' ORDER BY s.step_no DESC LIMIT 1;
+   SELECT s.revised_minor INTO ask FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.initiator='traveller'
+     AND (c.initiator='traveller' OR s.step_no<c.effect_changed_at_step) ORDER BY s.step_no DESC LIMIT 1;
    IF p_revised_minor>greatest(c.original_minor,ask)
       OR EXISTS (SELECT FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.initiator<>'traveller' AND s.other_terms) THEN
     IF c.initiator='traveller' AND p_initiator<>'traveller' THEN who:=p_initiator; END IF;
-   ELSE who:='traveller'; END IF;
+   ELSIF p_initiator<>'traveller' THEN who:='traveller'; END IF;
   END IF;
   UPDATE public.rab_material_changes SET revised_minor=p_revised_minor,initiator=who,
     effect_changed_at_step=CASE WHEN (who='traveller')<>(c.initiator='traveller') THEN n ELSE effect_changed_at_step END WHERE id=c.id;
@@ -581,10 +620,12 @@ END $due$;
 
 REVOKE ALL ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz),
   public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due(integer),
-  public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid) FROM PUBLIC,anon,authenticated,service_role;
+  public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid),
+  public.rab_material_change_cancellation_check(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz),
   public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due(integer),
-  public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid) TO service_role;
+  public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid),
+  public.rab_material_change_cancellation_check(uuid,uuid,integer) TO service_role;
 
 -- What the payment owners read. Facts only: no amount to refund is worked out here beyond the two
 -- price differences, and nothing says whether money was taken. One row per change, so change_id can
