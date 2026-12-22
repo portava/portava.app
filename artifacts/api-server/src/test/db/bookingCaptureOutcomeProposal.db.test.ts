@@ -3,9 +3,10 @@
  * late, a cancellation that races the capture, a retry. Synthetic attempts only: rows written as the
  * payment store writes them, no provider and no money.
  *
- * Two clones. The first has the one-capture rehearsal (fixtures/bookingCaptureRehearsal.sql) and
+ * Three clones. The first has the one-capture rehearsal (fixtures/bookingCaptureRehearsal.sql) and
  * shows what it already keeps, and the one case it lets through. The second adds the PROPOSED
- * fixtures/bookingCaptureOutcomeProposal.sql and its rollback.
+ * fixtures/bookingCaptureOutcomeProposal.sql and its rollback. The third has the proposal alone on the
+ * release as it is, because the proposal must not depend on the rehearsal.
  */
 import { readFileSync } from "node:fs";
 import { after, afterEach, before, describe, it } from "node:test";
@@ -184,5 +185,66 @@ describe("PROPOSED: no new attempt while an earlier one can still be captured", 
     // The pair that was opened while it was rolled back is not undone by applying it again: the late one is still reported.
     assert.deepEqual(await c.lands(gap.a, 1), []);
     assert.deepEqual(await c.reports(gap.a), [{ intent_ref: `pi_slow-${gap.op}`, amount: 4000 }]);
+  });
+});
+
+describe("PROPOSED, alone on the release as it is: no new attempt while an earlier one can still be captured", { skip: !HAVE_DB }, () => {
+  let w: World, r: BuddyWorld, c: ReturnType<typeof captureWorld>;
+  before(async () => {
+    w = await bookingOwnerWorld("capture_outcome_alone");
+    await w.root.all(fixture("bookingCaptureOutcomeProposal"));
+    r = await buddyWorld(w);
+    c = captureWorld(w, r);
+  });
+  afterEach(async () => { await w?.sweep(); });
+  after(async () => { try { await r?.stopApi(); } finally { await w?.close(); } });
+  const REFUSED = { raised: "earlier_payment_outcome_required" };
+
+  it("it installs without the one-capture rehearsal", async () => {
+    assert.equal(await w.root.one("SELECT to_regclass('public.rab_duplicate_capture_reports') IS NULL"), true);
+    assert.equal(await w.root.one<number>(`SELECT count(*)::int FROM pg_trigger WHERE tgrelid='${PAYMENTS}'::regclass AND tgname='zz_rab_guard_booking_capture'`), 0);
+    assert.equal(await w.root.one<number>(`SELECT count(*)::int FROM pg_trigger WHERE tgrelid='${PAYMENTS}'::regclass AND tgname='rab_one_open_attempt'`), 1);
+  });
+
+  it("a second attempt is refused while the first is open, and the first's late confirmation is stored on the first", async () => {
+    const { a, op } = await c.confirmed();
+    assert.equal(await c.open(a, `slow-${op}`, 1), "opened");
+    assert.deepEqual(await a.charge(`second-${op}`, r.service, 0, 2), REFUSED);
+    assert.deepEqual(await c.open(a, `second-${op}`, 2), REFUSED);
+    assert.deepEqual(await c.lands(a, 1), [{ no: 1 }]);
+    // One attempt, and the money the provider took is on it.
+    assert.deepEqual(await c.rows(a), [{ no: 1, state: "succeeded", captured: 4000 }]);
+  });
+
+  it("a second attempt is taken once the provider has ended the first", async () => {
+    const { a, op } = await c.confirmed();
+    assert.equal(await c.open(a, `first-${op}`, 1), "opened");
+    assert.deepEqual(await a.charge(`second-${op}`, r.service, 0, 2), REFUSED);
+    await c.ended(a, 1);
+    assert.equal(await a.charge(`second-${op}`, r.service, 0, 2), "charged");
+    assert.deepEqual((await c.rows(a)).map((p) => [p.no, p.state, p.captured]), [[1, "canceled", 0], [2, "succeeded", 4000]]);
+  });
+
+  it("two first attempts arriving at once leave one", async () => {
+    const { a, op } = await c.confirmed();
+    const x = await w.session(), y = await w.session();
+    const row = await w.hold("SELECT id FROM public.rent_buddy_bookings WHERE id=$1 FOR UPDATE", [a.booking]);
+    const one = c.open(a, `one-${op}`, 1, {}, x);
+    await w.waitingOnLock(x.pid);
+    const two = c.open(a, `two-${op}`, 2, {}, y);
+    await w.waitingTogether(x.pid, y.pid);
+    await row.release();
+    const results = [await one, await two];
+    assert.equal(results.filter((v) => v === "opened").length, 1, JSON.stringify(results));
+    assert.deepEqual(results.find((v) => v !== "opened"), REFUSED);
+    assert.equal((await c.rows(a)).length, 1);
+  });
+
+  it("LIMIT: it says nothing once the first attempt is captured, so a further attempt is still stored on the release as it is", async () => {
+    const { a, op } = await c.confirmed();
+    assert.equal(await a.charge(`paid-${op}`), "charged");
+    // Not this rule's case: no attempt is open. Whether a paid booking may be charged again is the one-capture question.
+    assert.equal(await a.charge(`again-${op}`, r.service, 0, 2), "charged");
+    assert.deepEqual((await c.rows(a)).map((p) => [p.no, p.captured]), [[1, 4000], [2, 4000]]);
   });
 });

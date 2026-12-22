@@ -1,25 +1,18 @@
 -- PROPOSAL for review by the payment owners. Not a migration: no number, not in the migration
 -- directory, loaded only into a disposable bookingOwnerWorld by bookingCaptureOutcomeProposal.db.test.ts.
 --
--- Where it sits: after fixtures/bookingCaptureRehearsal.sql, which it does not change. That rehearsal
--- allows one captured attempt per booking and keeps a second provider capture as a private report.
+-- Where it sits: on its own. It needs nothing but the payment attempts table, and it neither needs nor
+-- changes fixtures/bookingCaptureRehearsal.sql (one captured attempt per booking). It is tested alone
+-- and together with that rehearsal, in either order of concern: this rule acts when an attempt is
+-- opened, the rehearsal when money is captured.
 --
--- What it adds: the rehearsal acts when money is captured. Before that, nothing in the database stops a
--- second attempt from being opened while an earlier one can still be captured by the provider. The
--- second is then charged, the first lands late, and the traveller has paid twice: the rehearsal reports
--- it, and it is still a second charge. The checkout service already refuses this
+-- What it adds: nothing in the database stops a second attempt from being opened while an earlier one
+-- can still be captured by the provider. The second is then charged, the first lands late, and the
+-- traveller has paid twice. The checkout service already refuses this
 -- (services/payments/bookingPayments/checkout.ts resumes the open attempt, or answers
 -- provider_cancel_owed); this is the same rule where no route can skip it.
 --
 -- The test for "can still be captured" is openAttempts.ts `mayStillBeTaken`, term for term.
-
-DO $pre$
-BEGIN
- IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgname='zz_rab_guard_booking_capture'
-                AND tgrelid='public.rent_buddy_booking_payments'::regclass AND NOT tgisinternal)
- THEN RAISE EXCEPTION 'booking_capture_prerequisite_missing'
-   USING HINT='Apply the one-capture-per-booking change first.'; END IF;
-END $pre$;
 
 CREATE FUNCTION public.rab_attempt_may_still_be_taken(p public.rent_buddy_booking_payments) RETURNS boolean
  LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,public AS $taken$
@@ -31,7 +24,7 @@ REVOKE ALL ON FUNCTION public.rab_attempt_may_still_be_taken(public.rent_buddy_b
 CREATE FUNCTION public.rab_one_open_attempt() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $open$
 BEGIN
- -- The booking's row orders two first attempts that arrive together, as the capture guard orders two captures.
+ -- The booking's row orders two first attempts that arrive together.
  PERFORM FROM public.rent_buddy_bookings WHERE id=NEW.booking_id FOR UPDATE;
  IF EXISTS (SELECT FROM public.rent_buddy_booking_payments p
             WHERE p.booking_id=NEW.booking_id AND p.id<>NEW.id AND public.rab_attempt_may_still_be_taken(p))
