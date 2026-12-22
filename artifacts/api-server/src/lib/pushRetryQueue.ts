@@ -1597,6 +1597,11 @@ export class PushRetryQueue {
    * wins (accepted, reported, decided, other). Throws RetryCheckUnreadable when it cannot be read.
    * Interim attempts can fill a whole page: the entire history is read before the answer is null.
    */
+  /** Whether the push of this notice has a recorded outcome, apart from the given queue row. Unreadable throws. */
+  async hasOutcome(noticeId: string, exceptRowId: string, userId: string): Promise<boolean> {
+    return await this.noticeOutcome(noticeId, exceptRowId, userId) !== null;
+  }
+
   private async noticeOutcome(noticeId: string, exceptRowId: string, userId: string): Promise<NoticeOutcome | null> {
     // A page of ordinary failures cannot rule out an earlier acceptance.
     let cursor: string | undefined;

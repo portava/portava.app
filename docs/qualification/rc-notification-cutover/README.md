@@ -643,7 +643,20 @@ it can: repeated, never lost.
   ago is now left alone: the claim is put back and looked at again.
 - An owed alarm also corrects a delivery record the first dispatch stored as
   failed or suppressed with an interim text ("…; queued for retry"), not only
-  a pending one, and logs when the record changed meanwhile.
+  a pending one. A failed write is logged; a record that changed meanwhile is
+  left as it is and not logged.
+- Review of 40bc4882e, N7: "the start was refused" counts as "not started"
+  only when no call of that dispatch went unanswered, and not for errors of
+  the connection or a server going down (class 08, 40003, 57P01 to 57P03,
+  PGRST000 to PGRST009). A first call with no reply followed by a refusal is
+  unconfirmed, and the claim stays.
+- N8: a worker that carries out a stalled dispatch under that dispatch's
+  claim, and is refused at the start because the dispatch woke up, keeps the
+  claim. It is looked at again after the stale-claim time and then sends,
+  unless there is an outcome, a started claim, a deliberate stop, or the
+  alert is too old (then it ends with its alarm).
+- N4, rest: with no handoff row left, the worker reads the outcome once more
+  just before it sends.
 
 Limits: claims left by starts whose answer never came still add up, one for
 each such pass, until a worker looks at them (then all but one or two go).

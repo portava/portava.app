@@ -6,7 +6,7 @@ import { noticeAudienceAllowed } from "./noticeAudience.js";
 import { DispatchNotStarted, NotificationRouter } from "./NotificationRouter.js";
 import { rowToDto, type CreateNotificationInput, type NotificationRow } from "./NotificationService.js";
 import { RealtimeActivityService } from "./RealtimeActivityService.js";
-import type { StartedDispatch } from "../../lib/pushRetryQueue.js";
+import { PushRetryQueue, type StartedDispatch } from "../../lib/pushRetryQueue.js";
 
 const logger = rootLogger.child({ service: "NotificationDispatch" });
 type Context = Pick<CreateNotificationInput, "senderId" | "tripId" | "isLiveShare">;
@@ -38,28 +38,18 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
       const args = {
         p_notification_id: notice.id, p_recipient_id: notice.userId, p_claim_id: claim, p_blocked: !allowed || safe.blocked,
       };
-      // Only an unknown result permits one retry using the identical claim.
-      // A negative acknowledgement is final, even on the first attempt.
-      // "refused": the database answered with an error of its own (an SQLSTATE or a PostgREST code). The call is one
-      // transaction, so nothing was started. No answer at all stays unknown: it may have been stored.
-      const claimOnce = async (): Promise<boolean | null | "refused"> => {
-        try {
-          const { data, error } = await db.rpc("notification_dispatch_start", args);
-          if (error) return typeof (error as { code?: unknown }).code === "string" && /^([0-9A-Z]{5}|PGRST\d+)$/.test((error as { code: string }).code) ? "refused" : null;
-          return typeof data === "boolean" ? data : null;
-        } catch {
-          return null;
-        }
-      };
       // A worker told to stop makes no new claim: the row stays unstarted for the next worker.
       if (stopping()) return false;
-      const claimed = (await claimOnce()) ?? (await claimOnce());
-      if (claimed === "refused") throw new DispatchNotStarted("the start call was refused by the database");
-      if (claimed === null) throw new Error("Unconfirmed dispatch claim");
+      const claimed = await askDispatchStart(() => db.rpc("notification_dispatch_start", args));
       if (!allowed || safe.blocked) {
         await router.recordPushRefused(notice, !allowed ? "refused at dispatch: the recipient may no longer get it" : "refused at dispatch: blocked by the privacy guard");
         return false;
       }
+      // Review of 40bc4882e, N8: a worker that carries out a stalled dispatch under that dispatch's claim can be refused
+      // because the dispatch woke up and started the handoff itself, and then left the push to this worker. Ending the
+      // claim here lost the alert. Thrown instead: the claim stays, and the next look sends, or drops it for an outcome,
+      // a started claim, a deliberate stop or its age.
+      if (!claimed && claimIn) throw new Error("The start was refused under a claim a worker holds; the claim is looked at again");
       if (!claimed) return false;
       started = true;
       notice.title = safe.title;
@@ -77,6 +67,35 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
   } catch {
     logger.warn({ started }, "Notification handoff unconfirmed");
   }
+}
+
+/** SQLSTATEs and PostgREST codes that do not prove the call was rolled back: the connection, or the server going down. */
+const START_OUTCOME_UNKNOWN = /^(08...|40003|57P0[123]|PGRST00\d)$/;
+/**
+ * Asks the start call, at most twice. true or false: its answer. Only an unknown result permits one retry using the
+ * identical claim; a negative acknowledgement is final, even on the first attempt.
+ * DispatchNotStarted: the database refused with an error of its own, so the one transaction of the call stored nothing.
+ * That holds only when NO call of this invocation went unanswered (review of 40bc4882e, N7: a first call that was
+ * stored with its reply lost, then a refused second one, was read as "not started", and the claim of a started
+ * handoff was removed). Everything else is unconfirmed: the caller keeps its claim.
+ */
+export async function askDispatchStart(call: () => PromiseLike<{ data: unknown; error: unknown }>): Promise<boolean> {
+  const once = async (): Promise<boolean | null | "refused"> => {
+    try {
+      const { data, error } = await call();
+      if (error) {
+        const code = (error as { code?: unknown }).code;
+        return typeof code === "string" && /^([0-9A-Z]{5}|PGRST\d+)$/.test(code) && !START_OUTCOME_UNKNOWN.test(code) ? "refused" : null;
+      }
+      return typeof data === "boolean" ? data : null;
+    } catch { return null; }
+  };
+  const first = await once();
+  if (first === "refused") throw new DispatchNotStarted("the start call was refused by the database");
+  if (first !== null) return first;
+  const second = await once();
+  if (typeof second === "boolean") return second;
+  throw new Error("Unconfirmed dispatch claim");
 }
 
 /**
@@ -98,6 +117,9 @@ export async function carryOutDispatch(db: SupabaseClient, notice: NotificationR
   // A recovery dispatch that began after this worker read the other claims has it, and both used to send. Thrown: the
   // worker puts the claim back and looks again.
   if (handed?.started_at && nowMs - Date.parse(handed.started_at) < HANDOFF_LIVE_MS) throw new Error("The handoff of an early claim was started moments ago; its dispatch may be running");
+  // N4, rest: with no handoff row the two-minute check above has nothing to read. A dispatch that finished and removed
+  // its handoff since the worker's look has recorded its outcome: read it once more, as late as possible.
+  if (!handed && await new PushRetryQueue(db).hasOutcome(notice.id, claim.id, notice.userId)) { await new PushRetryQueue(db).endFirstDispatch(claim); return; }
   await new NotificationRouter(db).resumePush(notice, claim, handed ? context : null);
   if (handed) {
     const { error } = await db.from("notification_dispatch_pending").delete().eq("notification_id", notice.id).not("started_at", "is", null);
