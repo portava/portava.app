@@ -277,7 +277,14 @@ export default function TabLayout() {
   const { resolvedLocation } = useLocationContext();
   const pathname = usePathname();
   const pathnameRef = useRef(pathname);
-  useEffect(() => { pathnameRef.current = pathname; }, [pathname]);
+  useEffect(() => {
+    // Keep the Passport refresh without invalidating an in-flight profile
+    // read on every unrelated screen transition.
+    if (isTabPathActive(pathname, ['/passport']) && !isTabPathActive(pathnameRef.current, ['/passport'])) {
+      setProfileRevision(revision => revision + 1);
+    }
+    pathnameRef.current = pathname;
+  }, [pathname]);
 
   // ── Slide-in animation shared values ──────────────────────────────────
   const slideX = useSharedValue(0);
@@ -361,7 +368,7 @@ export default function TabLayout() {
   useEffect(() => {
     if (!isAuthed || loading || !userId) return;
     let active = true;
-    // Refresh after navigation, including returning from profile editing.
+    // Refresh on account changes, profile edits and Passport entry.
     // getMyProfile shares any in-flight read with the Passport screen.
     getMyProfile().then((res) => {
       if (!active || !res.ok || !res.data || res.data.id !== userId) return;
@@ -375,7 +382,7 @@ export default function TabLayout() {
       // Non-fatal — leave user on tabs if profile check fails.
     });
     return () => { active = false; };
-  }, [isAuthed, loading, userId, pathname, profileRevision]);
+  }, [isAuthed, loading, userId, profileRevision]);
 
   useGeofenceMonitor(); useSenseAutoCheck({ enabled: isAuthed && !loading, locationKey: senseLocationKey(resolvedLocation) }); // TM-live COMP-F11: nothing else ever asks Compass Sense to look
 
