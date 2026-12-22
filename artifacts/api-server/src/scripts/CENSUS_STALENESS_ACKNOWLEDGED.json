@@ -3760,6 +3760,7 @@
       "review20261218ReplacementTests": "Three replacement suites and the notification cutover suite now run exclusively in mandatory PostgreSQL CI. Only test registration changed in package.json. Discovery behavior is unchanged.",
       "review20261218ErasureTests": "Two new isolated deletion suites cover worker interruption, simulated provider responses and read-only target checks. Neither changes Trips runtime behavior or establishes which operator can release an abandoned claim.",
       "census": "census-trips.md",
+      "review20261222MissedAlertRecovery": "ef6ab443b records outstanding alert groups on the active-to-missed transition in provisional migration 4413. Recovery re-reads the same missed timer and delegates to the existing audience-specific place and membership checks. No new trip read grant or coordinate disclosure. Grades remain historical pending GitHub database replay, recovery and device delivery proof.",
       "review20261222CrewAreas": "9bdf1534b limits the three existing crew grants to areas, strips legacy points and checks expiry on the map. Prior descriptions of active grants allowing pins are historical. The trip and map tests cover freshness and invalid expiry. No Telegraph messaging changes. Grades remain historical pending device and release verification.",
       "review20261218BuddyBookingChat": "rentBuddyBookingChat.db.test.ts proves the chat of a Buddy booking (4405) through the Buddy and messaging routes. It is in the Trips scope only by its folder. It touches no Trip row, route, writer or claim. rentBuddySafetyExitParity.db.test.ts now compares the booking's own chat instead of a direct one; its Trips reads are the same.",
       "review20261218Isolation": "b046bfd1a adds one teardown delete for accepted segment terms belonging to the plan deadline fixtures. The production Trips paths and the deadline assertions are unchanged.",
@@ -3847,6 +3848,7 @@
       "review20261222ReconfirmRollback": "Consolidated the proposed co-host rules in one trigger in a test fixture. The new meeting-move and recovery tests exercise expiry, repeated changes, concurrency, refusal of rollback over an amended function and reinstallation. These cover isolated tests only. Paired recovery and payment capture are separate.",
       "review20261222Crew": "Reviewed TR109, TR110, TR165 and TR383. The owner controls and tests cover saved visibility, refused stops, session replacement and removal of expired crew cards. They do not prove precise-location consent, trip-map pin expiry or trip closeout. Keep the historical grades and totals unchanged pending full remeasurement and native verification.",
       "files": [
+        "artifacts/api-server/src/services/safeReturn/MissedAlertRecovery.ts",
         "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts",
         "artifacts/api-server/src/test/tripPresenceFreshnessClass.test.ts",
         "travel-buddy-standalone/src/features/trips/map/__tests__/tripMapSources.test.ts",
@@ -4750,6 +4752,7 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/services/safeReturn/MissedAlertRecovery.ts": "64642ce21b7e9fc8a94ddac366b39a49a4d02af2",
         "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts": "93ecb4ff2d929114bc20880d9b806006fdaaa886",
         "artifacts/api-server/src/test/tripPresenceFreshnessClass.test.ts": "f877b824774084449856180e67921a7cee776c11",
         "travel-buddy-standalone/src/features/trips/map/__tests__/tripMapSources.test.ts": "cc945f53650f601a9f33cf17dcee965c6cb6d7cf",
