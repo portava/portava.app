@@ -40,7 +40,7 @@ WITH retired AS (
     WHERE CASE WHEN to_regclass(ledger.name) IS NULL THEN false
       ELSE (xpath('/row/n/text()',query_to_xml(ledger.probe,false,true,'')))[1]::text::bigint>0 END
 ), protocol AS (
-  -- The worker's own gate (4043 and later, and the rules of 4402, 4403 and 4410). A missing
+  -- The worker's own gate (4043 and later, and the rules of 4402, 4403 and 4411). A missing
   -- function must not fail the query, and no answer is a refusal, as it is to the worker.
   SELECT COALESCE(CASE WHEN to_regprocedure('public.account_deletion_terminal_ready(integer)') IS NULL THEN false
       ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_terminal_ready(4) AS ok',false,true,'')))[1]::text='true' END,false)
@@ -48,7 +48,7 @@ WITH retired AS (
       ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_rules_ready() AS ok',false,true,'')))[1]::text='true' END,false)
     AND COALESCE(CASE WHEN to_regprocedure('public.account_deletion_checks_ready()') IS NULL THEN false
       ELSE (xpath('/row/ok/text()',query_to_xml('SELECT public.account_deletion_checks_ready() AS ok',false,true,'')))[1]::text='true' END,false)
-    -- 4410: the question itself, asked for nobody, and the guard in the database that asks it as well.
+    -- 4411: the question itself, asked for nobody, and the guard in the database that asks it as well.
     AND COALESCE(CASE WHEN to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NULL THEN false
       ELSE has_function_privilege('service_role',to_regprocedure('public.account_trail_payment_needs_operator(uuid)'),'EXECUTE')
         AND (xpath('/row/ok/text()',query_to_xml('SELECT public.account_trail_payment_needs_operator(''00000000-0000-0000-0000-000000000000'') AS ok',false,true,'')))[1]::text='false' END,false)

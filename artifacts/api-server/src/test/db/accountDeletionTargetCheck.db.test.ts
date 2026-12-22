@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { HAVE_DB, exec, psql } from './localDb.js';
 
 const script = readFileSync(new URL('../../../../../docs/qualification/claude-erasure-reconciliation/target-check.sql', import.meta.url), 'utf8');
-const OPERATOR = '4410_trail_payment_operator_hold.sql', OPERATOR_ROLLBACK = '../../../../../db/rollback/2026-12-22-4410-trail-payment-operator-hold-rollback.sql';
+const OPERATOR = '4411_trail_payment_operator_hold.sql', OPERATOR_ROLLBACK = '../../../../../db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql';
 const query = script.slice(script.indexOf('WITH retired AS'), script.indexOf('ROLLBACK;'));
 
 describe('account deletion target check', { skip: !HAVE_DB }, () => {
@@ -73,9 +73,9 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
   });
   it('is blocked by the rollback of 4403, which loses no request, no file name and no check, and clear once it is back', () => {
     const file = '4403_account_deletion_open_ends.sql', body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
-    // 4410 stands on 4403: it is undone first, and comes back last.
+    // 4411 stands on 4403: it is undone first, and comes back last.
     const up = `${body(`../../migrations/${file}`)}${body(`../../migrations/${OPERATOR}`)}`, down = `${body(OPERATOR_ROLLBACK)}${body('../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql')}`;
-    assert.deepEqual([check(`${down}${body(`../../migrations/${file}`)}`).worker_gate_ready, check(`${down}${up}`).worker_gate_ready], [false, true], 'not ready without 4410');
+    assert.deepEqual([check(`${down}${body(`../../migrations/${file}`)}`).worker_gate_ready, check(`${down}${up}`).worker_gate_ready], [false, true], 'not ready without 4411');
     const receipt = `INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${file}','synthetic','ci') ON CONFLICT (filename) DO NOTHING;`;
     const expect = (what: string, condition: string) => `DO $$ BEGIN IF (${condition}) IS DISTINCT FROM true THEN RAISE EXCEPTION 'synthetic: ${what}'; END IF; END $$;`;
     const gone = expect('the receipt of the migration stays', `NOT EXISTS(SELECT 1 FROM schema_migration_ledger WHERE filename='${file}')`);
@@ -91,7 +91,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     const closed = `INSERT INTO account_deletion_receipt_checks(deletion_request_id,reason) SELECT ${one},'SYNTHETIC'; DELETE FROM account_deletion_files_unconfirmed;`, stays = expect('a check is lost', '(SELECT count(*) FROM account_deletion_receipt_checks)=1');
     const looked = check(`${filled}${closed}${down}${stays}${up}${stays}`); assert.deepEqual([looked.verdict, looked.receipts_needing_review], ['clear', {}]);
   });
-  it('is blocked by the rollback of 4410, which puts the guard of 4403 back word for word, and clear once it is back', () => {
+  it('is blocked by the rollback of 4411, which puts the guard of 4403 back word for word, and clear once it is back', () => {
     const body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, ''), up = body(`../../migrations/${OPERATOR}`), down = body(OPERATOR_ROLLBACK);
     const expect = (what: string, condition: string) => `DO $$ BEGIN IF (${condition}) IS DISTINCT FROM true THEN RAISE EXCEPTION 'synthetic: ${what}'; END IF; END $$;`, text = "(SELECT prosrc FROM pg_proc WHERE oid='public.refuse_deletion_while_held()'::regprocedure)";
     const older = /CREATE FUNCTION public\.refuse_deletion_while_held\(\)[^]*?\$fn\$;/.exec(body('../../migrations/4403_account_deletion_open_ends.sql'))![0].replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION');

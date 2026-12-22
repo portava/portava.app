@@ -1,4 +1,4 @@
--- 4410 (provisional number): a Trail payment that was taken and that somebody still has to
+-- 4411 (provisional number): a Trail payment that was taken and that somebody still has to
 -- settle stops the deletion of its payer.
 --
 -- THE RULE (owner, 2026-12-22). Block a deletion while a collected payment still requires
@@ -16,7 +16,7 @@
 -- A worker that knows it does not start without this function.
 --
 -- ORDER: after 4395 and 4403. Undo it before either of them. The rollback is
--- db/rollback/2026-12-22-4410-trail-payment-operator-hold-rollback.sql.
+-- db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql.
 -- No row changes here, and account deletion stays off.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -24,7 +24,7 @@ SET LOCAL lock_timeout = '3s';
 DO $$ BEGIN
   IF to_regprocedure('public.refuse_deletion_while_held()') IS NULL OR to_regprocedure('public.trail_fare_others_unpaid(uuid)') IS NULL
     OR to_regprocedure('public.trail_fare_blocks_new(uuid)') IS NULL OR to_regprocedure('public.trail_fare_returned(uuid,boolean)') IS NULL
-    THEN RAISE EXCEPTION '4410 needs 4395 and 4403'; END IF;
+    THEN RAISE EXCEPTION '4411 needs 4395 and 4403'; END IF;
 END $$;
 
 CREATE FUNCTION public.account_trail_payment_needs_operator(p_user uuid) RETURNS boolean
@@ -64,7 +64,7 @@ END;$fn$;
 -- The text of a function is only read when it runs, so it is asked once here.
 DO $$ BEGIN
   IF public.account_trail_payment_needs_operator('00000000-0000-0000-0000-000000000000') IS DISTINCT FROM false
-    THEN RAISE EXCEPTION 'the question of 4410 has no answer'; END IF;
+    THEN RAISE EXCEPTION 'the question of 4411 has no answer'; END IF;
   IF (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND tgrelid='public.user_deletion_requests'::regclass
     AND tgfoid='public.refuse_deletion_while_held()'::regprocedure)<>2 THEN RAISE EXCEPTION 'the two guards of 4403 are not in place'; END IF;
 END $$;

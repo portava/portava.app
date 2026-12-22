@@ -423,7 +423,7 @@ describe('schema holds', () => {
   it('holds for a Trail payment that was taken and that an operator still has to settle, and takes nothing but a plain no for no', async () => {
     assert.equal(await accountErasureHold(store({}, { operator: true }).client, USER), 'erasure_held:trail_payment_operator');
     assert.equal(await accountErasureHold(store({}, { operator: true, trail: true }).client, USER), 'erasure_held:trail_payment,trail_payment_operator');
-    // A database without 4410 gives no answer. That is no permission.
+    // A database without 4411 gives no answer. That is no permission.
     for (const operator of ['lost', null, 'false', 0, []]) assert.equal(await accountErasureHold(store({}, { rpc: { account_trail_payment_needs_operator: operator === 'lost' ? undefined : operator } }).client, USER), 'erasure_hold_unreadable', JSON.stringify(operator));
     assert.equal(await accountErasureHold(store({}, { operator: 'lost' }).client, USER), 'erasure_hold_unreadable');
     const words = (holds: string) => erasureHoldRefusal({ ok: false, steps: [{ step: 'authorize_permanent_deletion', error: `erasure_held:${holds}` }] })!, open = /Trail payment that is still open/, taken = /was taken and still has to be settled by an operator/;

@@ -1992,7 +1992,7 @@ async function reportKeptRestorations(sc: any, steps: DeletionStepResult[], warn
   if (kept.size > 0) warnings.push(`${kept.size} restored file(s) named by their posts belong to the media record of another account and were kept — those objects may remain in storage`);
 }
 
-/** The same four holds, refused by the database itself (4402, 4403, 4410). */
+/** The same four holds, refused by the database itself (4402, 4403, 4411). */
 const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: 'buddy_booking', buddy_dispute_open: 'open_dispute', trail_payment_open: 'trail_payment', trail_payment_needs_operator: 'trail_payment_operator' };
 const heldInDatabase = (error: any): string | null => error?.code === 'P0001' && Object.hasOwn(HELD_IN_DATABASE, error.message) ? `${ERASURE_HELD}:${HELD_IN_DATABASE[error.message]}` : null;
 function heldOrReply<T extends { error?: any }>(reply: T): T { const held = heldInDatabase(reply?.error); if (held) throw new Error(held); return reply; }
