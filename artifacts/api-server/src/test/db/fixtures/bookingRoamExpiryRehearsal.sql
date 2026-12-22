@@ -101,3 +101,36 @@ REVOKE ALL ON FUNCTION public.roam_close_expired_review() FROM PUBLIC,anon,authe
 CREATE TRIGGER roam_close_expired_review AFTER UPDATE OF state ON public.roam_core_jobs
  FOR EACH ROW WHEN (OLD.state='queued' AND NEW.state IN ('needs_review','fenced'))
  EXECUTE FUNCTION public.roam_close_expired_review();
+
+-- Invalidate stale consent commands even after everyone approves again.
+CREATE FUNCTION public.roam_review_changed_hosts() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $hosts$
+DECLARE l record; j record;
+BEGIN
+ IF OLD.cohosts @> NEW.cohosts AND NEW.cohosts @> OLD.cohosts THEN RETURN NEW; END IF;
+ NEW.checkpoint:=greatest(NEW.checkpoint,OLD.checkpoint+1);
+ -- Follow the meeting-move rule. Never restart an existing reconfirmation
+ -- window, including an earlier withdrawal hold, on a second host change.
+ UPDATE public.roam_parties SET state='reconfirm',
+   deadline=least(clock_timestamp()+make_interval(secs=>NEW.reconfirm_seconds),NEW.meet_until)
+ WHERE outing_id=OLD.id AND state='approved';
+ FOR l IN SELECT id FROM public.roam_trip_links WHERE outing_id=OLD.id AND receipt IS NULL
+          ORDER BY id FOR UPDATE NOWAIT LOOP
+   FOR j IN SELECT operation FROM public.roam_core_jobs WHERE link=l.id AND state='queued'
+            ORDER BY operation FOR UPDATE NOWAIT LOOP
+     IF EXISTS (SELECT FROM public.trail_mixed_recoveries WHERE roam=j.operation) THEN
+       PERFORM public.trail_stop_pair((SELECT id FROM public.trail_mixed_recoveries WHERE roam=j.operation),true);
+     ELSE
+       PERFORM public.roam_end_unsubmitted(j.operation);
+     END IF;
+   END LOOP;
+   PERFORM public.roam_fence_delegation(l.id);
+   UPDATE public.roam_trip_links SET consented='{}',roster_revision=gen_random_uuid() WHERE id=l.id;
+ END LOOP;
+ UPDATE public.roam_cohost_invites SET state='closed'
+ WHERE outing=OLD.id AND checkpoint=OLD.checkpoint AND state='pending' AND NOT recipient=ANY(NEW.cohosts);
+ RETURN NEW;
+END $hosts$;
+REVOKE ALL ON FUNCTION public.roam_review_changed_hosts() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER roam_review_changed_hosts BEFORE UPDATE OF cohosts ON public.roam_occurrences
+ FOR EACH ROW EXECUTE FUNCTION public.roam_review_changed_hosts();
