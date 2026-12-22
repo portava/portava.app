@@ -526,6 +526,49 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.deepEqual(await replace(stranger.extra), { refused: "replacement_does_not_match" });
   });
 
+  it("P15a the first payment was lost in a dispute at the payer's bank: replaced only when Finance names it, all of it is gone, and it stays gone", async () => {
+    const lose = async (b: Buddy, no: number, amount?: number, outcome: "lost" | "won" = "lost") => {
+      const at = (await c.attempts(b)).find((x) => Number(x["no"]) === no)!;
+      const d = w.processor.control.openDispute(at["intent"], "fraudulent", amount);
+      await w.deliver(worker);
+      return { while: await replace((await twiceOf.get(b)!).extra), end: async () => { w.processor.control.resolveDispute(d.disputeRef, outcome); await w.deliver(worker); } };
+    };
+    const twiceOf = new Map<Buddy, { first: string; extra: string }>();
+    const pair = async (name: string) => { const t = await twice(name); twiceOf.set(t.b, t); return t; };
+    const paidOut = (id: string) => c.asService(`UPDATE ${PAYMENTS} SET payout_id=gen_random_uuid() WHERE id=$1`, [id]);
+
+    const { b, first, extra } = await pair("p15a");
+    const lost = await lose(b, 1);
+    await lost.end();
+    assert.equal(await w.one(`SELECT state FROM ${PAYMENTS} WHERE id=$1`, [first]), "reversed");
+    assert.deepEqual(await replace(extra), { refused: "finance_decision_required" }, "the bank's word is not Finance's");
+    assert.match(await paidOut(extra), /duplicate_capture_reconciliation_required/);
+    await c.decide(extra, "replacement", first);
+    assert.deepEqual(await replace(extra), { payment: extra, replaces: first });
+    assert.deepEqual(await w.one("SELECT capture_class FROM public.rab_payment_classes WHERE payment_id=$1", [extra]), "duplicate");
+    // The bank takes its word back: the first payment may be with us again, so nothing is paid out and nothing more is charged.
+    const up = await c.accepted(b, 5000);
+    await c.finance(b, up, 1000);
+    const evidence = await w.one<Json>(`SELECT disputes FROM ${PAYMENTS} WHERE id=$1`, [first]), [ref] = Object.keys(evidence);
+    const reopened = { ...evidence, [ref!]: { ...evidence[ref!], reconcile: { ...evidence[ref!].accepted, reason: "reopened_after_close" } } };
+    await w.db.query(`UPDATE ${PAYMENTS} SET disputes=$2 WHERE id=$1`, [first, JSON.stringify(reopened)]);
+    assert.match(await paidOut(extra), /duplicate_capture_reconciliation_required/);
+    assert.equal((await c.start(worker, b, up, 1000))["body"].error, "duplicate_capture_unresolved");
+    await w.db.query(`UPDATE ${PAYMENTS} SET disputes=$2 WHERE id=$1`, [first, JSON.stringify(evidence)]);
+    assert.doesNotMatch(await paidOut(extra), /duplicate_capture_reconciliation_required/);
+
+    // Undecided, won, or lost for a part only: Finance's decision alone is not enough.
+    for (const [name, amount, outcome] of [["p15a2", undefined, "won"], ["p15a3", 2200, "lost"]] as const) {
+      const x = await pair(name);
+      await c.decide(x.extra, "replacement", x.first);
+      const one = await lose(x.b, 1, amount, outcome);
+      assert.deepEqual(one.while, { refused: "replaced_payment_not_returned" }, "the dispute is still open");
+      await one.end();
+      assert.deepEqual(await replace(x.extra), { refused: "replaced_payment_not_returned" }, name);
+      assert.match(await paidOut(x.extra), /duplicate_capture_reconciliation_required/);
+    }
+  });
+
   it("P15b nobody but the capture rule and Finance's decision can say what a second payment is", async () => {
     const { first, extra } = await twice("p15c");
     for (const cls of ["original", "supplementary", null]) assert.match(await c.asService(`UPDATE ${PAYMENTS} SET capture_class=$2 WHERE id=$1`, [extra, cls]), /capture_class_fixed/);

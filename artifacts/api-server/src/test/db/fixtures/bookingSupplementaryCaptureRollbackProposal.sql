@@ -44,7 +44,7 @@ BEGIN
  RETURN NEW;
 END $open$;
 DROP FUNCTION public.rab_record_replacement(uuid),public.rab_clear_supplement_capture(uuid,uuid),
- public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_supplement_due(uuid,uuid,uuid),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),public.rab_counted_payment(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts();
+ public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_supplement_due(uuid,uuid,uuid),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),public.rab_counted_payment(uuid),public.rab_payment_returned(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts();
 DROP INDEX public.rbbp_one_original,public.rbbp_one_supplementary;
 ALTER TABLE public.rent_buddy_booking_payments DROP CONSTRAINT rbbp_supplement_class,DROP CONSTRAINT rbbp_capture_class,
  DROP CONSTRAINT rbbp_supplement_of_booking,DROP COLUMN capture_recorded_at,DROP COLUMN capture_cleared_at,DROP COLUMN capture_class,DROP COLUMN supplementary_charge_id;
