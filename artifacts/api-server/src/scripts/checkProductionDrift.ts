@@ -132,7 +132,7 @@ interface Gap {
  * legacy-root renames.
  */
 export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
-  discovery_admin_audit_holds: { classification: "unapplied", note: "4048 protects Trail governance rows during retention. The cleanup operation requires this hold registry before deleting records." }, creator_pilot_invitations: { classification: "unapplied", note: "4085 records operator-issued creator pilot invitations; RLS on, every client role and service_role revoked, written only through its SECURITY DEFINER recorder. Payout eligibility reads it through creator_pilot_checklist_facts and returns null on an RPC error, so its absence fails closed." }, creator_pilot_reviews: { classification: "unapplied", note: "4091 stores fraud and compliance decisions for an existing pilot invitation under the same revoked-grants shape. It feeds the same checklist RPC, which fails closed when the table is absent." },
+  discovery_admin_audit_holds: { classification: "unapplied", note: "4048 protects Trail governance rows during retention. The cleanup operation requires this hold registry before deleting records." },
   discovery_admin_replay_receipts: { classification: "unapplied", note: "4053 stores keyed Trail moderation replay evidence. The restricted moderation writer requires a matching audit operation." },
   discovery_daily_trend_counts: { classification: "unapplied", note: "4048 restricts 30-day, thresholded daily aggregates to the service. The optional refresh scheduler only runs with its beta flag." },
   discovery_daily_trend_days: { classification: "unapplied", note: "4048 records completed daily aggregation windows inside the same optional transaction as the daily counts." },
@@ -156,8 +156,8 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   rent_buddy_commission_proofs: { classification: "unapplied", note: "4079 records signed individual processor facts for opted-in test bookings. Verified booking commission defaults off." },
   rent_buddy_commission_event_bindings: { classification: "unapplied", note: "4079 binds a verified provider event to one original proof for replay-safe test reconciliation. The booking contract defaults off." },
   rent_buddy_commission_entries: { classification: "unapplied", note: "4079 links a recognized commission and each individually verified refund reversal. Test bookings must opt in and settlement remains gated." },
-  creator_pilot_invitations: { classification: "unapplied", note: "4085 stores invitations. No direct application read in the release creator routes. Keep the pilot closed until target qualification." },
-  creator_pilot_reviews: { classification: "unapplied", note: "4091 records invitation review decisions in the private checklist. The release app does not query this table directly." },
+  creator_pilot_invitations: { classification: "unapplied", note: "4085 records operator-issued creator pilot invitations; RLS on, every client role and service_role revoked, written only through its SECURITY DEFINER recorder. Payout eligibility reads it through creator_pilot_checklist_facts and returns null on an RPC error, so its absence fails closed." },
+  creator_pilot_reviews: { classification: "unapplied", note: "4091 stores fraud and compliance decisions for an existing pilot invitation under the same revoked-grants shape. It feeds the same checklist RPC, which fails closed when the table is absent." },
   passport_memory_sources: {
     classification: "unapplied",
     note: "4035_passport_memory_source_association.sql is pending on production (PR826). The private People reader and owner link command now consult PASSPORT_MEMORY_SOURCES first: absent/unreadable schema is unavailable/503 with no command. Proven by capabilityRegistry.test.ts and passportMemorySources.db.test.ts. This entry records an unresolved rollout requirement, not deployed correctness; remove only after verified migration application and snapshot refresh.",
