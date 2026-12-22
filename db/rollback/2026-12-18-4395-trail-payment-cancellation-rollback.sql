@@ -1,5 +1,7 @@
 -- Rollback of 4395: restores the exact definitions 4385 left. Run it BEFORE 4385's rollback, which
--- refuses while 4395's definitions are installed.
+-- refuses while 4395's definitions are installed, and AFTER 4403's: what 4403 asks before an account is
+-- deleted reads trail_fare_settled(uuid), which goes with this file, and PostgreSQL would not object. No
+-- account could be deleted any more. Refused while 4403 is installed.
 --
 -- What comes back: a capture that was claimed and never sent waits for the carrier again, and a
 -- withdrawal in the review no longer ends the permission of a payment already sent to the processor.
@@ -26,6 +28,10 @@ LOCK TABLE public.trail_fare_instructions IN ACCESS EXCLUSIVE MODE NOWAIT;
 DO $guard$
 DECLARE held bigint; taking bigint; paused bigint; open_cases bigint; item record;
 BEGIN
+  IF to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '4395 rollback: 4403 is installed and still needs trail_fare_settled(uuid)'
+      USING HINT = 'Roll back 4403 first.';
+  END IF;
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '7a1b1bd5cd6845b7b6f508e841a262e2ac6a3f3af241b8cf4ab3673b5847f41a'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30')
