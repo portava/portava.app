@@ -1614,10 +1614,14 @@ export class PushRetryQueue {
    * A live row that is not an early claim always counts. Unreadable throws.
    */
   async answeredElsewhere(noticeId: string, exceptRowId: string, userId: string, early: "none" | "lower"): Promise<boolean> {
-    const notEarly = "payload->>early.is.null,payload->>early.neq.true";
-    const other = await this.db.from("push_retry_queue").select("id").eq("user_id", userId).in("status", ["queued", "processing"]).neq("id", exceptRowId)
-      .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`)
-      .or(early === "lower" ? `${notEarly},id.lt.${exceptRowId}` : notEarly).limit(1);
+    // Two calls with a filter each that the schema scan can read (N36); the same rows as one conditional filter.
+    const other = early === "lower"
+      ? await this.db.from("push_retry_queue").select("id").eq("user_id", userId).in("status", ["queued", "processing"]).neq("id", exceptRowId)
+        .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`)
+        .or(`payload->>early.is.null,payload->>early.neq.true,id.lt.${exceptRowId}`).limit(1)
+      : await this.db.from("push_retry_queue").select("id").eq("user_id", userId).in("status", ["queued", "processing"]).neq("id", exceptRowId)
+        .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`)
+        .or("payload->>early.is.null,payload->>early.neq.true").limit(1);
     if (other.error || !Array.isArray(other.data)) throw new RetryCheckUnreadable("push retry: the other claims of a notice are unreadable");
     if (other.data.length > 0) return true;
     return await this.noticeOutcome(noticeId, exceptRowId, userId) !== null;
