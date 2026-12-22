@@ -1222,6 +1222,46 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
       [[{ paymentId: b.payment, shortMinor: NET }], [{ record: b.payment, finding: "paid_twice", minor: NET }]]);
   });
 
+  // ── a hold that comes after the plan ───────────────────────────────────────
+
+  /**
+   * One payout for two bookings, and then one of the two people reports cash for the first booking, weeks after it was
+   * served. That puts its money on hold (rab_record_cash), and nobody asks whether it is in a payout already.
+   */
+  async function heldAfterPlanning(name: string) {
+    const first = await earned(name), second = await booked(first), payout = await plan(first);
+    assert.deepEqual((await row(payout))["amount"], 2 * NET);
+    await w.db.query("SET session_replication_role=replica"); // only to say that it was served, as a session with cash is
+    await w.db.query("UPDATE public.rent_buddy_bookings SET payment_mode='deposit_plus_cash', rab_quote_version=1, reviewed_total_minor=4000, started_at=completed_at-interval '2 hours' WHERE id=$1", [first.booking]);
+    await w.db.query("INSERT INTO public.rab_served_segments SELECT id,buddy_id,started_at,completed_at,4000,'USD','session_ended' FROM public.rent_buddy_bookings WHERE id=$1", [first.booking]);
+    await w.db.query("SET session_replication_role=origin");
+    await w.db.query("SELECT public.rab_record_cash($1,$2,$3,1,1000,'USD','to_buddy')", [w.id.ana, first.booking, randomUUID()]);
+    assert.equal(await w.one("SELECT rab_settlement_hold FROM public.rent_buddy_bookings WHERE id=$1", [first.booking]), true);
+    return { first, second, payout };
+  }
+
+  it("a hold on one booking after the plan: its money stays, the Buddy's other booking is paid, and the held one once Finance lets it go", async () => {
+    const { first, second, payout } = await heldAfterPlanning("held_after_plan");
+    assert.equal((await send(payout))["result"], "segment_settlement_review");
+    assert.deepEqual([await atStripe(first.recipient), (await row(payout))["state"], await heldBy(first), await heldBy(second)], [[], "carried_forward", null, null], "nothing of the held booking leaves, and nothing waits for it");
+    // The same month can be planned again at once. The plan says which charge it leaves out, and why.
+    const again = await planMonthlyPayouts(deps, { minimumByCurrency: { USD: 100 } }, month(2));
+    assert.deepEqual((again.body["ineligible"] as Json[]).filter((i) => i["paymentId"] === first.payment), [{ paymentId: first.payment, reason: "segment_settlement_review" }]);
+    const others = await plan(first);
+    assert.notEqual(others, payout);
+    assert.equal((await send(others))["result"], "requested");
+    assert.deepEqual([(await atStripe(first.recipient)).map((x) => x["amount"]), await heldBy(first), await heldBy(second)], [[NET], null, others], "only the unrelated earnings are paid");
+    await w.db.query("SET session_replication_role=replica");
+    await w.db.query("UPDATE public.rent_buddy_bookings SET rab_settlement_hold=false WHERE id=$1", [first.booking]);
+    await w.db.query("SET session_replication_role=origin");
+    const released = await plan(first, 1);
+    assert.equal((await send(released))["result"], "requested");
+    for (const p of [others, released]) sim.control.payPayout((await row(p))["payout_ref"]);
+    await deliver();
+    assert.deepEqual([(await atStripe(first.recipient)).map((x) => [x["amount"], x["status"]]), await heldBy(first), (await books({ ...first, payout: released })).payable, (await send(payout))["result"]],
+      [[[NET, "paid"], [NET, "paid"]], released, 0, "skipped_carried_forward"], "each charge is paid once");
+  });
+
   // ── how Stripe is read ─────────────────────────────────────────────────────
 
   it("a server whose clock runs an hour ahead still hears what happened after it read Stripe", async () => {

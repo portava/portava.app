@@ -449,12 +449,12 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       results.push({ payoutId: id, result: canceled.ok ? "carried_forward" : "changed_concurrently", ...(unsettled && { unresolved: unsettled.unresolved }) });
       continue;
     }
-    if (checked === "refund_failed") {
-      // That can last, and the other charges of this payout have nothing to do with it. The plan is taken back, and the next
-      // one leaves this charge out.
-      const back = await takePlanBack(deps, payout);
+    if (checked === "refund_failed" || checked === "segment_settlement_review") {
+      // Either can last, and the other charges of this payout have nothing to do with it. The plan is taken back, and the next
+      // one leaves this charge out. What this administrator is told depends on the charges that the plan is about to let go.
+      const result = await said(id, checked), back = await takePlanBack(deps, payout);
       const plan = back.ok || back.conflict ? await settlePlan(deps, id) : "unsettled";
-      results.push({ payoutId: id, result: checked, ...(plan === "unsettled" && { unresolved: "payout_not_settled" }) });
+      results.push({ payoutId: id, result, ...(plan === "unsettled" && { unresolved: "payout_not_settled" }) });
       continue;
     }
     if (checked === "payments_changed") {

@@ -383,13 +383,20 @@ describe("handoff payment and payout timing", () => {
     seedBooking(w, { ...done, disputeWindowExpiresAt: "2026-09-04T00:00:00Z" });
     assert.deepEqual([await plan([BOOKING]), await plan([])], [[], ["dispute_window_open"]], "leaving out the hold alone would be the sign");
     seedBooking(w, done);
-    await plan([BOOKING]);
-    const payoutId = w.store.payments.get(id)!.payoutId!;
-    w.store.internalHolds.add(BOOKING);
-    const execute = async (own: string[]) => rows((await executePlannedPayouts(w.deps, [payoutId], new Set(own))).body["results"])[0]!.result;
-    assert.deepEqual([await execute([BOOKING]), await execute(["another"])], ["payments_changed", "segment_settlement_review"]);
-    w.store.payments.set(id, { ...w.store.payments.get(id)!, payoutId: null });
-    assert.equal(await execute([BOOKING]), "payments_changed", "the word a changed payment has always had");
+    // One that waits only after it was planned: what is said, now and when it is run again, and what is left of the plan.
+    const planned = async (happen: () => unknown, own: string[]) => {
+      await plan(own);
+      const payoutId = w.store.payments.get(id)!.payoutId!;
+      await happen();
+      const execute = async () => rows((await executePlannedPayouts(w.deps, [payoutId], new Set(own))).body["results"])[0]!.result;
+      const said = [await execute(), await execute()], { state, carryReason, bookingPaymentIds } = w.store.payouts.get(payoutId)!;
+      w.store.internalHolds.clear();
+      return [...said, state, carryReason, bookingPaymentIds, w.store.payments.get(id)!.payoutId];
+    };
+    const hold = () => w.store.internalHolds.add(BOOKING), left = ["skipped_carried_forward", "carried_forward", "charges_changed", [], null];
+    assert.deepEqual([await planned(hold, [BOOKING]), await planned(hold, ["another"])], [["payments_changed", ...left], ["segment_settlement_review", ...left]]);
+    const refunded = async () => { assert.equal((await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100 })).httpStatus, 202); await deliverAll(w); };
+    assert.deepEqual(await planned(refunded, [BOOKING]), ["payments_changed", ...left], "a payment that did change reads the same in every way");
   });
 });
 
@@ -1716,13 +1723,26 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       if (expected === "carried_forward") {
         assert.equal(w.store.payouts.get(payoutId)?.state, "canceled");
         assert.equal(charge().payoutId, null);
-      } else if (change === "a refund that has landed") {
-        // What is left is planned again, so the plan made on the old amount lets its charge go.
+      } else if (change === "a refund that has landed" || expected === "segment_settlement_review") {
+        // What is left is planned again, so the plan made on the old amount lets its charge go. A hold can last: whatever else
+        // was in the payout does not wait for it.
         assert.deepEqual([w.store.payouts.get(payoutId)?.state, charge().payoutId], ["carried_forward", null]);
       } else assert.deepEqual(w.store.payouts.get(payoutId), planned);
       assert.deepEqual(w.fake.control.balances().paidOut, paidOut);
     });
   }
+
+  it("a hold that comes while the worker writes its mark: nothing is sent, and the next run gives the plan up", async () => {
+    const payoutId = await plannedPayout(), { store } = w.deps, seen = answering((real) => real());
+    w.deps = { ...w.deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => {
+      const r = await store.transitionPayout(id, from, patch, expect);
+      if (patch.failureCode === "no_answer_recorded") w.store.internalHolds.add(BOOKING);
+      return r;
+    } } };
+    const is = () => [w.store.payouts.get(payoutId)!.state, w.store.payouts.get(payoutId)!.failureCode, charge().payoutId];
+    assert.deepEqual([await runOnce(payoutId), is()], [{ payoutId, result: "segment_settlement_review" }, ["planned", null, payoutId]]);
+    assert.deepEqual([await runOnce(payoutId), is(), seen.requests], [{ payoutId, result: "segment_settlement_review" }, ["carried_forward", null, null], 0]);
+  });
 
   it("a refund the books have not heard of keeps its charge out of the plan", async () => {
     const paymentId = await finalisedPayment();
