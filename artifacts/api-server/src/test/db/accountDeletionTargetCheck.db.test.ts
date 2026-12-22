@@ -106,6 +106,19 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     for (const [gone, says] of [['trail_fare_open_case(uuid)', /4411 needs the 4395 in which an operator can close a case/], ['trail_fare_returned(uuid,boolean)', /4411 needs 4395 and 4403/]] as const) {
       const refused = psql(`BEGIN; DROP FUNCTION public.${gone} CASCADE; ${down}${up} ROLLBACK;`); assert.notEqual(refused.status, 0, gone); assert.match(refused.stderr, says); }
   });
+  it('refuses preflight and rollback of 4395 when 4403 was removed before 4411', () => {
+    const body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+      .replace(/^(BEGIN(?: TRANSACTION READ ONLY)?|COMMIT|ROLLBACK);$/gm, '');
+    const remove4403 = body('../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql');
+    const preflight = body('../../../../../docs/qualification/rc-capture-withdrawal/preflight.sql');
+    const rollback = body('../../../../../db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql');
+    for (const sql of [preflight, rollback]) {
+      const refused = psql(`BEGIN;\n${remove4403}\n${sql}\nROLLBACK;`);
+      assert.notEqual(refused.status, 0);
+      assert.match(refused.stderr, /4411 is installed and still needs trail_fare_open_case/);
+    }
+    assert.equal(check('').worker_gate_ready, true);
+  });
   it('blocks where a trip would go with its owner', () => {
     const key = (action: string) => `ALTER TABLE public.trips DROP CONSTRAINT trips_owner_id_fkey; ${action && `ALTER TABLE public.trips ADD CONSTRAINT trips_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.profiles(id) ${action};`}`;
     for (const action of ['ON DELETE CASCADE', '', 'ON DELETE RESTRICT', 'ON DELETE SET NULL NOT VALID']) {

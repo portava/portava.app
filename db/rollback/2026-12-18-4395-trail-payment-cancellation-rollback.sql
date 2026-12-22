@@ -33,6 +33,11 @@ LOCK TABLE public.trail_fare_instructions, public.trail_fare_credit_requests IN 
 DO $guard$
 DECLARE held bigint; taking bigint; paused bigint; open_cases bigint; unanswered bigint; item record;
 BEGIN
+  -- Check this independently in case 4403 was removed out of order.
+  IF to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '4395 rollback: 4411 is installed and still needs trail_fare_open_case(uuid)'
+      USING HINT = 'Roll back 4411 before 4403 and 4395.';
+  END IF;
   IF to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL THEN
     RAISE EXCEPTION '4395 rollback: 4403 is installed and still needs trail_fare_settled(uuid)'
       USING HINT = 'Roll back 4403 first.';

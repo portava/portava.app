@@ -111,6 +111,11 @@ BEGIN
    WHERE c.operation IS NULL AND c.no_effect_event IS NULL AND NOT coalesce(to_jsonb(g)#>'{case_closed_for,refunds_unanswered}' ? c.credit,false);
   IF unanswered > 0 THEN RAISE EXCEPTION 'Not ready: % refund(s) were asked for and may never have been sent', unanswered; END IF;
   -- 4403 asks trail_fare_settled(uuid) before an account is deleted, and 4395's rollback drops it.
+  -- Check this independently in case 4403 was removed out of order.
+  IF to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Not ready: 4411 is installed and still needs trail_fare_open_case(uuid)'
+      USING HINT = 'Roll back 4411 before 4403 and 4395.';
+  END IF;
   IF to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL THEN
    RAISE EXCEPTION 'Not ready: 4403 is installed and has to be rolled back before 4395';
   END IF;

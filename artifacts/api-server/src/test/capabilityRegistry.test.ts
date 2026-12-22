@@ -175,7 +175,7 @@ describe("v2 migration checks on the service client", () => {
     ['4403', ['rpc/account_deletion_checks_ready','rpc/account_trail_payment_open','rpc/forget_settled_identity_requests','rpc/open_account_deletion_receipts','rpc/close_account_deletion_receipt',
       'identity_redaction_requests?select=phase','account_deletion_files_unconfirmed?select=path','account_deletion_receipt_checks?select=deletion_request_id']],
     ['4391', ['rpc/roam_my_withdrawals']],
-    ['4395', ['rpc/trail_claim_fare_capture','rpc/trail_claim_funded_fare','rpc/trail_fare_due_releases','rpc/trail_fare_open_payments',
+    ['4395', ['rpc/trail_fare_credit_refused','rpc/trail_fare_due_credits','rpc/trail_claim_fare_capture','rpc/trail_claim_funded_fare','rpc/trail_fare_due_releases','rpc/trail_fare_open_payments',
       'rpc/trail_fare_operator_cancel','rpc/trail_fare_payer_told','rpc/trail_fare_pending_payers','rpc/trail_fare_unreleased']],
     ['4405', ['rpc/rab_open_booking_chat']],
     ['4406', ['rpc/rab_claim_ending_notices','rab_ending_notices?id=eq.x','rab_internal_holds?select=booking_id']],

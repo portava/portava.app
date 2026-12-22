@@ -639,17 +639,21 @@ export async function removeDeletionDependency(w: World, preflight: string, roll
   if (!await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL")) return false;
   const probe = "SELECT public.account_trail_payment_open('00000000-0000-4000-8000-000000000001')";
   const before = await w.one<boolean>(probe);
-  for (const script of [preflight, rollback]) {
-    try { await assert.rejects(w.db.query(script), /4403 is installed/); }
-    finally { await w.db.query("ROLLBACK"); }
-    assert.equal(await w.one<boolean>(probe), before);
-  }
+  const mustRefuse = async (reason: RegExp) => {
+    for (const script of [preflight, rollback]) {
+      try { await assert.rejects(w.db.query(script), reason); }
+      finally { await w.db.query("ROLLBACK"); }
+      assert.equal(await w.one<boolean>(probe), before);
+    }
+  };
   // In the combined rehearsal 4411 adds a second hold to the 4403 trigger.
   if (await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NOT NULL")) {
+    await mustRefuse(/4411 is installed/);
     await w.db.query(readFileSync(new URL("../../../../../db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql", import.meta.url), "utf8"));
     assert.equal(await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NULL"), true);
     assert.equal(await w.one<boolean>(probe), before);
   }
+  await mustRefuse(/4403 is installed/);
   await w.db.query(readFileSync(new URL("../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql", import.meta.url), "utf8"));
   return true;
 }
