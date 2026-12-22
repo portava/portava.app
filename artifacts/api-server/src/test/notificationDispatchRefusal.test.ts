@@ -106,3 +106,14 @@ describe("an unreadable Ghost Mode setting (N20), through dispatchStoredNotice",
     assert.ok(readable.log.includes("rpc notification_dispatch_start blocked=false"), readable.log.join(" | "));
   });
 });
+
+describe("an unreadable Ghost Mode setting at the first send (N26), through NotificationService", () => {
+  it("stores and sends nothing, and answers with a refusal of its own that is not a privacy block", async () => {
+    const { NotificationService } = await import("../services/notifications/NotificationService.js");
+    const input = { userId: USER, senderId: SENDER, eventType: "safe_return.missed", category: "safe_return", title: "Missed check-in", body: "Open the app", priority: "urgent" } as never;
+    const f = fake({ fail: ["location_preferences"] });
+    const out = await new NotificationService(f.db).createDetailed(input, "send");
+    assert.deepEqual([out.row, out.refusal], [null, "privacy_unreadable"], f.log.join(" | "));
+    assert.equal(f.log.some((l) => l.startsWith("insert ") || l.startsWith("rpc ")), false, f.log.join(" | "));
+  });
+});
