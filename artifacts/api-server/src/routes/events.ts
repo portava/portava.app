@@ -215,7 +215,7 @@ import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
 import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js";
 import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile, isOwnStoredRef, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { COHOST_COVER_ACTION } from "../lib/sharedCover.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
-import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { everyPushAddressOf } from "../lib/pushRetrySafety.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
+import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { pushWaitlistOffer } from "../lib/eventOfferPush.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
   recordTrustEvent,
@@ -713,18 +713,18 @@ async function promoteNextWaitlisted(sc: any, eventId: string, req?: any): Promi
   }
 
   // Notify them — only now, because only now do they actually hold the offer.
-  await notifyWaitlistOffer(sc, eventId, userId, offerExpiresAt, req); const { data: profile, error: profileErr } = await sc
-    .from("profiles")
-    .select("expo_push_token")
-    .eq("id", userId)
-    .maybeSingle(); if (profileErr) req?.log?.warn?.({ err: profileErr, eventId, userId }, "waitlist promotion: push token unreadable — the offer stands, its push was not sent");
-  const offerTokens = await everyPushAddressOf(sc, userId, (profile as any)?.expo_push_token); if (offerTokens.length) { // every phone of theirs, not only the last to register (D33-2)
-    await sendPushWithRetry(
-      sc,
-      { userId, tokens: offerTokens },
-      { title: "A spot opened up!", body: "You're next on the waitlist. You have 24 hours to accept.", data: { type: "event_waitlist_offer", eventId, actionUrl: `/event/${eventId}` } },
-    );
-  }
+  await notifyWaitlistOffer(sc, eventId, userId, offerExpiresAt, req);
+  // The push. It lives in lib/eventOfferPush.ts, so that the sweeper's two paths send the same one
+  // (47-item check, D33-4; they used to send none). It goes to every phone that is still registered
+  // to this person and to nobody else (D33-2, D33-6), and it honours their "plans" mute, push switch
+  // and quiet hours (D33-5). It never throws: the claim above is the record.
+  //
+  // (This comment keeps the lines below where they were: this file is cited by line.)
+  //
+  //
+  //
+  //
+  await pushWaitlistOffer(sc, eventId, userId, req?.log ?? logger);
   return { outcome: "promoted", userId };
 }
 

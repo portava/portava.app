@@ -663,18 +663,29 @@ each such pass, until a worker looks at them (then all but one or two go).
 With N4 a dead dispatch's started handoff is resumed up to two minutes later
 than before.
 
-#### Waitlist offer pushes (47-item check, D33-2 and D33-3)
+#### Waitlist offer pushes (47-item check, D33-2 to D33-8)
 
-- The offer push ("A spot opened up!") and the withdrawal push used only the
-  profile's copy of the push address: the last phone to register, and nothing
-  once that phone was removed. Both now go to every device row of the holder
-  plus that copy. The withdrawal push still drops an address that is not
-  registered to the holder. If the device registry cannot be read, the
-  profile's copy alone is used, as before, and that is logged.
-  `pushOfferWithdrawals` returns the number of messages, so two for a holder
-  with two phones.
-- A retry of the offer push reads the recipient's waitlist row and ends
-  unless the offer still runs. An unreadable row keeps the retry queued.
+- D33-2: the offer push ("A spot opened up!") and the withdrawal push used
+  only the profile's copy of the push address: the last phone to register,
+  and nothing once that phone was removed. Both now go to every device row of
+  the holder plus that copy. `pushOfferWithdrawals` returns the number of
+  messages, so two for a holder with two phones.
+- D33-4: the sweeper made offers with an in-app notice and no push. The push
+  is now one function (`lib/eventOfferPush.ts`), called by the routes and by
+  both sweeper paths after the claim.
+- D33-5: the offer push now carries its category, so the holder's "plans"
+  mute, push switch and quiet hours are honoured, as for the withdrawal push.
+- D33-6: an address is pushed only while it is registered to the holder and
+  to nobody else. If that cannot be read, no offer push is sent (logged); the
+  in-app notice stands.
+- Unreadable device registry: the offer push sends nothing (its owner check
+  reads the same table); the withdrawal push sends nothing either, and its
+  claim is spent (D33-7, unchanged). An unreadable profile alone still leaves
+  the registered phones for the offer push.
+- D33-3, D33-8: a retry of the offer push ends unless the event is open, full
+  or on waitlist and the recipient's offer still runs. An unreadable row
+  keeps the retry queued. Limit: an offer that was withdrawn and made again
+  lets the first offer's retry through (same text, a true offer).
 
 ### Where the alarm is logged
 

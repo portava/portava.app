@@ -15,9 +15,10 @@ async function deliver(db: SupabaseClient, eventId: string, claims: Claim[]) {
   if (profiles.error || !Array.isArray(profiles.data) || profiles.count !== profiles.data.length) {
     throw new Error("Incomplete withdrawal destinations");
   }
-  // Every phone of a holder, not only the last one to register (47-item check, D33-2). An unreadable registry leaves the profile copy.
+  // Every phone of a holder, not only the last one to register (47-item check, D33-2). An unreadable registry sends
+  // nothing, as an unreadable profile does: the owner check below needs the same table (D33-7).
   const devices = await deviceAddressesOf(db, [...byHolder.keys()]);
-  if (!devices) logger.warn("Withdrawal push: device registry unreadable, only profile addresses are used");
+  if (!devices) throw new Error("Incomplete withdrawal destinations");
   const rows = profiles.data.filter(p => byHolder.has(p.id))
     .map(p => ({ id: p.id as string, tokens: [...new Set([...(devices?.get(p.id) ?? []), p.expo_push_token].filter((t): t is string => typeof t === "string" && t.length > 0))] }))
     .filter(p => p.tokens.length);

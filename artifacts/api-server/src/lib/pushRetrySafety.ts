@@ -285,6 +285,7 @@ const EVENT_PUSH_NEEDS: Readonly<Record<string, "cancelled" | "not_cancelled">> 
  * are ended when the event is gone or cancelled, "cancelled" when the event is not cancelled
  * any more. Null to send, also for every other push. Unreadable throws.
  */
+const OFFER_EVENT_STATES: ReadonlySet<string> = new Set(["open", "full", "waitlist"]);
 export const OFFER_NO_LONGER_STANDS = "the waitlist offer behind this push no longer stands";
 export async function eventNoLongerStands(db: SupabaseClient, data: { type?: unknown; eventId?: unknown } | undefined, userId?: string, nowMs: number = Date.now()): Promise<string | null> {
   const needs = typeof data?.type === "string" && Object.hasOwn(EVENT_PUSH_NEEDS, data.type) ? EVENT_PUSH_NEEDS[data.type] : undefined;
@@ -294,6 +295,8 @@ export async function eventNoLongerStands(db: SupabaseClient, data: { type?: unk
   const state = (row as { state?: unknown } | null)?.state;
   if (!row) return EVENT_NO_LONGER_STANDS;
   if ((state === "cancelled") !== (needs === "cancelled")) return EVENT_NO_LONGER_STANDS;
+  // An offer can only be accepted while the event takes people (D33-8): postponed, finished or anything else ends it.
+  if (data.type === "event_waitlist_offer" && !(typeof state === "string" && OFFER_EVENT_STATES.has(state))) return EVENT_NO_LONGER_STANDS;
   // "A spot opened up" promises 24 hours to accept (47-item check, D33-3): the recipient's own offer is read too. Accepted,
   // left, withdrawn or run out ends the retry; an unreadable row keeps it queued.
   if (data.type === "event_waitlist_offer" && userId) {

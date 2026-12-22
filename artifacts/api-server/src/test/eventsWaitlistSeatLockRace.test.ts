@@ -723,6 +723,23 @@ const isSweeperQueueRead = (s: string) => { const m = /FROM public\."event_waitl
 const claimsBy = (d: Rig) => lockedCalls(d, "claim_waitlist_seat").map((c) => [c.args["p_user_id"], c.answer]);
 const counts = (r: any) => ({ cleared: r.cleared, promoted: r.promoted, contended: r.contended, stranded: r.stranded, held: r.held, failed: r.failed, unreadable: r.unreadable });
 
+describe("the sweeper pushes the offer it makes (47-item check, D33-4)", () => {
+  // One seat, held by W4's lapsed offer; W1 is next and has a second phone in the device registry.
+  for (const present of [false, true]) {
+    it(`${present ? "PRESENT (locked claim)" : "ABSENT (unlocked claim)"}: the next person gets the push on every phone, once, beside the in-app notice`, async () => {
+      const d = current = sweepable(await world({ present, queue: [[W4, 1, LAPSED], [W1, 2, null]] }));
+      await d.db.exec(`INSERT INTO public.notification_devices (user_id, push_token) VALUES ('${W1}', 'ExponentPushToken[w1-second-phone]'), ('${W1}', 'ExponentPushToken[w1]');`);
+      const pass = await sweepWith(d.client);
+      assert.equal(pass.promoted, 1, JSON.stringify(counts(pass)));
+      assert.deepEqual(await liveOffers(d), [W1]);
+      assert.deepEqual(await noticesTo(d), [W1]);
+      const sent = (pushes as Array<Array<{ to: string; title: string }>>).flat();
+      assert.deepEqual(sent.map((m) => m.to).sort(), ["ExponentPushToken[w1-second-phone]", "ExponentPushToken[w1]"].sort(), "it used to send none");
+      assert.deepEqual([...new Set(sent.map((m) => m.title))], ["A spot opened up!"]);
+    });
+  }
+});
+
 describe("sweeper lock lane — a route's offer and the sweeper's, for the same lapsed seat: one offer", () => {
   // max 2, going [A1]: one seat, held by W4's offer, which has LAPSED. W1, W2 queued; W3 queued and leaves (DELETE /waitlist
   // syncs, and the sync's catch-up offers the seat: W4's lapsed offer is not live). The sweeper then expires W4.

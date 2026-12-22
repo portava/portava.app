@@ -6131,6 +6131,15 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     assert.deepEqual((await outcome("event_waitlist_offer", "open", false, HOUR, true)).slice(0, 3), ["queued", "could not check the notice, its audience or the device registry; nothing sent", 0], "unreadable: kept");
     await outcome("event_updated", "open");
     assert.deepEqual((outcome as { offerAsked?: unknown[] }).offerAsked, [], "the other event pushes do not ask for an offer");
+    // D33-8: an offer can be accepted only while the event takes people.
+    for (const state of ["full", "waitlist"]) assert.deepEqual(await outcome("event_waitlist_offer", state), ["sent", null, 1, 2, EVENT], state);
+    for (const state of ["postponed", "completed", "draft"]) assert.deepEqual(await outcome("event_waitlist_offer", state), ["failed", EVENT_NO_LONGER_STANDS, 0, 1, EVENT], state);
+    assert.deepEqual(await outcome("event_updated", "postponed"), ["sent", null, 1, 2, EVENT], "the other event pushes are as before");
+    // D33-5: the offer push now names its category and event type; neither changes how long it lives.
+    const { pushLifetimeMs } = await import("../lib/pushRetryQueue.js");
+    const { OFFER_PUSH_ABOUT } = await import("../lib/eventOfferPush.js");
+    const offer = { title: "A spot opened up!", body: "x", data: { type: "event_waitlist_offer", eventId: EVENT } };
+    assert.equal(pushLifetimeMs({ ...offer, data: { ...offer.data, category: OFFER_PUSH_ABOUT.category } } as never, false, OFFER_PUSH_ABOUT.eventType), pushLifetimeMs(offer as never, false));
   });
 
   it("the safety class is decided in one place, from the band or the category, and the stored answer wins over the push's data", async () => {
