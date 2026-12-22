@@ -17,7 +17,7 @@ const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`,
 const LAYER = "bookingCoordinatorCycleProposal", UNDO = "bookingCoordinatorCycleRollbackProposal";
 const CONSENT = "SELECT public.roam_trip_action($1,$2,'consent',$3) v";
 const PATCHED = `SELECT jsonb_object_agg(oid::regprocedure::text,jsonb_build_array(md5(pg_get_functiondef(oid)),proacl::text)) FROM pg_proc
-  WHERE pronamespace='public'::regnamespace AND proname IN ('roam_trip_action','roam_end_removed_permission','trail_pair_revoke')`;
+  WHERE pronamespace='public'::regnamespace AND proname IN ('roam_trip_action','roam_end_removed_permission','trail_pair_revoke','roam_coordinate')`;
 
 describe("PROPOSED: approvals belong to one coordinator cycle", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld;
@@ -162,6 +162,93 @@ describe("PROPOSED: approvals belong to one coordinator cycle", { skip: !HAVE_DB
     await completes(s, s.outsider);
   });
 
+  const lapse = (s: Stop) => w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp()-interval '1 second' WHERE trip=$1", [s.trip]);
+  const extend = (s: Stop) => w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp()+interval '20 minutes' WHERE trip=$1", [s.trip]);
+  /** The coordinator's time has run out, and a new review is proposed: nobody has been shown a coordinator on it. */
+  async function proposedWithout(s: Stop) {
+    const key = randomUUID();
+    await w.root.all("UPDATE public.roam_trip_links SET retired_by_request=gen_random_uuid() WHERE id=$1", [s.link]);
+    assert.equal((await s.action(s.booker, "propose", s.proposal(s.people, key), key)).coordinator, null);
+    const approve = async (who: string) => s.action(who, "consent", { checkpoint: 1, cycle: (await s.action(who, "read", {}, key)).approvalCycle ?? undefined }, key);
+    return { key, approve };
+  }
+
+  it("approvals given while the screen showed no coordinator do not count when the expired permission is extended", async () => {
+    const s = await r.stop({ enqueue: false });
+    await lapse(s);
+    const { key, approve: say } = await proposedWithout(s);
+    const shownNobody = (await s.action(s.guest, "read", {}, key)).approvalCycle;
+    for (const who of s.people) assert.equal((await say(who)).myConsent, true);
+    await extend(s);
+    assert.deepEqual(await s.enqueue(key), { error: "party_review_required" });
+    for (const who of s.people) {
+      const now = await s.action(who, "read", {}, key);
+      assert.deepEqual([now.coordinator.id, now.myConsent], [s.principal, false]);
+      assert.ok(now.approvalEndedAt);
+      assert.equal((await notices(who)).filter((n) => n.metadata.reviewId === key).length, 1);
+    }
+    // The same approval still on its way is refused too.
+    assert.deepEqual(await s.action(s.guest, "consent", { checkpoint: 1, cycle: shownNobody }, key), { error: "coordinator_changed" });
+    for (const who of s.people) assert.equal((await say(who)).myConsent, true);
+    assert.equal((await s.enqueue(key)).state, "queued");
+  });
+
+  it("an extension asks only those who were shown nobody, and keeps the approvals given for that coordinator", async () => {
+    const s = await r.stop({ enqueue: false, grantSeconds: 2 });
+    await s.action(s.guest, "revoke");
+    // It runs out by itself. Ending it early would end every approval.
+    await w.root.all("SELECT pg_sleep(2.1)");
+    assert.deepEqual([(await read(s, s.guest)).coordinator, await consented(s)], [null, [s.booker]]);
+    assert.equal((await approve(s, s.guest)).myConsent, true);
+    await extend(s);
+    assert.deepEqual(await consented(s), [s.booker]);
+    assert.deepEqual([(await notices(s.booker)).length, (await notices(s.guest)).length], [0, 1]);
+    assert.equal((await approve(s, s.guest)).myConsent, true);
+    assert.equal((await s.enqueue()).state, "queued");
+  });
+
+  it("approvals given while a block hid the coordinator do not count once the block is gone", async () => {
+    const s = await r.stop({ enqueue: false });
+    await w.root.all("UPDATE public.roam_trip_links SET consented='{}' WHERE id=$1", [s.link]);
+    await w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [s.guest, s.principal]);
+    for (const who of s.people) assert.equal((await approve(s, who)).myConsent, true);
+    await w.root.all("DELETE FROM public.blocks WHERE blocker_id=$1", [s.guest]);
+    assert.deepEqual(await s.enqueue(), { error: "party_review_required" });
+    assert.deepEqual(await consented(s), []);
+    await completes(s, s.principal);
+  });
+
+  it("a block that is removed in the middle of a handover does not let it through", async () => {
+    const s = await r.stop({ enqueue: false }), booker = await w.session();
+    await w.root.all("UPDATE public.roam_trip_links SET consented='{}' WHERE id=$1", [s.link]);
+    await w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [s.guest, s.principal]);
+    for (const who of s.people) assert.equal((await approve(s, who)).myConsent, true);
+    // The current review, worked out in a transaction that is undone: a stale one would be refused for that alone.
+    await w.root.all("BEGIN");
+    await w.root.all("DELETE FROM public.blocks WHERE blocker_id=$1", [s.guest]);
+    await w.root.all("UPDATE public.roam_approvals_shown SET coordinator=$2 WHERE link=$1", [s.link, s.principal]);
+    const scope = await w.root.one<Json>("SELECT public.roam_coordinate($1,$2,'proposal','{}') v", [s.booker, s.link]);
+    await w.root.all("ROLLBACK");
+    assert.match(scope.scope, /^[0-9a-f]{64}$/);
+    // The handover has looked at the approvals and waits. Then the block goes.
+    const stop = await w.hold("SELECT 1 FROM public.trip_plan_items WHERE id=$1 FOR UPDATE", [s.item]);
+    const handover = booker.one<Json>("SELECT public.roam_core_enqueue($1,$2,$3) v", [s.booker, s.link, JSON.stringify({ checkpoint: scope.checkpoint, scope: scope.scope })]);
+    await w.waitingOnLock(booker.pid);
+    await w.root.all("DELETE FROM public.blocks WHERE blocker_id=$1", [s.guest]);
+    await stop.release();
+    assert.deepEqual(await handover, { error: "party_review_required" });
+    assert.deepEqual((await s.durable()).jobs, []);
+  });
+
+  it("a notice goes away with the review it is about", async () => {
+    const s = await r.stop({ enqueue: false, extra: 1 });
+    await replace(s, s.outsider);
+    const key = randomUUID(), party = [s.booker, s.others[0] as typeof s.booker].sort();
+    const next = await r.service.one<Json>("SELECT public.roam_replace_trip_draft($1,$2,$3) v", [s.booker, key, JSON.stringify({ ...s.proposal(party, key), previous: s.link })]);
+    assert.equal(next.id, key, JSON.stringify(next));
+    for (const who of s.people) assert.ok((await notices(who))[0]!.dismissed_at, "it asks for an approval nobody can give");
+  });
+
   it("a review proposed during a change cannot miss it", async () => {
     const s = await r.stop({ enqueue: false, extra: 1 }), key = randomUUID(), party = [s.booker, s.others[0] as typeof s.booker].sort();
     await w.root.all("UPDATE public.roam_trip_links SET retired_by_request=gen_random_uuid() WHERE id=$1", [s.link]);
@@ -201,7 +288,7 @@ describe("PROPOSED: approvals belong to one coordinator cycle", { skip: !HAVE_DB
     await replace(s, s.principal);
     assert.deepEqual(await s.durable(), sent);
     assert.equal((await notices(s.guest)).length, told);
-    assert.equal((await read(s, s.guest)).approvalCycle, cycle);
+    assert.equal((await read(s, s.guest)).approvalCycle, null, "a request that was sent has no approval left to compare");
   });
 
   it("a paired review follows the same rule, also when its approval was in flight", async () => {
@@ -348,16 +435,18 @@ describe("PROPOSED: the coordinator cycle layer is installed and rolled back on 
 
   it("fits both layers below, restores them exactly, and leaves the recovery rollback to run unchanged", async () => {
     const parts = () => w.root.one<Json>(PATCHED);
-    const left = () => w.root.one<number>(`SELECT (SELECT count(*) FROM pg_proc WHERE proname IN ('roam_end_approvals','roam_approval_given','roam_review_coordinator','roam_coordinator_cycle'))::int
-      +(SELECT count(*) FROM pg_trigger WHERE tgname='aa_roam_coordinator_cycle')::int+(to_regclass('public.roam_approval_cycles') IS NOT NULL)::int`);
+    const left = () => w.root.one<number>(`SELECT (SELECT count(*) FROM pg_proc WHERE proname IN ('roam_end_approvals','roam_approval_given','roam_review_coordinator','roam_coordinator_cycle','roam_coordinator_turn',
+        'roam_approval_token','roam_accept_approval','roam_settle_shown','roam_dismiss_ended_notice'))::int
+      +(SELECT count(*) FROM pg_trigger WHERE tgname IN ('aa_roam_coordinator_turn','zz_roam_coordinator_cycle','roam_dismiss_retired_notice','roam_dismiss_deleted_notice'))::int
+      +(to_regclass('public.roam_approval_cycles') IS NOT NULL)::int+(to_regclass('public.roam_approvals_shown') IS NOT NULL)::int`);
     await w.root.all(fixture("bookingBuddyReleaseRehearsal"));
     await w.root.all(fixture("bookingRoamExpiryRehearsal"));
     const below = await parts(), s = await r.stop();
     // Without the paired layer, which is optional, and a second time with it.
     await w.root.all(fixture(LAYER));
-    assert.equal(await left(), 6);
+    assert.equal(await left(), 15);
     await refused(LAYER, /"roam_approval_cycles" already exists/);
-    assert.equal(await left(), 6);
+    assert.equal(await left(), 15);
     await w.root.all("UPDATE public.roam_trip_coordinators SET principal=$2 WHERE trip=$1", [s.trip, s.outsider]);
     assert.deepEqual((await s.durable()).consented, []);
     await w.root.all(fixture(UNDO));

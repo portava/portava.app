@@ -277,10 +277,11 @@ Local PostgreSQL 17.11 with PostGIS, disposable copies, 873 of 875 migrations fr
 A second layer sits on top of the two rehearsals: `bookingCoordinatorCycleProposal.sql`, with its own `bookingCoordinatorCycleRollbackProposal.sql`. Like them it has no migration number and is loaded only into disposable databases. The route and app changes are ordinary code, and do nothing new until the database reports a cycle.
 
 - **Cycle.** The first coordinator change gives each unsent review of the trip an approval cycle, and every later change replaces it in the same transaction that ends the approvals. It moves even when nobody had approved, because an approval may be waiting at that moment. `roster_revision` could not be used: it also moves when a member revokes or the booker withdraws.
-- **Late approvals.** The app sends back the cycle the member was shown. An approval that names an earlier cycle, or none after a change, answers `coordinator_changed` and stores nothing. It is checked under the review's lock, the lock the change needs, so the order of arrival does not matter.
+- **Coordinator shown.** Each approval is stored with the coordinator the member was shown, or none. A coordinator can appear without a change of person: an expired permission is extended, or a block that hid them is removed. Whoever approved while shown nobody then approves again. Those who approved that same coordinator keep their approval, so a renewal still costs them nothing. An extension settles this at once, a removed block at the next read or handover, and the handover checks it again under the permission's lock. The independent review of 2026-12-22 found this gap.
+- **Late approvals.** The app sends back what the member was shown, as one value for the cycle and the coordinator. An approval that names an earlier one, or none after a change, answers `coordinator_changed` and stores nothing. It is checked under the review's lock, the lock the change needs, so the order of arrival does not matter.
 - **Reviews proposed during a change.** A proposal is refused while a change of that trip is open, and a change waits for an open proposal. No review can appear that the change did not see.
 - **Appointments.** Appointing a coordinator now ends approvals given while the trip had none. This closes the earlier "First coordinator" gap. The owner confirmed on 2026-12-22 that it applies to a trip's first coordinator too.
-- **Notice.** Every member whose approval ended gets one row in the app's notification list (`roam.approval_ended`), which opens the trip. It names no person. It follows the member's in-app settings, is dismissed when they approve again, and is not sent for a deleted trip.
+- **Notice.** Every member whose approval ended gets one row in the app's notification list (`roam.approval_ended`), which opens the trip. It names no person. It follows the member's in-app settings, is dismissed when they approve again or the review is replaced or retired, and is not sent for a deleted trip.
 - **Screen.** For a request not yet sent, each member sees who the coordinator is and until when, or that there is none, and why their approval ended. A coordinator who has a block with anybody in the party is shown as none, which is how `roam_coordinate` already treats them.
 - **Handover.** `/trips/roam/:id/dispatch` repeats a handover once after PostgreSQL cancels it for a deadlock (`40P01`), as withdrawals already did.
 
@@ -298,16 +299,18 @@ An eight-second run with two members, two handover sessions and one operator on 
 
 ### Tests
 
-- `bookingCoordinatorCycle.db.test.ts`: 17 tests. Three deliberately broken copies of the SQL (no cycle check, no proposal lock, no rule for appointments) each failed it.
+- `bookingCoordinatorCycle.db.test.ts`: 22 tests. The five added for the review's findings cover an extended permission, a removed block and a notice whose review is gone. Four deliberately broken copies of the SQL (no cycle check, no proposal lock, no rule for appointments, no second look at the handover) each failed it.
 - `roamMyWithdrawalsRoute.test.ts`: three new ones, for the repeated handover and for the cycle reaching the owner.
 - `roamJourney.component.test.tsx`: five new ones, for the coordinator, the reason, the cycle sent back, an older server and the late approval's message.
-- The author reported 283 tests across 21 files passing on PostgreSQL 17.11 at the proposal stage. The combined rehearsal still needs GitHub database evidence.
+- The author reported 288 tests across 21 files passing on PostgreSQL 17.11 at the proposal stage. The combined rehearsal still needs GitHub database evidence.
 
 `bookingRecoveryRollbackProposal.sql` is unchanged. The new layer's rollback has to run before it. It restores the functions below it exactly, and gives no ended approval back.
 
 ### Still open for this rule
 
 - **App before database.** An app version that does not send the cycle cannot approve a review after its coordinator changed: it is refused each time until it is updated. Release the API and the app first, and install the layer once older versions are out of use or the block is accepted.
+- **No API rollback past the cycle.** Once the layer is installed, the API must not go back to `389aad9e6` or any version without the `cycle` field. Its strict schema answers 400, so nobody with the new app could approve a review that has a cycle or shows no coordinator. Roll the layer back first, then the API.
+- **Older apps and an extended permission.** An older app shows no coordinator and sends no value. Until a review has a cycle, its approval is held to whoever is the coordinator when it arrives.
 - **Whoever changes a coordinator has to retry.** No code in this repository writes `roam_trip_coordinators`. A cancelled change leaves the former coordinator in place, so the operator's procedure has to check for `40P01` and repeat it.
 - **Approvals are not repeated automatically.** A member's approval can also be cancelled by a deadlock. An existing test requires that approvals are never sent twice by the server, so the member is told the result is not known and confirms again.
 - **In the app's list only.** There is no push, and a member whose account row is locked at that moment gets no notice. The trip screen explains it either way.
