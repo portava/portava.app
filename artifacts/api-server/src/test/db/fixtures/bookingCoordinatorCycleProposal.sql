@@ -17,19 +17,30 @@ CREATE TABLE public.roam_approval_cycles(
  -- Members whose approval ended and who have not approved again.
  ended uuid[] NOT NULL,
  changed_at timestamptz NOT NULL);
+-- The coordinator a member was shown when they approved, NULL for none. An approval from before this
+-- layer has no row and keeps counting. Only the row of somebody whose approval stands means anything.
+CREATE TABLE public.roam_approvals_shown(
+ link uuid REFERENCES public.roam_trip_links ON DELETE CASCADE,
+ person uuid,
+ coordinator uuid,
+ PRIMARY KEY(link,person));
 ALTER TABLE public.roam_approval_cycles ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.roam_approval_cycles FROM PUBLIC,anon,authenticated,service_role;
+ALTER TABLE public.roam_approvals_shown ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.roam_approval_cycles,public.roam_approvals_shown FROM PUBLIC,anon,authenticated,service_role;
 
 -- The cycle moves even when nobody had approved: an approval may be waiting for this very lock.
-CREATE FUNCTION public.roam_end_approvals(target uuid) RETURNS void
+-- With only_people, it ends those members' approvals and leaves the cycle, and with it everybody else's.
+CREATE FUNCTION public.roam_end_approvals(target uuid,only_people uuid[] DEFAULT NULL) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $end$
-DECLARE l public.roam_trip_links; s public.trip_plan_items; t timestamptz:=clock_timestamp();
+DECLARE l public.roam_trip_links; s public.trip_plan_items; gone uuid[]; t timestamptz:=clock_timestamp();
 BEGIN
  SELECT * INTO l FROM public.roam_trip_links WHERE id=target AND receipt IS NULL AND retired_by_request IS NULL FOR UPDATE;
  IF NOT FOUND THEN RETURN; END IF;
- UPDATE public.roam_trip_links SET consented='{}',roster_revision=gen_random_uuid() WHERE id=l.id;
- INSERT INTO public.roam_approval_cycles AS c VALUES(l.id,gen_random_uuid(),l.consented,t)
- ON CONFLICT(link) DO UPDATE SET cycle=excluded.cycle,changed_at=excluded.changed_at,
+ gone:=ARRAY(SELECT x FROM unnest(l.consented) x WHERE only_people IS NULL OR x=ANY(only_people));
+ UPDATE public.roam_trip_links SET consented=ARRAY(SELECT x FROM unnest(l.consented) x WHERE NOT x=ANY(gone)),
+  roster_revision=gen_random_uuid() WHERE id=l.id;
+ INSERT INTO public.roam_approval_cycles AS c VALUES(l.id,gen_random_uuid(),gone,t)
+ ON CONFLICT(link) DO UPDATE SET cycle=CASE WHEN only_people IS NULL THEN excluded.cycle ELSE c.cycle END,changed_at=excluded.changed_at,
   ended=ARRAY(SELECT DISTINCT unnest(c.ended||excluded.ended));
  -- A review its members can no longer open gets no notice, nor does a trip that is being deleted.
  IF NOT public.roam_trip_scope(l) THEN RETURN; END IF;
@@ -40,7 +51,7 @@ BEGIN
  SELECT p.id,'plans','roam.approval_ended','normal','Please confirm your place again',
   format('The coordinator arrangement for "%s" changed, so your approval ended. Open the trip to see who the coordinator is now, then confirm again.',s.title),
   '/trip/'||s.trip_id,'trip',s.trip_id::text,t,jsonb_build_object('tripId',s.trip_id,'reviewId',l.id)
- FROM public.profiles p WHERE p.id=ANY(l.consented)
+ FROM public.profiles p WHERE p.id=ANY(gone)
   AND NOT EXISTS(SELECT FROM public.notification_preferences n WHERE n.user_id=p.id AND NOT n.in_app_enabled)
   AND NOT EXISTS(SELECT FROM public.notification_category_preferences n WHERE n.user_id=p.id AND n.category='plans' AND NOT n.in_app_enabled)
  FOR KEY SHARE OF p SKIP LOCKED;
@@ -64,29 +75,101 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $who$
   WHERE (b.blocker_id=c.principal AND b.blocked_id=ANY(l.people)) OR (b.blocked_id=c.principal AND b.blocker_id=ANY(l.people)));
 $who$;
 
+-- What a member approves: the cycle and the coordinator on the screen. Without a cycle and with a
+-- coordinator it is NULL, which is also what an app that knows no cycles sends.
+CREATE FUNCTION public.roam_approval_token(l public.roam_trip_links) RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $token$
+ SELECT CASE WHEN l.receipt IS NULL AND (c.cycle IS NOT NULL OR w.id IS NULL)
+  THEN md5(coalesce(c.cycle,l.id)::text||coalesce(w.id,'none'))::uuid END
+ FROM (SELECT public.roam_review_coordinator(l)->>'id' AS id) w LEFT JOIN public.roam_approval_cycles c ON c.link=l.id;
+$token$;
+
+-- Compares and records in one statement, on one reading of who the coordinator is. The caller holds
+-- the review. An app that sends nothing passes until a change, and is held to the coordinator in place now.
+CREATE FUNCTION public.roam_accept_approval(l public.roam_trip_links,actor uuid,given text) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $accept$
+ WITH now AS MATERIALIZED (SELECT (public.roam_review_coordinator(l)->>'id')::uuid AS id,
+   (SELECT c.cycle FROM public.roam_approval_cycles c WHERE c.link=l.id) AS cycle),
+ fits AS MATERIALIZED (SELECT id FROM now WHERE CASE WHEN given IS NULL THEN cycle IS NULL
+   ELSE given=md5(coalesce(cycle,l.id)::text||coalesce(id::text,'none'))::uuid::text END),
+ saved AS (INSERT INTO public.roam_approvals_shown SELECT l.id,actor,id FROM fits WHERE l.receipt IS NULL
+   ON CONFLICT(link,person) DO UPDATE SET coordinator=excluded.coordinator)
+ SELECT l.receipt IS NOT NULL OR EXISTS(SELECT FROM fits);
+$accept$;
+
+-- A coordinator can appear without a change of person: an expired permission is extended, or a block
+-- that hid them is removed. Whoever approved while shown nobody did not approve them. Everybody who
+-- approved this same coordinator keeps their approval. The caller holds the review.
+CREATE FUNCTION public.roam_settle_shown(l public.roam_trip_links) RETURNS public.roam_trip_links
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $settle$
+DECLARE who uuid; stale uuid[];
+BEGIN
+ IF l.receipt IS NOT NULL OR l.retired_by_request IS NOT NULL OR l.consented='{}' THEN RETURN l; END IF;
+ who:=(public.roam_review_coordinator(l)->>'id')::uuid;
+ IF who IS NULL THEN RETURN l; END IF;
+ stale:=ARRAY(SELECT a.person FROM public.roam_approvals_shown a
+  WHERE a.link=l.id AND a.person=ANY(l.consented) AND a.coordinator IS DISTINCT FROM who);
+ IF stale='{}' THEN RETURN l; END IF;
+ PERFORM public.roam_end_approvals(l.id,stale);
+ PERFORM public.roam_fence_delegation(l.id);
+ SELECT * INTO l FROM public.roam_trip_links WHERE id=l.id;
+ RETURN l;
+END $settle$;
+
 -- Sorts before the other triggers of this table. The lock makes a proposal and a coordinator change
--- wait their turn, so no review can appear that the change did not see. An appointment is a change
--- too: whoever approved while the trip had no coordinator, or an earlier one, did not approve this one.
-CREATE FUNCTION public.roam_coordinator_cycle() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $cycle$
+-- wait their turn, so no review can appear that the change did not see.
+CREATE FUNCTION public.roam_coordinator_turn() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $turn$
 DECLARE k uuid;
 BEGIN
  FOR k IN SELECT DISTINCT x FROM unnest(ARRAY[OLD.trip,NEW.trip]) x WHERE x IS NOT NULL ORDER BY x LOOP
   PERFORM pg_advisory_xact_lock(hashtextextended(k::text,4240));
  END LOOP;
- IF TG_OP='INSERT' OR (TG_OP='UPDATE' AND NEW.trip<>OLD.trip) THEN
-  FOR k IN SELECT l.id FROM public.roam_trip_links l JOIN public.trip_plan_items s ON s.id=l.stop_id
-    WHERE s.trip_id=NEW.trip AND l.receipt IS NULL AND l.retired_by_request IS NULL ORDER BY l.id FOR UPDATE OF l LOOP
-   PERFORM public.roam_end_approvals(k);
-   PERFORM public.roam_fence_delegation(k);
-  END LOOP;
- END IF;
+ RETURN NULL;
+END $turn$;
+CREATE TRIGGER aa_roam_coordinator_turn AFTER INSERT OR UPDATE OR DELETE ON public.roam_trip_coordinators
+ FOR EACH ROW EXECUTE FUNCTION public.roam_coordinator_turn();
+
+-- Sorts after them, because the paired trigger locks its pairs before their reviews. An appointment is
+-- a change: whoever approved while the trip had no coordinator, or an earlier one, did not approve this
+-- one. An expired permission that is extended ends only the approvals of those who were shown nobody.
+CREATE FUNCTION public.roam_coordinator_cycle() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $cycle$
+DECLARE l public.roam_trip_links; appointed boolean:=TG_OP='INSERT' OR NEW.trip<>OLD.trip;
+BEGIN
+ IF NOT appointed AND (NEW.principal<>OLD.principal OR OLD.expires_at>clock_timestamp()) THEN RETURN NULL; END IF;
+ FOR l IN SELECT k.* FROM public.roam_trip_links k JOIN public.trip_plan_items s ON s.id=k.stop_id
+   WHERE s.trip_id=NEW.trip AND k.receipt IS NULL AND k.retired_by_request IS NULL ORDER BY k.id FOR UPDATE OF k LOOP
+  IF appointed THEN
+   PERFORM public.roam_end_approvals(l.id);
+   PERFORM public.roam_fence_delegation(l.id);
+  ELSE
+   PERFORM public.roam_settle_shown(l);
+  END IF;
+ END LOOP;
  RETURN NULL;
 END $cycle$;
-CREATE TRIGGER aa_roam_coordinator_cycle AFTER INSERT OR UPDATE OR DELETE ON public.roam_trip_coordinators
+CREATE TRIGGER zz_roam_coordinator_cycle AFTER INSERT OR UPDATE ON public.roam_trip_coordinators
  FOR EACH ROW EXECUTE FUNCTION public.roam_coordinator_cycle();
-REVOKE ALL ON FUNCTION public.roam_end_approvals(uuid),public.roam_approval_given(uuid,uuid),
- public.roam_review_coordinator(public.roam_trip_links),public.roam_coordinator_cycle() FROM PUBLIC,anon,authenticated,service_role;
+
+-- A review that was replaced, retired or has lost its stop cannot be approved. Its notice goes too.
+CREATE FUNCTION public.roam_dismiss_ended_notice() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $dismiss$
+BEGIN
+ UPDATE public.notifications SET dismissed_at=clock_timestamp() WHERE id IN (SELECT n.id FROM public.notifications n
+  WHERE n.user_id=ANY(OLD.people) AND n.event_type='roam.approval_ended' AND n.metadata->>'reviewId'=OLD.id::text AND n.dismissed_at IS NULL
+  FOR NO KEY UPDATE SKIP LOCKED);
+ RETURN NULL;
+END $dismiss$;
+CREATE TRIGGER roam_dismiss_retired_notice AFTER UPDATE OF retired_by_request,stop_id ON public.roam_trip_links
+ FOR EACH ROW WHEN ((OLD.retired_by_request IS NULL AND NEW.retired_by_request IS NOT NULL) OR (OLD.stop_id IS NOT NULL AND NEW.stop_id IS NULL))
+ EXECUTE FUNCTION public.roam_dismiss_ended_notice();
+CREATE TRIGGER roam_dismiss_deleted_notice AFTER DELETE ON public.roam_trip_links
+ FOR EACH ROW EXECUTE FUNCTION public.roam_dismiss_ended_notice();
+REVOKE ALL ON FUNCTION public.roam_end_approvals(uuid,uuid[]),public.roam_approval_given(uuid,uuid),
+ public.roam_review_coordinator(public.roam_trip_links),public.roam_approval_token(public.roam_trip_links),
+ public.roam_accept_approval(public.roam_trip_links,uuid,text),public.roam_settle_shown(public.roam_trip_links),
+ public.roam_coordinator_turn(),public.roam_coordinator_cycle(),public.roam_dismiss_ended_notice() FROM PUBLIC,anon,authenticated,service_role;
 
 -- Exact replacements in functions other files own. Each text must occur once, or nothing is installed.
 DO $patch$
@@ -107,21 +190,35 @@ BEGIN
   END IF;
   INSERT INTO public.roam_trip_links(id,stop_id,$b$),
   -- The review is locked here, and a change moves the cycle under that lock. An approval sent before the
-  -- change names the earlier cycle or none. After the request was sent the admission owner decides.
+  -- change names the earlier cycle or coordinator, or none. After the request was sent the admission owner decides.
   (4,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
    $a$  IF NOT public.roam_review_open(l,o) THEN RETURN '{"error":"review_selection_again"}'; END IF;$a$,
    $b$  IF NOT public.roam_review_open(l,o) THEN RETURN '{"error":"review_selection_again"}'; END IF;
-  IF l.receipt IS NULL AND EXISTS(SELECT FROM public.roam_approval_cycles c WHERE c.link=l.id AND c.cycle::text IS DISTINCT FROM terms->>'cycle') THEN RETURN '{"error":"coordinator_changed"}'; END IF;$b$),
+  IF NOT public.roam_accept_approval(l,actor,terms->>'cycle') THEN RETURN '{"error":"coordinator_changed"}'; END IF;$b$),
   (5,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
    $a$ ELSIF op='revoke' THEN$a$,
    $b$  PERFORM public.roam_approval_given(l.id,actor);
  ELSIF op='revoke' THEN$b$),
   (6,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
    $a$ 'consentCount',cardinality(l.consented),$a$,
-   $b$ 'approvalCycle',(SELECT c.cycle FROM public.roam_approval_cycles c WHERE c.link=l.id),
+   $b$ 'approvalCycle',public.roam_approval_token(l),
  'approvalEndedAt',(SELECT c.changed_at FROM public.roam_approval_cycles c WHERE c.link=l.id AND l.receipt IS NULL AND actor=ANY(c.ended) AND NOT actor=ANY(l.consented)),
  'coordinator',public.roam_review_coordinator(l),
- 'consentCount',cardinality(l.consented),$b$)
+ 'consentCount',cardinality(l.consented),$b$),
+  (7,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
+   $a$ l:=public.roam_apply_block_endings(l);$a$,
+   $b$ l:=public.roam_apply_block_endings(l);
+ l:=public.roam_settle_shown(l);$b$),
+  (8,'public.roam_coordinate(uuid,uuid,text,jsonb)',true,
+   $a$ IF op='undelegate' AND actor=l.booker THEN$a$,
+   $b$ l:=public.roam_settle_shown(l);
+ IF op='undelegate' AND actor=l.booker THEN$b$),
+  -- Again with the permission locked: a block can go between that look and this one.
+  (9,'public.roam_coordinate(uuid,uuid,text,jsonb)',true,
+   $a$  IF scope_review IS DISTINCT FROM args->>'scope' OR $a$,
+   $b$  IF EXISTS(SELECT FROM public.roam_approvals_shown a WHERE a.link=l.id AND a.person=ANY(l.people)
+    AND a.coordinator IS DISTINCT FROM grant_row.principal) THEN RETURN '{"error":"party_review_required"}'; END IF;
+  IF scope_review IS DISTINCT FROM args->>'scope' OR $b$)
  ) v(n,fn,required,a,b) ORDER BY n LOOP
   IF to_regprocedure(e.fn) IS NULL AND NOT e.required THEN CONTINUE; END IF;
   src:=pg_get_functiondef(e.fn::regprocedure);

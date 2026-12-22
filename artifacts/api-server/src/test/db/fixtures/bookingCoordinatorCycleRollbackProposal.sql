@@ -28,17 +28,30 @@ BEGIN
   (4,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
    $a$  IF NOT public.roam_review_open(l,o) THEN RETURN '{"error":"review_selection_again"}'; END IF;$a$,
    $b$  IF NOT public.roam_review_open(l,o) THEN RETURN '{"error":"review_selection_again"}'; END IF;
-  IF l.receipt IS NULL AND EXISTS(SELECT FROM public.roam_approval_cycles c WHERE c.link=l.id AND c.cycle::text IS DISTINCT FROM terms->>'cycle') THEN RETURN '{"error":"coordinator_changed"}'; END IF;$b$),
+  IF NOT public.roam_accept_approval(l,actor,terms->>'cycle') THEN RETURN '{"error":"coordinator_changed"}'; END IF;$b$),
   (5,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
    $a$ ELSIF op='revoke' THEN$a$,
    $b$  PERFORM public.roam_approval_given(l.id,actor);
  ELSIF op='revoke' THEN$b$),
   (6,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
    $a$ 'consentCount',cardinality(l.consented),$a$,
-   $b$ 'approvalCycle',(SELECT c.cycle FROM public.roam_approval_cycles c WHERE c.link=l.id),
+   $b$ 'approvalCycle',public.roam_approval_token(l),
  'approvalEndedAt',(SELECT c.changed_at FROM public.roam_approval_cycles c WHERE c.link=l.id AND l.receipt IS NULL AND actor=ANY(c.ended) AND NOT actor=ANY(l.consented)),
  'coordinator',public.roam_review_coordinator(l),
- 'consentCount',cardinality(l.consented),$b$)
+ 'consentCount',cardinality(l.consented),$b$),
+  (7,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
+   $a$ l:=public.roam_apply_block_endings(l);$a$,
+   $b$ l:=public.roam_apply_block_endings(l);
+ l:=public.roam_settle_shown(l);$b$),
+  (8,'public.roam_coordinate(uuid,uuid,text,jsonb)',true,
+   $a$ IF op='undelegate' AND actor=l.booker THEN$a$,
+   $b$ l:=public.roam_settle_shown(l);
+ IF op='undelegate' AND actor=l.booker THEN$b$),
+  (9,'public.roam_coordinate(uuid,uuid,text,jsonb)',true,
+   $a$  IF scope_review IS DISTINCT FROM args->>'scope' OR $a$,
+   $b$  IF EXISTS(SELECT FROM public.roam_approvals_shown a WHERE a.link=l.id AND a.person=ANY(l.people)
+    AND a.coordinator IS DISTINCT FROM grant_row.principal) THEN RETURN '{"error":"party_review_required"}'; END IF;
+  IF scope_review IS DISTINCT FROM args->>'scope' OR $b$)
  ) v(n,fn,required,a,b) ORDER BY n DESC LOOP
   -- The layer below may already be gone, and with it the two functions that ended approvals.
   IF to_regprocedure(e.fn) IS NULL THEN CONTINUE; END IF;
@@ -49,10 +62,19 @@ BEGIN
   EXECUTE replace(src,e.b,e.a);
  END LOOP;
 END $patch$;
-DROP TRIGGER aa_roam_coordinator_cycle ON public.roam_trip_coordinators;
+DROP TRIGGER aa_roam_coordinator_turn ON public.roam_trip_coordinators;
+DROP TRIGGER zz_roam_coordinator_cycle ON public.roam_trip_coordinators;
+DROP TRIGGER roam_dismiss_retired_notice ON public.roam_trip_links;
+DROP TRIGGER roam_dismiss_deleted_notice ON public.roam_trip_links;
+DROP FUNCTION public.roam_coordinator_turn();
 DROP FUNCTION public.roam_coordinator_cycle();
-DROP FUNCTION public.roam_end_approvals(uuid);
+DROP FUNCTION public.roam_dismiss_ended_notice();
+DROP FUNCTION public.roam_settle_shown(public.roam_trip_links);
+DROP FUNCTION public.roam_accept_approval(public.roam_trip_links,uuid,text);
+DROP FUNCTION public.roam_approval_token(public.roam_trip_links);
+DROP FUNCTION public.roam_end_approvals(uuid,uuid[]);
 DROP FUNCTION public.roam_approval_given(uuid,uuid);
 DROP FUNCTION public.roam_review_coordinator(public.roam_trip_links);
+DROP TABLE public.roam_approvals_shown;
 DROP TABLE public.roam_approval_cycles;
 COMMIT;
