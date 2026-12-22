@@ -646,7 +646,7 @@ The interruption suite, the target check and K45 were repeated on `A` once more 
 - the interruption suite passes (189), with the case about such a refund that was added afterwards. It passes again on `A` with that case (189);
 - the target check passes (18);
 - the two ways that refund can end were tried in a copy: the whole payment comes back, or the refund went through after all. Both release the payer;
-- `trailPaymentCancellation.db.test.ts` passes with 4411 installed (137), once its helper `removeDeletionDependency` takes 4411 off before 4403. That was changed in a copy only. As it stands, K16, K43 and K51 fail there, because they expect the refusal to name 4403 and it names 4411. In the full run, K51 ran into a time limit while its database was removed, on a busy computer, and it passed when repeated alone;
+- `trailPaymentCancellation.db.test.ts` passes with 4411 installed (138), once its helper `removeDeletionDependency` takes 4411 off before 4403. That was changed in a copy only. As it stands, K16, K43 and K51 fail there, because they expect the refusal to name 4403 and it names 4411. In the full run, K51 ran into a time limit while its database was removed, on a busy computer, and it passed when repeated alone;
 - undone and installed again, the functions, grants and triggers are the same. With 4403 undone first by mistake, 4395 does not come off before 4411.
 
 With the revised 4395 in place, three tests fail until the integration renews its checksums: one in `capabilityRegistry.test.ts` and two in `certifyPostconditionAmendments.test.ts`. They compare 4395 with the older file.
