@@ -6,7 +6,7 @@
  *
  * Mounted alongside the existing trips router via routes/index.ts.
  */
-import { Router } from "express";
+import { Router, type Response } from "express"; import { isAcceptedStatus } from "../domain/trips/invariants/tripMembership.js";
 import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 import { z } from "zod";
@@ -1014,9 +1014,9 @@ router.post("/trips/:tripId/join-request", async (req, res) => {
   if (!parsedJoin.success) { sendError(res, "invalid_payload", "message must be a string"); return; }
   const message = parsedJoin.data.message ? parsedJoin.data.message.slice(0, 500) : null;
 
-  const { data: newReq, error } = await sc
-    .from("trip_join_requests")
-    .insert({ trip_id: tripId, user_id: user.id, status: "pending", message })
+  const { data: newReq, error } = await ((existingReq as any)?.status === "cancelled" // one row per person and trip: a withdrawn request is asked again in place
+    ? sc.from("trip_join_requests").update({ status: "pending", message, reviewed_by: null, reviewed_at: null, created_at: new Date().toISOString() }).eq("id", (existingReq as any).id).eq("status", "cancelled")
+    : sc.from("trip_join_requests").insert({ trip_id: tripId, user_id: user.id, status: "pending", message }))
     .select("id, status, created_at")
     .single();
 
@@ -1104,8 +1104,8 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
     const { data: existingRow, error: existingErr } = await kernelApprove
-      .from("trip_members").select("role").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle();
-    if (existingErr) { sendError(res, "db_error", existingErr.message); return; }
+      .from("trip_members").select("role, status").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle();
+    if (existingErr) { sendError(res, "db_error", existingErr.message); return; } if (refuseInactiveMembership(res, existingRow)) return;
     const r = await executeTripCommand(kernelApprove, {
       commandId: crypto.randomUUID(),
       tripId,
@@ -1122,7 +1122,7 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
     kernelApproved = true;
   }
 
-  // Add to trip_members
+  if (!kernelApproved) { const { data: seat, error: seatErr } = await sc.from("trip_members").select("role, status").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle(); if (seatErr) throw readUnavailable("trip_members", seatErr); if (refuseInactiveMembership(res, seat)) return; } // the upsert below would restore an ended membership
   // trip-kernel:legacy-path — the flag-off twin of ADD_PARTICIPANT / SET_PARTICIPANT_ROLE above.
   const { error: memErr } = kernelApproved ? { error: null } : await sc
     .from("trip_members")
@@ -3432,4 +3432,17 @@ async function sessionsOfTrip(sc: any, tripId: string, ownerId: string | null, s
   if (error || !Array.isArray(data)) return null;
   const started = new Set(data.filter((e: any) => String(e.metadata?.tripId).toLowerCase() === tripId.toLowerCase()).map((e: any) => `${e.session_id} ${e.user_id}`));
   return sessions.filter((s) => crew.includes(String(s.user_id)) || started.has(`${s.id} ${s.user_id}`));
+}
+
+/**
+ * D18-3: an old join request is not consent to come back. A membership that ended — or a return still waiting for the
+ * traveler's own answer — is never made active by approving one. Answers 409 and true when the approval must stop.
+ */
+function refuseInactiveMembership(res: Response, seat: { role?: string; status?: string | null } | null | undefined): boolean {
+  if (!seat || isAcceptedStatus(seat)) return false;
+  const message = seat.status === "invited" ? "This person already has an invitation to this trip. They join when they accept it."
+    : seat.status === "left" ? "This person left the trip. Send them a new invitation; they join when they accept it."
+    : "This membership is no longer active. The request was not approved.";
+  res.status(409).json({ error: "membership_inactive", message });
+  return true;
 }

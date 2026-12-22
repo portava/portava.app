@@ -543,7 +543,7 @@ function sendWaitlistUnavailable(req: any, res: any, eventId: string, where: str
 }
 
 /**
- * Recount an event's waitlist and write `events.waitlist_count`.
+ * Recount an event's waitlist and write `events.waitlist_count`, never `updated_at` (open event lists and reviews are bound to it).
  *
  * The count read is checked because `((rows as any[]) ?? []).length` turns an
  * unreadable event_waitlist into 0 and then PERSISTS that zero over the real
@@ -3010,7 +3010,7 @@ router.post("/events/:id/rsvp", async (req, res) => {
     const seated = await addToEventWaitlist(sc, id, user.id);
     if (!seated.ok) { sendWaitlistFailure(req, res, id, "rsvp", seated); return; }
     if (!seated.alreadyPresent) {
-      await sc.from("events").update({ waitlist_count: seated.position, updated_at: new Date().toISOString() }).eq("id", id);
+      await sc.from("events").update({ waitlist_count: seated.position }).eq("id", id);
       await offerSeatFreedBeforeQueueing(sc, id, req);
     }
 
@@ -3247,7 +3247,7 @@ router.post("/events/:id/join", async (req, res) => {
     const seated = await addToEventWaitlist(sc, id, user.id);
     if (!seated.ok) { sendWaitlistFailure(req, res, id, "join:state_full", seated); return; }
     if (!seated.alreadyPresent) {
-      await sc.from("events").update({ waitlist_count: seated.position, updated_at: new Date().toISOString() }).eq("id", id);
+      await sc.from("events").update({ waitlist_count: seated.position }).eq("id", id);
       await offerSeatFreedBeforeQueueing(sc, id, req);
     }
     res.status(202).json({ status: "waitlisted", message: "Event is full — you have been added to the waitlist" }); return;
@@ -3264,7 +3264,7 @@ router.post("/events/:id/join", async (req, res) => {
       const seated2 = await addToEventWaitlist(sc, id, user.id);
       if (!seated2.ok) { sendWaitlistFailure(req, res, id, "join:capacity", seated2); return; }
       if (!seated2.alreadyPresent) {
-        await recountEventWaitlist(sc, id, req, { updated_at: new Date().toISOString() });
+        await recountEventWaitlist(sc, id, req);
         await offerSeatFreedBeforeQueueing(sc, id, req);
       }
       res.status(202).json({ status: "waitlisted", message: "Event is full — you have been added to the waitlist" }); return;
@@ -3484,7 +3484,7 @@ router.post("/events/:id/waitlist", async (req, res) => {
   if (!seated.ok) { sendWaitlistFailure(req, res, id, "waitlist", seated); return; }
   if (seated.alreadyPresent) { res.json({ position: seated.position, message: "Already on waitlist" }); return; }
 
-  await sc.from("events").update({ waitlist_count: seated.position, updated_at: new Date(nowMsWl).toISOString() }).eq("id", id);
+  await sc.from("events").update({ waitlist_count: seated.position }).eq("id", id);
 
   res.status(201).json({ position: seated.position });
 });
@@ -3660,7 +3660,7 @@ router.delete("/events/:id/waitlist", async (req, res) => {
   const { data: wlRemaining, error: wlRemainingErr } = await sc.from("event_waitlist").select("user_id").eq("event_id", id); if (wlRemainingErr) req.log?.warn({ err: wlRemainingErr, eventId: id }, "waitlist leave: recount unreadable — waitlist_count left as it was");
   if (!wlRemainingErr) await sc
     .from("events")
-    .update({ waitlist_count: ((wlRemaining as any[]) ?? []).length, updated_at: new Date().toISOString() })
+    .update({ waitlist_count: ((wlRemaining as any[]) ?? []).length })
     .eq("id", id);
   await syncEventState(sc, id); res.json({ ok: true }); // wave 5 follow-up B2: an offer holder who leaves frees the seat their offer reserved — the sync offers it to the next in the queue (offerFreedSeatToQueue)
 });
@@ -5971,7 +5971,7 @@ router.post("/events/:id/save", async (req, res) => {
 
   if (batch) {
     const {error}=await sc.rpc('event_menu_owned_save',{v:user.id,d:device,b:batch,i:id});
-    if (error?.code==='42501') { sendError(res,'forbidden','Event list is unavailable');return; }
+    if (error?.code==='42501') { sendError(res,'conflict',EVENT_LIST_STALE);return; }
     if (error) { req.log.error({err:error},'save event'); sendError(res,'db_error',error.message); return; }
   } else {
     const {error}=await sc.from("event_saves").upsert({ event_id:id,user_id:user.id,saved_at:new Date().toISOString() },
@@ -6796,7 +6796,7 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
         sendError(res, "forbidden", "You must be an accepted trip member to add events");
         return;
       }
-      req.log.warn({ reason: r.reason, detail: r.detail, tripId, eventId: id }, "ADD_PLAN refused");
+      if (r.reason === "TRIP_EVENT_LIST_STALE") { sendError(res, "conflict", EVENT_LIST_STALE); return; } req.log.warn({ reason: r.reason, detail: r.detail, tripId, eventId: id }, "ADD_PLAN refused");
       sendError(res, "db_error", `Could not add this event to the trip (${r.reason})`);
       return;
     }
@@ -6822,7 +6822,7 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
     };
     if (evidence) {
       const {data,error}=await sc.rpc('event_menu_legacy_add',{v:user.id,d:device,b:batch,action_at:actionAt,p_item:row});
-      if (error?.code==='42501') {sendError(res,'forbidden','Event list is unavailable');return;}
+      if (error?.code==='42501') {sendError(res,'conflict',EVENT_LIST_STALE);return;}
       if (error) {sendError(res,'db_error',error.message);return;}
       it=data;
     } else {
@@ -8006,3 +8006,6 @@ async function writeRsvpClosed(sc: any, eventId: string, closed: boolean, res: P
   }
   return true;
 }
+
+/** The served event list no longer matches the event (or this session): the action needs a fresh list, not a different person. */
+const EVENT_LIST_STALE = "This event changed since you opened it. Refresh the list and try again.";

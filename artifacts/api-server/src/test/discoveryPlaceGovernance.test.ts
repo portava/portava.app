@@ -520,6 +520,48 @@ describe('selected post mentions across publication and a fresh read', () => {
     assert.equal(db._store.post_entity_mentions!.length, 1);
   });
 
+  // D24-1. The first request stops right after the post is stored: every later statement of it is lost.
+  for (const stopAt of ['posts', 'tags']) it(`a retry finishes the @user tags of a post cut short after ${stopAt} was written, once`, async () => {
+    const db: any = fixture();
+    const send = (text = 'Sunset with @person21') => call(posts.base, 'POST', '/posts', id(20), {
+      composerPublicationOperationId: id(28), content: text, addToPassport: false,
+    });
+    const from = db.from; let stopped = false;
+    db.from = (table: string) => {
+      if (stopped) throw new Error('process stopped');
+      const b = from(table);
+      if (table === stopAt) { const insert = b.insert; b.insert = (...args: any[]) => { const r = insert(...args); const then = r.then; r.then = (f: any, j: any) => { stopped = true; return then(f, j); }; return r; }; const single = b.single; if (single) b.single = (...a: any[]) => { stopped = true; return single(...a); }; }
+      return b;
+    };
+    await send();
+    stopped = false; db.from = from;
+    assert.equal(db._store.posts!.length, 1, 'fixture check: the post was stored');
+    assert.equal(db._store.tags!.length, stopAt === 'tags' ? 1 : 0, 'fixture check');
+    assert.equal(db._store.notifications!.length, 0, 'fixture check');
+    for (const attempt of [1, 2]) {
+      const retry = await send();
+      assert.equal(retry.status, 201, JSON.stringify(retry.body));
+      assert.equal(retry.body.id, db._store.posts![0].id);
+      assert.equal(db._store.posts!.length, 1);
+      assert.deepEqual(db._store.tags!.map((t: any) => [t.source_id, t.tagged_user_id]), [[retry.body.id, id(21)]], `attempt ${attempt}`);
+      assert.deepEqual(db._store.notifications!.map((n: any) => [n.user_id, n.event_type]), [[id(21), 'pulse.user_tagged']], `attempt ${attempt}`);
+    }
+    // A tag the person removed stays removed, and nobody is told again.
+    db._store.tags![0].suppressed = true; db._store.notifications!.length = 0;
+    await send();
+    assert.equal(db._store.tags!.length, 1);
+    assert.equal(db._store.notifications!.length, 0);
+  });
+
+  it('a retry of a post edited since then tags nobody from the old text', async () => {
+    const db: any = fixture();
+    const send = () => call(posts.base, 'POST', '/posts', id(20), { composerPublicationOperationId: id(28), content: 'With @person21', addToPassport: false });
+    await send();
+    db._store.tags!.length = 0; db._store.notifications!.length = 0; db._store.posts![0].content = 'On my own';
+    assert.equal((await send()).status, 201);
+    assert.deepEqual([db._store.tags!.length, db._store.notifications!.length], [0, 0]);
+  });
+
   it('rechecks linked targets on the post and hashtag feeds and omits unpublished posts', async () => {
     const db = fixture();
     const { body } = await publish();

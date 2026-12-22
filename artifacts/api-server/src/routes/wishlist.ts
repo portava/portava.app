@@ -91,39 +91,39 @@ export async function trackOsmPlaceSave(
   }
   if (!dpRow) return;
 
-  // Step 3 (atomic): Record the per-user save.  The INSERT ... ON CONFLICT
-  // DO NOTHING is evaluated atomically by PostgreSQL — exactly one of any
-  // concurrent requests for the same (user_id, place_id) pair will see a
-  // non-empty return; all others receive an empty array.  We only increment
-  // saved_count when our INSERT actually created a new row, eliminating the
-  // SELECT-then-INSERT race that could double-count concurrent saves.
-  const { data: newSaveRows, error: saveError } = await svc
-    .from("discovery_place_saves")
-    .upsert(
-      { user_id: userId, place_id: (dpRow as any).id },
-      { onConflict: "user_id,place_id", ignoreDuplicates: true },
-    )
-    .select("place_id");
-  if (saveError) {
-    wishlistLogger.warn({ err: saveError, osmId }, "trackOsmPlaceSave: save record upsert failed (non-blocking)");
+  // Step 3: record this person's save and count it. discovery_save_community_place
+  // (4355) inserts the (user_id, place_id) row and adds one to saved_count in one
+  // transaction, and adds nothing when the row is already there. So two people who
+  // save at once are both counted, and a request that stops in the middle leaves
+  // neither the row nor the count: the next save does both. A database without
+  // 4355 takes the two-statement way at the end of this file.
+  const placeId = (dpRow as any).id as string;
+  const seen    = Number((dpRow as any).saved_count ?? 0);
+  let newCount: number | null = null;
+  const { error: saveError } = await svc.rpc("discovery_save_community_place", {
+    actor: userId,
+    item:  placeId,
+  });
+  if (saveError && NOT_INSTALLED.has(String(saveError.code))) {
+    newCount = await countOsmSaveWithout4355(svc, userId, placeId, seen, osmId);
+  } else if (saveError) {
+    wishlistLogger.warn({ err: saveError, osmId }, "trackOsmPlaceSave: save not recorded (non-blocking)");
     return;
-  }
-
-  if (newSaveRows && newSaveRows.length > 0) {
-    // A brand-new row was inserted — safe to increment.
-    const newCount = ((dpRow as any).saved_count ?? 0) + 1;
-    const { error: countError } = await svc
+  } else {
+    const { data: counted, error: countError } = await svc
       .from("discovery_places")
-      .update({ saved_count: newCount })
-      .eq("id", (dpRow as any).id);
-    if (countError) {
-      wishlistLogger.warn({ err: countError, osmId }, "trackOsmPlaceSave: saved_count update failed (non-blocking)");
+      .select("saved_count")
+      .eq("id", placeId)
+      .maybeSingle();
+    if (countError || !counted) {
+      wishlistLogger.warn({ err: countError, osmId }, "trackOsmPlaceSave: saved_count not read back (non-blocking)");
       return;
     }
-    // Patch the in-memory discovery cache so the popular sort reflects the
-    // new count on the very next request without waiting for the 2-hour TTL.
-    patchOsmSavedCount(osmId, newCount);
+    newCount = Number((counted as any).saved_count ?? 0);
   }
+  // Patch the in-memory discovery cache so the popular sort reflects the
+  // new count on the very next request without waiting for the 2-hour TTL.
+  if (newCount !== null && newCount !== seen) patchOsmSavedCount(osmId, newCount);
 }
 
 /**
@@ -411,3 +411,42 @@ router.delete("/wishlist", async (req, res) => {
 });
 
 export default router;
+
+/** Nothing was sent or stored: the function is absent (42883, PGRST202) or its receipt is not confirmed (v2SchemaCapability). */
+const NOT_INSTALLED: ReadonlySet<string> = new Set(["42883", "PGRST202", "SCHEMA_MISSING", "SCHEMA_UNKNOWN"]);
+
+/**
+ * The same for a database without 4355. The insert still decides who counts; the count is written only over the
+ * number it was computed from, so a save counted in between is never overwritten. What this cannot do is count a
+ * save whose request stopped between the two statements.
+ */
+async function countOsmSaveWithout4355(svc: any, userId: string, placeId: string, seen: number, osmId: string): Promise<number | null> {
+  const { data: inserted, error: saveError } = await svc
+    .from("discovery_place_saves")
+    .upsert({ user_id: userId, place_id: placeId }, { onConflict: "user_id,place_id", ignoreDuplicates: true })
+    .select("place_id");
+  if (saveError) {
+    wishlistLogger.warn({ err: saveError, osmId }, "trackOsmPlaceSave: save record upsert failed (non-blocking)");
+    return null;
+  }
+  if (!inserted?.length) return null; // already saved, already counted
+  let current = seen;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const { data: written, error } = await svc
+      .from("discovery_places")
+      .update({ saved_count: current + 1 })
+      .eq("id", placeId)
+      .eq("saved_count", current)
+      .select("saved_count");
+    if (!error && written?.length) return current + 1;
+    const { data: now, error: readError } = error ? { data: null, error }
+      : await svc.from("discovery_places").select("saved_count").eq("id", placeId).maybeSingle();
+    if (readError || !now) {
+      wishlistLogger.warn({ err: readError, osmId }, "trackOsmPlaceSave: saved_count update failed (non-blocking)");
+      return null;
+    }
+    current = Number(now.saved_count ?? 0);
+  }
+  wishlistLogger.warn({ osmId }, "trackOsmPlaceSave: saved_count kept changing; this save is not counted (non-blocking)");
+  return null;
+}

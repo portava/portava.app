@@ -1516,7 +1516,7 @@ listed in §4.3.
   was at share time as if it were current — the test walks every claim's
   value and asserts it is absent from the line
   (`test/liveReference.test.ts:136#text must not carry`;
-  `test/telegraphLiveReferencesRoute.test.ts:272#includes`). A sender's own
+  `test/telegraphLiveReferencesRoute.test.ts:280#includes`). A sender's own
   note is bounded and never the state's words (`lib/liveReference.ts:197#NOTE_MAX`).
   The kinds are exactly the three objects the tree has a canonical producer
   for — `experience_state` (lib/mapExperienceState, S53), `world_moment`
@@ -1573,7 +1573,7 @@ listed in §4.3.
   path, with live intelligence not servable a refusal and not a card
   (`routes/telegraphLiveReferences.ts:147#liveLabelsServable`;
   `routes/telegraphLiveReferences.ts:152#readLiveClaimEnvelopes`;
-  `test/telegraphLiveReferencesRoute.test.ts:331#live_intelligence_unavailable`).
+  `test/telegraphLiveReferencesRoute.test.ts:353#live_intelligence_unavailable`).
   A world moment takes the newest transition lib/wallMoments detects against
   the previous readings (`routes/telegraphLiveReferences.ts:99#readPreviousReadings`;
   `routes/telegraphLiveReferences.ts:97#detectTransitions`). The newest
@@ -1587,26 +1587,26 @@ listed in §4.3.
   reference — after membership is established, for the reason in the
   module header (`lib/liveReferenceMessages.ts:7#WHY THE WRITE`;
   `lib/liveReferenceMessages.ts:118#insert(`; `lib/liveReferenceMessages.ts:122#msg_type`;
-  `test/telegraphLiveReferencesRoute.test.ts:255#rows.length`;
-  `test/telegraphLiveReferencesRoute.test.ts:268#ver-now`). Nothing to
+  `test/telegraphLiveReferencesRoute.test.ts:263#rows.length`;
+  `test/telegraphLiveReferencesRoute.test.ts:276#ver-now`). Nothing to
   reference is the same named refusal on the wire and no card
   (`routes/telegraphLiveReferences.ts:175#refusal`;
-  `test/telegraphLiveReferencesRoute.test.ts:296#nothing_to_reference`).
+  `test/telegraphLiveReferencesRoute.test.ts:318#nothing_to_reference`).
   `routes/telegraphLiveReferences.ts:201#router.get(` is
   `GET /api/telegraph/live-references/:messageId`: the card by id — absent,
   deleted or another subtype reads as not found
   (`lib/liveReferenceMessages.ts:167#subtype`) — membership on ITS thread,
   a non-member answered exactly as an absent card so membership is not
   disclosed (`routes/telegraphLiveReferences.ts:223#not_found`;
-  `test/telegraphLiveReferencesRoute.test.ts:474#absent`), the stored body
+  `test/telegraphLiveReferencesRoute.test.ts:496#absent`), the stored body
   parsed, then the current envelopes through the same gate and the
   comparison (`routes/telegraphLiveReferences.ts:246#compareLiveReference`;
   `routes/telegraphLiveReferences.ts:247#current`), or the refused
   comparison when live intelligence is not servable
   (`routes/telegraphLiveReferences.ts:243#refusedComparison`;
-  `test/telegraphLiveReferencesRoute.test.ts:469#null`). The wire carries
+  `test/telegraphLiveReferencesRoute.test.ts:491#null`). The wire carries
   the current claims only through that gate; nothing person-shaped is on it
-  (`test/telegraphLiveReferencesRoute.test.ts:283#forbidden`). Registered at
+  (`test/telegraphLiveReferencesRoute.test.ts:305#forbidden`). Registered at
   the tail of `routes/index.ts:388#telegraphLiveReferencesRouter`.
 
 - **2802 and its rollback** — `migrations/2802_telegraph_live_references_flag.sql:47#INSERT`
@@ -1654,7 +1654,7 @@ listed in §4.3.
   `intel_observations`, `distinct_actors` or `source_count` — the reference
   carries a coarse source class and a band, and the S89 pin walks the
   stored body for every count- or person-shaped key
-  (`test/telegraphLiveReferencesRoute.test.ts:283#forbidden`). A ceiling the
+  (`test/telegraphLiveReferencesRoute.test.ts:305#forbidden`). A ceiling the
   header states outright (`lib/liveReference.ts:35#SAME GATE`): a safety
   reference resolves through lib/liveClaimRead, which applies the per-scope
   pilot allowlist that the map's `readSafetyNotices` deliberately skips, so

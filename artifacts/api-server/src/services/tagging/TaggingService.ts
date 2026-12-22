@@ -65,7 +65,7 @@ export interface TaggingContext {
   content: string;
   city?: string | null;
   country?: string | null;
-  logger?: Logger;
+  logger?: Logger; /** A retry of an interrupted write: users this source already tags are returned too, so the caller can finish telling them. */ resume?: boolean;
 }
 
 /**
@@ -82,7 +82,7 @@ export async function processTagging(ctx: TaggingContext): Promise<string[]> {
 
     const [tagIds] = await Promise.all([
       mentionHandles.length > 0
-        ? processMentions(db, authorId, sourceType, sourceId, mentionHandles, logger)
+        ? processMentions(db, authorId, sourceType, sourceId, mentionHandles, logger, ctx.resume === true)
         : Promise.resolve<string[]>([]),
       hashtagSlugs.length > 0
         ? processHashtags(db, authorId, sourceType, sourceId, hashtagSlugs, city ?? null, country ?? null, logger)
@@ -215,7 +215,7 @@ async function processMentions(
   sourceType: 'post' | 'comment' | 'message',
   sourceId: string,
   handles: string[],
-  logger?: Logger,
+  logger?: Logger, resume = false,
 ): Promise<string[]> {
   const capped = handles.slice(0, MAX_MENTIONS);
 
@@ -358,7 +358,7 @@ async function processMentions(
     // skip — callers should not dispatch a second notification for re-processing.
     const { data: existing, error: dedupErr } = await db
       .from('tags')
-      .select('id')
+      .select(resume ? 'id, suppressed' : 'id')
       .eq('source_type', sourceType)
       .eq('source_id', sourceId)
       .eq('tagged_user_id', profile.id)
@@ -371,7 +371,7 @@ async function processMentions(
       continue;
     }
 
-    if (existing) continue; // Already tagged — at-most-once notification guaranteed
+    if (existing && resume && (existing as any).suppressed !== true) taggedIds.push(profile.id); if (existing) continue; // Already tagged — at-most-once notification guaranteed (on resume the caller checks the ledger; a removed tag stays removed)
 
     // approval_required: write status='pending', matching POST /api/tags.
     //

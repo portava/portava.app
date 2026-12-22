@@ -80,6 +80,13 @@ function stage(opts: {
     }
     return q;
   };
+  const rpc = fake.rpc.bind(fake);
+  // 4355: the OSM popularity save, which Discovery makes after the write this suite is about.
+  fake.rpc = (fn: string, args: { actor: string; item: string }) => {
+    if (fn !== "discovery_save_community_place") return rpc(fn);
+    (tables.discovery_place_saves ??= []).push({ user_id: args.actor, place_id: args.item });
+    return Promise.resolve({ data: true, error: null });
+  };
   _setTestClient(fake, true);
   return {
     client: fake as unknown as import("@supabase/supabase-js").SupabaseClient,

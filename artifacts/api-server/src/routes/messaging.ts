@@ -4079,7 +4079,7 @@ router.post('/threads/:threadId/leave', async (req, res) => {
   const { threadId } = req.params;
   const now = new Date().toISOString();
 
-  const { error } = await sc
+  const { error: markedError } = await sc
     .from('message_thread_members')
     // If trip withdrawal won the row lock first, the explicit choice
     // still wins. 4329 keeps the original time of closure in that case.
@@ -4088,7 +4088,7 @@ router.post('/threads/:threadId/leave', async (req, res) => {
     .eq('user_id', user.id)
     .or('left_at.is.null,trip_access_ended_at.not.is.null');
 
-  if (error) { req.log.error({ err: error }, 'leave thread failed'); sendError(res, 'db_error', error.message); return; }
+  const error = tripExitMarkerMissing(markedError) ? await leaveWithoutTripExitMarker(sc, threadId, user.id, now) : markedError; if (error) { req.log.error({ err: error }, 'leave thread failed'); sendError(res, 'db_error', error.message); return; }
 
   // Invalidate compass cache before response so feed reflects membership change
   await invalidateCompassCache(sc, user.id, "group_leave");
@@ -4643,4 +4643,16 @@ function sendOpenRefusal(res: Response, pair: 'rejected' | 'unknown' | 'departed
   if (pair === 'blocked') { sendError(res, 'forbidden', 'Cannot open this conversation'); return; }
   if (pair === 'departed') { sendError(res, 'conflict', 'This conversation changed while it was being opened. Open it again to continue.'); return; }
   sendError(res, pair === 'rejected' ? 'db_error' : 'degraded_unavailable', 'Could not confirm this conversation');
+}
+
+/** The database answered that 4329's marker column is absent (its rollback drops it). Any other failure stays a failure. */
+function tripExitMarkerMissing(err: any): boolean {
+  return ['42703', 'PGRST204'].includes(String(err?.code ?? '')) && String(err?.message ?? '').includes('trip_access_ended_at');
+}
+
+/** Leaving a chat on a database without the marker: only an open interval can be closed, so an earlier exit keeps its time. */
+async function leaveWithoutTripExitMarker(sc: any, threadId: string, userId: string, at: string): Promise<any> {
+  const { error } = await sc.from('message_thread_members').update({ left_at: at })
+    .eq('thread_id', threadId).eq('user_id', userId).is('left_at', null);
+  return error;
 }

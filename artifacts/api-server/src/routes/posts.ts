@@ -631,7 +631,7 @@ router.post("/posts", async (req, res) => {
   const { content, mediaUrls, tripId, visibility, composerUploadOperationId, composerPublicationOperationId } = parsed.data;
   const replayPublication = async (row: any) => {
     const original = await withPostMediaOne(flagSc, row);
-    const refs = parsed.data.entityMentions;
+    const refs = parsed.data.entityMentions; await finishPostTagging(flagSc!, row, { authorId: user.id, content, refs, city: parsed.data.locationCity, country: parsed.data.locationCountry }, req.log);
     if (!refs?.length) return original;
     const entityMentionsSaved = row.content === content &&
       await savedMentionReceipt(client, row.id, refs).catch(() => false);
@@ -3970,3 +3970,37 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
 import { checkPostMentions, enrichPostSpans, savePostMentions, savedMentionReceipt, userTagText } from './postEntityMentions.js';
 
 import { isExactObjectPath } from "../lib/mediaUrl.js";
+
+/**
+ * D24-1: the first request can stop after the post is stored and before its @user tags are. A retry finds the post and
+ * finishes them here. Everything it repeats is idempotent: a tag row is unique per post and person, hashtag use is
+ * counted once, and only a person with no notification about this post is told. Never blocks the reply.
+ */
+async function finishPostTagging(
+  sc: any, row: any, ctx: { authorId: string; content?: string | null; refs: Parameters<typeof userTagText>[1]; city?: string | null; country?: string | null }, log: any,
+): Promise<void> {
+  if (row.status !== 'active' || !(ctx.content ?? '').trim() || row.content !== ctx.content) return; // edited or removed since: the retry no longer describes it
+  try {
+    const tagged = await processTagging({
+      db: sc, authorId: ctx.authorId, sourceType: 'post', sourceId: row.id, content: userTagText(ctx.content!, ctx.refs),
+      city: ctx.city ?? null, country: ctx.country ?? null, logger: log, resume: true,
+    });
+    if (tagged.length === 0) return;
+    const { data: told, error } = await sc.from('notifications').select('user_id').eq('source_type', 'post').eq('source_id', row.id).eq('event_type', 'pulse.user_tagged').in('user_id', tagged);
+    if (error) throw error;
+    const done = new Set(((told ?? []) as any[]).map((n) => n.user_id));
+    const waiting = tagged.filter((id) => !done.has(id));
+    if (waiting.length === 0) return;
+    const { data: tagger } = await sc.from('profiles').select('handle').eq('id', ctx.authorId).maybeSingle();
+    const taggerHandle = (tagger as any)?.handle ?? 'someone';
+    await Promise.allSettled(waiting.map(async (userId) => {
+      const sent = await new NotificationService(sc).create({
+        userId, eventType: 'pulse.user_tagged', actorId: ctx.authorId, sourceType: 'post', sourceId: row.id,
+        params: { taggerHandle, postId: row.id, context: `@${taggerHandle} mentioned you in a post.` },
+      });
+      if (sent) await new NotificationRouter(sc).route(sent);
+    }));
+  } catch (err) {
+    log?.warn?.({ err, postId: row.id }, 'post tagging could not be finished on this retry (non-fatal)');
+  }
+}

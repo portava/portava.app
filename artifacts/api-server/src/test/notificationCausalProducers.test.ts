@@ -125,6 +125,7 @@ function store(seed: Record<string, Row[]> = {}, opts: { failReads?: string[] } 
   } as any;
 }
 
+const invitationId = (seat: Row) => tripMemberEventId(seat.trip_id, seat.user_id, `invited:${Date.parse(seat.created_at)}`);
 const minsAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 const causalRows = (sc: { db: Record<string, Row[]> }, user: string, id: string | undefined) =>
   (sc.db.notifications ?? []).filter((r) => r.user_id === user && r.metadata?.causal_event_id === id);
@@ -387,26 +388,52 @@ describe("T397 — the Trip producers name their change, and push only what the 
     });
   }
 
-  it("an invitation: the row carries TRIP_MEMBER:<trip>:<invitee>@invited, and the push follows the row", async () => {
+  it("an invitation: the row carries TRIP_MEMBER:<trip>:<invitee>@invited:<its created_at>, and the push follows the row", async () => {
     const sc = store(tripWorld({ trip_join_requests: [] }));
     _setTestClient(sc, true);
     const r = await post(`/trips/${TRIP}/invite`, { userId: BOB });
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    const id = tripMemberEventId(TRIP, BOB, "invited");
+    const id = invitationId(sc.db.trip_members[1]);
     await settle(() => causalRows(sc, BOB, id).length > 0 && attention("trip_invite_received") > 0);
     assert.equal(causalRows(sc, BOB, id)[0]?.event_type, "trip.invite_received", JSON.stringify(sc.db.notifications));
     assert.equal(attention("trip_invite_received"), 1);
   });
 
   it("an invitation already told by another producer: no second row and no push", async () => {
-    const id = tripMemberEventId(TRIP, BOB, "invited");
-    const sc = store(tripWorld({ trip_join_requests: [], notifications: [{ id: "prior", user_id: BOB, category: "telegraph", event_type: "telegraph.message_request", source_type: "x", source_id: "y", metadata: { causal_event_id: id }, created_at: minsAgo(1) }] }));
+    const sc = store(tripWorld({ trip_join_requests: [] }));
+    const from = sc.from;
+    sc.from = (table: string) => { // the other producer tells Bob before this route reads anybody's name
+      const seat = sc.db.trip_members[1];
+      if (table === "profiles" && seat && !sc.db.notifications.length) sc.db.notifications.push({ id: "prior", user_id: BOB, category: "telegraph", event_type: "telegraph.message_request", source_type: "x", source_id: "y", metadata: { causal_event_id: invitationId(seat) }, created_at: new Date().toISOString() });
+      return from(table);
+    };
     _setTestClient(sc, true);
     const r = await post(`/trips/${TRIP}/invite`, { userId: BOB });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     await new Promise((res) => setTimeout(res, 200));
-    assert.equal(causalRows(sc, BOB, id).length, 1);
+    assert.equal(sc.db.notifications.length, 1, JSON.stringify(sc.db.notifications));
     assert.equal(attention("trip_invite_received"), 0);
+  });
+
+  for (const gap of [120, 5]) it(`D18-1: invited, cancelled and invited again ${gap} minutes later — two notifications, two pushes; reporting one invitation twice adds none`, async () => {
+    const sc = store(tripWorld({ trip_join_requests: [] }));
+    _setTestClient(sc, true);
+    assert.equal((await post(`/trips/${TRIP}/invite`, { userId: BOB })).status, 201);
+    await settle(() => attention("trip_invite_received") > 0);
+    const first = sc.db.trip_members[1];
+    // The first invitation and what was told about it, `gap` minutes ago.
+    const told = sc.db.notifications[0]; told.created_at = minsAgo(gap - 1);
+    first.created_at = minsAgo(gap); if (String(told.metadata.causal_event_id).includes("@invited:")) told.metadata.causal_event_id = invitationId(first);
+    sc.db.trip_members = sc.db.trip_members.filter((m: Row) => m !== first);
+    assert.equal((await post(`/trips/${TRIP}/invite`, { userId: BOB })).status, 201);
+    await settle(() => attention("trip_invite_received") > 1, 1500);
+    assert.equal(sc.db.notifications.length, 2, JSON.stringify(sc.db.notifications));
+    assert.equal(attention("trip_invite_received"), 2);
+    // The same invitation, asked for again: the reply says so and nothing more is told.
+    assert.equal((await post(`/trips/${TRIP}/invite`, { userId: BOB })).status, 200);
+    await new Promise((res) => setTimeout(res, 100));
+    assert.equal(sc.db.notifications.length, 2);
+    assert.equal(attention("trip_invite_received"), 2);
   });
 
   async function complete(sc: any) {

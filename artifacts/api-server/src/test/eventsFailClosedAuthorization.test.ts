@@ -545,3 +545,40 @@ describe("POST /events/:id/add-to-trip — Trip Kernel gating", () => {
       "with the flag off no kernel command may be issued");
   });
 });
+
+// ── D12-1: a stale event list is not a statement about the caller's membership ─
+const DEVICE = "abababab-2222-4000-a000-000000000012";
+const LIST = "acacacac-2222-4000-a000-000000000013";
+const SESSION_TOK = `h.${Buffer.from(JSON.stringify({ session_id: DEVICE })).toString("base64url")}.s`;
+
+describe("a served event list the database no longer accepts (42501)", () => {
+  for (const [name, path, kernelOn, rpc] of [
+    ["save", "save", false, "event_menu_owned_save"],
+    ["add to trip, kernel on", "add-to-trip", true, "event_menu_kernel_add"],
+    ["add to trip, kernel off", "add-to-trip", false, "event_menu_legacy_add"],
+  ] as const) {
+    it(`${name}: asks for a refresh and never says the member is not on the trip`, async () => {
+      const calls: string[] = [];
+      const c: any = makeClient(kernelRows(kernelOn), new Set());
+      const getUser = c.auth.getUser;
+      c.auth.getUser = async (tok: string) => getUser(tok === SESSION_TOK ? TOK : tok);
+      c.rpc = (fn: string) => {
+        calls.push(fn);
+        return Promise.resolve(fn === rpc ? { data: null, error: { code: "42501", message: "Event list is unavailable" } } : { data: null, error: null });
+      };
+      _setTestClient(c, true);
+      _setTestServiceClient(c);
+      const res = await fetch(`${base}/events/${EVENT}/${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${SESSION_TOK}`, "content-type": "application/json", "x-event-menu-response": LIST },
+        body: JSON.stringify({ tripId: TRIP }),
+      });
+      const body: any = await res.json();
+      assert.ok(calls.includes(rpc), JSON.stringify({ calls, body }));
+      assert.equal(res.status, 409, JSON.stringify(body));
+      assert.equal(body.error, "conflict");
+      assert.match(body.message, /[Rr]efresh/);
+      assert.doesNotMatch(body.message, /trip member/);
+    });
+  }
+});

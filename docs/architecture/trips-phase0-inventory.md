@@ -169,12 +169,13 @@ below, reviewed as such, one at a time.
 | `src/services/appeals/resolveAppeal.ts` | executeTripCommand | `UPDATE_TRIP` |
 | `src/services/hiddenGems/HiddenGemService.ts` | executeTripCommand | `ADD_PLAN` |
 
-### Direct write paths around the kernel — 79
+### Direct write paths around the kernel — 80
 
 | file | table | verb |
 | --- | --- | --- |
 | `src/compass/CompassAutopilotEngine.ts` | `trip_autopilot_settings` | upsert |
 | `src/compass/CompassAutopilotEngine.ts` | `trip_autopilot_proposals` | insert |
+| `src/domain/trips/commands/tripInviteResponse.ts` | `trip_join_requests` | update |
 | `src/domain/trips/events/tripActivityLog.ts` | `trip_activity_log` | insert |
 | `src/domain/trips/services/TripCloseoutService.ts` | `trip_crew_location_sessions` | update |
 | `src/domain/trips/services/TripCloseoutService.ts` | `trip_decisions` | update |
@@ -214,9 +215,9 @@ below, reviewed as such, one at a time.
 | `src/routes/tripReservations.ts` | `trip_reservations` | delete |
 | `src/routes/trips-expansion.ts` | `trip_activity_log` | insert |
 | `src/routes/trips-expansion.ts` | `trips` | update |
+| `src/routes/trips-expansion.ts` | `trip_join_requests` | update |
 | `src/routes/trips-expansion.ts` | `trip_join_requests` | insert |
 | `src/routes/trips-expansion.ts` | `trip_members` | upsert |
-| `src/routes/trips-expansion.ts` | `trip_join_requests` | update |
 | `src/routes/trips-expansion.ts` | `trip_invite_links` | insert |
 | `src/routes/trips-expansion.ts` | `trip_invite_links` | update |
 | `src/routes/trips-expansion.ts` | `trip_invite_link_attempts` | delete |

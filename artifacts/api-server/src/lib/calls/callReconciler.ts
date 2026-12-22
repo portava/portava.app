@@ -12,7 +12,7 @@
  * is unit-testable without a database.
  */
 import { transition, ringExpired, maxDurationReached, type CallEvent } from './callStateMachine';
-import { CALL_CONFIG, type CallSession, type CallParticipant } from './callTypes';
+import { CALL_CONFIG, type CallSession, type CallParticipant } from './callTypes'; import { logger } from '../logger';
 
 export interface CallStore {
   getSessionByRoom(roomName: string): Promise<(CallSession & { roomName: string }) | null>;
@@ -25,7 +25,7 @@ export interface CallStore {
   markParticipantJoined(callId: string, userId: string, atIso: string): Promise<void>;
   markParticipantLeft(callId: string, userId: string, atIso: string, joinId?: string | null): Promise<void>;
   getParticipant?(callId: string, userId: string): Promise<CallParticipant | null>;
-  /** Sessions currently ringing or active (for sweeps). */
+  /** Everybody a moderator removed from these calls (for sweeps). */ listRemovedParticipants?(callIds: string[]): Promise<Array<{ callId: string; userId: string }>>;
   listOpenSessions(): Promise<Array<CallSession & { roomName: string }>>;
   /** Write the contextual system message for a terminal outcome (spec §17). */
   writeCallHistoryMessage(session: CallSession & { roomName: string }): Promise<void>;
@@ -33,7 +33,7 @@ export interface CallStore {
 
 export interface RoomAdminPort {
   endRoom(roomName: string): Promise<void>;
-  removeParticipant?(roomName: string, userId: string): Promise<void>;
+  removeParticipant?(roomName: string, userId: string): Promise<void>; revokeParticipantPublish?(roomName: string, userId: string): Promise<void>; listParticipantIds?(roomName: string): Promise<string[]>;
   /**
    * Ghost healing probe: does the LiveKit room still exist? Optional — when
    * absent (or when it throws) the sweep skips ghost healing rather than
@@ -84,7 +84,7 @@ export async function applyEvent(
 
 export async function reconcileWebhookEvent(
   store: CallStore, admin: RoomAdminPort,
-  evt: { event: string; room?: { name?: string }; participant?: { identity?: string; attributes?: Record<string,string> } },
+  evt: { event: string; room?: { name?: string }; participant?: { identity?: string; attributes?: Record<string,string>; permission?: { canPublish?: boolean } } },
   nowIso: string,
 ): Promise<void> {
   const roomName = evt.room?.name;
@@ -103,7 +103,7 @@ export async function reconcileWebhookEvent(
         if (row?.status === 'removed') {
           if (!admin.removeParticipant) throw new Error('Room removal unavailable');
           await admin.removeParticipant(roomName, userId);
-        }
+        } else if (row?.role === 'listener' && evt.participant?.permission?.canPublish) await admin.revokeParticipantPublish?.(roomName, userId); // a speaker's token outlives the demotion
         return;
       }
       if (userId) await store.markParticipantJoined(session.id, userId, nowIso);
@@ -127,7 +127,7 @@ export async function reconcileWebhookEvent(
       return; // room emptiness is handled by room_finished / the sweep
     }
     case 'room_finished': {
-      await applyEvent(store, admin, session, { type: 'ROOM_FINISHED' }, nowIso);
+      await applyEvent(store, admin, session, { type: 'ROOM_FINISHED' }, nowIso, session.callType === 'group_voice'); // a late event must not end a room people rejoined; the sweep ends one that is really gone
       return;
     }
     default:
@@ -142,7 +142,7 @@ export async function sweepOpenSessions(
 ): Promise<{ missed: number; capped: number; ghosted: number }> {
   const nowIso = new Date(nowMs).toISOString();
   let missed = 0, capped = 0, ghosted = 0;
-  const open = await store.listOpenSessions();
+  const open = await store.listOpenSessions(); const liveGroups: typeof open = [];
 
   // Batched ghost probe: ONE listRoomNames call per sweep, fetched lazily only
   // when at least one active session is past the grace window (ringing
@@ -173,9 +173,9 @@ export async function sweepOpenSessions(
       // the room is already gone, so no re-termination attempt.
       await applyEvent(store, admin, session, { type: 'ROOM_FINISHED' }, nowIso);
       ghosted++;
-    }
+    } else if (session.callType === 'group_voice' && session.status === 'active') liveGroups.push(session);
   }
-  return { missed, capped, ghosted };
+  await disconnectRemoved(store, admin, liveGroups); return { missed, capped, ghosted };
 }
 
 /**
@@ -203,5 +203,30 @@ async function isGhostActiveSession(
     return !(await admin.roomExists(session.roomName));
   } catch {
     return false; // probe failure must never end a live call
+  }
+}
+
+/**
+ * A removal whose remote half failed leaves the person connected with a 'removed' row. Removal is final (4339 admits nobody
+ * back), so each sweep disconnects whoever is still in the room. The provider is asked only about rooms with such a row.
+ */
+async function disconnectRemoved(
+  store: CallStore, admin: RoomAdminPort, sessions: Array<CallSession & { roomName: string }>,
+): Promise<void> {
+  if (!store.listRemovedParticipants || !admin.listParticipantIds || !admin.removeParticipant || sessions.length === 0) return;
+  try {
+    const removed = await store.listRemovedParticipants(sessions.map((s) => s.id));
+    for (const session of sessions) {
+      const gone = removed.filter((r) => r.callId === session.id).map((r) => r.userId);
+      if (gone.length === 0) continue;
+      try {
+        const present = new Set(await admin.listParticipantIds(session.roomName));
+        for (const userId of gone) if (present.has(userId)) await admin.removeParticipant(session.roomName, userId);
+      } catch (err) {
+        logger.warn({ err, callId: session.id }, 'removed call participants not disconnected; the next sweep tries again');
+      }
+    }
+  } catch (err) {
+    logger.warn({ err }, 'removed call participants could not be read; the next sweep tries again');
   }
 }

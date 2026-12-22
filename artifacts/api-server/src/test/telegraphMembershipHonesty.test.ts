@@ -58,7 +58,7 @@ import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { _setTestClient } from "../lib/http.js";
-import { _resetRateLimit } from "../lib/rateLimit.js";
+import { _resetRateLimit } from "../lib/rateLimit.js"; import { _setTestServiceClient } from "../lib/supabase.js";
 import { _clearSendTierCache } from "../domain/telegraph/policies/sendRateLimit.js";
 import messagingRouter from "../routes/messaging.js";
 import groupChatRouter from "../routes/groupChat.js";
@@ -610,4 +610,53 @@ describe("§14.2 — a departed member may not change a thread they have left", 
       });
     });
   }
+});
+
+// ── D17-1: leaving a chat after 4329 was rolled back ──────────────────────────
+describe("POST /threads/:id/leave on a database without trip_access_ended_at", () => {
+  /** The rollback drops the column: any statement naming it fails, every other one runs. */
+  function withoutMarker(state: Record<string, any[]>, error: { code: string; message: string }): Record<string, any[]> {
+    const c: any = use(state);
+    _setTestServiceClient(c);
+    const from = c.from.bind(c);
+    c.from = (table: string) => {
+      const b = from(table);
+      if (table !== "message_thread_members") return b;
+      const update = b.update.bind(b);
+      b.update = (patch: any, ...rest: any[]) => {
+        if (!("trip_access_ended_at" in patch)) return update(patch, ...rest);
+        const refused: any = { eq: () => refused, or: () => refused, then: (f: any, r: any) => Promise.resolve({ data: null, error }).then(f, r) };
+        return refused;
+      };
+      return b;
+    };
+    return c._store;
+  }
+  const seat = (s: Record<string, any[]>, thread: string) => s.message_thread_members!.find((m) => m.thread_id === thread && m.user_id === A)!;
+  const missing = [
+    { code: "PGRST204", message: "Could not find the 'trip_access_ended_at' column of 'message_thread_members' in the schema cache" },
+    { code: "42703", message: 'column "trip_access_ended_at" of relation "message_thread_members" does not exist' },
+  ];
+  after(() => _setTestServiceClient(null));
+  for (const error of missing) for (const [kind, thread] of [["trip", TRIP_DM], ["direct", DM], ["circle", CIRCLE_DM]] as const) {
+    it(`${error.code}: the person leaves the ${kind} thread, and nobody else's seat moves`, async () => {
+      const s = withoutMarker(store(), error);
+      const r = await req(messagingHarness.base, "POST", `/threads/${thread}/leave`, A);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.ok(seat(s, thread).left_at);
+      assert.equal(s.message_thread_members!.filter((m) => m.left_at !== null).length, 1);
+    });
+  }
+  it("an exit already recorded keeps its time", async () => {
+    const seed = store(); seat(seed, DM).left_at = T0;
+    const s = withoutMarker(seed, missing[0]!);
+    assert.equal((await req(messagingHarness.base, "POST", `/threads/${DM}/leave`, A)).status, 200);
+    assert.equal(seat(s, DM).left_at, T0);
+  });
+  it("any other database failure is still a failure", async () => {
+    const s = withoutMarker(store(), { code: "57014", message: "canceling statement due to statement timeout" });
+    const r = await req(messagingHarness.base, "POST", `/threads/${DM}/leave`, A);
+    assert.equal(r.status, 500, JSON.stringify(r.body));
+    assert.equal(seat(s, DM).left_at, null);
+  });
 });

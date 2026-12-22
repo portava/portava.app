@@ -52,6 +52,10 @@ interface State {
   trust_restrictions?: Array<{ user_id: string; restriction_type: string }>;
   /** Tables whose reads RESOLVE `{ data: null, error }` — the real supabase-js failure shape. */
   readErrors?: Record<string, { code: string; message: string }>;
+  /** Answers every acceptance RPC, kernel or not, with this error (a trigger's refusal resolves like this). */
+  duplicateAccept?: boolean;
+  acceptError?: { code: string; message: string };
+  accepted?: string[];
 }
 
 function baseState(): State {
@@ -147,7 +151,15 @@ function makeFakeClient(state: State) {
 
   return {
     from,
-    rpc: legacyInvitationFixture(state),
+    rpc: async (name: string, args: any) => {
+      if (state.duplicateAccept) {
+        (state.accepted ??= []).push(name);
+        return { data: { ok: true, duplicate: true, version: 2, trip_id: TRIP_ID, user_id: BOB_ID, action: "accept" }, error: null };
+      }
+      if (!state.acceptError) return legacyInvitationFixture(state)(name, args);
+      (state.accepted ??= []).push(name);
+      return { data: null, error: state.acceptError };
+    },
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];
@@ -253,6 +265,57 @@ describe("POST /api/trips/:tripId/accept-invite", () => {
     assert.equal(row!.role, "member");
     await close();
   });
+
+  it("5b. accepting closes the traveler's own pending join request, and nobody else's (D18-3)", async () => {
+    const s: any = baseState();
+    s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
+    s.trip_join_requests = [
+      { id: "bob", trip_id: TRIP_ID, user_id: BOB_ID, status: "pending" },
+      { id: "bob-elsewhere", trip_id: ALICE_ID, user_id: BOB_ID, status: "pending" },
+      { id: "carl", trip_id: TRIP_ID, user_id: ALICE_ID, status: "pending" },
+    ];
+    const { port, close } = await startServer(s);
+    const r = await post(port, `/api/trips/${TRIP_ID}/accept-invite`, "bob-tok");
+    assert.equal(r.status, 200);
+    assert.deepEqual(s.trip_join_requests.map((x: any) => x.status), ["cancelled", "pending", "pending"]);
+    await close();
+  });
+
+  for (const kernel of [false, true]) {
+    const door = kernel ? "trip_kernel_execute" : "trip_legacy_invitation_response";
+    it(`a duplicate acceptance leaves a later join request alone (${door})`, async () => {
+      const s: any = baseState();
+      s.feature_flags = [{ flag: "trip_kernel_enabled", enabled: kernel }];
+      s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
+      s.trip_join_requests = [{ id: "later", trip_id: TRIP_ID, user_id: BOB_ID, status: "pending" }];
+      s.duplicateAccept = true;
+      const { port, close } = await startServer(s);
+      try {
+        const replay = await post(port, `/api/trips/${TRIP_ID}/accept-invite`, "bob-tok");
+        assert.equal(replay.status, 200);
+        assert.deepEqual(s.accepted, [door]);
+        assert.equal(s.trip_join_requests[0].status, "pending");
+      } finally { await close(); }
+    });
+
+    it(`5c. a trip at its member limit is a clear 409, not a server error (${door}, D19-2)`, async () => {
+      const s: any = baseState();
+      s.feature_flags = [{ flag: "trip_kernel_enabled", enabled: kernel }];
+      s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
+      s.trip_join_requests = [{ id: "bob", trip_id: TRIP_ID, user_id: BOB_ID, status: "pending" }];
+      s.acceptError = { code: "P0001", message: "trip_full" };
+      const { port, close } = await startServer(s);
+      try {
+        const full = await post(port, `/api/trips/${TRIP_ID}/accept-invite`, "bob-tok");
+        assert.deepEqual(s.accepted, [door]);
+        assert.deepEqual([full.status, full.body], [409, { error: "conflict", message: "This trip is full", reason: "TRIP_PARTICIPANT_CAPACITY_REACHED" }]);
+        assert.equal(s.trip_members[0].role, "invited");
+        assert.equal(s.trip_join_requests[0].status, "pending");
+        s.acceptError = { code: "P0001", message: "something else" };
+        assert.equal((await post(port, `/api/trips/${TRIP_ID}/accept-invite`, "bob-tok")).status, 500);
+      } finally { await close(); }
+    });
+  }
 
   it("6. already-member user tries to accept — returns 400 invalid_payload", async () => {
     const s = baseState();

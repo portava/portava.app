@@ -1569,3 +1569,69 @@ describe("visuals route — accept confirms the write before reporting success",
     assert.deepEqual(updates, []);
   });
 });
+
+// ── DELETE /visuals/:id: success only on a confirmed write (D23-1) ────────────
+describe("visuals route — remove confirms the write before reporting success", () => {
+  type Reply = { data: any; error: any };
+  const DOWN = { message: "canceling statement due to statement timeout", code: "57014" };
+  let url: string, close: () => Promise<void>, info: ReturnType<typeof mock.method>;
+  function removeFixture(opts: { read?: Reply; write?: Reply; goneBeforeWrite?: boolean } = {}) {
+    const rows = [{ id: VISUAL_ID, entity_type: "event", entity_id: EVENT_ID, purpose: "event_header", style: "portava_editorial", status: "ready" }];
+    const all = rows.slice();
+    _setTestClient({
+      from(table: string) {
+        let patch: any = null, returning = false; const eqs: Array<[string, any]> = [];
+        const run = async (): Promise<Reply> => {
+          if (table === "events") return { data: { host_id: ALICE_ID }, error: null };
+          if (table !== "generated_visuals") return { data: null, error: null };
+          if (patch) {
+            if (opts.write) return opts.write;
+            if (opts.goneBeforeWrite) rows.length = 0;
+          } else if (opts.read) return opts.read;
+          const hit = rows.find((r: any) => eqs.every(([c, v]) => r[c] === v));
+          if (hit && patch) Object.assign(hit, patch);
+          return { data: hit && (!patch || returning) ? { ...hit } : null, error: null };
+        };
+        const b: any = {
+          select() { returning = true; return b; }, update(p: any) { patch = p; returning = false; return b; },
+          eq(c: string, v: any) { eqs.push([c, v]); return b; },
+          maybeSingle: () => run(), then: (ok: any, no: any) => run().then(ok, no),
+        };
+        return b;
+      },
+      auth: { getUser: async () => ({ data: { user: { id: ALICE_ID } }, error: null }) },
+    } as any, true);
+    return all[0]!;
+  }
+  async function remove() {
+    const res = await fetch(`${url}/api/visuals/${VISUAL_ID}`, { method: "DELETE", headers: { Authorization: "Bearer alice-tok" } });
+    return { status: res.status, body: (await res.json()) as any };
+  }
+  const removedEvents = () => info.mock.calls.map((c: any) => c.arguments[0]).filter((e: any) => e?.event === "visual_generation_removed");
+  before(async () => {
+    const { default: router } = await import("../routes/visuals.js");
+    ({ url, close } = await listenRandom(makeExpressApp(router)));
+  });
+  beforeEach(() => { info = mock.method(logger, "info", () => {}); });
+  afterEach(() => { info.mock.restore(); });
+  after(async () => { _setTestClient(null as any, false); await close(); });
+
+  test("a removed visual is replaced and reported once", async () => {
+    const row = removeFixture();
+    const r = await remove();
+    assert.deepEqual([r.status, r.body, row.status, removedEvents().length], [200, { ok: true }, "replaced", 1]);
+  });
+  for (const [name, opts, status, error] of [
+    ["the write is refused", { write: { data: null, error: DOWN } }, 500, "db_error"],
+    ["the row is gone at the write", { goneBeforeWrite: true }, 404, "not_found"],
+    ["the visual cannot be read", { read: { data: null, error: DOWN } }, 500, "db_error"],
+    ["the id is not a uuid", { read: { data: null, error: { code: "22P02", message: "invalid input syntax for type uuid" } } }, 404, "not_found"],
+  ] as const) {
+    test(`${name}: no success and no removal event`, async () => {
+      const row = removeFixture(opts as any);
+      const r = await remove();
+      assert.deepEqual([r.status, r.body.error, r.body.ok, row.status], [status, error, undefined, "ready"], JSON.stringify(r.body));
+      assert.deepEqual(removedEvents(), []);
+    });
+  }
+});

@@ -636,24 +636,29 @@ export type World = Awaited<ReturnType<typeof paidChangeWorld>>;
 // The shared template includes 4403. Payment-only templates stop earlier.
 // Exercise the real dependency guard before testing 4395's own rollback rules.
 export async function removeDeletionDependency(w: World, preflight: string, rollback: string) {
-  if (!await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL")) return false;
-  const probe = "SELECT public.account_trail_payment_open('00000000-0000-4000-8000-000000000001')";
-  const before = await w.one<boolean>(probe);
-  const mustRefuse = async (reason: RegExp) => {
+  const installed = (name: string) => w.one<boolean>(`SELECT to_regprocedure('public.${name}(uuid)') IS NOT NULL`);
+  const original = "account_trail_payment_open", operator = "account_trail_payment_needs_operator";
+  const hadOriginal = await installed(original);
+  const probe = (name: string) => w.one<boolean>(`SELECT public.${name}('00000000-0000-4000-8000-000000000001')`);
+  const before = hadOriginal ? await probe(original) : null;
+  const mustRefuse = async (reason: RegExp, checkOperator: boolean) => {
+    const priorHold = checkOperator ? await probe(operator) : null;
     for (const script of [preflight, rollback]) {
       try { await assert.rejects(w.db.query(script), reason); }
       finally { await w.db.query("ROLLBACK"); }
-      assert.equal(await w.one<boolean>(probe), before);
+      if (hadOriginal) assert.equal(await probe(original), before);
+      if (checkOperator) assert.equal(await probe(operator), priorHold);
     }
   };
-  // In the combined rehearsal 4411 adds a second hold to the 4403 trigger.
-  if (await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NOT NULL")) {
-    await mustRefuse(/4411 is installed/);
+  // 4411 has its own triggers. An older rollback can leave them behind without 4403.
+  if (await installed(operator)) {
+    await mustRefuse(/4411 is installed/, true);
     await w.db.query(readFileSync(new URL("../../../../../db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql", import.meta.url), "utf8"));
-    assert.equal(await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NULL"), true);
-    assert.equal(await w.one<boolean>(probe), before);
+    assert.equal(await installed(operator), false);
+    if (hadOriginal) assert.equal(await probe(original), before);
   }
-  await mustRefuse(/4403 is installed/);
+  if (!hadOriginal) return false;
+  await mustRefuse(/4403 is installed/, false);
   await w.db.query(readFileSync(new URL("../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql", import.meta.url), "utf8"));
   return true;
 }

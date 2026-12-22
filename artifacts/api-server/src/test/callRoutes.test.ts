@@ -253,6 +253,13 @@ function makeMemStore() {
       if (p) p.handRaisedAt = raised ? new Date().toISOString() : null;
     },
     async logModerationAction(entry) { auditLog.push({ ...entry }); },
+    async hasModerationAction(callId, targetId, action) {
+      return auditLog.some((a) => a.callId === callId && a.targetId === targetId && a.action === action);
+    },
+    async listRemovedParticipants(callIds) {
+      return callIds.flatMap((callId) => (participants.get(callId) ?? [])
+        .filter((p) => p.status === "removed").map((p) => ({ callId, userId: p.userId })));
+    },
     async findOpenDirectSessionsBetween(a, b) {
       return [...sessions.values()].filter((s) => {
         if (s.status !== "ringing" && s.status !== "active") return false;
@@ -272,6 +279,8 @@ let store: ReturnType<typeof makeMemStore>;
 const endedRooms: string[] = [];
 const mutedInRoom: Array<{ room: string; userId: string }> = [];
 const removedInRoom: Array<{ room: string; userId: string }> = [];
+/** Live connections whose publish grant was taken away at the provider. */
+const publishRevoked: Array<{ room: string; userId: string }> = [];
 /** Every mintToken call — lets tests assert listener grants are subscribe-only. */
 const mintedTokens: Array<{ userId: string; canPublishAudio?: boolean }> = [];
 
@@ -281,6 +290,7 @@ function wireDeps(gwOverrides: Partial<CallContextGateway> = {}) {
   endedRooms.length = 0;
   mutedInRoom.length = 0;
   removedInRoom.length = 0;
+  publishRevoked.length = 0;
   mintedTokens.length = 0;
   // The call-start limiter is module-global in-memory state — reset it so
   // per-test start counts never bleed across cases.
@@ -292,6 +302,7 @@ function wireDeps(gwOverrides: Partial<CallContextGateway> = {}) {
       endRoom: async (room: string) => { endedRooms.push(room); },
       muteParticipantAudio: async (room: string, userId: string) => { mutedInRoom.push({ room, userId }); },
       removeParticipant: async (room: string, userId: string) => { removedInRoom.push({ room, userId }); },
+      revokeParticipantPublish: async (room: string, userId: string) => { publishRevoked.push({ room, userId }); },
     }),
     mintToken: async (opts: any) => {
       mintedTokens.push({ userId: opts.userId, canPublishAudio: opts.canPublishAudio });
@@ -651,6 +662,40 @@ describe("group crew rooms", () => {
     assert.equal(results.filter((r) => r.status === 200).length, 3, "three joiners");
   });
 
+  for (const [name, arrange] of [
+    ["admission fails", () => { store.admitGroup = async () => { throw new Error("permission denied for function admit_group_call"); }; }],
+    ["admission and the atomic close both fail (4339 suspended)", () => {
+      store.admitGroup = async () => { throw new Error("permission denied for function admit_group_call"); };
+      const apply = store.applyTransition.bind(store);
+      store.applyTransition = async (id, from, to, patch, onlyIfEmpty) => {
+        if (onlyIfEmpty) throw new Error("permission denied for function end_empty_group_call");
+        return apply(id, from, to, patch);
+      };
+    }],
+    ["admission is refused", () => { store.admitGroup = async () => "changed"; }],
+    ["the starter's seat cannot be read", () => { store.getParticipant = async () => { throw new Error("offline"); }; }],
+  ] as const) {
+    it(`a new room is closed again when ${name} (D28-4)`, async () => {
+      arrange();
+      const r = await req("POST", "/api/calls", { contextType: "trip_crew", callType: "group_voice", contextId: THREAD_ID });
+      assert.ok(r.status >= 400, JSON.stringify(r.body));
+      const all = [...store.__sessions.values()];
+      assert.deepEqual(all.map((s) => s.status), ["ended"]);
+      assert.deepEqual(store.__history, [], "a room nobody was in leaves no line in the crew chat");
+    });
+  }
+
+  it("a new room stays open when its starter is not admitted but somebody else already is", async () => {
+    const admit = store.admitGroup.bind(store);
+    store.admitGroup = async (callId) => {
+      assert.equal(await admit(callId, CALLEE_ID, "33333333-3333-4333-8333-333333333333", "participant", undefined, true), "joined");
+      throw new Error("offline");
+    };
+    const r = await req("POST", "/api/calls", { contextType: "trip_crew", callType: "group_voice", contextId: THREAD_ID });
+    assert.equal(r.status, 500);
+    assert.deepEqual([...store.__sessions.values()].map((s) => s.status), ["active"]);
+  });
+
   it("DB unique-index conflict on create resolves to the winning room (cross-instance race)", async () => {
     // Simulate another server instance winning the insert between our lookup
     // and our create: lookups report no room until the conflict is thrown,
@@ -1000,7 +1045,7 @@ describe("groupCallEndLine", () => {
 });
 
 /** Re-wire gateway overrides while keeping the current store (mid-test). */
-function wireDepsKeepStore(gwOverrides: Partial<CallContextGateway>, failMedia = false) {
+function wireDepsKeepStore(gwOverrides: Partial<CallContextGateway>, failMedia: boolean | "publish" = false) {
   gateway = makeFakeGateway(gwOverrides);
   const keep = store;
   _setTestCallDeps({
@@ -1009,12 +1054,16 @@ function wireDepsKeepStore(gwOverrides: Partial<CallContextGateway>, failMedia =
     roomAdmin: () => ({
       endRoom: async (room: string) => { endedRooms.push(room); },
       muteParticipantAudio: async (room: string, userId: string) => {
-        if (failMedia) throw new Error("offline");
+        if (failMedia === true) throw new Error("offline");
         mutedInRoom.push({ room, userId });
       },
       removeParticipant: async (room: string, userId: string) => {
-        if (failMedia) throw new Error("offline");
+        if (failMedia === true) throw new Error("offline");
         removedInRoom.push({ room, userId });
+      },
+      revokeParticipantPublish: async (room: string, userId: string) => {
+        if (failMedia === true || failMedia === "publish") throw new Error("offline");
+        publishRevoked.push({ room, userId });
       },
     }),
     mintToken: async (opts: any) => {
@@ -1168,6 +1217,63 @@ describe("calls webhook", () => {
     assert.equal(r2.status, 200);
     assert.equal(store.__sessions.get(s.id)!.status, "ended");
     assert.equal(store.__sessions.get(s.id)!.endedAt, endedAt, "duplicate must be a no-op");
+    _setTestWebhookDeps(null);
+  });
+
+  it("a late room_finished does not end a group room somebody has rejoined; an empty one still ends (D28-3)", async () => {
+    const { sweepOpenSessions } = await import("../lib/calls/callReconciler.js");
+    _setTestWebhookDeps({
+      verifier: { receive: async (raw: string) => JSON.parse(raw) },
+      store: () => store,
+      admin: () => ({ endRoom: async () => {} }),
+    });
+    const start = { contextType: "trip_crew", callType: "group_voice", contextId: THREAD_ID };
+    const open = async () => {
+      const r = await req("POST", "/api/calls", start);
+      assert.equal(r.status, 201);
+      return store.__sessions.get(r.body.session.id)!;
+    };
+    const s = await open();
+    const finished = () => req("POST", "/api/calls/webhook", { event: "room_finished", room: { name: s.roomName } });
+    const joinId = async () => (await store.getParticipant(s.id, CALLER_ID))!.joinId!;
+    await req("POST", "/api/calls/webhook", { event: "participant_left", room: { name: s.roomName },
+      participant: { identity: CALLER_ID, attributes: { portavaJoin: await joinId() } } });
+    assert.equal((await req("POST", `/api/calls/${s.id}/join`, {})).status, 200);
+    assert.equal((await finished()).status, 200);
+    assert.equal(s.status, "active");
+
+    // Nobody came back: the same event ends the room.
+    await store.markParticipantLeft(s.id, CALLER_ID, new Date().toISOString(), await joinId());
+    await finished();
+    assert.equal(s.status, "ended");
+
+    // A seat that was never closed keeps the event from ending the room; the sweep ends it once the room is gone.
+    const stuck = await open();
+    await req("POST", "/api/calls/webhook", { event: "room_finished", room: { name: stuck.roomName } });
+    assert.equal(stuck.status, "active");
+    const later = Date.now() + CALL_CONFIG.GHOST_ACTIVE_GRACE_MS + 1_000;
+    await sweepOpenSessions(store, { endRoom: async () => {}, listRoomNames: async () => new Set() }, later);
+    assert.equal(stuck.status, "ended");
+    _setTestWebhookDeps(null);
+  });
+
+  it("a demoted speaker who reconnects with the old token loses the publish grant; other joins cost no call", async () => {
+    const revoked: string[] = [];
+    _setTestWebhookDeps({
+      verifier: { receive: async (raw: string) => JSON.parse(raw) },
+      store: () => store,
+      admin: () => ({ endRoom: async () => {}, revokeParticipantPublish: async (_r: string, u: string) => { revoked.push(u); } }),
+    });
+    const id = await startEventRoom();
+    assert.equal((await req("POST", `/api/calls/${id}/join`, {}, CALLEE_TOKEN)).body.role, "listener");
+    const joined = (identity: string, canPublish: boolean) => req("POST", "/api/calls/webhook", {
+      event: "participant_joined", room: { name: store.__sessions.get(id)!.roomName }, participant: { identity, permission: { canPublish } },
+    });
+    await joined(CALLEE_ID, false);
+    await joined(CALLER_ID, true); // the host keeps the microphone
+    assert.deepEqual(revoked, []);
+    assert.equal((await joined(CALLEE_ID, true)).status, 200);
+    assert.deepEqual(revoked, [CALLEE_ID]);
     _setTestWebhookDeps(null);
   });
 });
@@ -1472,9 +1578,72 @@ describe("event voice rooms", () => {
       assert.equal(down.status, 200);
       assert.equal(store.__audit.at(-1)!.action, "demote_speaker");
       assert.deepEqual(mutedInRoom.at(-1)!.userId, CALLEE_ID); // live tracks silenced
+      assert.deepEqual(publishRevoked, [{ room: store.__sessions.get(id)!.roomName, userId: CALLEE_ID }],
+        "the live connection must lose its publish grant, not only its present tracks (D28-2)");
       const rejoin2 = await req("POST", `/api/calls/${id}/join`, {}, CALLEE_TOKEN);
       assert.equal(rejoin2.body.role, "listener");
       assert.equal(mintedTokens.at(-1)!.canPublishAudio, false);
+    });
+
+    it("a demotion whose publish grant could not be taken away is not reported as done, and can be repeated", async () => {
+      const id = await roomWithListener();
+      const role = (value: string) => req("POST", `/api/calls/${id}/participants/${CALLEE_ID}/role`, { role: value });
+      assert.equal((await role("speaker")).status, 200);
+      assert.deepEqual(publishRevoked, [], "a promotion takes nothing away");
+      const staff = { eventStaffRole: async (_e: string, u: string) => (u === CALLER_ID ? "host" as const : null) };
+      wireDepsKeepStore(staff, "publish");
+      const failed = await role("listener");
+      assert.deepEqual([failed.status, failed.body.error], [503, "media_unconfirmed"]);
+      assert.equal(mutedInRoom.at(-1)!.userId, CALLEE_ID, "the present tracks are muted all the same");
+      wireDepsKeepStore(staff);
+      assert.equal((await role("listener")).status, 200);
+      assert.equal(publishRevoked.length, 1);
+    });
+
+    it("an interrupted removal can be sent again: one more provider call, one audit entry (D28-1)", async () => {
+      const id = await roomWithListener();
+      const staff = { eventStaffRole: async (_e: string, u: string) => (u === CALLER_ID ? "host" as const : null) };
+      const remove = () => req("POST", `/api/calls/${id}/participants/${CALLEE_ID}/remove`, {});
+      wireDepsKeepStore(staff, true);
+      const first = await remove();
+      assert.deepEqual([first.status, first.body.error, removedInRoom.length], [503, "media_unconfirmed", 0]);
+      wireDepsKeepStore(staff);
+      const second = await remove();
+      assert.equal(second.status, 200, JSON.stringify(second.body));
+      assert.deepEqual(removedInRoom.map((r) => r.userId), [CALLEE_ID]);
+      assert.equal((await store.getParticipant(id, CALLEE_ID))!.status, "removed");
+      assert.equal(store.__audit.filter((a) => a.action === "remove").length, 1);
+    });
+
+    it("a removal that stopped before its audit entry gets the entry on the retry", async () => {
+      const id = await roomWithListener();
+      await store.setParticipantStatus(id, CALLEE_ID, "removed");
+      assert.equal((await req("POST", `/api/calls/${id}/participants/${CALLEE_ID}/remove`, {})).status, 200);
+      assert.deepEqual(store.__audit.filter((a) => a.action === "remove").map((a) => a.targetId), [CALLEE_ID]);
+    });
+
+    it("the sweep disconnects a removed person who is still connected, and nobody else", async () => {
+      const { sweepOpenSessions } = await import("../lib/calls/callReconciler.js");
+      const id = await roomWithListener();
+      const room = store.__sessions.get(id)!.roomName;
+      const kicked: string[] = [], asked: string[] = [];
+      let live = [CALLER_ID, CALLEE_ID], offline = true;
+      const admin = {
+        endRoom: async () => { throw new Error("must not end the room"); },
+        listParticipantIds: async (r: string) => { asked.push(r); if (offline) throw new Error("offline"); return live; },
+        removeParticipant: async (_r: string, userId: string) => { kicked.push(userId); live = live.filter((u) => u !== userId); },
+      };
+      const sweep = () => sweepOpenSessions(store, admin, Date.now());
+      await sweep();
+      assert.deepEqual(asked, [], "a room without a removed person costs no provider call");
+      await store.setParticipantStatus(id, CALLEE_ID, "removed");
+      await sweep(); // provider down: nothing happens, nothing throws
+      assert.deepEqual([asked, kicked], [[room], []]);
+      offline = false;
+      await sweep();
+      await sweep();
+      assert.deepEqual(kicked, [CALLEE_ID]);
+      assert.equal(store.__sessions.get(id)!.status, "active");
     });
 
     it("listeners cannot moderate — not_room_moderator, no audit entry", async () => {
@@ -1956,6 +2125,28 @@ describe("event room control receipts", () => {
     await remove();
     await mute();
     assert.deepEqual(attempted, ["two","one","one"]);
+  });
+
+  it("takes the publish grant away with a confirmed receipt, or confirms that nobody is there", async (t) => {
+    const { RoomServiceClient } = await import("livekit-server-sdk");
+    const { makeRoomAdmin } = await import("../lib/calls/livekitService.js");
+    const media = makeRoomAdmin({url:"http://127.0.0.1:9",apiKey:"local",apiSecret:"local"});
+    const sdk = RoomServiceClient.prototype;
+    let reply: any = null, roster: any[] | null = null; const sent: unknown[] = [];
+    t.mock.method(sdk, "updateParticipant", async (...args: unknown[]) => { sent.push(args); if (!reply) throw new Error("participant not found"); return reply; });
+    t.mock.method(sdk, "listParticipants", async () => { if (!roster) throw new Error("offline"); return roster; });
+    const revoke = () => media.revokeParticipantPublish("room", "one");
+    await assert.rejects(revoke, "no reply and no roster");
+    roster = [{identity:"one", permission:{canPublish:true}}];
+    await assert.rejects(revoke, "still able to publish");
+    reply = {identity:"one", permission:{canPublish:true}};
+    await assert.rejects(revoke, "a receipt that still grants publishing");
+    reply = {identity:"one", permission:{canPublish:false}};
+    await revoke();
+    assert.deepEqual(sent.at(-1), ["room", "one", {permission:{canSubscribe:true, canPublish:false, canPublishData:true}}]);
+    reply = null; roster = [{identity:"two", permission:{canPublish:true}}];
+    await revoke();
+    assert.deepEqual(await media.listParticipantIds("room"), ["two"]);
   });
 
   it("checks each participant write receipt and protects removal across a concurrent leave", async () => {

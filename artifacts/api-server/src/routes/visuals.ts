@@ -295,20 +295,20 @@ router.delete(
     if (!auth) return;
     const sc = getServiceClient();
     if (!sc) return sendError(res, "server_not_configured");
-    const { data: v } = await sc
+    const { data: v, error: readErr } = await sc
       .from("generated_visuals")
       .select("entity_type, entity_id, purpose, style")
       .eq("id", req.params.id)
       .maybeSingle();
-    if (!v) return sendError(res, "not_found");
+    if (readErr && readErr.code !== "22P02") return sendError(res, "db_error", readErr.message); if (!v) return sendError(res, "not_found"); // 22P02: the id is not a uuid, so it names nothing
     if (!(await canEditEntity(sc, v.entity_type, v.entity_id, auth.user.id))) {
       return sendError(res, "forbidden");
     }
     // Soft-remove: mark replaced rather than hard delete, preserving audit history.
-    await sc
+    const { data: removed, error: writeErr } = await sc
       .from("generated_visuals")
       .update({ status: "replaced", replaced_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq("id", req.params.id);
+      .eq("id", req.params.id).select("id").maybeSingle(); if (writeErr) return sendError(res, "db_error", writeErr.message); if (!removed) return sendError(res, "not_found");
     emitVisualEvent("visual_generation_removed", {
       entity_type: v.entity_type,
       entity_id:   v.entity_id,

@@ -44,7 +44,7 @@ export const callsWebhookHandler: RequestHandler = async (req, res) => {
   if (!deps) return res.status(503).json({ error: "call_service_unavailable" });
 
   const raw = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : typeof req.body === "string" ? req.body : "";
-  let evt: { event: string; room?: { name?: string }; participant?: { identity?: string; attributes?: Record<string,string> } };
+  let evt: { event: string; room?: { name?: string }; participant?: { identity?: string; attributes?: Record<string,string>; permission?: { canPublish?: boolean } } };
   try {
     evt = await deps.verifier.receive(raw, req.get("Authorization"));
   } catch {

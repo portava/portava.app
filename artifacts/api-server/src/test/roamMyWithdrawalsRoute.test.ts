@@ -190,6 +190,46 @@ describe("a withdrawal that PostgreSQL ended because of a deadlock", () => {
   });
 });
 
+// D13-3. The link is only being read by somebody else: 4343 answers party_review_required without storing anything.
+describe("an action that meets a trip link in use for a moment", () => {
+  const KEY = "e1000000-0000-4000-a000-000000000002";
+  const act = (body: object) => fetch(`${base}/roam/outings/${ITEM.outing}/actions`, {
+    method: "POST", headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ key: KEY, checkpoint: 1, ...body }),
+  });
+  const review = { data: { error: "party_review_required" }, error: null };
+  const approve = { action: "approve", bookerId: OTHER, requestId: ITEM.id, party: 2 };
+  const checkin = { action: "checkin", requestId: ITEM.id };
+
+  for (const [what, body] of [["an approval", approve], ["a check-in", checkin]] as const) {
+    it(`${what} is asked for once more, with the same key, and the second answer is reported`, async () => {
+      first = [review];
+      reply = { data: { outcome: "done" }, error: null };
+      const response = await act(body);
+      assert.deepEqual([response.status, await response.json()], [200, { outcome: "done" }]);
+      assert.equal(calls.length, 2);
+      assert.deepEqual(calls[1], calls[0]);
+      assert.equal((calls[0]!.args as { p_key: string }).p_key, KEY);
+    });
+
+    it(`${what} that really needs a new review is refused after the second answer`, async () => {
+      reply = review;
+      const response = await act(body);
+      assert.deepEqual([response.status, await response.json()], [409, { error: "party_review_required" }]);
+      assert.equal(calls.length, 2);
+    });
+  }
+
+  it("any other answer, and any other action, is sent once", async () => {
+    reply = { data: { error: "full" }, error: null };
+    assert.equal((await act(approve)).status, 409);
+    assert.equal(calls.length, 1);
+    calls = [];
+    reply = review;
+    assert.equal((await act({ action: "withdraw", requestId: ITEM.id })).status, 409);
+    assert.equal(calls.length, 1);
+  });
+});
+
 describe("a coordinator change and the calls that meet it", () => {
   const post = (path: string, body: unknown) => fetch(`${base}${path}`, {
     method: "POST", headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify(body),

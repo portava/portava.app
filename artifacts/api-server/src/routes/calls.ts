@@ -60,7 +60,7 @@ const router: IRouter = Router();
 /** Room admin surface used by moderation (superset of the reconciler port). */
 export interface RoomModerationPort extends RoomAdminPort {
   removeParticipant?(roomName: string, userId: string): Promise<void>;
-  muteParticipantAudio?(roomName: string, userId: string): Promise<void>;
+  muteParticipantAudio?(roomName: string, userId: string): Promise<void>; revokeParticipantPublish?(roomName: string, userId: string): Promise<void>;
 }
 
 export interface CallRouteDeps {
@@ -364,10 +364,10 @@ router.post("/calls", async (req, res) => {
         session.status = live.status;
         session.connectedAt = live.patch.connectedAt ?? nowIso;
       }
-      const starter = await store.getParticipant(session.id, userId);
+      let admitted = false; try { const starter = await store.getParticipant(session.id, userId);
       if (!starter) return sendDeny(res, "degraded_unavailable");
-      await sendGroupGrant(res, d, gw, store, session, userId, starter, req.body?.joinVersion === 1, true);
-      if (res.statusCode !== 201) return;
+      await sendGroupGrant(res, d, gw, store, session, userId, starter, req.body?.joinVersion === 1, true); admitted = res.statusCode === 201;
+      } finally { if (!admitted) await endUnadmittedRoom(store, session, userId); } if (!admitted) return;
       emitCallAnalytics("started", session);
       if (input.contextType === "trip_crew") {
         // Fire-and-forget: system message + single restrained notification.
@@ -750,7 +750,7 @@ async function authorizeModeration(req: any, res: any): Promise<{
 // Keep revocations in force and notify clients even during a media outage.
 async function confirmRoomMedia(
   ctx: NonNullable<Awaited<ReturnType<typeof authorizeModeration>>>, targetId: string,
-  operation: "muteParticipantAudio" | "removeParticipant",
+  operation: "muteParticipantAudio" | "removeParticipant" | "revokeParticipantPublish",
 ) {
   try {
     const admin = ctx.d.roomAdmin();
@@ -783,7 +783,7 @@ router.post("/calls/:callId/participants/:userId/role", async (req, res) => {
     callId: ctx.session.id, actorId: ctx.actorId, targetId,
     action: role === "speaker" ? "promote_speaker" : "demote_speaker",
   });
-  const confirmed = role !== "listener" || await confirmRoomMedia(ctx, targetId, "muteParticipantAudio");
+  const revoked = role !== "listener" || await confirmRoomMedia(ctx, targetId, "revokeParticipantPublish"); const confirmed = (role !== "listener" || await confirmRoomMedia(ctx, targetId, "muteParticipantAudio")) && revoked; // muting alone lets a client that missed the event unmute itself
   publishCallEvent("call.role_changed", ctx.participants.map((p) => p.userId), ctx.session, {
     userId: targetId, role,
   });
@@ -820,7 +820,7 @@ router.post("/calls/:callId/participants/:userId/remove", async (req, res) => {
   if (!ctx) return;
   const targetId = req.params.userId;
   const target = ctx.participants.find((p) => p.userId === targetId);
-  if (!target || target.status !== "joined") return sendDeny(res, "context_not_found");
+  if (!target || (target.status !== "joined" && target.status !== "removed")) return sendDeny(res, "context_not_found");
   if (targetId === ctx.actorId) {
     return res.status(400).json({ error: "invalid_payload", reason: "cannot_remove_self" });
   }
@@ -828,9 +828,9 @@ router.post("/calls/:callId/participants/:userId/remove", async (req, res) => {
   if (target.role === "host" || target.role === "cohost") {
     return res.status(400).json({ error: "invalid_payload", reason: "cannot_moderate_staff" });
   }
-  await ctx.store.setParticipantStatus(ctx.session.id, targetId, "removed");
+  if (target.status === "joined") await ctx.store.setParticipantStatus(ctx.session.id, targetId, "removed"); // already removed: an interrupted removal, finished below
   const confirmed = await confirmRoomMedia(ctx, targetId, "removeParticipant");
-  await ctx.store.logModerationAction({
+  if (target.status === "joined" || !await ctx.store.hasModerationAction(ctx.session.id, targetId, "remove")) await ctx.store.logModerationAction({
     callId: ctx.session.id, actorId: ctx.actorId, targetId, action: "remove",
   });
   publishCallEvent("call.removed_from_room", [targetId], ctx.session);
@@ -884,3 +884,20 @@ router.get("/calls/:callId", async (req, res) => {
 });
 
 export default router;
+
+/** D28-4: nobody was admitted to the room this request opened, so close it. A room somebody else has joined since stays open. */
+async function endUnadmittedRoom(store: CallStoreEx, session: StoredCallSession, starterId: string): Promise<void> {
+  try {
+    const nowIso = new Date().toISOString();
+    await store.markParticipantLeft(session.id, starterId, nowIso, null); // only the seat that never got a join id
+    const end = transition(session, { type: "END" }, nowIso);
+    if (!end.ok) return;
+    if (session.status === "active") {
+      try { await store.applyTransition(session.id, "active", end.status, end.patch, true); return; } catch { /* 4339 is suspended as a pair: nobody can be admitted either, so the plain read below decides */ }
+    }
+    if ((await store.getParticipants(session.id)).some((p) => p.status === "joined")) return;
+    await store.applyTransition(session.id, session.status, end.status, end.patch);
+  } catch (err) {
+    logger.warn({ err, callId: session.id }, "group room without an admitted starter was not closed; the sweep will end it");
+  }
+}

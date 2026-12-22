@@ -1,4 +1,4 @@
-import { inviteAgain, mayInviteAgain, invitationRevision, replayInvitation, reviewedInvitation, respondLegacyInvitation, declineHost, canSendTripInviteNow } from "../domain/trips/commands/tripInviteResponse.js";
+import { inviteAgain, mayInviteAgain, invitationRevision, replayInvitation, reviewedInvitation, respondLegacyInvitation, declineHost, canSendTripInviteNow, closeOwnJoinRequest } from "../domain/trips/commands/tripInviteResponse.js";
 import { wholeTrailReviews } from '../lib/masterRanking/wholeTrail.js';
 import { isAcceptedStatus, isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
@@ -1302,12 +1302,12 @@ router.post("/trips/:tripId/invite", async (req, res) => {
     try {
       const sc2 = getServiceClient();
       if (!sc2) return;
-      const [{ data: tripRow }, { data: inviterRow }, { data: inviteeRow }] = await Promise.all([
+      const [{ data: tripRow }, { data: inviterRow }, { data: inviteeRow }, { data: seatRow, error: seatErr }] = await Promise.all([
         sc2.from("trips").select("title").eq("id", tripId).maybeSingle(),
         sc2.from("profiles").select("display_name, handle").eq("id", user.id).maybeSingle(),
-        sc2.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle(),
+        sc2.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle(), sc2.from("trip_members").select("created_at").eq("trip_id", tripId).eq("user_id", userId).maybeSingle(),
       ]);
-      const tripTitle   = (tripRow as any)?.title   ?? "a trip";
+      const tripTitle   = (tripRow as any)?.title   ?? "a trip"; if (seatErr) req.log.warn({ err: seatErr, tripId }, "trip invite: invitation time unread, told under the membership's own id");
       const inviterNameAllowed = await nameVisibleFor(sc2, user.id);
       const inviterName = truncateDisplayName(inviterNameAllowed
         ? ((inviterRow as any)?.display_name ?? ((inviterRow as any)?.handle ? `@${(inviterRow as any).handle}` : "Someone"))
@@ -1322,7 +1322,7 @@ router.post("/trips/:tripId/invite", async (req, res) => {
         eventType:  "trip.invite_received",
         sourceType: "trips",
         sourceId:   tripId,
-        actorId:    user.id, causalEventId: tripMemberEventId(tripId, userId, "invited"), // T397: the invitation, whoever reports it
+        actorId:    user.id, ...invitationIdentity(tripId, userId, (seatRow as any)?.created_at), // T397: THIS invitation, whoever reports it
         // Privacy: params deliberately contain NO trip title or destination.
         params: { actor: inviterName, tripId },
       });
@@ -1388,6 +1388,7 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     if (Number.isSafeInteger(r.version) && r.version > 0) setTripVersionHeader(res, r.version);
     if (r.duplicate) { res.status(200).json(answer); return; }
+    await closeOwnJoinRequest(client, tripId, user.id);
   } else {
     const result = await respondLegacyInvitation(client, res, "accept", tripId, user.id, user.id, review);
     if (!result) return;
@@ -2620,3 +2621,14 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
 });
 
 export default router;
+
+/**
+ * One invitation, one notification. trip_members.created_at is the invitation's generation: a retry of the same
+ * request finds the same one, while an invitation sent again after a cancellation or a removal is news of its own,
+ * so neither the causal id nor the general duplicate window may match what was told about the earlier one.
+ */
+function invitationIdentity(tripId: string, userId: string, invitedAt: unknown): { causalEventId: string | undefined; dedupNotBefore?: string } {
+  const at = typeof invitedAt === "string" ? Date.parse(invitedAt) : NaN;
+  if (!Number.isFinite(at)) return { causalEventId: tripMemberEventId(tripId, userId, "invited") };
+  return { causalEventId: tripMemberEventId(tripId, userId, `invited:${at}`), dedupNotBefore: new Date(at).toISOString() };
+}

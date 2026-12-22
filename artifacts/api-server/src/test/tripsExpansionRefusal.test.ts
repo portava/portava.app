@@ -473,6 +473,43 @@ describe("trips-expansion: a write that did not land is not success", () => {
 
 // ═════════════════════════════════════════════════════════════════════════════
 describe("trips-expansion: the healthy path is unchanged", () => {
+  for (const [status, role, sentence] of [["left", "member", /new invitation/], ["invited", "invited", /when they accept/], ["removed", "member", /no longer active/]] as const) {
+    it(`D18-3: approving an old join request never makes a '${status}' membership active`, async () => {
+      fake.tables.trip_members.push({ trip_id: TRIP, user_id: OTHER, role, status });
+      const r = await call("POST", `/trips/${TRIP}/join-requests/${JREQ}/approve`, { token: "owner-token" });
+      assert.equal(r.status, 409, JSON.stringify(r.body));
+      assert.equal(r.body.error, "membership_inactive");
+      assert.match(r.body.message, sentence);
+      assert.deepEqual(fake.tables.trip_members.filter((m: any) => m.user_id === OTHER).map((m: any) => [m.role, m.status]), [[role, status]]);
+      assert.equal(fake.tables.trip_join_requests[0].status, "pending");
+    });
+  }
+
+  it("D18-3: an unreadable membership approves nothing", async () => {
+    // The approver's own checks read the roster first, so only the requester's seat is made unreadable.
+    const from = fake.client.from;
+    fake.client.from = (table: string) => {
+      const b = from(table);
+      if (table !== "trip_members") return b;
+      const eq = b.eq;
+      b.eq = (c: string, v: any) => { eq(c, v); if (c === "user_id" && v === OTHER) b.maybeSingle = async () => ({ data: null, error: { message: "timeout", code: "57014" } }); return b; };
+      return b;
+    };
+    const r = await call("POST", `/trips/${TRIP}/join-requests/${JREQ}/approve`, { token: "owner-token" });
+    assert.ok(r.status >= 500, `${r.status} ${JSON.stringify(r.body)}`);
+    assert.equal(fake.tables.trip_join_requests[0].status, "pending");
+    assert.equal(fake.tables.trip_members.length, 1);
+  });
+
+  it("a withdrawn join request is asked again on its own row (one per person and trip)", async () => {
+    fake.tables.trip_join_requests[0].status = "cancelled";
+    fake.tables.trips[0].visibility = "public";
+    const r = await call("POST", `/trips/${TRIP}/join-request`, { token: "other-token", body: { message: "again" } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.requestId, JREQ);
+    assert.deepEqual(fake.tables.trip_join_requests.map((x: any) => [x.id, x.status, x.message]), [[JREQ, "pending", "again"]]);
+  });
+
   it("cancel, revoke, approve and reorder still succeed against a working database", async () => {
     const cancel = await call("POST", `/trips/${TRIP}/cancel`, { token: "owner-token" });
     assert.equal(cancel.status, 200, JSON.stringify(cancel.body));

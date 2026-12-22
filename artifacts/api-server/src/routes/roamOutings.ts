@@ -569,12 +569,12 @@ router.post(
     const { key, ...terms } = parsed.data;
     respond(
       res,
-      await onceMoreAfterDeadlock(terms.action === "withdraw", () => ctx.client.rpc("roam_admission_command", {
+      await onceMoreAfterBusyLink(terms.action, () => onceMoreAfterDeadlock(terms.action === "withdraw", () => ctx.client.rpc("roam_admission_command", {
         p_outing: ctx.id,
         p_actor: ctx.actor,
         p_key: key,
         p_command: terms,
-      })),
+      }))),
     );
   }),
 );
@@ -1291,4 +1291,17 @@ import { isExactObjectPath } from "../lib/mediaUrl.js";
 async function onceMoreAfterDeadlock(retry: boolean, call: () => PromiseLike<RpcResult>): Promise<RpcResult> {
   const first = await call();
   return retry && (first.error as { code?: unknown } | null)?.code === "40P01" ? call() : first;
+}
+
+/**
+ * For these actions roam_admission_command (4343) asks for the party's trip link without waiting, and answers
+ * party_review_required when somebody is only reading the link. Nothing is stored with that answer, so ask once
+ * more before showing it: a review that is really needed is refused again.
+ */
+const NEEDS_LINK: ReadonlySet<string> = new Set(["approve", "offer", "take_offer", "resize", "accept_move", "checkin"]);
+async function onceMoreAfterBusyLink(action: string, call: () => Promise<RpcResult>): Promise<RpcResult> {
+  const first = await call();
+  if (!NEEDS_LINK.has(action) || first.error || first.data?.error !== "party_review_required") return first;
+  await new Promise((resolve) => setTimeout(resolve, 150)); // the other call holds the link for one statement
+  return call();
 }

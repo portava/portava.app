@@ -136,7 +136,7 @@ router.post(
       sendError(res, "forbidden", "Not a member of this conversation");
       return;
     }
-    const { subjectId, kind, note } = parsed.data;
+    const { subjectId, kind, note } = parsed.data; if (!(await rawBodyProtected(sc))) return sendError(res, "degraded_unavailable", "Sharing live references is awaiting its database upgrade");
     const place = await readReferenceablePlace(sc, subjectId);
     if (!place) {
       sendError(res, "not_found", "Place not found");
@@ -272,3 +272,18 @@ router.get(
 );
 
 export default router;
+
+/**
+ * A reference body holds place names, claims and a note. Only 4324 keeps a member from reading the raw row past the
+ * checks of the GET above, so nothing is written on a database without exactly that migration. Checked here and not
+ * in v2MigrationContracts: a contract on `messages` would hold back ordinary messages.
+ */
+export const LIVE_REFERENCE_PROTECTION = {
+  filename: "4324_telegraph_live_reference_visibility.sql",
+  checksum: "eaa972396d43c4d756c8d03e7164d557c0356fd9513efee1d4e1320d37abb3ed",
+} as const;
+async function rawBodyProtected(sc: any): Promise<boolean> {
+  const { data, error } = await sc.from("schema_migration_ledger").select("filename, checksum")
+    .eq("filename", LIVE_REFERENCE_PROTECTION.filename).maybeSingle();
+  return !error && data?.checksum === LIVE_REFERENCE_PROTECTION.checksum;
+}

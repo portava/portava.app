@@ -380,4 +380,26 @@ describe("wave 5 follow-up B2 — a freed seat goes to the queue, never to a wal
     const { w, out } = await sweep({ flag: "on", waitlist: [queueRow(GONE, 1, PAST)] });
     assert.equal(out.stranded, 1); assert.deepEqual(inAppRows(w.writes), []);
   });
+
+  // ── D12-1 / D10-2: a queue change is not a change to the event itself ────────
+  // The event list a traveler opened and a source review are bound to events.updated_at. Moving it for a queue
+  // count refused Save, Add and Hide on an open card, and dropped the reviewed event's evidence.
+  const countWrites = (writes: WriteRec[]) => writes.filter((x) => x.table === "events" && x.kind === "update" && x.payload?.waitlist_count !== undefined).map((x) => x.payload);
+  const fullHouse = Array.from({ length: 10 }, (_, i) => ({ event_id: EVENT, user_id: `a${i}`, status: "going" }));
+  const QUEUE_CHANGES: Array<[string, WorldOpts, () => Promise<{ status: number; text: string }>, number]> = [
+    ["POST /rsvp on a full event", { rsvps: fullHouse }, () => req("t-viewer", "POST", `/events/${EVENT}/rsvp`, { status: "going" }), 202],
+    ["POST /join on a full event", { rsvps: fullHouse }, () => req("t-viewer", "POST", `/events/${EVENT}/join`, {}), 202],
+    ["POST /join that finds the last seat taken", { rsvps: fullHouse, ev: { state: "open" } }, () => req("t-viewer", "POST", `/events/${EVENT}/join`, {}), 202],
+    ["POST /waitlist", { rsvps: fullHouse }, () => req("t-viewer", "POST", `/events/${EVENT}/waitlist`, {}), 201],
+    ["DELETE /waitlist", { rsvps: fullHouse }, () => req("t-w1", "DELETE", `/events/${EVENT}/waitlist`), 200],
+  ];
+  for (const [path, opts, call, expected] of QUEUE_CHANGES) {
+    it(`QC ${path}: the queue count is written and events.updated_at is left alone`, async () => {
+      const w = world({ flag: "on", ...opts }); const r = await call();
+      assert.equal(r.status, expected, r.text);
+      const written = countWrites(w.writes);
+      assert.equal(written.length, 1, JSON.stringify(written));
+      assert.ok(!("updated_at" in written[0]), `a queue count moved the event's version: ${JSON.stringify(written[0])}`);
+    });
+  }
 });

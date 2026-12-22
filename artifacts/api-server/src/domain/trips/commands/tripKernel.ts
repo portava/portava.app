@@ -367,7 +367,7 @@ export type TripKernelReason =
   | "TRIP_AUTH_NOT_LINK_HOLDER"
   | "TRIP_AUTH_NOT_ADMIN"
   | "TRIP_AUTH_ROLE_NOT_PERMITTED"
-  | "TRIP_INVITATION_CHANGED"
+  | "TRIP_INVITATION_CHANGED" | "TRIP_EVENT_LIST_STALE" // the latter: event_menu_kernel_add refused the served list, not the member
   | "TRIP_AUTH_IDEMPOTENCY_KEY_FOREIGN"
   | "TRIP_VERSION_CONFLICT"
   // §5.1 stage family (2764).
@@ -779,7 +779,7 @@ export async function executeTripCommand(sc: any, cmd: TripCommand, evidence?: {
   } catch (e) {
     error = e;
   }
-  if (evidence && error?.code==='42501') return {ok:false,reason:'TRIP_AUTH_NOT_CREW',detail:'Event list is unavailable',contractVersion:null};
+  if (evidence && error?.code==='42501') return {ok:false,reason:'TRIP_EVENT_LIST_STALE',detail:'Event list is unavailable',contractVersion:null}; if (isTripFull(error)) { countRejection('TRIP_PARTICIPANT_CAPACITY_REACHED'); return {ok:false,reason:'TRIP_PARTICIPANT_CAPACITY_REACHED',contractVersion:null}; }
   if (error || !data || typeof data !== "object") {
     countRejection("TRIP_KERNEL_UNAVAILABLE");
     return {
@@ -953,3 +953,8 @@ export function tripCorrelationId(label: string): TripCorrelationId {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}` as TripCorrelationId;
 }
 import { createHash } from "node:crypto"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves
+
+/** 0115's member limit. Only an insert is answered inside the kernel; for an acceptance the trigger's refusal arrives as this error. */
+export function isTripFull(error: { code?: string; message?: string } | null | undefined): boolean {
+  return error?.code === "P0001" && error.message === "trip_full";
+}

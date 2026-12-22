@@ -84,10 +84,10 @@ export function makeRoomAdmin(env: LivekitEnv): {
   listRoomNames(): Promise<Set<string>>;
   endRoom(roomName: string): Promise<void>;
   removeParticipant(roomName: string, userId: string): Promise<void>;
-  muteParticipantAudio(roomName: string, userId: string): Promise<void>;
+  muteParticipantAudio(roomName: string, userId: string): Promise<void>; revokeParticipantPublish(roomName: string, userId: string): Promise<void>; listParticipantIds(roomName: string): Promise<string[]>;
 } {
   const svc = new RoomServiceClient(env.url, env.apiKey, env.apiSecret);
-  return {
+  return { revokeParticipantPublish: (room, userId) => revokePublish(svc, room, userId), listParticipantIds: async (room) => (await svc.listParticipants(room)).map((p) => p.identity),
     async roomExists(roomName: string) {
       // listRooms with a name filter — read-only probe for ghost healing.
       const rooms = await svc.listRooms([roomName]);
@@ -146,4 +146,18 @@ export function makeWebhookVerifier(env: LivekitEnv): {
       return (await receiver.receive(rawBody, authHeader)) as any;
     },
   };
+}
+
+/**
+ * A listener's live connection keeps the grant it joined with, so a demotion must take publishing away at the provider.
+ * Permissions are replaced as a whole. Somebody who is not in the room has nothing to take away: the next token decides.
+ */
+async function revokePublish(svc: RoomServiceClient, roomName: string, userId: string): Promise<void> {
+  try {
+    const info = await svc.updateParticipant(roomName, userId, { permission: { canSubscribe: true, canPublish: false, canPublishData: true } });
+    if (info.identity !== userId || info.permission?.canPublish !== false) throw new Error('publish_unconfirmed');
+  } catch (error) {
+    const participants = await svc.listParticipants(roomName);
+    if (participants.some(p => p.identity === userId && p.permission?.canPublish !== false)) throw error;
+  }
 }

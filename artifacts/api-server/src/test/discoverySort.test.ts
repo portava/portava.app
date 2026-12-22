@@ -242,6 +242,14 @@ function makeCacheFakeClient(opts: {
           return Promise.resolve({ data: newCount, error: null });
         }
       }
+      if (fnName === "discovery_save_community_place") { // 4355: the row and the count together
+        if (!dps.some((r) => r.user_id === args["actor"] && r.place_id === args["item"])) {
+          dps.push({ user_id: args["actor"], place_id: args["item"] });
+          const row = dp.find((r) => r.id === args["item"]) as any;
+          if (row) row.saved_count += 1;
+        }
+        return Promise.resolve({ data: true, error: null });
+      }
       return Promise.resolve({ data: null, error: null });
     },
     auth: {

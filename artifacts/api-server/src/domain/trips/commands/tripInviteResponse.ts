@@ -1,9 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash, randomUUID } from "node:crypto";
-import { executeTripCommand, sendKernelRejection, IDEMPOTENCY_KEY_HEADER, readCommandEnvelope, setTripVersionHeader } from "./tripKernel.js";
+import { executeTripCommand, isTripFull, sendKernelRejection, IDEMPOTENCY_KEY_HEADER, readCommandEnvelope, setTripVersionHeader } from "./tripKernel.js";
 import type { Request, Response } from "express";
 import { readTripAcceptanceHost } from "../../../lib/tripTrustGate.js";
-import { sendError } from "../../../lib/http.js";
+import { sendError } from "../../../lib/http.js"; import { logger } from "../../../lib/logger.js";
 
 interface InvitationRow { status?: string | null; created_at?: string | null }
 
@@ -138,11 +138,12 @@ export async function respondLegacyInvitation(
     return changed(res);
   }
   if (error || data?.ok !== true || data.trip_id !== tripId.toLowerCase() || data.user_id !== target.toLowerCase() || data.action !== action) {
-    sendError(res, "db_error", "Could not confirm the invitation update.");
+    if (isTripFull(error)) res.status(409).json({error:"conflict",message:"This trip is full",reason:"TRIP_PARTICIPANT_CAPACITY_REACHED"}); else sendError(res, "db_error", "Could not confirm the invitation update.");
     return null;
   }
   if (data.duplicate && Number.isSafeInteger(data.version)) setTripVersionHeader(res,data.version);
-  return {duplicate:data.duplicate===true};
+  if (action === "accept" && data.duplicate !== true) await closeOwnJoinRequest(sc, tripId, target);
+  return { duplicate: data.duplicate === true };
 }
 
 /** Requests has always defined a 48-hour wait after a decline. Both entry
@@ -168,4 +169,14 @@ export async function canSendTripInviteNow(sc: SupabaseClient, res: Response, ho
     return false;
   }
   return true;
+}
+
+/** Accepting the invitation answers the traveler's own pending request too, so nobody can approve it later as if it were
+ * still open. The acceptance is already committed: a failure here is logged, and approval refuses an ended membership. */
+export async function closeOwnJoinRequest(sc: SupabaseClient, tripId: string, traveler: string): Promise<void> {
+  try {
+    const {error} = await sc.from("trip_join_requests").update({status:"cancelled"})
+      .eq("trip_id",tripId).eq("user_id",traveler).eq("status","pending");
+    if (error) logger.warn({err:error,tripId},"invitation accepted: the traveler's pending join request stayed open");
+  } catch (err) { logger.warn({err,tripId},"invitation accepted: the traveler's pending join request stayed open"); }
 }

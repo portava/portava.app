@@ -18,6 +18,8 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import telegraphLiveReferencesRouter from "../routes/telegraphLiveReferences.js";
 import { _clearPromotedScopeCache } from "../lib/liveClaimRead.js";
 import { _setTestClient } from "../lib/http.js";
@@ -41,6 +43,11 @@ const LIVE_GATES_OPEN = [
   { flag: "intel_limited_live", enabled: true },
 ];
 const ON = { flag: "telegraph_live_references_enabled", enabled: true };
+/** The receipt of 4324, which keeps members from reading a reference body directly. */
+const PROTECTED = {
+  filename: "4324_telegraph_live_reference_visibility.sql",
+  checksum: createHash("sha256").update(readFileSync(new URL("../migrations/4324_telegraph_live_reference_visibility.sql", import.meta.url))).digest("hex"),
+};
 const OFF = { flag: "telegraph_live_references_enabled", enabled: false };
 
 function snapshot(over: Record<string, unknown> = {}) {
@@ -74,6 +81,7 @@ function world(flags: { flag: string; enabled: boolean }[] = [], over: FakeState
     ],
     message_thread_members: [{ thread_id: THREAD, user_id: VIEWER, left_at: null }],
     messages: [],
+    schema_migration_ledger: [PROTECTED],
     ...over,
   };
 }
@@ -272,6 +280,20 @@ describe("Telegraph live references — the routes", () => {
     assert.equal(stored.text.includes("packed"), false);
     assert.deepEqual(p.body.reference, stored);
   });
+
+  for (const [name, over] of [
+    ["the 4324 receipt is missing", { schema_migration_ledger: [{ filename: "4323_roam_coordinator_expiry.sql", checksum: PROTECTED.checksum }] }],
+    ["4324 was applied with other contents", { schema_migration_ledger: [{ ...PROTECTED, checksum: "0".repeat(64) }] }],
+    ["the ledger cannot be read", { schema_migration_ledger: { rows: [PROTECTED], error: { message: "permission denied" } } }],
+  ] as const) {
+    it(`ON: ${name} → the share is refused and no card is written (D11-1)`, async () => {
+      const inserted: Inserted = { rows: [] };
+      app = await startRouterApp(telegraphLiveReferencesRouter, world([ON], over as unknown as FakeState), { token: TOKEN, userId: VIEWER });
+      writableMessages(app, inserted);
+      const p = await post(THREAD, { subjectId: PLACE_ID, kind: "experience_state" });
+      assert.deepEqual([p.status, p.body.error, inserted.rows.length], [503, "degraded_unavailable", 0]);
+    });
+  }
 
   it("ON: the card carries nothing person-shaped and no count — S89, no longer vacuous", async () => {
     const inserted: Inserted = { rows: [] };

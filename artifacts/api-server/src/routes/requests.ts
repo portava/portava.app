@@ -1,4 +1,4 @@
-import { invitationRevision, replayInvitation, reviewedInvitation, respondLegacyInvitation, declineHost } from "../domain/trips/commands/tripInviteResponse.js";
+import { invitationRevision, replayInvitation, reviewedInvitation, respondLegacyInvitation, declineHost, closeOwnJoinRequest } from "../domain/trips/commands/tripInviteResponse.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readBlockExclusions, isExcluded } from "../lib/exclusionSet.js";
 import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
@@ -693,7 +693,7 @@ router.post("/me/requests/trip_invite/:tripId/accept", async (req, res) => {
       type: "ACCEPT_INVITE",
       payload: { invitation: review.invitation },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok) { sendKernelRejection(res, r, req.log); return; } await closeOwnJoinRequest(sc, tripId, user.id);
     if (Number.isSafeInteger(r.version) && r.version > 0) setTripVersionHeader(res, r.version);
   } else {
     const result = await respondLegacyInvitation(sc, res, "accept", tripId, user.id, user.id, review);

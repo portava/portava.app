@@ -120,7 +120,7 @@ describe('canonical place governance: real PostgreSQL17',{skip:!binary?'PORTAVA_
     const {projectSavedPlace,resolveDiscoveryVenue}=await import('../lib/mapProducers/savedPlaceProducer.js');
     const {applyGemPrivacyBatch}=await import('../services/hiddenGems/HiddenGemPrivacyGuard.js');
     const {default:collections}=await import('../routes/collections.js');
-    const {default:references}=await import('../routes/telegraphLiveReferences.js');
+    const {default:references,LIVE_REFERENCE_PROTECTION}=await import('../routes/telegraphLiveReferences.js');
     const saved=await startRouter(collections);
     t.after(()=>saved.close());
     const cards=await startRouter(references);
@@ -146,7 +146,7 @@ describe('canonical place governance: real PostgreSQL17',{skip:!binary?'PORTAVA_
       collections:[{id:collection,owner_id:author}],
       collection_items:[{id:entry,collection_id:collection,entity_type:'place',entity_id:venue.id,saved_at:at(-7200)}],
       message_thread_members:[author,allowed,removed].map(user_id=>({user_id,thread_id:thread,left_at:null,visible_from_at:at(-3600)})),
-      intel_live_promoted_scopes:[{scope_key:'|crowd.level'}],
+      intel_live_promoted_scopes:[{scope_key:'|crowd.level'}],schema_migration_ledger:[LIVE_REFERENCE_PROTECTION],
       intel_state_snapshots:[{id:randomUUID(),subject_id:place,zone_id:null,claim_type:'crowd.level',value:{level:'packed'},
         confidence:0.85,source_count:30,observed_at:at(-120),expires_at:at(1500),privacy_eligible:true,
         conflict_state:'none',source_class:'firsthand_unverified',computed_at:at(-120)}],

@@ -537,6 +537,18 @@ describe("trip_kernel_enabled = true: each write is a command, the legacy twin d
     await srv.close();
   });
 
+  it("D18-3: approving an old request for someone who left issues no command and approves nothing", async () => {
+    const srv = await startServer(baseState(true));
+    const { port, state } = srv;
+    state.tables.trip_members.push({ trip_id: TRIP, user_id: CAROL, role: "member", status: "left" });
+    const r = await call(port, "POST", `/api/trips/${TRIP}/join-requests/${REQ}/approve`, "alice-tok");
+    assert.equal(r.status, 409, JSON.stringify(r.body)); assert.equal(r.body.error, "membership_inactive");
+    assert.equal(kernelCalls(state).length, 0);
+    assert.equal(state.tables.trip_members.find((m) => m.user_id === CAROL)!.status, "left");
+    assert.equal(state.tables.trip_join_requests[0].status, "pending");
+    await srv.close();
+  });
+
   it("a co-host approver is admitted by the `host` capability (2500) and refused TRIP_AUTH_NOT_OWNER by a 2450-only database — the reported gap", async () => {
     const srv = await startServer(baseState(true));
     const ok = await call(srv.port, "POST", `/api/trips/${TRIP}/join-requests/${REQ}/approve`, "erin-tok");

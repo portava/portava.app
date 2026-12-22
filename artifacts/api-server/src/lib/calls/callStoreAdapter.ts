@@ -79,7 +79,7 @@ export interface CallStoreEx extends CallStore {
   setParticipantRole(callId: string, userId: string, role: CallParticipant["role"]): Promise<void>;
   /** Event rooms: raise-hand state (null clears). */
   setHandRaised(callId: string, userId: string, raised: boolean, expectedRole: CallParticipant["role"]): Promise<void>;
-  /** Append one immutable moderation audit entry. */
+  /** Whether that person already has such an audit entry in this call: a retried removal writes only a missing one. */ hasModerationAction(callId: string, targetId: string, action: CallModerationAction): Promise<boolean>;
   logModerationAction(entry: {
     callId: string;
     actorId: string;
@@ -409,7 +409,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         throw new Error("Hand update unconfirmed");
     },
 
-    async logModerationAction(entry) {
+    hasModerationAction: (callId, targetId, action) => readModerationAction(sc, callId, targetId, action), listRemovedParticipants: (callIds) => readRemovedParticipants(sc, callIds), async logModerationAction(entry) {
       const { error } = await sc.from("call_moderation_actions").insert({
         call_id: entry.callId,
         actor_id: entry.actorId,
@@ -444,4 +444,17 @@ class RoomReadUnavailable extends Error {
   readonly code = "degraded_unavailable";
   readonly status = 503;
   constructor() { super("Call status is temporarily unavailable."); }
+}
+
+async function readModerationAction(sc: SupabaseClient, callId: string, targetId: string, action: CallModerationAction): Promise<boolean> {
+  const { data, error } = await sc.from("call_moderation_actions").select("id")
+    .eq("call_id", callId).eq("target_id", targetId).eq("action", action).limit(1);
+  if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
+  return data.length > 0;
+}
+
+async function readRemovedParticipants(sc: SupabaseClient, callIds: string[]): Promise<Array<{ callId: string; userId: string }>> {
+  const { data, error } = await sc.from("call_participants").select("call_id, user_id").in("call_id", callIds).eq("status", "removed");
+  if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
+  return data.map((r: any) => ({ callId: r.call_id, userId: r.user_id }));
 }
