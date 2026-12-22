@@ -43,6 +43,28 @@ describe("owner decisions of 2026-12-22, Roam: what the database already keeps",
   after(async () => { await w?.close(); });
 
   const dispatch = async (s: Stop) => (await r.worker(s)).run();
+  /** Workers for this stop's coordinator run until nothing is due. Their outcomes, in order. */
+  async function drain(s: Stop) {
+    const outcomes: string[] = [];
+    for (let n = 0; n < 6; n++) { const v = await dispatch(s); if (v === "idle") return outcomes; outcomes.push(v); }
+    return assert.fail(`still dispatching after ${outcomes}`);
+  }
+  /** The booker's grant is ended with the statement 4363 uses: fresh approval is required. */
+  const endGrant = async (s: Stop) =>
+    assert.deepEqual(await r.service.one<Json>("SELECT public.roam_coordinate($1,$2,'undelegate','{}') v", [s.booker, s.link]), { delegated: false });
+  const requestsMade = async (s: Stop) => (await s.durable()).requests.filter((q) => q.action === "request").length;
+  const consentAgain = (s: Stop, who: string) => s.action(who, "consent", { checkpoint: 1 });
+  /** A member withdraws from an approved party: the places are held for 600 seconds from that moment. */
+  async function withdrawnLate(s: Stop) {
+    const from = Date.now();
+    assert.equal((await s.action(s.guest, "revoke")).myConsent, false);
+    const to = Date.now();
+    const party = (await w.root.all<Json>(`SELECT state, (extract(epoch FROM deadline)*1000)::float8 AS until
+      FROM public.roam_parties WHERE outing_id=$1 AND request_id=$2`, [s.outing, s.link]))[0]!;
+    assert.equal(party.state, "reconfirm");
+    assert.ok(party.until >= from + 600_000 - 1000 && party.until <= to + 600_000 + 1000, `held until ${party.until}, withdrawn between ${from} and ${to}`);
+    assert.equal((await s.durable()).seats, 2, "the places are still the party's");
+  }
 
   it("decision 1: fresh approval for every grant not yet used leaves sent requests, receipts and approvals as they were", async () => {
     // A request sent and waiting for the host, one the host admitted, a grant still queued,
@@ -122,19 +144,119 @@ describe("owner decisions of 2026-12-22, Roam: what the database already keeps",
     assert.deepEqual([d.jobs.map((j) => [j.state, j.receipt]), d.requests.filter((q) => q.action === "request").length], [[["submitted", receipt]], 1]);
   });
 
+  it("decision 1, fresh approval: the booker hands over again on the members' approvals only while what they approved still stands", async () => {
+    // Nothing changed: every member's approval is kept, and the booker's new handover is enough.
+    const same = await r.stop();
+    await endGrant(same);
+    assert.equal((await same.enqueue()).state, "queued");
+
+    // A member withdrew in the meantime: that member approves again first.
+    const withdrew = await r.stop();
+    await endGrant(withdrew);
+    assert.equal((await withdrew.action(withdrew.guest, "revoke")).myConsent, false);
+    assert.deepEqual(await withdrew.enqueue(), { error: "party_review_required" });
+    assert.equal((await consentAgain(withdrew, withdrew.guest)).consentCount, 2);
+    assert.equal((await withdrew.enqueue()).state, "queued");
+
+    // The participants changed: a member left the trip and came back. Rejoining is not approval.
+    const left = await r.stop();
+    await endGrant(left);
+    for (const status of ["removed", "accepted"])
+      await w.root.all("UPDATE public.trip_members SET status=$3 WHERE trip_id=$1 AND user_id=$2", [left.trip, left.guest, status]);
+    assert.deepEqual((await left.durable()).consented, [left.booker]);
+    assert.deepEqual(await left.enqueue(), { error: "party_review_required" });
+    assert.equal((await consentAgain(left, left.guest)).consentCount, 2);
+    assert.equal((await left.enqueue()).state, "queued");
+
+    // The terms changed: the host moved the meeting. Approval of the earlier terms hands nothing over.
+    const moved = await r.stop();
+    await endGrant(moved);
+    const move = await moved.hostAction("move", { meeting: "North gate", meetUntil: new Date(Date.now() + 64 * 60_000).toISOString() });
+    assert.deepEqual([move.outcome, move.checkpoint], ["moved", 2]);
+    assert.deepEqual(await moved.enqueue(), { error: "party_review_required" });
+
+    // The blocking rule stands: a block between two members ends their approvals for good, also once it is lifted.
+    const blocked = await r.stop();
+    await endGrant(blocked);
+    await w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [blocked.guest, blocked.booker]);
+    assert.ok((await blocked.enqueue()).error, "nothing is handed over while the block stands");
+    await w.root.all("DELETE FROM public.blocks WHERE blocker_id=$1 AND blocked_id=$2", [blocked.guest, blocked.booker]);
+    assert.equal((await blocked.action(blocked.booker, "read")).consentCount, 0);
+    assert.deepEqual(await blocked.enqueue(), { error: "party_review_required" });
+    for (const who of blocked.people) assert.equal((await consentAgain(blocked, who)).myConsent, true);
+    assert.equal((await blocked.enqueue()).state, "queued");
+
+    // Each handover makes one request. The job from before the grant ended is closed and makes none.
+    for (const s of [same, withdrew, left, blocked]) {
+      assert.deepEqual((await drain(s)).sort(), ["needs_review", "submitted"]);
+      assert.equal(await requestsMade(s), 1);
+    }
+    assert.deepEqual(await drain(moved), ["needs_review"]);
+    assert.equal(await moved.request(), null);
+  });
+
+  it("decision 2 follow-up: when the coordinator's permission ends, an approved booking stays and a late withdrawal still has its 600 seconds", async () => {
+    const s = await r.stop();
+    assert.equal(await dispatch(s), "submitted");
+    assert.equal((await s.approve()).outcome, "approved");
+    const approved = await s.durable();
+    await w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp()-interval '1 second' WHERE trip=$1", [s.trip]);
+    assert.deepEqual(await s.durable(), approved, "the end of the permission changes nothing that was approved");
+    assert.equal(await dispatch(s), "idle");
+    await withdrawnLate(s);
+  });
+
+  it("decision 2 follow-up: a permission that expired and is given again does not revive the earlier job", async () => {
+    const s = await r.stop();
+    const expiresIn = (seconds: number) =>
+      w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp()+make_interval(secs=>$2::double precision) WHERE trip=$1", [s.trip, seconds]);
+    // The permission runs out and is given again before any worker has looked at the job.
+    await expiresIn(-1);
+    await expiresIn(1200);
+    assert.deepEqual(await drain(s), ["needs_review"]);
+    assert.equal(await s.request(), null);
+    let d = await s.durable();
+    assert.deepEqual([d.jobs.map((j) => j.state), d.parties, d.linkReceipt], [["needs_review"], [], null]);
+    // Under the new permission the booker reviews and hands over again: a new operation, one request.
+    const fresh = await s.enqueue();
+    assert.equal(fresh.state, "queued");
+    assert.notEqual(fresh.operation, s.operation);
+    assert.deepEqual(await drain(s), ["submitted"]);
+    d = await s.durable();
+    assert.deepEqual(Object.fromEntries(d.jobs.map((j) => [j.operation, j.state])), { [s.operation]: "needs_review", [fresh.operation]: "submitted" });
+    assert.equal(await requestsMade(s), 1);
+  });
+
+  it("decision 4, jobs queued at installation: the grant has to end with the job, or approving again returns the closed job", async () => {
+    const close = (s: Stop) => w.root.all("UPDATE public.roam_core_jobs SET state='needs_review',lease=NULL WHERE operation=$1 AND state='queued' RETURNING 1", [s.operation]);
+    // Only the job row is closed. It requests nothing, and it is never sent again on its own.
+    const closedOnly = await r.stop();
+    assert.equal((await close(closedOnly)).length, 1);
+    assert.deepEqual(await drain(closedOnly), []);
+    // The stored grant still names that review, so the booker who approves again is handed the closed job.
+    const again = await closedOnly.enqueue();
+    assert.deepEqual([again.operation, again.state], [closedOnly.operation, "needs_review"]);
+    assert.deepEqual(await drain(closedOnly), []);
+    assert.equal(await closedOnly.request(), null);
+
+    // The job is closed and its grant ended: approving again gives a new operation, and one request.
+    const ended = await r.stop();
+    assert.equal((await close(ended)).length, 1);
+    await endGrant(ended);
+    const fresh = await ended.enqueue();
+    assert.equal(fresh.state, "queued");
+    assert.notEqual(fresh.operation, ended.operation);
+    assert.deepEqual(await drain(ended), ["submitted"]);
+    assert.equal(await requestsMade(ended), 1);
+    assert.deepEqual([...(await ended.durable()).consented].sort(), [...ended.people].sort());
+  });
+
   it("decision 6: after a late withdrawal the party's places are held for 600 seconds", async () => {
     assert.equal(await w.root.one<number>("SELECT public.roam_withdrawal_hold_seconds()"), 600);
     const s = await r.stop();
     assert.equal(await dispatch(s), "submitted");
     assert.equal((await s.approve()).outcome, "approved");
-    const from = Date.now();
-    assert.equal((await s.action(s.guest, "revoke")).myConsent, false);
-    const to = Date.now();
-    const party = (await w.root.all<Json>(`SELECT state, (extract(epoch FROM deadline)*1000)::float8 AS until
-      FROM public.roam_parties WHERE outing_id=$1 AND request_id=$2`, [s.outing, s.link]))[0]!;
-    assert.equal(party.state, "reconfirm");
-    assert.ok(party.until >= from + 600_000 - 1000 && party.until <= to + 600_000 + 1000, `held until ${party.until}, withdrawn between ${from} and ${to}`);
-    assert.equal((await s.durable()).seats, 2, "the places are still the party's");
+    await withdrawnLate(s);
   });
 });
 
