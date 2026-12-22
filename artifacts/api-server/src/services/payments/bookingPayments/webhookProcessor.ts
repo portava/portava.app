@@ -266,6 +266,8 @@ async function projectBooking(deps: PaymentSliceDeps, payment: BookingPaymentRec
   const others = all.value.filter((p) => p.id !== payment.id);
   if (payment.amountCapturedMinor === 0 && others.some((p) => p.amountCapturedMinor > 0 || (bs === "failed" && STILL_OPEN.includes(p.state)))) return null;
   if (bs === "refunded" && others.some((p) => p.state !== "reversed" && p.amountCapturedMinor > p.amountRefundedMinor)) bs = "partial";
+  // An additional payment does not undo that part of an earlier one went back.
+  if (bs === "captured" && others.some((p) => p.amountRefundedMinor > 0 && p.amountCapturedMinor > p.amountRefundedMinor)) bs = "partial";
   const b = await deps.store.setBookingPaymentStatus(payment.bookingId, bs);
   if (!b.ok) return "booking payment_status write failed";
   const again = await deps.store.listPaymentsForBooking(payment.bookingId);

@@ -25,6 +25,8 @@ import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/le
 import { reconcilePayout, supabasePayoutFinance, type PayoutReconciliationRequest } from "../../services/payments/bookingPayments/payoutReconciliation.ts";
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
 import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
+import { confirmSupplementaryPayment, quoteSupplement, startSupplementaryCheckout } from "../../services/payments/bookingPayments/supplementaryCheckout.ts";
+import { supabaseSupplements } from "../../services/payments/bookingPayments/supplementStore.ts";
 import { executePlannedPayouts, holdOrReleasePayout, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
 import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
 import { requestBookingRefund, settleReviewedSegment } from "../../services/payments/bookingPayments/refunds.ts";
@@ -118,6 +120,9 @@ const buddyDeps: PaymentSliceDeps = {
 };
 const buddy: Record<string, (d: PaymentSliceDeps, ...args: any[]) => Promise<unknown>> = {
   onboard: startRecipientOnboarding, quote: quoteBookingPayment, checkout: startBookingCheckout, confirm: confirmBookingPayment,
+  // A proposal, for a database that has it (bookingSupplementaryCapture.db.test.ts).
+  quoteSupplement: (d, req) => quoteSupplement(d, supabaseSupplements(bridge.client), req),
+  supplement: (d, req) => startSupplementaryCheckout(d, supabaseSupplements(bridge.client), req), confirmSupplement: (d, req) => confirmSupplementaryPayment(d, supabaseSupplements(bridge.client), req),
   refund: requestBookingRefund, plan: planMonthlyPayouts, execute: executePlannedPayouts, hold: holdOrReleasePayout,
   reconcile: (d, req: PayoutReconciliationRequest) => reconcilePayout(d, supabasePayoutFinance(bridge.client), req),
 };

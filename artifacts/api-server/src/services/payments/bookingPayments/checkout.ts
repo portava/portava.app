@@ -48,20 +48,27 @@ import {
 import { creationOf, endAttempt, endOpenAttempts, mayStillBeTaken, withIntent } from "./openAttempts.js";
 
 const PAID_STATES: readonly BookingPaymentState[] = ["succeeded", "partially_refunded", "refunded", "disputed", "reversed"];
-const OPEN_STATES: readonly BookingPaymentState[] = ["creating", "awaiting_payment", "processing"];
+export const OPEN_STATES: readonly BookingPaymentState[] = ["creating", "awaiting_payment", "processing"];
 
-const UNAVAILABLE = () => refusal(503, "payments_unavailable", "Payments are not available right now. No charge was made.");
-const READ_FAILED = () => refusal(503, "degraded_unavailable", "We couldn't verify the current payment status. Check this booking again before starting another payment.");
+export const UNAVAILABLE = () => refusal(503, "payments_unavailable", "Payments are not available right now. No charge was made.");
+export const READ_FAILED = () => refusal(503, "degraded_unavailable", "We couldn't verify the current payment status. Check this booking again before starting another payment.");
 
-const NOT_PAYABLE = () => refusal(409, "booking_not_payable", "This booking can't be paid for in its current state.");
+export const NOT_PAYABLE = () => refusal(409, "booking_not_payable", "This booking can't be paid for in its current state.");
 /** An earlier attempt is over here, and the provider has not confirmed its end. */
-const END_OWED = () => refusal(503, "payments_unavailable", "The provider is checking an earlier payment attempt. Check this booking again shortly.", { reason: "provider_cancel_owed" });
+export const END_OWED = () => refusal(503, "payments_unavailable", "The provider is checking an earlier payment attempt. Check this booking again shortly.", { reason: "provider_cancel_owed" });
 
-const awaitingReconciliation = (paymentId: string) => refusal(
+export const awaitingReconciliation = (paymentId: string) => refusal(
   503, "payment_reconciliation_pending",
   "The payment outcome is being checked. Reopen this booking to check its status before trying another payment method.",
   { paymentId },
 );
+
+/** What the database answers when the booking changed after it was read here. */
+const CHECKOUT_REFUSALS: Readonly<Record<string, string>> = {
+  booking_already_captured: "This booking has already been paid for.",
+  earlier_payment_outcome_required: "An earlier payment for this booking is still being checked. Please try again in a moment.",
+  price_revision_superseded: "The price of this booking changed. Please review the new total. No charge was made.",
+};
 
 /** The intent's provider state, as the slice's own lifecycle. */
 export function stateFromIntent(s: PaymentIntentSnapshot): BookingPaymentState {
@@ -87,7 +94,7 @@ interface Loaded {
 }
 
 /** Load and authorise. Answers the refusal, or the booking and its payments. */
-async function loadForTraveller(deps: PaymentSliceDeps, bookingId: string, actorUserId: string): Promise<SliceOutcome | Loaded> {
+export async function loadForTraveller(deps: PaymentSliceDeps, bookingId: string, actorUserId: string): Promise<SliceOutcome | Loaded> {
   const b = await deps.store.loadBooking(bookingId);
   if (!b.ok) return READ_FAILED();
   if (!b.value) return refusal(404, "not_found", "Booking not found.");
@@ -97,10 +104,10 @@ async function loadForTraveller(deps: PaymentSliceDeps, bookingId: string, actor
   return { booking: b.value, payments: p.value };
 }
 
-const isOutcome = (v: SliceOutcome | Loaded): v is SliceOutcome => "httpStatus" in v;
+export const isOutcome = (v: SliceOutcome | Loaded): v is SliceOutcome => "httpStatus" in v;
 
 /** The buddy's provider account, validated live with the provider. */
-async function readyRecipient(deps: PaymentSliceDeps, booking: BookingForPayment): Promise<SliceOutcome | RecipientRecord> {
+export async function readyRecipient(deps: PaymentSliceDeps, booking: BookingForPayment): Promise<SliceOutcome | RecipientRecord> {
   const notReady = refusal(409, "buddy_payments_not_ready", "This Buddy can't receive in-app payments yet, so this booking can't be paid for. No charge was made.");
   if (!booking.buddyUserId) return notReady;
   // The buddy is named by their payment PARTY from here on (3821), never by profile.
@@ -116,9 +123,9 @@ async function readyRecipient(deps: PaymentSliceDeps, booking: BookingForPayment
   return { ...r.value, country: v.value.country, settlementCurrency: v.value.settlementCurrency };
 }
 
-const isRecipient = (v: SliceOutcome | RecipientRecord): v is RecipientRecord => "recipientRef" in v;
+export const isRecipient = (v: SliceOutcome | RecipientRecord): v is RecipientRecord => "recipientRef" in v;
 
-function payableNow(booking: BookingForPayment): boolean {
+export function payableNow(booking: BookingForPayment): boolean {
   return !booking.settlementHold && (PAYABLE_BOOKING_STATUSES.includes(booking.status) ||
     booking.status === "in_progress" && booking.handoffVerified === true);
 }
@@ -130,7 +137,7 @@ export interface QuoteRequest {
   readonly tipMinor?: number;
 }
 
-async function buildQuote(deps: PaymentSliceDeps, booking: BookingForPayment, recipient: RecipientRecord, requestedTip?: number): Promise<SliceOutcome | BookingQuote> {
+export async function buildQuote(deps: PaymentSliceDeps, booking: BookingForPayment, recipient: RecipientRecord, requestedTip?: number): Promise<SliceOutcome | BookingQuote> {
   if (booking.serviceMinor === null) return READ_FAILED();
   // Place of supply: an in-person service is supplied where it is performed, so
   // the buyer market is the booking's service country. Which jurisdiction taxes
@@ -150,7 +157,7 @@ async function buildQuote(deps: PaymentSliceDeps, booking: BookingForPayment, re
   return q.quote;
 }
 
-const isQuote = (v: SliceOutcome | BookingQuote): v is BookingQuote => "components" in v;
+export const isQuote = (v: SliceOutcome | BookingQuote): v is BookingQuote => "components" in v;
 
 /** GET the quote: every line the traveller is shown before paying. Makes no provider call except validating the buddy's account. */
 export async function quoteBookingPayment(deps: PaymentSliceDeps, req: QuoteRequest): Promise<SliceOutcome> {
@@ -165,7 +172,7 @@ export async function quoteBookingPayment(deps: PaymentSliceDeps, req: QuoteRequ
   return outcome(200, { quote: quoteBody(q) });
 }
 
-function quoteBody(q: BookingQuote) {
+export function quoteBody(q: BookingQuote) {
   return {
     total: q.amount,
     lines: q.lines,
@@ -281,6 +288,8 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
       if (ins.detail === "fresh_payer_approval_required") {
         return refusal(409, ins.detail, "The payer must approve these payment terms before collection.");
       }
+      const now = CHECKOUT_REFUSALS[ins.detail];
+      if (now) return refusal(409, ins.detail, now);
       return ins.conflict
         ? refusal(409, "payment_in_progress", "A payment for this booking is already being set up. Please try again in a moment.")
         : READ_FAILED();
@@ -298,12 +307,13 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
  * The intent is recorded first, so that whoever cancels after that sees one it can end. Whoever cancelled before that is
  * seen by the look that follows it. Only then does the payer get the secret that pays it.
  */
-async function answerIntent(
+export async function answerIntent(
   deps: PaymentSliceDeps,
   record: BookingPaymentRecord,
   r: PaymentResult<PaymentIntentSnapshot>,
   quote: BookingQuote,
   created?: BookingForPayment,
+  look: LookAgain = lookAgain,
 ): Promise<SliceOutcome> {
   const now = deps.now().toISOString();
   // F10 (verifier): the booking reads `pending` only while an attempt is OPEN. A
@@ -322,7 +332,7 @@ async function answerIntent(
       updatedAt: now,
     };
     const write = await deps.store.updatePaymentIfUnchanged(record.id, record, patch);
-    if (!write.ok) return created && write.conflict ? endUnwanted(deps, record, snap) : READ_FAILED();
+    if (!write.ok) return (created || look !== lookAgain) && write.conflict ? endUnwanted(deps, record, snap, look) : READ_FAILED();
     if (r.status === "declined") {
       const held = { ...record, ...patch };
       const cancelled = await cancelDeclinedIntent(deps, held);
@@ -333,7 +343,7 @@ async function answerIntent(
       if (!(await label("failed"))) return READ_FAILED();
       return declineOutcome(record.id, cancelled);
     }
-    const stop = await lookAgain(deps, record);
+    const stop = await look(deps, record);
     if (stop) return stop;
     if (!(await label("pending"))) return READ_FAILED();
     return outcome(r.status === "requires_action" ? 202 : 201, {
@@ -368,6 +378,8 @@ async function answerIntent(
  * the provider was asked, or another attempt may have taken the money. Then it is ended, and the answer says why. Null when
  * it may be paid. What cannot be read hands out nothing: the attempt is on record, and the next press goes on with it.
  */
+/** How it is decided that the payer may still be given an attempt: `lookAgain`, or a supplementary charge's own rule. */
+export type LookAgain = (deps: PaymentSliceDeps, record: BookingPaymentRecord) => Promise<SliceOutcome | null>;
 async function lookAgain(deps: PaymentSliceDeps, record: BookingPaymentRecord): Promise<SliceOutcome | null> {
   const b = await deps.store.loadBooking(record.bookingId), all = await deps.store.listPaymentsForBooking(record.bookingId);
   if (!b.ok || !b.value || !all.ok) return READ_FAILED();
@@ -383,13 +395,13 @@ async function lookAgain(deps: PaymentSliceDeps, record: BookingPaymentRecord): 
  * The attempt changed while its intent was made: somebody asked to end it, or a second press of the same checkout recorded
  * this intent already. One that nobody has on record is put on it, marked as owed, and ended. The payer gets nothing here.
  */
-async function endUnwanted(deps: PaymentSliceDeps, record: BookingPaymentRecord, snap: PaymentIntentSnapshot): Promise<SliceOutcome> {
-  for (let look = 0; look < 4; look++) {
+async function endUnwanted(deps: PaymentSliceDeps, record: BookingPaymentRecord, snap: PaymentIntentSnapshot, look: LookAgain): Promise<SliceOutcome> {
+  for (let turn = 0; turn < 4; turn++) {
     const all = await deps.store.listPaymentsForBooking(record.bookingId), now = all.ok ? all.value.find((p) => p.id === record.id) : undefined;
     if (!now) return READ_FAILED();
-    if (now.intentRef) return (now.intentRef === snap.intentRef && (await lookAgain(deps, now))) || READ_FAILED();
+    if (now.intentRef) return (now.intentRef === snap.intentRef && (await look(deps, now))) || READ_FAILED();
     const w = await deps.store.updatePaymentIfUnchanged(now.id, now, { intentRef: snap.intentRef, intentState: snap.state, providerCancelOwed: true, updatedAt: stampAfter(now.updatedAt, deps.now()) });
-    if (w.ok) return (await lookAgain(deps, now)) ?? READ_FAILED();
+    if (w.ok) return (await look(deps, now)) ?? READ_FAILED();
     if (!w.conflict) return READ_FAILED();
   }
   return READ_FAILED();
@@ -426,6 +438,17 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
   if (captured) return awaitingReconciliation(captured.id);
   // Somebody asked to end it. It is ended, and not paid.
   if (open.providerCancelOwed) return (await endOpenAttempts(deps, [open], "abandoned")).length > 0 ? END_OWED() : refusal(409, "no_open_payment", "There is no payment waiting to be confirmed for this booking.");
+  return confirmAttempt(deps, open, req, () => deps.store.setBookingPaymentStatus(open.bookingId, "failed", loaded.booking.paymentStatus));
+}
+
+/** Ask the provider to confirm this attempt, and answer the payer. `declined` says so on the booking, where that is due. */
+export async function confirmAttempt(
+  deps: PaymentSliceDeps,
+  open: BookingPaymentRecord,
+  req: Pick<ConfirmRequest, "paymentMethodRef" | "returnUrl" | "requestKey">,
+  declined: () => Promise<{ readonly ok: boolean }>,
+): Promise<SliceOutcome> {
+  if (!open.intentRef) return READ_FAILED();
   const r = await deps.provider.confirmPaymentIntent({
     idempotencyKey: `${open.idempotencyKey}:confirm:${req.requestKey ?? req.paymentMethodRef}`,
     intent: intentHandle({ intentRef: open.intentRef, chargeModel: open.chargeModel, recipientRef: open.recipientRef }),
@@ -450,8 +473,7 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
   if (r.status === "declined") {
     const cancelled = await cancelDeclinedIntent(deps, open); const w = await deps.store.updatePaymentIfUnchanged(open.id, open, { state: "failed", failureReason: r.reason, intentState: cancelled ? "canceled" : (r.value?.state ?? open.intentState), providerCancelOwed: !cancelled, updatedAt: now });
     if (!w.ok) return READ_FAILED();
-    const s = await deps.store.setBookingPaymentStatus(open.bookingId, "failed", loaded.booking.paymentStatus);
-    if (!s.ok) return READ_FAILED();
+    if (!(await declined()).ok) return READ_FAILED();
     return declineOutcome(open.id, cancelled);
   }
   if (r.retriable) return awaitingReconciliation(open.id);
@@ -491,7 +513,7 @@ const cancelDeclinedIntent = async (deps: PaymentSliceDeps, p: Pick<BookingPayme
  * End every attempt that is over here and still open at the provider; a refusal while one is, else null. That is an owed
  * cancellation, and a failed attempt recorded before one was owed for it (webhookProcessor.ts).
  */
-async function settleOwedCancels(deps: PaymentSliceDeps, payments: readonly BookingPaymentRecord[]): Promise<SliceOutcome | null> {
+export async function settleOwedCancels(deps: PaymentSliceDeps, payments: readonly BookingPaymentRecord[]): Promise<SliceOutcome | null> {
   for (const read of payments) {
     if (!read.providerCancelOwed && !(read.state === "failed" && mayStillBeTaken(read))) continue;
     const p = await withIntent(deps, read);

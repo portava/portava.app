@@ -5,7 +5,9 @@
 -- Buddy booking. It records a material change, who is answerable for it, the price before and after,
 -- one deadline that later changes cannot extend, the traveller's answer or the expiry, and the cause when
 -- the booking is cancelled because of it. It stands on its own and changes no installed function or
--- table. It adds one trigger to rent_buddy_bookings, which only writes this file's own records.
+-- table. It adds two triggers to rent_buddy_bookings. One only writes this file's own records when the
+-- traveller cancels. The other refuses the start of a service while a change still waits for its
+-- answer; it refuses nothing for a booking without an open change.
 --
 -- What it is not: it writes no payment, refund, journal or report row and calls no provider. The
 -- payment owners read public.rab_material_change_refund_basis and decide the money. It does not change
@@ -38,6 +40,14 @@
 --     the price of the service: no tip, no tax and no payer fee are in it or in the differences.
 --   * A higher price is collected only after the traveller accepted it. This file records the
 --     acceptance and the additional amount, and collects nothing.
+--   * The agreed price is kept apart from its payment (owner, 2026-12-22). This file holds the agreed
+--     prices only: the first one, each decision, which decision set the price last and which ones it
+--     replaced. It stores no payment status and works out nothing that is outstanding: that is
+--     Finance's answer, and bookingMaterialChangeFinanceLinkProposal.sql reads it. The two price
+--     differences are differences of agreed prices. An agreed higher price may not have been paid,
+--     so a difference is not money to give back until Finance says so.
+--   * An acceptance names the step the traveller saw. If the terms moved since, it is refused.
+--   * A service cannot start while a change waits for its answer.
 --   * The deadline is set when the window opens, capped by the start of the service. Later changes in
 --     the same window never move it later, whoever makes them. The start is the booking's own instant
 --     where it has one. An ordinary booking stores a local date and time without a zone: the caller
@@ -226,6 +236,26 @@ CREATE TRIGGER zz_rab_material_change_on_cancel AFTER UPDATE OF status ON public
  FOR EACH ROW WHEN (NEW.status='cancelled_by_traveler' AND OLD.status IN ('confirmed','scheduled'))
  EXECUTE FUNCTION public.rab_material_change_on_cancel();
 
+-- Why a service cannot start, or empty. Here: a change still waits for the traveller's answer. The
+-- deadline of a window is capped by the start, so a window met at the start has run out and the sweep
+-- cancels the booking. bookingMaterialChangeFinanceLinkProposal.sql replaces this body to add the
+-- payment that Finance reports as outstanding. A no-show is not a start and is not refused.
+CREATE FUNCTION public.rab_material_change_start_block(p_booking uuid) RETURNS text
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $block$
+ SELECT CASE WHEN EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome='open') THEN 'reconfirmation_open' END
+$block$;
+CREATE FUNCTION public.rab_material_change_start_gate() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $gate$
+DECLARE why text:=public.rab_material_change_start_block(NEW.id);
+BEGIN
+ IF why IS NOT NULL THEN RAISE EXCEPTION 'booking_start_blocked' USING DETAIL=why; END IF;
+ RETURN NEW;
+END $gate$;
+REVOKE ALL ON FUNCTION public.rab_material_change_start_gate() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER zz_rab_material_change_start_gate BEFORE UPDATE OF status ON public.rent_buddy_bookings
+ FOR EACH ROW WHEN (OLD.status IN ('confirmed','scheduled') AND NEW.status::text IN ('in_progress','completed','completed_pending_traveler_confirmation'))
+ EXECUTE FUNCTION public.rab_material_change_start_gate();
+
 -- Records a change of terms. p_window_seconds is the reconfirmation length the caller's policy gives; it
 -- only matters for the change that opens a window. p_agreed_by is the Buddy's user who agreed: required
 -- for a change the traveller asked for and for a lower price from the platform, ignored otherwise.
@@ -321,8 +351,9 @@ BEGIN
  SELECT * INTO c FROM public.rab_material_changes
    WHERE booking_id=p_booking AND id=p_change AND outcome<>'applied' FOR UPDATE;
  IF NOT FOUND THEN RETURN '{"error":"no_open_change"}'; END IF;
+ IF p_step IS NULL THEN RETURN '{"error":"seen_step_required"}'; END IF;
  IF p_step IS DISTINCT FROM (SELECT max(step_no) FROM public.rab_material_change_steps WHERE change_id=c.id)
- THEN RETURN '{"error":"terms_changed"}'; END IF;
+ THEN RETURN public.rab_material_change_state(c.id)||'{"error":"terms_changed"}'; END IF;
  IF c.outcome<>'open' THEN RETURN public.rab_material_change_state(c.id)||'{"replayed":true}'; END IF;
  t:=clock_timestamp();
  IF t>=c.deadline THEN RETURN public.rab_material_change_close(c.id,'expired',NULL); END IF;
@@ -354,9 +385,11 @@ BEGIN
 END $due$;
 
 REVOKE ALL ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz),
-  public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due() FROM PUBLIC,anon,authenticated,service_role;
+  public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due(),
+  public.rab_material_change_start_block(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz),
-  public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due() TO service_role;
+  public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due(),
+  public.rab_material_change_start_block(uuid) TO service_role;
 
 -- What the payment owners read. Facts only: no amount to refund is worked out here beyond the two
 -- price differences, and nothing says whether money was taken. One row per change, so change_id can
@@ -365,6 +398,18 @@ GRANT EXECUTE ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boole
 -- seq rises with every record and orders a booking's decisions. decided_by is the traveller who
 -- answered; agreed_by is the Buddy's user who agreed, where that was required. The prices are what
 -- was agreed, absolute; whether an agreed higher price was paid is not known here.
+-- Added for the price history: price_role says, for a decision that changed the price, whether it is
+-- the one that set the price last (latest_price) or one that a later decision replaced (superseded,
+-- with replaced_by). It is read from the order of the decisions; no decided row is changed for it.
+-- An accepted change of other terms at the same price is not a price decision and replaces none.
+-- booking_original_minor is the price first agreed; change_reference the caller's reference of the
+-- last step.
+-- A window can hold several steps by different parties. initiator says who is answerable for the
+-- window. price_set_by says who made the step that set its final price, and agreed_by is the Buddy's
+-- user who agreed to that price, at that step or a later one at the same price. So a price the Buddy
+-- set in a window that the platform opened is shown as the Buddy's.
+-- decrease_minor and increase_minor are differences of agreed prices. They are not amounts to refund
+-- or to charge: those are Finance's.
 CREATE VIEW public.rab_material_change_refund_basis WITH (security_invoker=true) AS
  SELECT c.id AS change_id,c.seq,c.booking_id,
    -- What the decision means for money. Empty where it changes no price and cancels nothing, and for
@@ -374,7 +419,40 @@ CREATE VIEW public.rab_material_change_refund_basis WITH (security_invoker=true)
    c.outcome,c.initiator,c.cause,c.refund_scope,c.refund_reason,c.currency,
    c.original_minor,c.revised_minor,greatest(c.original_minor-c.revised_minor,0) AS decrease_minor,
    greatest(c.revised_minor-c.original_minor,0) AS increase_minor,c.decided_at,c.decided_by,c.booking_status_after,c.delivery,
-   (SELECT s.agreed_by FROM public.rab_material_change_steps s WHERE s.change_id=c.id ORDER BY s.step_no DESC LIMIT 1) AS agreed_by
- FROM public.rab_material_changes c WHERE c.outcome<>'open';
+   ps.agreed_by,ps.price_set_by,
+   CASE WHEN c.outcome IN ('accepted','applied') AND c.revised_minor<>c.original_minor THEN CASE WHEN nx.id IS NULL THEN 'latest_price' ELSE 'superseded' END END AS price_role,
+   nx.id AS replaced_by,
+   (SELECT f.original_minor FROM public.rab_material_changes f WHERE f.booking_id=c.booking_id ORDER BY f.seq LIMIT 1) AS booking_original_minor,
+   st.reference AS change_reference
+ FROM public.rab_material_changes c
+ LEFT JOIN LATERAL (SELECT s.reference FROM public.rab_material_change_steps s WHERE s.change_id=c.id ORDER BY s.step_no DESC LIMIT 1) st ON true
+ LEFT JOIN LATERAL (SELECT x.initiator AS price_set_by,
+     (SELECT s2.agreed_by FROM public.rab_material_change_steps s2 WHERE s2.change_id=c.id AND s2.step_no>=x.step_no AND s2.agreed_by IS NOT NULL
+       ORDER BY s2.step_no DESC LIMIT 1) AS agreed_by
+   FROM (SELECT s.step_no,s.initiator,s.revised_minor,lag(s.revised_minor) OVER (ORDER BY s.step_no) AS before FROM public.rab_material_change_steps s WHERE s.change_id=c.id) x
+   WHERE x.before IS DISTINCT FROM x.revised_minor ORDER BY x.step_no DESC LIMIT 1) ps ON true
+ LEFT JOIN LATERAL (SELECT m.id FROM public.rab_material_changes m WHERE m.booking_id=c.booking_id AND m.outcome IN ('accepted','applied')
+    AND m.revised_minor<>m.original_minor AND m.seq>c.seq ORDER BY m.seq LIMIT 1) nx ON c.outcome IN ('accepted','applied') AND c.revised_minor<>c.original_minor
+ WHERE c.outcome<>'open';
 REVOKE ALL ON public.rab_material_change_refund_basis FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON public.rab_material_change_refund_basis TO service_role;
+
+-- The agreed prices of a booking at a glance, for every booking with a record here:
+--   original_agreed_minor  the price first agreed
+--   latest_accepted_minor  the price agreed last: the last accepted or applied one, else the first
+--   price_change_id        the decision that set that price; empty while the first price stands
+--   proposed_minor ...     a price that waits for the traveller's answer, with its step and deadline
+--   superseded_prices      how many earlier price decisions it replaced
+-- Nothing here says what was paid. An agreed price is not a collected one.
+CREATE VIEW public.rab_material_change_price_state WITH (security_invoker=true) AS
+ SELECT f.booking_id,f.original_minor AS original_agreed_minor,coalesce(la.revised_minor,f.original_minor) AS latest_accepted_minor,
+   la.id AS price_change_id,op.id AS proposed_change_id,op.revised_minor AS proposed_minor,op.deadline AS proposed_deadline,
+   CASE WHEN op.id IS NOT NULL THEN (SELECT count(*)::int FROM public.rab_material_change_steps s WHERE s.change_id=op.id) END AS proposed_step,
+   (SELECT greatest(count(*)::int-1,0) FROM public.rab_material_changes m WHERE m.booking_id=f.booking_id AND m.outcome IN ('accepted','applied')
+      AND m.revised_minor<>m.original_minor) AS superseded_prices
+ FROM (SELECT DISTINCT ON (booking_id) booking_id,original_minor FROM public.rab_material_changes ORDER BY booking_id,seq) f
+ LEFT JOIN LATERAL (SELECT m.id,m.revised_minor FROM public.rab_material_changes m WHERE m.booking_id=f.booking_id AND m.outcome IN ('accepted','applied')
+    AND m.revised_minor<>m.original_minor ORDER BY m.seq DESC LIMIT 1) la ON true
+ LEFT JOIN public.rab_material_changes op ON op.booking_id=f.booking_id AND op.outcome='open';
+REVOKE ALL ON public.rab_material_change_price_state FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT ON public.rab_material_change_price_state TO service_role;
