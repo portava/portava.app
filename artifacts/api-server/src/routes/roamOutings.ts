@@ -569,7 +569,7 @@ router.post(
     const { key, ...terms } = parsed.data;
     respond(
       res,
-      await withdrawing(terms.action === "withdraw", () => ctx.client.rpc("roam_admission_command", {
+      await onceMoreAfterDeadlock(terms.action === "withdraw", () => ctx.client.rpc("roam_admission_command", {
         p_outing: ctx.id,
         p_actor: ctx.actor,
         p_key: key,
@@ -588,7 +588,8 @@ const draftTerms = {
 const tripAction = z.union([
   z.object({ action: z.literal("propose"), ...draftTerms }).strict(),
   z.object({ action: z.literal("replace_party"), previous: uuid, ...draftTerms }).strict(),
-  z.object({ action: z.literal("consent"), checkpoint: positive }).strict(),
+  // `cycle` is the approval cycle the member was shown. It names the coordinator they approved.
+  z.object({ action: z.literal("consent"), checkpoint: positive, cycle: uuid.optional() }).strict(),
   z.object({ action: z.enum(["read", "revoke", "submit"]) }).strict(),
 ]);
 router.post(
@@ -610,7 +611,7 @@ router.post(
     }
     respond(
       res,
-      await withdrawing(action === "revoke", () => ctx.client.rpc("roam_trip_action", {
+      await onceMoreAfterDeadlock(action === "revoke", () => ctx.client.rpc("roam_trip_action", {
         actor: ctx.actor,
         link_key: ctx.id,
         op: action,
@@ -995,11 +996,11 @@ router.post(
     const {mixed,...terms}=parsed.data;
     respond(
       res,
-      await ctx.client.rpc(mixed?"trail_enqueue_mixed":"roam_core_enqueue", {
+      await onceMoreAfterDeadlock(true, () => ctx.client.rpc(mixed?"trail_enqueue_mixed":"roam_core_enqueue", {
         actor: ctx.actor,
         link_key: ctx.id,
         terms,...(mixed?{p:mixed}:{}),
-      }),
+      })),
     );
   }),
 );
@@ -1283,9 +1284,11 @@ import { isExactObjectPath } from "../lib/mediaUrl.js";
 /**
  * PostgreSQL ends one of two calls that wait for each other (40P01) and rolls
  * it back. Nothing of it was stored, so a withdrawal is asked for once more
- * with the same key. Any other failure may have been stored: it is reported.
+ * with the same key, and so is a handover that met a coordinator change: the
+ * second answer is made on the permission as it then is. Any other failure may
+ * have been stored: it is reported.
  */
-async function withdrawing(withdrawal: boolean, call: () => PromiseLike<RpcResult>): Promise<RpcResult> {
+async function onceMoreAfterDeadlock(retry: boolean, call: () => PromiseLike<RpcResult>): Promise<RpcResult> {
   const first = await call();
-  return withdrawal && (first.error as { code?: unknown } | null)?.code === "40P01" ? call() : first;
+  return retry && (first.error as { code?: unknown } | null)?.code === "40P01" ? call() : first;
 }
