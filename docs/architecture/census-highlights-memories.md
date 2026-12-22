@@ -2920,7 +2920,7 @@ of §1's limbs are present. It is named because the first draft's grep would not
 and a reader checking that grep would have concluded the family had five members when it has six.
 
 **Family two: `user_stamps`, minted through
-`artifacts/api-server/src/services/passport/StampAwardEngine.ts:860#export async function awardStamp`.
+`artifacts/api-server/src/services/passport/StampAwardEngine.ts:861#export async function awardStamp`.
 NOT READ, AND THAT IS WHY NOTHING IN THIS SECTION MOVES FORWARD.** It is a criteria engine over
 `stamp_definitions`, reached from **more than fifteen** route call sites — the Trips, Events, Follows, Rent-a-Buddy,
 Hidden Gems, Safe Return, Stamps, Stamp Catalog and two Admin routers — and this section read
@@ -3631,7 +3631,7 @@ Nothing else outside this lane was touched. Every code edit is in
   fifteen §F.9 estimated, and the two in `POST /trips` award `first_trip_created` and
   `trip_planner` **at creation** with `city: destinationCity` attached. `awardStamp` takes no
   `verification_level` — that field belongs to `createStamp`, so §F's layover defect does not
-  transfer directly — but `artifacts/api-server/src/services/passport/StampAwardEngine.ts:538#stamp_type`
+  transfer directly — but `artifacts/api-server/src/services/passport/StampAwardEngine.ts:539#stamp_type`
   falls back to `"city"` for a definition that does not declare one, and whether
   `first_trip_created` declares one is a `stamp_definitions` ROW, not a line of code. **H4 is
   not moved and must not be**: this is two of twenty-eight call sites and one unanswered
@@ -8516,8 +8516,8 @@ On 2026-10-12 the owner answered §BD.7's four questions (OD-1012-STAMP-1..4, re
 ### §BG.2 What changed
 
 1. **One fail-closed classification.** `PRESENCE_STAMP_SLUGS` is 2970's presence-TRUE block verbatim, and `isPresenceStamp` is exact-match membership in it (`artifacts/api-server/src/services/passport/nonPresenceStampAwards.ts:88#export const PRESENCE_STAMP_SLUGS`, `artifacts/api-server/src/services/passport/nonPresenceStampAwards.ts:107#export function isPresenceStamp`). An unknown, newly seeded, mis-cased or padded slug is NOT presence. The engine does not read the column itself, because its definition select is on every award's critical path. A registered test pins the registry to the migration text, so the two cannot drift.
-2. **Engine-level place strip (BD-OD-2).** `_awardStampCore` drops `city`/`country`/`lat`/`lng` for a non-presence slug before the country is derived from the city (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:251#const evidencesPresence = isPresenceStamp(definitionSlug);`). The admin endpoint, the internal endpoint, the criteria engine and the route writers all pass through this one line. The achievement is still awarded, and it resolves the definition-scoped catalog entry.
-3. **No verified-travel trust credit (BD-OD-3).** `recordStampVerifiedTrustEvent` is called only for a presence stamp (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:826#if (evidencesPresence) void recordStampVerifiedTrustEvent`). Presence awards are unchanged: one `STAMP_VERIFIED` per stamp, and the self-reported refusal still lives in Trust's helper. The award result now carries `evidencesPresence` and `definitionName`.
+2. **Engine-level place strip (BD-OD-2).** `_awardStampCore` drops `city`/`country`/`lat`/`lng` for a non-presence slug before the country is derived from the city (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:252#const evidencesPresence = isPresenceStamp(definitionSlug);`). The admin endpoint, the internal endpoint, the criteria engine and the route writers all pass through this one line. The achievement is still awarded, and it resolves the definition-scoped catalog entry.
+3. **No verified-travel trust credit (BD-OD-3).** `recordStampVerifiedTrustEvent` is called only for a presence stamp (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:827#if (evidencesPresence) void recordStampVerifiedTrustEvent`). Presence awards are unchanged: one `STAMP_VERIFIED` per stamp, and the self-reported refusal still lives in Trust's helper. The award result now carries `evidencesPresence` and `definitionName`.
 4. **Wording (BD-OD-4).** The generic endpoints announce a non-presence stamp with its achievement copy ("planning your trip", "sharing a hidden gem", "your first postcard"), otherwise with its definition name, and never with the place they were handed (`artifacts/api-server/src/services/passport/nonPresenceStampAwards.ts:129#export function stampEarnedLocationText`, `artifacts/api-server/src/routes/adminStamps.ts:233#location: stampEarnedLocationText(`, `artifacts/api-server/src/routes/stamps.ts:816#location: stampEarnedLocationText(`). The template's no-location fallback used to say "a new destination" for social, event and buddy stamps. It now reads "You earned a new stamp" or "You earned N new stamps" (`artifacts/api-server/src/services/notifications/NotificationTemplateService.ts:491#You earned a new stamp`).
 5. **Historical repair (BD-OD-1).** This lane wrote a proposal only: `docs/ops/stamps-presence-historical-repair-proposal-20261012.md`. It covers the rows in scope (place residue on non-presence `user_stamps`, including the city-linked `catalog_id`, and `stamp_verified` trust events whose stamp is non-presence), read-only counting queries that have not been run, options P0–P2 and T0–T2, and rollback. Trust recalculation is explicitly not done.
 

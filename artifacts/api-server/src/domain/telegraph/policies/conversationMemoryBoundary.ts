@@ -939,6 +939,7 @@ export const CLIENT_SHARED_STORE_RE =
   /\bcreateContext\s*[<(]|\buseSyncExternalStore\s*[<(]|from\s+["'](?:zustand|jotai|valtio|mobx|redux|@reduxjs\/toolkit|react-redux|recoil)/;
 
 export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; readonly carries: string }[] = [
+  { file: "src/components/interaction/MenuFocusScope.tsx", carries: "Menu focus management tracks row IDs, their order, focus callbacks and a fallback ref. The scope moves keyboard or accessibility focus when a row disappears. It stores no conversation text or media." },
   { file: "src/features/eventMenu/EventMenuScrollView.tsx", carries: "The viewport context holds parent scroll host references to measure visible cards, with no message payload or history." },
   { file: "src/hooks/useHighlightRingState.ts", carries: "DmThreadAvatar passes the other member's user ID. The store publishes the Discovery epoch. The cache holds separately fetched highlights and viewed state and is cleared on scope changes. It receives no message content." },
   { file: "src/hooks/useMediaScopeKey.ts", carries: "The external store exposes the Discovery scope and a numeric credential refresh revision. Thread media uses this key to retire stale answers. No message text, attachment bytes, credentials or draft input enters the store." },
@@ -1060,6 +1061,7 @@ export interface ReviewedClientModuleState {
 }
 
 export const REVIEWED_CLIENT_MODULE_STATE: readonly ReviewedClientModuleState[] = [
+  { file: "src/components/TelegraphSuggestionTray.tsx", writers: ["clearTelegraphSuggestionsCache"], carries: "Clearing increments a numeric invalidation counter and removes the thread and owner-scoped cache keys. The counter receives no suggestion or message content." },
   { file: "src/services/discoveryBookmarks.ts", writers: ["getSavedListIds"], carries: "In-flight badge reads share an owner-scoped place ID to list ID index. Scope changes clear the reads. Conversation text never enters this index." },
   { file: "src/services/profile.ts", writers: ["subscribeOwnProfileChanges"], carries: "Only zero-argument notification callbacks enter ownProfileListeners. Persisted profile edits notify subscribers to re-read their own authenticated profile; the callback receives no profile or conversation content. Unsubscribe removes the callback." },
   { file: "src/hooks/usePostPlaybackLayer.ts", writers: ["enterPostPlaybackLayer"], carries: "The shared stack contains opaque layer symbols and notifies subscribers. Its writer pushes a symbol and returns a cleanup that removes it. It never stores media or message data." },

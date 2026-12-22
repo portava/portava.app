@@ -116,3 +116,11 @@ The local payment handoff at `24b6ea4f5` also requires a block on a second payme
 ## Mobile timing check
 
 The rehearsal [mobile job](https://github.com/portava/portava.app/actions/runs/51034622941/job/157573994209) failed its zero-skip gate. The two timing suites now check compiler behavior even in ordinary Jest. All 11 tests passed in each of four local configurations (ordinary Jest, compiler off, compiler on, and the Trip Detail opt-out). This verifies the assertions only. Phone performance and a full mobile CI run remain open.
+
+## Rehearsal results for 53adc4736
+
+All four database jobs in [run 51034622941](https://github.com/portava/portava.app/actions/runs/51034622941) passed the baseline restore, chain replay and database suites. The mobile job failed on two skipped checks. The [API job](https://github.com/portava/portava.app/actions/runs/51034622941/job/157573994044) reported six failures covering Safe Return timezone error reporting, the Layover query inventory, the server and two client conversation boundaries, and the original time of a retried help request. This rehearsal cannot establish the state of the hosted database or certify another commit.
+
+The [PostgreSQL 16 payment run on 33281c0fd](https://github.com/portava/portava.app/actions/runs/51036491004) passed its before, after and mixed worker checks. The separate local six-suite run on the proposed 4395 revision still needs investigation of V6. It passed alone and failed in the full run.
+
+For release `b570db444`, local notification checks passed 241 unit tests and database cases K1 through K4. K4 exercised the two-minute cutoff and the history of 201 failed rows before an accepted push. These checks used synthetic recipients and a local sink. An interrupted worker can still retry a safety alert if the provider accepted it before the worker could write the outcome. This follows decision G.
