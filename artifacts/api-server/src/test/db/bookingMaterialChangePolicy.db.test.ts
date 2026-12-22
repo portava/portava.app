@@ -1301,7 +1301,21 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.deepEqual([await records(t.a), (await c.figures(t.a)).force, await c.blocked(t.a)], [0, 4000, null]);
     assert.equal((await c.change(t.a, "buddy", 4000, `trail-terms-${t.op}`)).state, "open");
 
-    // A booking that becomes a coordinated one after a higher price was recorded: the price is not accepted, and the window stays to be declined or to run out.
+    // The case that can happen: a coordinated booking is linked to a Trail while a change to a lower price is open (35, with other terms).
+    // The acceptance is refused and the window stays. Once the Buddy steps back to the plan's 40, the other terms are accepted.
+    const linked = await c.confirmed({ coordinated: true });
+    assert.equal(await linked.a.charge(`paid-${linked.op}`), "charged");
+    assert.equal((await c.change(linked.a, "buddy", 3500, `lower-${linked.op}`)).state, "open");
+    await onTrail(linked.a);
+    const held = await c.answer(linked.a, linked.traveller, "accept");
+    assert.deepEqual([held.state, held.error, held.revised_minor, (await c.figures(linked.a)).force], ["open", "trail_booking_price_changed", 3500, 4000]);
+    assert.deepEqual(await c.change(linked.a, "buddy", 3800, `other-${linked.op}`, { other: false }), { error: "trail_booking_price_changed" });
+    const back = await c.change(linked.a, "buddy", 4000, `plan-${linked.op}`, { other: false });
+    assert.deepEqual([back.state, back.revised_minor, back.steps], ["open", 4000, 2]);
+    assert.equal((await c.answer(linked.a, linked.traveller, "accept")).state, "accepted");
+    assert.equal((await c.figures(linked.a)).force, 4000);
+
+    // Fixture only, a case the owner's functions cannot produce on a confirmed booking: one that becomes a coordinated one after a higher price was recorded: the price is not accepted, and the window stays to be declined or to run out.
     const late = await c.confirmed();
     assert.equal((await c.change(late.a, "buddy", 4500, `up-${late.op}`, { other: false })).state, "open");
     await w.root.all("SET session_replication_role=replica");
