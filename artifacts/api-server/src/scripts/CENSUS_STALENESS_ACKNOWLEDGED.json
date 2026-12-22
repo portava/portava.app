@@ -4641,7 +4641,7 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
-        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "29bcd38dc35563c195bb5d576b567d453a71e166",
+        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "31e003b5517d81c84ea9591c143e0337faa8b81c",
         "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "c19963ee63bb8c34a2b24d8c520a4f25a0559148",
         "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts": "bf99b2d8291f730667b67f3c2f45e360959a3c56",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyApiProcess.ts": "6d69419cee95b6bf74e8f46da7ad0d2b953bd146",
@@ -4960,7 +4960,8 @@
       "review20261221History": "DB fixtures select the expected migration history explicitly, including media grants and postconditions. New history selectors, historical Trail fixture and two retention suites only exercise disposable databases and do not change trip creation, membership or booking logic. The release-only fixture excludes the 53 pinned files by full name, retaining both release migrations numbered 4075 and 4076.",
       "review20261222Recognition": "Only synthetic test fixtures and disposable checks for published rates, referral taps and local recognition. These do not alter trip access.",
       "review20261222Trial": "Test-only change. The sequence contract checks 4079 through its retained reconciliation function. Neither booking state nor trip readers change.",
-      "review20261222Referral": "Rate fixtures use distinct service days. Referral tests require a recorded view before issuing a link. These synthetic checks do not change trip membership or its visibility."
+      "review20261222Referral": "Rate fixtures use distinct service days. Referral tests require a recorded view before issuing a link. These synthetic checks do not change trip membership or its visibility.",
+      "review20261222Cascade": "The interruption test accounts for 4087 clearing the paired author fields, 4072 guarding service role deletes and 4045 expiring photo metadata. The inventory assertions remain exact for each history."
     },
     {
       "census": "census-map.md",
