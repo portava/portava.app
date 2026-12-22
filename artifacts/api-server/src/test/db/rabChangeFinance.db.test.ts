@@ -192,6 +192,20 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.equal(await payout(b), 2700);
   });
 
+  it("a review settles the booking after a lower price: the server reads the fee of both, and each refund's own part", async () => {
+    const b = await paid("reviewed"), change = await opened(b, 3000);
+    await done(b);
+    await w.db.query("SET session_replication_role=replica");
+    try {
+      await w.db.query("INSERT INTO public.rab_segment_decisions(booking_id,decided_by,reference,due_minor,currency) VALUES($1,$2,'review',2000,'USD')", [b.booking, fin]);
+      await w.db.query("INSERT INTO public.rab_segment_correction_terms(booking_id,payment_id,actor,reference,delivered_ids,tax_credit_minor,commission_credit_minor) VALUES($1,$2,$3,'review','{}',200,150)", [b.booking, b.payment, fin]);
+    } finally { await w.db.query("SET session_replication_role=origin"); }
+    const read = await deps.store.findPaymentByIntent("stripe", await w.one<string>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]));
+    assert.deepEqual(read.ok && read.value?.refundAllocation, { taxCreditMinor: 200, commissionCreditMinor: 150, refundMinor: 2200, parts: [
+      { request: `rab-refund:${b.payment}:price_reduced:req:change/${change}`, refundMinor: 1100, taxCreditMinor: 100, commissionCreditMinor: 100 },
+      { request: `rab-refund:${b.payment}:support_decision:req:segment/${b.booking}`, refundMinor: 1100, taxCreditMinor: 100, commissionCreditMinor: 50 }] });
+  });
+
   it("other terms at the same price are no price decision: nothing is owed, and what was worked out stays as it is", async () => {
     const b = await paid("other_terms"), terms = async (minor: number) => assert.equal((await answered(b, await opened(b, minor, { otherTerms: true }), "accept"))["state"], "accepted");
     await terms(4000);
@@ -407,6 +421,30 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.deepEqual([await covers(fin, change, b.payment, !yes), await payout(b)], [{ refused: "carried_out_already" }, yes ? 2700 : 1800]);
   });
 
+  it("a part of the payment was lost in a dispute: nothing moves until Finance says that it was for the lower price, and then the Buddy is paid for that price", async () => {
+    const b = await paid("partly_lost"), change = await opened(b, 3000);
+    const { dispute, closes } = await f.disputed(b.payment, 1100);
+    assert.equal(await settle(b), "held:charge_disputed");
+    await closes("lost", 1);
+    await given(b);
+    assert.deepEqual([await settle(b), await workOut(b), await owes(b), await f.planning(2, [b.payment], deps), asked(b)], ["held:other_refund_on_charge", "held:other_refund_on_charge", "other_refund_on_charge", ["change_not_settled"], 0]);
+    const word = await covers(fin, change, b.payment, true);
+    await done(b);
+    assert.deepEqual([(await records(b)).map((x) => [x["refund"], x["covered"]]), await owes(b), asked(b), await payout(b)], [[[1100, word["decisionId"]]], [0, 0], 0, 2700]);
+    // Another word on that dispute ends the answer at once.
+    await w.db.query("UPDATE public.rent_buddy_booking_payments SET disputes=jsonb_set(disputes,ARRAY[$2,'reconcile'],(disputes->$2->'accepted')||'{\"state\":\"won\",\"reason\":\"outcome_changed\"}') WHERE id=$1", [b.payment, dispute]);
+    assert.deepEqual([await owes(b), await workOut(b)], ["out_of_date", "held:charge_disputed"]);
+  });
+
+  it("nobody decides about a booking of their own, neither what was delivered nor what other money was for", async () => {
+    const b = await paid("own_change"), change = await opened(b, 3000);
+    await w.db.query("INSERT INTO public.rab_finance_operators(user_id,granted_by) VALUES($1,'database owner')", [b.user]);
+    try {
+      const delivery = await w.one<Json>("SELECT public.rab_decide_delivery($1,$2,1000,'verified_time','case-7',false,$3)", [b.user, change, WHY]);
+      assert.deepEqual([await covers(b.user, change, b.payment, true), delivery], [{ refused: "own_booking" }, { refused: "own_booking" }]);
+    } finally { await w.db.query("DELETE FROM public.rab_finance_operators WHERE user_id=$1", [b.user]); }
+  });
+
   it("only what Finance said last is recorded, a covered change has no refund of its own, and there is nothing to say about a higher price", async () => {
     const b = await paid("cover_guards"), change = await opened(b, 3000), key = `rab-refund:${b.payment}:price_reduced:req:change/${change}`;
     const row = (coveredBy: string | null) => raised(w.db.query("SELECT public.rab_record_change_adjustments($1,$2,NULL)", [b.booking, JSON.stringify([{ changeId: change, paymentId: b.payment, request: key, reason: "price_reduced", initiator: "buddy", originalServiceMinor: 4000, previousServiceMinor: 4000,
@@ -473,8 +511,10 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     await opened(b, 3000);
     await given(b);
     assert.deepEqual(await f.planning(2, [b.payment], f.deps), [null]);
-    const planned = (await f.payoutOf(b.payment))!, requests = sim.requests.length, still = { state: "planned", amount: NET, payout_ref: null, failure_code: null };
-    for (let i = 0; i < 2; i++) assert.deepEqual([await mark(planned), await f.send(planned, f.deps), await f.payoutRow(planned)], ["finance_answer_required", "finance_answer_required", still], f.trouble());
+    const first = (await f.payoutOf(b.payment))!, requests = sim.requests.length;
+    assert.deepEqual([await mark(first), await f.send(first, f.deps), (await f.payoutRow(first))["state"], await f.payoutOf(b.payment)], ["finance_answer_required", "finance_answer_required", "carried_forward", null], f.trouble());
+    assert.deepEqual(await f.planning(2, [b.payment], f.deps), [null]);
+    const planned = (await f.payoutOf(b.payment))!;
     assert.equal(sim.requests.slice(requests).filter((r) => r.path === "/v1/payouts").length, 0);
     // An answer that is up to date and does not name the charge is no leave either.
     assert.deepEqual([await workOut(b), await owes(b), await mark(planned)], ["answered", [0, 1100], "finance_answer_required"]);
@@ -494,6 +534,20 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     // This server works it out anew before it sends the payout.
     await w.db.query("DELETE FROM public.rab_finance_answers WHERE booking_id=$1", [b.booking]);
     assert.deepEqual([await mark(next), await f.send(next, deps), await owes(b)], ["finance_answer_required", "requested", [0, 0]], f.trouble());
+  });
+
+  it("the taxes cannot be asked for, so nobody knows what a changed booking owes: that booking waits, and the Buddy is paid for the other one", async () => {
+    const b = await paid("one_waits");
+    await opened(b, 3000);
+    await done(b);
+    await given(b);
+    const other = await f.another(b, deps);
+    await given(other);
+    const down: PaymentSliceDeps = { ...deps, tax: { ...deps.tax, computeTax: async () => ({ status: "unavailable", reason: "tax_provider_down" }) as never } };
+    assert.deepEqual(await f.planning(2, [b.payment, other.payment], down), ["change_not_settled", null]);
+    const planned = (await f.payoutOf(other.payment))!;
+    assert.deepEqual([await f.payoutOf(b.payment), await f.send(planned, down), (await f.payoutRow(planned))["amount"]], [null, "requested", NET]);
+    assert.deepEqual([await f.planning(1, [b.payment], deps), (await f.payoutRow((await f.payoutOf(b.payment))!))["amount"]], [[null], 2700]);
   });
 
   it("a booking that never changed, and one whose request changed nothing, are paid out without an answer of Finance, whichever server sends it", async () => {

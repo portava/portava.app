@@ -150,9 +150,9 @@ export async function financeProposalWorld(proposals: readonly string[]) {
   async function again(b: Earned, more: { tipMinor?: number } = {}, by = deps): Promise<{ id: string; ref: string }> { const { id, ref, pays } = await attempt(b, more, by); await pays(); return { id, ref }; }
   const refund = (b: Earned, paymentId: string, amountMinor = 4400, by = deps) => requestBookingRefund(by, { bookingId: b.booking, paymentId, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor, requestKey: `back-${amountMinor}` });
   const refunded = async (b: Earned, paymentId: string, amountMinor = 4400, by = deps) => { const r = await refund(b, paymentId, amountMinor, by); assert.ok(r.httpStatus < 300, JSON.stringify(r.body)); await deliver(by); };
-  /** The payer disputes the payment. `closes`: Stripe closes the dispute, and says so. */
-  async function disputed(payment: string): Promise<{ dispute: string; closes: (status: "lost" | "won", after: number) => Promise<void> }> {
-    const dispute = sim.control.openDispute(await w.one<string>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [payment]));
+  /** The payer disputes the payment, all of it or this much. `closes`: Stripe closes the dispute, and says so. */
+  async function disputed(payment: string, amountMinor?: number): Promise<{ dispute: string; closes: (status: "lost" | "won", after: number) => Promise<void> }> {
+    const dispute = sim.control.openDispute(await w.one<string>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [payment]), amountMinor === undefined ? {} : { amountMinor });
     const deliveries = sim.control.deliveries(), opened = deliveries.map((d) => JSON.parse(d.rawBody) as Json).find((e) => e["type"] === "charge.dispute.created")!;
     for (const d of deliveries) assert.equal((await processPaymentWebhook(deps, d)).httpStatus, 200);
     return { dispute, closes: async (status, after) => {

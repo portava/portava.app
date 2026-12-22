@@ -213,6 +213,7 @@ BEGIN
    OR coalesce(length(btrim(p_reference)),0) NOT BETWEEN 1 AND 500 OR coalesce(length(btrim(p_reason)),0) NOT BETWEEN 5 AND 2000 THEN RETURN '{"refused":"invalid_request"}'; END IF;
  SELECT * INTO c FROM public.rab_material_changes WHERE id=p_change;
  IF NOT FOUND THEN RETURN '{"refused":"not_found"}'; END IF;
+ IF public.rab_own_booking(p_operator,c.booking_id) THEN RETURN '{"refused":"own_booking"}'; END IF;
  PERFORM FROM public.rent_buddy_bookings WHERE id=c.booking_id FOR UPDATE;
  -- Nothing was given where the service had not begun. Nobody knows, for example, when the time to answer ended with the start.
  -- Where the Buddy cancelled, everything goes back by the installed rule.
@@ -234,6 +235,7 @@ BEGIN
  IF p_covers IS NULL OR coalesce(length(btrim(p_reason)),0) NOT BETWEEN 5 AND 2000 THEN RETURN '{"refused":"invalid_request"}'; END IF;
  SELECT * INTO c FROM public.rab_material_changes WHERE id=p_change;
  IF NOT FOUND OR NOT EXISTS(SELECT FROM public.rent_buddy_booking_payments p WHERE p.id=p_payment AND p.booking_id=c.booking_id AND p.amount_captured_minor>0) THEN RETURN '{"refused":"not_found"}'; END IF;
+ IF public.rab_own_booking(p_operator,c.booking_id) THEN RETURN '{"refused":"own_booking"}'; END IF;
  PERFORM FROM public.rent_buddy_bookings WHERE id=c.booking_id FOR UPDATE;
  IF c.outcome NOT IN ('accepted','applied') OR c.revised_minor>=c.original_minor THEN RETURN '{"refused":"nothing_to_decide"}'; END IF;
  SELECT * INTO v FROM public.rab_refund_covers WHERE change_id=c.id AND payment_id=p_payment ORDER BY seq DESC LIMIT 1;
@@ -267,7 +269,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=o
   -- A booking that is cancelled the ordinary way has nothing more to pay, and one that is paid in cash is not paid here.
   'booking',(SELECT jsonb_build_array(b.status::text LIKE 'cancelled%',b.payment_mode) FROM public.rent_buddy_bookings b WHERE b.id=p_booking),
   'delivery',(SELECT max(d.seq) FROM public.rab_delivery_decisions d JOIN public.rab_material_changes c ON c.id=d.change_id WHERE c.booking_id=p_booking),
-  'payments',(SELECT coalesce(jsonb_agg(jsonb_build_array(p.id,p.state,p.amount_captured_minor,p.amount_refunded_minor,public.rab_duplicate_standing(p.id),public.rab_payment_slot(p)) ORDER BY p.id),'[]')
+  'payments',(SELECT coalesce(jsonb_agg(jsonb_build_array(p.id,p.state,p.amount_captured_minor,p.amount_refunded_minor,public.rab_duplicate_standing(p.id),public.rab_payment_slot(p),
+      -- A dispute that was lost took money as well, and how much of it.
+      (SELECT jsonb_agg(jsonb_build_array(x.key,x.value#>>'{accepted,state}',x.value#>>'{accepted,amountMinor}',x.value->'reconcile'='null'::jsonb) ORDER BY x.key) FROM jsonb_each(p.disputes) x)) ORDER BY p.id),'[]')
     FROM public.rent_buddy_booking_payments p WHERE p.booking_id=p_booking AND p.amount_captured_minor>0),
   'refunds',(SELECT coalesce(jsonb_agg(jsonb_build_array(f.id,f.state,f.amount_minor,f.not_repeated_by) ORDER BY f.id),'[]')
     FROM public.rent_buddy_payment_refunds f JOIN public.rent_buddy_booking_payments p ON p.id=f.booking_payment_id WHERE p.booking_id=p_booking AND p.amount_captured_minor>0))

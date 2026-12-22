@@ -472,11 +472,14 @@ export interface DeliveredPay {
 
 /**
  * What a declined or expired change gives back: whatever the booking took, a charge that nobody can explain included, and
- * one that goes through later as well. Only one that Finance settled is left out: its money is gone. Where the service had begun, or nobody knows, only after Finance decided what was delivered: the
- * traveller gets everything all the same, but the Buddy is paid for that part. Null: no change cancelled this booking.
+ * one that goes through later as well. One that Finance settled is left out: its money is gone. So is one that it would have
+ * to decide again while all its money is with the traveller (`closed`): whatever is decided, nothing more goes back on it,
+ * and the others do not wait for that. Where the service had begun, or nobody knows, only after Finance decided what was
+ * delivered: the traveller gets everything all the same, but the Buddy is paid for that part. Null: no change cancelled
+ * this booking.
  */
-export function planCancellation(input: ChangeInput & { readonly recorded: readonly AdjustmentPart[]; readonly delivery: DeliveryDecision | null }): Checked<CancellationPlan | null> {
-  const { delivery } = input, taken = counting(input.charges, input.settled);
+export function planCancellation(all: ChangeInput & { readonly recorded: readonly AdjustmentPart[]; readonly delivery: DeliveryDecision | null; readonly closed: readonly string[] }): Checked<CancellationPlan | null> {
+  const input = { ...all, settled: [...all.settled, ...all.closed], reopened: all.reopened.filter((id) => !all.closed.includes(id)) }, { delivery } = input, taken = counting(input.charges, input.settled);
   // Only the cancellation has to hold. What is wrong with an earlier change of the price makes no difference to a full refund.
   const read = readInstructions(input.instructions.filter((i) => i.kind === "cancelled"), input.bookingId, taken[0]?.amount.currency ?? null);
   if (!read.ok) return read;
@@ -504,15 +507,18 @@ export function planCancellation(input: ChangeInput & { readonly recorded: reado
   }
   if (!delivery || delivery.changeId !== change.changeId) return held("delivery_review_required", `${change.changeId}: the service had begun, and Finance has not decided what was delivered`);
   if (delivery.conductReview) return held("conduct_review", `${change.changeId}: the Buddy's conduct is under review`);
+  const delivered = delivery.deliveredServiceMinor;
+  if (!money(delivered) || !delivery.reference.trim()) return held("instruction_invalid", `${change.changeId}: the delivered part is not an amount with a reference`);
+  // Then the Buddy is paid nothing, whatever the price was: neither an earlier change of it nor a dispute makes a difference.
+  if (delivered === 0) return fine({ ...done, compensation: null });
   const walked = walkPrices(input);
   if (!walked.ok) return walked;
   if (walked.value === null) return fine({ ...done, compensation: null });
   const lost = disputeHolds(walked.value.bands.filter((b) => inDispute(b.charge)).map((b) => b.charge.id));
   if (lost) return lost;
-  const { priceMinor, bands } = walked.value, delivered = delivery.deliveredServiceMinor;
-  if (!money(delivered) || delivered > priceMinor || !delivery.reference.trim()) return held("instruction_invalid", `${change.changeId}: the delivered part does not fit the price in force`);
-  if (delivered === priceMinor && delivered > 0) return held("delivered_in_full", `${change.changeId}: all of the service was delivered`);
-  if (delivered === 0) return fine({ ...done, compensation: null });
+  const { priceMinor, bands } = walked.value;
+  if (delivered > priceMinor) return held("instruction_invalid", `${change.changeId}: the delivered part does not fit the price in force`);
+  if (delivered === priceMinor) return held("delivered_in_full", `${change.changeId}: all of the service was delivered`);
   const bps = bands[0]!.charge.commissionBps;
   if (bands.some((b) => b.charge.commissionBps !== bps)) return held("charge_terms_differ", "the charges of this booking have different commission rates");
   const commission = commissionMinor(delivered, bps);
@@ -548,5 +554,23 @@ export function allocationOf(parts: readonly (AdjustmentPart & { readonly reques
   return {
     taxCreditMinor: sum((p) => p.platformTaxMinor), commissionCreditMinor: sum((p) => p.commissionMinor), refundMinor: sum((p) => p.refundMinor),
     parts: own.map((p) => ({ request: p.request, refundMinor: p.refundMinor, taxCreditMinor: p.platformTaxMinor, commissionCreditMinor: p.commissionMinor })),
+  };
+}
+
+/**
+ * The same beside a reviewed settlement (4317), which has an allocation of its own on the charge. A review works from the
+ * charge as it was made, so what it gives back holds what the lower prices gave back before it. Its own refund carries only
+ * the rest, under the review's key, and the fee is given back once. Where less is left than the prices have given back
+ * already, the review adds nothing.
+ */
+export function agreedAllocation(recorded: Parameters<typeof allocationOf>[0], p: Pick<BookingPaymentRecord, "id" | "bookingId" | "refundAllocation">): BookingPaymentRecord["refundAllocation"] {
+  const prices = allocationOf(recorded, p.id), review = p.refundAllocation;
+  if (!prices?.parts || review?.refundMinor === undefined) return prices ?? review;
+  const less = (f: (a: AdjustmentPart) => number) => recorded.reduce((n, a) => n + (a.paymentId === p.id ? f(a) : 0), 0);
+  const rest = { refundMinor: review.refundMinor - less((a) => a.refundMinor), taxCreditMinor: review.taxCreditMinor - less((a) => a.platformTaxMinor), commissionCreditMinor: review.commissionCreditMinor - less((a) => a.commissionMinor) };
+  if (rest.refundMinor <= 0 || rest.taxCreditMinor < 0 || rest.commissionCreditMinor < 0) return prices;
+  return {
+    taxCreditMinor: prices.taxCreditMinor + rest.taxCreditMinor, commissionCreditMinor: prices.commissionCreditMinor + rest.commissionCreditMinor, refundMinor: prices.refundMinor! + rest.refundMinor,
+    parts: [...prices.parts, { request: `rab-refund:${p.id}:support_decision:req:segment/${p.bookingId}`, ...rest }],
   };
 }

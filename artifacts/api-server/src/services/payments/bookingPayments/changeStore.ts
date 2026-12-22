@@ -9,7 +9,7 @@
  * server that did without them would answer "unreadable", which holds everything.
  */
 import type { AdjustmentInstruction, DeliveryDecision } from "./changeAccounting.js";
-import { allocationOf } from "./changeAccounting.js";
+import { agreedAllocation } from "./changeAccounting.js";
 import type { ObligationRecords } from "./changeObligation.js";
 import type { AdjustmentRecord, ChangeRecords, CompensationRecord, RefundCover } from "./changeRecords.js";
 import type { DuplicateDecision, DuplicateDecisions } from "./duplicateDecisions.js";
@@ -64,6 +64,7 @@ const toAdjustment = (r: Row): AdjustmentRecord => ({
 const toDecision = (r: Row): DuplicateDecision => ({
   id: text(r["id"]), paymentId: text(r["payment_id"]), outcome: r["kind"] === "duplicate_returned" ? "returned" : "replacement", replacesId: (r["replaces_id"] ?? null) as string | null,
   lost: ((r["evidence"] as { lost: Row[] }).lost).map((l) => ({ disputeRef: text(l["disputeRef"]), amountMinor: minor(l["amountMinor"]), updatedAt: text(l["updatedAt"]) })),
+  stays: ((r["evidence"] as { stays?: unknown[] }).stays ?? []).map(text),
 });
 
 type Answer = { data: unknown; error: { code?: string; message?: string } | null };
@@ -158,7 +159,7 @@ export function supabaseObligations(sc: any): ObligationRecords {
   };
 }
 
-/** The store with what Finance recorded beside a payment, where the journal and the fee rules read it, as it already does for a reviewed settlement. */
+/** The store with what Finance recorded beside a payment, where the journal and the fee rules read it, as it already does for a reviewed settlement. One that has both keeps both. */
 export function withAgreedChanges(store: BookingPaymentStore, changes: Pick<ChangeRecords, "listAdjustments">): BookingPaymentStore {
   return {
     ...store,
@@ -167,7 +168,7 @@ export function withAgreedChanges(store: BookingPaymentStore, changes: Pick<Chan
       if (!read.ok || read.value === null) return read;
       const recorded = await changes.listAdjustments(read.value.bookingId);
       if (!recorded.ok) return recorded;
-      const refundAllocation = allocationOf(recorded.value, read.value.id);
+      const refundAllocation = agreedAllocation(recorded.value, read.value);
       return refundAllocation ? readOk({ ...read.value, refundAllocation }) : read;
     },
   };

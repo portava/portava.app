@@ -8,9 +8,10 @@ import assert from "node:assert/strict";
 import { createFakeTaxProvider, type TaxProvider } from "../services/payments/TaxProvider.js";
 import { quoteBookingCharge } from "../services/payments/bookingPayments/bookingQuote.js";
 import {
-  allocationOf, bothAgreed, notYetRecorded, planCancellation, planDeliveredPayPosting, planPriceChanges, priceRefundKey, supplementsOf, waitsByItself,
+  agreedAllocation, allocationOf, bothAgreed, notYetRecorded, planCancellation, planDeliveredPayPosting, planPriceChanges, priceRefundKey, supplementsOf, waitsByItself,
   type AdjustmentInstruction, type AdjustmentPart, type ChargeForChange, type ChangeInput, type DeliveryDecision, type SupplementLink,
 } from "../services/payments/bookingPayments/changeAccounting.js";
+import type { BookingPaymentRecord } from "../services/payments/bookingPayments/model.js";
 
 const LOCAL = { NODE_TEST_CONTEXT: "child-v8" } as unknown as NodeJS.ProcessEnv;
 const BOOKING = "booking-1";
@@ -336,7 +337,7 @@ describe("what does not add up is held", () => {
 
 describe("a change that the traveller declined, or did not answer in time", () => {
   const cancelled = (charges: readonly ChargeForChange[], list: readonly AdjustmentInstruction[], over: { recorded?: readonly AdjustmentPart[]; delivery?: DeliveryDecision | null; links?: SupplementLink[]; open?: boolean } = {}) =>
-    planCancellation({ ...input(charges, list, over.links), open: over.open ?? false, recorded: over.recorded ?? [], delivery: over.delivery ?? null });
+    planCancellation({ ...input(charges, list, over.links), open: over.open ?? false, recorded: over.recorded ?? [], delivery: over.delivery ?? null, closed: [] });
   const ALL = { serviceMinor: 4000, taxMinor: 400, tipMinor: 500, refundMinor: 4900, commissionMinor: 400, platformTaxMinor: 400 };
 
   it("both give everything back, the tip and the tax too, at Portava's and the Buddy's cost alike", async () => {
@@ -434,6 +435,14 @@ describe("a change that the traveller declined, or did not answer in time", () =
       ], ["delivered_in_full", "conduct_review", "instruction_invalid"]);
     });
 
+    it("nothing was delivered: what is unclear about the price, or in dispute on another charge, keeps nothing back", async () => {
+      const c = [await charge(4000), await charge(1000, { id: "second", attemptNo: 2, state: "disputed" })], nothing = decided({ changeId: "c2", deliveredServiceMinor: 0 });
+      const p = cancelled(c, [change(4000, 5000, { revision: 1 }), cancel(5000, { revision: 2, delivery: "started" })], { delivery: nothing, links: [{ paymentId: "second", changeId: "c1", agreedAt: at(2) }] });
+      assert.deepEqual(p.ok && p.value && [p.value.parts.map((x) => x.paymentId), p.value.disputed, p.value.compensation], [["first"], ["second"], null]);
+      const gap = cancelled([await charge(4000)], [change(3900, 3000, { revision: 1 }), cancel(3000, { revision: 2, delivery: "started" })], { delivery: nothing });
+      assert.deepEqual(gap.ok && gap.value && [gap.value.parts.length, gap.value.compensation], [1, null], "nor does a price that nobody can follow");
+    });
+
     it("a dispute decides about a charge that the pay would come from: the pay waits for a person", async () => {
       assert.equal(why(cancelled([await charge(4000, { state: "disputed" })], [began], { delivery: decided() })), "charge_disputed");
     });
@@ -448,4 +457,15 @@ it("the fee that belongs to several changes is their sum, and each keeps its own
   ] });
   assert.equal(allocationOf(rows, "other"), undefined);
   assert.deepEqual([allocationOf([{ ...rows[0]!, coveredBy: "decision-1" }, rows[1]!], "first")?.parts?.map((p) => p.request), allocationOf(rows.map((r) => ({ ...r, coveredBy: "decision-1" })), "first")], [[rows[1]!.request], undefined]);
+});
+
+it("a reviewed settlement works from the charge as it was made: beside lower prices its own refund carries the rest of the fee, and where it gives back less than they did it adds nothing", async () => {
+  const got = await parts([await charge(4000)], [change(4000, 3000, { revision: 1 })]), rows = got.map((p) => ({ ...p, request: priceRefundKey(p.paymentId, p.changeId) }));
+  const beside = (refundAllocation: BookingPaymentRecord["refundAllocation"], recorded: Parameters<typeof agreedAllocation>[0] = rows) => agreedAllocation(recorded, { id: "first", bookingId: BOOKING, ...(refundAllocation && { refundAllocation }) });
+  const review = { taxCreditMinor: 200, commissionCreditMinor: 150, refundMinor: 2200 }, prices = allocationOf(rows, "first")!;
+  assert.deepEqual(beside(review), { ...review, parts: [...prices.parts!, { request: `rab-refund:first:support_decision:req:segment/${BOOKING}`, refundMinor: 1100, taxCreditMinor: 100, commissionCreditMinor: 50 }] });
+  assert.deepEqual([beside(undefined), beside(review, []), beside(undefined, [])], [prices, review, undefined], "one alone stays as it is");
+  assert.deepEqual([beside({ ...review, refundMinor: 1100 }), beside({ ...review, taxCreditMinor: 99 }), beside({ ...review, commissionCreditMinor: 99 }), beside({ taxCreditMinor: 200, commissionCreditMinor: 150 })], [prices, prices, prices, prices]);
+  // Other money covered the lower price, so it has no refund and no fee of its own. The review gives back the rest all the same.
+  assert.deepEqual(beside(review, rows.map((r) => ({ ...r, coveredBy: "decision-1" }))), review);
 });

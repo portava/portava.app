@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { logger } from "../../../lib/logger.js";
 import { disputeHolds, notYetRecorded, planCancellation, planPriceChanges, priceRefundKey, priceRefundRequest, type AdjustmentPart, type Held } from "./changeAccounting.js";
 import { workOutObligation } from "./changeObligation.js";
-import { chargeClosed, OTHER_REFUND, partStandings, readChanges, waitsByItself, type AdjustmentRecord, type ChangeView, type CompensationRecord } from "./changeRecords.js";
+import { chargeClosed, leftToDispute, partStandings, readChanges, waitsByItself, type AdjustmentRecord, type ChangeView, type CompensationRecord } from "./changeRecords.js";
 import type { PaymentSliceDeps, SliceOutcome } from "./deps.js";
 import { requestBookingRefund } from "./refunds.js";
 
@@ -75,7 +75,8 @@ export async function settleBookingChanges(deps: PaymentSliceDeps, bookingId: st
       }
       if (stopped.length > 0) return worst(stopped);
       if (left.length > 0 || view.open) return waiting("refund_on_its_way");
-      const lost = disputeHolds(disputed);
+      // Nothing is left to say about one whose money is all with the traveller.
+      const lost = disputeHolds(disputed.filter((id) => !chargeClosed(view.charges.find((c) => c.id === id)!, view)));
       if (lost) return forAPerson(lost);
       return { state: "settled", compensation: pay ?? known.value };
     }
@@ -90,9 +91,9 @@ export async function settleBookingChanges(deps: PaymentSliceDeps, bookingId: st
     const stopped = new Map<string, ChangeSettlement>(), next: AdjustmentPart[] = [], covered = new Set<AdjustmentPart>();
     for (const [p, standing] of partStandings(parts, view)) {
       if (stopped.has(p.paymentId) || standing === "done") continue;
-      const dispute = disputeHolds(plan.value.disputed.filter((id) => id === p.paymentId));
+      const dispute = disputeHolds(plan.value.disputed.filter((id) => id === p.paymentId && leftToDispute(id, standing, view)));
       if (dispute) stopped.set(p.paymentId, forAPerson(dispute));
-      else if (standing === "unclear") stopped.set(p.paymentId, forAPerson(OTHER_REFUND(p)));
+      else if (typeof standing !== "string") stopped.set(p.paymentId, forAPerson(standing));
       else if (standing === "goes_with_all") stopped.set(p.paymentId, waiting("refund_on_its_way"));
       else { next.push(p); if (standing === "covered") covered.add(p); }
     }

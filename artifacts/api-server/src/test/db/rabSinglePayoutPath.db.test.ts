@@ -1308,7 +1308,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     assert.deepEqual([await planning(1, b.payment, late.id), await named(b.booking), await named(late.id), await heldBy(b)], [["booking_paid_twice", null], [], ["second_payment_unresolved"], null], "the refund alone settles nothing");
     // The decision has no table yet: this is what Finance would have written.
     const before = deps;
-    deps = { ...before, duplicates: { forBooking: async (id) => ({ ok: true, value: id === b.booking ? [{ id: randomUUID(), paymentId: late.id, outcome: "returned", replacesId: null, lost: [] }] : [] }) } };
+    deps = { ...before, duplicates: { forBooking: async (id) => ({ ok: true, value: id === b.booking ? [{ id: randomUUID(), paymentId: late.id, outcome: "returned", replacesId: null, lost: [], stays: [b.payment] }] : [] }) } };
     assert.deepEqual(await planning(1, b.payment, late.id), [null, null]);
     const once = (await heldBy(b))!;
     assert.deepEqual([(await row(once))["amount"], (await send(once))["result"]], [NET, "requested"]);
@@ -1334,7 +1334,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     const read = await deps.store.readDisputeEvidence(b.payment); assert.ok(read.ok);
     const lost = Object.entries(read.value).flatMap(([disputeRef, { accepted }]) => (accepted?.state === "lost" ? [{ disputeRef, amountMinor: accepted.amountMinor, updatedAt: accepted.updatedAt }] : []));
     assert.deepEqual(lost.map((l) => [l.disputeRef, l.amountMinor]), [[dispute, 4400]]);
-    deps = { ...deps, duplicates: { forBooking: async (id) => ({ ok: true, value: id === b.booking ? [{ id: randomUUID(), paymentId: second, outcome: "replacement", replacesId: b.payment, lost }] : [] }) } };
+    deps = { ...deps, duplicates: { forBooking: async (id) => ({ ok: true, value: id === b.booking ? [{ id: randomUUID(), paymentId: second, outcome: "replacement", replacesId: b.payment, lost, stays: [second] }] : [] }) } };
   }
 
   it("a payment lost in a dispute and paid again: the second one is paid out once Finance approved it in its place, and the case is Finance's again when the dispute turns", async () => {

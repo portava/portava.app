@@ -1788,7 +1788,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
   /** What Finance decided about the second payments of the booking, each time with the lost disputes as they stand now. */
   const decided = (...list: Array<[paymentId: string, outcome: "returned" | "replacement", replacesId?: string]>) => {
     const value = list.map(([paymentId, outcome, replacesId], n): DuplicateDecision => ({
-      id: `d${n}`, paymentId, outcome, replacesId: replacesId ?? null,
+      id: `d${n}`, paymentId, outcome, replacesId: replacesId ?? null, stays: replacesId ? [paymentId] : [...w.store.payments.values()].filter((o) => o.bookingId === BOOKING && o.id !== paymentId).map((o) => o.id),
       lost: Object.entries(w.store.disputeEvidence.get(replacesId ?? paymentId) ?? {}).flatMap(([disputeRef, { accepted }]) => (accepted?.state === "lost" ? [{ disputeRef, amountMinor: accepted.amountMinor, updatedAt: accepted.updatedAt }] : [])),
     }));
     w.deps = { ...w.deps, duplicates: { forBooking: async (id) => ({ ok: true, value: id !== BOOKING ? [] : value }) } };
@@ -1911,7 +1911,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
 
   it("a decision about a refund says nothing about a dispute that was lost later, and one dispute does not count twice", async () => {
     const first = await firstLost(2200), of = w.store.payments.get(first)!, lost = { disputeRef: "dp_first", amountMinor: 2200, updatedAt: w.clock.now.toISOString() };
-    const by = (list: DuplicateDecision["lost"]) => { w.deps = { ...w.deps, duplicates: { forBooking: async () => ({ ok: true, value: [{ id: "d", paymentId: "late", outcome: "replacement", replacesId: first, lost: list }] }) } }; };
+    const by = (list: DuplicateDecision["lost"]) => { w.deps = { ...w.deps, duplicates: { forBooking: async () => ({ ok: true, value: [{ id: "d", paymentId: "late", outcome: "replacement", replacesId: first, lost: list, stays: ["late"] }] }) } }; };
     by([lost, lost]);
     assert.equal(await secondWaits(), "booking_paid_twice", "half of the money, named twice");
     w.store.payments.set(first, { ...of, amountRefundedMinor: 2200 });

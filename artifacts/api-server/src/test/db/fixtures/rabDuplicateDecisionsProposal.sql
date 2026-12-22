@@ -9,7 +9,8 @@
 --     the same question is asked every time (rab_duplicate_decision_stands; duplicateDecisions.ts is the same rule).
 --   * The payment that pays for the booking is never "one too many" beside a mere second payment. That one takes its place, or
 --     nothing would be left that the booking was paid with.
---   * What the Buddy owes for a payment that counts for nothing is written off only as far as the other one does not pay for it.
+--   * What the Buddy owes for a payment that counts for nothing is not written off while the other one may still pay for it.
+--   * Nobody decides about a booking of their own.
 --   * A lost dispute that is won after all gives the Buddy nothing by itself once the other payment has been paid out.
 --   * Both payments, their class and every earlier decision stay as they are.
 BEGIN;
@@ -76,11 +77,15 @@ $$;
 
 -- Does this payment count for nothing?  undecided: Finance said nothing.  settled: yes.  reopened: Finance said so, and it is
 -- not so, or not any more, so it has to look again. A replacement is over once the payment that took the place was returned
--- itself: then the payment it stood for counts again.
+-- itself: then the payment it stood for counts again. And a decision that does not hold any more is over once Finance has
+-- decided later that this very payment is the one that stays, and that holds.
 CREATE FUNCTION public.rab_duplicate_standing(p_payment uuid) RETURNS text
 LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
- SELECT CASE WHEN count(*)=0 THEN 'undecided' WHEN bool_or(public.rab_duplicate_decision_stands(d)) THEN 'settled' ELSE 'reopened' END
-  FROM public.rab_finance_decisions d WHERE d.kind='duplicate_returned' AND d.payment_id=p_payment OR d.kind='duplicate_replacement' AND d.replaces_id=p_payment AND NOT public.rab_duplicate_returned(d.payment_id)
+ SELECT CASE WHEN bool_or(x.stands) THEN 'settled' WHEN bool_or(NOT EXISTS(SELECT FROM public.rab_finance_decisions n JOIN public.rent_buddy_booking_payments o ON o.id=n.payment_id
+    WHERE o.booking_id=(SELECT g.booking_id FROM public.rent_buddy_booking_payments g WHERE g.id=p_payment) AND n.kind IN ('duplicate_returned','duplicate_replacement')
+     AND (n.recorded_at,n.id)>(x.recorded_at,x.id) AND n.evidence->'stays'=jsonb_build_array(p_payment) AND public.rab_duplicate_decision_stands(n))) THEN 'reopened' ELSE 'undecided' END
+  FROM (SELECT d.id,d.recorded_at,public.rab_duplicate_decision_stands(d) AS stands FROM public.rab_finance_decisions d
+   WHERE d.kind='duplicate_returned' AND d.payment_id=p_payment OR d.kind='duplicate_replacement' AND d.replaces_id=p_payment AND NOT public.rab_duplicate_returned(d.payment_id)) x
 $$;
 
 -- What the capture side and the booking side may ask: what was decided about this payment, and still stands. Null otherwise.
@@ -100,12 +105,13 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
  SELECT CASE WHEN c.class IS NULL OR c.class IN ('original','supplementary') OR c.class='duplicate' AND public.rab_finance_duplicate_decision(p.id)->>'outcome'='replacement' THEN coalesce(c.charge,'booking') END
   FROM (SELECT to_jsonb(p)->>'capture_class' AS class,to_jsonb(p)->>'supplementary_charge_id' AS charge) c
 $$;
--- Two payments took money, neither counts for nothing by Finance's decision, and they do not each pay for something else.
+-- Two payments took money, neither counts for nothing by Finance's decision, and they do not each pay for something else. Or
+-- Finance decided about one, and has to decide again.
 CREATE FUNCTION public.rab_second_payment_waits(p_booking uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
- WITH took AS MATERIALIZED (SELECT p.id,public.rab_payment_slot(p) AS slot FROM public.rent_buddy_booking_payments p
-   WHERE p.booking_id=p_booking AND p.amount_captured_minor>0 AND public.rab_duplicate_standing(p.id)<>'settled')
- SELECT EXISTS(SELECT FROM took a JOIN took b ON a.id<b.id WHERE NOT coalesce(a.slot<>b.slot,false))
+ WITH took AS MATERIALIZED (SELECT p.id,public.rab_payment_slot(p) AS slot,public.rab_duplicate_standing(p.id) AS standing FROM public.rent_buddy_booking_payments p
+   WHERE p.booking_id=p_booking AND p.amount_captured_minor>0)
+ SELECT EXISTS(SELECT FROM took WHERE standing='reopened') OR EXISTS(SELECT FROM took a JOIN took b ON a.id<b.id WHERE a.standing<>'settled' AND b.standing<>'settled' AND NOT coalesce(a.slot<>b.slot,false))
 $$;
 
 -- The capture side keeps its own record of a replacement, and lets no such payment into a payout without it. It answers with
@@ -118,6 +124,12 @@ BEGIN
  EXECUTE 'SELECT public.rab_record_replacement($1)' INTO relation USING p_payment;
  RETURN CASE WHEN relation IS NULL OR relation ? 'refused' THEN coalesce(relation->>'refused','replacement_not_recorded') END;
 END $$;
+
+-- Is this person the traveller or the Buddy of the booking? They do not decide about its money, also as an operator.
+CREATE FUNCTION public.rab_own_booking(p_user uuid,p_booking uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+ SELECT EXISTS(SELECT FROM public.rent_buddy_bookings b LEFT JOIN public.rent_buddy_profiles y ON y.id=b.buddy_id WHERE b.id=p_booking AND p_user IN (b.traveler_id,y.user_id))
+$$;
 
 -- ── Finance decides ──────────────────────────────────────────────────────────
 -- p_replaces NULL: p_payment was one too many. Otherwise p_payment takes the place of p_replaces. The operator says which and
@@ -136,6 +148,7 @@ BEGIN
  IF p_payment IS NULL OR p_seen IS NULL OR p_replaces=p_payment OR coalesce(length(trim(p_reason)),0) NOT BETWEEN 5 AND 2000 THEN RETURN '{"refused":"invalid_request"}'; END IF;
  SELECT * INTO p FROM public.rent_buddy_booking_payments WHERE id=p_payment;
  IF NOT FOUND THEN RETURN '{"refused":"not_found"}'; END IF;
+ IF public.rab_own_booking(p_operator,p.booking_id) THEN RETURN '{"refused":"own_booking"}'; END IF;
  -- The lock a payout takes before it leaves (4386), then the booking, then all its payments and their refunds: no payout,
  -- refund, capture or second decision runs in between.
  PERFORM pg_advisory_xact_lock(hashtextextended(p.recipient_party_id::text||p.currency,0));
@@ -147,7 +160,7 @@ BEGIN
  IF NOT FOUND THEN RETURN '{"refused":"not_found"}'; END IF;
 
  SELECT d.* INTO known FROM public.rab_finance_decisions d WHERE d.kind=kind_ AND d.payment_id=p_payment AND d.replaces_id IS NOT DISTINCT FROM p_replaces AND public.rab_duplicate_decision_stands(d)
-   AND (p_replaces IS NULL OR NOT public.rab_duplicate_returned(p.id)) ORDER BY d.recorded_at DESC,d.id DESC LIMIT 1;
+   AND (p_replaces IS NULL OR public.rab_duplicate_standing(p.id)='undecided') ORDER BY d.recorded_at DESC,d.id DESC LIMIT 1;
  IF FOUND THEN
   -- It may have been decided before the capture side was there to record it.
   IF p_replaces IS NOT NULL THEN why:=public.rab_replacement_refused(p.id); IF why IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE='RB001',MESSAGE=why; END IF; END IF;
@@ -156,16 +169,20 @@ BEGIN
  -- One payment counts for nothing once, and one payment takes the place of one other. Where it was decided that g was one too
  -- many although nothing else pays for the same thing, a replacement can still put that right.
  IF p_replaces IS NULL AND public.rab_duplicate_standing(g.id)='settled' OR p_replaces IS NOT NULL AND (public.rab_duplicate_standing(p.id)='settled'
-   OR public.rab_duplicate_returned(g.id) AND public.rab_payment_slot(p)=place OR EXISTS(SELECT FROM public.rab_finance_decisions d WHERE d.kind='duplicate_replacement' AND (d.payment_id=p.id OR d.replaces_id=g.id) AND public.rab_duplicate_decision_stands(d) AND NOT public.rab_duplicate_returned(d.payment_id))) THEN RETURN '{"refused":"already_decided"}'; END IF;
+   OR public.rab_duplicate_returned(g.id) AND public.rab_payment_slot(p)=place OR EXISTS(SELECT FROM public.rab_finance_decisions d WHERE d.kind='duplicate_replacement' AND (d.payment_id=p.id)<>(d.replaces_id=g.id) AND public.rab_duplicate_decision_stands(d) AND NOT public.rab_duplicate_returned(d.payment_id))) THEN RETURN '{"refused":"already_decided"}'; END IF;
  IF g.updated_at IS DISTINCT FROM p_seen THEN RETURN '{"refused":"changed_since"}'; END IF;
- -- The others that were paid for the same thing. A further charge that the traveller agreed to is none of them.
- SELECT array_agg(o.id ORDER BY o.attempt_no) INTO others FROM public.rent_buddy_booking_payments o WHERE o.booking_id=g.booking_id AND o.id<>g.id AND o.amount_captured_minor>0 AND public.rab_duplicate_standing(o.id)<>'settled'
+ -- The others that were paid for the same thing. A further charge that the traveller agreed to is none of them. The one that g
+ -- stands for is: it counts again once g is returned.
+ SELECT array_agg(o.id ORDER BY o.attempt_no) INTO others FROM public.rent_buddy_booking_payments o WHERE o.booking_id=g.booking_id AND o.id<>g.id AND o.amount_captured_minor>0
+   AND (public.rab_duplicate_standing(o.id)<>'settled' OR p_replaces IS NULL AND EXISTS(SELECT FROM public.rab_finance_decisions d WHERE d.kind='duplicate_replacement' AND d.payment_id=g.id AND d.replaces_id=o.id AND public.rab_duplicate_decision_stands(d)))
    AND NOT coalesce(public.rab_payment_slot(o)<>place,false);
  IF g.amount_captured_minor<=0 OR others IS NULL OR p_replaces IS NOT NULL AND NOT p.id=ANY(others) THEN RETURN '{"refused":"not_a_duplicate"}'; END IF;
  IF p_replaces IS NULL AND place IS NOT NULL AND NOT EXISTS(SELECT FROM public.rent_buddy_booking_payments o WHERE o.id=ANY(others) AND public.rab_payment_slot(o)=place) THEN RETURN jsonb_build_object('refused','replacement_required','payments',to_jsonb(others)); END IF;
  -- What stays has to be able to stand for what went: the same price, to the same Buddy.
  IF p_replaces IS NOT NULL AND (p.recipient_party_id,p.currency,p.amount_minor,p.service_minor) IS DISTINCT FROM (g.recipient_party_id,g.currency,g.amount_minor,g.service_minor) THEN RETURN '{"refused":"not_the_same_terms"}'; END IF;
- IF p_replaces IS NOT NULL AND (p.amount_captured_minor<>p.amount_minor OR p.amount_refunded_minor<>0 OR p.state<>'succeeded') THEN RETURN '{"refused":"replacement_not_whole"}'; END IF;
+ -- Whole: nothing of it went back, is going back, is owed after a refund that failed, or was paid outside the provider.
+ IF p_replaces IS NOT NULL AND (p.amount_captured_minor<>p.amount_minor OR p.amount_refunded_minor<>0 OR p.state<>'succeeded'
+   OR EXISTS(SELECT FROM public.rab_refund_attempts(p.id) f WHERE f.not_repeated_by IS NULL OR f.paid_outside_minor+f.given_up_by_hand_minor>0)) THEN RETURN '{"refused":"replacement_not_whole"}'; END IF;
 
  -- What was read must be this payment, as in rab_reconcile_refund, and it proves something only while it is fresh.
  IF NOT coalesce(jsonb_typeof(p_evidence)='object' AND p_evidence->>'provider'=g.provider AND p_evidence->>'account'=g.recipient_ref AND p_evidence->>'intentRef'=g.intent_ref AND p_evidence->>'currency'=g.currency
@@ -236,22 +253,21 @@ BEGIN
 END $rescue$;
 
 -- The first payment had been paid out and was lost after that, so the Buddy owes it, and what the other one earned pays that
--- debt. Written off, the Buddy would be paid for the booking twice. This is how much of it is repaid that way: what the other
--- payments of the booking earned for the same thing, once Finance has decided that this one counts for nothing. Whether the
--- decision stands just now makes no difference, because it can stand again. Nor does it whether the other one has left: a
--- payout from before the decision can turn up after that, and then nothing had been kept back for it.
-CREATE FUNCTION public.rab_debt_is_repaid(p_payment uuid) RETURNS bigint
+-- debt. Written off, the Buddy would be paid for the booking twice. True: Finance decided that this payment counts for
+-- nothing, because another one was made for the same thing. Whether the decision stands just now makes no difference, nor
+-- whether the other one has left in a payout or what it is worth just now: a payout from before the decision can turn up
+-- later, a dispute can be won, and a refund can fail. When the other one had taken its place and went back as well, Finance
+-- records that first. Then this payment is the one that counts, and its loss is one like any other.
+CREATE FUNCTION public.rab_debt_is_repaid(p_payment uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
- SELECT CASE WHEN public.rab_duplicate_standing(p_payment)='undecided' THEN 0 ELSE coalesce((SELECT sum(greatest(c.net_minor,0)) FROM public.rent_buddy_booking_payments g
-   JOIN public.rent_buddy_booking_payments o ON o.booking_id=g.booking_id AND o.id<>g.id AND NOT coalesce(public.rab_payment_slot(o)<>public.rab_payment_slot(g),false)
-   CROSS JOIN LATERAL public.rab_charge_position(o) c WHERE g.id=p_payment),0) END::bigint
+ SELECT public.rab_duplicate_standing(p_payment)<>'undecided'
 $$;
 -- 4393's function, with one refusal more. It holds the lock of rab_resolve_duplicate, so neither runs inside the other.
 DO $write_off$
-DECLARE was text:=pg_get_functiondef('public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)'::regprocedure); next_ text:=' IF p_amount>(before_->>''journalDebtMinor'')::bigint THEN';
+DECLARE was text:=pg_get_functiondef('public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)'::regprocedure); next_ text:=' -- One charge''s earlier write-off first:';
 BEGIN
  IF (length(was)-length(replace(was,next_,'')))/length(next_)<>1 THEN RAISE EXCEPTION 'rab_write_off_debt is not the one of 4393'; END IF;
- EXECUTE replace(was,next_,' IF p_amount>short.short_minor-public.rab_debt_is_repaid(p_payment) THEN RETURN jsonb_build_object(''refused'',''payment_replaced'')||before_; END IF;'||chr(10)||next_);
+ EXECUTE replace(was,next_,' IF public.rab_debt_is_repaid(p_payment) THEN RETURN jsonb_build_object(''refused'',''payment_replaced'')||before_; END IF;'||chr(10)||next_);
 END $write_off$;
 
 -- And the other way round: that dispute is won after all, so the charge has its money again. The other payment has been paid
@@ -272,7 +288,7 @@ BEGIN
  EXECUTE replace(was,then_,'CASE WHEN unknown OR public.rab_credit_waits(p) THEN greatest(net,0) ELSE least(');
 END $position$;
 
-REVOKE ALL ON FUNCTION public.rab_debt_is_repaid(uuid),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_refund_waits(public.rent_buddy_booking_payments),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_duplicate_returned(uuid),public.rab_replacement_refused(uuid),public.rab_duplicate_standing(uuid),public.rab_finance_duplicate_decision(uuid),
+REVOKE ALL ON FUNCTION public.rab_own_booking(uuid,uuid),public.rab_debt_is_repaid(uuid),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_refund_waits(public.rent_buddy_booking_payments),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_duplicate_returned(uuid),public.rab_replacement_refused(uuid),public.rab_duplicate_standing(uuid),public.rab_finance_duplicate_decision(uuid),
  public.rab_payment_slot(public.rent_buddy_booking_payments),public.rab_second_payment_waits(uuid),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),
  public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_finance_duplicate_decision(uuid),public.rab_second_payment_waits(uuid),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb) TO service_role;

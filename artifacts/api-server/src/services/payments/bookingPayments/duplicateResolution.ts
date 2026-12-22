@@ -46,6 +46,7 @@ export function supabaseDuplicateFinance(sc: any): DuplicateFinance {
 
 const REFUSED: Record<string, readonly [number, string]> = {
   not_a_finance_operator: [403, "Only a Finance operator can decide this."],
+  own_booking: [403, "This is a booking of your own. Another Finance operator has to decide it."],
   invalid_request: [400, "One payment, or two different ones of the same booking, and a reason of 5 to 2,000 characters are required."],
   not_found: [404, "There is no such payment of this booking."],
   already_decided: [409, "Finance has already decided otherwise about one of these payments, and that decision stands."],
@@ -53,7 +54,7 @@ const REFUSED: Record<string, readonly [number, string]> = {
   not_a_duplicate: [409, "No other payment of this booking took money that still counts."],
   replacement_required: [409, "This payment pays for the booking, and the one that would stay is only a second payment. Decide that the other one takes its place."],
   not_the_same_terms: [409, "The two payments are not about the same price for the same Buddy, so one cannot take the place of the other."],
-  replacement_not_whole: [409, "The payment that would stay was not taken in full, or some of it went back."],
+  replacement_not_whole: [409, "The payment that would stay was not taken in full, or some of it went back, is going back or was paid back another way."],
   evidence_differs: [409, "What the provider answered does not match this payment. Nothing was changed."],
   not_conclusive: [409, "The provider was read too long ago. Run this again."],
   not_booked_yet: [409, "The provider reports other amounts than the books have. Run this again shortly."],

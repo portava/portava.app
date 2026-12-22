@@ -130,12 +130,12 @@ const KEY_KEPT_MS = 23 * 3_600_000;
 
 /**
  * Why the database did not let this run write its mark (4394). Nothing was marked and nothing is sent: the owner has not
- * enabled payouts, an earlier payout of this Buddy is closed without proof, this server's clock runs behind, the journal
- * owes this Buddy less than the payout, or something about a changed booking moved since it was looked at.
+ * enabled payouts, an earlier payout of this Buddy is closed without proof, this server's clock runs behind, or the journal
+ * owes this Buddy less than the payout.
  */
-const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout", "finance_answer_required"]);
-/** The same, for one booking in the payout only: it was paid twice, and Finance has not decided about it. That can last, and the others do not wait for it. */
-const OF_ONE_BOOKING: ReadonlySet<string> = new Set(["second_payment_undecided", "duplicate_capture_reconciliation_required"]);
+const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout"]);
+/** The same, for one booking in the payout only: it was paid twice and Finance has not decided about it, or it was changed and nobody could work out what that means. That can last, and the others do not wait for it. */
+const OF_ONE_BOOKING: ReadonlySet<string> = new Set(["finance_answer_required", "second_payment_undecided", "duplicate_capture_reconciliation_required"]);
 
 /**
  * The refusals that the provider keeps under the key: it looked at the request and turned it down. rab_payout_api_guard
@@ -174,6 +174,9 @@ async function available(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promi
  * nothing here can tell which of them is one too many. So neither is paid out until Finance decided it, however the money
  * went back: a refund alone does not settle it (duplicateDecisions.ts).
  * A further charge that pays for an increase the traveller agreed to is not one too many: each pays for something else.
+ * One that Finance has to decide about again holds all of them (rab_second_payment_waits is the same rule).
+ * The database lets no charge of a changed booking leave without Finance's answer about it, as things stand now. So that is
+ * worked out here, and a charge for which it cannot be is left out before it is planned.
  * sql/rab-dispute-payout-reconciliation.sql names these bookings (booking_paid_twice, second_payment_unresolved).
  */
 async function bookingPaidTwice(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<"booking_paid_twice" | NonNullable<ReturnType<typeof changesHold>> | "unreadable" | null> {
@@ -182,16 +185,19 @@ async function bookingPaidTwice(deps: PaymentSliceDeps, p: BookingPaymentRecord)
   const supplements = agreedSupplements(changes);
   const all = await deps.store.listPaymentsForBooking(p.bookingId);
   if (!all.ok) return "unreadable";
-  const others = all.value.filter((o) => o.id !== p.id && o.amountCapturedMinor > 0 && !bothAgreed(p, o, supplements));
-  if (others.length > 0) {
+  const taken = all.value.filter((o) => o.amountCapturedMinor > 0), beside = (o: BookingPaymentRecord) => o.id === p.id || bothAgreed(p, o, supplements);
+  if (taken.length > 1) {
     const decisions = deps.duplicates ? await deps.duplicates.forBooking(p.bookingId) : { ok: true as const, value: [] };
     if (!decisions.ok) return "unreadable";
-    for (const other of others) {
-      const standing = await duplicateStanding(deps.store, (id) => deps.store.listRefundsForPayment(id), other, all.value, decisions.value);
-      if (standing !== "settled") return standing === "unreadable" ? standing : "booking_paid_twice";
+    for (const o of taken) {
+      const standing = await duplicateStanding(deps.store, (id) => deps.store.listRefundsForPayment(id), o, all.value, decisions.value);
+      if (standing === "unreadable") return standing;
+      if (standing === "reopened" || (standing === "undecided" && !beside(o))) return "booking_paid_twice";
     }
   }
-  return changesHold(p, changes);
+  const held = changesHold(p, changes);
+  if (held || !changes || !deps.obligations) return held;
+  return (await workOutObligation(deps, p.bookingId)).state === "waiting" ? "change_not_settled" : null;
 }
 
 /** Reprice disputes and offsets only. A changed gross amount still requires refund review. */
@@ -526,8 +532,6 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     }
     if (typeof checked === "string") { results.push({ payoutId: id, result: await said(payout, checked) }); continue; }
     payout = checked;
-    // The database lets no charge of a changed booking leave without Finance's answer about it, as things stand now.
-    if (deps.obligations) for (const bookingId of new Set((await deps.store.listPaymentsForPayout(id).then((r) => (r.ok ? r.value : []))).map((p) => p.bookingId))) await workOutObligation(deps, bookingId);
     const askedAt = new Date(started).toISOString();
     const leaving = await deps.store.transitionPayout(id, ["planned"], {
       failureCode: NO_ANSWER, updatedAt: askedAt, amountMinor: payout.amountMinor, adjustmentMinor: payout.adjustmentMinor,

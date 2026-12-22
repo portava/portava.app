@@ -3,7 +3,7 @@
  * charge, all of one call or none, and nothing is changed afterwards. It also puts what was recorded beside the payment,
  * where the journal and the fee rules read it, as the store does for a reviewed settlement.
  */
-import { allocationOf, type AdjustmentInstruction, type DeliveryDecision, type SupplementLink } from "../../services/payments/bookingPayments/changeAccounting.js";
+import { agreedAllocation, type AdjustmentInstruction, type DeliveryDecision, type SupplementLink } from "../../services/payments/bookingPayments/changeAccounting.js";
 import type { AdjustmentRecord, ChangeRecords, CompensationRecord, RefundCover } from "../../services/payments/bookingPayments/changeRecords.js";
 import type { MemoryStore } from "./memoryBookingPayments.js";
 
@@ -51,7 +51,7 @@ export function createMemoryChanges(store: MemoryStore): MemoryChanges {
   store.findPaymentByIntent = async (provider, ref) => {
     const r = await find(provider, ref);
     if (!r.ok || !r.value) return r;
-    const refundAllocation = allocationOf(c.adjustments, r.value.id);
+    const refundAllocation = agreedAllocation(c.adjustments, r.value);
     return refundAllocation ? { ok: true, value: { ...r.value, refundAllocation } } : r;
   };
   return c;

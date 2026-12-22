@@ -14,7 +14,9 @@
  * for what happened after it: when a dispute was won in the end and the money went back in another way, Finance decides anew.
  *
  * A replacement ends for good once Finance has decided `returned` about the payment that took the place: that one is gone,
- * so the payment it stood for counts again, and nothing has to be decided about it a second time.
+ * so the payment it stood for counts again, and nothing has to be decided about it a second time. In the same way a decision
+ * that does not hold any more is over once Finance has decided later that this very payment is the one that stays, and that
+ * holds: otherwise nothing could ever end it.
  */
 import { heldDispute } from "./disputeEvidence.js";
 import type { BookingPaymentRecord, BookingPaymentStore, Read, RefundRecord } from "./model.js";
@@ -35,9 +37,12 @@ export interface DuplicateDecision {
   readonly replacesId: string | null;
   /** The lost disputes by which money of the payment that counts for nothing went back. Empty: all of it was refunded. */
   readonly lost: readonly LossReliedOn[];
+  /** The payments that count beside the one that counts for nothing, as Finance decided it. */
+  readonly stays: readonly string[];
 }
 
 export interface DuplicateDecisions {
+  /** In the order in which they were decided. */
   forBooking(bookingId: string): Promise<Read<readonly DuplicateDecision[]>>;
 }
 
@@ -63,7 +68,17 @@ export async function duplicateStanding(
     if (gone === "unreadable") return gone;
     if (gone !== "settled") about.push(d);
   }
-  return countsForNothing(store, refundsOf, p, about);
+  const standing = await countsForNothing(store, refundsOf, p, about);
+  if (standing !== "reopened") return standing;
+  // The last decision that this very payment stays, and that holds. What was decided before it is over.
+  let stays = -1;
+  for (const [n, d] of decisions.entries()) {
+    const gone = d.stays.length === 1 && d.stays[0] === p.id ? booking.find((o) => o.id === (d.replacesId ?? d.paymentId) && o.amountCapturedMinor > 0) : undefined;
+    const now = gone ? await countsForNothing(store, refundsOf, gone, [d]) : "undecided";
+    if (now === "unreadable") return now;
+    if (now === "settled") stays = n;
+  }
+  return about.some((d) => decisions.indexOf(d) > stays) ? "reopened" : "undecided";
 }
 
 /** Does this payment count for nothing by one of these decisions, all of them about it? */
