@@ -1824,7 +1824,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
 
     // 2. N2. A receipt says a safety push reached no device. The pass stores that and dies, or never hears that it was stored.
     // The dead device used to go unreported for good.
-    for (const mode of ["die-after", "lose-reply"] as Mode[]) {
+    for (const [mode, viaQueue] of [["die-after", false], ["lose-reply", false], ["die-after", true]] as Array<[Mode, boolean]>) {
       const base = Date.now() + 20 * 60_000;
       for (let i = 0; i < 50 && ((await receipts(G1, new Date(base).toISOString())).result?.marked ?? 0) > 0; i++);
       const c = person("k6_receipt");
@@ -1837,6 +1837,19 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       if (mode === "die-after") await victim("receipt", [["receipt-loss", "die-after"]], "receipt-loss", (w) => receipts(w, at));
       else { G1.arm("receipt-loss", "lose-reply"); assert.deepEqual((await receipts(G1, at)).alarms, [], "the pass that heard nothing raises no alarm"); }
       assert.deepEqual(attempt(), [{ status: "failed", lost: "true", owed: "true" }], `${mode}: the loss is stored with its owed mark`);
+      if (viaQueue) {
+        // R6-B: a drain is not empty while that alarm is owed.
+        const owedNow = async () => ((await (await fetch(`${G1.url}/__control/backlog`, { method: "POST" })).json()) as { backlog: { alarmsOwed: number } | null }).backlog?.alarmsOwed;
+        assert.equal(await owedNow(), 1, "the drain counts the owed receipt alarm");
+        // R6-A: with the push switch off the queue's pass returns before it reads receipts; the owed alarm is reported all the same.
+        exec(`UPDATE public.feature_flags SET enabled = false WHERE flag = 'push_notifications_enabled'`);
+        try {
+          const fresh = await startWorker("k6-switch-off");
+          await control(fresh, "retry", { now: new Date(base + 5 * 60_000).toISOString() });
+        } finally { exec(`UPDATE public.feature_flags SET enabled = true WHERE flag = 'push_notifications_enabled'`); }
+        assert.deepEqual([attempt(), await owedNow()], [[{ status: "failed", lost: "true", owed: null }], 0], "reported by the queue's pass with push off; the drain is empty again");
+        continue;
+      }
       assert.deepEqual((await receipts(G1, new Date(base + 2 * 60_000).toISOString())).alarms, [], `${mode}: inside two minutes it is left to the pass that stored it`);
       const later = new Date(base + 5 * 60_000).toISOString();
       const [a, b] = await Promise.all([receipts(G1, later), receipts(G2, later)]);

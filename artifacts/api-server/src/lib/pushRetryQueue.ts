@@ -28,7 +28,7 @@ import {
 } from "./pushRetrySafety.js";
 import { noticeAudienceAllowed } from "../services/notifications/noticeAudience.js";
 import { noticeEventTime } from "./noticeEventTime.js";
-import { readDueReceipts } from "./pushReceipts.js";
+import { readDueReceipts, reportOwedReceiptAlarms } from "./pushReceipts.js";
 
 // ── Test seams ─────────────────────────────────────────────────────────────────
 // Allows unit tests to replace sendPushNotification with a mock (e.g. one that
@@ -897,6 +897,9 @@ export class PushRetryQueue {
     const pushSwitch = await isFlagEnabled(this.db, "push_notifications_enabled") ? "on" : await readFlagState(this.db, "push_notifications_enabled");
     // An alarm is not a send: owed ones are reported whatever the switch says.
     await this.reportOwedAlarms();
+    // The same for a loss the provider's receipts reported (independent tests of 2026-12-22, R6-A): it used to be reached
+    // only through housekeeping, which a switch that is off or unreadable never gets to. It asks the provider nothing.
+    await this.reportOwedReceiptAlarms();
     if (pushSwitch === "off") {
       logger.info("push retry: push_notifications_enabled=false — queue processing skipped");
       return;
@@ -1014,6 +1017,16 @@ export class PushRetryQueue {
    * delayed receipts (lib/pushReceipts.ts) and finish delivery attempts a dead worker left
    * pending. Neither sends a push. A failure of either is logged and costs the pass nothing.
    */
+  private static lastOwedReceiptAlarmsMs = 0;
+  /** Receipt losses whose alarm is still owed, at most once a minute for each process. A failure is logged and costs the pass nothing. */
+  private async reportOwedReceiptAlarms(): Promise<void> {
+    const at = Date.now();
+    if (at - PushRetryQueue.lastOwedReceiptAlarmsMs < housekeepingEveryMs) return;
+    PushRetryQueue.lastOwedReceiptAlarmsMs = at;
+    try { await reportOwedReceiptAlarms(this.db, _testNowFn ? Date.parse(getNow()) : Date.now(), _testAlarmFn ?? undefined); }
+    catch (err) { logger.warn({ err }, "push retry: could not look for owed receipt alarms"); }
+  }
+
   private async housekeeping(): Promise<void> {
     const at = Date.now();
     if (at - PushRetryQueue.lastHousekeepingMs < housekeepingEveryMs) return;
@@ -1038,6 +1051,8 @@ export class PushRetryQueue {
     const ended = await this.db.from("push_retry_queue")
       .select("delivery_attempt_id, status, attempt_count, last_error, updated_at, notification_delivery_attempts!inner(id)")
       .in("status", ["sent", "failed", ACCEPTED_UNCONFIRMED]).lt("updated_at", before)
+      // Alarm recovery owns these attempts. Exclude them before the limit, even during a claim.
+      .or("payload->>alarmOwed.is.null,payload->>alarmOwed.eq.false")
       .eq("notification_delivery_attempts.channel", "push").eq("notification_delivery_attempts.status", "pending")
       .lt("notification_delivery_attempts.created_at", before)
       .order("updated_at", { ascending: true }).order("id", { ascending: true }).limit(LEFT_ATTEMPTS_PER_PASS);

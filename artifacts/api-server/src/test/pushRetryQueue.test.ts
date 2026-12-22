@@ -83,6 +83,8 @@ interface FakeClientOpts {
   /** How many of the next final writes (status sent or failed) are stored while their reply is lost. */
   loseFinalReplies?: number;
   alarmClearFault?: "reply" | "throw" | "drop";
+  /** The same faults on the write that takes an owed alarm for a pass (the one before the alarm). */
+  alarmTakeFault?: "reply" | "throw" | "drop";
   /** How many of the next final writes are lost before they are stored. */
   dropFinalWrites?: number;
   /** How many of the next plain reads of push_retry_queue (the read-back after a final write) fail. */
@@ -191,8 +193,10 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
         }
         if (tableName === "push_retry_queue" && hasSelect) {
           const final = pendingUpdate.status === "sent" || pendingUpdate.status === "failed";
-          const fault = eqFilters["payload->>alarmOwed"] === "true" && opts.alarmClearFault;
-          if (fault) delete opts.alarmClearFault;
+          const taking = typeof (pendingUpdate.payload as { alarmTakenAt?: string } | undefined)?.alarmTakenAt === "string";
+          const faultKey = taking ? "alarmTakeFault" : "alarmClearFault";
+          const fault = eqFilters["payload->>alarmOwed"] === "true" && opts[faultKey];
+          if (fault) delete opts[faultKey];
           if (fault === "drop") return { data: null, error: { message: "write not stored" } as never };
           if (final && (opts.dropFinalWrites ?? 0) > 0) { opts.dropFinalWrites!--; updateCalls.pop(); return { data: null, error: { message: "connection reset" } as never }; }
           // The pass that reports an owed alarm takes the row with `.or(alarmTakenAt is null, alarmTakenAt < two minutes ago)`:
@@ -6201,8 +6205,19 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
       await queue.processQueue();
       // Independent tests of 2026-12-22, N1: the alarm is raised before the mark is taken off, so also when that write is not stored.
       assert.equal(replay.alarms.length, 1, alarmClearFault);
+      // Not stored: the mark stays, and inside two minutes the row is still the first pass's. Stored: the mark is off.
+      assert.equal((replay.item.payload as { alarmOwed?: boolean }).alarmOwed, alarmClearFault === "drop" ? true : undefined, alarmClearFault);
       await queue.processQueue();
       assert.deepEqual([replay.alarms.length, attempts(replay).length, replay.sends.length], [1, 1, 0], alarmClearFault);
+    }
+    // The write that takes the row for this pass, with the same faults: no usable answer raises the alarm (twice is the safe side).
+    for (const alarmTakeFault of ["drop", "reply", "throw"] as const) {
+      const replay = left(120, { alarmTakeFault });
+      const queue = new PushRetryQueue(replay.db as never);
+      await queue.processQueue();
+      assert.deepEqual([replay.alarms.length, (replay.item.payload as { alarmOwed?: boolean }).alarmOwed], [1, undefined], alarmTakeFault);
+      await queue.processQueue();
+      assert.equal(replay.alarms.length, 1, alarmTakeFault);
     }
 
     // Inside the grace time the row belongs to a worker that is still finishing.

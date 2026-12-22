@@ -607,6 +607,20 @@ K4 also checks legacy acceptance after 201 failed queue entries.
 | N1 | The later pass that reports an owed alarm took the mark off first. A process that stopped before the alarm left no mark and no alarm | The pass takes the row for itself for two minutes (`alarmTakenAt`; the mark stays), raises the alarm, then takes the mark off. A pass that dies in between leaves the mark, and another pass reports it after two minutes | Database case K6, step 1 |
 | N2 | The receipt reader stored the loss of a safety push and then stopped, or lost the reply: the dead device was never reported | The loss is stored with an owed mark in the same write. The pass raises the alarm and takes the mark off; every receipt pass first reports marks older than two minutes, in the same take, alarm, clear order | K6, step 2 (process killed; reply lost) |
 
+Two gaps of the receipt mark, found when the cases were repeated:
+
+- R6-A: with the push switch off or unreadable the queue's pass never reached
+  the receipt reader, so an owed receipt alarm was not raised. The pass now
+  reports owed receipt alarms beside the queue's own, before it looks at the
+  switch, at most once a minute for each process. It asks the provider
+  nothing. New receipts are still read only with the switch on.
+- R6-B: a drain counted owed alarms only in the queue. `alarmsOwed` now also
+  counts failed push attempts that carry the mark, so a drain is not "emptied"
+  while one waits (K6, third round; unit).
+- The pass that finishes attempts a dead worker left pending skips a row that
+  still owes its alarm: the pass that reports it writes the attempt, with the
+  loss record.
+
 Two passes at once still raise one alarm. If the mark cannot be taken off
 after the alarm, the alarm is raised again after two minutes, and so on until
 it can: repeated, never lost.

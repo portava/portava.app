@@ -257,11 +257,14 @@ describe("worker-only mode", () => {
       };
       return chain;
     } }) as never;
-    assert.deepEqual(await notificationBacklog(db({ notification_dispatch_pending: 2, push_retry_queue: 3 })), { unstarted: 2, retries: 3, retriesAsked: 3, startedUnconfirmed: 2, alarmsOwed: 3 }); // this double counts by table, so the owed alarms read the queue's 3
+    // This double counts by table, so the owed alarms read the queue's 3, plus the 1 loss a provider receipt reported whose alarm is owed (R6-B).
+    assert.deepEqual(await notificationBacklog(db({ notification_dispatch_pending: 2, push_retry_queue: 3, notification_delivery_attempts: 1 })), { unstarted: 2, retries: 3, retriesAsked: 3, startedUnconfirmed: 2, alarmsOwed: 4 });
     assert.deepEqual(calls, ["notification_dispatch_pending.started_at is null", "push_retry_queue.status in queued|processing",
       "push_retry_queue.status = processing", "push_retry_queue.payload->>asked = true", "notification_dispatch_pending.started_at not is null",
-      "push_retry_queue.status = failed", "push_retry_queue.payload->>alarmOwed = true"]); // the owed alarms of ended rows (review repair 8)
-    assert.equal(await notificationBacklog(db({ notification_dispatch_pending: 0, push_retry_queue: null })), null);
+      "push_retry_queue.status = failed", "push_retry_queue.payload->>alarmOwed = true", // the owed alarms of ended rows (review repair 8)
+      "notification_delivery_attempts.channel = push", "notification_delivery_attempts.status = failed", "notification_delivery_attempts.metadata->>alarmOwed = true"]);
+    assert.equal(await notificationBacklog(db({ notification_dispatch_pending: 0, push_retry_queue: null, notification_delivery_attempts: 0 })), null);
+    assert.equal(await notificationBacklog(db({ notification_dispatch_pending: 0, push_retry_queue: 0, notification_delivery_attempts: null })), null, "unreadable owed receipt alarms: not empty");
   });
 
   it("the start check: a missing receipt and an unreadable one are told apart, and both refuse", async () => {

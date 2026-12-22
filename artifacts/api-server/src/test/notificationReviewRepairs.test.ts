@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
 import { _setTestFetch, pushTtl, sendPushNotification } from "../lib/push.js";
 import { noticeEventTime, ORIGINAL_EVENT_AT } from "../lib/noticeEventTime.js";
-import { noticeEventAt, noticePushExpired, noticePushTtlSeconds, pushTtlSeconds, PUSH_USEFUL_FOR_MS } from "../lib/pushRetryQueue.js";
+import { PushRetryQueue, noticeEventAt, noticePushExpired, noticePushTtlSeconds, pushTtlSeconds, PUSH_USEFUL_FOR_MS } from "../lib/pushRetryQueue.js";
 import { expectedBackTime, travellerTimeZone, NO_TIMER_TIME } from "../services/safeReturn/expectedBackTime.js";
 import { evaluateNotification, redactLocationText } from "../compass/CompassNotificationEngine.js";
 import { gateRefusesNow, GATE_REFUSES_NOW, RetryCheckUnreadable, alertNoLongerTrue, BUDDY_ALERT_NOT_OPEN } from "../lib/pushRetrySafety.js";
@@ -191,6 +191,22 @@ describe("repair 5: a push outside the router asks the person's own switch and q
     await sendPushWithRetry(null, { userId: USER, tokens: [TOKEN] }, payload);
     assert.equal(requests.length, 1);
   });
+});
+
+it("pending alarms cannot occupy the cleanup page ahead of an ordinary ended attempt", async () => {
+  const old = "2020-01-01T00:00:00.000Z";
+  const ended = (id: string, payload: Record<string, unknown>) => ({
+    id, delivery_attempt_id: id, status: "failed", attempt_count: 2, updated_at: old, payload,
+    last_error: "HTTP 403", "notification_delivery_attempts.channel": "push",
+    "notification_delivery_attempts.status": "pending", "notification_delivery_attempts.created_at": old,
+  });
+  const busy = Array.from({ length: 50 }, (_, i) => ended("a" + i, { alarmOwed: true }));
+  const rows = [...busy, ended("z1", {}), ended("z2", { alarmOwed: false })];
+  const db = makeFailClosedClient({ evaluateOr: true, rows: {
+    push_retry_queue: rows,
+    notification_delivery_attempts: rows.map(({ id }) => ({ id, status: "pending" })),
+  } });
+  assert.equal(await new PushRetryQueue(db)["finishLeftAttempts"](), 2);
 });
 
 describe("repair 7: the provider's delayed receipts are read", () => {

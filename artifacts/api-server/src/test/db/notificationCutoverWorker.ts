@@ -42,7 +42,7 @@ import { _setTestClient } from "../../lib/http.ts";
 import { _setTestFetch } from "../../lib/push.ts";
 import { _setTestReceiptsFetch, readDueReceipts } from "../../lib/pushReceipts.ts";
 import { PushRetryQueue, _setTestNow, _setTestRetryAlarm, _setTestSendPush } from "../../lib/pushRetryQueue.ts";
-import { startNotificationWorkerOnly } from "../../lib/notificationWorkerOnly.ts";
+import { notificationBacklog, startNotificationWorkerOnly } from "../../lib/notificationWorkerOnly.ts";
 import { runNotificationWorker } from "../../scripts/runNotificationWorker.ts";
 import notifications from "../../routes/notifications.ts";
 import { _markPostgrestBackedForTest } from "../../lib/supabase.ts";
@@ -216,6 +216,8 @@ app.post("/__control/worker-only", async (req, res) => {
   } catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
   finally { _setTestNow(null); }
 });
+// What a drain would still find waiting (worker-only mode's own count).
+app.post("/__control/backlog", async (_req, res) => { res.json({ ok: true, backlog: await notificationBacklog(client) }); });
 app.post("/__control/retry", async (req, res) => {
   const at = typeof req.body?.now === "string" ? req.body.now : null;
   const old = cfg.retry === "main";

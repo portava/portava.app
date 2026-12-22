@@ -116,16 +116,18 @@ export function workerStopLimitMs(asked: unknown): number {
 
 /** What is still waiting, or null when it cannot be read (then the loop does not claim to be empty). */
 export async function notificationBacklog(db: SupabaseClient): Promise<WorkerBacklog | null> {
-  const [handoff, retries, asked, started, owed] = await Promise.all([
+  const [handoff, retries, asked, started, owed, owedByReceipt] = await Promise.all([
     db.from("notification_dispatch_pending").select("*", { count: "exact", head: true }).is("started_at", null),
     db.from("push_retry_queue").select("*", { count: "exact", head: true }).in("status", ["queued", "processing"]),
     db.from("push_retry_queue").select("*", { count: "exact", head: true }).eq("status", "processing").eq("payload->>asked", "true"),
     db.from("notification_dispatch_pending").select("*", { count: "exact", head: true }).not("started_at", "is", null),
     db.from("push_retry_queue").select("*", { count: "exact", head: true }).eq("status", "failed").eq("payload->>alarmOwed", "true"),
+    // A loss the provider's receipts reported whose alarm is still owed (independent tests of 2026-12-22, R6-B): a drain is not empty while one waits.
+    db.from("notification_delivery_attempts").select("*", { count: "exact", head: true }).eq("channel", "push").eq("status", "failed").eq("metadata->>alarmOwed", "true"),
   ]);
-  const counts = [handoff, retries, asked, started, owed];
+  const counts = [handoff, retries, asked, started, owed, owedByReceipt];
   if (counts.some((c) => c.error || typeof c.count !== "number")) return null;
-  return { unstarted: handoff.count!, retries: retries.count!, retriesAsked: asked.count!, startedUnconfirmed: started.count!, alarmsOwed: owed.count! };
+  return { unstarted: handoff.count!, retries: retries.count!, retriesAsked: asked.count!, startedUnconfirmed: started.count!, alarmsOwed: owed.count! + owedByReceipt.count! };
 }
 
 export function startNotificationWorkerOnly(o: WorkerOnlyOptions): WorkerOnly {
