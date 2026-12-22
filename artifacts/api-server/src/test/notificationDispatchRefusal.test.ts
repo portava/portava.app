@@ -23,13 +23,13 @@ function fake(opts: { fail?: string[]; record?: "fails"; start?: "no-answer"; at
   const claim: Row & { gone?: boolean } = { id: CLAIM.id, claim_nonce: CLAIM.nonce, status: "processing", user_id: USER, notification_id: NOTICE, payload: { early: "true" } };
   const attempts: Row[] = [...(opts.attempts ?? [])];
   const from = (table: string) => {
-    let verb = "select"; let row: Row | null = null; let after = "";
+    let verb = "select"; let row: Row | null = null; let after = ""; const eqs: Array<[string, unknown]> = [];
     const answer = () => {
       log.push(`${verb} ${table}`);
       if (opts.fail?.includes(table)) return { data: null, error: { message: "unreadable", code: "XX000" } };
       if (table === "notification_delivery_attempts") {
         if (verb === "insert") { if (opts.record === "fails") return { data: null, error: { message: "write failed", code: "XX000" } }; attempts.push({ id: `a-${attempts.length + 1}`, ...row }); return { data: [attempts.at(-1)], error: null }; }
-        return { data: attempts.filter((a) => String(a.id) > after), error: null };
+        return { data: attempts.filter((a) => String(a.id) > after && eqs.every(([c, v]) => a[c] === v)), error: null };
       }
       if (table === "push_retry_queue" && verb === "delete") { claim.gone = true; return { data: [], error: null }; }
       return { data: [], error: null, count: 0 };
@@ -37,6 +37,7 @@ function fake(opts: { fail?: string[]; record?: "fails"; start?: "no-answer"; at
     const chain: Record<string, unknown> = new Proxy({}, { get: (_t, key: string) => {
       if (key === "then") return (ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) => Promise.resolve(answer()).then(ok, no);
       if (key === "maybeSingle" || key === "single") return () => { const a = answer(); return Promise.resolve({ ...a, data: Array.isArray(a.data) ? a.data[0] ?? null : a.data }); };
+      if (key === "eq") return (c: string, v: unknown) => { eqs.push([c, v]); return chain; };
       if (key === "gt") return (_c: string, v: string) => { after = v; return chain; };
       if (key === "update" || key === "insert" || key === "upsert" || key === "delete") return (p?: Row) => { verb = key; row = p ?? null; return chain; };
       return () => chain;
@@ -86,9 +87,15 @@ describe("a refusal known at dispatch (N16, N21, N24), through dispatchStoredNot
   });
 
   it("a later pass over a refusal that is already recorded calls the start again and writes no second record (N24)", async () => {
-    const f = fake({ attempts: [{ id: "a-0", channel: "push", status: "suppressed", error_message: REFUSED_AUDIENCE }] });
+    const f = fake({ attempts: [{ id: "a-0", notification_id: NOTICE, channel: "push", status: "suppressed", error_message: REFUSED_AUDIENCE }] });
     await dispatchStoredNotice(f.db, refused, {}, () => false, CLAIM);
     assert.equal(f.attempts.length, 1, f.log.join(" | "));
+    // Another notice's refusal, and this notice's refusal for another reason, do not count: the record is written.
+    for (const other of [{ notification_id: "00000000-0000-4000-8000-0000000000bb", error_message: REFUSED_AUDIENCE }, { notification_id: NOTICE, error_message: "blocked for another reason" }]) {
+      const g = fake({ attempts: [{ id: "a-0", channel: "push", status: "suppressed", ...other }] });
+      await dispatchStoredNotice(g.db, refused, {}, () => false, CLAIM);
+      assert.equal(g.attempts.filter((a) => a.notification_id === NOTICE && a.error_message === REFUSED_AUDIENCE).length, 1, JSON.stringify(other));
+    }
     assert.deepEqual(starts(f.log), ["rpc notification_dispatch_start blocked=true"]);
   });
 });

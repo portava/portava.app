@@ -143,6 +143,9 @@ function pointOf(method: string, path: string, body: string, search = ""): strin
   // The early claim becomes the started claim proper, just before the provider is asked (claim first, review repair 1).
   if (method === "PATCH" && path === "/push_retry_queue" && body.includes('"asked":true') && body.includes('"firstDispatch":true') && !body.includes('"status"')) return "upgraded";
   if (method === "DELETE" && path === "/push_retry_queue") return "claim-end";
+  // A dispatch that sent nothing asks whether another claim answers for the push; the privacy guard reads the sender's setting.
+  if (method === "GET" && path === "/push_retry_queue" && search.includes("id=neq.")) return "others-read";
+  if (method === "GET" && path === "/location_preferences") return "ghost-read";
   // A delivery attempt being stored (review of 945d9a31f: a worker that ends a claim with its record not stored).
   if (method === "POST" && path === "/notification_delivery_attempts") return "attempt-store";
   // The retry of a postponed push stored as a row of its own, and the read of the device registry (review of 2026-12-22, N2).
