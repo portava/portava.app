@@ -1,3 +1,4 @@
+import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import { z } from "zod";
 /**
  * Rent a Buddy — Marketplace Layer
@@ -2080,7 +2081,11 @@ router.post("/rent-a-buddy/bookings/:bookingId/addons", async (req, res) => {
     price_usd: a.price_usd,
   }));
   const { error: addonInsErr } = await svc.from("rent_buddy_booking_addons").insert(inserts);
-  if (addonInsErr) return sendError(res, 'db_error', addonInsErr.message);
+  if (addonInsErr) {
+    const refusal = bookingChangeRefusal(addonInsErr, "addons");
+    if (refusal) return res.status(409).json(refusal);
+    return sendError(res, 'db_error', addonInsErr.message);
+  }
 
   // Recalculate total + deposit
   const newTotal = Number(bk.total_usd) + addonsTotal;
@@ -2114,7 +2119,11 @@ router.post("/rent-a-buddy/bookings/:bookingId/addons", async (req, res) => {
       updated_at: new Date().toISOString(),
     })
     .eq("id", bookingId);
-  if (totalsErr) return sendError(res, 'db_error', totalsErr.message);
+  if (totalsErr) {
+    const refusal = bookingChangeRefusal(totalsErr, "totals");
+    if (refusal) return res.status(409).json(refusal);
+    return sendError(res, 'db_error', totalsErr.message);
+  }
 
   emitAnalyticsEvent(svc, "addon_attached", { userId: user.id, city: bk.city, category: bk.category, amountUsd: addonsTotal });
 

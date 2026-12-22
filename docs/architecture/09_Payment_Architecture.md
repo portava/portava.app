@@ -25,7 +25,7 @@
 > **Three §1 claims have also gone stale, all in the safe direction.** §1.3.3's three disagreeing
 > fee constants are gone (one resolver, no numeric fallback). §1.4's *"unguarded transitions"* is
 > fixed — payout hold and release are compare-and-swap
-> (`artifacts/api-server/src/routes/rentABuddySpec.ts:2403#PAYOUT_NOT_HOLDABLE_FROM`). The tip path
+> (`artifacts/api-server/src/routes/rentABuddySpec.ts:2412#PAYOUT_NOT_HOLDABLE_FROM`). The tip path
 > is one accumulating transaction, not three best-effort writes.
 >
 > **What §11 still gets right, and why.** Portava moves no money. No payment processor is installed
@@ -638,7 +638,7 @@ Recorded because both read as current otherwise.
   Two trees share migration numbers. Read `docs/migrations.md:12-22` before citing a number, and
   cite the baseline dump for what is actually live.
 - **`migrations/2074_rent_buddy_kyc_gate_flag.sql:32-33`** says payments are *"two 501 responses"*;
-  the deposit and full-payment handlers here return 503 (`routes/rentABuddy.ts:2541#return res.status(503)`, `routes/rentABuddy.ts:2551#return res.status(503)`).
+  the deposit and full-payment handlers here return 503 (`routes/rentABuddy.ts:2542#return res.status(503)`, `routes/rentABuddy.ts:2552#return res.status(503)`).
 - **`migrations/0047_rent_buddy.sql`** (root, archived) grants the traveller `FOR ALL USING
   (auth.uid() = traveler_id)` on bookings — which would let a client edit `total_price`. The
   **live** schema does not: `rb_booking_parties` is SELECT-only and `rb_booking_traveler_ins` is

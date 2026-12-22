@@ -1,3 +1,4 @@
+import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import { z } from "zod";
 import {readMarketOffer} from "../services/rentBuddy/MarketOffer.js";
 import { createHash } from "node:crypto";
@@ -3595,6 +3596,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/start", async (req, res) => {
     .select("id");
 
   if (startErr) {
+    const refusal = bookingChangeRefusal(startErr, "start");
+    if (refusal) return res.status(409).json(refusal);
     if (["rescue_review_required","meetup_review_required"].includes(startErr.message))
       return res.status(409).json({error:startErr.message,message:"Review the meetup terms and verify the traveler’s code to start service."});
     req.log?.error?.({ err: startErr, bookingId }, "start: booking update failed");
@@ -5140,6 +5143,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/no-show", async (req, res) => {
     .select("id");
 
   if (noShowUpdErr) {
+    const refusal = bookingChangeRefusal(noShowUpdErr, "checkin");
+    if (refusal) return res.status(409).json(refusal);
     req.log?.error?.({ err: noShowUpdErr, bookingId }, "no-show: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The no-show report could not be applied." });
   }
@@ -9182,7 +9187,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
     if (field === "service" && proposed.service_id) bookingPatch.package_id = proposed.service_id;
     if (field === "price_usd" && proposed.price_usd !== undefined) bookingPatch.total_usd = proposed.price_usd;
 
-    const applied = await serviceClient.from("rent_buddy_bookings").update(bookingPatch).eq("id", bookingId).in("status", CHANGE_ALLOWED_STATUSES).select("id"); if (applied.error) return sendError(res, "db_error", applied.error.message); if (affectedRows(applied.data) === 0) return tooLate();
+    const applied = await serviceClient.from("rent_buddy_bookings").update(bookingPatch).eq("id", bookingId).in("status", CHANGE_ALLOWED_STATUSES).select("id");
+    if (applied.error) {
+      const refusal = bookingChangeRefusal(applied.error, "terms");
+      if (refusal) return res.status(409).json(refusal);
+      return sendError(res, "db_error", applied.error.message);
+    }
+    if (affectedRows(applied.data) === 0) return tooLate();
   }
 
   if (layoverChange) { const applied = await acceptLayoverBuddyChange(serviceClient, booking, changeReq, auth.user.id, responseNote); if (!applied.ok) return res.status(applied.status).json({ error: applied.reason }); } else await serviceClient
