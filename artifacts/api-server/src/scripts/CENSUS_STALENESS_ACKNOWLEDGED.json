@@ -4757,7 +4757,7 @@
         "artifacts/api-server/src/test/tripPresenceFreshnessClass.test.ts": "f877b824774084449856180e67921a7cee776c11",
         "travel-buddy-standalone/src/features/trips/map/__tests__/tripMapSources.test.ts": "cc945f53650f601a9f33cf17dcee965c6cb6d7cf",
         "travel-buddy-standalone/src/features/trips/map/tripMapSources.ts": "6f417df362e41db25e48c2ce42ec841a5cf975ff",
-        "travel-buddy-standalone/src/features/trips/crew/__tests__/CrewMapSection.ownShare.component.test.tsx": "39d320de6e3c43b78b54a620e593010d914782ad",
+        "travel-buddy-standalone/src/features/trips/crew/__tests__/CrewMapSection.ownShare.component.test.tsx": "4919678f182f98b4bc92a9e300fbf6a60840944e",
         "travel-buddy-standalone/src/features/trips/crew/tripCrewLocation.ts": "a1893bd9305963d67fd7f40c8430c4fc27a83491",
         "travel-buddy-standalone/src/features/trips/crew/useCrewSharing.ts": "0b5dd6166705e8c1ff87f79e2a38741e1d42a0f4",
         "artifacts/api-server/src/test/db/fixtures/bookingRecoveryRollbackProposal.sql": "59cb7186a4bd3f6b4073eb5b633a5c39d7a6f600",
