@@ -2,8 +2,12 @@
 --
 -- It refuses once a change has been recorded. A decided record is what a refund was, or still has to
 -- be, worked out from, and an open one holds a traveller's deadline: dropping either would lose the
--- reason a booking was cancelled. Nothing is changed when it refuses. To take the functions out of use
--- while records exist, revoke their EXECUTE from service_role instead; the records stay readable.
+-- reason a booking was cancelled. Nothing is changed when it refuses. To take the feature out of use
+-- while records exist, revoke EXECUTE on rab_material_change_open from service_role, and on nothing
+-- else: no new change can then be recorded, and the records stay readable. Keep
+-- rab_material_change_answer executable and the sweep rab_material_change_expire_due running until
+-- no change is open. An open change that can neither be answered nor run out holds the start of its
+-- booking for good, and an imposed change that ran out would never give its full basis.
 --
 -- It touches no booking, payment, refund, journal or report row, and it restores no booking that a
 -- declined or expired change cancelled. Pause the expiry sweep before running it. With it the rule
@@ -28,6 +32,8 @@ BEGIN
 END $guard$;
 DROP TRIGGER zz_rab_material_change_price_gate ON public.rent_buddy_bookings;
 DROP FUNCTION public.rab_material_change_price_gate();
+DROP TRIGGER zz_rab_material_change_no_show_gate ON public.rent_buddy_bookings;
+DROP FUNCTION public.rab_material_change_no_show_gate();
 DROP TRIGGER zz_rab_material_change_start_gate ON public.rent_buddy_bookings;
 DROP FUNCTION public.rab_material_change_start_gate();
 DROP FUNCTION public.rab_material_change_start_block(uuid);
@@ -36,7 +42,7 @@ DROP FUNCTION public.rab_material_change_on_cancel();
 DROP VIEW public.rab_material_change_price_state;
 DROP VIEW public.rab_material_change_refund_basis;
 DROP FUNCTION public.rab_material_change_expire_due();
-DROP FUNCTION public.rab_material_change_answer(uuid,uuid,text,integer);
+DROP FUNCTION public.rab_material_change_answer(uuid,uuid,text,uuid,integer);
 DROP FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz);
 DROP FUNCTION public.rab_material_change_price_in_force(uuid);
 DROP FUNCTION public.rab_material_change_close(uuid,text,uuid);

@@ -41,7 +41,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (39 tests, all
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (44 tests, all
 expected to pass; no test in it is an expected failure). A second, small file is installed after
 Finance's own change: `bookingMaterialChangeFinanceLinkProposal.sql`, with its own rollback.
 
@@ -58,9 +58,11 @@ Revised after Finance read the first version (section 8).
 | `rab_material_changes` | one window per booking at a time: who is answerable (Buddy, platform, traveller), original and revised price, one deadline, the outcome, the cause, the refund basis and reason |
 | `rab_material_change_steps` | every change made in a window, in order, each under a key stored once |
 | `rab_material_change_open` | records a change. Opens a window, or adds to the open one without moving its deadline, or records a lower price at once |
-| `rab_material_change_answer` | the traveller accepts or declines. At or after the deadline the answer is too late. An acceptance names the step the traveller saw; if the terms moved since, it is refused (`terms_changed`) |
-| `rab_material_change_expire_due` | the sweep: closes every window that has run out |
+| `rab_material_change_answer` | the traveller accepts or declines. The answer names the change it answers, for an acceptance and for a decline. If that change is decided already, its stored outcome is returned and whatever window is open now is left alone. At or after the deadline the answer is too late. An acceptance also names the step the traveller saw; if the terms moved since, it is refused (`terms_changed`) |
+| `rab_material_change_expire_due` | the sweep: closes every window that has run out, and returns how many. A cancellation that another installed rule refuses leaves that window open, with the refusal noted on the record (`cancellation_refused`), and does not stop the others |
 | trigger `zz_rab_material_change_on_cancel` on `rent_buddy_bookings` | ends the open window when the traveller cancels the ordinary way. It writes these records only; it never changes the booking or refuses the cancellation. The one object the draft adds to an installed table |
+| the same trigger, for a cancellation by anybody else | taken up only when the imposed window had already run out: the record is then `expired` with a full basis, and says who ended the booking in `booking_status_after`. Before the deadline such a cancellation is left as it was (finding 9) |
+| trigger `zz_rab_material_change_no_show_gate` on `rent_buddy_bookings` | refuses a no-show report (`booking_no_show_blocked`) while an imposed change is open or has run out and is not cancelled yet. A request of the traveller's own does not stop a report |
 | trigger `zz_rab_material_change_start_gate` on `rent_buddy_bookings` | refuses the start of a service while a change waits for its answer and, once the Finance link is installed, while Finance reports a payment as outstanding. A booking without a record is never refused. The second object the draft adds to an installed table |
 | `rab_material_change_start_block` | says why a service cannot start, or nothing |
 | trigger `zz_rab_material_change_price_gate` on `rent_buddy_bookings` | refuses a change of `total_usd` or `reviewed_total_minor` written in place onto a confirmed, scheduled or begun booking that has a reviewed total (`booking_price_change_unrecorded`). A booking from the quote path is fixed by the installed rule already; this covers the one that is not. A booking not yet agreed, and one without a reviewed total, are not touched |
@@ -84,6 +86,11 @@ Rules, each tested:
 | The booking is cancelled, by anybody | the status is `cancelled`, whatever Finance's last answer said |
 | A payment that goes through after its price was replaced | changes nothing in these records |
 | An acceptance of terms that have moved since | refused; the window stays open with its deadline |
+| An answer sent again after another window opened | it is the old answer to the change it names. The new window is not accepted and not declined by it |
+| A lower price, or the price in force again, set in a window that held nothing but a price | the window ends at once: `applied` with the difference, or `restored` with nothing to give back. Silence can then cancel nothing |
+| A lower price alone, added to a request of the traveller's own | it does not take the request over. Left unanswered, the request restores the booking |
+| A window that ran out, and its cancellation is refused by another rule | the window stays open and is tried again. When the booking is then ended by anybody, the record is `expired` with a full basis |
+| A no-show reported while an imposed change is open or ran out | refused |
 | Start of the service with a change open | refused (`booking_start_blocked`) |
 | Start of the service after an accepted higher price | refused while Finance says something is outstanding, holds its answer, has none, or answered for another decision. A booking whose price was only lowered is not asked about |
 | The traveller cancels the ordinary way while an imposed change is open | the window ends in the cancellation's own transaction as `declined`, cause `material_change_declined`, basis `full`; nobody waits for the deadline. If the window had already run out, it is the expiry it already was |
@@ -194,7 +201,11 @@ Added with the price rules of decision 6:
 16. **The start waits for Finance.** After an accepted higher price a service cannot start until
     Finance has answered for the last price decision. If Finance's answer comes late or is held, the
     start is held with it. Finance's function and its timing are not built yet.
-17. **The link depends on Finance.** It installs only where `rab_finance_obligation(uuid)` exists and
+17. **The link depends on Finance, and on the capture rule.** It also needs
+    `rab_attempt_may_still_be_taken` from the capture proposal, and holds a start after an accepted
+    higher price while a payment of the booking can still be captured, whatever Finance says is owed.
+    So it is installed after both. In this suite both are stand-ins.
+    It installs only where `rab_finance_obligation(uuid)` exists and
     reads the keys `change`, `service_minor`, `refund_minor` and `held`. It does not check which
     captures an answer counted; the capture owner checks that before a charge.
 18. **A difference is not a refund.** `refund_scope` `difference` and `decrease_minor` describe agreed
@@ -203,8 +214,8 @@ Added with the price rules of decision 6:
 19. **A decline needs no step.** A traveller who declines refuses the change whatever it has become.
     Only an acceptance is tied to the terms that were seen.
 20. **A no-show is not a start** and is not refused by the start rule.
-21. **Three triggers on an installed table.** All are on `rent_buddy_bookings`. The start rule and
-    the price rule can refuse an installed action.
+21. **Four triggers on an installed table.** All are on `rent_buddy_bookings`. The start rule, the
+    price rule and the no-show rule can refuse an installed action.
 22. **Two stand-ins for Finance.** This suite and the capture owner's each bring a test stand-in for
     `rab_finance_obligation`. When the drafts are combined, one should remain.
 
@@ -221,6 +232,28 @@ Added with the price rules of decision 6:
     rule raises `booking_start_blocked` with the reason as its detail (`reconfirmation_open`,
     `finance_answer_required`, `payment_unresolved`), and `rab_material_change_start_block(booking)`
     gives the same reason before the write. That is a route change for the integration.
+
+26. **A reported delay can hold back the full refund.** The installed delay rule refuses every end of
+    a booking but a dispute while a delay case waits. A window that ran out on such a booking cannot
+    cancel it. The draft then leaves the window open and tries again, and stores the full basis when
+    the delay case ends, however it ends. Until then the traveller waits, at most until the case's
+    cutoff. The Buddy who imposed the change can cause that by reporting a delay at the start. The
+    draft does not refuse the delay report: that rule is not this draft's. Whoever owns it should
+    decide whether a delay can be reported for a booking whose change has run out.
+27. **Refusing the no-show is this draft's reading.** The owner decided that an expired imposed change
+    cancels with a full refund, and that a service cannot start while an answer is open. A no-show
+    report in that state would turn the cancellation into a dispute against the traveller. The draft
+    refuses it. The owner has not said so in these words.
+28. **A lower price alone does not take over the traveller's request: also a reading.** The owner
+    decided that a lower price never puts the booking at risk. Taking the request over would make
+    silence cancel the booking. Whether the Buddy's discount should instead end the traveller's
+    request is not decided.
+29. **`restored` has a second use.** It was the outcome of a traveller's own request that was declined
+    or ran out. It is now also the outcome of an imposed proposal that was taken back to the price in
+    force with nothing else changed. The initiator tells the two apart. Both mean: the original
+    booking stands, on its original policy.
+30. **An `expired` record can follow somebody else's cancellation.** `booking_status_after` is then
+    `cancelled` or `cancelled_by_buddy`, not the traveller's status. The basis is full all the same.
 
 ## 4. Expected outcomes for the payment owners
 
@@ -261,13 +294,16 @@ The Finance link rolls back first. It holds nothing, so it can go while records 
 rule then falls back to the open change alone. The rollback of the records refuses while the link
 is installed. It drops everything, the start rule included, while no change is recorded. Once one is, it refuses and changes
 nothing: a decided record is what a refund is worked out from, and an open one holds a deadline. To
-take the functions out of use then, revoke their EXECUTE from the service role. It restores no booking.
+take the feature out of use then, revoke EXECUTE on `rab_material_change_open` from the service role,
+and on nothing else. The answer function and the sweep have to stay in use until no change is open:
+an open change that can neither be answered nor run out would hold its booking's start for good
+(tested). It restores no booking.
 It is its own transaction, so the refusal also stops everything when the file is fed to plain `psql`
 (tested), and it waits at most ten seconds for its locks; after a timeout or deadlock, run it again.
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 39 of 39 pass. The
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 44 of 44 pass. The
 suite installs the draft, rolls it back empty, installs it again, does the same with the Finance
 link (which refuses without Finance's function), and ends with the refused rollback. Concurrency: two declines at once; an acceptance served after the deadline beside the
 sweep; a decline and a payment completing together, in both orders; a decline and an ordinary
@@ -330,3 +366,14 @@ place on a booking with a reviewed total and no quote version, with no record. T
 that write (finding 7), and gives the price in force for checkout to compare with (finding 11). The
 answer a person gets when a start or a price is refused is still the route's general failure
 (finding 25).
+
+After the independent code review of the combined drafts, six corrections:
+
+| Fault | Now |
+| --- | --- |
+| An answer named a step and no change. Sent again after another window had opened, an acceptance accepted terms the traveller never saw, and a decline of the traveller's own request declined an imposed change and cancelled the booking | the answer names its change; a decided change returns its stored outcome and the open window is left alone |
+| One booking whose cancellation another rule refused stopped the sweep for every booking, and its own expiry ended for a person to look at | the refusal is noted and the others are closed; the full basis is stored when the booking is ended, by whomever |
+| A no-show reported after a window ran out and before the sweep took the full basis away | the report is refused while an imposed change is open or ran out |
+| A lower price, or the old price, set in a window with nothing but a price left the window open, and silence cancelled the booking | the window ends at once |
+| After a lower price the service could start while an earlier further payment could still be captured | the Finance link also asks the capture rule |
+| The rollback said to revoke all functions to take the feature out of use, which left open changes stuck | only the recording of new changes is revoked |

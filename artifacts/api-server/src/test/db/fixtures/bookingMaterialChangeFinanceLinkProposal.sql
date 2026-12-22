@@ -12,6 +12,12 @@
 -- capture owner's. This file only repeats Finance's answer next to the agreed price, and refuses the
 -- start of a service while that answer leaves a payment open (owner, 2026-12-22).
 --
+-- It also reads the capture owner's rule for an attempt that can still be captured:
+--   public.rab_attempt_may_still_be_taken(public.rent_buddy_booking_payments) RETURNS boolean
+-- (bookingCaptureOutcomeProposal.sql), so it is installed after that file as well. Finance's answer
+-- says what is owed, not what can still arrive: after a higher price was accepted and its payment
+-- begun, a lower price can leave nothing owed while that payment can still be captured.
+--
 -- The payment status of a price decision, derived:
 --   superseded  a later decision set another price
 --   cancelled   the booking is cancelled, by whomever: nothing more is asked for it
@@ -22,8 +28,10 @@
 DO $requires$
 BEGIN
  IF to_regclass('public.rab_material_changes') IS NULL OR to_regprocedure('public.rab_material_change_start_block(uuid)') IS NULL
-    OR to_regprocedure('public.rab_finance_obligation(uuid)') IS NULL THEN
-  RAISE EXCEPTION 'material_change_finance_link_requires' USING DETAIL='Install the agreed-price records and Finance''s rab_finance_obligation(uuid) first.';
+    OR to_regprocedure('public.rab_finance_obligation(uuid)') IS NULL
+    OR to_regprocedure('public.rab_attempt_may_still_be_taken(public.rent_buddy_booking_payments)') IS NULL THEN
+  RAISE EXCEPTION 'material_change_finance_link_requires'
+   USING DETAIL='Install the agreed-price records, Finance''s rab_finance_obligation(uuid) and the capture rule rab_attempt_may_still_be_taken first.';
  END IF;
 END $requires$;
 
@@ -50,9 +58,10 @@ GRANT SELECT ON public.rab_material_change_payment_state TO service_role;
 
 -- Why a service cannot start, or empty. As before: a change waits for its answer. Added: the traveller
 -- accepted a higher price, and Finance's answer for the last price decision says that something is
--- outstanding (payment_unresolved), or there is no usable answer (finance_answer_required). Finance
--- is asked only for a booking with an accepted higher price; without one no further payment can
--- follow from these records, and a booking with no record is never asked about.
+-- outstanding (payment_unresolved), or there is no usable answer (finance_answer_required), or a
+-- payment of the booking can still be captured whatever Finance says is owed (payment_unresolved).
+-- All of this is asked only for a booking with an accepted higher price; without one no further
+-- payment can follow from these records, and a booking with no record is never asked about.
 CREATE OR REPLACE FUNCTION public.rab_material_change_start_block(p_booking uuid) RETURNS text
  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $block$
 DECLARE last uuid; f jsonb;
@@ -61,6 +70,8 @@ BEGIN
  IF NOT EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome='accepted' AND m.revised_minor>m.original_minor) THEN RETURN NULL; END IF;
  SELECT m.id INTO last FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome IN ('accepted','applied')
    AND m.revised_minor<>m.original_minor ORDER BY m.seq DESC LIMIT 1;
+ IF EXISTS (SELECT FROM public.rent_buddy_booking_payments p WHERE p.booking_id=p_booking AND public.rab_attempt_may_still_be_taken(p))
+ THEN RETURN 'payment_unresolved'; END IF;
  f:=public.rab_finance_obligation(p_booking);
  IF f IS NULL OR f->>'held' IS NOT NULL OR (f->>'change')::uuid IS DISTINCT FROM last OR f->>'service_minor' IS NULL THEN RETURN 'finance_answer_required'; END IF;
  IF (f->>'service_minor')::bigint>0 THEN RETURN 'payment_unresolved'; END IF;
