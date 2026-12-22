@@ -130,6 +130,8 @@ export class NotificationRouter {
       const safe = await new NotificationPrivacyGuard(this.db).sanitise(notification.title, notification.body, {
         recipientId: notification.userId, category: notification.category, eventType: notification.eventType, ...context, isPushPreview: true,
       });
+      // N20: unreadable is no refusal. Thrown: the worker puts the claim back and looks again; nothing is sent meanwhile.
+      if (safe.blocked && safe.unreadable) throw new UnconfirmedPushRetry("The sender's Ghost Mode setting could not be read when a dispatch was carried out");
       if (safe.blocked) { await this.logAttempt(notification.id, notification.userId, 'push', 'suppressed', 'blocked by the privacy guard when its dispatch was carried out'); await new PushRetryQueue(this.db).endFirstDispatch(claim); return; }
       notification.title = safe.title; notification.body = safe.body;
     }
@@ -446,6 +448,10 @@ export class NotificationRouter {
           try { heldElsewhere = await firstDispatch.lostClaimIsHeld(claim.started, notification.id, userId); }
           catch { claim.settled = true; throw new UnconfirmedPushRetry("A lost safety push claim could not be read"); }
           if (heldElsewhere) { claim.settled = true; logger.warn({ notificationId: notification.id }, 'NotificationRouter: the early claim of a safety push was taken over before the provider was asked; the worker that has it sends'); return; }
+          // N18: the claim also goes when the recipient's account is erased, and the notice with it. Then nothing is sent.
+          const still = await this.db.from("notifications").select("id").eq("id", notification.id).limit(1);
+          if (still.error || !Array.isArray(still.data)) { claim.settled = true; throw new UnconfirmedPushRetry("The notice of a lost safety push claim could not be read"); }
+          if (still.data.length === 0) { claim.settled = true; logger.warn({ notificationId: notification.id }, 'NotificationRouter: the early claim of a safety push is gone and so is its notice; nothing is sent'); return; }
           logger.warn({ notificationId: notification.id }, 'NotificationRouter: the early claim of a safety push is gone and nobody else has the push; this dispatch sends under a new claim');
           taken = true;
         }
