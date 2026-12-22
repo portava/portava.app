@@ -269,6 +269,32 @@ describe('observed owner lifetimes', () => {
     expect(calls.map(c => c.method)).toEqual(['GET', 'POST', 'GET', 'GET']);
   });
 
+  test('a picker reopened during a pending save retains the choice until a fresh read', async () => {
+    const first = await ready();
+    const token = deferred<{ data: { session: Session | null } }>();
+    auth.getSession.mockReturnValueOnce(token.promise);
+    let saving!: Promise<void>;
+    await act(async () => { saving = first.result.current.saveRecent(place('just-selected')); });
+    await first.unmount();
+    const reopened = await ready();
+    expect(reopened.result.current.recents.map(item => item.id)).toEqual(['just-selected']);
+    await act(async () => { token.resolve({ data: { session: currentSession } }); await saving; });
+    expect(evidence()).toEqual([{ owner: 'owner-a', sessionId: 'owner-a-session', place: 'just-selected' }]);
+    await act(async () => { await reopened.result.current.reload(); });
+    expect(reopened.result.current.recents).toEqual([]);
+  });
+
+  test('a second picker cannot replace a selection with an empty response during its POST', async () => {
+    const first = await ready();
+    const pending = deferred<Response>();
+    respond = call => call.method === 'POST' ? pending.promise : response();
+    let saving!: Promise<void>;
+    await act(async () => { saving = first.result.current.saveRecent(place('pending-write')); });
+    const second = await ready();
+    expect(second.result.current.recents.map(item => item.id)).toEqual(['pending-write']);
+    await act(async () => { pending.resolve(response()); await saving; });
+  });
+
   test('control: valid A save uses A bearer and retains exact place and usedFor', async () => {
     const mounted = await ready();
     const selected = place();
