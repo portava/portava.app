@@ -78,11 +78,14 @@ async function read(fn: string, args: Record<string, unknown>) {
 }
 // 4385: the claimed capture may still land, so this withdrawal cannot be confirmed yet.
 const captureStarted = (res: Response) => sendError(res, 'conflict', 'This payment is already being taken. Refresh it to see the outcome.', { reason: 'capture_started' });
+// 4395: somebody else's share of the fare is being taken or was taken. The request is on record and an operator settles it.
+const withdrawalPaused = (res: Response) => sendError(res, 'conflict', 'Somebody else\'s payment for this fare was already started or taken. Your withdrawal is on hold until our support team has settled it. Your share is not charged meanwhile.', { reason: 'withdrawal_paused' });
 async function reply(res: Response, pending: ReturnType<typeof read>) {
   res.set('Cache-Control', 'private, no-store');
   const result = await pending;
   if (!result || result.error === 'forbidden') return sendError(res, 'forbidden', 'This itinerary is unavailable');
   if (result.error === 'capture_started') return captureStarted(res);
+  if (result.error === 'withdrawal_paused') return withdrawalPaused(res);
   // 4395: these fares had a payment that was withdrawn or cancelled. It cannot be started again, so approving it would lead nowhere.
   if (result.error === 'payment_ended') return sendError(res, 'conflict', 'Your payment for these fares has ended and cannot be started again. It takes new fares to pay for this review.', { reason: 'payment_ended' });
   // The same through somebody else's payment, whose fares this payer shares.
@@ -206,7 +209,7 @@ function fareRoute(write:boolean) {
       if(!command.success) return sendError(res,'invalid_payload');
       const decision=await decideFare(scope,command.data,owners);
       if(!decision) return sendError(res,'conflict','Refresh the fare review.');
-      if('error' in decision) return captureStarted(res);
+      if('error' in decision) return decision.error==='withdrawal_paused' ? withdrawalPaused(res) : captureStarted(res);
       return res.json(decision);
     }
     const view=await readFareReview(scope,owners);

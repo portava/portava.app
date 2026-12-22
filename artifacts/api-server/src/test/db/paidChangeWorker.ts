@@ -150,6 +150,7 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   sweep: async (most?: number, limitMs?: number) => { const { since: _, ...run } = await fares.releaseDueHolds(owners, { most, limitMs }); return run; },
   open: (after: string | null = null) => fares.openFarePayments(after),
   operator: (who: string, instruction: string, reference: string) => fares.operatorCancelFare(who, instruction, reference, owners),
+  closeCase: (who: string, instruction: string, reference: string) => fares.closeFareCase(who, instruction, reference),
   pendingPayers: async (trip: string) => (await fares.pendingFarePayers(trip, "00000000-0000-4000-8000-000000000000"))!.payers.map((p) => p.payer),
   /** What the trip routes do once a trip has ended, and what the header tells the person acting. */
   tripEnded: async (trip: string, actor: string, repeated?: boolean) => {

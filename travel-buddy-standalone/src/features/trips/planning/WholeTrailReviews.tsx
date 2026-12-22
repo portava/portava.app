@@ -33,10 +33,10 @@ const detail = z.object({
   attendance_decision: z.string().nullable(), payment_decision: z.string().nullable(), attending: z.boolean(), paying: z.boolean(), approved: z.boolean(), facts_shared: z.boolean(),
   reapprove_attendance:z.boolean().optional(),reapprove_payment:z.boolean().optional(),
   // The viewer's own payment was sent to the card processor, is being taken without an outcome yet, or all of theirs have ended for good. `ended_fares`: which ones have.
-  payment_sent:z.boolean().optional(),payment_pending:z.boolean().optional(),payment_ended:z.boolean().optional(),ended_fares:z.array(integer).nullable().optional(),
+  payment_sent:z.boolean().optional(),withdrawal_paused:z.boolean().optional(),payment_pending:z.boolean().optional(),payment_ended:z.boolean().optional(),ended_fares:z.array(integer).nullable().optional(),
   // The same for fares that they share, through somebody else's payment. `share_ended`: with those, none is left.
   share_ended:z.boolean().optional(),share_ended_fares:z.array(integer).nullable().optional(),
-  // Theirs is on hold and somebody else's share is not yet. And fares for an activity that another payment of theirs is for: not settled, or taken and not refunded.
+  // Theirs is on hold and somebody else's share is not yet. And fares for an activity that another payment is for, theirs or anybody's on the trip: not settled, or taken and not refunded.
   share_waiting_fares:z.array(integer).nullable().optional(),earlier_pending_fares:z.array(integer).nullable().optional(),earlier_taken_fares:z.array(integer).nullable().optional(),
   attendance_approved: z.boolean(), payment_approved: z.boolean(), my_amount: integer, my_shares: z.array(integer),
   stops: z.array(z.object({ stop: id, name: z.string(), start: integer, duration: integer, price: integer,end_name:z.string().optional(),booking_service:z.object({kind:z.string(),issuer:z.string(),occurrence:z.string(),movement:z.object({end_place:id,mode:z.string(),travel_seconds:integer,walking:integer}).optional()}).optional() })).min(2).max(16),
@@ -65,9 +65,10 @@ const capital = (said: string) => said[0]!.toUpperCase()+said.slice(1);
 /** What is said about fares that can be approved and held, and are not charged yet. None of them is called paid. */
 const waitingFares = (others: number[], pending: number[], taken: number[]) => [
   others.length ? `${capital(faresOf(others))}: held, waiting for the others. Nobody is charged before everybody's share is on hold.` : '',
-  pending.length ? `${capital(faresOf(pending))}: waits for your earlier payment for the same activity, which has no confirmed outcome yet. You are only charged if that one was not taken, or after it was refunded in full.` : '',
-  taken.length ? `${capital(faresOf(taken))}: your earlier payment for the same activity went through. You are only charged for this one once that one was refunded in full.` : ''].filter(Boolean).join(' ');
+  pending.length ? `${capital(faresOf(pending))}: waits for an earlier payment for the same activity, yours or somebody else's on this trip, which has no confirmed outcome yet. You are only charged if that one was not taken, or after it was refunded in full.` : '',
+  taken.length ? `${capital(faresOf(taken))}: an earlier payment for the same activity went through, yours or somebody else's on this trip. You are only charged for this one once that one was refunded in full.` : ''].filter(Boolean).join(' ');
 const PAYMENT_PENDING = 'A payment you started for this review has no confirmed outcome yet. It may still go through. New fares for the same activity are only charged after it is settled. Check your fare payments.';
+const PAYMENT_PAUSED = 'Somebody else\'s payment for a fare you share was already started or taken. Your payment withdrawal is recorded and on hold until our support team has settled it. Your share is not charged meanwhile. You can take the withdrawal back in your fare payments.';
 const releasedHold = z.enum(['released','releasing','unknown']).optional().catch('unknown');
 type Line = { label: string; amount: number; timing: string };
 const localTime = (seconds: number, zone: string) => {
@@ -434,12 +435,13 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
         // A privacy withdrawal can succeed while an earlier payment claim is unresolved.
         const result = z.union([
           z.object({ withdrawn: z.literal(false), constraints_withdrawn: z.literal(true), payment: z.literal('capture_started'), hold: releasedHold }),
+          z.object({ withdrawn: z.literal(false), constraints_withdrawn: z.literal(true), payment: z.literal('withdrawal_paused'), hold: releasedHold }),
           z.object({ withdrawn: z.literal(true), payment: z.undefined(), hold: releasedHold }),
         ]).safeParse(await response.json());
         if (owner.isCurrent() && !result.success) {
           setOutcome('Withdrawal could not be confirmed. Check your review and fare payment history.');
         } else if (owner.isCurrent() && result.success && !result.data.withdrawn) {
-          setOutcome('Your shared constraints were withdrawn. Your payment was not: it was already started, its outcome is unresolved and it may still go through. Check your fare payment history.');
+          setOutcome(result.data.payment === 'withdrawal_paused' ? 'Your shared constraints were withdrawn. ' + PAYMENT_PAUSED : 'Your shared constraints were withdrawn. Your payment was not: it was already started, its outcome is unresolved and it may still go through. Check your fare payment history.');
         } else if (owner.isCurrent() && result.success && result.data.hold) {
           setOutcome('Your shared constraints and your payment permission were withdrawn.' + holdAfterWithdrawal[result.data.hold]);
         }
@@ -462,9 +464,9 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       if (owner.isCurrent() && !response.ok) {
         // The server says so when the reason is a payment that may still go through.
         const reply: unknown = await Promise.resolve().then(() => response.json()).catch(() => null);
-        const refused = z.object({ reason: z.enum(['capture_started','payment_ended','share_ended']) }).safeParse(reply);
+        const refused = z.object({ reason: z.enum(['capture_started','withdrawal_paused','payment_ended','share_ended']) }).safeParse(reply);
         if (owner.isCurrent()) setOutcome(!refused.success ? 'The change was refused. Review the latest terms before deciding again.' :
-          refused.data.reason === 'payment_ended' ? PAYMENT_ENDED : refused.data.reason === 'share_ended' ? SHARE_ENDED :
+          refused.data.reason === 'withdrawal_paused' ? PAYMENT_PAUSED : refused.data.reason === 'payment_ended' ? PAYMENT_ENDED : refused.data.reason === 'share_ended' ? SHARE_ENDED :
           'This was not confirmed. Your payment was already started and may go through. Check your fare payment history.');
       }
     } catch {
@@ -536,6 +538,7 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       {!!review.version && missingConnection && <Text style={ds.notice}>Check your private constraints to remove the unavailable connection or select a current quote.</Text>}
       {!!review.version && !missingConnection && !review.can_approve && <Text style={ds.detail}>Approvals open once everyone has shared current planning constraints.</Text>}
       {!!review.version && (review.facts_shared || review.paying) && review.payment_sent && <Text style={ds.notice}>{endsForGood('Withdrawing or declining')}</Text>}
+      {!!review.version && review.withdrawal_paused && !outcome.includes(PAYMENT_PAUSED) && <Text style={ds.notice}>{PAYMENT_PAUSED}</Text>}
       {!!review.version && review.payment_pending && <Text style={ds.notice}>{PAYMENT_PENDING}</Text>}
       {!!review.version && review.facts_shared && <Button title="Withdraw my shared constraints and approval"
         run={() => void post('/responses', { action: 'withdraw', version: review.version, expected: review.revision })}/>}
