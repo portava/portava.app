@@ -76,7 +76,8 @@ WITH ranked AS (
 UPDATE public.rent_buddy_booking_payments p SET capture_class=CASE r.n WHEN 1 THEN 'original' ELSE 'duplicate' END
 FROM ranked r WHERE r.id=p.id;
 
--- A second capture that Finance has put in the place of the payment it doubled. The class stays what it was.
+-- A second capture that Finance has put in the place of the payment it doubled. The class stays what it was. A row says that
+-- Finance approved this once (decision_id: the first approval). Whether it still holds is asked anew: rab_replacement_stands.
 CREATE TABLE public.rab_payment_replacements (
  payment_id uuid PRIMARY KEY REFERENCES public.rent_buddy_booking_payments(id) ON DELETE RESTRICT,
  replaces_id uuid NOT NULL UNIQUE REFERENCES public.rent_buddy_booking_payments(id) ON DELETE RESTRICT,
@@ -105,6 +106,14 @@ CREATE FUNCTION public.rab_payment_returned(p_payment uuid) RETURNS boolean
   CROSS JOIN LATERAL (SELECT coalesce(sum((x.value->'accepted'->>'amountMinor')::bigint),0) AS lost FROM jsonb_each(o.disputes) x
     WHERE x.value->'accepted'->>'state'='lost' AND x.value->'accepted'->>'currency'=o.currency) l
   WHERE o.id=p_payment),false) $returned$;
+
+-- Does the replacement still hold? Finance's decision of today has to say the same, and the replaced payment has to be gone. When
+-- a dispute is reopened Finance's old decision ends, and it does not come back by itself: Finance decides anew.
+CREATE FUNCTION public.rab_replacement_stands(p_payment uuid) RETURNS boolean
+ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $stands$
+ SELECT coalesce((SELECT public.rab_payment_returned(r.replaces_id) AND d.answer->>'outcome'='replacement' AND d.answer->>'decision' IS NOT NULL
+   AND (d.answer->>'replaces')::uuid=r.replaces_id
+  FROM public.rab_payment_replacements r CROSS JOIN LATERAL (SELECT public.rab_finance_duplicate_decision(r.payment_id) AS answer) d WHERE r.payment_id=p_payment),false) $stands$;
 
 -- The payment that pays for the booking itself: its original, or what Finance put in its place.
 CREATE FUNCTION public.rab_counted_payment(p_booking uuid) RETURNS uuid
@@ -140,7 +149,7 @@ BEGIN
  IF EXISTS (SELECT FROM public.rent_buddy_booking_payments WHERE booking_id=p_booking AND id IS DISTINCT FROM p_payment
    AND capture_class IN ('duplicate','unauthorized') AND public.rab_finance_duplicate_decision(id) IS NULL)
   OR EXISTS (SELECT FROM public.rab_payment_replacements r JOIN public.rent_buddy_booking_payments x ON x.id=r.payment_id
-   WHERE x.booking_id=p_booking AND NOT public.rab_payment_returned(r.replaces_id)) THEN RETURN 'duplicate_capture_unresolved'; END IF;
+   WHERE x.booking_id=p_booking AND NOT public.rab_replacement_stands(r.payment_id)) THEN RETURN 'duplicate_capture_unresolved'; END IF;
  SELECT * INTO o FROM public.rent_buddy_booking_payments WHERE id=public.rab_counted_payment(p_booking);
  IF o.id IS NULL OR o.state NOT IN ('succeeded','partially_refunded') OR o.amount_captured_minor<>o.amount_minor THEN RETURN 'original_payment_not_settled'; END IF;
  -- A coordinated booking (4232): its operation still stands, and it attested this traveller and the original amount. The
@@ -303,8 +312,7 @@ BEGIN
  -- Whether it is paid out is Finance's to decide. Here: never a second capture without a recorded replacement, and never
  -- the payment that was replaced. The first payment has to be gone still: a refund can fail and a lost dispute be reopened.
  IF NEW.payout_id IS NOT NULL AND (TG_OP='INSERT' OR NEW.payout_id IS DISTINCT FROM OLD.payout_id) AND (
-   NEW.capture_class IN ('duplicate','unauthorized') AND NOT EXISTS (SELECT FROM public.rab_payment_replacements r WHERE r.payment_id=NEW.id
-     AND public.rab_payment_returned(r.replaces_id))
+   NEW.capture_class IN ('duplicate','unauthorized') AND NOT public.rab_replacement_stands(NEW.id)
    OR EXISTS (SELECT FROM public.rab_payment_replacements WHERE replaces_id=NEW.id))
  THEN RAISE EXCEPTION 'duplicate_capture_reconciliation_required'; END IF;
  RETURN NEW;
@@ -354,8 +362,9 @@ BEGIN
  d:=public.rab_finance_duplicate_decision(p_payment);
  IF d->>'outcome' IS DISTINCT FROM 'replacement' OR (d->>'decision')::uuid IS NULL THEN RETURN jsonb_build_object('refused','finance_decision_required'); END IF;
  SELECT * INTO known FROM public.rab_payment_replacements WHERE payment_id=p_payment;
- IF FOUND THEN RETURN CASE WHEN known.decision_id=(d->>'decision')::uuid AND known.replaces_id=(d->>'replaces')::uuid
-   THEN jsonb_build_object('payment',known.payment_id,'replaces',known.replaces_id) ELSE jsonb_build_object('refused','replacement_already_recorded') END; END IF;
+ IF FOUND THEN RETURN CASE WHEN known.replaces_id<>(d->>'replaces')::uuid THEN jsonb_build_object('refused','replacement_already_recorded')
+   WHEN NOT public.rab_replacement_stands(p_payment) THEN jsonb_build_object('refused','replaced_payment_not_returned')
+   ELSE jsonb_build_object('payment',known.payment_id,'replaces',known.replaces_id) END; END IF;
  PERFORM FROM public.rent_buddy_booking_payments WHERE id IN (p_payment,(d->>'replaces')::uuid) ORDER BY id FOR UPDATE;
  SELECT * INTO p FROM public.rent_buddy_booking_payments WHERE id=p_payment;
  SELECT * INTO o FROM public.rent_buddy_booking_payments WHERE id=(d->>'replaces')::uuid;
@@ -398,7 +407,7 @@ CREATE VIEW public.rab_payment_classes WITH (security_invoker=true) AS
 REVOKE ALL ON public.rab_payment_classes FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON public.rab_payment_classes TO service_role;
 
-REVOKE ALL ON FUNCTION public.rab_payment_was_captured(bigint,text),public.rab_counted_payment(uuid),public.rab_payment_returned(uuid),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),
+REVOKE ALL ON FUNCTION public.rab_payment_was_captured(bigint,text),public.rab_counted_payment(uuid),public.rab_payment_returned(uuid),public.rab_replacement_stands(uuid),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),
  public.rab_supplement_due(uuid,uuid,uuid),public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_clear_supplement_capture(uuid,uuid),
  public.rab_record_replacement(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts(),public.rab_clearance_guard(),public.rab_supplement_fixed(),
  public.rab_one_open_attempt() FROM PUBLIC,anon,authenticated,service_role;

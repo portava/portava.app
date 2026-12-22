@@ -554,7 +554,21 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     await w.db.query(`UPDATE ${PAYMENTS} SET disputes=$2 WHERE id=$1`, [first, JSON.stringify(reopened)]);
     assert.match(await paidOut(extra), /duplicate_capture_reconciliation_required/);
     assert.equal((await c.start(worker, b, up, 1000))["body"].error, "duplicate_capture_unresolved");
+    assert.deepEqual(await replace(extra), { refused: "replaced_payment_not_returned" });
+    // Lost again. Finance's old decision ended with the reopening, and the row here does not stand in for it.
+    await w.db.query("DELETE FROM public.test_finance_decisions WHERE payment_id=$1", [extra]);
     await w.db.query(`UPDATE ${PAYMENTS} SET disputes=$2 WHERE id=$1`, [first, JSON.stringify(evidence)]);
+    assert.match(await paidOut(extra), /duplicate_capture_reconciliation_required/);
+    assert.equal((await c.start(worker, b, up, 1000))["body"].error, "duplicate_capture_unresolved");
+    // Decided anew: as returned it is no replacement; as a replacement of the same payment it holds again, on the same record.
+    await c.decide(extra, "returned");
+    assert.match(await paidOut(extra), /duplicate_capture_reconciliation_required/);
+    await w.db.query("DELETE FROM public.test_finance_decisions WHERE payment_id=$1", [extra]);
+    await c.decide(extra, "replacement", first);
+    assert.deepEqual(await replace(extra), { payment: extra, replaces: first });
+    assert.equal(await w.one("SELECT count(*)::int FROM public.rab_payment_replacements WHERE payment_id=$1", [extra]), 1);
+    await c.finance(b, up, 1000);
+    assert.equal((await c.start(worker, b, up, 1000))["httpStatus"], 201);
     assert.doesNotMatch(await paidOut(extra), /duplicate_capture_reconciliation_required/);
 
     // Undecided, won, or lost for a part only: Finance's decision alone is not enough.
