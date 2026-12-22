@@ -57,3 +57,11 @@ None are written. They belong with the paired-recovery suites (`trailRetiredRepl
 ## What this note is not
 
 It is a reading of one migration and a list of proposed tests. Nothing was run. It makes no claim about hosted or production behaviour.
+
+## December 22 paired database rehearsal
+
+Codex added a [transaction-only SQL fixture](../../../artifacts/api-server/src/test/db/fixtures/bookingPairedExpiryRehearsal.sql) and eight cases in the [retired replacement suite](../../../artifacts/api-server/src/test/db/trailRetiredReplacement.db.test.ts). The fixture stores the original enqueue time separately from the next claim time, caps leases at fifteen minutes, and stops old jobs of unknown age at installation. It inspects both native operations and payment evidence before releasing unused holds. A revoked permission on either side ends the pair even if the permission returns. Completed originals remain intact.
+
+The new cases passed alongside the four original retirement tests on local PostgreSQL 17. The fourteen standalone Buddy and Roam cases also passed. A separate run installed all four proposed booking fixtures together in disposable clones and passed the nineteen standalone and capture cases.
+
+No migration was installed on a shared server. The proposal leaves a stopped registration for review. Before promotion, implement a fresh registration path and a booker notice, verify that late native calls cannot commit across the deadline, exercise simultaneous revocation and payment activity under contention, and prove safe recovery of ambiguous effects with real worker restarts. An operator still needs a supported path to resolve the retained pair. Keep the release plan unchanged until those cases and the rollback are qualified.
