@@ -3799,6 +3799,7 @@
       "review20261222Timing": "The timing fixtures compare mocked Trip Detail and checkout renders in Jest. The runner rejects differing historical files. Results are local timing evidence only and do not measure production latency.",
       "review20261222ErasureAndAlerts": "The PostgreSQL fixtures exercise interrupted deletion receipts, concurrent early alert claims and a delivered alert behind 51 interim attempts. These are isolated tests with synthetic recipients and files.",
       "review20261222PairedRecovery": "Paired expiry, revocation and uncertain payment cases run in rolled-back PostgreSQL fixtures. The Buddy proposal skips paired holds. No installed schema or coordinator behavior changes.",
+      "review20261222PairedClock": "The isolated timing fixture now exercises all four native state transitions with and without a current lease. Payer evidence remains enforced, and the transaction rolls back all proposed changes.",
       "files": [
         "artifacts/api-server/src/test/db/fixtures/bookingPairedExpiryRehearsal.sql",
         "travel-buddy-standalone/app/trip/__tests__/timing/tripDetailFixture.tsx",
@@ -4666,7 +4667,7 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
-        "artifacts/api-server/src/test/db/fixtures/bookingPairedExpiryRehearsal.sql": "d7501265eb37a1a1425b280554d27afaeabc0b01",
+        "artifacts/api-server/src/test/db/fixtures/bookingPairedExpiryRehearsal.sql": "98f7e854a578779fc92b5a2e1d9f119b1c9b4fde",
         "travel-buddy-standalone/app/trip/__tests__/timing/tripDetailFixture.tsx": "addb149167d50393d10c199d6ef8763476b55305",
         "travel-buddy-standalone/app/trip/__tests__/timing/timingProbe.tsx": "901e558bae472b699ce9632166d451bad7db224a",
         "travel-buddy-standalone/app/trip/__tests__/timing/summarize-timing.mjs": "55721a7d93e49d7eaddce318a5b6a47760fcd246",
@@ -4783,7 +4784,7 @@
         "artifacts/api-server/src/test/db/layoverStoredCohortRoundTrip.db.test.ts": "60460f8d92b36fd00a79402268abcb9d38d08d50",
         "travel-buddy-standalone/src/services/messaging.ts": "70f6a77799fcddaef155a3ea6b11d62a91bbc55a",
         "artifacts/api-server/src/test/db/trailMixedNativeConfirmedGeneration.db.test.ts": "8006908cf7a32d03d279f8ad2d1f3b6fccfdabee",
-        "artifacts/api-server/src/test/db/trailRetiredReplacement.db.test.ts": "faf4efa1311d1aa5c08325199bd4f4e3a775b578",
+        "artifacts/api-server/src/test/db/trailRetiredReplacement.db.test.ts": "e4fa5687b04be5bed206a2fca0a9e72923cca9e8",
         "artifacts/api-server/src/test/db/trailServiceEvidence.db.test.ts": "4aa9c4efe82dca78072ec1ea5cb5459a524ec62d",
         "travel-buddy-standalone/src/components/__tests__/TripReadinessCard.component.test.tsx": "1313b764dac31d31bf5177847f3cb2cedfc677ef",
         "artifacts/api-server/src/routes/pulse.ts": "24794d6445eea40f03a51e7c5ef026d40ae7330c",
