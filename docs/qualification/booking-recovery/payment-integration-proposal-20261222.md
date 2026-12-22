@@ -219,8 +219,10 @@ Local PostgreSQL 17.11 with PostGIS, a disposable cluster, each suite in its own
 | `bookingCaptureOutcomeProposal.db.test.ts`, the proposal alone on the release | 6 | 6 pass |
 | `bookingCaptureRehearsal.db.test.ts` (Codex, unchanged) | 5 | 5 pass |
 
-PostgreSQL 16: not run locally, because PostGIS is not installed for 16 on this machine. The hosted
-database job runs PostgreSQL 16 and will run these suites once the branch is pushed.
+PostgreSQL 16 (hosted CI), run 51041061413 at `dc9b2431b`: all four database shards pass with no failed
+or skipped test. The capture suite as it stood at that commit (11 tests, the first two groups) passes
+in shard 1/4, Codex's capture tests in shard 2/4. Typecheck and static checks pass. The run's verdict is a failure because of two jobs that this branch does not touch and that fail the same way on both of my branches: the api-server unit suite has 5 failing tests (they name Safe Return, Telegraph conversation memory and roster files) and the mobile suite has 2 skipped tests where none is allowed. They come with release `e36764455`.
+The six tests of the proposal alone were added after that run and have no PostgreSQL 16 result yet.
 
 ## 7. Not done
 
