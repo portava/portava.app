@@ -341,6 +341,11 @@ Added with the price rules of decision 6:
     difference leaves the whole Trail unfunded, and going back to the old price does not repair it;
     the draft refuses every other price there until the Trail's owner decides what a changed price
     means. Both refusals read installed tables only and need nothing from the payment drafts.
+    For the Trail's owner: a stop can be linked while a price change is open, or after one. The
+    acceptance is then refused and the window stays. The way out is a step back to the price of
+    the plan; without it an imposed change runs out and silence cancels the booking. Known limit:
+    the link of a Trail that has ended still blocks every price change on its booking. The payment
+    side has the same condition, so both have to change together.
 43. **What the tests stand on.** Until this change every booking in the suite was confirmed through
     the coordinator, so every one of them was attested at 40.00. With the refusal above, none of
     their price increases would be taken. The suite's bookings are now confirmed by the traveller
