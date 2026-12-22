@@ -6,7 +6,7 @@
  * the person's id, storage paths and vendor references stay out of the answer. */
 import { bookingsUnderway, ENDING_HOLDS, ERASURE_HOLD_FORBIDDEN, MEDIA_REFUSALS, openReportsAgainst, ownedIds, readErasureHolds, uncheckedRecords, type ERASURE_HOLD_UNREADABLE, type ErasureHold, type UncheckedRecord } from './erasureHolds.js';
 import { canBeCorrected, DAYS_TO_CORRECT, readRedactionRows, redactionStates, REFUSALS_TO_END, refusalsEnded, type RedactionState } from './identityRedactionJournal.js';
-import { earlierCounts, outcomesNotRecorded, readReceiptStamp, type ReceiptCaveat, type ReceiptStamp } from './receiptEvidence.js';
+import { earlierCounts, outcomesNotRecorded, readReceiptStamp, type ReceiptCaveat, type ReceiptStamp } from './receiptEvidence.js'; import { accountDeletionEnabled } from './deletionSwitch.js';
 
 export type DeletionPhase =
   | 'pending' | 'cancelled' | 'failed'
@@ -44,7 +44,7 @@ const RECEIPT = 'deletion_request_id, user_id, status, requested_at, completed_a
   + 'execution_subject_id, recovery_generation, recovery_verified, deleted_counts, tombstoned_counts, policy_version, worker_version';
 const COUNTED = { deleted: ['posts', 'media_assets', 'media_events'], tombstoned: ['posts'] } as const;
 
-const DECISIONS = {
+const DECISIONS = { off: 'Permanent deletion is switched off on this server, so no attempt can start here. Whoever runs the server decides that, not the app.',
   claimed: 'An erasure attempt holds this request and never reported back. Nothing stored proves its worker has stopped. The owner has to decide who may release such a claim, on what proof, and how it binds to this one attempt. No release exists today.',
   dispatched: 'The one identity deletion was recorded as dispatched. Whether it was sent is unknown, and the sign-in identity is still there. It is never sent again automatically. The owner has to decide whether an administrator may send it again, and on what proof that the first request is finished.',
   refused: 'The one identity deletion was recorded as dispatched. Whether it was sent is unknown, and the database refuses to remove the identity while the listed records exist. The owner has to decide what happens to those records, and then whether the identity deletion may be sent again.',
@@ -249,7 +249,7 @@ export async function readDeletionReconciliation(sc: any, requestId: string, gen
           if (reasons.has('evidence_unreadable')) return ['wait_then_refresh', DECISIONS.unread];
           // Safe whatever is still open: it repeats nothing, and erases what an
           // earlier attempt left behind or what was added since.
-          return ['review_and_execute', all(reported !== 0 && DECISIONS.reports, notChecked.length > 0 && DECISIONS.unchecked, mediaObjectsUnknown !== 0 && DECISIONS.unanswered,
+          return ['review_and_execute', all(!accountDeletionEnabled() && DECISIONS.off, reported !== 0 && DECISIONS.reports, notChecked.length > 0 && DECISIONS.unchecked, mediaObjectsUnknown !== 0 && DECISIONS.unanswered,
             !vendorUnknown && vendorUnrecorded && DECISIONS.vendorUnrecorded, vendorRefused && DECISIONS.vendorRefused, vendorRefused && refusedSoFar(asked!), (unrecorded || caveats.includes('storage-unconfirmed')) && DECISIONS.leftover)];
         // Settlement confirms a result that has already happened; it erases nothing.
         case 'dispatched_identity_absent': return ['confirm_result', null];

@@ -117,7 +117,7 @@ app.listen(port, (err) => {
     process.exit(1);
   }
 
-  logger.info({ port }, "Server listening");
+  logger.info({ port }, "Server listening"); if (accountDeletionEnabled()) logger.warn({ setting: ACCOUNT_DELETION_SETTING }, "Permanent account deletion is switched ON on this server");
   startDailyBriefCleanup(); startSchedulerHeartbeat(); // schedulerHeartbeat: reported at /healthz/schedulers, line-neutral
   startSuggestionSeenCleanup();
   startWeatherCacheCleanup();
@@ -452,4 +452,4 @@ app.listen(port, (err) => {
   });
 });
 
-import { initCommentTypingBroadcast } from "./lib/commentTyping.js";
+import { initCommentTypingBroadcast } from "./lib/commentTyping.js"; import { ACCOUNT_DELETION_SETTING, accountDeletionEnabled } from "./services/accountDeletion/deletionSwitch.js";
