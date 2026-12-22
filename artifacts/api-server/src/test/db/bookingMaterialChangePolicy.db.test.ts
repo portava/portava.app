@@ -485,6 +485,26 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal(await c.sweep(), 0);
   });
 
+  it("a change that runs out at the very instant of the start had not begun: a certain refund is not held", async () => {
+    /** Fixture only: the window's deadline is its start, as the cap makes it for a long window, and that instant has just passed. */
+    const atTheStart = async (a: Appointment) => {
+      await w.root.all("SET session_replication_role=replica");
+      try { await w.root.all(`UPDATE ${CHANGES} m SET starts_at=x.t,deadline=x.t FROM (SELECT clock_timestamp()-interval '1 second' AS t) x WHERE m.booking_id=$1 AND m.outcome='open'`, [a.booking]); }
+      finally { await w.root.all("SET session_replication_role=origin"); }
+      assert.equal(await w.root.one<boolean>(`SELECT deadline=starts_at FROM ${CHANGES} WHERE booking_id=$1 AND outcome='open'`, [a.booking]), true);
+    };
+    // A start that is known, and one that is the estimate of an ordinary booking; found by the sweep, and by a cancellation before the sweep.
+    for (const known of [true, false]) for (const by of ["sweep", "cancellation"] as const) {
+      const { a, op } = await c.confirmed();
+      if (!known) await c.startsAt(a, "NULL");
+      assert.equal((await c.change(a, "buddy", a.terms.amount + 1000, `up-${op}`)).state, "open");
+      assert.equal(await w.root.one<boolean>(`SELECT start_given FROM ${CHANGES} WHERE booking_id=$1`, [a.booking]), known);
+      await atTheStart(a);
+      if (by === "sweep") assert.equal(await c.sweep(), 1); else assert.equal(await a.cancel(), 1);
+      assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.cause, b.scope, b.delivery]), [["expired", "reconfirmation_expired", "full", "not_started"]], `${known} ${by}`);
+    }
+  });
+
   it("cancelling while the traveller's own request is open ends the request and leaves the original policy", async () => {
     const { a, op } = await c.confirmed();
     assert.equal((await c.change(a, "traveller", a.terms.amount + 500, `asked-${op}`)).state, "open");
@@ -1066,8 +1086,8 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
   });
 
   // What the cancellation route and the no-show routes meet, for the tests on a kept full refund below.
-  const check = (a: Appointment, change: string | null, seen: number | null) =>
-    r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,$2,$3) v", [a.booking, change, seen]);
+  const check = (a: Appointment, change: string | null, seen: number | null, showedReview = false) =>
+    r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,$2,$3,$4) v", [a.booking, change, seen, showedReview]);
   const kept = async (a: Appointment, at: string | null = null) =>
     (await r.call<Json | null>(r.service, "SELECT public.rab_material_change_kept_basis($1,$2::timestamptz) v", [a.booking, at])) as Json | null;
   const records = (a: Appointment) => w.root.all<Json>(`SELECT id,outcome,initiator,refund_scope AS scope,refund_reason AS reason,cause,kept_from AS source,decided_by AS by,delivery,
@@ -1281,7 +1301,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     // Between the earliest and the latest instant the service may or may not have begun: a person decides. From the latest on, nothing.
     assert.deepEqual([(await kept(guessed.a, await plus(g.earliest as string, -1)))?.basis, (await kept(guessed.a, g.earliest as string))?.basis,
       (await kept(guessed.a, await plus(g.latest as string, -1)))?.basis, await kept(guessed.a, g.latest as string)], ["full", "review", "review", null]);
-    assert.deepEqual([await check(guessed.a, guessed.change, 2), await noShow(guessed.a)], [null, BLOCKED]);
+    assert.deepEqual([await check(guessed.a, guessed.change, 2), await check(guessed.a, guessed.change, 2, true), await noShow(guessed.a)], [null, "terms_changed", BLOCKED]);
     assert.equal(await guessed.a.cancel(), 1);
     assert.deepEqual((await records(guessed.a)).map((x) => [x.outcome, x.scope, x.delivery]), [["restored", "original_policy", "not_started"], ["declined", "full", "not_started"]]);
 
@@ -1291,7 +1311,10 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     const span = await imposed(async (a) => { await ordinary(a, IN_THREE_DAYS, "'14:00'"); return undefined; });
     assert.equal((await c.change(span.a, "buddy", 4000, `back-${span.op}`, { other: false })).state, "restored");
     await ordinary(span.a, ...NOW_LOCAL);
-    assert.deepEqual([(await kept(span.a))?.basis, await check(span.a, span.change, 2)], ["review", "terms_changed"]);
+    // The route's check says so in its own word, whatever the screen showed, and lets the cancellation through once the screen
+    // has said it: otherwise the traveller would be refused until the latest instant, and by then nothing is kept.
+    assert.deepEqual([(await kept(span.a))?.basis, await check(span.a, span.change, 2), await check(span.a, span.change, 1), await check(span.a, span.change, 2, true)],
+      ["review", "review_required", "review_required", null]);
     assert.equal(await span.a.cancel(), 1);
     assert.deepEqual((await records(span.a)).map((x) => [x.outcome, x.scope, x.reason, x.source, x.delivery]),
       [["restored", "original_policy", null, null, "not_started"], ["needs_review", "review", "provider_cancelled", span.change, "unknown"]]);
@@ -1299,6 +1322,49 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.change(reported.a, "buddy", 4000, `back-${reported.op}`, { other: false })).state, "restored");
     await ordinary(reported.a, ...NOW_LOCAL);
     assert.deepEqual(await noShow(reported.a), [null, null]);
+    // The report that was let through says itself what stood at that moment, for the person who decides.
+    const trace = await w.root.one<Json>("SELECT metadata->'kept_refund_at_report' FROM public.rent_buddy_safety_events WHERE booking_id=$1 AND event_type::text='no_show'", [reported.a.booking]);
+    assert.deepEqual([trace?.basis, trace?.source, trace?.start], ["review", reported.change, "estimated"]);
+
+    // An imposed change that is open is judged first: it gives a full basis whatever an earlier window keeps, also inside the span.
+    const both = await imposed(async (a) => { await ordinary(a, IN_THREE_DAYS, "'14:00'"); return undefined; });
+    assert.equal((await c.change(both.a, "buddy", 4000, `back-${both.op}`, { other: false })).state, "restored");
+    const second = await c.change(both.a, "buddy", 5000, `up2-${both.op}`, { other: false });
+    assert.deepEqual([second.state, second.initiator], ["open", "buddy"]);
+    await ordinary(both.a, ...NOW_LOCAL);
+    assert.deepEqual([(await kept(both.a))?.basis, await check(both.a, second.change as string, 1)], ["review", null]);
+    assert.equal(await both.a.cancel(), 1);
+    assert.deepEqual((await records(both.a)).map((x) => [x.outcome, x.scope, x.source]), [["restored", "original_policy", null], ["declined", "full", null]]);
+
+    // Without a time of day the span is the whole local day anywhere: 50 hours.
+    const day = await imposed(async (a) => { await ordinary(a, IN_THREE_DAYS, "NULL"); return undefined; });
+    assert.equal((await c.change(day.a, "buddy", 4000, `back-${day.op}`, { other: false })).state, "restored");
+    const whole = await kept(day.a);
+    assert.deepEqual([whole?.basis, whole?.start, await w.root.one<number>("SELECT (extract(epoch FROM $2::timestamptz-$1::timestamptz)/3600)::int", [whole?.until, whole?.until_latest]),
+      await w.root.one<boolean>("SELECT $1::timestamptz=(booking_date::timestamp AT TIME ZONE 'Etc/GMT-14') FROM public.rent_buddy_bookings WHERE id=$2", [whole?.until, day.a.booking])],
+      ["full", "estimated", 50, true]);
+
+    // A start given later counts too. With a further step of the same window it replaces the estimate, once; another instant
+    // after that is refused, and so is one the date and time cannot be. Nothing is stored for a refused step.
+    const stepped = await c.paidForty();
+    await ordinary(stepped.a, IN_THREE_DAYS, "'14:00'");
+    const real = (await instants(stepped.a)).utc as string;
+    const first = await c.change(stepped.a, "traveller", 6000, `ask-${stepped.op}`, { other: false });
+    assert.equal((await c.change(stepped.a, "buddy", 6500, `over-${stepped.op}`, { other: false, starts: await plus(real, 13 * 3600) })).error, "invalid_change");
+    assert.equal((await c.change(stepped.a, "buddy", 6500, `over2-${stepped.op}`, { other: false, starts: real })).initiator, "buddy");
+    assert.equal((await c.change(stepped.a, "buddy", 6000, `back-${stepped.op}`, { other: false, starts: await plus(real, 60) })).error, "start_already_given");
+    const back = await c.change(stepped.a, "buddy", 6000, `back2-${stepped.op}`, { other: false, starts: real });
+    assert.deepEqual([back.initiator, back.steps, back.change], ["traveller", 3, first.change]);
+    const inStep = await kept(stepped.a);
+    assert.deepEqual([inStep?.start, await same(inStep?.until, real)], ["known", true]);
+    // With a later record of the booking it counts as well: the window the refund is kept from had only the estimate.
+    const newer = await imposed(async (a) => { await ordinary(a, IN_THREE_DAYS, "'14:00'"); return undefined; });
+    assert.equal((await c.change(newer.a, "buddy", 4000, `back-${newer.op}`, { other: false })).state, "restored");
+    assert.equal((await kept(newer.a))?.start, "estimated");
+    const told = (await instants(newer.a)).utc as string;
+    assert.equal((await c.change(newer.a, "traveller", 4200, `ask2-${newer.op}`, { other: false, starts: told })).state, "open");
+    const fromNewer = await kept(newer.a);
+    assert.deepEqual([fromNewer?.source, fromNewer?.start, await same(fromNewer?.until, told)], [newer.change, "known", true]);
 
     // A start given with the window is the start, to the second, while the booking still has the date and time it was given for.
     const given = async () => imposed(async (a) => { await ordinary(a, IN_THREE_DAYS, "'14:00'"); return (await instants(a)).utc as string; });

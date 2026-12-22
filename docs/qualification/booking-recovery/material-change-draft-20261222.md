@@ -41,7 +41,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (58 tests, all
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (59 tests, all
 expected to pass; no test in it is an expected failure). A second, small file is installed after
 Finance's own change: `bookingMaterialChangeFinanceLinkProposal.sql`, with its own rollback.
 
@@ -60,12 +60,12 @@ Revised after Finance read the first version (section 8).
 | `rab_material_change_open` | records a change. Opens a window, or adds to the open one without moving its deadline, or records a lower price at once |
 | `rab_material_change_answer` | the traveller accepts or declines. The answer names the change it answers, for an acceptance and for a decline. If that change is decided already, its stored outcome is returned and whatever window is open now is left alone. At or after the deadline the answer is too late. An acceptance also names the step the traveller saw; if the terms moved since, it is refused (`terms_changed`) |
 | `rab_material_change_expire_due(limit)` | the sweep: closes every window that has run out, and every decline that could not cancel yet, at most `limit` a pass (200 unless told), and returns how many. It never waits for a booking that somebody else holds; that one is left for the next pass. A cancellation that another installed rule refuses leaves that window open, with the refusal noted on the record (`cancellation_refused`), and does not stop the others |
-| `rab_material_change_cancellation_check(booking, change, seen step)` | for the cancellation route to ask before it cancels: does a cancellation still mean what the traveller's screen said? Empty for yes. `terms_changed` when the screen is from before terms were imposed; when it showed a full basis and none is given any more (the start is reached, the traveller accepted terms since, or the window ended and keeps nothing); when it showed none and a kept full refund would be written; and when only a person can decide. It judges the booking, so a screen that shows a kept refund names the window it is kept from. It reads only. The route has to call it in one transaction with the cancellation |
+| `rab_material_change_cancellation_check(booking, change, seen step, showed review)` | for the cancellation route to ask before it cancels: does a cancellation still mean what the traveller's screen said? Empty for yes. `terms_changed` when what the screen showed and what a cancellation gives now differ, or the named window has ended and nothing is kept from it. `review_required` when a person decides now (the span of an estimated start, finding 41) and the screen did not say so: the route shows that, and the next try, sent with `showed review`, goes through and is stored for a person. An open imposed change is judged first: it gives a full basis whatever an earlier window keeps. It judges the booking, so a screen that shows a kept refund names the window it is kept from. It reads only. The route has to call it in one transaction with the cancellation |
 | `rab_material_change_kept_basis(booking, at)` | for the routes and their screens: is a full refund kept for this booking (finding 41), from which window, since which step, until when (`until`, and `until_latest` where the start is only known as a span), and whether the start is `known` or `estimated`. `basis` is `full`, or `review` inside that span. Empty when nothing is kept. It reads only |
 | trigger `zz_rab_material_change_on_cancel` on `rent_buddy_bookings` | ends the open window when the traveller cancels the ordinary way. It writes these records only; it never changes the booking or refuses the cancellation. The one object the draft adds to an installed table |
 | the same trigger, for a cancellation by anybody else | taken up only when the imposed window had already run out: the record is then `expired` with a full basis, and says who ended the booking in `booking_status_after`. Before the deadline such a cancellation is left as it was (finding 9) |
 | trigger `zz_rab_material_change_no_show_gate` on `rent_buddy_bookings` | refuses a no-show report (`booking_no_show_blocked`) while an imposed change is open or has run out and is not cancelled yet, and while a full refund is kept (finding 41). A request of the traveller's own does not stop a report otherwise. Where the start is only known as a span, it does not refuse inside the span |
-| trigger `zz_rab_material_change_no_show_report_gate` on `rent_buddy_safety_events` | refuses the no-show report itself in the same state, before it is stored. The routes store the report first and move the booking second, so a refusal at the booking alone would leave a report against the other party on every try. A safety check-in is never refused |
+| trigger `zz_rab_material_change_no_show_report_gate` on `rent_buddy_safety_events` | refuses the no-show report itself in the same state, before it is stored. The routes store the report first and move the booking second, so a refusal at the booking alone would leave a report against the other party on every try. A safety check-in is never refused. A report let through inside the span of an estimated start gets the kept refund of that moment written into its `metadata` (`kept_refund_at_report`), for the person who decides |
 | trigger `zz_rab_material_change_terms_gate` on `rent_buddy_bookings` | refuses a change of date, time, length or service by another way while a change is open (`booking_terms_change_blocked`) |
 | trigger `zz_rab_material_change_start_gate` on `rent_buddy_bookings` | refuses the start of a service while a change waits for its answer and, once the Finance link is installed, while Finance reports a payment as outstanding. A booking without a record is never refused. The second object the draft adds to an installed table |
 | `rab_material_change_start_block` | says why a service cannot start, or nothing |
@@ -115,6 +115,7 @@ Rules, each tested:
 | The traveller cancels the ordinary way while an imposed change is open | the window ends in the cancellation's own transaction as `declined`, cause `material_change_declined`, basis `full`; nobody waits for the deadline. If the window had already run out, it is the expiry it already was |
 | The traveller cancels while their own request is open | the window ends as `restored`; the original policy applies |
 | Terms were imposed on the traveller's own request and taken back, and the traveller cancels before the service starts | a full basis, cause `material_change_declined`, the reason naming the party that had imposed. If that window is still open, it ends as `declined`. If it has ended (the Buddy went back to the price in force, the traveller dropped the request, it ran out), the cancellation gets a record of its own that names the window in `kept_from`; a decided window is not written over |
+| The same, on an ordinary booking whose start nobody gave, between the earliest and the latest instant its date and time can be | a person decides: `needs_review`, basis `review`, delivery `unknown`, with `kept_from`. The route check answers `review_required` until the screen has said so |
 | The same, from the start of the service on, or after the traveller accepted terms later | the original policy; nothing is written for it |
 | Imposed change that is declined or runs out after the booking has started, or after it was ended in a way that is not the traveller's cancellation | nothing is cancelled or written over; outcome `needs_review`, basis `review`, cause and answerable party kept. A full basis cannot be stored for it |
 | Acceptance for a booking that has started or ended | refused; the window stays and runs out |
@@ -340,11 +341,15 @@ Added with the price rules of decision 6:
     are kept. The other points below are the draft's own reading:
     - **The start** is read from the booking as it is at the cancellation. A booking with an instant
       of its own has that one. An ordinary booking has a local date and time and no zone. The start
-      a caller gave with the window is used only while the booking still has the date and time the
-      window was made from (stored with the window: `start_given`, `made_from_date`,
-      `made_from_time`); an older route can move the date after the window has ended. Otherwise
-      only the earliest and the latest instant that date and time can be anywhere are known, up to
-      26 hours apart: the basis is full before the earliest, goes to a person between the two
+      a caller gave is used only while the booking still has the date and time it was given for. It
+      can come with any record of the booking, newest first, and with a further step of a window
+      that had only the estimate (once; another instant after that is refused,
+      `start_already_given`). What a record was made from is stored with it (`start_given`,
+      `made_from_date`, `made_from_time`); an older route can move the date after the window has
+      ended. Otherwise
+      only the earliest and the latest instant that date and time can be anywhere are known, 26
+      hours apart, or 50 where the booking has no time of day: the basis is full before the
+      earliest, goes to a person between the two
       (`needs_review`, delivery `unknown`), and is nothing from the latest on. The estimate the
       window stores for its deadline is never used as the start.
     - **Accepting terms later ends it** (owner, 2026-12-22). After the traveller accepts another
@@ -361,7 +366,11 @@ Added with the price rules of decision 6:
     time: a Buddy who presses Start days early moves the booking out of the states a traveller can
     cancel from, and with that ends the kept refund in practice. And the routes that open a change
     should pass the real start (`p_starts_at`), which they know from the place; without it every
-    ordinary booking has the span above.
+    ordinary booking has the span above. The no-show routes' own check of the real start is a
+    condition for installing this: inside the span the rule here lets a report through.
+    For Finance: the record written in the span has delivery `unknown` and waits for Finance's
+    decision on what was delivered, as its contract says for `unknown`. Whether Finance's function
+    takes that record is to be agreed with Finance before either side is installed.
     The record written at such a cancellation has no steps and no price change (both prices are the
     price in force); its initiator is the party that had imposed. Finance reads it as any other
     `declined` record with a full basis. The cancel route still decides whether a traveller can
@@ -436,7 +445,7 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 58 of 58 pass. The
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 59 of 59 pass. The
 suite installs the draft, rolls it back empty, installs it again, does the same with the Finance
 link (which refuses without Finance's function), and ends with the refused rollback. Concurrency: two declines at once; an acceptance served after the deadline beside the
 sweep; a decline and a payment completing together, in both orders; a decline and an ordinary
@@ -596,3 +605,14 @@ After the review of that commit:
 | Without a given start, the window's start is the earliest instant the date and time can be anywhere, so the refund ended up to 26 hours before the service | an estimate is never the start: full before the earliest instant, a person between the earliest and the latest, nothing from the latest on |
 | The route check dropped a kept refund when the screen named a later window, while the cancellation still wrote a full basis | the check judges the booking |
 | | new columns `start_given`, `made_from_date`, `made_from_time` on a window, fixed once written; `rab_material_change_kept_basis` also returns `until_latest` and `start`. Every booking has a date, so the case of no known start does not exist and is gone |
+
+After the second review of that commit:
+
+| Fault | Now |
+| --- | --- |
+| Inside the span the route check answered `terms_changed` whatever the screen showed, so a traveller was refused on every try until nothing was kept | `review_required`, and empty once the screen has said that a person decides (fourth argument of the check) |
+| A change that ran out at a deadline equal to the start was recorded with delivery `unknown`, which holds a certain refund | an expiry of a booking still confirmed or scheduled is `not_started`, found by the sweep or by a cancellation |
+| An open imposed change was judged after an earlier window's kept refund | judged first |
+| A no-show report let through in the span left no trace | the kept refund of that moment is written into the report |
+| A start given with a further step, or with a later record, was dropped | kept, once per window; a different one after that is refused |
+| The document said 26 hours for every ordinary booking | 50 where the booking has no time of day |
