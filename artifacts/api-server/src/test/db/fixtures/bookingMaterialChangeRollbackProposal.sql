@@ -1,0 +1,26 @@
+-- PROPOSAL for review. Rolls back fixtures/bookingMaterialChangeProposal.sql.
+--
+-- It refuses once a change has been recorded. A decided record is what a refund was, or still has to
+-- be, worked out from, and an open one holds a traveller's deadline: dropping either would lose the
+-- reason a booking was cancelled. Nothing is changed when it refuses. To take the functions out of use
+-- while records exist, revoke their EXECUTE from service_role instead; the records stay readable.
+--
+-- It touches no booking, payment, refund, journal or report row, and it restores no booking that a
+-- declined or expired change cancelled. Pause the expiry sweep before running it, and run it as one
+-- transaction.
+LOCK TABLE public.rab_material_changes,public.rab_material_change_steps IN ACCESS EXCLUSIVE MODE;
+DO $guard$
+BEGIN
+ IF EXISTS (SELECT FROM public.rab_material_changes) OR EXISTS (SELECT FROM public.rab_material_change_steps)
+ THEN RAISE EXCEPTION 'material_change_rollback_refused'
+   USING DETAIL='Recorded changes exist. They are the basis of refunds and of cancellation causes.'; END IF;
+END $guard$;
+DROP VIEW public.rab_material_change_refund_basis;
+DROP FUNCTION public.rab_material_change_expire_due();
+DROP FUNCTION public.rab_material_change_answer(uuid,uuid,text);
+DROP FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text);
+DROP FUNCTION public.rab_material_change_close(uuid,text,uuid);
+DROP FUNCTION public.rab_material_change_state(uuid);
+DROP TABLE public.rab_material_change_steps;
+DROP TABLE public.rab_material_changes;
+DROP FUNCTION public.rab_material_change_fixed();
