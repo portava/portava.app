@@ -148,8 +148,10 @@ describe('booking requests sent', () => {
   });
 });
 
-const mode = process.env.TRIP_TIMING_COMPILER;
-(mode ? it : it.skip)('ran in the compiler mode the driver declared', async () => {
+// Ordinary Jest uses Expo's test preset without the React Compiler.
+const mode = process.env.TRIP_TIMING_COMPILER ?? 'off';
+it('runs in the expected compiler mode', async () => {
+  expect(['off', 'on', 'skip']).toContain(mode);
   const compiled = await compiledFunctions(() => mountStep('open', <Checkout />));
   expect(compiled.has('RentABuddyCheckout')).toBe(mode !== 'off');
 });

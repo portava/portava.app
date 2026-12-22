@@ -363,7 +363,9 @@ export class NotificationRouter {
       }
 
       if (!deferred && !tokens.some(isExpoPushAddress)) { // none at all, or none the provider client would send to: that reached nobody, and is not "sent"
-        await this.logAttempt(notification.id, userId, 'push', 'suppressed', 'no push tokens', safetyPush ? LOST_ALERT_RECORD : {}); if (safetyPush) routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push has no address to go to; only the in-app notice exists');
+        // The alarm comes before the record here and below: a recorded loss ends every other claim of the notice, so it must prove that the alarm was raised.
+        if (safetyPush) routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push has no address to go to; only the in-app notice exists');
+        await this.logAttempt(notification.id, userId, 'push', 'suppressed', 'no push tokens', safetyPush ? LOST_ALERT_RECORD : {});
         return;
       }
 
@@ -395,8 +397,8 @@ export class NotificationRouter {
       // past its lifetime is not pushed (a recovered dispatch can be hours old). A safety alert
       // that ends this way leaves the failure record and the alarm, as an expired retry does.
       if (noticePushExpired(notification, routerNow())) {
-        await this.logAttempt(notification.id, userId, 'push', 'failed', TOO_OLD, { tokenCount: tokens.length, ...(safetyPush ? LOST_ALERT_RECORD : {}) });
         if (safetyPush) routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push was past its lifetime before it could be sent, and was not sent');
+        await this.logAttempt(notification.id, userId, 'push', 'failed', TOO_OLD, { tokenCount: tokens.length, ...(safetyPush ? LOST_ALERT_RECORD : {}) });
         return;
       }
 
@@ -437,11 +439,11 @@ export class NotificationRouter {
         // Owner decision D: a wait the provider may not ask for ends the push here. No row is
         // stored for it, so a worker of an older server finds nothing to send early.
         if (!deferred && providerWaitTooLong(pushResult.retryAfterMs, pushPayload, routerNow(), { eventAt: noticeEventAt(notification), notificationId: notification.id, eventType: notification.eventType })) {
+          if (safetyPush) routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push expired at its first dispatch (the provider asked to wait longer than allowed) and is not retried');
           await this.logAttempt(notification.id, userId, 'push', 'failed', WAIT_TOO_LONG, {
             tokenCount: tokens.length, ...(pushResult.outcomeUnknown || pushResult.acceptancePossible ? { pushOutcome: 'unknown' } : {}), ...(safetyPush ? LOST_ALERT_RECORD : {}),
           });
           if (started) await firstDispatch.endFirstDispatch(started);
-          if (safetyPush) routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push expired at its first dispatch (the provider asked to wait longer than allowed) and is not retried');
           return;
         }
         // Create a 'pending' delivery attempt — the retry queue will update it
@@ -530,10 +532,6 @@ export class NotificationRouter {
       // rejected, reached nobody. Recording it as sent would tell an operator
       // (and the dispatch reconciliation) that a delivery happened.
       if (pushResult.sent === 0 && (pushResult.refusedStatus !== undefined || pushResult.errors.length > 0)) {
-        await this.logAttempt(notification.id, userId, 'push', 'failed',
-          pushResult.refusedStatus !== undefined
-            ? `push provider refused the request (HTTP ${pushResult.refusedStatus})`
-            : 'no address accepted the push', { tokenCount: tokens.length, ...(safetyPush ? LOST_ALERT_RECORD : {}) });
         // No retry follows a 4xx or an all-refused send. For a safety push that is a lost alert.
         if (safetyPush) {
           routerAlarm(
@@ -541,6 +539,10 @@ export class NotificationRouter {
             'NotificationRouter: ALARM — a safety push reached nobody on its first dispatch and is not retried',
           );
         }
+        await this.logAttempt(notification.id, userId, 'push', 'failed',
+          pushResult.refusedStatus !== undefined
+            ? `push provider refused the request (HTTP ${pushResult.refusedStatus})`
+            : 'no address accepted the push', { tokenCount: tokens.length, ...(safetyPush ? LOST_ALERT_RECORD : {}) });
       } else {
         await this.logAttempt(notification.id, userId, 'push', pushResult.unconfirmed ? 'accepted_unconfirmed' : 'sent', undefined, {
           tokenCount: tokens.length, ...pushEvidence(pushResult), ...(pushResult.ticketsMissing ? { ticketsMissing: pushResult.ticketsMissing } : {}),
