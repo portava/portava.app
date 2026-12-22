@@ -1447,10 +1447,13 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       exec(`INSERT INTO public.trips(id, owner_id, title, destination_city) VALUES ('${trip}', '${host.id}', 'Synthetic trip', 'Lisbon');
             INSERT INTO public.trip_members(trip_id, user_id, role, status) VALUES ('${trip}', '${asker}', 'member', 'accepted');`);
       const v = await startWorker("k3-need-help");
-      v.arm("guarded-store", "lose-reply"); v.arm("upgraded", "die-before");
+      // The route answers while the push is still being routed. The server is held just before the provider would be
+      // asked, the answer is read, and only then is the process stopped (stopping it first could lose the answer: review R6).
+      v.arm("guarded-store", "lose-reply"); v.arm("upgraded", "hold");
       const answer = await fetch(`${v.url}/api/circle/contexts/trip/${trip}/need-help`, { method: "POST", headers: { authorization: `Bearer ${signIn(asker, "phone")}`, "content-type": "application/json" }, body: "{}" });
       assert.equal(answer.status, 200, "the person who asked is told their host is being alerted");
-      await v.reached("upgraded"); await v.exited;
+      await v.reached("upgraded");
+      children.at(-1)!.kill("SIGKILL"); await v.exited;
       assert.deepEqual([stored(host.id), got(host)], [1, 0], state(host));
       await pass(Date.now() + 125_000);
       await pass(Date.now() + 300_000);
@@ -1507,6 +1510,117 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await pass(T + 242_000, [G1]);
     assert.deepEqual([got(slow), claims(slow.id), attempts(slow.id).map((a) => a.status)], [1, [], ["sent"]], state(slow));
     t.diagnostic("a notice stored after its claim went stale is pushed by the worker at its next look, up to two minutes later");
+  });
+
+  // Review of 2026-12-22 of the repair above (R1 to R5).
+  it("K4 a postponed alert survives a second worker's death; an old claim and a live dispatch send once between them; a claim that gave way is kept until there is an outcome; a delivered alert is neither repeated nor recorded as lost", async (t) => {
+    const claims = (id: string) => rows<{ status: string; early: string | null }>(`SELECT status, payload->>'early' AS early FROM public.push_retry_queue WHERE user_id='${id}' ORDER BY created_at`);
+    const attempts = (id: string) => rows<{ status: string; lost: string | null }>(
+      `SELECT status, metadata->>'operationalFailure' AS lost FROM public.notification_delivery_attempts WHERE user_id='${id}' AND channel='push' ORDER BY created_at`);
+    const handoff = (id: string) => rows<{ started: boolean }>(`SELECT started_at IS NOT NULL AS started FROM public.notification_dispatch_pending WHERE recipient_id='${id}'`);
+    const got = (c: { tokens: string[] }) => sunk().filter((r) => c.tokens.includes(r.to)).length;
+    const state = (c: { id: string; tokens: string[] }) => JSON.stringify({ notices: stored(c.id), pushes: got(c), claims: claims(c.id), attempts: attempts(c.id), handoff: handoff(c.id) });
+    const pass = (ms: number, ws = [G1]) => Promise.all(ws.map((w) => control(w, "retry", { now: new Date(ms).toISOString() })));
+    const circle = (contact: string) => (w: Worker) => control(w, "trusted-circle", { travellerId: seedUser("k4_traveller"), contactId: contact, sessionId: randomUUID() });
+    const safe = (user: string) => ({ ...notice(user), category: "safe_return", eventType: "safe_return.missed", sourceType: "safe_return_session", priority: "urgent" });
+    const victim = async (label: string, arms: Array<[string, Mode]>, last: string, run: (w: Worker) => Promise<unknown>) => {
+      const v = await startWorker(`k4-${label}`);
+      for (const [point, mode] of arms) v.arm(point, mode);
+      void run(v).catch(() => {});
+      await v.reached(last); await v.exited;
+    };
+
+    // 1. R1. The push is postponed (the device list cannot be read) and its retry is not stored. A worker takes the claim,
+    // turns it into the started claim and dies. The next worker used to take the interim record for a result: no push, no loss recorded.
+    for (const [kind, point, mode] of [["refused", "upgraded", "die-after"], ["killed", "push", "die-before"]] as Array<[string, string, Mode]>) {
+      const c = person(`k4_${kind}`);
+      if (kind === "refused") { G2.arm("devices", "fail500"); G2.arm("deferred-store", "fail500"); await circle(c.id)(G2); await G2.reached("deferred-store"); }
+      else await victim("first", [["devices", "fail500"], ["deferred-store", "die-before"]], "deferred-store", circle(c.id));
+      const T = Date.now();
+      await victim("second", [[point, mode]], point, (w) => pass(T + 125_000, [w]));
+      assert.equal(got(c), 0, state(c));
+      await pass(T + 250_000); await pass(T + 400_000);
+      assert.deepEqual([got(c), claims(c.id).filter((r) => r.status === "queued" || r.status === "processing")], [1, []], `${kind}: the alert is delivered once: ${state(c)}`);
+    }
+
+    // 2. R2. After an outage the restarted server's recovery pass is carrying the dispatch out under a new claim while the
+    // dead server's old claim is looked at by the retry pass. Whichever id is lower, one alert goes out, not two.
+    for (const low of [true, false]) {
+      const c = person("k4_restart");
+      await victim("restart", [["guarded-store", "die-after"]], "guarded-store", (w) => send(w, safe(c.id)));
+      exec(`UPDATE public.push_retry_queue SET id='${(low ? "00000000" : "ffffffff") + randomUUID().slice(8)}', updated_at=updated_at - interval '125 seconds', created_at=created_at - interval '125 seconds' WHERE user_id='${c.id}'`);
+      // More than a page of old, higher-id claims must not hide the live one.
+      if (low) {
+        exec(`INSERT INTO public.push_retry_queue(id, notification_id, user_id, tokens, payload, status, next_retry_at, created_at, updated_at)
+          SELECT ('eeeeeeee-0000-4000-8000-' || lpad(n::text,12,'0'))::uuid, notification_id, user_id, tokens, payload,
+            'queued', now() + interval '1 day', created_at, updated_at
+          FROM public.push_retry_queue CROSS JOIN generate_series(1,101) n WHERE user_id='${c.id}'`);
+        assert.equal(claims(c.id).length, 102);
+      }
+      G2.arm("devices", "hold");
+      const live = control(G2, "recover");
+      await G2.reached("devices");
+      const passAt = Date.now() + 1_000;
+      // Recovery only takes over strictly older claims. At exactly two
+      // minutes the original dispatcher must still have priority.
+      if (low) {
+        const edge = new Date(passAt - 120_000).toISOString();
+        exec(`UPDATE public.push_retry_queue SET created_at='${edge}', updated_at='${edge}'
+          WHERE id=(SELECT id FROM public.push_retry_queue WHERE user_id='${c.id}' ORDER BY created_at DESC LIMIT 1)`);
+      }
+      await pass(passAt);
+      assert.equal(got(c), 0, `the old claim (${low ? "lower" : "higher"} id) waits for the live dispatch: ${state(c)}`);
+      if (low) exec(`DELETE FROM public.push_retry_queue WHERE user_id='${c.id}' AND id::text LIKE 'eeeeeeee-0000-4000-8000-%'`);
+      G2.release("devices"); await live;
+      assert.deepEqual(sunk().filter((r) => c.tokens.includes(r.to)).map((r) => r.worker), [G2.label], state(c));
+      await pass(Date.now() + 125_000); await pass(Date.now() + 250_000);
+      assert.deepEqual([got(c), claims(c.id), attempts(c.id).map((a) => a.status)], [1, [], ["sent"]], `sent once, and the old claim is removed once the outcome is there: ${state(c)}`);
+    }
+
+    // 3. R3. An old claim gives way to a live dispatch that then stops without a push (it finds the handoff already started
+    // by the dead server). The old claim was deleted for it: no push, no alarm. It is kept now, and sends.
+    {
+      const c = person("k4_gave_way");
+      await victim("gave-way", [["guarded-store", "die-after"]], "guarded-store", (w) => send(w, safe(c.id)));
+      exec(`DELETE FROM public.push_retry_queue WHERE user_id='${c.id}'`);
+      G2.arm("claim", "hold");
+      const live = control(G2, "recover"); await G2.reached("claim");
+      const liveId = scalar(`SELECT id FROM public.push_retry_queue WHERE user_id='${c.id}'`);
+      await victim("gave-way-2", [["claim", "die-after"]], "claim", (w) => control(w, "recover"));
+      exec(`UPDATE public.push_retry_queue SET id='${"ffffffff" + randomUUID().slice(8)}', updated_at=updated_at-interval '125 seconds', created_at=created_at-interval '125 seconds' WHERE user_id='${c.id}' AND id<>'${liveId}'`);
+      await pass(Date.now() + 1_000);
+      assert.equal(claims(c.id).length, 2, `the old claim is kept while the live one has no outcome: ${state(c)}`);
+      G2.release("claim"); await live;
+      assert.equal(got(c), 0, `the live dispatch stopped without a push: ${state(c)}`);
+      await control(G1, "recover");
+      await pass(Date.now() + 125_000); await pass(Date.now() + 250_000);
+      assert.deepEqual([got(c), claims(c.id)], [1, []], `the claim that was kept sends the alert: ${state(c)}`);
+    }
+
+    // 4. R4. A delivered alert with a spare claim, looked at after its lifetime by the pass that runs while the push switch is unreadable.
+    {
+      const c = person("k4_switch");
+      G2.arm("started", "lose-reply"); await circle(c.id)(G2);
+      await until("the alert to be delivered", () => got(c) === 1 && attempts(c.id).length === 1);
+      exec(`UPDATE public.push_retry_queue SET status='queued', created_at=created_at-interval '31 minutes', payload = payload - 'eventAt' WHERE user_id='${c.id}'`);
+      const ran = await (await fetch(`${G1.url}/__control/retry-pass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pass: "endOverdueSafetyRows" }) })).json() as { ok: boolean; alarms: unknown[] };
+      assert.deepEqual([ran.ok, ran.alarms, claims(c.id), attempts(c.id)], [true, [], [], [{ status: "sent", lost: null }]], `no false alarm and no loss record: ${state(c)}`);
+    }
+
+    // 5. R5. A retry delivered the alert and its worker died before it updated the attempt. A spare claim must not send it again.
+    {
+      const c = person("k4_retry_sent");
+      sinkPlan.push(503);
+      G2.arm("started", "lose-reply"); await circle(c.id)(G2);
+      await until("the retry to be queued", () => claims(c.id).some((r) => r.status === "queued"));
+      const T = Date.now();
+      await pass(T + 6_000);
+      assert.equal(got(c), 1, state(c));
+      exec(`UPDATE public.notification_delivery_attempts SET status='pending', error_message='transient failure — retry requested' WHERE user_id='${c.id}' AND channel='push'`);
+      await pass(T + 121_000); await pass(T + 122_000);
+      assert.deepEqual([got(c), claims(c.id).map((r) => r.status)], [1, ["sent"]], `not sent a second time; the spare claim is removed: ${state(c)}`);
+    }
+    t.diagnostic("after R2 and R3 a claim that gives way to another early claim waits two minutes at a time; it is removed when an outcome is recorded");
   });
 
   it("T1 the provider is told what is left of the lifetime: thirty minutes for a new Safe Return alert, and at a retry ten minutes on what is left of the same thirty", async () => {
