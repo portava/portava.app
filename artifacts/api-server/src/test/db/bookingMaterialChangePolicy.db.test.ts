@@ -1065,21 +1065,44 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.answer(plain.a, plain.traveller, "decline", r.service, null)).state, "declined");
   });
 
+  // What the cancellation route and the no-show routes meet, for the tests on a kept full refund below.
+  const check = (a: Appointment, change: string | null, seen: number | null) =>
+    r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,$2,$3) v", [a.booking, change, seen]);
+  const kept = async (a: Appointment, at: string | null = null) =>
+    (await r.call<Json | null>(r.service, "SELECT public.rab_material_change_kept_basis($1,$2::timestamptz) v", [a.booking, at])) as Json | null;
+  const records = (a: Appointment) => w.root.all<Json>(`SELECT id,outcome,initiator,refund_scope AS scope,refund_reason AS reason,cause,kept_from AS source,decided_by AS by,delivery,
+    original_minor::int AS original,revised_minor::int AS revised,(SELECT count(*)::int FROM public.rab_material_change_steps s WHERE s.change_id=m.id) AS steps
+    FROM ${CHANGES} m WHERE booking_id=$1 ORDER BY seq`, [a.booking]);
+  /** The Buddy reports a no-show as the routes do: the report first, then the booking. What each of the two met. */
+  const noShow = async (a: Appointment) => {
+    const met: Array<string | null> = [];
+    for (const [sql, args] of [
+      [`INSERT INTO public.rent_buddy_safety_events(booking_id,actor_user_id,target_user_id,event_type,event_status,metadata)
+        SELECT id,$2,traveler_id,'no_show','open','{}' FROM public.rent_buddy_bookings WHERE id=$1`, [a.booking, a.providers[0]]],
+      ["UPDATE public.rent_buddy_bookings SET status='no_show_pending',updated_at=now() WHERE id=$1 AND status IN ('confirmed','scheduled')", [a.booking]],
+    ] as Array<[string, unknown[]]>) {
+      try { await w.root.all(sql, args); met.push(null); } catch (e) { met.push(/booking_no_show_blocked/.test(String((e as Error).message)) ? "booking_no_show_blocked" : String((e as Error).message)); }
+    }
+    return met;
+  };
+  const BLOCKED = ["booking_no_show_blocked", "booking_no_show_blocked"];
+  /** Fixture only: an ordinary booking, which has a local date and time and no instant of its own. */
+  const ordinary = async (a: Appointment, date: string, time: string) => {
+    await w.root.all("SET session_replication_role=replica");
+    try { await w.root.all(`UPDATE public.rent_buddy_bookings SET rab_starts_at=NULL,booking_date=${date},start_time=${time} WHERE id=$1`, [a.booking]); }
+    finally { await w.root.all("SET session_replication_role=origin"); }
+  };
+  /** 40 paid; the traveller asks for 60 and the Buddy sets 65: terms are imposed on the traveller's request. */
+  const imposed = async (before?: (a: Appointment) => Promise<string | undefined>) => {
+    const k = await c.paidForty();
+    const starts = before ? await before(k.a) : undefined;
+    const asked = await c.change(k.a, "traveller", 6000, `ask-${k.op}`, { other: false, starts });
+    assert.equal((await c.change(k.a, "buddy", 6500, `over-${k.op}`, { other: false, starts })).initiator, "buddy");
+    return { ...k, change: asked.change as string };
+  };
+  const IN_THREE_DAYS = "((clock_timestamp() AT TIME ZONE 'UTC')::date+3)";
+
   it("a traveller who cancels after imposed terms were taken back keeps the full basis, in the window and past its deadline", async () => {
-    const check = (a: Appointment, change: string | null, seen: number | null) =>
-      r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,$2,$3) v", [a.booking, change, seen]);
-    /** The Buddy reports a no-show as the routes do: the report first, then the booking. What each of the two met. */
-    const noShow = async (a: Appointment) => {
-      const met: Array<string | null> = [];
-      for (const [sql, args] of [
-        [`INSERT INTO public.rent_buddy_safety_events(booking_id,actor_user_id,target_user_id,event_type,event_status,metadata)
-          SELECT id,$2,traveler_id,'no_show','open','{}' FROM public.rent_buddy_bookings WHERE id=$1`, [a.booking, a.providers[0]]],
-        ["UPDATE public.rent_buddy_bookings SET status='no_show_pending',updated_at=now() WHERE id=$1 AND status IN ('confirmed','scheduled')", [a.booking]],
-      ] as Array<[string, unknown[]]>) {
-        try { await w.root.all(sql, args); met.push(null); } catch (e) { met.push(/booking_no_show_blocked/.test(String((e as Error).message)) ? "booking_no_show_blocked" : String((e as Error).message)); }
-      }
-      return met;
-    };
     // 40 paid. The traveller asks for 60, the Buddy sets 65: a cancellation now counts as declining, with a full basis.
     const { a, op, traveller } = await c.paidForty();
     const asked = await c.change(a, "traveller", 6000, `ask-${op}`, { other: false });
@@ -1104,7 +1127,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.change(other.a, "buddy", 6000, `back-${other.op}`, { other: false })).initiator, "traveller");
     assert.equal(await other.a.cancel(), 1);
     assert.deepEqual((await c.basis(other.a)).map((b) => [b.outcome, b.scope, b.reason]), [["declined", "full", "service_unavailable"]]);
-    // A handed-back window that has run out has restored the booking, found by the sweep or not: the cancellation after it is an ordinary one.
+    // A handed-back window that has run out, found by the sweep or not: the full refund is kept past it, until the service starts.
     const late = await c.paidForty();
     assert.equal((await c.change(late.a, "traveller", 6000, `ask-${late.op}`, { other: false })).state, "open");
     assert.equal((await c.change(late.a, "buddy", 6500, `over-${late.op}`, { other: false })).initiator, "buddy");
@@ -1139,19 +1162,6 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
   });
 
   it("the full refund is kept after the window has ended, until the service starts or the traveller accepts terms", async () => {
-    const check = (a: Appointment, change: string | null, seen: number | null) =>
-      r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,$2,$3) v", [a.booking, change, seen]);
-    const kept = async (a: Appointment) => (await r.call<Json | null>(r.service, "SELECT public.rab_material_change_kept_basis($1) v", [a.booking])) as Json | null;
-    const records = (a: Appointment) => w.root.all<Json>(`SELECT id,outcome,initiator,refund_scope AS scope,refund_reason AS reason,cause,kept_from AS source,decided_by AS by,
-      original_minor::int AS original,revised_minor::int AS revised,(SELECT count(*)::int FROM public.rab_material_change_steps s WHERE s.change_id=m.id) AS steps
-      FROM ${CHANGES} m WHERE booking_id=$1 ORDER BY seq`, [a.booking]);
-    /** 40 paid; the traveller asks for 60 and the Buddy sets 65: terms are imposed on the traveller's request. */
-    const imposed = async () => {
-      const k = await c.paidForty();
-      const asked = await c.change(k.a, "traveller", 6000, `ask-${k.op}`, { other: false });
-      assert.equal((await c.change(k.a, "buddy", 6500, `over-${k.op}`, { other: false })).initiator, "buddy");
-      return { ...k, change: asked.change as string };
-    };
     // The Buddy goes back to 40, the price in force, and the window ends at once. The Buddy alone does not end the traveller's full refund.
     const force = await imposed();
     assert.equal((await c.change(force.a, "buddy", 4000, `back-${force.op}`, { other: false })).state, "restored");
@@ -1171,8 +1181,8 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.change(dropped.a, "buddy", 6000, `back-${dropped.op}`, { other: false })).initiator, "traveller");
     assert.equal((await c.answer(dropped.a, dropped.traveller, "decline")).state, "restored");
     assert.equal((await c.booking(dropped.a)).status, "scheduled");
-    // Before the start nobody has failed to appear, and a report would take the cancellation away.
-    await assert.rejects(w.root.all("UPDATE public.rent_buddy_bookings SET status='no_show_pending',updated_at=now() WHERE id=$1", [dropped.a.booking]), /booking_no_show_blocked/);
+    // Before the start nobody has failed to appear, and a report would take the cancellation away: refused at the report and at the booking.
+    assert.deepEqual(await noShow(dropped.a), BLOCKED);
     assert.equal(await dropped.a.cancel(), 1);
     assert.deepEqual((await records(dropped.a)).map((x) => [x.outcome, x.scope, x.source]), [["restored", "original_policy", null], ["declined", "full", dropped.change]]);
 
@@ -1192,12 +1202,18 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.deepEqual([await kept(started.a), await check(started.a, started.change, 2), await check(started.a, started.change, 1)], [null, "terms_changed", "terms_changed"]);
     assert.equal(await started.a.cancel(), 1);
     assert.deepEqual((await records(started.a)).map((x) => x.outcome), ["restored"]);
+    // And from the start on a no-show can be reported, as on any booking.
+    const absent = await imposed();
+    assert.equal((await c.change(absent.a, "buddy", 4000, `back-${absent.op}`, { other: false })).state, "restored");
+    assert.deepEqual(await noShow(absent.a), BLOCKED);
+    await c.startsAt(absent.a, "clock_timestamp()-interval '1 second'");
+    assert.deepEqual([await noShow(absent.a), (await c.booking(absent.a)).status], [[null, null], "no_show_pending"]);
 
     // Terms the traveller accepts afterwards end it: they are agreed, and nothing imposed is left to decline.
     const agreed = await imposed();
     assert.equal((await c.change(agreed.a, "buddy", 4000, `back-${agreed.op}`, { other: false })).state, "restored");
     await c.accepts(agreed.a, agreed.traveller, 4500, `up-${agreed.op}`);
-    assert.equal(await kept(agreed.a), null);
+    assert.deepEqual([await kept(agreed.a), await check(agreed.a, agreed.change, 2)], [null, "terms_changed"]);
     assert.equal(await agreed.a.cancel(), 1);
     assert.deepEqual((await records(agreed.a)).map((x) => x.outcome), ["restored", "accepted"]);
 
@@ -1208,16 +1224,30 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal(await again.a.cancel(), 1);
     assert.deepEqual((await records(again.a)).map((x) => [x.outcome, x.scope, x.source]), [["restored", "original_policy", null], ["restored", "original_policy", null], ["declined", "full", again.change]]);
 
-    // Every window stores a start. Should none be known anywhere (fixture only), no full basis is written without one: a person decides.
-    const unknown = await imposed();
-    assert.equal((await c.change(unknown.a, "buddy", 4000, `back-${unknown.op}`, { other: false })).state, "restored");
-    await c.startsAt(unknown.a, "NULL");
-    await w.root.all("SET session_replication_role=replica");
-    try { await w.root.all(`UPDATE ${CHANGES} SET starts_at=NULL WHERE id=$1`, [unknown.change]); }
-    finally { await w.root.all("SET session_replication_role=origin"); }
-    assert.deepEqual([(await kept(unknown.a))?.basis, await check(unknown.a, unknown.change, 2)], ["review", "terms_changed"]);
-    assert.equal(await unknown.a.cancel(), 1);
-    assert.deepEqual((await records(unknown.a)).map((x) => [x.outcome, x.scope, x.reason, x.source]), [["restored", "original_policy", null, null], ["needs_review", "review", "provider_cancelled", unknown.change]]);
+    // The screen may name the traveller's later request and not the window the refund is kept from. The booking is judged: that
+    // screen showed no full basis, and the cancellation would write one.
+    const named = await imposed();
+    assert.equal((await c.change(named.a, "buddy", 4000, `back-${named.op}`, { other: false })).state, "restored");
+    const later = await c.change(named.a, "traveller", 4200, `ask2-${named.op}`, { other: false });
+    assert.deepEqual([await check(named.a, later.change as string, 1), await check(named.a, named.change, 2)], ["terms_changed", null]);
+
+    // The Buddy's own cancellation uses nothing of it: the kept refund is the traveller's to use.
+    const buddys = await imposed();
+    assert.equal((await c.change(buddys.a, "buddy", 4000, `back-${buddys.op}`, { other: false })).state, "restored");
+    // Fixture only: the installed guard lets only the Buddy's own release write this status, so for this one write only this
+    // draft's cancel rule runs.
+    await w.root.all("ALTER TABLE public.rent_buddy_bookings DISABLE TRIGGER USER");
+    try {
+      await w.root.all("ALTER TABLE public.rent_buddy_bookings ENABLE TRIGGER zz_rab_material_change_on_cancel");
+      await w.root.all("UPDATE public.rent_buddy_bookings SET status='cancelled_by_buddy',cancelled_at=clock_timestamp(),updated_at=now() WHERE id=$1", [buddys.a.booking]);
+    } finally { await w.root.all("ALTER TABLE public.rent_buddy_bookings ENABLE TRIGGER USER"); }
+    assert.deepEqual([(await c.booking(buddys.a)).status, (await records(buddys.a)).map((x) => x.outcome)], ["cancelled_by_buddy", ["restored"]]);
+
+    // Taken back by the traveller, not by the other party: asked 60, the Buddy set 65, and the traveller's own step, with the
+    // Buddy's agreement, goes to 40. Nothing imposed was taken back by who imposed it, and nothing is kept.
+    const own = await imposed();
+    assert.equal((await c.change(own.a, "traveller", 4000, `mine-${own.op}`, { other: false, agreed: own.a.providers[0] })).state, "restored");
+    assert.equal(await kept(own.a), null);
 
     // Not decided, and so not kept: imposed terms that were not imposed on a request of the traveller's, and were withdrawn.
     const plain = await c.paidForty();
@@ -1226,6 +1256,89 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.deepEqual([await kept(plain.a), await check(plain.a, up.change as string, 1)], [null, "terms_changed"]);
     assert.equal(await plain.a.cancel(), 1);
     assert.deepEqual((await records(plain.a)).map((x) => x.outcome), ["restored"]);
+  });
+
+  it("on an ordinary booking the kept refund follows the date and time the booking has now, and an estimated start is not the start", async () => {
+    const instants = async (a: Appointment) => (await w.root.all<Json>(`SELECT ((booking_date+start_time) AT TIME ZONE 'Etc/GMT-14')::text AS earliest,
+      ((booking_date+start_time) AT TIME ZONE 'Etc/GMT+12')::text AS latest,((booking_date+start_time) AT TIME ZONE 'UTC')::text AS utc FROM public.rent_buddy_bookings WHERE id=$1`, [a.booking]))[0]!;
+    const same = async (x: unknown, y: unknown) => w.root.one<boolean>("SELECT $1::timestamptz=$2::timestamptz", [x, y]);
+    const plus = (at: string, seconds: number) => w.root.one<string>("SELECT ($1::timestamptz+make_interval(secs=>$2))::text", [at, seconds]);
+    /** Fixture only: the date moves after the window has ended, as an older route can move it on an ordinary booking. The
+     *  bookings of this suite are appointments, whose own rule fixes their terms, so the move is written past the rules here. */
+    const moves = async (a: Appointment, days: number) => {
+      await w.root.all("SET session_replication_role=replica");
+      try { await w.root.all("UPDATE public.rent_buddy_bookings SET booking_date=booking_date+$2::int WHERE id=$1", [a.booking, days]); }
+      finally { await w.root.all("SET session_replication_role=origin"); }
+    };
+
+    // No start was given with the window. The window's stored start is then the earliest instant the local date and time can be
+    // anywhere: a cautious cap for a deadline, and up to 26 hours before the service. The refund does not end there on a guess.
+    const guessed = await imposed(async (a) => { await ordinary(a, IN_THREE_DAYS, "'14:00'"); return undefined; });
+    assert.equal((await c.change(guessed.a, "buddy", 4000, `back-${guessed.op}`, { other: false })).state, "restored");
+    const g = await instants(guessed.a);
+    const now = await kept(guessed.a);
+    assert.deepEqual([now?.basis, now?.start, await same(now?.until, g.earliest), await same(now?.until_latest, g.latest)], ["full", "estimated", true, true]);
+    // Between the earliest and the latest instant the service may or may not have begun: a person decides. From the latest on, nothing.
+    assert.deepEqual([(await kept(guessed.a, await plus(g.earliest as string, -1)))?.basis, (await kept(guessed.a, g.earliest as string))?.basis,
+      (await kept(guessed.a, await plus(g.latest as string, -1)))?.basis, await kept(guessed.a, g.latest as string)], ["full", "review", "review", null]);
+    assert.deepEqual([await check(guessed.a, guessed.change, 2), await noShow(guessed.a)], [null, BLOCKED]);
+    assert.equal(await guessed.a.cancel(), 1);
+    assert.deepEqual((await records(guessed.a)).map((x) => [x.outcome, x.scope, x.delivery]), [["restored", "original_policy", "not_started"], ["declined", "full", "not_started"]]);
+
+    // Inside that span: no full basis is written and none is refused for good. The record goes to a person, the screen is out of
+    // date, and the rule here does not hold a no-show report: the service may have begun, and the route has to know the real start.
+    const NOW_LOCAL = ["(clock_timestamp() AT TIME ZONE 'UTC')::date", "(clock_timestamp() AT TIME ZONE 'UTC')::time(0)"] as const;
+    const span = await imposed(async (a) => { await ordinary(a, IN_THREE_DAYS, "'14:00'"); return undefined; });
+    assert.equal((await c.change(span.a, "buddy", 4000, `back-${span.op}`, { other: false })).state, "restored");
+    await ordinary(span.a, ...NOW_LOCAL);
+    assert.deepEqual([(await kept(span.a))?.basis, await check(span.a, span.change, 2)], ["review", "terms_changed"]);
+    assert.equal(await span.a.cancel(), 1);
+    assert.deepEqual((await records(span.a)).map((x) => [x.outcome, x.scope, x.reason, x.source, x.delivery]),
+      [["restored", "original_policy", null, null, "not_started"], ["needs_review", "review", "provider_cancelled", span.change, "unknown"]]);
+    const reported = await imposed(async (a) => { await ordinary(a, IN_THREE_DAYS, "'14:00'"); return undefined; });
+    assert.equal((await c.change(reported.a, "buddy", 4000, `back-${reported.op}`, { other: false })).state, "restored");
+    await ordinary(reported.a, ...NOW_LOCAL);
+    assert.deepEqual(await noShow(reported.a), [null, null]);
+
+    // A start given with the window is the start, to the second, while the booking still has the date and time it was given for.
+    const given = async () => imposed(async (a) => { await ordinary(a, IN_THREE_DAYS, "'14:00'"); return (await instants(a)).utc as string; });
+    const exact = await given();
+    assert.equal((await c.change(exact.a, "buddy", 4000, `back-${exact.op}`, { other: false })).state, "restored");
+    const e = await instants(exact.a);
+    const known = await kept(exact.a);
+    assert.deepEqual([known?.basis, known?.start, await same(known?.until, e.utc)], ["full", "known", true]);
+    assert.deepEqual([(await kept(exact.a, await plus(e.utc as string, -1)))?.basis, await kept(exact.a, e.utc as string)], ["full", null]);
+
+    // The older route moves the date six days later after the window has ended. The start given for the old date is not the
+    // start any more: the refund is kept up to the new date, and is not lost four days before the service.
+    const laterDate = await given();
+    assert.equal((await c.change(laterDate.a, "buddy", 4000, `back-${laterDate.op}`, { other: false })).state, "restored");
+    const was = await instants(laterDate.a);
+    await moves(laterDate.a, 6);
+    const l = await instants(laterDate.a);
+    const moved = await kept(laterDate.a);
+    assert.deepEqual([moved?.basis, moved?.start, await same(moved?.until, l.earliest)], ["full", "estimated", true]);
+    assert.equal((await kept(laterDate.a, await plus(was.utc as string, 86400)))?.basis, "full");
+    assert.deepEqual([await check(laterDate.a, laterDate.change, 2), await noShow(laterDate.a)], [null, BLOCKED]);
+    assert.equal(await laterDate.a.cancel(), 1);
+    assert.deepEqual((await records(laterDate.a)).map((x) => [x.outcome, x.scope]), [["restored", "original_policy"], ["declined", "full"]]);
+
+    // Moved by one hour only (fixture only, as above). The instant given for 14:00 could still be 15:00 somewhere, but it was not
+    // given for 15:00: it is no longer the start, and at that instant a person decides where the given start would have ended it.
+    const hour = await given();
+    assert.equal((await c.change(hour.a, "buddy", 4000, `back-${hour.op}`, { other: false })).state, "restored");
+    const before = await instants(hour.a);
+    await ordinary(hour.a, "booking_date", "start_time+interval '1 hour'");
+    const after = await kept(hour.a);
+    assert.deepEqual([after?.start, after?.basis, (await kept(hour.a, before.utc as string))?.basis], ["estimated", "full", "review"]);
+
+    // Moved earlier, so that the service has begun by any reading of the new date: nothing is kept past the real start, the old
+    // screen is out of date, and a genuine no-show report goes through.
+    const earlier = await given();
+    assert.equal((await c.change(earlier.a, "buddy", 4000, `back-${earlier.op}`, { other: false })).state, "restored");
+    await moves(earlier.a, -6);
+    assert.deepEqual([await kept(earlier.a), await check(earlier.a, earlier.change, 2)], [null, "terms_changed"]);
+    assert.deepEqual([await noShow(earlier.a), (await c.booking(earlier.a)).status], [[null, null], "no_show_pending"]);
   });
 
   it("the price the traveller asked for is the one from while the window was theirs, also after it is handed back", async () => {
