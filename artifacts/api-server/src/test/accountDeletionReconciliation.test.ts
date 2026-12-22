@@ -462,11 +462,11 @@ describe('deletion report', () => {
     const failed = { status: 'failed', retry_count: 1, worker_version: VERSION };
     try {
       for (const value of ['', 'false', 'TRUE']) {
-        process.env.ACCOUNT_DELETION_ENABLED = value;
+        process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = value;
         for (const row of [{}, failed]) { const found = await read(world(row)); assert.equal(found.nextAction, 'review_and_execute'); assert.match(found.decisionNeeded!, /switched off on this server.*Whoever runs the server decides that, not the app/, value); }
         for (const row of [{ status: 'cancelled' }, claimed]) assert.doesNotMatch((await read(world(row))).decisionNeeded ?? '', /switched off/, 'no attempt would start there anyway');
       }
-    } finally { process.env.ACCOUNT_DELETION_ENABLED = 'true'; }
+    } finally { process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = 'true'; }
     assert.equal((await read(world())).decisionNeeded, null);
   });
 

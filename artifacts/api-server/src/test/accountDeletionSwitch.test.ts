@@ -1,4 +1,4 @@
-/** Permanent account deletion is off unless ACCOUNT_DELETION_ENABLED is exactly `true`.
+/** Permanent account deletion is off unless ACCOUNT_PERMANENT_DELETION_ENABLED is exactly `true`.
  * What happens to a real request is in db/accountDeletionInterruption.db.test.ts. */
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,7 +28,11 @@ describe('the off switch of permanent account deletion', () => {
   it('is off for everything but the one exact value', () => {
     for (const value of OFF) assert.equal(accountDeletionEnabled({ [ACCOUNT_DELETION_SETTING]: value }), false, JSON.stringify(value));
     assert.equal(accountDeletionEnabled({ [ACCOUNT_DELETION_SETTING]: 'true' }), true);
-    for (const name of ['ACCOUNT_DELETION_ENABLE', 'ACCOUNT_DELETIONS_ENABLED', 'account_deletion_enabled', 'ACCOUNT_DELETION_WORKER_ENABLED', 'account_deletion_worker_enabled']) assert.equal(accountDeletionEnabled({ [name]: 'true' }), false, name);
+    for (const name of ['ACCOUNT_DELETION_ENABLED', 'ACCOUNT_PERMANENT_DELETION_ENABLE', 'account_deletion_enabled', 'ACCOUNT_DELETION_WORKER_ENABLED', 'account_deletion_worker_enabled']) assert.equal(accountDeletionEnabled({ [name]: 'true' }), false, name);
+  });
+
+  it('is off where the setting cannot be read', () => {
+    assert.equal(accountDeletionEnabled(new Proxy({}, { get() { throw new Error('unreadable'); } })), false);
   });
 
   it('refuses before the first call to the database, whatever is asked for and whatever the database would answer', async () => {

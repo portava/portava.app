@@ -87,7 +87,7 @@ Retention: failed/expired verification rows purged at 90 days.
 >   administrator runs a "first" one by hand.
 > - There is no scheduled worker any more. `account_deletion_worker_enabled` is
 >   retired and read by nothing. Only an administrator's command deletes.
-> - What allows that command is `ACCOUNT_DELETION_ENABLED` in the environment of
+> - What allows that command is `ACCOUNT_PERMANENT_DELETION_ENABLED` in the environment of
 >   the server. A server from before that setting does not know it and may delete.
 > - What is deleted and what has to come first:
 >   `docs/qualification/claude-erasure-reconciliation/README.md`.
@@ -210,5 +210,5 @@ demo — plan for review friction before shipping that phase.
       - [ ] Every condition in
             `docs/qualification/claude-erasure-reconciliation/README.md` met
       - [ ] Owner approved turning permanent deletion on
-            (`ACCOUNT_DELETION_ENABLED`, on every server)
+            (`ACCOUNT_PERMANENT_DELETION_ENABLED`, on every server)
       See the STATUS note in §2 "Data deletion" before ticking this.

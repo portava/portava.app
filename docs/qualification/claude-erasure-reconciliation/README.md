@@ -6,7 +6,7 @@ Roadmap 53 and 36. Branch `claude/rc-erasure-reconciliation`. 18 December 2026. 
 
 **Keep account deletion off.** Nothing here makes it ready to turn on. The [decisions](#decisions-for-the-owner), the [two open defects](#open-defects-outside-the-deletion) that lose a provider's copy, the [records this service cannot read](#what-the-service-cannot-check), the [two questions of the last review](#repairs-after-the-review-of-22-december) and the [gaps that are known and not closed](#not-closed-and-needed-before-deletion-is-on) all come first.
 
-What keeps it off is the setting `ACCOUNT_DELETION_ENABLED` on each server, see [The off switch](#the-off-switch). A server from before 22 December 2026 does not know it.
+What keeps it off is the setting `ACCOUNT_PERMANENT_DELETION_ENABLED` on each server, see [The off switch](#the-off-switch). A server from before 22 December 2026 does not know it.
 
 An interrupted deletion can be replayed, by the same worker or a competing one, without sending any outside erasure twice. An unconfirmed count, stored file or provider answer stays on the receipt through every later attempt. Any other failed removal is either repeated by the next attempt, finished by the removal of the sign-in identity, or stops the deletion before it. An administrator can read what is proved about one request without changing it.
 
@@ -20,9 +20,9 @@ While the identity provider **refuses** to erase its copy, or cannot be asked, t
 
 The owner decided on 22 December 2026 to build it. Until then no setting kept deletion off. The server of this release was held only by missing migrations: once 4402 and 4403 are installed, one command of an administrator would have deleted an account for good. A server from `main` is not even held by those, see below.
 
-- **Name and place:** `ACCOUNT_DELETION_ENABLED` in the environment of the API server. Each server that reaches the database has its own.
+- **Name and place:** `ACCOUNT_PERMANENT_DELETION_ENABLED` in the environment of the API server. Each server that reaches the database has its own. The commits `280b62820` to `eb3b11442` call it `ACCOUNT_DELETION_ENABLED`; that name does nothing now.
 - **On:** exactly `true`. Not set, empty, `TRUE`, `1` or `true` with a space are all off. A change counts from the next start of the server.
-- **Off:** `executeAccountDeletion` refuses before its first call to the database, also an erasure that keeps the account and an attempt that goes on after an interruption. The request, its claim and its report stay as they are. `POST /admin/deletion-requests/:id/execute` answers 409: "Permanent deletion is switched off on this server, for every account. It cannot be turned on in the app: whoever runs the server does that with the setting ACCOUNT_DELETION_ENABLED. A deletion that had already started stays as it is until then. This attempt erased nothing. [...]"
+- **Off:** `executeAccountDeletion` refuses before its first call to the database, and asks again right before it takes the claim, also an erasure that keeps the account and an attempt that goes on after an interruption. The request, its claim and its report stay as they are. `POST /admin/deletion-requests/:id/execute` answers 409: "Permanent deletion is switched off on this server, for every account. It cannot be turned on in the app: whoever runs the server does that with the setting ACCOUNT_PERMANENT_DELETION_ENABLED. A deletion that had already started stays as it is until then. This attempt erased nothing. [...]"
 - **How to see it:** the list of requests says so on the admin screen and takes the button away, and the report of a request that could go on names it. The server writes a warning when it starts with deletion on. An app that talks to an older server sees nothing, and there the button works.
 - **Goes on while it is off:** asking for a deletion, the list and the report, recovering an account, confirming the result of an identity deletion that was sent, closing a receipt, and the clean-up jobs for files and vendor copies that were already due.
 

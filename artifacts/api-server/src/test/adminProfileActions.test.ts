@@ -530,13 +530,13 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
     const before = structuredClone(requests), review = { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason };
     try {
       for (const value of ["", "false", "TRUE"]) {
-        process.env.ACCOUNT_DELETION_ENABLED = value;
+        process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = value;
         const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, review);
         assert.deepEqual([status, body.error, body.warnings, updates, requests], [409, "conflict", [], [], before], value);
-        assert.match(body.message, /switched off on this server.*ACCOUNT_DELETION_ENABLED.*This attempt erased nothing/); assert.doesNotMatch(body.message, /no longer be recovered/);
+        assert.match(body.message, /switched off on this server.*ACCOUNT_PERMANENT_DELETION_ENABLED.*This attempt erased nothing/); assert.doesNotMatch(body.message, /no longer be recovered/);
         const list = await req("GET", "/admin/deletion-requests"); assert.deepEqual([list.status, list.body.total, list.body.deletion_enabled], [200, 1, false], "the list still opens, and says so");
       }
-    } finally { process.env.ACCOUNT_DELETION_ENABLED = "true"; }
+    } finally { process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = "true"; }
     assert.equal((await req("GET", "/admin/deletion-requests")).body.deletion_enabled, true);
     assert.equal((await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, review)).status, 200, "the same request goes through once it is on");
   });

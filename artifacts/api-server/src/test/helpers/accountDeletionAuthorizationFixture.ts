@@ -2,7 +2,7 @@
  * The real authorization, concurrency and FK cascade contract is proved by
  * db/accountRecovery.db.test.ts. This fixture keeps legacy cascade assertions
  * exercising their domain writes rather than stopping at authorization. */
-process.env.ACCOUNT_DELETION_ENABLED = 'true'; // The off switch has tests of its own: accountDeletionSwitch.test.ts.
+process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = 'true'; // The off switch has tests of its own: accountDeletionSwitch.test.ts.
 export const PERMANENT_DELETION_TEST_OPTIONS = {
   actorId: 'aaaaaaaa-0000-4000-8000-000000000001',
   generation: 'bbbbbbbb-0000-4000-8000-000000000001',

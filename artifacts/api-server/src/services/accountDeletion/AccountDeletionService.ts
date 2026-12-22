@@ -489,7 +489,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
     const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 4 });
     const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE);
   } catch { return refused(RULES_UNAVAILABLE); }
-  const hold = await accountErasureHold(sc, userId); if (hold) return refused(hold); const token = randomUUID();
+  const hold = await accountErasureHold(sc, userId); if (hold) return refused(hold); if (!accountDeletionEnabled()) return refused(DELETION_SWITCHED_OFF); const token = randomUUID();
   let claim: { requestId: string; token: string };
   try {
     const { data, error } = await sc.rpc('claim_account_permanent_deletion', { p_actor: opts.actorId, p_user: userId, p_generation: opts.generation, p_token: token, p_reason: opts.reason, p_protocol: 1 });

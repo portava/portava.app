@@ -38,7 +38,7 @@ import { REVIEWED_FILE_COLUMNS } from '../helpers/accountFileColumns.js';
 import { interruptionHarness, type Row } from '../helpers/accountDeletionInterruption.js';
 import { openErasureProviders, type ErasureProviders } from '../helpers/erasureProviders.js';
 import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js';
-import type { Stop } from '../helpers/erasureWorker.js'; import { DELETION_SWITCHED_OFF } from '../../services/accountDeletion/deletionSwitch.js'; process.env.ACCOUNT_DELETION_ENABLED = 'true';
+import type { Stop } from '../helpers/erasureWorker.js'; import { DELETION_SWITCHED_OFF } from '../../services/accountDeletion/deletionSwitch.js'; process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = 'true';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
 
 /** A stopped case fails by name instead of holding the whole job. */

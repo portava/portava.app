@@ -249,7 +249,7 @@ describe("the executor REFUSES an unresolved plan and writes nothing", () => {
   it("hands a complete plan to the deletion service, which refuses it while the off switch is off", async () => {
     const calls: string[] = [];
     const sc = new Proxy({}, { get: (_, name) => (name === "then" ? undefined : () => { calls.push(String(name)); throw new Error("nothing may be called"); }) });
-    process.env.ACCOUNT_DELETION_ENABLED = "false";
+    process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = "false";
     const res = await executePlannedDeletion(sc, { userId: USER, policy: fullFixturePolicy(), graph: fixtureGraph(), actorId: null, contentOnly: true, skipVerification: true });
     assert.deepEqual([res.refused, res.ok, res.outcome?.steps.map((step) => step.error), calls], [false, false, [DELETION_SWITCHED_OFF], []]);
   });

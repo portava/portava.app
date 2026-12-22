@@ -17,7 +17,7 @@ import { lit, makeBridge, type BridgeEngine } from '../db/postgrestSqlBridge.js'
 const [databaseUrl, providerUrl, name] = process.argv.slice(2) as [string, string, string];
 if (!process.send) throw new Error('erasureWorker runs only as a child of its test');
 for (const url of [databaseUrl, providerUrl]) if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname)) throw new Error('erasureWorker reaches loopback only');
-Object.assign(process.env, { ACCOUNT_DELETION_ENABLED: 'true', IDENTITY_PROVIDER: 'stripe', STRIPE_IDENTITY_SECRET_KEY: 'sk_test_synthetic' });
+Object.assign(process.env, { ACCOUNT_PERMANENT_DELETION_ENABLED: 'true', IDENTITY_PROVIDER: 'stripe', STRIPE_IDENTITY_SECRET_KEY: 'sk_test_synthetic' });
 
 const pool = new pg.Pool({ connectionString: databaseUrl, max: 4, application_name: `erasure-worker-${name}` });
 pool.on('error', () => {});
@@ -84,7 +84,7 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   reconcile: (request, opts) => reconcileAccountDeletion(client, request, opts),
   report: (request, generation) => readDeletionReconciliation(client, request, generation),
   /** The off switch of this process. Null: not set. */
-  allowDeletion: async (value: string | null) => { if (value === null) delete process.env.ACCOUNT_DELETION_ENABLED; else process.env.ACCOUNT_DELETION_ENABLED = value; },
+  allowDeletion: async (value: string | null) => { if (value === null) delete process.env.ACCOUNT_PERMANENT_DELETION_ENABLED; else process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = value; },
   rpc: async (fn, args) => (await client.rpc(fn, args)).data,
   upload: async path => {
     const sent = await client.storage.from('post-media').upload(path, 'synthetic');
