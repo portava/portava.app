@@ -16,6 +16,7 @@ import { resolveOrEnqueue, resolveOrEnqueueForDefinition } from "../../lib/stamp
 import { resolveCountry } from "../../lib/stamps/countryLookup.js";
 import { resolveCountryWithGeocoding } from "../../lib/stamps/countryGeocoder.js";
 import { criteriaGate } from "../../lib/stamps/criteria/index.js";
+import { pushWantedNow, PUSH_USEFUL_FOR_MS } from "../../lib/pushRetryQueue.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { recordPassportEvent } from "../../lib/passportTelemetry.js";
 import { recordStampVerifiedTrustEvent } from "../trust/TrustEventService.js";
@@ -744,7 +745,7 @@ async function _awardStampCore(
             level >= 10000 ? "10,000" : level >= 1000 ? "1,000" : "100";
           const { sendPushNotification } = await import("../../lib/push.js"); const stampPush = { title: `${milestoneLabel} Stamps! ✨`, body: `You've earned ${milestoneLabel} Stamps on Portava. Keep exploring!`, data: { type: "stamp_milestone", level: String(level) } };
           // Notification review of 2026-12-19, repair 5: the person's own push switch and quiet hours, as every other push asks them. Unreadable preferences are not consent.
-          const { pushWantedNow, PUSH_USEFUL_FOR_MS } = await import("../../lib/pushRetryQueue.js"); if (!(await pushWantedNow(sc, userId, stampPush).catch(() => false))) break;
+          if (!(await pushWantedNow(sc, userId, stampPush).catch(() => false))) break;
           await sendPushNotification([token], { ...stampPush, ttl: PUSH_USEFUL_FOR_MS.unbacked! / 1_000 }).catch(() => {});
         }
 
