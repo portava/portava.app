@@ -34,6 +34,7 @@
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { HAVE_DB, LOCAL_DB_URL, exec, psql, scalar, seedUser, asUser } from "./localDb.js";
 
@@ -273,5 +274,52 @@ describe("events waitlist — 3906: the offer and the accept are decided under t
     assert.equal(accepted.stdout.trim(), "seated");
     assert.deepEqual(going(ev), [prior, holder].sort());
     assert.deepEqual(entry(), []);
+  });
+
+  it("D33-9 proposal: an offer or acceptance reaching the seat guard after start is refused even in an older transaction", () => {
+    const next = users.w1!, holder = users.w2!;
+    const ev = scene(3, [], [[next, 1, false], [holder, 2, true]]);
+    const guard = "SELECT prosrc FROM pg_proc WHERE oid = 'public.event_guard_seat()'::regprocedure";
+    const original = exec(guard);
+    const proposed = readFileSync(new URL("./fixtures/eventWaitlistStartProposal.sql", import.meta.url), "utf8");
+    const claim = `public.claim_waitlist_seat('${ev}', '${next}', now() + interval '1 day')`;
+    const accept = `public.accept_waitlist_seat('${ev}', '${holder}')`;
+    const result = exec(`
+      BEGIN;
+      ${proposed}
+      SET LOCAL ROLE service_role;
+      UPDATE public.events SET starts_at = now() + interval '1 hour' WHERE id = '${ev}';
+      SAVEPOINT future;
+      SELECT ${claim};
+      SELECT ${accept};
+      ROLLBACK TO future;
+
+      -- Simulate a delayed request without depending on worker scheduling.
+      -- Transaction time is before the start, wall time has passed it.
+      UPDATE public.events SET starts_at = now() + interval '1 millisecond' WHERE id = '${ev}';
+      SELECT pg_sleep(0.01);
+      SELECT now() < starts_at AND starts_at <= clock_timestamp() FROM public.events WHERE id = '${ev}';
+      DO $check$
+      BEGIN
+        BEGIN
+          PERFORM ${claim};
+          RAISE EXCEPTION 'late offer went through';
+        EXCEPTION WHEN SQLSTATE 'P4337' THEN
+          IF SQLERRM <> 'Waitlist admission ended at event start' THEN RAISE; END IF;
+        END;
+        BEGIN
+          PERFORM ${accept};
+          RAISE EXCEPTION 'late accept went through';
+        EXCEPTION WHEN SQLSTATE 'P4337' THEN
+          IF SQLERRM <> 'Waitlist admission ended at event start' THEN RAISE; END IF;
+        END;
+      END $check$;
+      SELECT count(*) FROM public.event_rsvps WHERE event_id='${ev}' AND status='going';
+      SELECT user_id FROM public.event_waitlist WHERE event_id='${ev}' AND offer_expires_at IS NOT NULL;
+      UPDATE public.event_waitlist SET offer_expires_at=NULL WHERE event_id='${ev}' AND user_id='${holder}' RETURNING 'withdrawn';
+      ROLLBACK;
+    `);
+    assert.deepEqual(result, ["claimed", "seated", "t", "0", holder, "withdrawn"]);
+    assert.deepEqual(exec(guard), original, "the disposable proposal cannot leak to later suites");
   });
 });

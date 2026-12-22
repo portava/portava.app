@@ -700,7 +700,10 @@ than before.
   open, full or on waitlist and has not started. The route and sweeper check
   this before promoting anyone, so a closed event gets no new offer or in-app
   notice. Acceptance also checks the start time. These checks use the application
-  clock. The database lock still needs a separate review for changes after the read.
+  clock. The start check under the database lock is a proposal in
+  `eventWaitlistStartProposal.sql`. The D33-9 case in `eventWaitlistSeatLock.db.test.ts`
+  rolls it back at the end of the transaction. The deployed guard still permits
+  the start time to pass between the application read and the write.
 - D33-3, D33-8: a retry of the offer push ends unless the event is open, full
   or on waitlist and the recipient's offer still runs. An unreadable row
   keeps the retry queued. Limit: an offer that was withdrawn and made again
