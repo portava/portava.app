@@ -1711,7 +1711,7 @@ export class PushRetryQueue {
           .eq("id", queueId).eq("status", "failed").eq("payload->>alarmOwed", "true").select("id");
         if (!cleared.error && Array.isArray(cleared.data)) return cleared.data.length > 0;
       } catch {
-        // A thrown transport error can also follow a successful commit.
+        logger.warn("Push alarm acknowledgement interrupted. Checking whether the update committed.");
       }
       // The write may have committed. Defer only if the next pass can still
       // see the mark. An ambiguous outcome may repeat an alarm.

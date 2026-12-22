@@ -95,7 +95,10 @@ export async function reportOwedReceiptAlarms(
       const taken = await db.from("notification_delivery_attempts").update({ metadata }).eq("id", row.id).eq("status", "failed").eq("metadata->>alarmOwed", "true")
         .or(`metadata->>alarmTakenAt.is.null,metadata->>alarmTakenAt.lt.${before}`).select("id");
       if (!taken.error && Array.isArray(taken.data)) mine = taken.data.length > 0;
-    } catch { /* raised */ }
+    } catch {
+      // A lost reply cannot establish that another worker claimed the alarm.
+      mine = true;
+    }
     if (!mine) continue;
     alarm({ id: row.id, notificationId: row.notification_id, userId: row.user_id, reason: row.error_message, outcome: "undelivered" }, `${RECEIPT_ALARM}; the pass that recorded it did not report it, a later pass does`);
     raised += 1;
