@@ -167,6 +167,15 @@ export const publishVisitReview = asyncHandler(async (req,res) => {
     sendError(res,'invalid_payload','Invalid reviewed visit'); return;
   }
   const {command,...terms} = input.data;
+  // One occurrence keeps its name when it is moved, and another one has a name of its own. The name is never changed
+  // here, because the carrier compares it letter by letter. Before 4395 nothing is paid, so nothing is compared.
+  if (terms.booking_service) {
+    const same = await reviewer.sc.rpc('trail_fare_occurrence_ambiguous',{visit_kind:kind.data,visit_object:req.params.id,service:terms.booking_service});
+    if (same.error && !['SCHEMA_MISSING','PGRST202'].includes(same.error.code)) { sendError(res,'degraded_unavailable','Could not compare the published visit'); return; }
+    if (same.data === true) {
+      sendError(res,'conflict','This occurrence differs from the published one only in capitals or spaces. Use the published name for the same occurrence, or a clearly different one for another.',{reason:'occurrence_ambiguous'}); return;
+    }
+  }
   const {data,error} = await reviewer.sc.rpc(terms.reviewed_creator?'publish_menu_creator_review':'publish_discovery_menu_visit',{
     p_actor:reviewer.userId,p_kind:kind.data,p_object:req.params.id,p_command:command,p:terms,
   });

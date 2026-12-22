@@ -308,6 +308,7 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | table | `trail_service_observations` | `trail_service_observations` | 4296 | QP-32 | One confirmed service receipt per itinerary version and stop. |
 | table | `trail_fare_disputes` | `trail_fare_disputes` | 4320 | QP-32 | Records the processor dispute observations that affect the fare budget. |
 | index | `trail_fare_disputes_instruction` | `trail_fare_disputes` | 4320 | QP-32 | Finds the dispute history for one payment instruction. |
+| index | `trail_fare_instructions_by_trip` | `trail_fare_instructions` | 4395 | QP-32 | Finds the payments of one trip: other payments for the same activity, and payers to tell once a trip was cancelled. |
 | table | `trail_retired_replacements` | `trail_retired_replacements` | 4369 | QP-32 | Stores each unsubmitted registration by its original pair ID when Roam permanently retires its consent. |
 | index | `trail_retired_replacements_rab_key` | `trail_retired_replacements` | 4369 | QP-32 | Refuses reuse of the fenced Buddy operation during registration. |
 | index | `trail_retired_replacements_roam_key` | `trail_retired_replacements` | 4369 | QP-32 | Refuses reuse of the fenced Roam operation during registration. |

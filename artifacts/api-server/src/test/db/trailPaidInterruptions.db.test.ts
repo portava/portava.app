@@ -28,7 +28,7 @@ describe("an interrupted payment for a replacement", { skip: !HAVE_DB }, () => {
     await first.share(); await first.agree(); first.confirm("original");
     original = await w.buy(worker, first, "ana");
     kept = await w.receipts(original);
-    replacement = await museum.offer({ shares: { ben: 1200 } });
+    replacement = await museum.offer({ shares: { ben: 1200 }, occurrence: "museum-second" }); // another occurrence: the same activity is not charged twice on a trip
     await replacement.share({ ben: 1200 }); await replacement.agree(); replacement.confirm("replacement");
     const [offer] = (await worker.call("review", ben())).offers;
     ({ instruction } = await worker.call("decide", ben(), { action: "authorize", line: offer.line, token: offer.token }));

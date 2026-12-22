@@ -208,12 +208,13 @@ describe("over HTTP", () => {
   });
 
   const LISTED = { instruction: PAYMENT, trip: TRIP, request: OLD, payer: BEN, provider: "synthetic-desk", amount: 1200, currency: "USD", linked: true, over: false, capture_started_at: "2026-12-18T10:00:00Z", permission_ended_at: null,
-    cancel_requested_at: null, operator_canceled_at: null, operator_case: null, release_tries: 0, release_tried_at: null, last_verified: null, carrier_answered_at: "2026-12-19T13:00:00Z", taken: false, others_unpaid: false, blocks_new_fare: false, share_waiting: true, earlier_payment: null };
-  const cancel = `/admin/trail-payments/${PAYMENT}/cancel`;
+    cancel_requested_at: null, operator_canceled_at: null, operator_case: null, release_tries: 0, release_tried_at: null, last_verified: null, carrier_answered_at: "2026-12-19T13:00:00Z", taken: false, others_unpaid: false, blocks_new_fare: false, share_waiting: true, earlier_payment: null,
+    withdrawal_paused: false, withdrawal_requested_at: null, others_withdrawing: false, case_closed_at: null, case_closed_ref: null };
+  const cancel = `/admin/trail-payments/${PAYMENT}/cancel`, close = `/admin/trail-payments/${PAYMENT}/close`;
 
   it("only an administrator reads the open payments or asks to cancel one; for anybody else no function is called", async () => {
     const all = { trail_fare_open_payments: () => ok([LISTED]), trail_fare_operator_cancel: () => ok({ error: "conflict" }) };
-    for (const [method, path, body] of [["GET", "/admin/trail-payments", undefined], ["POST", cancel, { case: "CASE-1" }]] as const) {
+    for (const [method, path, body] of [["GET", "/admin/trail-payments", undefined], ["POST", cancel, { case: "CASE-1" }], ["POST", close, { case: "CASE-1" }]] as const) {
       const r = await call(all, BEN, method, path, body);
       assert.deepEqual([r.status, r.asked], [403, []], path);
     }
@@ -222,6 +223,15 @@ describe("over HTTP", () => {
     assert.deepEqual([r.status, r.body, r.cache], [200, { payments: [LISTED], next: null }, "private, no-store"]);
     const page = await call({ trail_fare_open_payments: () => ok(Array.from({ length: 50 }, (_, n) => ({ ...LISTED, instruction: uid(100 + n) }))) }, ADMIN, "GET", `/admin/trail-payments?after=${PAYMENT}`);
     assert.deepEqual([page.body.next, page.asked], [uid(149), [["trail_fare_open_payments", { after_id: PAYMENT }]]]);
+  });
+
+  it("closing a case names one too, and is on record whether or not it is refused", async () => {
+    const answer = (data: unknown) => ({ trail_fare_operator_close: () => ok(data) });
+    for (const bad of [{}, { case: "no spaces" }, { case: "CASE-1", refund: true }]) assert.equal((await call(answer(null), ADMIN, "POST", close, bad)).status, 400, JSON.stringify(bad));
+    for (const [data, status] of [[{ closed: true }, 200], [{ error: "not_found" }, 404], [{ error: "conflict" }, 409]] as const) {
+      const r = await call(answer(data), ADMIN, "POST", close, { case: "CASE-1" });
+      assert.deepEqual([r.status, r.logged, r.asked], [status, [[ADMIN, "trip", `trail-payment:${PAYMENT}`, "expand", "asked to close, case CASE-1"]], [["trail_fare_operator_close", { operator: ADMIN, instruction_id: PAYMENT, case_ref: "CASE-1" }]]]);
+    }
   });
 
   it("an operator names a case; what they are told is never more than what the processor said", async () => {
@@ -283,14 +293,15 @@ describe("the background release", () => {
     };
     const say = (news: string, payer = BEN) => ok([{ instruction: PAYMENT, trip: TRIP, payer, news }]), page = `/trip/${TRIP}?show=payments`;
     for (const [news, title, words] of [
-      ["others_unpaid", "A shared Trail fare was not fully paid", /^You paid your share for Lisbon.*Your money has not been refunded\. Our support team has this on its list\.$/],
+      ["others_unpaid", "A shared Trail fare was not fully paid", /^You paid your share for Lisbon.*Your money has not been fully refunded\. Our support team has this on its list\.$/],
       ["hold_ended", "Your Trail hold has ended", /ended before it was charged\. You were not charged\./],
       ["share_ended", "A shared Trail fare can't go ahead", /yours won't be charged\. The hold may still be there\./],
-      ["time_over", "The time to pay a shared Trail fare is over", /yours won't be charged\. The hold may still be there\./]] as const) {
+      ["time_over", "The time to pay a shared Trail fare is over", /yours won't be charged\. The hold may still be there\./],
+      ["released", "Your Trail payment was cancelled", /was cancelled\. You were not charged for it\./]] as const) {
       const { done, stored, pushed, marked: told } = await run(say(news));
       assert.deepEqual([done, stored.map((s) => [...s.slice(0, 4), s[5]]), pushed, told], [true, [[BEN, "trip.shared_payment", `${PAYMENT}:${news}`, title, page]], [["3", "trail_payment_pending", title]], [[PAYMENT, news]]]);
       assert.match(stored[0]![4], words);
-      assert.doesNotMatch(stored[0]![4], /\bwas refunded|\bwas released|cancelled/);
+      assert.doesNotMatch(stored[0]![4], news === "released" ? /refunded/ : /\bwas refunded|\bwas released|cancelled/);
     }
     const none = { done: true, stored: [], pushed: [], marked: [] };
     // It is on record already, and only the mark is missing: the process stopped in between.

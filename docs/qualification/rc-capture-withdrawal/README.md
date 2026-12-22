@@ -84,7 +84,8 @@ payer approved with what the review says now, as the claim does (F31):
 | `terms_changed` | The review carries other terms: limits shared again, the split changed, the fares quoted again, the whole review taken back. Also: the carrier confirms another price, settlement, booking reference, receipt or end time than the ones permitted. That is asked when the fares are reviewed, and kept until the next time (K23, K30) | Yes, unless the carrier goes back to them |
 | `share_ended` | Several people share the fare, and somebody else's payment for it has ended, was refunded in full or was lost in a dispute, so it cannot be booked any more (K26, K28) | Yes |
 | `share_unsettled` | Several people share the fare, and somebody else's payment for it was sent, its permission has ended, and nobody knows yet whether it is taken (K27). Or it was taken, all of it was asked back, and nobody knows yet whether it goes (K37) | No. If that payment stands, this one can go on. If not, it becomes `share_ended` |
-| `earlier_pending` | The payer has an earlier payment for the same activity, and nobody knows yet whether it is taken (K12, K35) | No |
+| `withdrawal_paused` | The payer asked to withdraw while somebody else's share was being taken or had been taken (K41) | No. An operator settles it, or the payer takes the request back |
+| `earlier_pending` | There is an earlier payment for the same activity, the payer's own or anybody's on the trip, and nobody knows yet whether it is taken (K12, K35, K39) | No |
 | `earlier_taken` | That earlier payment was taken, and was not refunded in full (K12, K36) | No, until the whole amount went back |
 | `share_waiting` | Several people share the fare, and somebody's share is neither on hold nor paid (K31, K32) | No |
 | `released` | The carrier released the booking. The screen offers to let the hold go (K30) | Yes |
@@ -131,6 +132,25 @@ and every request, refused ones too.
 no reference to cancel by. Once the permission has ended, the creation is repeated under the same key,
 which gives the same payment, and that is cancelled (K6). Such a payment was never confirmed, so it holds
 no money. It is listed with `linked: false` until then.
+
+**An operator can close the case of a payment that was taken** (`POST /admin/trail-payments/:instruction/close`, K42),
+under a case reference: it was settled in a way that is not on record here, or it can stay. That refunds nothing,
+releases nothing and allows no charge. A new fare that waits for the payment goes on waiting, and a further one opens the
+case again. It is refused while somebody who shares the fare is still waiting to withdraw.
+
+**A withdrawal waits while somebody else is charged for the same fare** (the owner's decision of 2026-12-22, K41). It is
+paused when another payer's share is being taken, or was taken and did not go back in full. All four withdrawals and the
+request to cancel do that.
+
+| | |
+| --- | --- |
+| The answer | 409 with `reason: "withdrawal_paused"`. For the whole review `{"withdrawn":false,"constraints_withdrawn":true,"payment":"withdrawal_paused"}`: what the person shared is taken back at once |
+| The payment | Keeps its hold. Neither this share nor any other of the fare is taken any more, and nothing is refunded |
+| Operators | Have both payments: `withdrawal_paused` on this one, `others_withdrawing` on the paid one |
+| It ends | When an operator cancels this share, which lets the withdrawal go through. When the payer takes it back (`keep`), which charges nothing and is not possible once the terms are gone. Or in the sweep, once the other payment turned out not to be taken or came back in full |
+
+A share that was never sent to the processor ends as `withdrawn` when an operator cancels it, and a third payer of the
+fare is not charged while one share is paused (K44). The claim and the withdrawal hold the trip's lock, so one of them comes first. If it is the withdrawal, nobody is charged.
 
 **A withdrawal after the payment was sent is final for that fare.** One payment belongs to one booking
 and one payer, and a cancelled one can't be charged again. So the review says so before the withdrawal
@@ -212,7 +232,7 @@ wording says cancelled, refunded or released for a payment that is none of these
 
 ## When a payment waits (4395)
 
-Two rules, decided by the owner on 2026-12-19. The database checks both when a capture is claimed, under the lock of
+Two rules, decided by the owner on 2026-12-19 and widened on 2026-12-22. The database checks both when a capture is claimed, under the lock of
 the trip, and the review, the fare screen and the operators' list ask the same functions. A hold can be placed in
 both cases. A hold that waits is shown as held, with what it waits for, and never as paid.
 
@@ -245,37 +265,47 @@ releases it, and it is on the operators' list as `over`. Otherwise it ends when 
 most every half hour, 20 a minute in each API process. So it can take about half an hour until the others are told.
 Nobody is charged in between: the reading before a claim finds it.
 
-### The same activity is not charged twice to one payer
+### The same activity is not charged twice
 
-A charge waits while the payer has another payment for the same activity, from other fares, that was started and has no
+A charge waits while there is another payment for the same activity, from other fares, that was started and has no
 outcome (`earlier_pending`), or that was taken and did not go back in full (`earlier_taken`). A partial refund is not
 enough. Money lost in a dispute counts as gone back. The old payment is on the operators' list with `blocks_new_fare`
-for as long as a new one waits for it (K12, K35, K36). Approving, permitting and holding the new fare stay possible, so an old capture
+until it is settled, also after the fare that waited for it ran out (K12, K35, K36, K42). Approving, permitting and holding the new fare stay possible, so an old capture
 does not block a new review, and the payer reads the reason before they give the permission. For a shared fare, one
 payer's earlier payment keeps everybody waiting (K36).
 
-It does not matter from which review, quote or trip the earlier payment is, nor whether that trip still exists: each
+**Anybody's payment on the same trip counts**, also after the review was replaced or somebody else became the payer
+(K39). On another trip only the payer's own does. Several people pay for one activity only as shares of one fare: each
+gives a permission for their own share and places a hold of their own, and nobody is charged before all of them did.
+
+It does not matter from which review or quote the earlier payment is, nor whether its trip still exists: each
 payment keeps its own note of what it is for (`activity`). A lock for each payer and activity makes two claims from two
 trips wait for each other (K35). An earlier payment that is only held does not block: it can't be taken without a claim
-of its own, and that claim asks the same question. Two fares of the same quote never block each other: they were agreed to together.
+of its own, and that claim asks the same question. Two fares of the same quote do not
+block each other, because they were agreed to together, unless they are two stops with one occurrence.
 
 **What counts as the same activity:**
 
 | | By |
 | --- | --- |
-| A service at a stop | The issuer and the occurrence the reviewer entered (`booking_service.occurrence`) |
-| A ride | The provider, the mode, the two places, and times to leave that overlap |
+| A service at a stop | The issuer and the occurrence the reviewer entered (`booking_service.occurrence`), whenever it takes place |
+| A ride | The provider, the mode, the two places, and times to leave that overlap or the same plan of the same trail. For another payer also at least one of the same people |
+
+Names are compared without capitals and repeated spaces (K40). A moved activity keeps its occurrence and so its payment.
+Another occurrence has to have another name. Publishing a visit is refused (`occurrence_ambiguous`) when its name differs
+from the published one only in what is not compared.
 
 Not by the booking reference. Until 2026-12-19 it was, and two bookings of one activity were both charged.
 
 **Where that can be wrong:**
 
-- The occurrence is a name that an administrator types, and nothing checks that another date gets another name. If it is
-  used again, the second date is not charged until the first is refunded in full.
-- The same event under another issuer or reseller, or under a name that was corrected or moved to another date, is not
+- The occurrence is a name that an administrator types. The same name on another date is a moved activity, by the
+  owner's decision, so a second date under that name is not charged until the first is refunded in full.
+- The same event under another issuer or reseller, or under a name that was corrected, is not
   recognised. It can be paid twice.
 - Somebody who pays the same occurrence on purpose a second time, for another group or a further seat, has to have the
-  first payment refunded.
+  first payment refunded. The same for two people on one trip who each buy a ticket of their own instead of sharing a fare.
+- A ride that is moved in another plan, to a time that does not overlap, is not recognised.
 - Two rides of one provider between the same places whose times to leave overlap count as one, also if they are two trains.
 - A payment from before 4395 whose review was already deleted has no note of what it was for, so it blocks nothing.
 - Buddy bookings are paid through another system and are not compared.
@@ -288,9 +318,10 @@ Not by the booking reference. Until 2026-12-19 it was, and two bookings of one a
 | Their own hold ended at the processor | "Your Trail hold has ended" | Yes |
 | Another share ended while theirs is held | "A shared Trail fare can't go ahead" | Yes |
 | The time to pay a shared fare passed while theirs is held | "The time to pay a shared Trail fare is over" | Yes |
+| An operator ended their payment, or a paused withdrawal went through later | "Your Trail payment was cancelled" | Yes |
 
 Each is sent once for each payment, by the sweep, up to 30 days after the time to pay. None names the other person or
-says that money was refunded or released. Waiting is not a notice: the screens say it.
+says that money was refunded. Waiting is not a notice: the screens say it.
 
 ### Scope
 
@@ -408,7 +439,7 @@ payment already taken, a request to cancel and each answer to it, and the hold a
 payment. `TripLifecycleCard.component.test.tsx` covers a trip that ends while a payment is open, and
 `tripPayments.component.test.tsx` the screen that the notice opens.
 
-Deliberate faults, 87 in 4395, 46 in the server code, five in the screens and one in the test harness,
+Deliberate faults, 108 in 4395, 46 in the server code, five in the screens and one in the test harness,
 were each caught by at least one of these tests.
 
 ## Run it
@@ -438,11 +469,13 @@ TRIPS_RACE_DATABASE_URL=postgresql://postgres@127.0.0.1:54329/postgres bash arti
 [DRAIN.md](DRAIN.md), with the read-only [preflight.sql](preflight.sql). The rollback restores
 both definitions and their grants exactly. `roundtrip.sh` compares the whole schema with one
 that never had 4385, and the kept column is the only difference. `roundtrip-4395.sh` does the same
-for 4395, which leaves thirteen columns.
+for 4395, which leaves eighteen columns.
 
 **4395 comes off before 4385, and the database enforces it.** 4385's rollback refuses while 4395 is
 installed, 4395 refuses to install without 4385, and 4395's own rollback refuses while a payment
-whose permission ended has no outcome on record.
+whose permission ended has no outcome on record, while a withdrawal is paused, and while a payment that was taken
+still has to be settled (K43): refund it in full, or close its case. It also refuses while 4403 is installed, whose
+check before an account deletion calls a function of 4395: 4403 comes off first. The preflight says the same.
 
 ## Decisions
 
