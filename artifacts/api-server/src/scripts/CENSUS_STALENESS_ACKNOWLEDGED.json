@@ -2356,6 +2356,7 @@
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
+      "review20261222MediaMenu": "The new MediaMoreMenu test verifies that refused or failed block, mute and unfollow operations preserve the row and give readable feedback. It uses synthetic services and does not establish device, backend or moderation behavior.",
       "census": "census-media.md",
       "review20261218CardActions": "98591bbb5 GridTile now renders the stamp disc beside the media button. The same disc width, view count and poster loading conditions remain in force.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
@@ -2373,6 +2374,7 @@
       "review20261222Integration": "Watch passes the existing video control to the menu dismissal handler to restore accessibility focus. Loading, playback and hold restoration still use their existing paths. The mounted Watch menu test uses a mocked native focus bridge. No device playback result is inferred.",
       "review20261222ErasureAndAlerts": "The removal helper now checks the exact missing-object response and visibility of the named bucket. Unknown responses retain the file for review. The set of media owners and paths is unchanged.",
       "files": [
+        "travel-buddy-standalone/src/components/media/__tests__/MediaMoreMenu.refusal.component.test.tsx",
         "travel-buddy-standalone/src/components/media/__tests__/WatchRadialMenu.focus.component.test.tsx",
         "travel-buddy-standalone/app/destinations/[city].tsx",
         "artifacts/api-server/src/compass/CompassMediaContext.ts",
@@ -3216,6 +3218,7 @@
       "review20261215pr832": "2026-12-15 PR #832 (Master v2): mediaFreshness/mediaTimeBands now take an explicit observedAt (null = unknown observation), skip null and future timestamps when aggregating freshness, and drop items with no observation time from the Earlier band; the client media type gains optional observedAt/publishedAt. This can only make 'fresh' rarer and never introduces 'live', so row 2 and MD6 (C) hold and MD58/MD71 (W) keep their stated gaps. NO ROW MOVES.",
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. MD281, MD284 and MD425. The new checkpoints resume confirmation for the same owner, session and scope and retain the sealed Story reference when eligible. They do not change multipart transfer, operating-system suspension or playback. Local remounts cannot establish native background continuation.",
       "reviewedBlobs": {
+        "travel-buddy-standalone/src/components/media/__tests__/MediaMoreMenu.refusal.component.test.tsx": "2531df13d6771c6f8a846c96b90f3148c0db98dd",
         "artifacts/api-server/src/test/postcards.test.ts": "26d4c90891d051980332b442d56363d66cad3004",
         "travel-buddy-standalone/src/components/media/__tests__/WatchRadialMenu.focus.component.test.tsx": "c06b9e0eb48b6dd3b37a0748b61886d20199fbd3",
         "travel-buddy-standalone/app/destinations/[city].tsx": "73be5429d20a0672c8e08ff4d57ba3b639562d91",
