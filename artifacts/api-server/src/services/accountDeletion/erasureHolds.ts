@@ -11,7 +11,8 @@
  * This decides nothing about those records. It reports the refusal the schema
  * already makes, before the first irreversible step instead of after the last.
  * Whoever decides what happens to one of them wires that into the service and
- * removes its entry.
+ * removes its entry. The owner decided about declined bookings (declinedBookings.ts):
+ * one that 4409 says may go holds nothing here, and the worker removes it.
  *
  * Two holds are not refusals. An unresolved Rent-a-Buddy dispute goes with the
  * traveller's booking without a word. Nobody has ruled on that, and it cannot be
@@ -31,6 +32,7 @@ import { MORE_MEDIA_RECORDS, removalAccepts } from './accountMediaDeletion.js'; 
 import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
 import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles, unwrittenFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js';
 import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
+import { type DeclinedBookings, readDeclinedBookings } from './declinedBookings.js';
 import { isServiceReference, LEDGER_READS, OWNED_READS, PRESENCE_READS, readReference, SERVICE_READS, type OwnedTable, type Reference } from './erasureHoldReads.js';
 
 export const ERASURE_HELD = 'erasure_held';
@@ -121,19 +123,21 @@ export async function* ownedIds(sc: any, table: OwnedTable, by: string, userId: 
   }
 }
 
-async function isHeld(sc: any, userId: string, { owned, by, references }: typeof REFUSING_REFERENCES[number]): Promise<boolean> {
-  for await (const ids of ownedIds(sc, owned, by, userId)) {
-    for (const reference of references) {
+async function isHeld(sc: any, userId: string, { owned, by, references }: typeof REFUSING_REFERENCES[number], declined: DeclinedBookings | null): Promise<boolean> {
+  for await (const page of ownedIds(sc, owned, by, userId)) {
+    const ids = owned === 'rent_buddy_bookings' && declined ? page.filter(id => !declined.bookings.has(id)) : page;
+    if (ids.length > 0) for (const reference of references) {
       if (isServiceReference(reference)) {
         const [table, column] = reference, answer = await SERVICE_READS[table][column](sc, ids);
         if (answer.state === 'ok') { if (answer.cited) return true; }
         else if (!isAbsentTable(answer)) throw unreadable(table, answer);
         continue;
       }
-      const [table, column] = reference;
+      const [table, column] = reference, asBuddy = owned === 'rent_buddy_profiles' && table === 'rent_buddy_bookings';
+      if (asBuddy && declined) { if (declined.buddy) return true; continue; }
       let query = readReference(sc, reference).in(column, ids);
       // A booking with oneself goes with the account; only another person's stays.
-      if (owned === 'rent_buddy_profiles' && table === 'rent_buddy_bookings') query = query.neq('traveler_id', userId);
+      if (asBuddy) query = query.neq('traveler_id', userId);
       // A plan for the whole crew may lose its subgroup; only a subgroup's own cannot.
       if (table === 'trip_plan_items') query = query.eq('plan_scope', 'subgroup');
       if ((await rowsOf(table, query.limit(1))).length > 0) return true;
@@ -232,10 +236,12 @@ export async function readErasureHolds(sc: any, userId: string): Promise<{ holds
     try { if (await held()) holds.add(hold); }
     catch (error) { failures.push(error instanceof HoldUnreadable ? error : new HoldUnreadable(hold, 'no reply')); }
   };
+  const answer = await readDeclinedBookings(sc, userId).catch(error => ({ state: 'unreadable' as const, error })), declined = answer.state === 'ok' ? answer.found : null;
+  if (answer.state === 'unreadable') failures.push(unreadable('declined_bookings_to_erase', answer.error));
   for (const [table, read] of Object.entries(LEDGER_READS)) {
-    await check('ledger_records', async () => (await rowsOf(table, read(sc).eq('beneficiary_user_id', userId).limit(1))).length > 0);
+    await check('ledger_records', async () => (table === 'rent_buddy_earnings_entries' && declined ? declined.ledger : (await rowsOf(table, read(sc).eq('beneficiary_user_id', userId).limit(1))).length > 0));
   }
-  for (const entry of REFUSING_REFERENCES) await check(entry.hold, () => isHeld(sc, userId, entry));
+  for (const entry of REFUSING_REFERENCES) await check(entry.hold, () => isHeld(sc, userId, entry, declined));
   await check('moment_contributions', () => contributionsCollide(sc, userId));
   await check('open_dispute', () => disputeOpen(sc, userId)); await check('buddy_booking', async () => await bookingsUnderway(sc, userId) > 0); await check('trail_payment', () => trailPaymentOpen(sc, userId));
   await check('foreign_media_file', async () => { await mediaHolds(sc, userId, found => holds.add(found)); return false; });

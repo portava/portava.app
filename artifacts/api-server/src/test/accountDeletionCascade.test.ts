@@ -871,7 +871,7 @@ function aroundClaim(c: { _ops: Op[] }): { claim: Op; before: Op[]; after: Op[] 
   return { claim: c._ops[at]!, before: c._ops.slice(1, at), after: c._ops.slice(at + 1) };
 }
 /** What may happen before the claim: reads, and the questions that only answer. */
-function asksOnly(op: Op): boolean { return op.op === "select" || ["rpc:account_deletion_rules_ready", "rpc:account_deletion_checks_ready", "rpc:account_trail_payment_open"].includes(op.table); }
+function asksOnly(op: Op): boolean { return op.op === "select" || ["rpc:account_deletion_rules_ready", "rpc:account_deletion_checks_ready", "rpc:account_trail_payment_open", "rpc:declined_bookings_to_erase"].includes(op.table); }
 
 describe("a hold that the database finds last", () => {
   for (const [message, hold] of [["buddy_booking_underway", "buddy_booking"], ["buddy_dispute_open", "open_dispute"], ["trail_payment_open", "trail_payment"]] as const) it(`names ${hold} at the claim and at the last step`, async () => {

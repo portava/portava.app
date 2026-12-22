@@ -75,6 +75,9 @@ const LEGACY_SIDE = new Set([
   // public.memory_events as in 2320, so that the copies of memories go with them.
   // It names memory_domain_events nowhere.
   "migrations/4403_account_deletion_open_ends.sql",
+  // 4409 writes the same function once more, and changes only how it finds other
+  // people's copies of a memory.
+  "migrations/4409_declined_booking_erasure.sql",
   // ADDED 2026-09-21 by the Map integration owner, for M42. 2963 replaces
   // project_user_memory(uuid, boolean) to fix its PLACE lane, which had been
   // reading `saved_places` — a table with no writers, so the lane produced

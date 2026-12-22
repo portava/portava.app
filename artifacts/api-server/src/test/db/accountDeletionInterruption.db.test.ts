@@ -1319,6 +1319,91 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.deepEqual(outcome.steps, [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:buddy_booking' }]);
     assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true]);
   });
+  // ── A declined booking (the owner's rule of 2026-12-22, 4409) ─────────────
+  /** Declined through the real update, so 4204 itself cancels the estimate out. */
+  const declined = async (traveler: string, buddy: string, more: { decline?: boolean; supersedes?: string } = {}) => {
+    const id = randomUUID(); await db.exec(`INSERT INTO rent_buddy_profiles(user_id,city) SELECT '${buddy}','SYNTHETIC' WHERE NOT EXISTS(SELECT 1 FROM rent_buddy_profiles WHERE user_id='${buddy}')`);
+    const entry = (account: string, reason: string, minor: number) => `('${id}/${reason}','${id}','${account}','${reason}',${minor},'SYNTHETIC','booking','${id}','${buddy}','${id}/${reason}/${account}')`;
+    await unguarded(`INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,status,rab_quote_version,rab_request_id,rab_supersedes)
+        SELECT '${id}',id,'${traveler}',current_date+1,1,'SYNTHETIC','local_guide','requested',1,'${more.supersedes ?? id}',${more.supersedes ? `'${more.supersedes}'` : 'NULL'} FROM rent_buddy_profiles WHERE user_id='${buddy}';
+      INSERT INTO rab_appointment_notices(offer_id,quote_version,generation,action,recipient) VALUES('${id}',1,0,'confirm','${buddy}');
+      INSERT INTO rent_buddy_earnings_ledger(booking_id,buddy_user_id,traveler_id,total_booking_usd,buddy_net_estimated_amount) VALUES('${id}','${buddy}','${traveler}',100,78);
+      INSERT INTO rent_buddy_earnings_entries(transaction_key,booking_id,account,entry_reason,amount_minor,rule_version,attribution_kind,attribution_id,beneficiary_user_id,idempotency_key)
+        VALUES ${entry('buddy_payable', 'booking_gross', 10000)},${entry('traveler_receivable', 'booking_gross', -10000)},${entry('buddy_payable', 'platform_fee', -2200)},${entry('platform_revenue', 'platform_fee', 2200)}`);
+    if (more.decline !== false) await move(id, 'declined');
+    return id;
+  };
+  const entries = async (id: string) => (await db.query<Row>(`SELECT count(*)::int n, coalesce(sum(amount_minor),0)::int total FROM rent_buddy_earnings_entries WHERE booking_id='${id}'`))[0]!;
+  const guarded = async () => (await db.query<Row>(`SELECT tgenabled::text AS on FROM pg_trigger WHERE tgname='rbee_erasure_policy_undecided'`))[0]?.on;
+  for (const side of ['traveller', 'Buddy'] as const) it(`a declined booking whose ledger entries cancel out does not stop the deletion of its ${side} and goes with them`, async () => {
+    const s = await subject(), other = await stranger(), third = await stranger(), id = await (side === 'traveller' ? declined(s.user, other) : declined(other, s.user)), theirs = await declined(other, third);
+    assert.deepEqual([await standing(id), await entries(id)], ['declined', { n: 8, total: 0 }]);
+    const found = await report(s); assert.deepEqual([found.nextAction, found.reasons], ['review_and_execute', ['records_not_checked']], 'nothing holds the account');
+    const outcomes = await replay(s); assert.equal(ok(outcomes), 1, JSON.stringify(outcomes.map(({ steps }) => steps.filter(step => !step.ok))));
+    assert.equal(outcomes.find(outcome => outcome.ok)!.steps.find(({ step }) => step === 'erase_declined_bookings')!.count, 1); await assertComplete(s);
+    assert.deepEqual([await standing(id), await entries(id), (await db.query<Row>(`SELECT count(*)::int n FROM rab_appointment_notices WHERE offer_id='${id}'`))[0]!.n], [undefined, { n: 0, total: 0 }, 0]);
+    // The other person, and what they declined with somebody else, stay.
+    assert.deepEqual([(await h.content(other)).auth, await standing(theirs), await entries(theirs), await guarded()], [1, 'declined', { n: 8, total: 0 }, 'O']);
+  });
+  it('a declined booking stays when money, a dispute, a report or a later booking hangs on it', async () => {
+    const s = await subject(), buddy = await stranger(), id = await declined(s.user, buddy), asked = await auth.connect();
+    const says = async (change: string, who = s.user) => { try { await asked.query('BEGIN'); await asked.query(`SET LOCAL session_replication_role=replica; ${change}`); await asked.query('SET LOCAL session_replication_role=origin');
+      const { bookings, ledger, buddy: needed } = (await asked.query(`SELECT declined_bookings_to_erase('${who}') r`)).rows[0].r; return [bookings, ledger, needed]; } finally { await asked.query('ROLLBACK'); } };
+    try {
+      assert.deepEqual([await says(''), await says('', buddy)], [[[id], false, false], [[id], false, false]]);
+      const row = (from: string, set: string) => `UPDATE ${from} SET ${set} WHERE ${from === 'rent_buddy_bookings' ? 'id' : 'booking_id'}='${id}'`;
+      const link = async (table: string, column: string, values = '', names = '') => `INSERT INTO ${table}(${column}${names}) VALUES('${id}'${values})`;
+      const later = randomUUID(), copy = (status: string, set: string) => `INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,status,${set}) SELECT '${later}',buddy_id,traveler_id,booking_date,1,city,category,'${status}','${id}' FROM rent_buddy_bookings WHERE id='${id}'`;
+      for (const [name, change] of [
+        ['an entry without its reversal', `DELETE FROM rent_buddy_earnings_entries WHERE booking_id='${id}' AND entry_reason='reversal' AND account='platform_revenue'`],
+        ['an estimate that nobody cancelled', `DELETE FROM rent_buddy_earnings_entries WHERE booking_id='${id}' AND entry_reason='reversal'`],
+        ['a sum of nothing over two people', row('rent_buddy_earnings_entries', `beneficiary_user_id=CASE entry_reason WHEN 'reversal' THEN '${s.user}'::uuid ELSE beneficiary_user_id END`)],
+        ['an entry that a provider knows', row('rent_buddy_earnings_entries', "external_ref='SYNTHETIC'")],
+        ['money collected in the app', row('rent_buddy_earnings_ledger', 'in_app_amount_collected=1')], ['cash that was confirmed', row('rent_buddy_bookings', 'cash_balance_confirmed_by_buddy=true')],
+        ['a captured payment', row('rent_buddy_bookings', "payment_status='captured'")], ['a settlement on hold', row('rent_buddy_bookings', 'rab_settlement_hold=true')],
+        ['a dispute, even a settled one', `INSERT INTO rent_buddy_disputes(booking_id,raised_by,reason,status) SELECT '${id}','${buddy}',(enum_range(null::rent_buddy_dispute_reason))[1],'resolved'`],
+        ['a tip', await link('rent_buddy_tips', 'booking_id', `,'${s.user}','${buddy}',1`, ',traveler_id,buddy_user_id,amount_usd')], ['a support report', await link('rent_buddy_support_reports', 'booking_id', ",(enum_range(null::rb_support_category))[1]", ',category')],
+        ['a later booking that replaces it', copy('completed', 'rab_supersedes')], ['a later booking of the same request', copy('cancelled', 'rab_request_id')],
+        ...['cancelled', 'expired', 'cancelled_by_traveler', 'completed'].map(status => [`the status ${status}`, row('rent_buddy_bookings', `status='${status}'`)]),
+      ] as Array<[string, string]>) assert.deepEqual([await says(change), await says(change, buddy)], [[[], name === 'a sum of nothing over two people', false], [[], true, true]], name);
+      // Two that belong together go together, and somebody else's never does.
+      assert.deepEqual((await says(copy('declined', 'rab_supersedes')) as [string[]])[0].sort(), [id, later].sort()); assert.deepEqual(await says('', await stranger()), [[], false, false]);
+    } finally { asked.release(); }
+    // The other direction, through the worker: a report on it holds both of them as before.
+    await db.exec(`INSERT INTO rent_buddy_support_reports(booking_id,category) SELECT '${id}',(enum_range(null::rb_support_category))[1]`); const before = await snapshot(s);
+    for (const outcome of await replay(s)) assert.deepEqual(outcome.steps, [{ step: 'authorize_permanent_deletion', ok: false, error: 'erasure_held:ledger_records,rent_a_buddy_records' }]);
+    assert.deepEqual([await snapshot(s), await standing(id), await entries(id)], [before, 'declined', { n: 8, total: 0 }]);
+  });
+  it('every table that goes with a booking was looked at for the declined rule', async () => {
+    // Money, disputes and reviews among them are asked about by name. A new one has to be put on one side here.
+    const [asked, nothing] = [['rent_buddy_disputes', 'rent_buddy_earnings_entries', 'rent_buddy_earnings_ledger', 'rent_buddy_payouts', 'rent_buddy_reviews', 'rent_buddy_tips'],
+      ['buddy_booking_change_requests', 'buddy_booking_events', 'layover_buddy_booking_links', 'rab_action_receipts', 'rab_ending_notices', 'rent_buddy_booking_addons', 'rent_buddy_booking_extensions', 'rent_buddy_emergency_contacts_snapshot',
+        'rent_buddy_route_change_requests', 'rent_buddy_route_stops', 'rent_buddy_safety_checkins', 'rent_buddy_tag_consents']];
+    const links = await db.query<Row>(`SELECT conrelid::regclass::text AS t, confdeltype::text AS rule, cardinality(conkey) AS width FROM pg_constraint WHERE contype='f' AND confrelid='rent_buddy_bookings'::regclass`);
+    assert.deepEqual(links.filter(({ rule }) => rule === 'c').map(({ t }) => t as string).sort(), [...asked, ...nothing].sort());
+    assert.deepEqual([links.some(({ rule }) => !['a', 'r', 'c'].includes(rule as string)), links.some(({ width }) => width !== 1)], [false, false]);
+    const body = String((await db.query<Row>(`SELECT pg_get_functiondef('declined_bookings_to_erase(uuid)'::regprocedure) AS body`))[0]!.body); for (const table of asked) assert.ok(body.includes(`public.${table} `), table);
+    assert.deepEqual((await db.query<Row>(`SELECT conrelid::regclass::text AS t FROM pg_constraint WHERE contype='f' AND confrelid='rent_buddy_earnings_entries'::regclass`)).map(({ t }) => t), ['rent_buddy_earnings_entries']);
+  });
+  it('only the deletion that holds the claim can remove a declined booking, and its entries stay closed to everybody else', async () => {
+    const s = await subject(), id = await declined(s.user, await stranger()), wrong = { p_actor: s.user, p_admin: admin, p_request: s.request, p_token: randomUUID(), p_generation: s.generation, p_policy: 'p', p_worker: 'w' };
+    assert.match((await db.client.rpc('erase_declined_bookings', wrong)).error!.message, /claim unavailable/);
+    for (const role of ['service_role', 'postgres']) for (const what of [`rent_buddy_earnings_entries WHERE booking_id='${id}'`, `rent_buddy_bookings WHERE id='${id}'`]) { const asked = await auth.connect();
+      try { await asked.query('BEGIN'); await asked.query(`DELETE FROM rab_appointment_notices WHERE offer_id='${id}'`); await asked.query(`SET LOCAL ROLE ${role}`); await assert.rejects(asked.query(`DELETE FROM ${what}`), (error: any) => ['CL451', '42501'].includes(error.code), `${role} ${what}`); } finally { await asked.query('ROLLBACK'); asked.release(); } }
+    assert.deepEqual([await standing(id), await entries(id)], ['declined', { n: 8, total: 0 }]);
+    assert.deepEqual(await db.query<Row>(`SELECT r,f FROM unnest(ARRAY['anon','authenticated']) r, unnest(ARRAY['declined_bookings_to_erase(uuid)','erase_declined_bookings(uuid,uuid,uuid,uuid,uuid,text,text)','memory_copy_people(text,jsonb)']) f WHERE has_function_privilege(r,f,'EXECUTE')`), []);
+  });
+  it('a report that arrives on a declined booking during the deletion keeps the booking and the identity, and a lost removal is made up for', async () => {
+    const s = await subject(), id = await declined(await stranger(), s.user), worker = await take();
+    const run = execute(worker, s, { call: 'rpc/erase_declined_bookings', at: 'before', then: 'pause' }); await run.paused;
+    await db.exec(`INSERT INTO rent_buddy_support_reports(booking_id,category) SELECT '${id}',(enum_range(null::rb_support_category))[1]`); run.resume();
+    const outcome = (await run.result)!, last = outcome.steps.filter(({ step }) => step !== 'finalize_execution_claim').slice(-2); give(worker);
+    assert.deepEqual(last, [{ step: 'erase_declined_bookings', ok: true, count: 0 }, { step: 'prepare_auth_deletion', ok: false, error: 'erasure_held:ledger_records,rent_a_buddy_records' }]);
+    assert.deepEqual([await standing(id), (await h.content(s.user)).auth], ['declined', 1]);
+    await db.exec(`DELETE FROM rent_buddy_support_reports WHERE booking_id='${id}'`);
+    const failed = await failOnce(s, fails('rpc/erase_declined_bookings')); assert.equal(failed.steps.filter(({ ok: done }) => !done)[0]!.step, 'erase_declined_bookings'); assert.equal(await standing(id), 'declined');
+    assert.equal(ok(await replay(s)), 1); await assertComplete(s); assert.equal(await standing(id), undefined);
+  });
   it('nobody can agree or make a booking with a person whose deletion is running or was stopped', async () => {
     const s = await subject(), buddy = await stranger(), other = await stranger(), open = await booking(s.user, buddy), theirs = await booking(other, buddy), worker = await take();
     await move(open, 'requested'); await move(theirs, 'requested');
@@ -1518,6 +1603,10 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.deepEqual([await listed(s), await unconfirmedFiles(s), await receiptMarks(db.client, s.request)], [undefined, [], ['storage-unconfirmed']], 'the names are gone and the mark stays');
     const after = await report(s); assert.deepEqual([after.nextAction, after.evidence.closed, after.decisionNeeded], ['none', true, null]);
     assert.deepEqual((await db.query<Row>(`SELECT closed_by,reason FROM account_deletion_receipt_checks WHERE deletion_request_id='${s.request}'`)), [{ closed_by: admin, reason: 'Looked in Storage' }]);
+    // A name behind a clean stamp puts the receipt on the list too, or nobody would ever see it.
+    await db.exec(`INSERT INTO account_deletion_files_unconfirmed VALUES('${clean.request}','${bucket}','SYNTHETIC/left.jpg')`);
+    const behind = (await listed(clean))!; assert.deepEqual([behind.marks, behind.files], [['storage-unconfirmed'], [{ bucket, path: 'SYNTHETIC/left.jpg' }]]);
+    assert.equal((await close({ generation: clean.generation }, clean.request)).kind, 'closed'); assert.deepEqual([await listed(clean), await unconfirmedFiles(clean)], [undefined, []]);
   });
 
   // ── A payment, a dispute or a no-show that comes between the question and the write ──
@@ -1568,13 +1657,15 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await end(s, id); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
   });
 
-  it('a deletion does not start unless every check of 4403 is in place', async () => {
+  it('a deletion does not start unless every check of 4403 and 4409 is in place', async () => {
     const ready = async (change: string) => { const asked = await auth.connect();
       try { await asked.query('BEGIN'); await asked.query(change); return (await asked.query('SELECT account_deletion_checks_ready() AS ready')).rows[0].ready; } finally { await asked.query('ROLLBACK'); asked.release(); } };
     assert.equal(await ready('SELECT 1'), true);
     for (const change of ['ALTER TABLE user_deletion_requests DISABLE TRIGGER refuse_claim_while_held', 'ALTER TABLE user_deletion_requests DISABLE TRIGGER refuse_identity_deletion_while_held', 'DROP TRIGGER refuse_claim_while_held ON user_deletion_requests',
       'ALTER TABLE memory_derivative_registry DROP CONSTRAINT memory_derivative_registry_owner_fkey', 'REVOKE INSERT ON identity_redaction_requests FROM service_role', 'REVOKE SELECT ON account_deletion_receipt_checks FROM service_role', 'REVOKE DELETE ON account_deletion_files_unconfirmed FROM service_role',
-      ...['account_trail_payment_open(uuid)', 'forget_settled_identity_requests()', 'erase_memory_for_user(uuid)', 'open_account_deletion_receipts(integer)', 'close_account_deletion_receipt(uuid,uuid,uuid,text)'].map(name => `REVOKE EXECUTE ON FUNCTION ${name} FROM service_role`)]) assert.equal(await ready(change), false, change);
+      ...['account_trail_payment_open(uuid)', 'forget_settled_identity_requests()', 'erase_memory_for_user(uuid)', 'open_account_deletion_receipts(integer)', 'close_account_deletion_receipt(uuid,uuid,uuid,text)', 'declined_bookings_to_erase(uuid)', 'erase_declined_bookings(uuid,uuid,uuid,uuid,uuid,text,text)', 'memory_copy_people(text,jsonb)'].map(name => `REVOKE EXECUTE ON FUNCTION ${name} FROM service_role`),
+      // 4395's rollback drops this while 4403 stays, and an answer to C-11 takes the ledger's guard away.
+      'DROP FUNCTION trail_fare_settled(uuid) CASCADE', 'DROP FUNCTION creator_ledger_erasure_policy_undecided() CASCADE', 'ALTER TABLE rent_buddy_earnings_entries DISABLE TRIGGER rbee_erasure_policy_undecided']) assert.equal(await ready(change), false, change);
     const s = await subject(), before = await snapshot(s), worker = await take(), outcome = (await execute(worker, s, fails('rpc/account_deletion_checks_ready')).result)!; give(worker);
     assert.deepEqual([outcome.ok, outcome.steps.map(({ error }) => error), await snapshot(s)], [false, ['Permanent deletion reconciliation schema is unavailable'], before]);
   });

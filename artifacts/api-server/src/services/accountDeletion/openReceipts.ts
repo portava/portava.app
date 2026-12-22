@@ -35,6 +35,9 @@ async function everyName(sc: any, row: any): Promise<OpenReceipt['files']> {
   return files;
 }
 
+/** A kept name says that a file is in doubt, even where the stamp does not. */
+const marksWith = (stamp: unknown, files: number) => { const marks = marksOf(stamp); return marks.length === 0 && files > 0 ? ['storage-unconfirmed'] : marks; };
+
 /** The oldest first, at most `limit` (199). `more`: others are waiting behind them. */
 export async function openReceipts(sc: any, limit: number): Promise<{ receipts: OpenReceipt[]; more: boolean } | null> {
   try {
@@ -42,7 +45,7 @@ export async function openReceipts(sc: any, limit: number): Promise<{ receipts: 
     if (error || !Array.isArray(data)) return null;
     const receipts: OpenReceipt[] = [];
     for (const row of data.slice(0, limit)) receipts.push({ id: row.deletion_request_id, generation: row.generation, completedAt: row.completed_at,
-      marks: marksOf(row.worker_version), fileCount: row.file_count, files: await everyName(sc, row) });
+      marks: marksWith(row.worker_version, row.file_count), fileCount: row.file_count, files: await everyName(sc, row) });
     return { receipts, more: data.length > limit };
   } catch { return null; }
 }

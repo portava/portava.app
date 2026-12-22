@@ -1647,6 +1647,8 @@ async function executeAccountDeletionSteps(
   // their own go with the sign-in identity, and so do the records that tie a vendor's
   // copy to the person. A refusal stops here; silence keeps a reference without them.
   if (!await step(steps, "confirm_identity_provider_erasure", () => settleVendorCopies(sc, userId, vendorJournal!))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+  // Late on purpose: the other person loses the booking too, so not in an attempt that stops before this.
+  if (!await step(steps, "erase_declined_bookings", () => eraseDeclinedBookings(sc, { p_actor: userId, ...receipt! }))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
 
   // Fence the sole Auth dispatch before it can erase the profile FK. A lost
   // acknowledgement leaves this receipt executing; neither a clock nor retry
@@ -1816,7 +1818,7 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 // Appended at the foot so no cited line moves.
 import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 import { identityRedactionJournal, type IdentityRedactionJournal } from './identityRedactionJournal.js';
-import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, isAbsentTable, LASTING_RECORDS, ownedIds, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
+import { eraseDeclinedBookings } from './declinedBookings.js'; import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, isAbsentTable, LASTING_RECORDS, ownedIds, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
 import { mustKeepReferences, settleVendorCopies, unresolvedReferences } from '../identityVerification/providerErasure.js';
 
 const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified, deleted_counts';

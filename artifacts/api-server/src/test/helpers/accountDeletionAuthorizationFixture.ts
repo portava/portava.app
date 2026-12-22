@@ -8,6 +8,8 @@ export const PERMANENT_DELETION_TEST_OPTIONS = {
   reason: 'Synthetic admin-authorized permanent deletion',
 };
 type Row = Record<string, any>;
+/** What PostgREST says about a function that the database does not have. */
+export const NOT_INSTALLED = { code: 'PGRST202', message: 'synthetic: not there' };
 export function accountDeletionAuthorizationFixture(rows: Record<string, Row[]>, userId: string) {
   rows.user_deletion_requests ??= [{ user_id: userId, status: 'pending' }];
   for (const [index, row] of rows.user_deletion_requests.entries()) Object.assign(row, {
@@ -15,9 +17,11 @@ export function accountDeletionAuthorizationFixture(rows: Record<string, Row[]>,
     recovery_generation: row.recovery_generation ?? PERMANENT_DELETION_TEST_OPTIONS.generation,
     retry_count: row.retry_count ?? 0,
   });
-  return (name: string, args: Row): { data: unknown; error: null } | undefined => {
+  return (name: string, args: Row): { data: unknown; error: null | typeof NOT_INSTALLED } | undefined => {
     if (['account_deletion_terminal_ready', 'account_deletion_rules_ready', 'account_deletion_checks_ready'].includes(name)) return { data: true, error: null };
     if (name === 'account_trail_payment_open') return { data: false, error: null };
+    // The rule for declined bookings (4409) runs in accountDeletionInterruption.db.test.ts, on the real database.
+    if (['declined_bookings_to_erase', 'erase_declined_bookings'].includes(name)) return { data: null, error: NOT_INSTALLED };
     if (name === 'claim_account_permanent_deletion') {
       const row = rows.user_deletion_requests!.find(row => row.user_id === args.p_user && row.recovery_generation === args.p_generation);
       if (args.p_protocol !== 1 || args.p_actor !== PERMANENT_DELETION_TEST_OPTIONS.actorId || !args.p_reason?.trim() || !row || !['pending','failed'].includes(row.status)) return { data: { ok: false, error: 'fixture_authorization_refused' }, error: null };

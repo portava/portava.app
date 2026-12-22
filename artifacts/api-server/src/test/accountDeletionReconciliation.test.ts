@@ -12,6 +12,7 @@ import router from '../routes/adminDeletionReconciliation.js';
 import { caveatWarnings, earlierCounts, inheritedCaveats, outcomesNotRecorded, readReceiptStamp, receiptStamp, RECEIPT_CAVEATS } from '../services/accountDeletion/receiptEvidence.js';
 import { canBeCorrected, identityRedactionJournal, provesNotPerformed, redactionStates, refusalReason, refusalsEnded } from '../services/accountDeletion/identityRedactionJournal.js';
 import { accountErasureHold, erasureHoldRefusal, REFUSING_REFERENCES, UNCHECKED_RECORDS, UNSTARTED_CLAIM_RELEASED } from '../services/accountDeletion/erasureHolds.js';
+import { eraseDeclinedBookings } from '../services/accountDeletion/declinedBookings.js';
 import { LEDGER_READS, OWNED_READS, PRESENCE_READS, REFERENCE_READS, SERVICE_READS } from '../services/accountDeletion/erasureHoldReads.js';
 import { readDeletionReconciliation, type DeletionReconciliation } from '../services/accountDeletion/DeletionReconciliation.js';
 import { mustKeepReferences, requestProviderDeletionForUser, settleVendorCopies, unresolvedReferences } from '../services/identityVerification/providerErasure.js';
@@ -32,7 +33,7 @@ const refusedAt = (reference: string, reason: string, ...times: string[]): Row[]
 /** The PostgREST calls these modules make, over plain rows. A table in `fail`
  * answers an error; one named in `lose` commits the write and loses the reply.
  * One in `deny` is private, and one in `absent` does not exist. */
-function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: string[]; absent?: string[]; refuseWrites?: boolean; lose?: string[]; identity?: unknown; trail?: unknown; rpc?: Record<string, unknown>; onRead?: (table: string) => void } = {}) {
+function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: string[]; absent?: string[]; refuseWrites?: boolean; lose?: string[]; identity?: unknown; trail?: unknown; declined?: string; rpc?: Record<string, unknown>; onRead?: (table: string) => void } = {}) {
   const writes: Array<[string, Row]> = [];
   const broken = { message: 'synthetic outage', code: '08006' };
   const from = (table: string) => {
@@ -75,6 +76,7 @@ function store(rows: Record<string, Row[]>, options: { fail?: string[]; deny?: s
     return query;
   };
   const rpc = async (name: string, args: Row) => options.rpc && name in options.rpc ? { data: options.rpc[name], error: null }
+    : name === 'declined_bookings_to_erase' ? { data: null, error: options.declined === 'lost' ? broken : { code: options.declined ?? 'PGRST202', message: 'not there' } }
     : name === 'account_trail_payment_open' ? options.trail === 'lost' ? { data: null, error: broken } : { data: options.trail ?? false, error: null }
     : name === 'lock_recoverable_account_identity' && options.identity !== undefined
     ? { data: options.identity, error: null } : name === 'media_permanent_purge_paths' ? purgePathsFixture(rows.media_assets, args) : { data: null, error: { message: `unexpected ${name}` } };
@@ -336,6 +338,26 @@ describe('schema holds', () => {
     for (const table of ['creator_attributions', 'creator_earning_entries', 'rent_buddy_earnings_entries']) {
       assert.equal(await accountErasureHold(store({ [table]: [{ id: '1', beneficiary_user_id: USER }] }).client, USER), 'erasure_held:ledger_records', table);
     }
+  });
+  it('leaves out the declined bookings that the database says may go, and nothing else', async () => {
+    const held = (rpc: unknown, rows: Record<string, Row[]> = {}) => accountErasureHold(store({ rent_buddy_bookings: [{ id: 'declined', traveler_id: USER }, { id: 'other', traveler_id: USER }], ...rows }, { rpc: { declined_bookings_to_erase: rpc } }).client, USER);
+    const says = (bookings: string[], ledger = false, buddy = false) => ({ bookings, ledger, buddy }), on = (booking_id: string) => ({ rent_buddy_earnings_entries: [{ id: 'e', booking_id, beneficiary_user_id: USER }] });
+    assert.equal(await held(says(['declined']), on('declined')), null); assert.equal(await held(says([]), on('declined')), 'erasure_held:ledger_records');
+    assert.equal(await held(says(['declined']), on('other')), 'erasure_held:ledger_records'); assert.equal(await held(says(['declined'], true), on('declined')), 'erasure_held:ledger_records');
+    // As the Buddy: only the database can say whether another booking still needs their profile.
+    const buddy = { rent_buddy_profiles: [{ id: 'p', user_id: USER }], rent_buddy_bookings: [{ id: 'theirs', traveler_id: ADMIN, buddy_id: 'p' }] };
+    assert.equal(await held(says(['theirs']), buddy), null); assert.equal(await held(says([], false, true), buddy), 'erasure_held:rent_a_buddy_records');
+    assert.equal(await held(says(['theirs']), { ...buddy, rab_provider_evidence: [{ id: 'v', buddy_id: 'p' }] }), 'erasure_held:rent_a_buddy_records', 'any other record on the profile still holds');
+    // Not installed: as before. No clear answer: stop.
+    for (const declined of ['PGRST202', '42883', 'SCHEMA_MISSING']) assert.equal(await accountErasureHold(store(structuredClone(buddy), { declined }).client, USER), 'erasure_held:rent_a_buddy_records', declined);
+    for (const answer of [null, {}, true, { bookings: 'x', ledger: false, buddy: false }, { bookings: [], ledger: 'false', buddy: false }, { bookings: [], ledger: false }]) assert.equal(await held(answer), 'erasure_hold_unreadable', JSON.stringify(answer));
+    for (const declined of ['lost', '42501', 'SCHEMA_UNKNOWN']) assert.equal(await accountErasureHold(store({}, { declined }).client, USER), declined === '42501' ? 'erasure_hold_not_permitted' : 'erasure_hold_unreadable', declined);
+  });
+  it('asks for the removal with the claim, and takes no answer but a number for done', async () => {
+    const claim = { p_actor: USER, p_admin: ADMIN, p_request: 'r', p_token: 't', p_generation: 'g', p_policy: 'p', p_worker: 'w' }, reply = (answer: object) => { const sent: unknown[] = []; return { sent, sc: { rpc: async (...call: unknown[]) => { sent.push(call); return answer; } } }; };
+    const done = reply({ data: 2, error: null }); assert.equal(await eraseDeclinedBookings(done.sc, claim), 2); assert.deepEqual(done.sent, [['erase_declined_bookings', claim]]);
+    assert.equal(await eraseDeclinedBookings(reply({ data: null, error: { code: 'PGRST202' } }).sc, claim), undefined);
+    for (const answer of [{ data: null, error: null }, { data: true, error: null }, { data: null, error: { code: '55P03', message: 'lock timeout' } }]) await assert.rejects(eraseDeclinedBookings(reply(answer).sc, claim), /could not be erased/);
   });
   it('reads each table and column under its own name', () => {
     const asked = (read: (sc: any) => any) => { const seen: string[] = [], query: any = { select: (list: string) => { seen.push(list); return query; }, limit: () => query }; read({ from: (table: string) => { seen.push(table); return query; } }); return seen; };

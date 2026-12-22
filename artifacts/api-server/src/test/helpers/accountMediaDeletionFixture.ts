@@ -218,7 +218,7 @@ export function accountMediaSqlFixture(executeSql: (statement: string) => Promis
     },
     async rpc(functionName: string, parameters: Row = {}) {
       // This fixture isolates canonical media storage; 4031 has its own real-SQL race suite.
-      if (['account_deletion_terminal_ready', 'account_deletion_rules_ready', 'account_deletion_checks_ready', 'account_trail_payment_open', 'erase_account_post_comments', 'claim_account_permanent_deletion', 'prepare_account_auth_deletion', 'lock_recoverable_account_identity', 'settle_account_auth_deletion', 'finish_account_deletion_attempt'].includes(functionName)) return fallback.client.rpc(functionName, parameters);
+      if (['account_deletion_terminal_ready', 'account_deletion_rules_ready', 'account_deletion_checks_ready', 'account_trail_payment_open', 'declined_bookings_to_erase', 'erase_declined_bookings', 'erase_account_post_comments', 'claim_account_permanent_deletion', 'prepare_account_auth_deletion', 'lock_recoverable_account_identity', 'settle_account_auth_deletion', 'finish_account_deletion_attempt'].includes(functionName)) return fallback.client.rpc(functionName, parameters);
       if (functionName === 'erase_media_events_for_actor') return fallback.client.rpc(functionName, parameters);
       // This reduced schema delegates claims to the synthetic request owner.
       // Keep the source predicate and actual row deletion on PostgreSQL here.
