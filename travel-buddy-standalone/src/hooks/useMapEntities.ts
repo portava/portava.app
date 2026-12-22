@@ -767,6 +767,7 @@ export function useMapEntities(opts: {
       // ── 1. Try the gateway ────────────────────────────────────────────────
       let gatewayObjects: MapObject[] | null = null;
       let gatewaySources: string[] = [];
+      let coveredArea: ReturnType<typeof bboxFromCenter> | undefined;
       let enrichment: UseMapEntitiesResult['liveEnrichment'] = null; let gatewayFailed = false; let cutShort = false;
 
       if (wantedKinds.length > 0 && effectiveLat != null && effectiveLng != null) {
@@ -788,6 +789,7 @@ export function useMapEntities(opts: {
         if (res.ok && res.data.enabled) {
           gatewayObjects = res.data.objects;
           gatewaySources = res.data.sources;
+          coveredArea = res.data.viewport?.bbox;
           enrichment = res.data.liveEnrichment; cutShort = res.data.nextCursor != null;
         }
       }
@@ -897,7 +899,7 @@ export function useMapEntities(opts: {
           ? !unread.includes(layer)
           : settled.some(r => r.layer === layer && r.objects !== null)));
         void mapCache.forgetWithdrawnItems({
-          accountId: userId, scope: cacheScope, answer: merged,
+          accountId: userId, scope: cacheScope, answer: merged, coveredArea,
           kinds: new Set(answered.map(layer => GATEWAY_KIND_FOR_LAYER[layer])),
         }).catch(() => {});
       }

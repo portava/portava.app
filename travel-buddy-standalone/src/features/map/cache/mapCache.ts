@@ -1053,6 +1053,7 @@ export class MapCache {
     scope: string;
     kinds: ReadonlySet<MapObjectKind>;
     answer: readonly MapObject[];
+    coveredArea?: { west: number; east: number; south: number; north: number };
   }): Promise<void> {
     const prefix = cacheKey('place_intel', `account:${input.accountId}|`);
     const here = cacheKey('place_intel', input.scope);
@@ -1071,13 +1072,27 @@ export class MapCache {
       const present = new Set(input.answer.map(o => o.id));
       const gone = new Set((await load(here))?.objects
         .filter(o => input.kinds.has(o.kind) && !present.has(o.id)).map(o => o.id));
-      if (!gone.size) return;
+      // Once this scope has expired, it no longer supplies IDs for comparison.
+      // Use the gateway's returned bounds only for fully answered layers. A
+      // missing point is unsafe to show offline, even if it was just re-ranked.
+      const box = input.coveredArea;
+      const covered = box && [box.west, box.east, box.south, box.north].every(Number.isFinite)
+        && box.west >= -180 && box.east <= 180 && box.west < box.east
+        && box.south >= -90 && box.north <= 90 && box.south < box.north ? box : null;
+      if (!gone.size && !covered) return;
+      const keep = (object: MapObject) => {
+        if (!input.kinds.has(object.kind) || present.has(object.id)) return true;
+        if (gone.has(object.id)) return false;
+        if (!covered || object.geometry?.type !== 'Point') return true;
+        const [lng, lat] = object.geometry.coordinates;
+        return !(lng >= covered.west && lng <= covered.east && lat >= covered.south && lat <= covered.north);
+      };
       for (const key of keys) {
         if (!key.startsWith(prefix) || key === here) continue;
         try {
           const entry = await load(key);
           if (!entry) continue;
-          const objects = entry.objects.filter(o => !input.kinds.has(o.kind) || !gone.has(o.id));
+          const objects = entry.objects.filter(keep);
           if (objects.length === entry.objects.length) continue;
           const serialized = JSON.stringify({ ...entry, objects });
           await this.storage.setItem(key, serialized);

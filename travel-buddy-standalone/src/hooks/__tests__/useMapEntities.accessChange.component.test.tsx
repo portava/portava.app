@@ -336,6 +336,34 @@ describe('an item withdrawn from one saved area', () => {
       expect(painted.flat()).not.toContain(HOSTED.id);
     });
 
+  const covered = { bbox: { west: 108, east: 108.4, south: 15.7, north: 16.45 }, zoom: 12 };
+  const outside = placeObject({ ...OTHER, geometry: { type: 'Point', coordinates: [108.2, 16.49] } });
+
+  async function expireOriginalArea() {
+    await openArea(VIEW, answer([HOSTED]));
+    const [key] = await areaCopies();
+    const original = JSON.parse((await AsyncStorage.getItem(key!))!);
+    await openArea(AREA_B, answer([HOSTED, outside]));
+    await AsyncStorage.setItem(key!, JSON.stringify({ ...original, cachedAt: Date.now() - 3_600_001 }));
+    expect(await mapCache.read('place_intel', original.scope)).toBeNull();
+    expect(await areaCopies()).toHaveLength(1);
+  }
+
+  it('a complete viewport still removes a withdrawn overlapping event after its own copy expired', async () => {
+    await expireOriginalArea();
+    await openArea(VIEW, { ok: true, data: { ...answer([]).data, viewport: covered, nextCursor: null } });
+    expect(await offlineInB()).toEqual([outside.id]);
+  });
+
+  it.each([
+    ['incomplete page', ['events', 'gems'], 'more'],
+    ['missing event source', ['gems'], null],
+  ] as const)('keeps the other area after expiry on an %s', async (_reason, sources, cursor) => {
+    await expireOriginalArea();
+    await openArea(VIEW, { ok: true, data: { ...answer([], [...sources]).data, viewport: covered, nextCursor: cursor } });
+    expect(await offlineInB()).toEqual(expect.arrayContaining([HOSTED.id, outside.id]));
+  });
+
   it('updates the byte budget when another area loses an item', async () => {
     await bothAreasSaved();
     await openArea(VIEW, answer([]));
