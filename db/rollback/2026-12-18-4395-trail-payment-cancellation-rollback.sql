@@ -1,30 +1,40 @@
 -- Rollback of 4395: restores the exact definitions 4385 left. Run it BEFORE 4385's rollback, which
--- refuses while 4395's definitions are installed.
+-- refuses while 4395's definitions are installed, and AFTER 4403's: what 4403 asks before an account is
+-- deleted reads trail_fare_settled(uuid), which goes with this file, and PostgreSQL would not object. No
+-- account could be deleted any more. Refused while 4403 is installed.
 --
 -- What comes back: a capture that was claimed and never sent waits for the carrier again, and a
 -- withdrawal in the review no longer ends the permission of a payment already sent to the processor.
 -- An approval of a payment that ended is accepted again, although the payment cannot be started again,
 -- and a shared fare can be held and charged again although another payer's part of it has ended, went
 -- back, is not settled yet or was never held. A new fare for an activity can be charged again while an
--- earlier payment for it has no outcome or was not refunded: the same activity can be paid twice.
+-- earlier payment for it has no outcome or was not refunded: the same activity can be paid twice. A share
+-- can be withdrawn again although somebody else's share of the same fare is being taken or was taken.
 --
 -- Stop the payment workers first. Refused, as the preflight does, while one of these has no outcome on
 -- record: a payment whose permission ended, because nothing would release its hold once the list is
 -- gone, and a capture on its way, because the payer and the operator could not ask to cancel it any
--- more. Let the sweep finish, or cancel each one as an operator, and read it back.
+-- more. Let the sweep finish, or cancel each one as an operator, and read it back. Refused as well
+-- while a withdrawal is paused, and while a payment that was taken still has to be settled: once the
+-- operators' list is gone nobody would see either. Cancel the first, and refund or close the second.
 --
 -- The columns are kept on purpose: they say who asked to cancel what, what the carrier last confirmed,
--- what each payment is for and what its payer was told, and 4395 reads them again if it returns.
+-- what each payment is for, what its payer was told and which cases were closed, and 4395 reads them
+-- again if it returns.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 LOCK TABLE public.trail_fare_instructions IN ACCESS EXCLUSIVE MODE NOWAIT;
 
 DO $guard$
-DECLARE held bigint; taking bigint; item record;
+DECLARE held bigint; taking bigint; paused bigint; open_cases bigint; item record;
 BEGIN
+  IF to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION '4395 rollback: 4403 is installed and still needs trail_fare_settled(uuid)'
+      USING HINT = 'Roll back 4403 first.';
+  END IF;
   FOR item IN SELECT * FROM (VALUES
-    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '0a2629ba061cb577ed8ba8b517353d7c8b82e1c0685905478cc46f19a4dee3b7'),
-    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'c2ece6d50e29af5f1c7643948277ea783c6e8b3987f8b1b5b062320b152a6400')
+    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '7a1b1bd5cd6845b7b6f508e841a262e2ac6a3f3af241b8cf4ab3673b5847f41a'),
+    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
       RAISE EXCEPTION '4395 rollback: unexpected installed definition for %', item.owner;
@@ -37,6 +47,16 @@ BEGIN
   IF taking > 0 THEN
     RAISE EXCEPTION '4395 rollback: Unresolved Trail fare captures: % payment(s) may have a capture on its way', taking
       USING HINT = 'Stop the payment workers, then capture or cancel each one and read it back.';
+  END IF;
+  SELECT count(*) INTO paused FROM public.trail_fare_instructions g WHERE public.trail_fare_paused(g.id);
+  IF paused > 0 THEN
+    RAISE EXCEPTION '4395 rollback: Unresolved Trail fare withdrawals: % payer(s) asked to withdraw while somebody else was charged', paused
+      USING HINT = 'As an operator, cancel each one and read it back.';
+  END IF;
+  SELECT count(*) INTO open_cases FROM public.trail_fare_instructions g WHERE public.trail_fare_open_case(g.id);
+  IF open_cases > 0 THEN
+    RAISE EXCEPTION '4395 rollback: Unresolved Trail fare cases: % payment(s) were taken and wait to be settled', open_cases
+      USING HINT = 'Refund each one in full, or close its case as an operator.';
   END IF;
   SELECT count(*) INTO held FROM public.trail_fare_instructions g
    WHERE g.claimed_at IS NOT NULL AND g.withdrawn_at IS NOT NULL AND NOT public.trail_fare_settled(g.id);
@@ -53,10 +73,17 @@ BEGIN
  body:=pg_get_functiondef(owner_id);
  FOR change IN SELECT * FROM (VALUES
   ($new$  PERFORM public.trail_fare_end_permission(actor,target,r.id);
+  PERFORM public.trail_fare_pause_withdrawal(actor,target,r.id,NULL);
+  IF public.trail_fare_withdrawal_paused(actor,target,r.id) AND NOT public.trail_fare_capture_pending(actor,target,r.id,NULL) THEN
+   RETURN jsonb_build_object('withdrawn',false,'constraints_withdrawn',true,'payment','withdrawal_paused','revision',mine.revision+1);
+  END IF;
 $new$),
   ($new$  IF op IN ('withdraw_payment','decline_payment') THEN PERFORM public.trail_fare_end_permission(actor,target,r.id); END IF;
 $new$),
-  ($new$  IF op IN ('approve','approve_payment') AND is_payer AND (public.trail_fare_ended(actor,v.id)->>'all')::boolean THEN
+  ($new$  IF op IN ('withdraw_payment','decline_payment') AND public.trail_fare_pause_withdrawal(actor,target,r.id,NULL) THEN
+   RETURN '{"error":"withdrawal_paused"}';
+  END IF;
+  IF op IN ('approve','approve_payment') AND is_payer AND (public.trail_fare_ended(actor,v.id)->>'all')::boolean THEN
    RETURN '{"error":"payment_ended"}';
   END IF;
   IF op IN ('approve','approve_payment') AND is_payer AND (public.trail_fare_ended(actor,v.id)->>'none_left')::boolean THEN
@@ -65,6 +92,7 @@ $new$),
 $new$),
   ($new$   'payment_sent',is_payer AND public.trail_fare_sent(actor,target,r.id),
    'payment_pending',public.trail_fare_capture_pending(actor,target,r.id,NULL),
+   'withdrawal_paused',public.trail_fare_withdrawal_paused(actor,target,r.id),
    'payment_ended',is_payer AND (public.trail_fare_ended(actor,v.id)->>'all')::boolean,
    'ended_fares',CASE WHEN is_payer THEN public.trail_fare_ended(actor,v.id)->'lines' END,
    'share_ended',is_payer AND public.trail_fare_ended(actor,v.id) @> '{"none_left":true,"all":false}',
@@ -108,6 +136,12 @@ BEGIN
  RETURN result;
 END; $$;
 
+DROP FUNCTION public.trail_fare_operator_close(uuid,uuid,text);
+DROP FUNCTION public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid);
+DROP FUNCTION public.trail_fare_withdrawal_paused(uuid,uuid,uuid);
+DROP FUNCTION public.trail_fare_open_case(uuid);
+DROP FUNCTION public.trail_fare_others_withdrawing(uuid);
+DROP FUNCTION public.trail_fare_others_charged(uuid);
 DROP FUNCTION public.trail_fare_end_permission(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_due_releases(integer,uuid);
 DROP FUNCTION public.trail_fare_open_payments(uuid);
@@ -126,7 +160,10 @@ DROP FUNCTION public.trail_fare_others_unpaid(uuid);
 DROP FUNCTION public.trail_fare_share_waiting(uuid,uuid,integer);
 DROP FUNCTION public.trail_fare_share(uuid);
 DROP FUNCTION public.trail_fare_earlier(uuid,uuid,jsonb);
+DROP FUNCTION public.trail_fare_same_activity(jsonb,jsonb,boolean);
 DROP FUNCTION public.trail_fare_activity(uuid,integer,uuid);
+DROP FUNCTION public.trail_fare_occurrence_ambiguous(text,uuid,jsonb);
+DROP FUNCTION public.trail_fare_plain(text);
 DROP FUNCTION public.trail_fare_over(uuid);
 DROP FUNCTION public.trail_fare_terms_changed(uuid);
 DROP FUNCTION public.trail_fare_share_unsettled(uuid,uuid,integer);
@@ -134,7 +171,9 @@ DROP FUNCTION public.trail_fare_share_ended(uuid,uuid,integer);
 DROP FUNCTION public.trail_fare_returned(uuid,boolean);
 DROP FUNCTION public.trail_fare_payment_ended(uuid);
 DROP FUNCTION public.trail_fare_sent(uuid,uuid,uuid);
+DROP FUNCTION public.trail_fare_paused(uuid);
 DROP FUNCTION public.trail_fare_settled(uuid);
+DROP INDEX public.trail_fare_instructions_by_trip;
 
 DO $restored$
 BEGIN
