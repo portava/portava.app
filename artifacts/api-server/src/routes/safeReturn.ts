@@ -46,21 +46,13 @@ import {
   getActiveSession,
   getSessionById,
   listHistory,
-  listContacts,
-  markContactNotified,
 } from "../services/safeReturn/SafeReturnService";
 import {
   shouldSuggest,
   getSuggestionReason,
 } from "../services/safeReturn/SafeReturnTriggerService";
-import {
-  sendMissedCheckIn,
-  notifyTrustedCircle,
-  notifyHost,
-  notifyTripCrew, CHECKED_IN,
-  alertFellShort,
-  type AlertOutcome,
-} from "../services/safeReturn/SafeReturnNotificationService";
+import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationService";
+import { deliverMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
 import {
   startShare,
   stopShareSettled, sessionCarriesLiveShare, listSenderShares,
@@ -844,44 +836,11 @@ router.post("/me/safe-return/sessions/:id/trigger-missed", async (req, res) => {
   // was not. The escalation is NEVER abandoned because one channel failed —
   // reaching two of three people beats reaching none — so this is a 200 with an
   // honest body, not a refusal.
-  const outcomes: Record<string, AlertOutcome> = {};
-  let alertsIncomplete = false;
-
-  outcomes.traveller = await sendMissedCheckIn(db, session);
-
-  if (session.escalationLevel >= 1) {
-    const contactsRead = await listContacts(db, session.id, user.id);
-    const flagTc = await isFlagEnabled(db, "safe_return_trusted_circle_alerts_enabled");
-    if (flagTc === "unknown") {
-      // A flag we cannot read must not silently cancel an alert. Attempt the
-      // notification: `trusted_circle_enabled` on the session is the user's own
-      // consent and is checked inside notifyTrustedCircle, so this cannot
-      // notify anyone the user did not nominate.
-      req.log.error({ sessionId: session.id }, "safe-return escalation: trusted-circle flag unreadable — attempting the alert anyway");
-    }
-    if (flagTc !== "off") {
-      const contacts = contactsRead.ok ? contactsRead.value : [];
-      if (!contactsRead.ok) {
-        req.log.error(
-          { reason: contactsRead.reason, sessionId: session.id },
-          "safe-return escalation: contacts unreadable — we cannot say who should have been alerted",
-        );
-      }
-      outcomes.trustedCircle = await notifyTrustedCircle(db, session, contacts, !contactsRead.ok);
-      // Mark contacts as notified — only the ones an alert was attempted for.
-      const stamps = await Promise.all((outcomes.trustedCircle.reason === CHECKED_IN.reason ? [] : contacts).map((c) => markContactNotified(db, c.id)));
-      if (stamps.some((r) => !r.ok)) {
-        req.log.error({ sessionId: session.id }, "safe-return escalation: notified_at not stamped for every contact");
-      }
-    }
-  }
-
-  if (session.escalationLevel >= 3) {
-    outcomes.host = await notifyHost(db, session);
-    outcomes.crew = await notifyTripCrew(db, session);
-  }
-
-  for (const o of Object.values(outcomes)) if (alertFellShort(o)) alertsIncomplete = true;
+  const flagTc = session.escalationLevel >= 1
+    ? await isFlagEnabled(db, "safe_return_trusted_circle_alerts_enabled") : "off";
+  if (flagTc === "unknown") req.log.error({ sessionId: session.id }, "Trusted circle flag unreadable, attempting the alert");
+  const outcomes = await deliverMissedAlerts(db, session, flagTc !== "off");
+  const alertsIncomplete = Object.values(outcomes).some(alertFellShort);
   if (alertsIncomplete) {
     req.log.error({ sessionId: session.id, outcomes }, "safe-return escalation: NOT everyone who should have been alerted was");
   }

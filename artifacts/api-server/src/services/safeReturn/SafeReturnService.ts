@@ -82,7 +82,7 @@ export interface SafeReturnContact {
 
 // ── Mapper ────────────────────────────────────────────────────────────────────
 
-function mapSession(r: any): SafeReturnSession {
+export function mapSession(r: any): SafeReturnSession {
   return {
     id:                       r.id,
     userId:                   r.user_id,

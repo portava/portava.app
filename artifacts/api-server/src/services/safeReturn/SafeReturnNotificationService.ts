@@ -13,6 +13,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { expectedBackTime, travellerTimeZone } from "./expectedBackTime.js";
 import { logger as rootLogger } from "../../lib/logger";
+import { digestId } from "../notifications/buddySafetyAlertNotifier.js";
 import { NotificationService } from "../notifications/NotificationService.js";
 import { NotificationRouter } from "../notifications/NotificationRouter.js";
 import type { SafeReturnSession, SafeReturnContact } from "./SafeReturnService";
@@ -185,11 +186,25 @@ async function createAndRoute(
   eventType: string,
   params: Record<string, string>,
   sessionId: string,
+  missedAt?: string | null,
 ): Promise<boolean> {
+  // A timer can be extended after a miss. One recipient may also be both
+  // host and crew. Use the persisted miss instant, never the retry clock.
+  const instant = Date.parse(missedAt ?? "");
+  const id = Number.isFinite(instant) ? digestId(JSON.stringify([eventType, sessionId, instant, userId])) : undefined;
+  const stored = async () => {
+    if (!id) return false;
+    const { data, error } = await db.from("notifications").select("id")
+      .eq("id", id).eq("user_id", userId).eq("source_type", "safe_return_session")
+      .eq("source_id", sessionId).eq("event_type", eventType).maybeSingle();
+    return !error && data?.id === id;
+  };
   try {
+    if (await stored()) return true;
     const svc    = new NotificationService(db);
     const router = new NotificationRouter(db);
     const notification = await svc.create({
+      ...(id ? { idempotentId: id, dedupNotBefore: new Date(instant).toISOString() } : {}),
       userId,
       eventType,
       params,
@@ -197,6 +212,7 @@ async function createAndRoute(
       sourceId:   sessionId, claimPush: true, // routed just below: the push claim is stored before the notice
     });
     if (!notification) {
+      if (await stored()) return true;
       logger.error({ userId, eventType, sessionId }, "SafeReturn: notification NOT created — this recipient was not alerted");
       return false;
     }
@@ -227,7 +243,8 @@ export async function sendMissedCheckIn(
   db: SupabaseClient,
   session: SafeReturnSession,
 ): Promise<AlertOutcome> {
-  const ok = await createAndRoute(db, session.userId, "safe_return.missed", {}, session.id);
+  if (await checkedInSince(db, session)) return CHECKED_IN;
+  const ok = await createAndRoute(db, session.userId, "safe_return.missed", {}, session.id, session.lastPromptAt);
   if (!ok) {
     logger.error({ sessionId: session.id }, "SafeReturnNotification: missed check-in alert to the traveller was NOT created");
   }
@@ -279,7 +296,7 @@ export async function notifyTrustedCircle(
         travelerName: userName,
         area: placeFor(c.contactUserId!, locationPhrase),
         missedTime,
-      }, session.id),
+      }, session.id, session.lastPromptAt),
     ),
   );
 
@@ -359,7 +376,7 @@ export async function notifyHost(
       // The traveller's own time zone, named (expectedBackTime.ts).
       missedTime: expectedBackTime(session.timerEndAt, await travellerTimeZone(db, session.userId)),
       // (line kept)
-    }, session.id);
+    }, session.id, session.lastPromptAt);
 
     if (ok) {
       await logNotificationEvent(db, session, "host_notified", { hostId });
@@ -433,7 +450,7 @@ export async function notifyTripCrew(
           travelerName: userName,
           area: placeFor(id, area),
           missedTime,
-        }, session.id),
+        }, session.id, session.lastPromptAt),
       ),
     );
 
@@ -470,11 +487,13 @@ export const CHECKED_IN: AlertOutcome = { attempted: 0, delivered: 0, failed: 0,
  */
 async function checkedInSince(db: SupabaseClient, session: SafeReturnSession): Promise<boolean> {
   try {
-    const { data, error } = await db.from("safe_return_sessions").select("status").eq("id", session.id).maybeSingle();
+    const { data, error } = await db.from("safe_return_sessions").select("status,last_prompt_at").eq("id", session.id).maybeSingle();
     if (error || !data?.status) {
       logger.warn({ reason: statusReadFailure(error) }, "checkedInSince: session status unreadable, continuing alert");
       return false;
     }
+    if (session.status === "missed" && (data.status !== "missed" ||
+        (data.last_prompt_at && session.lastPromptAt && Date.parse(data.last_prompt_at) !== Date.parse(session.lastPromptAt)))) return true;
     return ["safe", "cancelled"].includes(String(data.status));
   } catch {
     logger.warn({ reason: "read_threw" }, "checkedInSince: session status unavailable, continuing alert");

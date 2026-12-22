@@ -17,6 +17,8 @@ import express from "express";
 import { Pool, types } from "pg";
 import { _setTestClient } from "../../lib/http.js";
 import { processExpiredLiveShares, processExpiredSessions } from "../../lib/safeReturnScheduler.js";
+import { markMissed } from "../../services/safeReturn/SafeReturnService.js";
+import { acknowledgeAlert, deliverAudience } from "../../services/safeReturn/MissedAlertRecovery.js";
 import { HAVE_DB, LOCAL_DB_URL } from "./localDb.js";
 import { lit, makeBridge, type Bridge } from "./postgrestSqlBridge.js";
 
@@ -410,6 +412,56 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
   }
   const left = (t: string, u: string) => sql(`UPDATE public.trip_members SET status='left' WHERE trip_id='${t}' AND user_id='${u}'`);
   const overdue = (id: string) => sql(`UPDATE public.safe_return_sessions SET timer_end_at=now()-interval '1 second' WHERE id='${id}'`);
+
+  for (const interruption of ["after update", "lost reply", "after circle"] as const) {
+    it("resumes a missed timer exactly once per recipient after interruption " + interruption, async () => {
+      const owner = await user("srresume"), friend = await user("srcircle");
+      const host = await user("srhost"), mate = await user("srmate");
+      const t = await trip([owner, mate], host);
+      const id = await timer(owner, { tripId: t, escalationLevel: 3, trustedCircleEnabled: true,
+        notifyHostEnabled: true, notifyTripCrewEnabled: true,
+        contacts: [{ contactMethod: "in_app", contactUserId: friend }] });
+      await overdue(id);
+      if (interruption === "lost reply") {
+        // Commit the transition without letting the caller observe a session.
+        await sql(`UPDATE public.safe_return_sessions SET status='missed', last_prompt_at=clock_timestamp()
+          WHERE id='${id}' AND status='active'`);
+      } else {
+        const changed = await markMissed(bridge.client, id, owner);
+        assert.equal(changed.outcome, "ok");
+        if (changed.outcome !== "ok") throw new Error("miss failed");
+        if (interruption === "after circle") {
+          const sent = await deliverAudience(bridge.client, changed.session, "traveller", true);
+          assert.equal(sent.delivered, 1);
+          await acknowledgeAlert(bridge.client, changed.session, "traveller", sent);
+          // The circle notice was stored but its acknowledgement never ran.
+          assert.equal((await deliverAudience(bridge.client, changed.session, "trustedCircle", true)).delivered, 1);
+        }
+      }
+      const pending = () => sql(`SELECT audience FROM public.safe_return_pending_alerts WHERE session_id='${id}'`);
+      assert.equal((await pending()).length, interruption === "after circle" ? 3 : 4);
+      await Promise.all([processExpiredSessions(bridge.client), processExpiredSessions(bridge.client)]);
+      await processExpiredSessions(bridge.client);
+      assert.deepEqual(await pending(), []);
+      const rows = await sql<{user_id:string}>(`SELECT user_id FROM public.notifications
+        WHERE source_id='${id}' AND event_type IN ('safe_return.missed','safe_return.trusted_circle_alert')`);
+      assert.deepEqual(rows.map(r=>r.user_id).sort(), [owner, friend, host, mate].sort());
+    });
+  }
+
+  for (const action of ["extend", "cancel", "confirm"]) {
+    it("retires interrupted alerts on " + action, async () => {
+      const owner = await user("srretire");
+      const id = await timer(owner);
+      await overdue(id);
+      assert.equal((await markMissed(bridge.client, id, owner)).outcome, "ok");
+      const url = "/me/safe-return/sessions/" + id + "/" + action;
+      assert.equal((await call("POST", url, owner, action === "extend" ? { minutes: 15 } : {})).status, 200);
+      await processExpiredSessions(bridge.client);
+      assert.deepEqual(await sql(`SELECT audience FROM public.safe_return_pending_alerts WHERE session_id='${id}'`), []);
+      assert.deepEqual(await sql(`SELECT id FROM public.notifications WHERE source_id='${id}' AND event_type='safe_return.missed'`), []);
+    });
+  }
 
   it("a missed check-in reaches the people on the trip now, not those who left it", async () => {
     const host = await user("srhost"), owner = await user("srcrew"), mate = await user("srmate"), gone = await user("srgone");
