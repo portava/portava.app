@@ -26,7 +26,7 @@ import { reconcilePayout, supabasePayoutFinance, type PayoutReconciliationReques
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
 import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
 import { confirmSupplementaryPayment, quoteSupplement, startSupplementaryCheckout } from "../../services/payments/bookingPayments/supplementaryCheckout.ts";
-import { supabaseSupplements } from "../../services/payments/bookingPayments/supplementStore.ts";
+import { supabaseSupplements } from "./fixtures/supplementStore.ts";
 import { executePlannedPayouts, holdOrReleasePayout, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
 import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
 import { requestBookingRefund, settleReviewedSegment } from "../../services/payments/bookingPayments/refunds.ts";

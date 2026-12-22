@@ -1,7 +1,7 @@
-/** SupplementPort over a service-role client. DRAFT: see supplementaryCheckout.ts. */
-import { paymentRow } from "./supabaseStore.js";
-import { readFail, readOk, writeFail, writeOk } from "./model.js";
-import type { Answer, SupplementDue, SupplementPort } from "./supplementaryCheckout.js";
+/** SupplementPort over a service-role client. Test-only adapter for bookingSupplementaryCaptureProposal.sql. */
+import { paymentRow } from "../../../services/payments/bookingPayments/supabaseStore.js";
+import { readFail, readOk, writeFail, writeOk } from "../../../services/payments/bookingPayments/model.js";
+import type { Answer, SupplementDue, SupplementPort } from "../../../services/payments/bookingPayments/supplementaryCheckout.js";
 
 /** Refusals that the database raises when an attempt is stored; the rest is a failed write. */
 const RAISED = /^[a-z]+(_[a-z]+)+$/;

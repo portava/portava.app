@@ -3611,7 +3611,7 @@ describe("supplementary payment receipts", () => {
   });
 
   it("rejects ambiguous or inconsistent supplementary amounts and identities", async () => {
-    const { supabaseSupplements } = await import("../services/payments/bookingPayments/supplementStore.js");
+    const { supabaseSupplements } = await import("./db/fixtures/supplementStore.js");
     const valid = { obligation: "revision", currency: "USD", service_minor: 1000, total_minor: 1100, charge: "charge", open_payment: "attempt" };
     const port = (data: unknown) => supabaseSupplements({ rpc: async () => ({ data, error: null }) });
     const read = (over: Record<string, unknown>) => port({ ...valid, ...over }).due(BOOKING, TRAVELER, "change");
