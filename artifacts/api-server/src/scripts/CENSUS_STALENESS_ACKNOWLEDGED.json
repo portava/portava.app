@@ -1088,6 +1088,7 @@
     },
     {
       "census": "census-telegraph.md",
+      "review20261222CrewAreas": "9bdf1534b limits the three existing crew grants to areas, strips legacy points and checks expiry on the map. Prior descriptions of active grants allowing pins are historical. The trip and map tests cover freshness and invalid expiry. No Telegraph messaging changes. Grades remain historical pending device and release verification.",
       "review20261218NotificationOwners": "The service requires the guarded writer and protects offset positions for five minutes. Registration keeps independent phones. Device linking and the token ownership checks still run, and event review prompts remain in-app only.",
       "review20261218CaptureWithdrawal": "The inventory now counts 1085 migration files including 4385. No additional file references a messaging table.",
       "review20261218NotificationReadiness": "9099147d0 NotificationService only documents the residual offset paging gap when retired rows age out. Cursor and dispatch behavior are unchanged.",
@@ -1117,6 +1118,7 @@
       "review20261222Integration": "The tray clears stale suggestion entries across unopened threads and checks in-flight cache reads against deletion. It still renders only authorized responses. This changes local cleanup without adding a publisher, delivery mechanism or remote permission source. Native restart remains open.",
       "review20261222Notices": "A rate-limited clock difference warning compares stored notice creation time to server time after insert. It does not change recording, permissions or recipient selection.",
       "files": [
+        "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts",
         "travel-buddy-standalone/src/components/RouteBuilderSheet.tsx",
         "travel-buddy-standalone/src/components/CompassTelegraphTray.tsx",
         "artifacts/api-server/src/compass/CompassNotificationEngine.ts",
@@ -1953,6 +1955,7 @@
       },
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. T9, T34, T41, T46, T164, T211, T227, T320, T346 and T390. Pair serialization and interrupted acceptance recovery preserve the original participants and receipt. Call admission and history guards recheck authority. Header, settings and accessible switches preserve consent and preferences. Diagnostic filtering changes no SLO target. No device or transport rollout follows from these tests.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts": "93ecb4ff2d929114bc20880d9b806006fdaaa886",
         "travel-buddy-standalone/src/components/RouteBuilderSheet.tsx": "dd4c0bbb0f54a7ed6bd6a4d4c51ee19905a7b195",
         "travel-buddy-standalone/src/components/CompassTelegraphTray.tsx": "6959e68118b3bbe3ba4a776f1e84d24be89d96d2",
         "artifacts/api-server/src/lib/calls/callReconciler.ts": "453aba373fc9bacda163e7ae173fbdaa9c493f0d",
@@ -3757,6 +3760,7 @@
       "review20261218ReplacementTests": "Three replacement suites and the notification cutover suite now run exclusively in mandatory PostgreSQL CI. Only test registration changed in package.json. Discovery behavior is unchanged.",
       "review20261218ErasureTests": "Two new isolated deletion suites cover worker interruption, simulated provider responses and read-only target checks. Neither changes Trips runtime behavior or establishes which operator can release an abandoned claim.",
       "census": "census-trips.md",
+      "review20261222CrewAreas": "9bdf1534b limits the three existing crew grants to areas, strips legacy points and checks expiry on the map. Prior descriptions of active grants allowing pins are historical. The trip and map tests cover freshness and invalid expiry. No Telegraph messaging changes. Grades remain historical pending device and release verification.",
       "review20261218BuddyBookingChat": "rentBuddyBookingChat.db.test.ts proves the chat of a Buddy booking (4405) through the Buddy and messaging routes. It is in the Trips scope only by its folder. It touches no Trip row, route, writer or claim. rentBuddySafetyExitParity.db.test.ts now compares the booking's own chat instead of a direct one; its Trips reads are the same.",
       "review20261218Isolation": "b046bfd1a adds one teardown delete for accepted segment terms belonging to the plan deadline fixtures. The production Trips paths and the deadline assertions are unchanged.",
       "review20261218Erasure": "9c2f60ae2 expands database checks for interrupted deletion, missing evidence and references that prevent deletion. These test changes do not change Trip behavior.",
@@ -3843,6 +3847,10 @@
       "review20261222ReconfirmRollback": "Consolidated the proposed co-host rules in one trigger in a test fixture. The new meeting-move and recovery tests exercise expiry, repeated changes, concurrency, refusal of rollback over an amended function and reinstallation. These cover isolated tests only. Paired recovery and payment capture are separate.",
       "review20261222Crew": "Reviewed TR109, TR110, TR165 and TR383. The owner controls and tests cover saved visibility, refused stops, session replacement and removal of expired crew cards. They do not prove precise-location consent, trip-map pin expiry or trip closeout. Keep the historical grades and totals unchanged pending full remeasurement and native verification.",
       "files": [
+        "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts",
+        "artifacts/api-server/src/test/tripPresenceFreshnessClass.test.ts",
+        "travel-buddy-standalone/src/features/trips/map/__tests__/tripMapSources.test.ts",
+        "travel-buddy-standalone/src/features/trips/map/tripMapSources.ts",
         "travel-buddy-standalone/src/features/trips/crew/__tests__/CrewMapSection.ownShare.component.test.tsx",
         "travel-buddy-standalone/src/features/trips/crew/tripCrewLocation.ts",
         "travel-buddy-standalone/src/features/trips/crew/useCrewSharing.ts",
@@ -4742,6 +4750,10 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts": "93ecb4ff2d929114bc20880d9b806006fdaaa886",
+        "artifacts/api-server/src/test/tripPresenceFreshnessClass.test.ts": "f877b824774084449856180e67921a7cee776c11",
+        "travel-buddy-standalone/src/features/trips/map/__tests__/tripMapSources.test.ts": "cc945f53650f601a9f33cf17dcee965c6cb6d7cf",
+        "travel-buddy-standalone/src/features/trips/map/tripMapSources.ts": "6f417df362e41db25e48c2ce42ec841a5cf975ff",
         "travel-buddy-standalone/src/features/trips/crew/__tests__/CrewMapSection.ownShare.component.test.tsx": "39d320de6e3c43b78b54a620e593010d914782ad",
         "travel-buddy-standalone/src/features/trips/crew/tripCrewLocation.ts": "a1893bd9305963d67fd7f40c8430c4fc27a83491",
         "travel-buddy-standalone/src/features/trips/crew/useCrewSharing.ts": "0b5dd6166705e8c1ff87f79e2a38741e1d42a0f4",
@@ -5114,11 +5126,14 @@
     },
     {
       "census": "census-map.md",
+      "review20261222CrewAreas": "9bdf1534b limits the three existing crew grants to areas, strips legacy points and checks expiry on the map. Prior descriptions of active grants allowing pins are historical. The trip and map tests cover freshness and invalid expiry. No Telegraph messaging changes. Grades remain historical pending device and release verification.",
       "since": "1fe72289b",
       "acknowledgedAt": "2026-10-16",
       "review20261017": "2026-10-17 integration acknowledgement for the Codex 2026-10-15/16 main-app correctness batch: names the 1 changed file(s) the freshness check reported. NO ROW MOVES and NO verdict was re-measured in this pass. Each change was built and independently reviewed (builder handbacks and independent reviews dated 2026-10-16/17); integration then repaired fixtures, ledgers and citations around them. Whether any of these changes moves a verdict in this census has NOT been re-audited here; that re-measurement is an open follow-up named in the PR.",
       "review20261016": "2026-10-16 bounded final-source metadata review, census-map section53; NO ROW MOVES. Exact changed files reviewed: travel-buddy-standalone/app/map/index.tsx; app/map/__tests__/mapActionDispatch.component.test.tsx; src/features/map/telemetry/mapTelemetry.ts and its __tests__/mapTelemetry.test.ts and mapTelemetryOwner.test.ts; src/hooks/useTemporalProducerProbe.ts (all client-relative paths under travel-buddy-standalone). Queue batches now respect the existing100-event server cap; auth-owner epochs fence retry/session/transport completions and scoped async producers. Final RSVP guard prompts signed-out viewers before any request; Locate clears state on owner changes and rejects late old-request state as well as telemetry. The temporal probe is per enabled interval, not cancelled by camera renders. Parent reports192telemetry and119combined Map/temporal/Input/Trust mounted tests (overlapping sets), including3Locate and1RSVP cases observed red before their fixes; final independent Map review accepted with no blockers. Parent's final119 includes the added B-pending/A-settling test; this remains attributed evidence, not a new independent run. Local/mock proof only, existing Map teardown warnings, no native/live-auth/device/hosted collection or retention certification, no cancellation of already-sent requests and no all-producer guarantee. M259-M275 and all other grades/activation requirements stay unchanged. The newly cited temporal probe exposed a missing watch path. Parent added that exact path to Map scope; all13censuses now pass at100% without a lower floor or NOT-GRADED exemption. This metadata agent did not edit the checker; acknowledgement alone was not the remedy. Original reason, head and all thresholds preserved.",
       "files": [
+        "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts",
+        "travel-buddy-standalone/src/features/trips/map/tripMapSources.ts",
         "travel-buddy-standalone/app/map/__tests__/mapActionDispatch.component.test.tsx",
         "travel-buddy-standalone/src/features/map/telemetry/mapTelemetry.ts",
         "travel-buddy-standalone/src/features/map/telemetry/__tests__/mapTelemetry.test.ts",
@@ -5284,6 +5299,8 @@
       "review20261215pr832mirror": "2026-12-15 The optional recommendation field is now also declared by the server wire type. This mirrors the client projection without adding a producer or changing freshness, confidence, permissions or location disclosure.",
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. M13 and M226. The entire sheet delta adds the existing label as an accessibility name. The switch value, onValueChange, overlay reducer, filter vocabulary and marker inputs are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts": "93ecb4ff2d929114bc20880d9b806006fdaaa886",
+        "travel-buddy-standalone/src/features/trips/map/tripMapSources.ts": "6f417df362e41db25e48c2ce42ec841a5cf975ff",
         "travel-buddy-standalone/src/components/map/MapFilterSheet.tsx": "ff5f3d230f098b02c049f042ac04367bd6d69595",
         "travel-buddy-standalone/src/components/map/MapCarousel.tsx": "65444fb794f0ab1f4775e94696145645265653d4",
         "travel-buddy-standalone/src/components/map/__tests__/MapCardProjectedPayload.component.test.tsx": "39b812b5babb867a8ea8ac6dfabfce22b4501e48",
