@@ -96,7 +96,20 @@ describe("taking back all six proposals", SKIP, () => {
   it("unused, each goes away without a trace in the reverse order, and Finance's two refuse to go before what reads them", async () => {
     await f.paid("ordinary");
     const was: string[] = [];
-    for (const name of ORDER) { was.push(await shape()); assert.equal(await run(name), "allowed", name); }
+    for (const name of ORDER) {
+      was.push(await shape());
+      if (name === "rabChangeFinanceProposal") {
+        // An earlier version of the decision rules had the same names, and other answers. Over that one it does not install.
+        const now = await f.w.one<string>("SELECT pg_get_functiondef('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)'::regprocedure)");
+        for (const [older, current] of [[now.replaceAll("rab_payment_was_for", "rab_payment_slot"), now], ["ALTER FUNCTION public.rab_payment_made_for(public.rent_buddy_booking_payments) RENAME TO older", "ALTER FUNCTION public.older(public.rent_buddy_booking_payments) RENAME TO rab_payment_made_for"]] as const) {
+          await f.w.db.query(older);
+          assert.equal(await run(name), "change_finance_prerequisite_missing");
+          await f.w.db.query(current);
+        }
+        await same(was.at(-1)!, "as before");
+      }
+      assert.equal(await run(name), "allowed", name);
+    }
     const installed = await shape();
     assert.deepEqual([await run(undo("rabDuplicateDecisionsProposal")), await run(undo("rabChangeFinanceProposal"))], ["duplicate_decisions_still_read", "change_finance_still_read"]);
     await same(installed, "after two refusals");

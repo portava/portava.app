@@ -136,6 +136,13 @@ const bounce = async (r: RefundRecord) => { fake.control.failRefund(store.refund
 /** Finance closes a failed refund: it is not sent again, and this much of it was paid to the traveller in another way (rab_close_failed_refund, 4393). */
 const close = (r: RefundRecord, paidOutsideMinor: number) => store.refunds.set(r.id, { ...store.refunds.get(r.id)!, notRepeatedBy: "decision-1", givenUpMinor: r.amountMinor, paidOutsideMinor, givenUpByHandMinor: 0 });
 
+/** Somebody refunds the first payment at the provider by hand, and returns the fee with it. */
+const byHand = async (amountMinor: number, idempotencyKey = `by-hand-${amountMinor}`): Promise<string> => {
+  const r = await fake.refundPayment({ idempotencyKey, intent: intentHandle(first() as never), amountMinor, reason: "support_decision", refundPlatformFee: true, reverseTransfer: false });
+  assert.ok(r.status === "ok", JSON.stringify(r)); await deliver();
+  return r.value.refundRef;
+};
+
 describe("a lower price goes back by itself", () => {
   it("40 to 30 to 25: 15 in all with its tax. The tip stays, and the books are those of a booking at 25", async () => {
     const p = await paid();
@@ -789,9 +796,57 @@ describe("money that went back for something else", () => {
       await deliver(); completed();
       changes.covers.push({ id: "said-1", changeId: "c1", paymentId: p.id, covers: true });
       assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] }, older ? "what support returned before that was for something else" : "5.50 are missing");
-      if (!older) continue;
-      // Finance can still say that the older refund was meant for it.
+      // The older refund was for something else, whatever Finance says about the second price. Its 5.50 have to go back as well.
       changes.covers.push({ id: "said-2", changeId: "c2", paymentId: p.id, covers: true });
+      assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] });
+      await byHand(550);
+      assert.equal((await plan()).planned.length, 1);
+    }
+  });
+
+  it("two lower prices agreed an hour apart, and both named by Finance: each of them needs money that went back since it was agreed, and no more than that", async () => {
+    for (const [early, late] of [[1100, 550], [1650, 0]] as const) {
+      world(); const p = await paid(4000, 0);
+      agree(4000, 3000); await goodwill(p, early);
+      changes.covers.push({ id: "said-1", changeId: "c1", paymentId: p.id, covers: true });
+      assert.equal((await settle()).state, "settled");
+      later(60 * 60_000); agree(3000, 2500);
+      if (late) await goodwill(first(), late);
+      changes.covers.push({ id: "said-2", changeId: "c2", paymentId: p.id, covers: true });
+      await settle(); completed();
+      if (!late) {
+        assert.deepEqual([await why(), await plan()], ["other_refund_on_charge", { planned: [], waits: ["change_not_settled"] }], "the 5.50 too many were returned before the second price was agreed");
+        await byHand(550);
+        assert.equal(await why(), "settled");
+      }
+      assert.equal((await plan()).planned.length, 1);
+    }
+  });
+
+  it("the clocks of two servers can differ by some minutes: a refund from one minute before the change can be for it, one from ten minutes before cannot", async () => {
+    for (const minutes of [1, 10]) {
+      world(); const p = await paid(4000, 0);
+      await goodwill(p, 1100); later((minutes - 1) * 60_000); agree(4000, 3000); // a minute passes there
+      changes.covers.push({ id: "said-1", changeId: "c1", paymentId: p.id, covers: true });
+      await settle(); completed();
+      assert.deepEqual([(await plan()).planned.length, (await plan()).waits], minutes === 1 ? [1, []] : [0, ["change_not_settled"]]);
+    }
+  });
+
+  it("the refund that Finance had named fails at the bank as well: an older refund of support does not stand in for it, with and without a refund of the change's own", async () => {
+    for (const ownFailed of [true, false]) {
+      world(); const p = await paid(4000, 0);
+      await goodwill(p, 1100); later(10 * 60_000);
+      agree(4000, 3000);
+      if (ownFailed) { await settle(); await deliver(); const own = [...store.refunds.values()].find((r) => r.reason === "price_reduced")!; await bounce(own); close(own, 0); }
+      const hand = await byHand(1100);
+      changes.covers.push({ id: "said-1", changeId: "c1", paymentId: p.id, covers: true });
+      await settle(); completed();
+      assert.equal(first().amountRefundedMinor, 2200);
+      fake.control.failRefund(hand); await deliver();
+      assert.equal(first().amountRefundedMinor, 1100);
+      assert.deepEqual(await plan(), { planned: [], waits: [ownFailed ? "change_money_kept" : "change_not_settled"] }, "11.00 are missing, and the older 11.00 were for something else");
+      await byHand(1100, "by-hand-again");
       assert.equal((await plan()).planned.length, 1);
     }
   });

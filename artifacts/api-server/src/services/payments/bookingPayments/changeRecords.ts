@@ -150,13 +150,16 @@ const allGone = (c: BookingPaymentRecord, view: ChangeView): boolean => {
 /** Nothing of this charge goes back any more: all of it is gone, or Finance closed the refund of everything. */
 export const chargeClosed = (c: BookingPaymentRecord, view: ChangeView): boolean => allGone(c, view) || (fullRefundGivenUp(refundsOf(view, c.id)) && refundHold(c, refundsOf(view, c.id)) === null);
 
+/** Was this refund first asked for before a change was decided then? Then it was for something else. */
+const askedBefore = (r: RefundRecord, decidedAt: string, own: readonly RefundRecord[]): boolean =>
+  Math.min(...own.filter((x) => requestOf(x) === requestOf(r)).map((x) => Date.parse(x.createdAt))) < Date.parse(decidedAt) - CLOCKS_MS;
 /**
  * Other money went back on this charge that may have been given for a change decided then: a refund that somebody asked for
  * since, or money that no refund of ours explains. A refund that was asked for before the change is for something else.
  */
 function otherRefundSince(decidedAt: string, c: BookingPaymentRecord, own: readonly RefundRecord[]): boolean {
-  const last = lastAttempts(own), askedAt = (r: RefundRecord) => Math.min(...own.filter((x) => requestOf(x) === requestOf(r)).map((x) => Date.parse(x.createdAt)));
-  if (last.some((r) => !byPrice(r) && askedAt(r) >= Date.parse(decidedAt) - CLOCKS_MS)) return true;
+  const last = lastAttempts(own);
+  if (last.some((r) => !byPrice(r) && !askedBefore(r, decidedAt, own))) return true;
   return c.amountRefundedMinor > last.reduce((n, r) => n + (r.notRepeatedBy ? r.givenUpByHandMinor ?? 0 : r.amountMinor ?? c.amountCapturedMinor), 0);
 }
 
@@ -178,17 +181,32 @@ type Part = Pick<AdjustmentPart, "changeId" | "paymentId" | "refundMinor">;
 const lastWord = (part: Pick<Part, "changeId" | "paymentId">, view: ChangeView): boolean | null => view.covers.filter((x) => x.changeId === part.changeId && x.paymentId === part.paymentId).at(-1)?.covers ?? null;
 /** Was what this record gives back paid by other money? It was recorded so, or Finance said so since. */
 const paidByOther = (a: AdjustmentRecord, view: ChangeView): boolean => a.coveredBy !== null || lastWord(a, view) === true;
+const decidedAtOf = (p: Pick<Part, "changeId">, view: ChangeView): string => view.instructions.find((i) => i.changeId === p.changeId)!.decidedAt;
 const ownRefund = (a: Pick<Part, "changeId">, c: BookingPaymentRecord, last: readonly RefundRecord[]): RefundRecord | undefined => last.find((r) => requestOf(r) === priceRefundKey(c.id, a.changeId));
-/** What of the money beside the refunds of lower prices is spoken for: by a change it paid, or by a refund that Finance closed because of it. */
-const spokenFor = (c: BookingPaymentRecord, view: ChangeView, last: readonly RefundRecord[]): number => view.recorded.filter((a) => a.paymentId === c.id)
-  .reduce((n, a) => { const mine = ownRefund(a, c, last); return n + (paidByOther(a, view) ? a.refundMinor : mine?.notRepeatedBy ? mine.givenUpByHandMinor ?? 0 : 0); }, 0);
-/** What went back on this charge beside the refunds of its lower prices, by the provider or by a lost dispute. */
-const besidePrices = (c: BookingPaymentRecord, own: readonly RefundRecord[], view: ChangeView): number => {
-  const standing = own.filter(standsNow);
-  return Math.max(c.amountRefundedMinor, total(c, standing)) - total(c, standing.filter(byPrice)) + lostOn(c, view);
+/** What went back on this charge beside the refunds of its lower prices, and can have been for a change decided then: by the provider, by a lost dispute or outside the provider. */
+const otherMoneySince = (decidedAt: string, c: BookingPaymentRecord, own: readonly RefundRecord[], view: ChangeView): number => {
+  const standing = own.filter(standsNow), other = (r: RefundRecord) => !byPrice(r) && !askedBefore(r, decidedAt, own);
+  return Math.max(c.amountRefundedMinor, total(c, standing)) - total(c, standing.filter((r) => !other(r))) + lostOn(c, view) + paidOutsideMinor(own.filter(other));
 };
-/** `coveredMinor`: what other money on the charge is said to cover for earlier changes that are not recorded yet. */
-function partStanding(part: Part, view: ChangeView, coveredMinor = 0): PartStanding {
+/**
+ * Other money has to be enough for all that it is said to cover: the changes it paid, by the record or by Finance's word, what
+ * it had covered when Finance closed a refund, and `adding`, which are not recorded yet. Each change can only have been paid
+ * since it was decided, so this holds from each of them on. Null when it is enough.
+ */
+function otherMoneyShort(c: BookingPaymentRecord, own: readonly RefundRecord[], view: ChangeView, adding: readonly Part[] = []): { readonly gone: number; readonly covered: number } | null {
+  const last = lastAttempts(own);
+  const uses = [
+    ...view.recorded.filter((a) => a.paymentId === c.id).map((a) => ({ decidedAt: a.decidedAt, minor: paidByOther(a, view) ? a.refundMinor : ownRefund(a, c, last)?.givenUpByHandMinor ?? 0 })),
+    ...adding.map((p) => ({ decidedAt: decidedAtOf(p, view), minor: p.refundMinor })),
+  ].filter((u) => u.minor > 0);
+  for (const { decidedAt } of uses) {
+    const gone = otherMoneySince(decidedAt, c, own, view), covered = uses.reduce((n, u) => n + (Date.parse(u.decidedAt) >= Date.parse(decidedAt) ? u.minor : 0), 0);
+    if (gone < covered) return { gone, covered };
+  }
+  return null;
+}
+/** `before`: the earlier changes that other money on the charge is said to cover and that are not recorded yet. */
+function partStanding(part: Part, view: ChangeView, before: readonly Part[] = []): PartStanding {
   const c = view.charges.find((x) => x.id === part.paymentId)!, own = refundsOf(view, c.id), last = lastAttempts(own);
   if (allGone(c, view)) return "done";
   const mine = ownRefund(part, c, last);
@@ -200,21 +218,20 @@ function partStanding(part: Part, view: ChangeView, coveredMinor = 0): PartStand
   if (!record?.coveredBy && said === false) return "owed";
   if (!record?.coveredBy && said === null) {
     // Once it is on record it is asked for. Only a loss can still have come in between.
-    if (lostOn(c, view) === 0 && (record || !otherRefundSince(view.instructions.find((i) => i.changeId === part.changeId)!.decidedAt, c, own))) return "owed";
+    if (lostOn(c, view) === 0 && (record || !otherRefundSince(decidedAtOf(part, view), c, own))) return "owed";
     return { ok: false, reason: OTHER_REFUND, detail: `other money went back on ${c.id}, and nobody has said whether it was for ${part.changeId}` };
   }
-  // The other money has to be enough for all that it is said to cover.
-  const gone = besidePrices(c, own, view) + paidOutsideMinor(own.filter((r) => !byPrice(r))), covered = spokenFor(c, view, last) + (record ? 0 : coveredMinor + part.refundMinor);
-  if (gone < covered) return { ok: false, reason: OTHER_REFUND, detail: `${gone} of other money went back on ${c.id}, and ${covered} are said to be for ${part.changeId} and what came before it: ${covered - gone} are missing` };
+  const short = otherMoneyShort(c, own, view, record ? [] : [...before, part]);
+  if (short) return { ok: false, reason: OTHER_REFUND, detail: `${short.gone} of other money went back on ${c.id} since, and ${short.covered} are said to be for ${part.changeId} and the other changes it paid: ${short.covered - short.gone} are missing` };
   return record ? "done" : "covered";
 }
 /** The same for all that the changes of a booking give back, in their order: the same money never covers two of them. */
 export function partStandings<P extends Part>(parts: readonly P[], view: ChangeView): ReadonlyMap<P, PartStanding> {
-  const covered = new Map<string, number>(), out = new Map<P, PartStanding>();
+  const covered: P[] = [], out = new Map<P, PartStanding>();
   for (const p of parts) {
-    const before = covered.get(p.paymentId) ?? 0, standing = partStanding(p, view, before);
+    const standing = partStanding(p, view, covered.filter((x) => x.paymentId === p.paymentId));
     out.set(p, standing);
-    if (standing === "covered") covered.set(p.paymentId, before + p.refundMinor);
+    if (standing === "covered") covered.push(p);
   }
   return out;
 }
@@ -310,6 +327,8 @@ export function changesHold(p: Pick<BookingPaymentRecord, "id">, view: ChangeVie
   const closed = cuts.reduce((n, x) => { const mine = ownRefund(x, c, last); return n + (mine?.notRepeatedBy && lastWord(x, view) !== true ? x.refundMinor - (mine.givenUpByHandMinor ?? 0) : 0); }, 0);
   // Nobody says which money Finance meant, so a change that it named may have had all that was returned by hand.
   const named = view.recorded.reduce((n, a) => n + (a.paymentId === c.id && paidByOther(a, view) ? a.refundMinor : 0), 0);
+  // And what Finance named has to be gone still, also where the change had a refund of its own.
+  if (otherMoneyShort(c, own, view)) return "change_money_kept";
   return short > 0 || closed > Math.max(0, refundPosition(c, own).unexplainedMinor - named) ? "change_money_kept" : null;
 }
 

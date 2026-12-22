@@ -204,10 +204,12 @@ BEGIN
  IF EXISTS(SELECT FROM public.rent_buddy_monthly_payouts o WHERE o.recipient_party_id=g.recipient_party_id AND (o.id=g.payout_id OR g.id=ANY(o.booking_payment_ids) OR g.id=ANY(o.carried_payment_ids))
    AND (o.proof_needed IS NOT NULL OR o.state IN ('requested','pending','in_transit') OR o.state IN ('planned','held') AND o.failure_code='no_answer_recorded')) THEN RETURN '{"refused":"payout_not_settled"}'; END IF;
  -- Portava bore what the Buddy had been paid for the booking. Paid for the one that stays as well, the Buddy would have both.
- -- Not so where g had taken the place of another one, and that one counts again: what it has for the Buddy comes off the
- -- write-off by itself (rab_paid_by_another), and without this decision nobody could ever be paid for the booking.
+ -- Not so where Finance had put one of the two in the other's place before the write-off, and the one that stays has its money
+ -- again since: what it has for the Buddy comes off the write-off by itself (rab_paid_by_another), and without this decision
+ -- nobody could ever be paid for the booking.
  IF EXISTS(SELECT FROM public.rab_write_offs(g.recipient_party_id,g.currency,NULL) w WHERE w.written_off>0 AND (w.payment_id=g.id OR p_replaces IS NOT NULL AND w.payment_id IN (SELECT o.id FROM public.rab_paid_for_the_same(g) o)))
-  AND (p_replaces IS NOT NULL OR EXISTS(SELECT FROM public.rab_paid_for_the_same(g) o WHERE public.rab_money_left(o)>0) AND NOT EXISTS(SELECT FROM public.rab_finance_decisions d WHERE d.kind='duplicate_replacement' AND d.payment_id=g.id)) THEN RETURN '{"refused":"loss_written_off"}'; END IF;
+  AND (p_replaces IS NOT NULL OR EXISTS(SELECT FROM public.rab_paid_for_the_same(g) o WHERE public.rab_money_left(o)>0))
+  AND NOT EXISTS(SELECT FROM public.rab_finance_decisions d WHERE d.kind='duplicate_replacement' AND d.payment_id=p.id AND (p_replaces IS NULL OR d.replaces_id=g.id)) THEN RETURN '{"refused":"loss_written_off"}'; END IF;
 
  INSERT INTO public.rab_finance_decisions(kind,payment_id,replaces_id,currency,amount_minor,operator_id,reason,evidence,previous)
  VALUES(kind_,p.id,p_replaces,g.currency,0,p_operator,trim(p_reason),
@@ -261,14 +263,24 @@ CREATE FUNCTION public.rab_money_left(p public.rent_buddy_booking_payments) RETU
 LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
  SELECT greatest(0,p.amount_captured_minor-p.amount_refunded_minor-coalesce((SELECT sum((x.value#>>'{accepted,amountMinor}')::bigint) FROM jsonb_each(p.disputes) x WHERE x.value#>>'{accepted,state}'='lost'),0))::bigint
 $$;
+-- What this payment's own row was made for: the booking, or the change that a further charge was agreed for. A charge that is
+-- asked for anew is a new one for the same change. The column and the table are the capture side's, and come together.
+CREATE FUNCTION public.rab_payment_made_for(p public.rent_buddy_booking_payments) RETURNS text
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,public AS $$
+DECLARE charge uuid:=(to_jsonb(p)->>'supplementary_charge_id')::uuid; change uuid;
+BEGIN
+ IF charge IS NULL THEN RETURN 'booking'; END IF;
+ EXECUTE 'SELECT s.change_id FROM public.rab_supplementary_charges s WHERE s.id=$1' INTO STRICT change USING charge;
+ RETURN change::text;
+END $$;
 -- What a payment was taken for, also when it counts for nothing any more: for the rules below it stays what it was. One that ever
--- took the place of another one was taken for what that one pays for. One that never did is a second payment for the booking, once
+-- took the place of another one was taken for what that one pays for. One that never did is what its row was made for, once
 -- Finance has decided about it. Null: nobody can say yet, so it may be for the same as any other.
 CREATE FUNCTION public.rab_payment_was_for(p public.rent_buddy_booking_payments) RETURNS text
 LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
  WITH RECURSIVE way(id) AS (SELECT p.id UNION SELECT d.replaces_id FROM way JOIN public.rab_finance_decisions d ON d.payment_id=way.id AND d.kind='duplicate_replacement'),
-  sure AS (SELECT DISTINCT coalesce(to_jsonb(x)->>'supplementary_charge_id','booking') AS slot FROM way JOIN public.rent_buddy_booking_payments x ON x.id=way.id WHERE coalesce(to_jsonb(x)->>'capture_class','original') IN ('original','supplementary'))
- SELECT CASE (SELECT count(*) FROM sure) WHEN 1 THEN (SELECT slot FROM sure) WHEN 0 THEN CASE WHEN public.rab_duplicate_standing(p.id)<>'undecided' THEN 'booking' END END
+  sure AS (SELECT DISTINCT public.rab_payment_made_for(x) AS slot FROM way JOIN public.rent_buddy_booking_payments x ON x.id=way.id WHERE coalesce(to_jsonb(x)->>'capture_class','original') IN ('original','supplementary'))
+ SELECT CASE (SELECT count(*) FROM sure) WHEN 1 THEN (SELECT slot FROM sure) WHEN 0 THEN CASE WHEN public.rab_duplicate_standing(p.id)<>'undecided' THEN public.rab_payment_made_for(p) END END
 $$;
 -- The other payments that took money for the same thing.
 CREATE FUNCTION public.rab_paid_for_the_same(p public.rent_buddy_booking_payments) RETURNS SETOF public.rent_buddy_booking_payments
@@ -333,7 +345,7 @@ BEGIN
  EXECUTE replace(was,then_,'CASE WHEN unknown OR public.rab_credit_waits(p) THEN greatest(net,0) ELSE least(');
 END $position$;
 
-REVOKE ALL ON FUNCTION public.rab_own_booking(uuid,uuid),public.rab_money_left(public.rent_buddy_booking_payments),public.rab_payment_was_for(public.rent_buddy_booking_payments),public.rab_paid_for_the_same(public.rent_buddy_booking_payments),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_debt_is_repaid(uuid),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_refund_waits(public.rent_buddy_booking_payments),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_duplicate_returned(uuid),public.rab_replacement_refused(uuid),public.rab_duplicate_standing(uuid),public.rab_finance_duplicate_decision(uuid),
+REVOKE ALL ON FUNCTION public.rab_own_booking(uuid,uuid),public.rab_money_left(public.rent_buddy_booking_payments),public.rab_payment_made_for(public.rent_buddy_booking_payments),public.rab_payment_was_for(public.rent_buddy_booking_payments),public.rab_paid_for_the_same(public.rent_buddy_booking_payments),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_debt_is_repaid(uuid),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_refund_waits(public.rent_buddy_booking_payments),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_duplicate_returned(uuid),public.rab_replacement_refused(uuid),public.rab_duplicate_standing(uuid),public.rab_finance_duplicate_decision(uuid),
  public.rab_payment_slot(public.rent_buddy_booking_payments),public.rab_second_payment_waits(uuid),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),
  public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_finance_duplicate_decision(uuid),public.rab_second_payment_waits(uuid),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb) TO service_role;

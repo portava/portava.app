@@ -17,6 +17,9 @@ DO $pre$
 BEGIN
  IF to_regclass('public.rab_material_changes') IS NULL OR to_regprocedure('public.rab_duplicate_standing(uuid)') IS NULL OR to_regprocedure('public.rab_payment_slot(public.rent_buddy_booking_payments)') IS NULL
    OR to_regprocedure('public.rab_own_booking(uuid,uuid)') IS NULL OR to_regprocedure('public.rab_paid_by_another(public.rent_buddy_booking_payments)') IS NULL
+   -- Earlier versions of that draft had the same names, and other answers.
+   OR to_regprocedure('public.rab_payment_made_for(public.rent_buddy_booking_payments)') IS NULL
+   OR coalesce(position('rab_payment_was_for' IN pg_get_functiondef(to_regprocedure('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)'))),0)=0
  THEN RAISE EXCEPTION 'change_finance_prerequisite_missing'; END IF;
 END $pre$;
 

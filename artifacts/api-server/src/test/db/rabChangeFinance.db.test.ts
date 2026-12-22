@@ -473,6 +473,52 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.deepEqual([await writtenOff(b, more, 900), await balance(b)], [[200, undefined], 0]);
   });
 
+  it("a second payment for a further charge is for that charge, also when its refund fails later: the loss of that charge is not written off beside it", async () => {
+    const b = await paid("further_twice"), change = await accepted(b, 5000);
+    await done(b);
+    // Her first try is reported as cancelled, she tries again and pays, and then the first one goes through after all.
+    const early = await attempted(b, change);
+    await w.db.query("UPDATE public.rent_buddy_booking_payments SET state='canceled' WHERE id=$1", [early.id]);
+    // The tax was another one for a moment, so what she agrees to now is another charge for the same change.
+    const o = (await obligation(b))!;
+    assert.equal((await w.one<Json>("SELECT public.rab_authorize_supplement($1,$2,$3,$4,1000,1150,'USD')", [b.booking, w.id.ana, change, o["obligation"]]))["refused"], undefined);
+    const more = await paysMore(b, change);
+    await done(b);
+    await given(b);
+    assert.equal(await payout(b), NET + 900);
+    await arrives((await f.payoutOf(b.payment))!);
+    await early.pays();
+    assert.deepEqual([(await charges(b)).map((c) => c["class"]).sort(), await w.one("SELECT count(DISTINCT supplementary_charge_id)::int FROM public.rent_buddy_booking_payments WHERE booking_id=$1", [b.booking])], [["duplicate", "original", "supplementary"], 2], "asked for anew: another charge of the same change");
+    await f.refunded(b, early.id, 1100, deps);
+    assert.deepEqual(await said(early.id), [200, "duplicate_returned"]);
+    // Both payments that count are lost, so the journal has a debt that is larger than what the second payment brings.
+    for (const id of [more, b.payment]) await (await f.disputed(id)).closes("lost", 1);
+    const [r] = await w.all<Json>("SELECT refund_ref FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1", [early.id]);
+    sim.control.settleRefund(r!["refund_ref"], "failed");
+    await f.deliver(deps);
+    assert.deepEqual([await balance(b), await w.one("SELECT public.rab_debt_is_repaid($1)", [more]), await w.one("SELECT public.rab_debt_is_repaid($1)", [b.payment])], [-NET - 900, true, false]);
+    const off = await writeOffDebt(supabaseDisputeFinance(f.bridge.client), { partyId: await party(b), currency: "USD", operatorUserId: fin, reason: WHY, paymentId: more, amountMinor: 900, seenMinor: NET + 900 });
+    assert.deepEqual([off.httpStatus, off.body["error"]], [409, "payment_replaced"]);
+  });
+
+  it("a loss of the further charge that was written off is no loss of the booking's own price: a second payment for that one does not take its place, although both are 40.00", async () => {
+    const b = await paid("other_thing"), change = await accepted(b, 8000);
+    await done(b);
+    const more = await paysMore(b, change);
+    await done(b);
+    await given(b);
+    assert.equal(await payout(b), 2 * NET);
+    await arrives((await f.payoutOf(b.payment))!);
+    const late = await f.again(b, {}, deps), { closes, dispute } = await f.disputed(late.id);
+    await closes("lost", 1);
+    assert.deepEqual(await said(late.id), [200, "duplicate_returned"]);
+    await (await f.disputed(more)).closes("lost", 1);
+    assert.deepEqual([await writtenOff(b, more, NET), await balance(b)], [[200, undefined], 0]);
+    await closes("won", 2);
+    assert.equal((await settleDispute(deps, supabaseDisputeFinance(f.bridge.client), { paymentId: late.id, disputeRef: dispute, operatorUserId: fin, reason: WHY, acceptFeeLossMinor: 800 })).httpStatus, 200);
+    assert.deepEqual([await said(late.id, more), await w.one("SELECT public.rab_second_payment_waits($1)", [b.booking])], [[409, "loss_written_off"], true]);
+  });
+
   // ── money that went back for something else, and refunds that Finance closed ─
 
   const covers = (operator: string, change: string, payment: string, yes: boolean, reason = WHY) => w.one<Json>("SELECT public.rab_decide_other_refund($1,$2,$3,$4,$5)", [operator, change, payment, yes, reason]);
