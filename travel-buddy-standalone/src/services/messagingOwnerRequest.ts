@@ -100,4 +100,10 @@ export async function messagingOwnerToken(request: MessagingOwnerRequest): Promi
   return null;
 }
 
+/** For a request that must outlive a feed refresh, such as a report. It ends with the login. */
+export function captureMessagingLogin(): MessagingOwnerRequest | null {
+  initializeMessagingOwnerObserver();
+  return captureObservedOwnerSnapshot({ loginOnly: true });
+}
+
 initializeMessagingOwnerObserver();

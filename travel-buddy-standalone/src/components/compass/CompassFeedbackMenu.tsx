@@ -29,6 +29,8 @@ import { reportContent } from '../../services/reports.ts';
 import { reportablePlaceId } from '../../lib/compassDestination.ts';
 import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
 import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
+import { captureMessagingLogin } from '../../services/messagingOwnerRequest.ts';
+import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { useMenuFocusScope } from '../interaction/MenuFocusScope.tsx';
 import { announceResult, holdAnnouncements, holdForWindowReturn } from '../interaction/menuAnnouncements.ts';
@@ -62,6 +64,8 @@ interface Props {
   /** The change was refused: put the card back and show `message` on it. */
   onRestore?:       (message: string) => void;
   onTagShowMore?:   () => void;
+  /** A choice was saved, so an earlier refusal shown on the card no longer applies. */
+  onAccepted?:      () => void;
 }
 
 interface ActionItem {
@@ -159,6 +163,7 @@ export function CompassFeedbackMenu({
   onDismiss,
   onRestore,
   onTagShowMore,
+  onAccepted,
 }: Props) {
   const [open,     setOpen]     = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -190,7 +195,10 @@ export function CompassFeedbackMenu({
   const available = () => !pending.current && session?.isCurrent() !== false && canAct?.() !== false;
 
   const reported = itemId ?? recommendationId;
-  const reportTarget = itemType === 'place' ? reportablePlaceId(reported) : reported;
+  const isPerson = itemType === 'buddy' || itemType === 'traveler';
+  // The server refuses a report about oneself.
+  const own = isPerson && currentAccountKey() === `u:${reported}`;
+  const reportTarget = own ? null : itemType === 'place' ? reportablePlaceId(reported) : reported;
   const visibleActions = ACTIONS.filter((a) =>
     a.key === 'why' ? onWhyPress !== undefined : a.key !== 'report' || reportTarget !== null);
 
@@ -207,8 +215,12 @@ export function CompassFeedbackMenu({
     const actionDef = visibleActions.find((a) => a.key === key);
     pending.current = true;
     // The card can be gone by the time the answer arrives, and a toast with it.
-    const { viewer } = currentDiscoveryScope();
-    const failed = 'Could not update your picks. Try again.';
+    const account = currentAccountKey();
+    const failed = key === 'report' ? 'Could not send the report. Try again.' : 'Could not update your picks. Try again.';
+    // `session` ends when the feed is replaced. A report must outlive that, but not the login.
+    const login = key === 'report' && session ? captureMessagingLogin() ?? session : session;
+    const sameLogin = () => (login ? login.isCurrent() : account === undefined || currentAccountKey() === account);
+    const say = (message: string) => announceResult(message, currentDiscoveryScope().viewer);
     leaving.current = Boolean(actionDef?.dismisses);
     if (actionDef?.dismisses) onDismiss?.();
     // Dismissal can unmount this menu. The parent owns the response and
@@ -217,39 +229,43 @@ export function CompassFeedbackMenu({
       const ok = await sendFeedback(key, {
         recommendationId, servedItemId, itemType, category, topic, targetUserId,
       });
-      if (session?.isCurrent() === false) return;
+      if (!sameLogin()) return;
       if (key === 'report' && reportTarget !== null) {
         const target = reportTarget;
         const detail = `Compass card report — section ${sectionName ?? 'unknown'}`;
+        let refusal = failed;
         const confirmed = itemType === 'hidden_gem'
-          ? (await reportGem(target, 'other', detail, session)).ok
+          ? (await reportGem(target, 'other', detail, login)).ok
           : await reportContent({
-              target_type: itemType === 'buddy' || itemType === 'traveler' ? 'user' : itemType,
+              target_type: isPerson ? 'user' : itemType,
               target_id: target,
               reason_code: 'other',
               reason_detail: detail,
-            }, session).then(result => result.ok && Boolean(result.data?.reportId));
-        if (session?.isCurrent() === false) return;
+            }, login).then(result => {
+              if (result.limited) refusal = 'You have reached the report limit. Try again later.';
+              return result.ok && Boolean(result.data?.reportId);
+            });
+        if (!sameLogin()) return;
         if (!confirmed) {
-          const unsent = 'Could not send the report. Try again.';
-          announceResult(unsent, viewer);
-          onRestore?.(unsent);
+          say(refusal);
+          onRestore?.(refusal);
           return;
         }
       } else if (!ok) {
-        announceResult(failed, viewer);
+        say(failed);
         if (actionDef?.dismisses) onRestore?.(failed);
         else setToastMsg(failed);
         return;
       }
+      onAccepted?.();
       if (actionDef?.tags) onTagShowMore?.();
       const outcome = TOAST_LABELS[key] ?? null;
-      if (outcome) announceResult(outcome, viewer);
+      if (outcome) say(outcome);
       setToastMsg(outcome);
       if (!ok) return;
     } catch {
-      if (session?.isCurrent() !== false) {
-        announceResult(failed, viewer);
+      if (sameLogin()) {
+        say(failed);
         if (actionDef?.dismisses) onRestore?.(failed);
       }
       return;

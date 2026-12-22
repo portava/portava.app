@@ -258,10 +258,13 @@ interface CardProps {
   sectionName: string;
   onWhyPress:  (opener: RefObject<View | null>) => void;
   onDismiss:   () => void;
-  onRestore:   () => void;
+  onRestore:   (message: string) => void;
+  onAccepted:  () => void;
+  /** Why the last choice on this card was refused. */
+  failure?:    string;
 }
 
-function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDismiss, onRestore }: CardProps) {
+function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDismiss, onRestore, onAccepted, failure }: CardProps) {
   const reason = useRef<View>(null);
   const { isCurrent } = useMediaSurfaceActivity(() => {});
   const mounted = useRef(false);
@@ -365,8 +368,10 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
           onWhyPress={(opener) => { if (canAct()) onWhyPress(opener); }}
           onDismiss={onDismiss}
           onRestore={onRestore}
+          onAccepted={onAccepted}
         />
       </View>
+      {failure ? <Text style={s.notice}>{failure}</Text> : null}
 
       {/* Title */}
       <Text
@@ -508,6 +513,8 @@ export function CompassPicksSection({
   const page = useCompassCards(compass, enabled);
   const readPlace = useMemo(() => placeReader(page), [page]);
   const [hidden, setHidden] = useState<Set<CompassFeedItem>>(new Set());
+  const [failure, setFailure] = useState<{ item: CompassFeedItem; message: string } | null>(null);
+  const clearFailure = (item: CompassFeedItem) => setFailure(last => last?.item === item ? null : last);
   const [explaining, setExplaining] = useState<CompassFeedItem | null>(null);
   const whyOpener = useRef<RefObject<View | null> | null>(null);
   const heading = useRef<Text>(null);
@@ -560,8 +567,9 @@ export function CompassPicksSection({
     );
   }
 
-  // Nothing to show — hide silently (no error state)
-  if (displayItems.length === 0) return null;
+  // Nothing to show — hide silently (no error state). Once the traveler has hidden the
+  // last pick, the heading stays: screen reader focus moves there.
+  if (page.items.length === 0) return null;
 
   return (
     <>
@@ -583,11 +591,14 @@ export function CompassPicksSection({
                 item={item}
                 sectionName="compass_picks"
                 onWhyPress={(opener) => { whyOpener.current = opener; setExplaining(item); }}
-                onDismiss={() => dismiss(item, true)}
-                onRestore={() => dismiss(item, false)}
+                failure={failure?.item === item ? failure.message : undefined}
+                onAccepted={() => clearFailure(item)}
+                onDismiss={() => { clearFailure(item); dismiss(item, true); }}
+                onRestore={message => { setFailure({ item, message }); dismiss(item, false); }}
               />
             </VisibleRecommendation>
           ))}
+          {displayItems.length === 0 ? <Text style={s.notice}>No more picks</Text> : null}
           </MenuFocusScope>
         </EventMenuScrollView>
       </View>
@@ -600,6 +611,7 @@ export function CompassPicksSection({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
+  notice: { ...t.small, color: color.ink },
   container: {
     marginTop: space.xl,
   },

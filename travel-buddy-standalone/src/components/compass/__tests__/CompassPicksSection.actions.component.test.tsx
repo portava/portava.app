@@ -367,6 +367,18 @@ describe.each(['ios', 'android'] as const)('a pick that leaves the list on %s', 
     expect(announce.mock.invocationCallOrder[0]).toBeGreaterThan(focus.mock.invocationCallOrder[0]!);
   });
 
+  it('moves focus to the heading after the last pick', async () => {
+    post.mockResolvedValue({ ok: true, status: 200, json: async () => ({ updated: true }) } as never);
+    await render(<CompassPicksSection city="Paris" enabled />);
+    while (screen.queryAllByRole('button', { name: 'More options' }).length) {
+      focus.mockClear();
+      await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
+      await fireEvent.press(button('Hide this'));
+      await later();
+    }
+    expect(focus.mock.calls.map(([node]) => (node as any).props.children)).toEqual(['Compass Picks']);
+  });
+
   it('says so when a refused change brings the pick back', async () => {
     post.mockResolvedValueOnce({ ...ok, ok: false, status: 503 } as never);
     await render(<CompassPicksSection city="Paris" enabled />);

@@ -6,7 +6,7 @@ import { CompassPicksSection } from '../CompassPicksSection.tsx';
 import { useCompassFeed } from '../../../hooks/compass/useCompassFeed.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { _resetDiscoveryViewerScopeForTests, invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
 import { _resetReportedOutcomes, postCompassAnalyticsEvent } from '../../../services/compass.ts';
 
@@ -230,7 +230,9 @@ it.each([true,false])('uses the real place ID and waits for a moderation receipt
 
 it('drops a pick withdrawn while the app was in the background',async()=>{
   jest.mocked(useCompassFeed).mockImplementation(jest.requireActual('../../../hooks/compass/useCompassFeed.ts').useCompassFeed);
-  const listen=jest.spyOn(AppState,'addEventListener').mockReturnValue({remove:jest.fn()} as never);
+  const original = AppState.addEventListener;
+  const listen = jest.fn<ReturnType<typeof original>, Parameters<typeof original>>().mockReturnValue({remove:jest.fn()});
+  AppState.addEventListener = listen;
   try {
     const answer=(...items:object[])=>({ok:true,status:200,json:async()=>({fallback:false,compassEnabled:true,nextCursor:null,
       sections:[{name:'compass_picks',total:items.length,items}]})});
@@ -247,5 +249,67 @@ it('drops a pick withdrawn while the app was in the background',async()=>{
     expect(reads()).toHaveLength(2);
     expect(view.queryByText('Night market')).toBeNull();
     await view.unmount();
-  } finally { listen.mockRestore(); }
+  } finally { AppState.addEventListener = original; }
+});
+
+it('still sends a report when the feed is replaced while the feedback is on its way',async()=>{
+  let finish!:(value:typeof ok)=>void;
+  post.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}))
+    .mockResolvedValueOnce({...ok,status:200,json:async()=>({ok:true,alreadyReported:false})} as never);
+  const view=await render(rail());
+  await fireEvent.press(view.getAllByLabelText('More options')[1]!);
+  await fireEvent.press(view.getByText('Report'));
+  page([{...event,recommendationToken:'z'.repeat(36)}]);
+  await view.rerender(rail());
+  await act(async()=>finish({...ok,json:async()=>({updated:true})}));
+  expect(post).toHaveBeenLastCalledWith('/api/hidden-gems/cafe/report',expect.objectContaining({
+    owner:expect.objectContaining({sessionId:'a1'})}));
+});
+
+it('shows on a returned pick why its report failed, until another choice succeeds',async()=>{
+  post.mockResolvedValueOnce({...ok,json:async()=>({updated:true})}).mockRejectedValueOnce(new Error('offline'));
+  const view=await render(rail());
+  await fireEvent.press(view.getAllByLabelText('More options')[1]!);
+  await fireEvent.press(view.getByText('Report'));
+  await act(async()=>{});
+  expect(view.getByText('Cafe')).toBeTruthy();
+  expect(view.getAllByText('Could not send the report. Try again.')).toHaveLength(1);
+  post.mockResolvedValueOnce({...ok,status:200,json:async()=>({updated:true})} as never);
+  await fireEvent.press(view.getAllByLabelText('More options')[1]!);
+  await fireEvent.press(view.getByText('Too expensive'));
+  await act(async()=>{});
+  expect(view.queryByText('Could not send the report. Try again.')).toBeNull();
+});
+
+it('keeps the heading, with a short line, after the last pick is hidden',async()=>{
+  page([event]);
+  post.mockResolvedValue({...ok,status:200,json:async()=>({updated:true})} as never);
+  const view=await render(rail());
+  await fireEvent.press(view.getByLabelText('More options'));
+  await fireEvent.press(view.getByText('Hide this'));
+  await act(async()=>{});
+  expect(view.queryByText('Night market')).toBeNull();
+  expect(view.getByText('Compass Picks')).toBeTruthy();
+  expect(view.getByText('No more picks')).toBeTruthy();
+  page([]);
+  await view.rerender(rail());
+  expect(view.queryByText('Compass Picks')).toBeNull();
+});
+
+it('still sends a report when a block or another hide refreshes the caches meanwhile',async()=>{
+  let finish!:(value:typeof ok)=>void;
+  post.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}))
+    .mockResolvedValueOnce({...ok,status:200,json:async()=>({ok:true,alreadyReported:false})} as never);
+  const view=await render(rail());
+  await fireEvent.press(view.getAllByLabelText('More options')[1]!);
+  await fireEvent.press(view.getByText('Report'));
+  await act(async()=>invalidateDiscoveryCaches());
+  await act(async()=>finish({...ok,json:async()=>({updated:true})}));
+  expect(post).toHaveBeenCalledTimes(2);
+  const [path,options]=post.mock.calls[1]!;
+  expect(path).toBe('/api/hidden-gems/cafe/report');
+  // The transport asks this owner again before it sends.
+  expect(options?.owner?.isCurrent()).toBe(true);
+  login('a2');
+  expect(options?.owner?.isCurrent()).toBe(false);
 });

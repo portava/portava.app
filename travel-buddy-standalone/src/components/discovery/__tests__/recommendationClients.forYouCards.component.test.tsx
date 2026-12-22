@@ -12,7 +12,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { _resetDiscoveryViewerScopeForTests, openDiscoveryLease, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
 const mockRead = jest.fn();
 const mockCached = jest.fn();
@@ -206,6 +206,12 @@ describe('hiding a place painted from the cache', () => {
     await act(async () => mockMenus.get('noodles').onRestore('Synthetic refusal'));
     expect(screen.getAllByText('Synthetic refusal')).toHaveLength(1);
     await act(async () => mockMenus.get('bakery').onDismiss());
+    await act(async () => mockMenus.get('bakery').onAccepted?.());
+    expect(screen.getByText('Synthetic refusal')).toBeTruthy();
+    await act(async () => mockMenus.get('noodles').onAccepted?.());
+    expect(screen.queryByText('Synthetic refusal')).toBeNull();
+    expect(mockMenus.get('noodles').sectionName).toBe('for_you');
+    await act(async () => mockMenus.get('noodles').onRestore('Synthetic refusal'));
     expect(screen.getByText('Synthetic refusal')).toBeTruthy();
     await act(async () => mockMenus.get('noodles').onDismiss());
     expect(screen.queryByText('Synthetic refusal')).toBeNull();
@@ -225,6 +231,23 @@ describe('hiding a place painted from the cache', () => {
     expect(screen.getByText('card:noodles')).toBeTruthy();
     expect(screen.queryByText('Synthetic refusal')).toBeNull();
     await view.unmount();
+  });
+
+  it('shows a refusal when only the token could not be refreshed', async () => {
+    const observer = Symbol.for('portava.messagingOwnerRequest.observer');
+    const registry = globalThis as unknown as Record<symbol, unknown>;
+    const before = registry[observer];
+    registry[observer] = { active: true, observed: true, revision: 0, identity: { ownerId: 'traveler-a', sessionId: 'login-1' } };
+    try {
+      const { view } = await mount();
+      const menu = mockMenus.get('noodles');
+      await act(async () => menu.onDismiss());
+      await act(async () => { openDiscoveryLease(null); });
+      await live();
+      await act(async () => menu.onRestore('Synthetic refusal'));
+      expect(screen.getByText('Synthetic refusal')).toBeTruthy();
+      await view.unmount();
+    } finally { registry[observer] = before; }
   });
 
   it('does not carry the hide into another account', async () => {

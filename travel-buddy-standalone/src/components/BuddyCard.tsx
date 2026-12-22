@@ -1,4 +1,4 @@
-import React, { useRef, useState, type RefObject } from 'react';
+import React, { useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Star, CheckCircle, Globe, Zap, Clock, Bookmark, BookmarkCheck, MapPin } from 'lucide-react-native';
@@ -8,7 +8,7 @@ import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; // census-trust TV-2c
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
 import { Stamp } from './ui.tsx';
 import type { BuddyProfile } from '../services/rentABuddy.ts';
-import { saveBuddy, unsaveBuddy } from '../services/rentABuddy.ts';
+import { saveBuddy, unsaveBuddy } from '../services/rentABuddy.ts'; import { onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx';
 import { CompassWhySheet } from './compass/CompassWhySheet.tsx';
 import { CachedImage } from './CachedImage.tsx';
@@ -47,7 +47,7 @@ export function BuddyCard({
   buddy, compatibilityScore, whyMatched, compact, availableNow, width, onBook, onPress, onDismiss,
   savedInitial = false, recommendationId,
 }: BuddyCardProps) {
-  const [dismissed, setDismissed] = useState(false); const [failure, setFailure] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState(false); const viewer = useSyncExternalStore(onDiscoveryScopeChange, currentAccountKey); const [failure, setFailure] = useState<{ message: string; viewer: unknown } | null>(null);
   const [whyOpen, setWhyOpen] = useState(false); const whyOpener = useRef<RefObject<View | null> | null>(null);
   const [saved, setSaved] = useState(savedInitial);
   const [savingInProgress, setSavingInProgress] = useState(false);
@@ -216,13 +216,13 @@ export function BuddyCard({
         </View>
 
         {/* Compass feedback menu */}
-        <View style={styles.feedbackRow}>{failure ? <Text style={styles.failure}>{failure}</Text> : null}
+        <View style={styles.feedbackRow}>{failure?.viewer === viewer && failure ? <Text style={styles.failure}>{failure.message}</Text> : null}
           <CompassFeedbackMenu
             recommendationId={buddy.id} itemId={buddy.userId}
             itemType="buddy"
-            category="rent_a_buddy"
+            category="rent_a_buddy" sectionName="rent_a_buddy"
             onWhyPress={recommendationId ? (opener) => { whyOpener.current = opener; setWhyOpen(true); } : undefined}
-            onDismiss={() => { setFailure(null); setDismissed(true); onDismiss?.(); }} onRestore={message => { setFailure(message); setDismissed(false); }}
+            onDismiss={() => { setFailure(null); setDismissed(true); onDismiss?.(); }} onAccepted={() => setFailure(null)} onRestore={message => { setFailure({ message, viewer }); setDismissed(false); }}
           />
         </View>
       </View>

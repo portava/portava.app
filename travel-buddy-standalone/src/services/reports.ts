@@ -52,6 +52,8 @@ interface SubmitReportBody {
 
 export interface ReportResult {
   ok: boolean;
+  /** Refused only because this account has sent too many reports for now. */
+  limited?: boolean;
   data?: { reportId: string };
   error?: string;
 }
@@ -83,7 +85,7 @@ export async function reportContent(payload: ReportContentPayload, session?: Mes
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to submit report' };
+      return { ok: false, limited: res.status === 429, error: (body as any).message ?? 'Failed to submit report' };
     }
     const body = await res.json();
     return { ok: true, data: { reportId: body.reportId } };
