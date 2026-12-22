@@ -142,6 +142,8 @@ async function call<T>(
       party_review_required:
         "Every named traveler must review the current meeting.",
       review_selection_again: "Refresh to review the current outing.",
+      coordinator_changed:
+        "The coordinator changed before your approval arrived. Review the outing again, then confirm.",
       other_commitment: "A traveler already has an overlapping outing.",
       queue_changed:
         "The filings changed. Review the current queue before releasing places.",
@@ -324,6 +326,12 @@ export interface TripPartyReview {
   meetUntil: string;
   booker: string;
   attendees: string[];
+  /** Who can request places for this group now. Null: nobody can. Absent: the server does not say. */
+  coordinator?: { id: string; handle: string | null; expiresAt: string } | null;
+  /** Names the coordinator arrangement the viewer was shown. Goes back with their approval. */
+  approvalCycle?: string | null;
+  /** The viewer had approved, and a coordinator change ended that approval. */
+  approvalEndedAt?: string | null;
   myConsent: boolean;
   consentCount: number;
   currentState: string | null;

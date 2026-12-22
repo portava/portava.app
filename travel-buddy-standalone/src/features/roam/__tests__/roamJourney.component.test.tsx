@@ -970,3 +970,62 @@ describe("Withdrawing from an outing that is no longer shown", () => {
     expect(screen.getByText("Recorded result: checked_in. This outing is no longer open to you.")).toBeTruthy();
   });
 });
+
+describe("a trip whose coordinator changed", () => {
+  const cycle = "f1000000-0000-4000-a000-000000000001";
+  const review = {
+    id: "link", outing: "o", title: "Museum", meeting: "Arch", checkpoint: 1,
+    reviewedCheckpoint: 1, memberCheckpoint: null, booker: "friend", attendees: ["friend", "me"], consentCount: 0,
+    myConsent: false, currentState: null, wholePartyApproved: false, meetUntil: "2040-05-01T03:00:00Z", receipt: null,
+    coordinator: { id: "new", handle: "sam_new", expiresAt: "2040-05-01T02:00:00Z" },
+    approvalCycle: cycle, approvalEndedAt: "2040-05-01T00:00:00Z",
+  };
+  const ended = /Your earlier approval ended because the trip’s coordinator, or their permission, changed/;
+  async function open(changes: object = {}) {
+    jest.mocked(tripOutingPanel).mockResolvedValue({ choices: [], links: ["link"] });
+    jest.mocked(getTripMembers).mockResolvedValue({ ok: true, data: { members: [{ id: "new", name: "Sam", handle: "sam_new", avatarUrl: null }] } });
+    jest.mocked(tripPartyAction).mockReset().mockResolvedValue({ ...review, ...changes });
+    await render(<TripRoamPanel trip="trip" viewer="me" />);
+    await tap("Review Roam outings for this trip");
+  }
+
+  it("names the new coordinator, says why the approval ended, and confirms the arrangement on screen", async () => {
+    await open();
+    expect(screen.getByText(/Coordinator: Sam \(@sam_new\)\. They can request places once everyone has confirmed/)).toBeTruthy();
+    expect(screen.getByText(ended)).toBeTruthy();
+    await tap("Confirm my place at this meeting");
+    expect(tripPartyAction).toHaveBeenCalledWith("link", { action: "consent", checkpoint: 1, cycle });
+  });
+
+  it("names a coordinator who is not a trip member, and says when there is none", async () => {
+    await open({ coordinator: { id: "x", handle: "outside", expiresAt: "2040-05-01T02:00:00Z" } });
+    expect(screen.getByText(/Coordinator: @outside\./)).toBeTruthy();
+    await screen.unmount();
+    await open({ coordinator: null });
+    expect(screen.getByText("This trip has no coordinator who can request places right now.")).toBeTruthy();
+    expect(screen.getByText(ended)).toBeTruthy();
+  });
+
+  it("explains nothing to somebody whose approval stands, or once the request was sent", async () => {
+    await open({ approvalEndedAt: null, myConsent: true, consentCount: 1 });
+    expect(screen.queryByText(ended)).toBeNull();
+    expect(screen.getByText(/Coordinator: Sam/)).toBeTruthy();
+    await screen.unmount();
+    await open({ approvalEndedAt: null, myConsent: true, receipt: { outcome: "pending" }, currentState: "pending" });
+    expect(screen.queryByText(/Coordinator:/)).toBeNull();
+  });
+
+  it("claims nothing about the coordinator, and sends no cycle, when the server does not report them", async () => {
+    await open({ coordinator: undefined, approvalCycle: undefined, approvalEndedAt: undefined });
+    expect(screen.queryByText(/coordinator/i)).toBeNull();
+    await tap("Confirm my place at this meeting");
+    expect(tripPartyAction).toHaveBeenCalledWith("link", { action: "consent", checkpoint: 1 });
+  });
+
+  it("tells a member whose approval arrived too late to look again", async () => {
+    const actual = jest.requireActual("../../../services/roamOutings.ts") as typeof import("../../../services/roamOutings.ts");
+    jest.mocked(fetchOwnedApi).mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: "coordinator_changed" }) } as any);
+    await expect(actual.tripPartyAction("link", { action: "consent", checkpoint: 1, cycle }))
+      .rejects.toThrow("The coordinator changed before your approval arrived. Review the outing again, then confirm.");
+  });
+});

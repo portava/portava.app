@@ -1,0 +1,380 @@
+/**
+ * PROPOSED: a member's approval belongs to the coordinator arrangement the member was shown
+ * (fixtures/bookingCoordinatorCycleProposal.sql, on top of the Roam and paired expiry rehearsals).
+ * Real owners and real sessions in throwaway clones. Every schedule waits on the lock it names.
+ */
+import { randomUUID } from "node:crypto";
+import { after, afterEach, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { HAVE_DB } from "./localDb.ts";
+import { bookingOwnerWorld, gate, type Session, type World } from "./bookingOwnerWorld.ts";
+import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
+
+type Json = Record<string, any>;
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`, import.meta.url), "utf8");
+const LAYER = "bookingCoordinatorCycleProposal", UNDO = "bookingCoordinatorCycleRollbackProposal";
+const CONSENT = "SELECT public.roam_trip_action($1,$2,'consent',$3) v";
+const PATCHED = `SELECT jsonb_object_agg(oid::regprocedure::text,jsonb_build_array(md5(pg_get_functiondef(oid)),proacl::text)) FROM pg_proc
+  WHERE pronamespace='public'::regnamespace AND proname IN ('roam_trip_action','roam_end_removed_permission','trail_pair_revoke')`;
+
+describe("PROPOSED: approvals belong to one coordinator cycle", { skip: !HAVE_DB }, () => {
+  let w: World, r: RoamWorld;
+  before(async () => {
+    w = await bookingOwnerWorld("coordinator_cycle");
+    r = await roamWorld(w);
+    for (const name of ["bookingRoamExpiryRehearsal", "bookingPairedExpiryRehearsal", LAYER]) await w.root.all(fixture(name));
+  });
+  afterEach(async () => { await w?.sweep(); });
+  after(async () => { await w?.close(); });
+
+  const read = (s: Stop, who: string) => s.action(who, "read");
+  const consented = async (s: Stop) => [...(await s.durable()).consented].sort();
+  const terms = (cycle?: string | null) => JSON.stringify({ checkpoint: 1, ...(cycle ? { cycle } : {}) });
+  const approve = async (s: Stop, who: string) => s.action(who, "consent", { checkpoint: 1, cycle: (await read(s, who)).approvalCycle ?? undefined });
+  const notices = (who: string) => w.root.all<Json>("SELECT * FROM public.notifications WHERE user_id=$1 AND event_type='roam.approval_ended' ORDER BY created_at", [who]);
+  const replace = (s: Stop, principal: string, by: Pick<Session, "all"> = w.root) =>
+    by.all("UPDATE public.roam_trip_coordinators SET principal=$2 WHERE trip=$1", [s.trip, principal]);
+  const remove = (s: Stop, by: Pick<Session, "all"> = w.root) => by.all("DELETE FROM public.roam_trip_coordinators WHERE trip=$1", [s.trip]);
+  const appoint = (s: Stop, principal: string, by: Pick<Session, "all"> = w.root) =>
+    by.all("INSERT INTO public.roam_trip_coordinators(trip,principal,expires_at) VALUES ($1,$2,clock_timestamp()+interval '20 minutes')", [s.trip, principal]);
+  const shorten = async (s: Stop) => {
+    await w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp() WHERE trip=$1", [s.trip]);
+    await w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp()+interval '20 minutes' WHERE trip=$1", [s.trip]);
+  };
+  /** Everybody approves the arrangement as it now is, the booker hands over, and exactly one request is made. */
+  async function completes(s: Stop, coordinator: string) {
+    for (const who of s.people) {
+      assert.deepEqual(await s.enqueue(), { error: "party_review_required" }, "the booker could hand over without every member's new approval");
+      assert.equal((await approve(s, who)).myConsent, true);
+    }
+    assert.equal((await s.enqueue()).state, "queued");
+    assert.equal(await (await r.worker({ principal: coordinator })).run(), "submitted");
+    assert.equal((await s.durable()).requests.filter((q) => q.action === "request").length, 1);
+  }
+
+  it("tells every member whose approval ended, and shows who the coordinator is now", async () => {
+    const s = await r.stop(), other = await r.stop();
+    const first = await read(s, s.guest);
+    assert.equal(first.coordinator.id, s.principal);
+    assert.deepEqual([first.approvalCycle, first.approvalEndedAt], [null, null]);
+    await replace(s, s.outsider);
+    const handle = await w.root.one<string>("SELECT handle FROM public.profiles WHERE id=$1", [s.outsider]);
+    for (const who of s.people) {
+      const now = await read(s, who);
+      assert.deepEqual([now.coordinator.id, now.coordinator.handle, now.myConsent, now.consentCount], [s.outsider, handle, false, 0]);
+      assert.ok(now.approvalCycle && now.approvalEndedAt);
+      const [notice, ...more] = await notices(who);
+      assert.equal(more.length, 0);
+      assert.deepEqual([notice!.category, notice!.title, notice!.action_url], ["plans", "Please confirm your place again", `/trip/${s.trip}`]);
+      assert.match(notice!.body, /"Park" changed, so your approval ended\. Open the trip to see who the coordinator is now, then confirm again\./);
+      assert.doesNotMatch(notice!.body + JSON.stringify(notice!.metadata), new RegExp(`${handle}|${s.outsider}|${s.principal}`), "the list names nobody");
+    }
+    for (const who of [s.principal, s.outsider, s.host, ...other.people]) assert.deepEqual(await notices(who), []);
+    // A new approval settles that member's explanation and notice, and nobody else's.
+    assert.equal((await approve(s, s.guest)).approvalEndedAt, null);
+    assert.ok((await notices(s.guest))[0]!.dismissed_at);
+    assert.ok((await read(s, s.booker)).approvalEndedAt);
+    assert.equal((await notices(s.booker))[0]!.dismissed_at, null);
+  });
+
+  it("a second change tells only those who had approved again, and keeps the reason for the rest", async () => {
+    const s = await r.stop();
+    await remove(s);
+    assert.equal((await read(s, s.guest)).coordinator, null);
+    assert.equal((await approve(s, s.guest)).myConsent, true);
+    await appoint(s, s.outsider);
+    assert.deepEqual([(await notices(s.guest)).length, (await notices(s.booker)).length], [2, 1]);
+    for (const who of s.people) assert.ok((await read(s, who)).approvalEndedAt);
+    await completes(s, s.outsider);
+  });
+
+  it("a notice respects the member's settings, a trip that is deleted sends none, and a blocked coordinator is not shown", async () => {
+    const s = await r.stop(), gone = await r.stop(), blocked = await r.stop();
+    await w.root.all("INSERT INTO public.notification_category_preferences(user_id,category,in_app_enabled) VALUES ($1,'plans',false)", [s.guest]);
+    await replace(s, s.outsider);
+    assert.deepEqual([(await notices(s.guest)).length, (await notices(s.booker)).length], [0, 1]);
+    assert.ok((await read(s, s.guest)).approvalEndedAt, "the trip still explains it");
+    await w.root.all("DELETE FROM public.trips WHERE id=$1", [gone.trip]);
+    for (const who of gone.people) assert.deepEqual(await notices(who), []);
+    await w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [blocked.guest, blocked.principal]);
+    assert.equal((await read(blocked, blocked.booker)).coordinator, null);
+  });
+
+  const changes: Array<[string, (s: Stop) => Promise<unknown>, (s: Stop) => string]> = [
+    ["replaced", (s) => replace(s, s.outsider), (s) => s.outsider],
+    ["removed and put back", async (s) => { await remove(s); await appoint(s, s.principal); }, (s) => s.principal],
+    ["ended early and given back", shorten, (s) => s.principal],
+  ];
+  for (const [what, change, now] of changes) it(`in flight: an approval sent before the coordinator was ${what} never counts, whenever it arrives`, async () => {
+    const s = await r.stop();
+    const before = (await read(s, s.guest)).approvalCycle;
+    await change(s);
+    // As an app that knows no cycles sends it, as an app shown the first arrangement does, and one with an invented cycle.
+    for (const cycle of [undefined, before, randomUUID()])
+      assert.deepEqual(await s.action(s.guest, "consent", { checkpoint: 1, cycle: cycle ?? undefined }), { error: "coordinator_changed" });
+    assert.deepEqual(await consented(s), []);
+    // The cycle in between is as stale as the first one.
+    const between = (await read(s, s.guest)).approvalCycle;
+    await shorten(s);
+    assert.deepEqual(await s.action(s.guest, "consent", { checkpoint: 1, cycle: between }), { error: "coordinator_changed" });
+    assert.deepEqual(await consented(s), []);
+    await completes(s, now(s));
+  });
+
+  it("in flight: an approval waiting behind the change is refused when it gets the review, also the very first one", async () => {
+    for (const nobodyYet of [false, true]) {
+      const s = await r.stop({ enqueue: false });
+      if (nobodyYet) for (const who of s.people) await s.action(who, "revoke");
+      const operator = await w.session("owner"), member = await w.session();
+      await operator.all("BEGIN");
+      await replace(s, s.outsider, operator);
+      const late = member.one<Json>(CONSENT, [s.guest, s.link, terms()]);
+      await w.waitingOnLock(member.pid);
+      await operator.all("COMMIT");
+      assert.deepEqual(await late, { error: "coordinator_changed" });
+      assert.deepEqual(await consented(s), []);
+      await completes(s, s.outsider);
+    }
+  });
+
+  it("in flight: an approval that commits first is ended by the change that waited for it", async () => {
+    const s = await r.stop({ enqueue: false }), member = await w.session();
+    await s.action(s.guest, "revoke");
+    await member.all("BEGIN");
+    assert.equal((await member.one<Json>(CONSENT, [s.guest, s.link, terms()])).myConsent, true);
+    const changed = replace(s, s.outsider);
+    await w.waitingOnLock(w.root.pid);
+    await member.all("COMMIT");
+    await changed;
+    assert.deepEqual(await consented(s), []);
+    assert.equal((await notices(s.guest)).length, 1);
+    await completes(s, s.outsider);
+  });
+
+  it("an approval given while the trip had no coordinator does not count for the one appointed later", async () => {
+    const s = await r.stop({ enqueue: false });
+    await remove(s);
+    for (const who of s.people) assert.equal((await approve(s, who)).myConsent, true);
+    await appoint(s, s.outsider);
+    assert.deepEqual(await consented(s), []);
+    await completes(s, s.outsider);
+  });
+
+  it("a review proposed during a change cannot miss it", async () => {
+    const s = await r.stop({ enqueue: false, extra: 1 }), key = randomUUID(), party = [s.booker, s.others[0] as typeof s.booker].sort();
+    await w.root.all("UPDATE public.roam_trip_links SET retired_by_request=gen_random_uuid() WHERE id=$1", [s.link]);
+    // The change is open: a proposal is refused rather than created unseen.
+    const operator = await w.session("owner");
+    await operator.all("BEGIN");
+    await replace(s, s.outsider, operator);
+    assert.deepEqual(await s.action(s.booker, "propose", s.proposal(party, key), key), { error: "review_selection_again" });
+    await operator.all("ROLLBACK");
+    // The proposal is open: the change waits, and then ends what was approved on it.
+    const booker = await w.session();
+    await booker.all("BEGIN");
+    assert.equal((await booker.one<Json>("SELECT public.roam_trip_action($1,$2,'propose',$3) v", [s.booker, key, JSON.stringify(s.proposal(party, key))])).id, key);
+    assert.equal((await booker.one<Json>(CONSENT, [s.booker, key, terms()])).myConsent, true);
+    const changed = replace(s, s.outsider);
+    await w.waitingOnLock(w.root.pid);
+    await booker.all("COMMIT");
+    await changed;
+    assert.deepEqual((await s.durable(key)).consented, []);
+    assert.deepEqual(await s.action(s.booker, "consent", { checkpoint: 1 }, key), { error: "coordinator_changed" });
+  });
+
+  it("nothing else moves the cycle: a member's revocation, the booker's withdrawal, a renewal, and a request that was sent", async () => {
+    const s = await r.stop();
+    await replace(s, s.outsider);
+    const cycle = (await read(s, s.guest)).approvalCycle;
+    assert.equal((await approve(s, s.booker)).myConsent, true);
+    await s.action(s.booker, "revoke");
+    await r.service.one("SELECT public.roam_coordinate($1,$2,'undelegate','{}')", [s.booker, s.link]);
+    await w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=expires_at+interval '5 minutes' WHERE trip=$1", [s.trip]);
+    // Sent twice, because the first reply was lost.
+    for (let n = 0; n < 2; n++) assert.equal((await s.action(s.guest, "consent", { checkpoint: 1, cycle })).myConsent, true);
+    await approve(s, s.booker);
+    assert.equal((await s.enqueue()).state, "queued");
+    assert.equal(await (await r.worker({ principal: s.outsider })).run(), "submitted");
+    const sent = await s.durable(), told = (await notices(s.guest)).length;
+    await replace(s, s.principal);
+    assert.deepEqual(await s.durable(), sent);
+    assert.equal((await notices(s.guest)).length, told);
+    assert.equal((await read(s, s.guest)).approvalCycle, cycle);
+  });
+
+  it("a paired review follows the same rule, also when its approval was in flight", async () => {
+    const s = await r.stop();
+    // Only the registration matters here. Its other owners are covered by trailRetiredReplacement.db.test.ts.
+    await w.script(`BEGIN; SET LOCAL session_replication_role=replica;
+      INSERT INTO public.trail_mixed_recoveries(id,trip,request,version,generation,stop,organizer,principal,rab,roam,status)
+      VALUES (gen_random_uuid(),'${s.trip}',gen_random_uuid(),gen_random_uuid(),1,'${s.item}','${s.booker}','${s.principal}',gen_random_uuid(),'${s.operation}','pending'); COMMIT;`);
+    await replace(s, s.outsider);
+    assert.deepEqual(await consented(s), []);
+    for (const who of s.people) {
+      assert.equal((await notices(who)).length, 1);
+      assert.deepEqual(await s.action(who, "consent", { checkpoint: 1 }), { error: "coordinator_changed" });
+      assert.equal((await approve(s, who)).myConsent, true);
+    }
+  });
+
+  // ── The change locks the permission and then the reviews. A handover locks them the other way round. ──
+  const HANDOVER = "SELECT public.roam_core_enqueue($1,$2,$3) v";
+  /** Both hold what the other needs. The session with the short timeout notices first, and PostgreSQL cancels it. */
+  async function deadlocked(s: Stop, victim: "handover" | "change") {
+    const operator = await w.session("owner"), booker = await w.session("owner");
+    await operator.all(`SET deadlock_timeout='${victim === "change" ? "1500ms" : "600s"}'`);
+    await booker.all(`SET deadlock_timeout='${victim === "handover" ? "50ms" : "600s"}'`);
+    await booker.all("SET ROLE service_role");
+    const scope = await booker.one<Json>("SELECT public.roam_coordinate($1,$2,'proposal','{}') v", [s.booker, s.link]);
+    const args = [s.booker, s.link, JSON.stringify({ checkpoint: scope.checkpoint, scope: scope.scope })];
+    const stop = await w.hold("SELECT 1 FROM public.trip_plan_items WHERE id=$1 FOR UPDATE", [s.item]);
+    const settled = (p: Promise<any>) => p.then((value) => ({ value, code: null }), (e) => ({ value: null, code: e.code as string }));
+    const handover = settled(booker.one<Json>(HANDOVER, args));
+    await w.waitingOnLock(booker.pid);
+    const change = settled(replace(s, s.outsider, operator));
+    await w.waitingOnLock(operator.pid);
+    await stop.release();
+    return { handover: await handover, change: await change, again: { handover: () => booker.one<Json>(HANDOVER, args), change: () => replace(s, s.outsider, operator) } };
+  }
+
+  it("deadlock: the cancelled handover left nothing, and asked again it is refused on the new coordinator", async () => {
+    const s = await r.stop({ enqueue: false });
+    const run = await deadlocked(s, "handover");
+    assert.deepEqual([run.handover.code, run.change.code], ["40P01", null]);
+    let d = await s.durable();
+    assert.deepEqual([d.jobs, d.delegations, d.consented], [[], 0, []]);
+    assert.deepEqual(await run.again.handover(), { error: "party_review_required" });
+    d = await s.durable();
+    assert.deepEqual([d.jobs, d.delegations], [[], 0]);
+    for (const who of s.people) assert.equal((await notices(who)).length, 1);
+    await completes(s, s.outsider);
+  });
+
+  it("deadlock: the cancelled coordinator change left nothing and told nobody, and asked again it ends the handover", async () => {
+    const s = await r.stop({ enqueue: false });
+    const run = await deadlocked(s, "change");
+    assert.deepEqual([run.handover.code, run.change.code], [null, "40P01"]);
+    // The former coordinator is still in place: the operator has to repeat the change.
+    const kept = await read(s, s.guest);
+    assert.deepEqual([kept.coordinator.id, kept.myConsent, kept.approvalCycle], [s.principal, true, null]);
+    for (const who of s.people) assert.deepEqual(await notices(who), []);
+    await run.again.change();
+    const d = await s.durable();
+    assert.deepEqual([d.jobs.map((j) => [j.operation, j.state]), d.delegations, d.consented], [[[run.handover.value.operation, "needs_review"]], 0, []]);
+    assert.equal(await (await r.worker(s)).run(), "idle");
+    for (const who of s.people) assert.equal((await notices(who)).length, 1);
+    await completes(s, s.outsider);
+  });
+
+  it("deadlock: a dispatch cancelled while the coordinator changes requests nothing, then or later", async () => {
+    const s = await r.stop(), worker = await r.worker(s), hold = gate();
+    const fault = r.ownerFault(s.link, "execute", { hold: hold.opened });
+    const run = worker.run().then((v) => v, (e) => String(e));
+    await fault.arrived();
+    const stop = await w.hold("SELECT 1 FROM public.trip_plan_items WHERE id=$1 FOR UPDATE", [s.item]);
+    hold.open();
+    await w.waitingOnLock((await r.ownerPids(s.link, "execute"))[0]!);
+    const operator = await w.session("owner");
+    await operator.all("SET deadlock_timeout='600s'");
+    const change = replace(s, s.outsider, operator);
+    await w.waitingOnLock(operator.pid);
+    await stop.release();
+    assert.match(await run, /Roam owner returned 500/);
+    await change;
+    await s.leaseDue();
+    assert.notEqual(await (await r.worker(s)).run(), "submitted");
+    assert.equal(await s.request(), null);
+    assert.deepEqual((await s.durable()).jobs.map((j) => j.state), ["needs_review"]);
+    await completes(s, s.outsider);
+  });
+
+  it("under contention every standing approval and every job belongs to the coordinator in place", async (t) => {
+    const s = await r.stop({ enqueue: false, extra: 0 }), holders = [s.principal, s.outsider];
+    const until = Date.now() + 8000, seen = { approved: 0, stale: 0, handedOver: 0, changed: 0, deadlocks: 0 };
+    const given = new Map<string, string | null>();
+    /** Repeat a call PostgreSQL cancelled, as the API and an operator must. */
+    async function retried<T>(call: () => Promise<T>): Promise<T> {
+      for (;;) try { return await call(); } catch (e) { if ((e as { code?: string }).code !== "40P01") throw e; seen.deadlocks++; }
+    }
+    const loop = async (body: (c: Session) => Promise<void>, role: "owner" | "service_role" = "service_role") => {
+      const c = await w.session("owner");
+      await c.all("SET deadlock_timeout='20ms'");
+      if (role === "service_role") await c.all("SET ROLE service_role");
+      while (Date.now() < until) await body(c);
+    };
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, Math.random() * ms));
+    await Promise.all([
+      ...s.people.map((who) => loop(async (c) => {
+        const cycle = (await retried(() => c.one<Json>("SELECT public.roam_trip_action($1,$2,'read','{}') v", [who, s.link]))).approvalCycle;
+        await pause(6);
+        const answer = await retried(() => c.one<Json>(CONSENT, [who, s.link, terms(cycle)]));
+        if (answer.error) { assert.equal(answer.error, "coordinator_changed"); seen.stale++; } else { given.set(who, answer.approvalCycle); assert.equal(answer.approvalCycle, cycle); seen.approved++; }
+      })),
+      ...[0, 1].map(() => loop(async (c) => {
+        const scope = await retried(() => c.one<Json>("SELECT public.roam_coordinate($1,$2,'proposal','{}') v", [s.booker, s.link]));
+        if (!scope.error) {
+          const job = await retried(() => c.one<Json>(HANDOVER, [s.booker, s.link, JSON.stringify({ checkpoint: 1, scope: scope.scope })]));
+          if (!job.error) seen.handedOver++;
+        }
+        await pause(3);
+      })),
+      loop(async (c) => { await pause(40); await retried(() => replace(s, holders[++seen.changed % 2]!, c)); }, "owner"),
+    ]);
+    t.diagnostic(JSON.stringify(seen));
+    for (const [what, n] of Object.entries(seen)) if (what !== "deadlocks") assert.ok(n > 0, `the run exercised ${what}`);
+    const now = await read(s, s.booker), d = await s.durable();
+    for (const who of d.consented) assert.equal(given.get(who), now.approvalCycle, "a standing approval was given in an earlier cycle");
+    // Only the current coordinator can have a live job, and only on everybody's current approval.
+    const live = await w.root.all<Json>("SELECT principal FROM public.roam_core_jobs WHERE link=$1 AND state='queued'", [s.link]);
+    for (const j of live) assert.equal(j.principal, now.coordinator.id);
+    if (d.delegations) assert.deepEqual(await consented(s), [...s.people].sort());
+    // After one more change nothing from the run is left standing.
+    await replace(s, holders[(seen.changed + 1) % 2]!);
+    const end = await s.durable();
+    assert.deepEqual([end.consented, end.delegations, end.jobs.filter((j) => j.state === "queued")], [[], 0, []]);
+    assert.equal(await s.request(), null);
+  });
+});
+
+describe("PROPOSED: the coordinator cycle layer is installed and rolled back on its own", { skip: !HAVE_DB }, () => {
+  let w: World, r: RoamWorld;
+  before(async () => { w = await bookingOwnerWorld("coordinator_cycle_undo"); r = await roamWorld(w); });
+  after(async () => { await w?.close(); });
+  const refused = async (name: string, why: RegExp) => {
+    try { await assert.rejects(w.root.all(fixture(name)), why); } finally { await w.root.all("ROLLBACK"); }
+  };
+
+  it("fits both layers below, restores them exactly, and leaves the recovery rollback to run unchanged", async () => {
+    const parts = () => w.root.one<Json>(PATCHED);
+    const left = () => w.root.one<number>(`SELECT (SELECT count(*) FROM pg_proc WHERE proname IN ('roam_end_approvals','roam_approval_given','roam_review_coordinator','roam_coordinator_cycle'))::int
+      +(SELECT count(*) FROM pg_trigger WHERE tgname='aa_roam_coordinator_cycle')::int+(to_regclass('public.roam_approval_cycles') IS NOT NULL)::int`);
+    await w.root.all(fixture("bookingBuddyReleaseRehearsal"));
+    await w.root.all(fixture("bookingRoamExpiryRehearsal"));
+    const below = await parts(), s = await r.stop();
+    // Without the paired layer, which is optional, and a second time with it.
+    await w.root.all(fixture(LAYER));
+    assert.equal(await left(), 6);
+    await refused(LAYER, /"roam_approval_cycles" already exists/);
+    assert.equal(await left(), 6);
+    await w.root.all("UPDATE public.roam_trip_coordinators SET principal=$2 WHERE trip=$1", [s.trip, s.outsider]);
+    assert.deepEqual((await s.durable()).consented, []);
+    await w.root.all(fixture(UNDO));
+    assert.deepEqual([await parts(), await left()], [below, 0]);
+    assert.deepEqual((await s.durable()).consented, [], "the rollback gives no approval back");
+    assert.equal((await s.action(s.guest, "consent", { checkpoint: 1 })).myConsent, true);
+
+    await w.root.all(fixture("bookingRecoveryRollbackProposal"));
+    // The layer needs the one below it.
+    await refused(LAYER, /roam_end_removed_permission\(\)" does not exist/);
+    assert.equal(await left(), 0);
+    await w.root.all(fixture("bookingRoamExpiryRehearsal"));
+    await w.root.all(fixture("bookingPairedExpiryRehearsal"));
+    const both = await parts();
+    await w.root.all(fixture(LAYER));
+    assert.notDeepEqual(await parts(), both);
+    await w.root.all(fixture(UNDO));
+    assert.deepEqual([await parts(), await left()], [both, 0]);
+  });
+});
