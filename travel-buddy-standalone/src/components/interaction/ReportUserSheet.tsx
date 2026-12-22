@@ -9,18 +9,24 @@ interface Props {
   displayName: string;
   onSubmit: (reason: ReportReason, details?: string) => void;
   onCancel: () => void;
+  onDismiss?: () => void;
   loading?: boolean;
   failed?: boolean;
 }
 
 const REASONS = Object.entries(REPORT_REASON_LABELS) as [ReportReason, string][];
 
-export function ReportUserSheet(props: Props) {
-  // Drop the reason and any private draft on cancellation or success.
-  return props.visible ? <ReportForm {...props} /> : null;
+export function ReportUserSheet({ visible, onDismiss, ...form }: Props) {
+  // iOS reports dismissal only to a mounted Modal, so keep it here. The Modal drops
+  // the form once closed, and with it the reason and any private draft.
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={form.onCancel} onDismiss={onDismiss}>
+      <ReportForm {...form} />
+    </Modal>
+  );
 }
 
-function ReportForm({ visible, displayName, onSubmit, onCancel, loading, failed }: Props) {
+function ReportForm({ displayName, onSubmit, onCancel, loading, failed }: Omit<Props, 'visible' | 'onDismiss'>) {
   const [selected, setSelected] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState('');
 
@@ -30,10 +36,9 @@ function ReportForm({ visible, displayName, onSubmit, onCancel, loading, failed 
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <KeyboardSafeScrollView>
+    <KeyboardSafeScrollView>
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
-        <Pressable accessible={false} accessibilityViewIsModal style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+        <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
           <Text accessibilityRole="header" style={styles.title}>Report {displayName}</Text>
           <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
             {REASONS.map(([value, label]) => (
@@ -86,8 +91,7 @@ function ReportForm({ visible, displayName, onSubmit, onCancel, loading, failed 
           </View>
         </Pressable>
       </Pressable>
-      </KeyboardSafeScrollView>
-    </Modal>
+    </KeyboardSafeScrollView>
   );
 }
 

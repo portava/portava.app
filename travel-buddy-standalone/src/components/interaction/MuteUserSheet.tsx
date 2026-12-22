@@ -8,15 +8,16 @@ interface Props {
   isMuted: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  onDismiss?: () => void;
   loading?: boolean;
   failed?: boolean;
 }
 
-export function MuteUserSheet({ visible, displayName, isMuted, onConfirm, onCancel, loading, failed }: Props) {
+export function MuteUserSheet({ visible, displayName, isMuted, onConfirm, onCancel, onDismiss, loading, failed }: Props) {
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} onDismiss={onDismiss}>
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
-        <Pressable accessible={false} accessibilityViewIsModal style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+        <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
           <Text accessibilityRole="header" style={styles.title}>{isMuted ? 'Unmute' : 'Mute'} {displayName}?</Text>
           <Text style={styles.body}>
             {isMuted

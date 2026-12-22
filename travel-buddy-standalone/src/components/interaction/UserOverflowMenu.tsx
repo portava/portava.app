@@ -6,6 +6,7 @@ import { useBlockUser } from '../../hooks/useBlockUser.ts';
 import { useMuteUser } from '../../hooks/useMuteUser.ts';
 import { useRestrictUser } from '../../hooks/useRestrictUser.ts';
 import { useReportUser } from '../../hooks/useReportUser.ts';
+import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { BlockUserConfirmSheet } from './BlockUserConfirmSheet.tsx';
 import { MuteUserSheet } from './MuteUserSheet.tsx';
@@ -60,7 +61,9 @@ function UserMenuForTarget({
   function finishDismiss() {
     const show = afterDismiss.current;
     afterDismiss.current = null;
-    show?.();
+    // A chosen action owns focus. Otherwise return it to the opener.
+    if (show) show();
+    else focus.onDismiss();
   }
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -69,6 +72,11 @@ function UserMenuForTarget({
   const [muteOpen, setMuteOpen] = useState(false);
   const [restrictOpen, setRestrictOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const focus = useMenuFocusReturn(menuOpen || blockOpen || muteOpen || restrictOpen || reportOpen);
+  function cancel(close: (open: boolean) => void) {
+    focus.request();
+    close(false);
+  }
 
   const { doBlock, loading: blocking } = useBlockUser();
   const { doMute, doUnmute, loading: muting } = useMuteUser();
@@ -113,6 +121,7 @@ function UserMenuForTarget({
   return (
     <>
       <Pressable
+        ref={focus.opener}
         accessibilityRole="button"
         accessibilityLabel={`More options for ${displayName.trim() || 'this traveler'}`}
         disabled={busy}
@@ -124,9 +133,9 @@ function UserMenuForTarget({
         <MoreVertical size={iconSize} color={iconColor ?? color.mute} />
       </Pressable>
 
-      <Modal onDismiss={finishDismiss} visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
-        <Pressable accessible={false} style={styles.backdrop} onPress={() => setMenuOpen(false)}>
-          <Pressable accessible={false} accessibilityViewIsModal style={styles.menu} onPress={(e) => e.stopPropagation()}>
+      <Modal onDismiss={finishDismiss} visible={menuOpen} transparent animationType="fade" onRequestClose={() => cancel(setMenuOpen)}>
+        <Pressable accessible={false} style={styles.backdrop} onPress={() => cancel(setMenuOpen)}>
+          <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={() => cancel(setMenuOpen)} style={styles.menu} onPress={(e) => e.stopPropagation()}>
             <Text accessibilityRole="header" style={styles.menuTitle} numberOfLines={1}>{displayName}</Text>
 
             <Pressable accessibilityRole="button" accessibilityLabel={isMuted ? 'Unmute' : 'Mute'} style={styles.menuItem} onPress={() => selectAction(() => setMuteOpen(true))}>
@@ -147,7 +156,7 @@ function UserMenuForTarget({
               <Text style={[styles.menuItemText, styles.destructive]}>🚫 Block</Text>
             </Pressable>
 
-            <Pressable accessibilityRole="button" style={[styles.menuItem, styles.cancelItem]} onPress={() => setMenuOpen(false)}>
+            <Pressable accessibilityRole="button" style={[styles.menuItem, styles.cancelItem]} onPress={() => cancel(setMenuOpen)}>
               <Text style={styles.menuItemText}>Cancel</Text>
             </Pressable>
           </Pressable>
@@ -158,7 +167,8 @@ function UserMenuForTarget({
         visible={blockOpen}
         displayName={displayName}
         onConfirm={handleBlock}
-        onCancel={() => setBlockOpen(false)}
+        onCancel={() => cancel(setBlockOpen)}
+        onDismiss={focus.onDismiss}
         loading={blocking}
         failed={confirmationFailed}
       />
@@ -167,7 +177,8 @@ function UserMenuForTarget({
         displayName={displayName}
         isMuted={isMuted}
         onConfirm={handleMuteToggle}
-        onCancel={() => setMuteOpen(false)}
+        onCancel={() => cancel(setMuteOpen)}
+        onDismiss={focus.onDismiss}
         loading={muting}
         failed={confirmationFailed}
       />
@@ -176,7 +187,8 @@ function UserMenuForTarget({
         displayName={displayName}
         isRestricted={isRestricted}
         onConfirm={handleRestrictToggle}
-        onCancel={() => setRestrictOpen(false)}
+        onCancel={() => cancel(setRestrictOpen)}
+        onDismiss={focus.onDismiss}
         loading={restricting}
         failed={confirmationFailed}
       />
@@ -184,7 +196,8 @@ function UserMenuForTarget({
         visible={reportOpen}
         displayName={displayName}
         onSubmit={handleReport}
-        onCancel={() => setReportOpen(false)}
+        onCancel={() => cancel(setReportOpen)}
+        onDismiss={focus.onDismiss}
         loading={reporting}
         failed={confirmationFailed}
       />

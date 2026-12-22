@@ -1,22 +1,35 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { Platform } from 'react-native';
+import { moveAccessibilityFocusTo } from '../../platform/input-assistance/components/a11yFocus.ts';
 import { UserOverflowMenu } from '../interaction/UserOverflowMenu.tsx';
 import { CrewMemberCard } from '../../features/trips/crew/CrewMemberCard.tsx';
 import { setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../../services/discoveryViewerScope.ts';
 
 const mockModal = jest.fn();
+type MockShown = { shown: boolean; props: any };
+const mockMounted = new Set<MockShown>();
 // NOTE: iOS delivers this event after native animation, outside the renderer.
 jest.mock('react-native', () => {
   const rn = jest.requireActual('react-native');
-  return new Proxy(rn, { get(target, property, receiver) {
-    if (property === 'Modal') return (props: any) => {
-      mockModal(props);
-      return props.visible ? require('react').createElement(target.View, null, props.children) : null;
-    };
-    return Reflect.get(target, property, receiver);
-  } });
+  const React = jest.requireActual('react');
+  // One component identity, so a render does not look like a remount.
+  const Modal = (props: any) => {
+    mockModal(props);
+    const entry = React.useRef({ shown: false }).current;
+    entry.props = props;
+    if (props.visible) entry.shown = true;
+    React.useEffect(() => { mockMounted.add(entry); return () => { mockMounted.delete(entry); }; }, [entry]);
+    return props.visible ? React.createElement(rn.View, null, props.children) : null;
+  };
+  return new Proxy(rn, { get: (target, property, receiver) =>
+    property === 'Modal' ? Modal : Reflect.get(target, property, receiver) });
 });
+// NOTE: replace only the native focus bridge.
+jest.mock('../../platform/input-assistance/components/a11yFocus.ts', () => ({
+  ...jest.requireActual('../../platform/input-assistance/components/a11yFocus.ts'),
+  moveAccessibilityFocusTo: jest.fn(() => true),
+}));
 const mockBlock = jest.fn(), mockMute = jest.fn(), mockUnmute = jest.fn();
 const mockRestrict = jest.fn(), mockUnrestrict = jest.fn(), mockReport = jest.fn();
 const mockBlocked = new Set<string>();
@@ -161,4 +174,95 @@ it.each([
   await fireEvent.press(button(label));
   expect(op).toHaveBeenCalledTimes(2);
   expect(success).toHaveBeenCalledTimes(1);
+});
+
+describe.each(['ios', 'android'] as const)('focus return on %s', os => {
+  const native = Platform.OS;
+  const focus = moveAccessibilityFocusTo as jest.Mock;
+  beforeEach(() => { Platform.OS = os; focus.mockClear(); });
+  afterEach(async () => { await cleanup(); Platform.OS = native; });
+
+  // UIKit reports a dismissal only to a modal that is still mounted.
+  const settle = () => act(async () => {
+    if (os !== 'ios') return;
+    for (const entry of [...mockMounted]) {
+      if (!entry.shown || entry.props.visible) continue;
+      entry.shown = false;
+      entry.props.onDismiss?.();
+    }
+  });
+  const open = async () => { await fireEvent.press(button('More options for Mai')); };
+  const openSheet = async (action: string) => { await open(); await fireEvent.press(button(action)); await settle(); };
+  const shownModal = () => [...mockMounted].find(entry => entry.props.visible)!;
+  const exits: [string, () => Promise<unknown>][] = [
+    ['Cancel', async () => fireEvent.press(button('Cancel'))],
+    ['the backdrop', async () => fireEvent.press(screen.getByRole('header').parent!.parent!)],
+    ['system back', () => act(async () => { shownModal().props.onRequestClose(); })],
+    ['screen reader escape', async () => fireEvent(screen.getByRole('header'), 'accessibilityEscape')],
+  ];
+  const expectReturned = async () => {
+    expect(screen.queryByRole('header')).toBeNull();
+    // iOS must wait for UIKit, or the focus request is lost under the closing modal.
+    if (os === 'ios') expect(focus).not.toHaveBeenCalled();
+    await settle();
+    await settle();
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus.mock.calls[0][0].props.accessibilityLabel).toBe('More options for Mai');
+  };
+
+  it.each(exits)('returns to the opener once when the menu closes by %s', async (_name, exit) => {
+    await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    await open();
+    await exit();
+    await expectReturned();
+  });
+
+  describe.each(['Mute', 'Restrict', 'Report', 'Block'])('%s sheet', action => {
+    it('takes focus from the menu', async () => {
+      await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+      await openSheet(action);
+      expect(screen.getByRole('header')).toBeTruthy();
+      expect(focus).not.toHaveBeenCalled();
+    });
+
+    it.each(exits)('returns to the opener once when closed by %s', async (_name, exit) => {
+      await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+      await openSheet(action);
+      await exit();
+      await expectReturned();
+    });
+  });
+
+  it('returns again after the menu is reopened', async () => {
+    await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    await open();
+    await fireEvent.press(button('Cancel'));
+    await expectReturned();
+    focus.mockClear();
+    await openSheet('Block');
+    await fireEvent.press(button('Cancel'));
+    await expectReturned();
+  });
+
+  it('does not focus a row that was recycled while closing', async () => {
+    const ui = await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+    await openSheet('Block');
+    await ui.rerender(<UserOverflowMenu userId="new" displayName="New" />);
+    await settle();
+    expect(focus).not.toHaveBeenCalled();
+  });
+});
+
+it('leaves focus to the sheet when Cancel is tapped while iOS is still closing the menu', async () => {
+  const focus = moveAccessibilityFocusTo as jest.Mock;
+  focus.mockClear();
+  await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+  await fireEvent.press(button('More options for Mai'));
+  const cancel = [...mockMounted].find(entry => entry.props.visible)!.props.onRequestClose;
+  await fireEvent.press(button('Block'));
+  await act(async () => { cancel(); });
+  const menu = [...mockMounted].find(entry => entry.shown)!;
+  await act(async () => { menu.props.onDismiss(); });
+  expect(screen.getByRole('header', { name: 'Block Mai?' })).toBeTruthy();
+  expect(focus).not.toHaveBeenCalled();
 });
