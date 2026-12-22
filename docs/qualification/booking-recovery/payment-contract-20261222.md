@@ -27,3 +27,9 @@ A price-only step can supply a missing start time. Once the start is known, a re
 When the local schedule leaves the start uncertain, the proposal returns `review_required` before cancellation unless the screen has already explained the review. A person must decide the outcome before money moves. The app must avoid promising a refund in this case. A no-show during that interval creates a separate service-only record for review. The public report does not contain the private review note.
 
 The booking and rollback fixtures in `src/test/db/fixtures` are for disposable CI databases. The combined policy tests cover refusal of stale answers, shortened deadlines, the refund basis, private notes, and rollback with existing decisions. Confirm the route, traveler screens and Finance decision together before enabling this behavior.
+
+### Rehearsal limits on replacement payments
+
+The proposed check returns `replacement_not_whole` if any amount was refunded, is in progress, remains owed after failure or was returned outside the provider. A failed refund closed by Finance with nothing paid leaves the charge whole. The existing hold on a paid-out original remains in force.
+
+Keep installation on hold pending Finance review of S78. A dispute win after the replacement has left may restore the original to the balance before reconciliation. Test whether a payout with no listed payments can take that balance. Also verify write-off refusal on replaced debt against the real Finance functions.

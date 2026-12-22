@@ -515,7 +515,11 @@ BEGIN
    OR NOT (o.capture_class IN ('original','supplementary') OR EXISTS (SELECT FROM public.rab_payment_replacements WHERE payment_id=o.id))
  THEN RETURN jsonb_build_object('refused','replacement_does_not_match'); END IF;
  IF EXISTS (SELECT FROM public.rab_payment_replacements WHERE replaces_id=o.id) THEN RETURN jsonb_build_object('refused','replacement_already_recorded'); END IF;
- IF p.state<>'succeeded' OR p.amount_captured_minor<>p.amount_minor OR p.amount_refunded_minor<>0 THEN RETURN jsonb_build_object('refused','replacement_not_whole'); END IF;
+ IF p.state<>'succeeded' OR p.amount_captured_minor<>p.amount_minor OR p.amount_refunded_minor<>0
+   -- Nor one whose money is going back, is still owed back, or was given back outside the provider: the charge does not show that.
+   -- A refund that Finance gave up with nothing paid changes nothing.
+   OR EXISTS (SELECT FROM public.rab_refund_attempts(p.id) f WHERE f.state NOT IN ('failed','canceled') OR f.not_repeated_by IS NULL OR f.paid_outside_minor+f.given_up_by_hand_minor>0)
+ THEN RETURN jsonb_build_object('refused','replacement_not_whole'); END IF;
  IF o.payout_id IS NOT NULL OR NOT public.rab_payment_returned(o.id) THEN RETURN jsonb_build_object('refused','replaced_payment_not_returned'); END IF;
  INSERT INTO public.rab_payment_replacements(payment_id,replaces_id,decision_id) VALUES (p.id,o.id,(d->>'decision')::uuid);
  RETURN jsonb_build_object('payment',p.id,'replaces',o.id);

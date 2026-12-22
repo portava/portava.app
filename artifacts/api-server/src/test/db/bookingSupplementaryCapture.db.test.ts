@@ -1220,10 +1220,15 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.deepEqual(await replace(failed.extra), { refused: "replaced_payment_not_returned" });
   });
 
-  it("P15g the first payment's refund fails at the bank and Finance closes it: gone when the money was given back another way, and only then", async () => {
+  /** Somebody who may decide for Finance. */
+  async function financePerson() {
     const finance = await w.one<string>("SELECT id FROM public.profiles WHERE role='admin' LIMIT 1").catch(() => null) ?? randomUUID();
     await w.db.query("INSERT INTO auth.users(id,email) VALUES($1::uuid,$1::text||'@local.test') ON CONFLICT DO NOTHING", [finance]);
     await w.db.query("INSERT INTO public.rab_finance_operators(user_id,granted_by) VALUES($1,'synthetic test') ON CONFLICT DO NOTHING", [finance]);
+    return finance;
+  }
+  it("P15g the first payment's refund fails at the bank and Finance closes it: gone when the money was given back another way, and only then", async () => {
+    const finance = await financePerson();
     const failed = async (name: string) => {
       const t = await twice(name);
       await giveBack(t.b, t.first);
@@ -1257,6 +1262,44 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.deepEqual(await replace(hand.extra), { payment: hand.extra, replaces: hand.first });
   });
 
+  it("P15h the second payment was itself given back, in whole or in part, outside the provider or not yet: it takes nobody's place", async () => {
+    const finance = await financePerson(), NOT_WHOLE = { refused: "replacement_not_whole" };
+    /** A refund of the second payment is asked for. Then the first payment is lost in a dispute, and Finance names the second one. */
+    const refunding = async (name: string, amountMinor: number, fails: boolean) => {
+      const t = await twice(name);
+      const asked = await t.b.refund(worker, { trigger: "support_decision", amountMinor, actorIsAdmin: true, requestKey: randomUUID(), paymentId: t.extra });
+      assert.equal(asked.httpStatus < 300, true, JSON.stringify(asked));
+      const [r] = await w.all<Json>("SELECT id, refund_ref AS ref FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1", [t.extra]);
+      if (fails) { await w.deliver(worker); w.processor.control.failRefund(r!["ref"]); }
+      const d = w.processor.control.openDispute((await c.attempts(t.b)).find((x) => x["id"] === t.first)!["intent"], "fraudulent");
+      w.processor.control.resolveDispute(d.disputeRef, "lost");
+      await w.deliver(worker);
+      await c.decide(t.extra, "replacement", t.first);
+      const row = async () => (await w.all<Json>(`SELECT state, amount_refunded_minor::int AS back FROM ${PAYMENTS} WHERE id=$1`, [t.extra]))[0];
+      return { ...t, refund: r!["id"] as string, row, close: async (outside: number) => assert.equal((await w.one<Json>("SELECT public.rab_close_failed_refund($1,$2,$3,$4,'synthetic: closed by Finance')", [finance, r!["id"], amountMinor, outside]))["replayed"], false) };
+    };
+    for (const [name, amount, outside] of [["p15ha", 4400, 4400], ["p15hb", 4400, 1100], ["p15hc", 1100, 1100]] as const) {
+      const x = await refunding(name, amount, true);
+      assert.deepEqual(await x.row(), { state: "succeeded", back: 0 }, "the charge alone looks untouched");
+      assert.deepEqual(await replace(x.extra), NOT_WHOLE, "the refund failed, and its money is still owed");
+      await x.close(outside);
+      assert.deepEqual(await x.row(), { state: "succeeded", back: 0 });
+      assert.deepEqual(await replace(x.extra), NOT_WHOLE, name);
+      assert.match(await payoutOf(x.extra), HELD);
+    }
+    // Finance gave the refund up and nobody was paid: all of the money is still here.
+    const kept = await refunding("p15hd", 4400, true);
+    await kept.close(0);
+    // The same refund, on its way again as a row that the charge does not show yet.
+    for (const state of ["requested", "pending", "succeeded"]) {
+      await w.db.query(`BEGIN; SET LOCAL session_replication_role=replica; INSERT INTO public.rent_buddy_payment_refunds
+        SELECT (jsonb_populate_record(f, jsonb_build_object('id',gen_random_uuid(),'idempotency_key','synthetic:other','refund_ref','synthetic:other','state','${state}','not_repeated_by',null,'given_up_minor',null,'paid_outside_minor',null,'given_up_by_hand_minor',null))).*
+        FROM public.rent_buddy_payment_refunds f WHERE f.id='${kept.refund}'; COMMIT`);
+      assert.deepEqual(await replace(kept.extra), NOT_WHOLE, state);
+      await w.db.query("BEGIN; SET LOCAL session_replication_role=replica; DELETE FROM public.rent_buddy_payment_refunds WHERE idempotency_key='synthetic:other'; COMMIT");
+    }
+    assert.deepEqual(await replace(kept.extra), { payment: kept.extra, replaces: kept.first });
+  });
   it("P15f a payout planned before the hold is not sent, and one that has left can still be recorded", async () => {
     const { b, first, extra } = await twice("p15p");
     await giveBack(b, first);
