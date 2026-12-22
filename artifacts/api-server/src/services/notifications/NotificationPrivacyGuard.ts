@@ -49,6 +49,9 @@ export interface SanitisedNotification {
   body: string;
   blocked: boolean;
   blockReason?: string;
+  /** With `blocked`: the block is not a decision. A setting could not be read, so nothing may be sent NOW; a caller
+   *  that can try again must not treat it as a final refusal (review of 7d0ab60e4, N20). */
+  unreadable?: true;
   privacyLevel: 'standard' | 'sensitive' | 'ghost_hidden';
 }
 
@@ -84,10 +87,10 @@ export class NotificationPrivacyGuard {
 
     // 4. Ghost Mode: suppress location/status notifications about ghost users
     if (ctx.senderId && LOCATION_CATEGORIES.has(ctx.category)) {
-      const isGhost = await this.isUserInGhostMode(ctx.senderId);
-      if (isGhost) {
+      const ghost = await this.ghostModeOf(ctx.senderId);
+      if (ghost !== 'visible') {
         logger.info('PrivacyGuard: blocked — sender in Ghost Mode');
-        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'ghost_mode', privacyLevel: 'ghost_hidden' };
+        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'ghost_mode', privacyLevel: 'ghost_hidden', ...(ghost === 'unreadable' ? { unreadable: true as const } : {}) };
       }
     }
 
@@ -126,7 +129,7 @@ export class NotificationPrivacyGuard {
    *
    * A suppressed notification is recoverable; a leaked location is not.
    */
-  private async isUserInGhostMode(userId: string): Promise<boolean> {
+  private async ghostModeOf(userId: string): Promise<'ghost' | 'visible' | 'unreadable'> {
     try {
       const { data, error } = await this.db
         .from('location_preferences')
@@ -135,12 +138,12 @@ export class NotificationPrivacyGuard {
         .maybeSingle();
       if (error) {
         logger.error('PrivacyGuard: ghost-mode read failed; treating as GHOST and suppressing');
-        return true;
+        return 'unreadable';
       }
-      return (data as any)?.location_mode === 'ghost';
+      return (data as any)?.location_mode === 'ghost' ? 'ghost' : 'visible';
     } catch (err) {
       logger.error('PrivacyGuard: ghost-mode read threw; treating as GHOST and suppressing');
-      return true;
+      return 'unreadable';
     }
   }
 

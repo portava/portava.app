@@ -35,6 +35,10 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
           senderId: context.senderId, tripId: context.tripId, isLiveShare: context.isLiveShare, isPushPreview: true,
         });
       } catch (err) { throw new DispatchNotStarted("the audience or the text could not be checked", { cause: err }); }
+      // N20: a Ghost Mode setting that could not be read blocks the send now, and is no refusal: like an unreadable
+      // audience, nothing is started and the notice is tried again. It is never sent while the setting is unknown.
+      // A prior audience refusal is final even if the privacy lookup also failed.
+      if (allowed && safe.blocked && safe.unreadable) throw new DispatchNotStarted("the sender's Ghost Mode setting could not be read");
       const args = {
         p_notification_id: notice.id, p_recipient_id: notice.userId, p_claim_id: claim, p_blocked: !allowed || safe.blocked,
       };

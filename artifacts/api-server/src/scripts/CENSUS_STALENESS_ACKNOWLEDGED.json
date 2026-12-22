@@ -981,7 +981,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "2a3395eb8719a7f6503791896cd67180778d9ae2",
-        "artifacts/api-server/package.json": "5d2bec5a748dd6e2bb65c5667fbeae7775f46d84",
+        "artifacts/api-server/package.json": "8716c41af12de205fd45fa542f9a2891328c0b70",
         "travel-buddy-standalone/app/search.tsx": "bc889d777dd7c8fc75821cc8dde96b676d77c7e8",
         "artifacts/api-server/src/routes/compass.ts": "32a10d9210b8ffdfbc340b4e0ea1cfc7c4b4377b",
         "artifacts/api-server/src/routes/discovery.ts": "a68169b182e5ed2404bfc939d68e33988e483d5e",

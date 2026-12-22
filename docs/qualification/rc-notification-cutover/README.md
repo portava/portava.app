@@ -674,6 +674,15 @@ it can: repeated, never lost.
   the start, which removes the handoff, and record the refusal. If the claim
   cannot be written, nothing is started and the notice waits as it was. Such
   a claim row now stays in the queue as a finished row; it used to be removed.
+- N20: the privacy guard still blocks when the sender's Ghost Mode setting
+  cannot be read, and now says so (`unreadable`). The stored-notice dispatch
+  and the worker's carried-out dispatch treat that as "not started", not as
+  a refusal: nothing is written on the claim, the handoff stays, and a later
+  pass tries again. Nothing is sent while the setting is unknown. The first
+  send in NotificationService still suppresses, as before.
+- N18: a dispatch whose claim is gone, with nobody else answering, reads the
+  notice once more. If the notice is gone too (an erased account), it sends
+  nothing.
 - The start call cannot keep answering "no" for a handoff that stays: when it
   refuses because of an attempt, a dismissal or an expiry it deletes the
   handoff in the same call (migration 4362), so the next look finds none.
