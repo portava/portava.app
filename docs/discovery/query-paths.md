@@ -292,6 +292,7 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | index | `trail_fare_single_intent` | `trail_fare_intent_links` | 4278 | QP-32 | Prevents one processor and recipient intent from being attached to multiple instructions. |
 | index | `trail_fare_bookings_quote_id_line_index_key` | `trail_fare_bookings` | 4278 | QP-32 | Enforces one native booking for a particular quote line. |
 | index | `trail_fare_instructions_issuer_booking_payer_key` | `trail_fare_instructions` | 4278 | QP-32 | Prevents repeated registration of the same native booking for the same payer. |
+| index | `trail_fare_instructions_by_trip` | `trail_fare_instructions` | 4395 | QP-32 | Groups all payers’ instructions for one trip so `trail_fare_earlier` and `trail_fare_blocks_new` can check for competing charges without scanning every trip. |
 | table | `trail_party_funding` | `trail_party_funding` | 4281 | QP-32 | One group reservation share per trip, allocation revision, generation and payer. |
 | table | `trail_party_funding_releases` | `trail_party_funding_releases` | 4281 | QP-32 | Records each release of a previously reserved share. |
 | index | `trail_party_funding_payer` | `trail_party_funding` | 4281 | QP-32 | Locates the payer’s existing trip holds in the requested currency. |
