@@ -84,3 +84,44 @@ export async function resolveTelegraphCacheKey(
   await migrateLegacyTelegraphCacheIfNeeded(storage, threadId, accountId);
   return scopedTelegraphCacheKey(threadId, accountId);
 }
+
+const TELEGRAPH_KEY_PREFIX = telegraphCacheKey('');
+const SCOPED_KEY_PREFIX = scopedTelegraphCacheKey('', '').slice(0, -1);
+export const TELEGRAPH_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+function isLiveIdEntry(raw: string | null): boolean {
+  try {
+    const entry = raw ? JSON.parse(raw) : null;
+    const age = Date.now() - entry?.savedAt;
+    return entry?.version === 2 && age >= 0 && age < TELEGRAPH_CACHE_TTL_MS;
+  } catch { return false; }
+}
+
+/**
+ * Erase entries for threads that may never be opened again. Opening a thread
+ * only cleans that thread's keys, so the unowned legacy entries (which hold
+ * suggestion text) would otherwise outlive an opt-out, a logout and restarts.
+ *
+ * Unowned entries always go. A scoped entry stays only while scoping is on, it
+ * belongs to `accountId` and it is an unexpired ID-only record. `openThreadId`
+ * is left to its own mounted tray, which may be writing it now. Scoped entries
+ * are untouched once `isCurrent` fails: they may be the next account's.
+ */
+export async function sweepTelegraphCache(
+  storage: TelegraphCacheStorageLike & { getAllKeys(): Promise<readonly string[]> },
+  openThreadId: string,
+  accountId: string | null,
+  isCurrent: () => boolean,
+): Promise<void> {
+  const keys = (await storage.getAllKeys()).filter(key => key.startsWith(TELEGRAPH_KEY_PREFIX));
+  const open = accountId ? scopedTelegraphCacheKey(openThreadId, accountId) : null;
+  await Promise.all(keys.map(async key => {
+    if (key.startsWith(SCOPED_KEY_PREFIX)) {
+      if (!isCurrent() || key === open) return;
+      const owned = isAccountScopedStorageEnabled() && accountId && key.endsWith(`_${accountId}`);
+      if (owned && isLiveIdEntry(await storage.getItem(key))) return;
+      if (!isCurrent()) return;
+    }
+    await storage.removeItem(key).catch(() => {});
+  }));
+}
