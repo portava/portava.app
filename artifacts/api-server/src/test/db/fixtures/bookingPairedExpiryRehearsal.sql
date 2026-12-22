@@ -1,0 +1,140 @@
+-- Transaction-only rehearsal for paired jobs. Never infer an original enqueue
+-- time from due, which is rewritten for every lease.
+ALTER TABLE public.trail_mixed_recoveries ADD COLUMN enqueued_at timestamptz,
+ ADD COLUMN stopped_for text CHECK (stopped_for IN ('expired','revoked','reconciliation'));
+ALTER TABLE public.trail_mixed_recoveries ALTER COLUMN enqueued_at SET DEFAULT clock_timestamp();
+
+CREATE FUNCTION public.trail_stop_pair(target uuid,revoked boolean DEFAULT false) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $stop$
+DECLARE x public.trail_mixed_recoveries; a public.rab_owner_operations; b public.rent_buddy_bookings;
+ j public.roam_core_jobs; l public.roam_trip_links; facts jsonb; untouched boolean; expired boolean;
+BEGIN
+ SELECT * INTO STRICT x FROM public.trail_mixed_recoveries WHERE id=target FOR UPDATE;
+ IF x.status='completed' OR x.stopped_for IS NOT NULL THEN RETURN true; END IF;
+ SELECT * INTO a FROM public.rab_owner_operations WHERE id=x.rab FOR UPDATE;
+ SELECT * INTO b FROM public.rent_buddy_bookings WHERE id=a.booking_id FOR UPDATE;
+ SELECT * INTO j FROM public.roam_core_jobs WHERE operation=x.roam FOR UPDATE;
+ SELECT * INTO l FROM public.roam_trip_links WHERE id=j.link FOR UPDATE;
+ facts:=public.trail_mixed_native(x);
+ -- A crash after both commits needs only the existing completion read.
+ -- Never issue a new lease at cutover for a job of unknown age.
+ IF x.enqueued_at IS NOT NULL AND facts->'assigned'='true' AND facts->'admitted'='true' THEN
+   RETURN false;
+ END IF;
+ expired:=x.enqueued_at IS NULL OR x.enqueued_at+interval '15 minutes'<=clock_timestamp();
+ -- Receipt, dispatch or money evidence on either side prevents automatic
+ -- release, even if another process has since changed the booking status.
+ untouched:=x.status<>'partial' AND x.roam_dispatch_claim IS NULL AND x.roam_dispatch_digest IS NULL
+   AND a.state='held' AND a.receipt IS NULL AND a.issuer=x.principal AND a.payer=x.organizer
+   AND b.trip_id=x.trip AND b.traveler_id=x.organizer AND b.status='requested'
+   AND b.payment_status::text='not_required' AND j.state='queued' AND j.receipt IS NULL
+   AND j.principal=x.principal AND j.lease IS NULL
+   AND NOT EXISTS(SELECT FROM public.roam_coord_operations WHERE operation=x.roam)
+   AND l.id IS NOT NULL AND l.receipt IS NULL AND l.booker=x.organizer AND l.stop_id=x.stop
+   AND facts IS NOT NULL AND a.quote=b.rab_quote_version AND a.generation=b.rab_generation
+   AND a.buddy=b.buddy_id AND a.amount_minor=b.reviewed_total_minor
+   AND NOT EXISTS(SELECT FROM public.roam_parties WHERE request_id=l.id)
+   AND NOT EXISTS(SELECT FROM public.rab_owner_operations WHERE booking_id=b.id AND id<>a.id AND state IN ('executing','confirmed'))
+   AND NOT EXISTS(SELECT FROM public.rent_buddy_booking_payments WHERE booking_id=b.id)
+   AND NOT EXISTS(SELECT FROM public.trail_fare_instructions WHERE trip_id=x.trip AND request_id=x.request AND version_id=x.version)
+   AND NOT EXISTS(SELECT FROM public.trail_party_funding WHERE trip=x.trip AND version=x.version AND generation=x.generation AND closed_at IS NULL);
+ IF NOT expired AND NOT revoked AND untouched IS TRUE THEN RETURN false; END IF;
+ IF (expired OR revoked) AND untouched IS TRUE THEN
+   UPDATE public.rab_owner_operations SET state='no_effect' WHERE id=x.rab;
+   UPDATE public.roam_core_jobs SET state='needs_review',lease=NULL WHERE operation=x.roam;
+   -- Retire the delegated authority, leaving each member's own consent intact.
+   DELETE FROM public.roam_delegations WHERE link=j.link AND principal=j.principal AND review=j.review;
+ END IF;
+ UPDATE public.trail_mixed_recoveries SET status='review_required',lease=NULL,due='infinity',
+   stopped_for=CASE WHEN revoked AND untouched IS TRUE THEN 'revoked' WHEN expired AND untouched IS TRUE THEN 'expired' ELSE 'reconciliation' END WHERE id=x.id;
+ RETURN true;
+END $stop$;
+REVOKE ALL ON FUNCTION public.trail_stop_pair(uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Keep terminal evidence even when the ordinary claim function runs again.
+CREATE FUNCTION public.trail_pair_clock() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $clock$
+BEGIN
+ IF NEW.enqueued_at IS DISTINCT FROM OLD.enqueued_at THEN RAISE EXCEPTION 'immutable_pair_enqueue_time'; END IF;
+ IF OLD.stopped_for IS NOT NULL AND NEW IS DISTINCT FROM OLD THEN RAISE EXCEPTION 'pair_requires_review'; END IF;
+ IF NEW.lease IS NOT NULL AND NEW.status<>'completed' THEN
+   NEW.due:=least(NEW.due,NEW.enqueued_at+interval '15 minutes');
+ END IF;
+ RETURN NEW;
+END $clock$;
+CREATE TRIGGER trail_pair_clock BEFORE UPDATE ON public.trail_mixed_recoveries
+ FOR EACH ROW EXECUTE FUNCTION public.trail_pair_clock();
+
+DO $install$
+DECLARE target uuid;
+BEGIN
+ FOR target IN SELECT id FROM public.trail_mixed_recoveries WHERE status<>'completed' ORDER BY id LOOP
+   PERFORM public.trail_stop_pair(target);
+ END LOOP;
+END $install$;
+
+CREATE OR REPLACE FUNCTION public.trail_mixed_claim(worker uuid,claim uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $claim$
+DECLARE x public.trail_mixed_recoveries; n jsonb; prior jsonb; plan jsonb;
+BEGIN
+ SELECT * INTO x FROM public.trail_mixed_recoveries WHERE principal=worker AND status<>'completed' AND due<=clock_timestamp()
+ ORDER BY due,id LIMIT 1 FOR UPDATE SKIP LOCKED;
+ IF NOT FOUND THEN RETURN '{}'; END IF;
+ IF public.trail_stop_pair(x.id) THEN RETURN '{"waiting":true}'; END IF;
+ UPDATE public.trail_mixed_recoveries SET due=clock_timestamp()+interval '30 seconds',lease=claim WHERE id=x.id;
+ IF x.previous IS NOT NULL THEN
+  SELECT public.trail_mixed_native(s) INTO prior FROM public.trail_mixed_recoveries s WHERE s.id=x.previous;
+  IF NOT coalesce((prior->>'rabReleased')::boolean AND (prior->>'roamReleased')::boolean,false) THEN
+   UPDATE public.trail_mixed_recoveries SET status='awaiting_original_release' WHERE id=x.id;RETURN '{"waiting":true}';END IF;
+  IF public.trail_retire_unsubmitted(x,prior) THEN RETURN '{"waiting":true}'; END IF;
+  IF x.original_release_observed_at IS NULL THEN
+   UPDATE public.trail_mixed_recoveries SET original_release_observed_at=clock_timestamp() WHERE id=x.id RETURNING * INTO x;
+  END IF;
+  IF NOT public.trail_replacement_approved(x) THEN
+   UPDATE public.trail_mixed_recoveries SET status='awaiting_reapproval' WHERE id=x.id;RETURN '{"waiting":true}';END IF;
+ END IF;
+ n:=public.trail_mixed_native(x);
+ plan:=public.trail_reviewed_job(x.organizer,x.trip,x.request,x.version);
+ IF plan IS NULL OR plan->'generation' IS DISTINCT FROM to_jsonb(x.generation) OR NOT public.trail_mixed_matches(x,plan,n) THEN
+ UPDATE public.trail_mixed_recoveries SET status='review_required' WHERE id=x.id;RETURN '{"waiting":true}';END IF;
+ IF n->'assigned'='true' AND n->'admitted'='true' THEN
+ UPDATE public.roam_core_jobs SET state='submitted',receipt=n->'roamReceipt',lease=NULL WHERE operation=x.roam AND state='queued';
+ UPDATE public.trail_mixed_recoveries SET status='completed' WHERE id=x.id;RETURN '{"completed":true}';END IF;
+ UPDATE public.trail_mixed_recoveries SET status=CASE WHEN n->'assigned'='true' OR n->'admitted'='true' THEN 'partial' ELSE 'pending' END WHERE id=x.id;
+ RETURN jsonb_build_object('id',x.id,'trip',x.trip,'version',x.version,'rab',x.rab,'roam',x.roam,'native',n,'plan',plan);
+END;
+$claim$;
+
+-- The standalone triggers skip paired operations. A revocation of either
+-- authority must decide both sides while their original evidence is available.
+CREATE FUNCTION public.trail_pair_revoke() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $revoke$
+DECLARE target uuid;
+BEGIN
+ IF TG_TABLE_NAME='roam_trip_coordinators' THEN
+   IF TG_OP='UPDATE' AND NEW.principal=OLD.principal AND NEW.trip=OLD.trip
+      AND OLD.expires_at>clock_timestamp() AND NEW.expires_at>=OLD.expires_at THEN RETURN NULL; END IF;
+   FOR target IN SELECT id FROM public.trail_mixed_recoveries WHERE trip=OLD.trip AND principal=OLD.principal
+     AND status<>'completed' AND stopped_for IS NULL ORDER BY id LOOP
+     PERFORM public.trail_stop_pair(target,true);
+   END LOOP;
+ ELSE
+   IF OLD.kind<>'coordinator' OR NOT OLD.enabled THEN RETURN NULL; END IF;
+   FOR target IN SELECT x.id FROM public.trail_mixed_recoveries x JOIN public.rab_owner_operations a ON a.id=x.rab
+     JOIN public.rent_buddy_bookings b ON b.id=a.booking_id
+     WHERE a.issuer=OLD.principal AND a.payer=OLD.subject AND b.city=OLD.market AND b.category=ANY(OLD.services)
+     AND x.status<>'completed' AND x.stopped_for IS NULL
+     AND (TG_OP='DELETE' OR NOT NEW.enabled OR NEW.kind IS DISTINCT FROM OLD.kind
+       OR NEW.subject IS DISTINCT FROM OLD.subject OR NEW.market IS DISTINCT FROM OLD.market
+       OR NEW.principal IS DISTINCT FROM OLD.principal OR NOT (b.category=ANY(NEW.services)))
+     ORDER BY x.id LOOP
+     PERFORM public.trail_stop_pair(target,true);
+   END LOOP;
+ END IF;
+ RETURN NULL;
+END $revoke$;
+REVOKE ALL ON FUNCTION public.trail_pair_revoke() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER trail_pair_revoke_roam AFTER DELETE OR UPDATE ON public.roam_trip_coordinators
+ FOR EACH ROW EXECUTE FUNCTION public.trail_pair_revoke();
+CREATE TRIGGER trail_pair_revoke_buddy AFTER DELETE OR UPDATE ON public.rab_source_contracts
+ FOR EACH ROW EXECUTE FUNCTION public.trail_pair_revoke();

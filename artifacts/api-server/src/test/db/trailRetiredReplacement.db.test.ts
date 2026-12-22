@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "node:test";
@@ -134,4 +135,121 @@ it("keeps the archive and internal transition private", { skip: !HAVE_DB }, () =
     FROM pg_class WHERE oid='public.trail_retired_replacements'::regclass;`),
     ["t"],
   );
+});
+
+const pairedExpiry = readFileSync(new URL("./fixtures/bookingPairedExpiryRehearsal.sql", import.meta.url), "utf8");
+
+const standalone = ["BuddyRelease", "RoamExpiry"].map(name =>
+  readFileSync(new URL(`./fixtures/booking${name}Rehearsal.sql`, import.meta.url), "utf8")).join("\n");
+
+function rehearsal(change = "", age?: string, revoke = "") {
+  // Seed the two native owners exactly as in the existing retirement tests.
+  // The transaction restores the installed definitions even on a failed assertion.
+  const agePair = age === undefined ? "" : `
+    ALTER TABLE trail_mixed_recoveries DISABLE TRIGGER trail_pair_clock;
+    UPDATE trail_mixed_recoveries SET enqueued_at=clock_timestamp()-interval '${age}' WHERE id='${next.id}';
+    ALTER TABLE trail_mixed_recoveries ENABLE TRIGGER trail_pair_clock;`;
+  return exec(`BEGIN;
+    ${standalone}
+    ${age === undefined ? "" : pairedExpiry}
+    SET LOCAL session_replication_role=replica;
+    INSERT INTO trip_plan_items(id,trip_id,title) VALUES ('${stop}','${trip}','Museum');
+    ${seed(first)}
+    ${seed(next)}
+    UPDATE trail_mixed_recoveries SET previous=NULL,status='pending' WHERE id='${next.id}';
+    INSERT INTO profiles(id,handle,name) VALUES
+      ('${principal}','pair_${principal.slice(0,8)}','Coordinator'),('${actor}','actor_${actor.slice(0,8)}','Booker');
+    INSERT INTO trips(id,owner_id,title,destination_city) VALUES ('${trip}','${actor}','Pair','Fixture City');
+    INSERT INTO roam_trip_coordinators(trip,principal,expires_at) VALUES ('${trip}','${principal}','2030-01-01');
+    INSERT INTO rab_source_contracts(kind,subject,principal,market,services,authority_reference)
+      VALUES ('coordinator','${actor}','${principal}','Fixture City',ARRAY['walk'],'fixture');
+    INSERT INTO roam_delegations(link,principal,review,generation)
+      VALUES ('${next.link}','${principal}',repeat('b',64),gen_random_uuid());
+    ${change}
+    SET LOCAL session_replication_role=origin;
+    ${age === undefined ? pairedExpiry : agePair}
+    ${revoke}
+    DO $verify$ BEGIN
+      IF EXISTS (SELECT FROM trail_mixed_recoveries m JOIN roam_delegations d ON d.link='${next.link}'
+          WHERE m.id='${next.id}' AND m.stopped_for IN ('expired','revoked'))
+      THEN RAISE EXCEPTION 'closed pair retained delegation'; END IF;
+    END $verify$;
+    SET LOCAL ROLE service_role;
+    SELECT trail_mixed_claim('${principal}',gen_random_uuid());
+    SELECT trail_mixed_claim('${principal}',gen_random_uuid());
+    RESET ROLE;
+    SELECT jsonb_build_object('reason',m.stopped_for,'lease',m.lease IS NOT NULL,
+      'capped',m.due<=m.enqueued_at+interval '15 minutes','buddy',a.state,'receipt',a.receipt,
+      'roam',j.state,'original',(SELECT status FROM trail_mixed_recoveries WHERE id='${first.id}'))
+    FROM trail_mixed_recoveries m JOIN rab_owner_operations a ON a.id=m.rab
+    JOIN roam_core_jobs j ON j.operation=m.roam WHERE m.id='${next.id}';
+    ROLLBACK;`).map(row => JSON.parse(row));
+}
+
+it("paired cutover expires an unused pair of unknown age and preserves the completed original", {skip: !HAVE_DB}, () => {
+  assert.deepEqual(rehearsal(), [{}, {}, {reason:"expired",lease:false,capped:null,buddy:"no_effect",receipt:null,roam:"needs_review",original:"completed"}]);
+});
+
+it("paired recovery expires both unused legs at 15 minutes and cannot be reclaimed", {skip: !HAVE_DB}, () => {
+  assert.deepEqual(rehearsal("", "15 minutes"), [{waiting:true}, {}, {reason:"expired",lease:false,capped:false,buddy:"no_effect",receipt:null,roam:"needs_review",original:"completed"}]);
+});
+
+it("a renewed lease cannot extend the original paired deadline", {skip: !HAVE_DB}, () => {
+  const [, second, row] = rehearsal("", "14 minutes 45 seconds");
+  assert.deepEqual(second, {});
+  assert.deepEqual(row, {reason:null,lease:true,capped:true,buddy:"held",receipt:null,roam:"queued",original:"completed"});
+});
+
+it("a partial booking or payment is held for reconciliation without changing either owner", {skip: !HAVE_DB}, () => {
+  for (const change of [
+    `UPDATE rent_buddy_bookings SET payment_status='authorized' WHERE id='${next.booking}'`,
+    `UPDATE trail_mixed_recoveries SET status='partial' WHERE id='${next.id}'`,
+    `UPDATE trail_mixed_recoveries SET roam_dispatch_claim=gen_random_uuid() WHERE id='${next.id}'`,
+  ]) {
+    for (const age of [undefined, "1 minute", "16 minutes"]) {
+      const [, second, row] = rehearsal(change+";", age);
+      assert.deepEqual(second, {});
+      assert.deepEqual(row, {reason:"reconciliation",lease:false,capped:age===undefined?null:false,buddy:"held",receipt:null,roam:"queued",original:"completed"});
+    }
+  }
+});
+
+it("a confirmed Buddy receipt survives paired expiry even when its booking has since changed", {skip: !HAVE_DB}, () => {
+  const [, second, row] = rehearsal(`UPDATE rab_owner_operations SET state='confirmed',receipt='{"committed":true}' WHERE id='${next.rab}';`, "17 minutes");
+  assert.deepEqual(second, {});
+  assert.deepEqual(row, {reason:"reconciliation",lease:false,capped:false,buddy:"confirmed",receipt:{committed:true},roam:"queued",original:"completed"});
+});
+
+it("missing Roam evidence or a changed price cannot authorize automatic release", {skip: !HAVE_DB}, () => {
+  for (const change of [
+    `DELETE FROM roam_trip_links WHERE id='${next.link}';`,
+    `UPDATE rent_buddy_bookings SET reviewed_total_minor=5 WHERE id='${next.booking}';`,
+  ]) {
+    const [, second, row] = rehearsal(change, "16 minutes");
+    assert.deepEqual(second, {});
+    assert.deepEqual(row, {reason:"reconciliation",lease:false,capped:false,buddy:"held",receipt:null,roam:"queued",original:"completed"});
+  }
+});
+
+it("the paired cutover function cannot be invoked directly by a client or worker", {skip: !HAVE_DB}, () => {
+  assert.deepEqual(exec(`BEGIN;
+    ${pairedExpiry}
+    SELECT role_name,has_function_privilege(role_name,'public.trail_stop_pair(uuid,boolean)','EXECUTE')
+    FROM unnest(ARRAY['anon','authenticated','service_role']) role_name;
+    ROLLBACK;`), ["anon|f","authenticated|f","service_role|f"]);
+});
+
+it("revoking either coordinator ends the pair permanently, unless a payment needs reconciliation", {skip: !HAVE_DB}, () => {
+  for (const revoke of [
+    `UPDATE roam_trip_coordinators SET expires_at=now() WHERE trip='${trip}';
+     UPDATE roam_trip_coordinators SET expires_at='2030-01-01' WHERE trip='${trip}';`,
+    `UPDATE rab_source_contracts SET enabled=false WHERE subject='${actor}';
+     UPDATE rab_source_contracts SET enabled=true WHERE subject='${actor}';`,
+  ]) {
+    const [firstTry, nextTry, closed] = rehearsal("", "1 minute", revoke);
+    assert.deepEqual([firstTry,nextTry], [{},{}]);
+    assert.deepEqual(closed, {reason:"revoked",lease:false,capped:false,buddy:"no_effect",receipt:null,roam:"needs_review",original:"completed"});
+    const [, , paid] = rehearsal(`UPDATE rent_buddy_bookings SET payment_status='captured' WHERE id='${next.booking}';`, "1 minute", revoke);
+    assert.deepEqual(paid, {reason:"reconciliation",lease:false,capped:false,buddy:"held",receipt:null,roam:"queued",original:"completed"});
+  }
 });
