@@ -160,12 +160,13 @@ GRANT EXECUTE ON FUNCTION public.erase_memory_for_user(uuid) TO service_role;
 -- ── 3. What stops a claim and the identity deletion ──────────────────────────
 -- The service role may read no Trail payment table, so it gets one answer instead
 -- of a grant. Open: sent to the provider and neither captured nor cancelled there;
--- a refund that was asked for and not confirmed; a dispute without a result. A
--- permission that never reached the provider holds nothing.
+-- a captured fare with an open operator case; an unconfirmed refund;
+-- or a dispute without a result. Unsent permissions hold nothing.
 CREATE FUNCTION public.account_trail_payment_open(p_user uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
   SELECT EXISTS(SELECT 1 FROM public.trail_fare_instructions g WHERE g.payer=p_user AND g.claimed_at IS NOT NULL AND (
     NOT public.trail_fare_settled(g.id)
+    OR public.trail_fare_open_case(g.id)
     OR EXISTS(SELECT 1 FROM public.trail_fare_credit_requests c WHERE c.instruction=g.id AND c.no_effect_event IS NULL
       AND NOT EXISTS(SELECT 1 FROM public.trail_posted_fare_movements m WHERE m.instruction=c.instruction AND m.operation=c.operation
         AND m.kind='refund' AND m.minor=c.amount_minor))

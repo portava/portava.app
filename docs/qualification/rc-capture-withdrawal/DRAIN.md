@@ -12,6 +12,11 @@ Require concurrent database tests, a rollback and reapply rehearsal, refreshed S
 
 ## Installation order
 
+**Install or restore 4385 → 4395 → 4403. Roll back 4403 → 4395 → 4385.**
+Skip migrations already absent during rollback. Account deletion (4403) calls
+`trail_fare_settled(uuid)`, which the 4395 rollback drops. Both the preflight and
+the 4395 rollback refuse to proceed while 4403 is installed.
+
 4395 extends 4385. It installs after it and comes off before it; the database
 refuses any other order. 4385 needs the API drained first, in both directions. 4395 needs no drain
 to install, and its rollback has [a list of its own](#rolling-back-4395) to clear. When both are
@@ -106,12 +111,12 @@ That is what step 3 finds.
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `9b66ba376a3ba13ac4d9711c4f6c950880f501306214c692d6bac87c9bff8d8d` for 4395. The preflight
+   `514afd683e13ca7041ee4af65d1ac0a956be46a7225eb79273e43c607371ce77` for 4395. The preflight
    does not read these rows. Without 4395's, go back to step 5. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
      the applier, which now refuses it (`the withdrawal fence is already installed`). With
-     everything still stopped, run the rollback scripts below, 4395's first if it is there, then
-     step 4 again.
+     everything still stopped, follow the rollback steps below for 4403, 4395 and 4385 in order,
+     then repeat step 4.
    - **Nothing is printed, and 4385 is not installed.** Step 4 failed. Read the applier's error.
    - **Another checksum.** Another version of the file was applied. Find out which one first.
 7. **Start new processes only.** They refuse to claim until they have seen both rows, which
@@ -140,15 +145,20 @@ sweep does it for what came after.
 
 1. Close `authorize`, `place_hold` and `capture`, as in step 1 above. Keep one new process running:
    its sweep releases what is still held.
-2. Run the preflight until it says `ready`. It refuses while a capture is on its way, while a payment
+2. Run the preflight and clear the payment blockers. It refuses while a capture is on its way, while a payment
    whose permission ended has no outcome on record, and while a withdrawn payment's permission still
    stands (the sweep ends that within a minute). An operator can ask to cancel each one (`GET` and
    `POST /admin/trail-payments`). One without a `processor_intent` was never answered by the
    processor: the sweep repeats its creation under the same key and then cancels it. If the processor
    refuses that for good, only the processor's own word ends it, through its webhook.
-3. Stop every API process, run the preflight once more, and run
-   `db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql`. It refuses for the same three
-   reasons and takes its lock at once or fails at once. The one difference: it ends a standing
+   Refund or close any open operator cases for payments already taken. Repeat the preflight
+   until it reports only 4403 or says `ready`.
+3. Stop every API process. If 4403 is installed, stop account deletion workers and the
+   90-day identity-check cleanup, then run
+   `db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql`.
+   Keep those jobs stopped until 4395 and then 4403 are restored. Rerun the preflight
+   with all API processes stopped. Only when it says `ready`, run
+   `db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql`. It checks these blockers again and takes its lock at once or fails at once. The one difference: it ends a standing
    permission itself, and then refuses because that payment has no outcome yet.
 4. Start new processes. They open, hold and capture nothing while 4395 is missing. Withdrawals, the
    payment history, releases through the carrier, refunds and webhooks work as they did with 4385 alone.
@@ -164,7 +174,7 @@ asked to cancel what, which payer was told what, what each payment is for and wh
 
 ## Rolling back 4385
 
-4395 first, as above. 4385's own rollback refuses while 4395 is installed
+Follow the 4395 steps above, including removal of 4403 if installed. 4385's own rollback refuses while 4395 is installed
 (`unexpected installed definition`).
 
 Then steps 1 to 3, so that every API process is stopped, then
@@ -196,8 +206,7 @@ About the rollback itself:
 
 4395 and 4385 are rolled back with no API process running. The
 [notification rollback](../rc-notification-cutover/README.md#rollback-and-restoration) takes 4362
-and 4387 out together, and first needs an upgraded process to send what still waits. So 4395 and
-4385 go first, in that order:
+and 4387 out together, and first needs an upgraded process to send what still waits. Remove 4403 if installed, then 4395 and 4385 before the notification rollback.
 
 1. Roll back 4395 as above, without its last step, then steps 1 to 3 for 4385. Every API process is
    stopped and the preflight says `ready`.
@@ -212,7 +221,7 @@ and 4387 out together, and first needs an upgraded process to send what still wa
    at any time. If the script refuses because one waits, it has changed nothing: start it again.
 
 After that **the API can store no notice, safety alerts included**, until 4362 and 4387 are both
-back. Restoring them through the planner installs 4385 and 4395 again too, so their own steps apply.
+back. Restoring them through the planner reinstalls 4385, 4395 and 4403 in order, so their own steps apply.
 
 The scripts were run in this order, 4395 not among them, on a throwaway database, with 4387 installed and the notice
 queue filled by hand. 4385 went first. The notification rollback then refused, changing nothing,

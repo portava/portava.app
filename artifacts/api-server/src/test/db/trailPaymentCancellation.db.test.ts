@@ -1577,6 +1577,50 @@ describe("installing and removing 4395", { skip: !HAVE_DB }, () => {
     } finally { await w.close(); processor.close(); }
   });
 
+  async function captureWithPausedWithdrawal(w: World, worker: Worker) {
+    const trip = await w.newTrip();
+    const day = await w.day("Unsettled", { currency: "USD", hour: 1, budget: 9000, crew: ["ana", "ben"], trip });
+    const booking = await day.offer({ shares: { ana: 600, ben: 600 } });
+    await booking.share({ ana: 9000, ben: 9000 });
+    await booking.agree();
+    booking.confirm("unsettled");
+    const ids = { ana: await w.authorize(worker, booking, "ana"), ben: await w.authorize(worker, booking, "ben") };
+    const act = (who: "ana" | "ben", action: string) => worker.call("decide", booking.scope(who), { action, instruction: ids[who] });
+    assert.deepEqual(await act("ana", "place_hold"), { state: "held" });
+    assert.deepEqual(await act("ben", "place_hold"), { state: "held" });
+    assert.deepEqual(await act("ana", "capture"), { state: "captured" });
+    assert.deepEqual(await act("ben", "withdraw"), { error: "withdrawal_paused" });
+    return ids;
+  }
+
+  it("K45 a captured fare blocks only its payer's deletion until the operator closes the case", async () => {
+    const processor = openProcessor(), w = await paidChangeWorld({ processor: processor.provider });
+    try {
+      // The withdrawal suite starts at 4395. Upgrade only this disposable copy.
+      if (!await w.one("SELECT to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL")) {
+        for (const file of [
+          "4396_trip_invite_access", "4397_rescue_response_deletion_read", "4399_client_database_access",
+          "4400_push_accepted_unconfirmed", "4402_account_deletion_owner_rules", "4403_account_deletion_open_ends",
+        ]) await w.db.query(read(`../../migrations/${file}.sql`));
+      }
+      const worker = await w.worker();
+      const ids = await captureWithPausedWithdrawal(w, worker);
+      assert.deepEqual(await worker.call("operator", w.id.admin, ids.ben, "CASE-45"), { state: "canceled" });
+      const held = (payer: string) => w.one<boolean>("SELECT public.account_trail_payment_open($1)", [payer]);
+      assert.equal(await w.one("SELECT public.trail_fare_open_case($1)", [ids.ana]), true);
+      assert.equal(await held(w.id.ana), true);
+      assert.equal(await held(w.id.ben), false);
+      await w.db.query("INSERT INTO public.user_deletion_requests(user_id,status) VALUES ($1,'pending')", [w.id.ana]);
+      const claim = () => w.db.query(`UPDATE public.user_deletion_requests SET status='executing',
+        execution_token=gen_random_uuid(), execution_started_at=now(), execution_lease_expires_at=now()+interval '5 minutes'
+        WHERE user_id=$1`, [w.id.ana]);
+      await assert.rejects(claim(), /trail_payment_open/);
+      assert.deepEqual(await worker.call("closeCase", w.id.admin, ids.ana, "CASE-45"), { closed: true });
+      assert.equal(await held(w.id.ana), false);
+      assert.equal((await claim()).rowCount, 1);
+    } finally { await w.close(); processor.close(); }
+  });
+
   it("K43 4395 does not come off while a withdrawal is paused or a payment waits to be settled; afterwards it does, and what it kept is read again", async () => {
     const processor = openProcessor(), w = await paidChangeWorld({ processor: processor.provider });
     try {
@@ -1587,11 +1631,7 @@ describe("installing and removing 4395", { skip: !HAVE_DB }, () => {
         try { await assert.rejects(w.db.query(ROLLBACK), why); } finally { await w.db.query("ROLLBACK"); }
         assert.deepEqual([await functions(), await rows()], was);
       };
-      const trip = await w.newTrip(), day = await w.day("Unsettled", { currency: "USD", hour: 1, budget: 9000, crew: ["ana", "ben"], trip }), booking = await day.offer({ shares: { ana: 600, ben: 600 } });
-      await booking.share({ ana: 9000, ben: 9000 }); await booking.agree(); booking.confirm("unsettled");
-      const ids = { ana: await w.authorize(worker, booking, "ana"), ben: await w.authorize(worker, booking, "ben") };
-      const act = (who: "ana" | "ben", action: string) => worker.call("decide", booking.scope(who), { action, instruction: ids[who] });
-      assert.deepEqual([await act("ana", "place_hold"), await act("ben", "place_hold"), await act("ana", "capture"), await act("ben", "withdraw")], [{ state: "held" }, { state: "held" }, { state: "captured" }, { error: "withdrawal_paused" }]);
+      const ids = await captureWithPausedWithdrawal(w, worker);
       await refused(/4395 rollback: Unresolved Trail fare withdrawals: 1/);
       assert.match(await check(), /^Not ready: 1 /);
       assert.equal((await worker.call("closeCase", w.id.admin, ids.ana, "CASE-43")).error, "conflict", "not while he waits for it");

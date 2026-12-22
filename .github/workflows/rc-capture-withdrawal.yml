@@ -1,7 +1,7 @@
 # A confirmed withdrawal of a Trail payment against a claimed capture of it (4385), and
 # cancelling a payment and releasing its hold (4395): the revision before 4385, the
 # candidate, and the candidate's database with a real worker of that earlier revision.
-# Both migrations, their rollbacks and the order between them. One throwaway PostgreSQL cluster per run,
+# Includes the 4403 account deletion dependency and rollback order. One throwaway PostgreSQL cluster per run,
 # synthetic people and a synthetic card processor. No secrets, no shared database.
 # Evidence and method: docs/qualification/rc-capture-withdrawal/README.md
 name: Capture and withdrawal
@@ -18,11 +18,12 @@ on:
         default: '120'
         type: string
   push:
-    branches: ['claude/rc-capture-withdrawal', 'claude/rc-capture-decisions', 'claude/rc-capture-decisions-r2', 'claude/rc-trail-shared-fares', 'rumazi/master-v2-upgrade']
+    branches: ['claude/trail-duplicate-charge', 'claude/rc-capture-withdrawal', 'claude/rc-capture-decisions', 'claude/rc-capture-decisions-r2', 'claude/rc-trail-shared-fares', 'rumazi/master-v2-upgrade']
     paths:
       - '.github/workflows/rc-capture-withdrawal.yml'
       - 'artifacts/api-server/src/migrations/4385_*'
       - 'artifacts/api-server/src/migrations/4395_*'
+      - 'artifacts/api-server/src/migrations/4403_*'
       - 'artifacts/api-server/src/lib/capability/v2MigrationContracts.ts'
       - 'artifacts/api-server/src/lib/capability/v2SchemaCapability.ts'
       - 'artifacts/api-server/src/lib/masterRanking/wholeTrail.ts'
@@ -33,6 +34,7 @@ on:
       - 'artifacts/api-server/src/test/helpers/**'
       - 'db/rollback/*4385*'
       - 'db/rollback/*4395*'
+      - 'db/rollback/*4403*'
       - 'docs/qualification/rc-capture-withdrawal/*.sh'
       - 'docs/qualification/rc-capture-withdrawal/*.sql'
 
@@ -110,7 +112,7 @@ jobs:
               echo "$name"; psql -Xq -v ON_ERROR_STOP=1 "$PG/cancel_before" -f "$file"
             fi
           done 2>&1 | tee evidence/between.log
-      - name: The same for 4395, and the order of the two rollbacks
+      - name: Check 4395 and round-trip 4403, 4395 and 4385
         run: bash docs/qualification/rc-capture-withdrawal/roundtrip-4395.sh "$PG" "$GITHUB_WORKSPACE/evidence" cancel_before
       - name: After. Every case on the candidate
         run: |
