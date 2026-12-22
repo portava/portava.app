@@ -13,17 +13,9 @@ import { getServiceClient } from "./supabase";
 import {
   findExpiredActiveSessions,
   markMissed,
-  listContacts,
-  markContactNotified,
 } from "../services/safeReturn/SafeReturnService";
-import {
-  sendMissedCheckIn,
-  notifyTrustedCircle,
-  notifyHost,
-  notifyTripCrew, CHECKED_IN,
-  alertFellShort,
-  type AlertOutcome,
-} from "../services/safeReturn/SafeReturnNotificationService";
+import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationService";
+import { deliverMissedAlerts, resumeMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
 import { expireShareSettled } from "../services/safeReturn/SafeReturnLiveShareService";
 
 const logger = rootLogger.child({ job: "SafeReturnScheduler" });
@@ -88,6 +80,15 @@ export async function processExpiredSessions(client?: ReturnType<typeof getServi
     logger.error("processExpiredSessions: safe_return_enabled unreadable — escalating anyway rather than silently standing down");
   }
 
+  const flagTcAlerts = await isFlagEnabled(db, "safe_return_trusted_circle_alerts_enabled");
+  // A slow retry must not block the first alert for a newly expired timer.
+  await Promise.all([
+    resumeMissedAlerts(db, flagTcAlerts !== "off"),
+    escalateNewMisses(db, flagTcAlerts),
+  ]);
+}); }
+
+async function escalateNewMisses(db: NonNullable<ReturnType<typeof getServiceClient>>, flagTcAlerts: FlagState) {
   const expiredRead = await findExpiredActiveSessions(db);
   if (!expiredRead.ok) {
     // The old `expired.length === 0 → return` swallowed exactly this: a failed
@@ -104,8 +105,6 @@ export async function processExpiredSessions(client?: ReturnType<typeof getServi
 
   logger.info({ count: expired.length }, "processExpiredSessions: processing sessions");
 
-  const flagTcAlerts = await isFlagEnabled(db, "safe_return_trusted_circle_alerts_enabled");
-
   for (const session of expired) {
     try {
       const missedResult = await markMissed(db, session.id, session.userId);
@@ -119,36 +118,8 @@ export async function processExpiredSessions(client?: ReturnType<typeof getServi
       if (missedResult.outcome === "no_match") continue;
       const missed = missedResult.session;
 
-      const outcomes: Record<string, unknown> = {};
-      let incomplete = false;
-      const record = (name: string, o: AlertOutcome) => {
-        outcomes[name] = o;
-        if (alertFellShort(o)) incomplete = true;
-      };
-
-      record("traveller", await sendMissedCheckIn(db, missed));
-
-      // `unknown` does not cancel the alert, for the same reason as above.
-      if (missed.escalationLevel >= 1 && flagTcAlerts !== "off") {
-        const contactsRead = await listContacts(db, missed.id, missed.userId);
-        const contacts = contactsRead.ok ? contactsRead.value : [];
-        if (!contactsRead.ok) {
-          logger.error(
-            { reason: contactsRead.reason, sessionId: missed.id },
-            "processExpiredSessions: contacts unreadable — cannot say who should have been alerted",
-          );
-        }
-        const tcOutcome = await notifyTrustedCircle(db, missed, contacts, !contactsRead.ok); record("trustedCircle", tcOutcome);
-        const stamps = await Promise.all((tcOutcome.reason === CHECKED_IN.reason ? [] : contacts).map((c) => markContactNotified(db, c.id)));
-        if (stamps.some((r) => !r.ok)) {
-          logger.error({ sessionId: missed.id }, "processExpiredSessions: notified_at not stamped for every contact");
-        }
-      }
-
-      if (missed.escalationLevel >= 3) {
-        record("host", await notifyHost(db, missed));
-        record("crew", await notifyTripCrew(db, missed));
-      }
+      const outcomes = await deliverMissedAlerts(db, missed, flagTcAlerts !== "off");
+      const incomplete = Object.values(outcomes).some(alertFellShort);
 
       if (incomplete) {
         logger.error(
@@ -165,7 +136,7 @@ export async function processExpiredSessions(client?: ReturnType<typeof getServi
       logger.error({ err, sessionId: session.id }, "processExpiredSessions: error processing session — escalation incomplete");
     }
   }
-}); }
+}
 
 // ── Stale live-share expiry ───────────────────────────────────────────────────
 

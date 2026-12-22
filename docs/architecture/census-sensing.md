@@ -5122,7 +5122,7 @@ nor §20 examined, and it would also be wrong on the merits.
 scope: `` `${RETENTION_KEY_SEP}${estimate.subjectKey}` `` (line 735 of `store.ts` as it stood at `2387bc306`; §25 changed it).
 The subject is the ACCOUNT for all three fusable sources —
 `` `artifacts/api-server/src/lib/locateFriendsSession.ts:915#subjectKey: memberId,` ``,
-`` `artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:181#subjectKey: raw.userId,` ``,
+`` `artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:170#subjectKey: raw.userId,` ``,
 and `circlePresenceEstimate` uses `profile.userId` — across every session,
 trip and circle that person is in. `resolve` selects on linkage
 (`` `artifacts/api-server/src/presence/fusion/store.ts:808#if (hit.linkage !== "account_scoped") continue;` ``),
@@ -5198,7 +5198,7 @@ canonical intel evidence — account deletion, through `erase_intel_for_actor`
 — and the anonymous path's `purge_sensing_contributions_for_token()` has no
 route and no caller. So the reach runs inside the deletion, BEFORE the erase
 removes the observations the question is keyed on:
-`` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1302#{ name: "sensing_revocation_reach", subject: "sensing lineage reach — sessions resting on the erased evidence" },` ``,
+`` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1312#{ name: "sensing_revocation_reach", subject: "sensing lineage reach — sessions resting on the erased evidence" },` ``,
 through the service's one pager, calling
 `` `artifacts/api-server/src/services/accountDeletion/sensingRevocationReach.ts:141#export async function enumerateSensingRevocationReach(` ``,
 which is now `sessionRevocationReach`'s first non-test importer.
@@ -5325,7 +5325,7 @@ weaker one.
 |---|---|---|
 | `locate_friends_session` | `{ locate_session, sessionId }` — `ProjectMemberInput` gains `sessionId`; the session IS the consent. | `` `artifacts/api-server/src/lib/locateFriendsSession.ts:917#scope: locateSessionScope(sessionId),` `` |
 | `circle_presence` | `{ circle, "trip:<id>" \| "event:<id>" }` — `circlePresenceEstimate` and `shapePresence` take the context; both route call sites pass the one they already had. | `` `artifacts/api-server/src/lib/circleResponseShaper.ts:209#scope: circleConsentScope(context.type, context.id),` ``; `` `artifacts/api-server/src/presence/fusion/sources.ts:147#export function circleConsentScope(` `` |
-| `trip_crew_location_sessions` | `{ trip_crew, tripId }` — `admitCrewPresence` takes the trip; `getCrewMap` passes it. The per-viewer `allowed_member_ids` grant stays a CEILING, folded at admit. | `` `artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:183#scope: { kind: "trip_crew", id: tripId },` `` |
+| `trip_crew_location_sessions` | `{ trip_crew, tripId }` — `admitCrewPresence` takes the trip; `getCrewMap` passes it. The per-viewer `allowed_member_ids` grant stays a CEILING, folded at admit. | `` `artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:172#scope: { kind: "trip_crew", id: tripId },` `` |
 | `map_social_presence` | `{ map_public, kind }` — one per map kind. Source-scoped subjects are never fused, so this scope makes the claim well-formed and revocable rather than unlocking a cross-source read. | `` `artifacts/api-server/src/lib/mapAggregation.ts:561#scope: mapPublicScope(kind),` ``; `` `artifacts/api-server/src/presence/fusion/sources.ts:294#export function mapPublicScope(` `` |
 
 §16.2's count stands: four writers, all through `admit`, and a fifth admit
@@ -5344,7 +5344,7 @@ from the surface rather than from a test."* Plus §18.6's audience conjunct and
 |---|---|
 | a production consumer calls `resolve` | `fuseMemberView`, called by `readSessionForViewer` for every member of a Locate session: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1086#const fused = presenceFusion.resolve(memberId, "locate_friends_session", audience, nowMs);` ``; `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1488#return fuseMemberView(own, id, sessionId, { ceiling: sessionCeiling, scopes }, nowMs);` `` |
 | the surface's output is derived from the fused estimate | When the winner is another source, the `MemberView` is rendered FROM it — rung, §10 state, age, `live`, and a new `fusedFrom` field naming the source: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1118#fusedFrom: fused.source,` ``. When the winner is this session's own entry, the current projection answers, never the store's retained copy: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1088#if (fused.source === "locate_friends_session") {` ``. |
-| a test asserts the resolver is reached from the surface | `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:671#describe("E. readSessionForViewer fuses a Circle estimate only through Circle's own guard, per member"` `` — the first case reads through the real `readSessionForViewer` with a fake database and a fake guard and asserts `fusedFrom: "circle_presence"`; deleting the `fuseMemberView` call reds two cases (§25.4). |
+| a test asserts the resolver is reached from the surface | `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:672#describe("E. readSessionForViewer fuses a Circle estimate only through Circle's own guard, per member"` `` — the first case reads through the real `readSessionForViewer` with a fake database and a fake guard and asserts `fusedFrom: "circle_presence"`; deleting the `fuseMemberView` call reds two cases (§25.4). |
 | §18.6 — the viewer's rung | The audience ceiling is the SESSION's ceiling, folded with the estimate's own bound; both only tighten. |
 | §24.3 — the viewer's MEMBERSHIP in the other source's audience | The circle scope is granted PER MEMBER, PER READ, only when Circle's own `canViewCirclePresenceBatch` allows THIS viewer to see THAT member in THAT context — kill switch, both memberships, bans, blocks, global and per-context pause, consent version, visibility mode — AND the row it read admits through `circlePresenceEstimate` now: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1021#circlePresenceBatch: canViewCirclePresenceBatch,` ``; `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1058#return fresh === null ? null : circleConsentScope(circle.type, circle.id);` ``. A guard that throws or answers `unavailable` grants nobody anything: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1465#circleAccess = await deps.circlePresenceBatch(db, viewerId, otherIds, circle.type, circle.id);` ``. Gate (5) still governs: with the §24 policy unreadable the fused step is not taken at all: `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1461#const circle = zones === null ? null : circleContextOf(session);` ``. |
 
@@ -5354,7 +5354,7 @@ decision, unchanged). A pause handled by another server instance revokes THAT
 instance's copy and not this one's, and a copy lives up to 60 minutes. So the
 fused read does not trust a retained circle estimate: it re-derives from the
 row Circle's guard just read and admits it fresh under the scope, and a
-retained copy with no current row behind it is NOT served — `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:732#test("MULTI-PROCESS: a retained copy with no current row behind it is NOT served` ``.
+retained copy with no current row behind it is NOT served — `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:733#test("MULTI-PROCESS: a retained copy with no current row behind it is NOT served` ``.
 The in-store `revoke*` calls are defence in depth for the instance that
 handled the revocation. This is what makes the read correct across instances,
 and it is why "the store was revoked" is not the whole of §25.4's proof.
@@ -5387,7 +5387,7 @@ old and would have DOWNGRADED a live precise position to a coordinate-less
 
 The §24.3 scenario now resolves to the live sighting — `` `artifacts/api-server/src/test/presenceFusionStore.test.ts:231#test("one subject seen by two SAME-CLASS sources resolves to the CURRENT position` `` — and
 the case that ISOLATES rule 1 from rule 2 (a live `nearby` beating a stale
-`precise`, and losing to it while both are live) is `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:486#describe("D. how observations of different quality and freshness compete"` ``. Both were seen
+`precise`, and losing to it while both are live) is `` `artifacts/api-server/src/test/presenceFusionConsent.test.ts:487#describe("D. how observations of different quality and freshness compete"` ``. Both were seen
 red: deleting rule 1 reds 2 cases, deleting rule 2 reds 3.
 
 ### §25.4 Cross-audience denial and revocation — the proofs, and what turned them red
@@ -5410,11 +5410,11 @@ revoke is not a ban). The production points:
 | Consent ends when | Store half | Line |
 |---|---|---|
 | a member leaves a Locate session | `revokeSubjectInScope(user, {locate_session, session})` FIRST — before any row is read or written, even when the membership row is unreadable — and the count is returned. | `` `artifacts/api-server/src/lib/locateFriendsSession.ts:1541#const revokedEstimates = presenceFusion.revokeSubjectInScope(userId, locateSessionScope(sessionId));` `` |
-| a member stops a crew live share | `revokeSubjectInScope(user, {trip_crew, trip})` before the row is closed; count returned. | `` `artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:180#const revokedEstimates = presenceFusion.revokeSubjectInScope(userId, { kind: "trip_crew", id: tripId });` `` |
+| a member stops a crew live share | `revokeSubjectInScope(user, {trip_crew, trip})` before the row is closed; count returned. | `` `artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:181#const revokedEstimates = presenceFusion.revokeSubjectInScope(userId, { kind: "trip_crew", id: tripId });` `` |
 | a member pauses one Circle context / pauses all / the session-end pause | `revokeCirclePresence` / `revokeAllCirclePresence` — helpers on the shaper, one line per handler. | `` `artifacts/api-server/src/routes/circle.ts:1345#revokeCirclePresence(user.id, type, id);` ``; `` `artifacts/api-server/src/lib/circleResponseShaper.ts:65#export function revokeCirclePresence(` `` |
 | the sweep deletes an expired row, or a trip or event ends | per row / `revokeCircleContext` per ended context | `` `artifacts/api-server/src/routes/circle.ts:2275#for (const tid of endedTripIds) revokeCircleContext("trip", tid);` `` |
 | an admin disables a context, or engages the kill switch | `revokeCircleContext` / `revokeEveryCirclePresence` | `` `artifacts/api-server/src/routes/circle.ts:2186#if (enabled) revokeEveryCirclePresence();` `` |
-| an account is deleted | `revokeSubject(user)` — every source, every scope; logged, deliberately NOT a receipt count (one process's cache is not a durable deletion). | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1441#{ revokedPresenceEstimates: presenceFusion.revokeSubject(userId) },` `` |
+| an account is deleted | `revokeSubject(user)` — every source, every scope; logged, deliberately NOT a receipt count (one process's cache is not a durable deletion). | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1451#{ revokedPresenceEstimates: presenceFusion.revokeSubject(userId) },` `` |
 
 **Mutation results, measured on the suite of 45** (each mutation applied,
 run, and reverted; the file was diffed clean afterwards):
@@ -5580,7 +5580,7 @@ refuses any `%observation%` column on `sensing_anon_contributions`.
 | Without 3311 (production today) the writer retries WITHOUT the column and logs it once — provenance degrades to "unrecorded", projection does not stop | `` `artifacts/api-server/src/lib/intelProjection.ts:520#async function writeWithProvenanceFallback<T extends Record<string, unknown>>(` ``; `` `artifacts/api-server/src/lib/intelProjection.ts:531#      { event: "intel.projection.provenance_unavailable", what, err: firstError },` `` |
 | The reach finds EXACTLY the snapshots resting on the erased ids, and reports which granularity it used | `` `artifacts/api-server/src/services/accountDeletion/sensingRevocationReach.ts:218#            .overlaps("input_observation_ids", part)` ``; `` `artifacts/api-server/src/services/accountDeletion/sensingRevocationReach.ts:106#  provenance: "exact" | "subject";` `` |
 | After the erase, every affected (subject, zone) is RE-PROJECTED from the evidence that remains, through the real aggregator and writer; any row that still names an erased id is RETRACTED in place and a retraction version is appended saying why | `` `artifacts/api-server/src/services/accountDeletion/sensingErasureRecompute.ts:118#export async function recomputeSnapshotsAfterErasure(` ``; `` `artifacts/api-server/src/services/accountDeletion/sensingErasureRecompute.ts:189#      .update({ privacy_eligible: false, expires_at: nowIso, input_observation_ids: [] })` ``; `` `artifacts/api-server/src/services/accountDeletion/sensingErasureRecompute.ts:210#      privacy_reason: "input_erased",` `` |
-| The deletion runs it as its own step, after the erase, and warns if any retraction failed | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1384#    const recomputeOk = await step(steps, "recompute_intel_snapshots_after_erase", async () => {` `` |
+| The deletion runs it as its own step, after the erase, and warns if any retraction failed | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1394#    const recomputeOk = await step(steps, "recompute_intel_snapshots_after_erase", async () => {` `` |
 
 **The effect, verified end to end rather than counted.** The last describe of
 `` `artifacts/api-server/src/test/sensingErasureRecompute.test.ts:216#describe("END TO END — the real aggregator and writer, a real erasure, a verified effect", () => {` ``
@@ -5644,7 +5644,7 @@ sensor health — and empties the raw buffers the moment the window closes.
 `` `travel-buddy-standalone/src/services/sensing/__tests__/sensingCapture.test.ts:247#  test('no sentinel coordinate or accelerometer axis reaches `submit`', async () => {` ``
 pins that no coordinate and no axis reaches the transport; the nine features
 are pinned at `` `travel-buddy-standalone/src/services/sensing/__tests__/sensingCapture.test.ts:164#  test('a window of real samples is submitted as the nine named features', async () => {` ``.
-The loop is mounted for the app in `` `travel-buddy-standalone/app/_layout.tsx:253#    const handle = installSensingCapture();` ``,
+The loop is mounted for the app in `` `travel-buddy-standalone/app/_layout.tsx:254#    const handle = installSensingCapture();` ``,
 which starts nothing without an API base and valid consent and re-checks
 consent on every foreground.
 
@@ -5909,7 +5909,7 @@ session: closing it.
 | The column, NOT NULL, GIN-indexed; and the projector's watermark no longer retracts a session memory it never wrote | `` `artifacts/api-server/src/migrations/3314_memory_projection_claim_refs.sql:113#      AND subject_type IS DISTINCT FROM 'experience_session'` `` |
 | The deletion reach enumerates other people's memories resting on the account's evidence, by overlap, and says when the column is absent | `` `artifacts/api-server/src/services/accountDeletion/sensingRevocationReach.ts:283#            .overlaps("claim_refs", part)` ``; `` `artifacts/api-server/src/services/accountDeletion/sensingRevocationReach.ts:128#  memoryStore: "persisted" | "column_absent";` `` |
 | After the snapshot recompute, each reached memory is RETAINED and its refs to withdrawn snapshots are removed, with the change recorded in its provenance | `` `artifacts/api-server/src/services/accountDeletion/sensingErasureRecompute.ts:261#export async function pruneMemoryLineageAfterErasure(` `` |
-| The deletion runs it as its own step, after the recompute, and fails the step on any failure | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1397#    const lineageOk = await step(steps, "prune_memory_lineage_after_erase", async () => {` `` |
+| The deletion runs it as its own step, after the recompute, and fails the step on any failure | `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1407#    const lineageOk = await step(steps, "prune_memory_lineage_after_erase", async () => {` `` |
 
 **The effect, verified rather than counted.**
 `` `artifacts/api-server/src/test/accountDeletionSensingRevocationReach.test.ts:381#  it("AFTER the recompute, the reached memory is RETAINED and its references to WITHDRAWN snapshots are removed — its reference to a standing one is kept", async () => {` ``

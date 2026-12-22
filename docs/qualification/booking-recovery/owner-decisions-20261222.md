@@ -250,3 +250,75 @@ Use these interpretations for the follow-up tests. They describe intended behavi
 - Switching off coordinator permission withdraws consent immediately. Restoring permission requires a new review. The ten-minute pause applies only to temporary unavailability while consent remains valid.
 - Expire queued jobs with no trustworthy original enqueue time when installing the rule. A retry must preserve the original time. A new recovery request starts a new window.
 - Apply the same fifteen-minute limit to standalone and paired Buddy and Roam recoveries. Exercise the exact deadline, retries and installation over existing jobs in both modes. Preserve reconciliation evidence for charges already in flight.
+
+## Coordinator changes end the members' approvals
+
+The owner's wording for fresh approval (2026-12-22): the booker handing over again is enough, and member approvals are kept, unless membership, coordinator identity, permissions, responsibilities or material booking terms changed. Affected members then approve again. The rehearsal ended only the booker's handover when the coordinator changed. The members' stored approvals stayed, so a booker could hand over to a different coordinator without asking them. This corrects answer A and section Q above, which describe the approvals as kept.
+
+| What happens to `roam_trip_coordinators` | Members' approvals on unsent reviews of that trip |
+|---|---|
+| Another person becomes the coordinator | End |
+| The row is removed, also when it is put back unchanged | End |
+| The permission is ended or shortened while it is in force, also when it is given back in full | End |
+| The same coordinator is renewed, before or after the permission ran out | Kept; the booker hands over again |
+| A queued job runs out, or is closed at installation | Kept; the booker hands over again |
+| The request was already sent, or the party is admitted | Untouched |
+
+"Unsent" includes a review the booker had not handed over yet. The review's `roster_revision` moves too, so a handover prepared before the change is refused.
+
+Where: `roam_end_removed_permission` in `bookingRoamExpiryRehearsal.sql` for standalone reviews, `trail_pair_revoke` in `bookingPairedExpiryRehearsal.sql` for paired ones. The paired layer has to be installed for paired reviews to be covered. No function was added, so `bookingRecoveryRollbackProposal.sql` is unchanged and still removes the standalone rule.
+
+Tests: six new ones in `bookingRoamExpiryRehearsal.db.test.ts`, one in `trailRetiredReplacement.db.test.ts`. The existing test of a permission removed and restored exactly as it was now requires every member's new approval; it used to accept the booker's handover alone. Before the SQL changed, that test, four of the six and the paired one failed on the approvals still standing. The other two pin what must be kept.
+
+Local PostgreSQL 17.11 with PostGIS, disposable copies, 873 of 875 migrations from 2093 (3982 needs `vector`, 4026 needs `pg_cron`): 265 tests in 19 files, all passed, none skipped. PostgreSQL 16 was not run locally, because this machine has no PostGIS for it. Nothing is installed on a shared database.
+
+### Approval cycles: telling the members, and refusing late approvals
+
+A second layer sits on top of the two rehearsals: `bookingCoordinatorCycleProposal.sql`, with its own `bookingCoordinatorCycleRollbackProposal.sql`. Like them it has no migration number and is loaded only into disposable databases. The route and app changes are ordinary code, and do nothing new until the database reports a cycle.
+
+- **Cycle.** The first coordinator change gives each unsent review of the trip an approval cycle, and every later change replaces it in the same transaction that ends the approvals. It moves even when nobody had approved, because an approval may be waiting at that moment. `roster_revision` could not be used: it also moves when a member revokes or the booker withdraws.
+- **Coordinator shown.** Each approval is stored with the coordinator the member was shown, or none. A coordinator can appear without a change of person: an expired permission is extended, or a block that hid them is removed. Whoever approved while shown nobody then approves again. Those who approved that same coordinator keep their approval, so a renewal still costs them nothing. An extension settles this at once, a removed block at the next read or handover, and the handover checks it again under the permission's lock. The independent review of 2026-12-22 found this gap. A request that was already sent keeps its approvals and can be handed to a new coordinator.
+- **Late approvals.** The app sends back what the member was shown, as one value for the cycle and the coordinator. An approval that names an earlier one, or none after a change, answers `coordinator_changed` and stores nothing. It is checked under the review's lock, the lock the change needs, so the order of arrival does not matter.
+- **Reviews proposed during a change.** A proposal is refused while a change of that trip is open, and a change waits for an open proposal. No review can appear that the change did not see.
+- **Appointments.** Appointing a coordinator now ends approvals given while the trip had none. This closes the earlier "First coordinator" gap. The owner confirmed on 2026-12-22 that it applies to a trip's first coordinator too.
+- **Notice.** Every member whose approval ended gets one row in the app's notification list (`roam.approval_ended`), which opens the trip. It names no person. It follows the member's in-app settings, is dismissed when they approve again or the review is replaced or retired, or its stop is removed or edited, and is not sent for a deleted trip.
+- **Screen.** For a request not yet sent, each member sees who the coordinator is and until when, or that there is none, and why their approval ended. A coordinator who has a block with anybody in the party is shown as none, which is how `roam_coordinate` already treats them.
+- **Handover.** `/trips/roam/:id/dispatch` repeats a handover once after PostgreSQL cancels it for a deadlock (`40P01`), as withdrawals already did.
+
+### Concurrent changes and handovers
+
+A change locks the permission and then the reviews. A handover locks them the other way round, so the two can block each other and PostgreSQL cancels one. The tests force both outcomes:
+
+| Cancelled | What is left | Asked again |
+|---|---|---|
+| The handover | No job and no delegation; the change is complete | Refused with `party_review_required` until every member approves the new coordinator |
+| The coordinator change | The former coordinator, the approvals and the handover all stand; nobody was told anything | Ends the approvals and the job, and sends one notice each |
+| A worker's dispatch | No request | The job closes as `needs_review`; nothing is sent |
+
+An eight-second run with two members, two handover sessions and one operator on a single review made about 210 to 235 changes and 145 to 175 deadlocks per run. Every approval left standing had been given in the current cycle, and only the current coordinator had a live job. That is far more contention than a real trip sees. It is not a load test of the whole service.
+
+### Tests
+
+- `bookingCoordinatorCycle.db.test.ts`: 29 tests. Eleven were added for the review's findings: an extended permission, a removed block, a sent request, a late approval, an older app, and notices whose review is gone. The rollback test also covers approvals that stand at installation. Four deliberately broken copies of the SQL (no cycle check, no proposal lock, no rule for appointments, no second look at the handover) each failed it.
+- `roamMyWithdrawalsRoute.test.ts`: three new ones, for the repeated handover and for the cycle reaching the owner.
+- `roamJourney.component.test.tsx`: five new ones, for the coordinator, the reason, the cycle sent back, an older server and the late approval's message.
+- The author reported 295 passing tests across 21 files on PostgreSQL 17.11 for the proposal. The combined rehearsal still needs GitHub database evidence.
+
+`bookingRecoveryRollbackProposal.sql` is unchanged. The new layer's rollback has to run before it. It restores the functions below it exactly, and gives no ended approval back.
+
+### Still open for this rule
+
+- **App before database.** An app version that does not send the cycle cannot approve a review after its coordinator changed: it is refused each time until it is updated. Release the API and the app first, and install the layer once older versions are out of use or the block is accepted.
+- **No API rollback past the cycle.** Once the layer is installed, the API must not go back to `389aad9e6` or any version without the `cycle` field. Its strict schema answers 400, so nobody with the new app could approve any unsent review. Roll the layer back first, then the API.
+- **Older apps.** The owner's rule holds for them: every change to another coordinator gives the review a cycle, and an approval without a value is then refused. So is one that arrives after an expired permission was extended for the same person. One case is left: a block hid the coordinator and is removed before any cycle exists. An approval without a value that arrives afterwards is stored as given for that person, although the older app shows nobody.
+- **A notice can outlive its review in other ways.** It also stays when a member leaves the trip, the trip is archived, the outing closes, or the stop's status or visibility changes without a new version. The trip then shows nothing to approve.
+- **Account deletion.** `roam_approvals_shown` (`person`, `coordinator`) and `roam_approval_cycles` (`ended_members`) keep the ids of accounts that were deleted, until their review is deleted. The owner decided on 2026-12-22 that a deleted person's id is removed from these records, and from the member and approval lists of each Roam request (`roam_trip_links.people` and `consented`). The steps, in one transaction: take the person out of `consented`, delete their `person` row, set `coordinator` to NULL, and take them out of `ended_members` while keeping the row and its cycle. The order matters, because an approval without a row is not checked against the coordinator. The draft's test runs these steps by hand and does not cover `people`. Still to do: the rulings in `leftoverIds.ts` once the tables have a migration number, and a test of the deletion service itself.
+- **Whoever changes a coordinator has to retry.** No code in this repository writes `roam_trip_coordinators`. A cancelled change leaves the former coordinator in place, so the operator's procedure has to check for `40P01` and repeat it.
+- **Approvals are not repeated automatically.** A member's approval can also be cancelled by a deadlock. An existing test requires that approvals are never sent twice by the server, so the member is told the result is not known and confirms again.
+- **In the app's list only.** There is no push, and a member whose account row is locked at that moment gets no notice. The trip screen explains it either way.
+- **Changes before installation.** Approvals that stand at installation, or at a reinstallation, are taken as given for the coordinator visible at that moment, or for none. A coordinator changed before then is not detected.
+- **Drain before installing.** Stop the Roam API, the workers and trip edits first, for the installation and for the rollback. A first approval in flight during the installation, on a review whose coordinator has expired, would be stored without a record of who was shown, and would later count for whoever appears. The installation also locks reviews before stops and recorded endings, the opposite of a withdrawal or a stop deletion, so one side could be cancelled with `40P01`. Nothing wrong is stored then; repeat the cancelled step.
+- **One refusal too many.** After an expired permission is extended for the same person, a member whose screen already showed that person is told once that the coordinator changed. A refresh clears it. This errs on the safe side and is accepted.
+- **Installation order.** This layer goes on after both rehearsals. Installed before the paired one, it would leave paired reviews without a cycle or a notice.
+- **Buddy side.** Switching off the Buddy contract ends the pair but keeps the Roam approvals, because the members approved the Roam coordinator, not the Buddy contract.
+- The rehearsal requires `bookingCoordinatorCycle.db.test.ts` in the database runner and the registration check. The runner discovers every database suite and rejects skipped tests.

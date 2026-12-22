@@ -3136,7 +3136,7 @@ mutes (`artifacts/api-server/src/compass/CompassNotificationEngine.ts:818#const 
 outcomes (`artifacts/api-server/src/compass/CompassNotificationEngine.ts:235#const OUTCOME_OF_ROUTE`). A preference read that failed is `readFailed`
 (`artifacts/api-server/src/compass/CompassNotificationEngine.ts:343#readFailed`) and reaches the engine as `available: null`, never as "available".
 `WALL` keeps the row in-app and suppresses the push with the reason on the log line
-(`artifacts/api-server/src/services/notifications/NotificationRouter.ts:259#decision.outcome === "wall"`). `artifacts/api-server/src/test/compassNotificationAttention.test.ts:21#Mutation`:
+(`artifacts/api-server/src/services/notifications/NotificationRouter.ts:264#decision.outcome === "wall"`). `artifacts/api-server/src/test/compassNotificationAttention.test.ts:21#Mutation`:
 21 cases; M1–M5 (engine bypassed, budget ignored, safety not overriding, expired window still
 notifying, unavailable read as available) each red. **Moves N → C.**
 
@@ -3745,7 +3745,7 @@ gates; **Recent nudges** lists it, and **Check now** runs a check on demand.
   the app called it. `travel-buddy-standalone/src/features/live/useSenseAutoCheck.ts:38#export function useSenseAutoCheck(`
   asks on sign-in, on return to the foreground (≥ 10 min apart) and when the resolved location moves to
   another ~1 km cell or city (≥ 2 min apart); it is mounted beside the geofence monitor
-  (`travel-buddy-standalone/app/(tabs)/_layout.tsx:380#useGeofenceMonitor(); useSenseAutoCheck(`).
+  (`travel-buddy-standalone/app/(tabs)/_layout.tsx:395#useGeofenceMonitor(); useSenseAutoCheck(`).
 - `travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:42#export function SenseNudgesPanel(` in the Sense section
   (`travel-buddy-standalone/app/compass-preferences.tsx:242#<SenseNudgesPanel />`): **Check now** says what was
   delivered and held back and why — never "nothing to nudge you about" — and **Recent nudges** opens

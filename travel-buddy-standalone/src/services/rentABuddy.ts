@@ -5,6 +5,7 @@
  * Pattern: same as tripCrewLocation.ts / hiddenGems.ts —
  * EXPO_PUBLIC_API_BASE_URL + Supabase Bearer token via authHeaders().
  */
+import { bookingFailureCode } from './rentABuddyBookingErrors.ts';
 import { freshToken } from './adminApi.ts';
 import { cityCoordSpread } from '../lib/cityCoords.ts';
 import type { BuddyCancelledPayment, BuddyMoneyBack } from '../lib/buddyCancelledPayment.ts';
@@ -304,7 +305,7 @@ async function apiFetch<T>(
     }); } catch (error) { return {ok:false,error:error instanceof Error?error.message:"network_error",...(includeTransportStatus?{transportFailed:true}:{})}; }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, ...(includeTransportStatus?{httpStatus:res.status}:{}), error: (body as any)?.error ?? `HTTP ${res.status}`, ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}), ...(typeof (body as any)?.reportStored === 'boolean' ? { reportStored: (body as any).reportStored as boolean } : {}) };
+      return { ok: false, ...(includeTransportStatus?{httpStatus:res.status}:{}), error: bookingFailureCode(body, res.status), ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}), ...(typeof (body as any)?.reportStored === 'boolean' ? { reportStored: (body as any).reportStored as boolean } : {}) };
     }
     try { return { ok: true, data: await res.json() as T }; }
     catch { return { ok: false, error: 'network_error', ...(includeTransportStatus?{transportFailed:true}:{}) }; } // accepted, but the reply was cut short

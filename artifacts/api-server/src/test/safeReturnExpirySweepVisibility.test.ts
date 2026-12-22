@@ -122,3 +122,81 @@ describe("recovering committed Safe Return start events", () => {
     assert.equal(await publishSafeReturnStarts(lost as any), null);
   });
 });
+
+import { resumeMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
+import { NotificationService } from "../services/notifications/NotificationService.js";
+
+describe("recovering committed missed check-ins", () => {
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  type Row = Record<string, any>;
+  function fixture() {
+    const stamp = new Date(now).toISOString();
+    const jobs: Row[] = [{ session_id: "session", audience: "traveller", missed_at: stamp, attempt: 0, retry_at: stamp }];
+    const sessions: Row[] = [{ id: "session", user_id: "owner", status: "missed", last_prompt_at: stamp }];
+    const notices: Row[] = [];
+    const tables: Record<string, Row[]> = { safe_return_pending_alerts: jobs, safe_return_sessions: sessions, notifications: notices };
+    const db = { from(name: string) {
+      const rows = tables[name];
+      const matches: ((r:Row)=>boolean)[] = [];
+      let patch: Row | undefined, remove = false;
+      function run() {
+        const found = rows.filter(r=>matches.every(f=>f(r)));
+        if (patch) for (const row of found) Object.assign(row, patch);
+        if (remove) for (const row of found) rows.splice(rows.indexOf(row),1);
+        return found.map(r=>({...r}));
+      }
+      const q = {
+        select: () => q, order: () => q, limit: () => q,
+        eq(k:string,v:unknown) { matches.push(r=>r[k]===v); return q; },
+        lte(k:string,v:string) { matches.push(r=>r[k]<=v); return q; },
+        update(v:Row) { patch=v; return q; },
+        delete() { remove=true; return q; },
+        async maybeSingle() { return {data:run()[0]??null,error:null}; },
+        then(resolve:(v:unknown)=>void) { resolve({data:run(),error:null}); },
+      };
+      return q;
+    }};
+    return { jobs, sessions, notices, db: db as never };
+  }
+
+  it("retries an unconfirmed write after the lease and recognizes a stored notice despite a lost reply", async t => {
+    const {db,jobs,notices} = fixture();
+    const ids: string[] = [];
+    t.mock.method(NotificationService.prototype, "create", async (input: Row) => {
+      ids.push(input.idempotentId);
+      if (ids.length === 2) notices.push({ id: input.idempotentId, user_id: input.userId, source_id: input.sourceId,
+        source_type: input.sourceType, event_type: input.eventType });
+      return null;
+    });
+    await Promise.all([resumeMissedAlerts(db,true,now),resumeMissedAlerts(db,true,now)]);
+    assert.equal(ids.length,1);
+    assert.ok(ids[0]);
+    assert.equal(jobs.length,1);
+    await resumeMissedAlerts(db,true,now+59999);
+    assert.equal(ids.length,1);
+    await resumeMissedAlerts(db,true,now+60000);
+    assert.deepEqual(ids,[ids[0],ids[0]]);
+    assert.equal(notices.length,1);
+    assert.equal(jobs.length,0);
+  });
+
+  it("does not send when the timer closed or a later miss replaced it", async t => {
+    const create = t.mock.method(NotificationService.prototype,"create",async()=>null);
+    for (const patch of [{status:"safe"},{status:"cancelled"},{status:"active"},{last_prompt_at:new Date(now+1).toISOString()}]) {
+      const {db,sessions} = fixture();
+      Object.assign(sessions[0],patch);
+      await resumeMissedAlerts(db,true,now);
+    }
+    assert.equal(create.mock.callCount(),0);
+  });
+
+  it("separates a new miss of the same timer from the previous alert", async t => {
+    const {db,jobs,sessions} = fixture();
+    const ids:string[] = [];
+    t.mock.method(NotificationService.prototype,"create",async (input:Row)=>{ids.push(input.idempotentId);return null;});
+    await resumeMissedAlerts(db,true,now);
+    jobs[0].missed_at = sessions[0].last_prompt_at = new Date(now+60000).toISOString();
+    await resumeMissedAlerts(db,true,now+60000);
+    assert.equal(new Set(ids).size,2);
+  });
+});

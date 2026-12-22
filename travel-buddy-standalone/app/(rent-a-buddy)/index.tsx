@@ -1,9 +1,10 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
+  Platform,
   View, Text, TextInput, Pressable, ScrollView, StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft, Search, MapPin, Users, Shield, ChevronRight,
   ChevronDown, ChevronUp, Star, Plane, ShoppingBag,
@@ -14,11 +15,15 @@ import {
   TravelSectionHeader, HorizontalScrollStrip,
 } from '../../src/components/primitives';
 import { Stamp } from '../../src/components/ui';
-import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard';
+import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusScope } from '../../src/components/interaction/MenuFocusScope';
 import { searchBuddies, getLaunchStatus, getAvailableNow, type BuddyProfile, type LaunchStatusResponse } from '../../src/services/rentABuddy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { OfflineMeetingCard } from '../../src/components/rentBuddy/OfflineMeetingCard';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
+import { afterWindowReturns } from '../../src/hooks/androidWindowReturn.ts';
+import { useIsOnScreen } from '../../src/hooks/useIsOnScreen.ts';
+import { holdAnnouncements, holdForWindowReturn } from '../../src/components/interaction/menuAnnouncements.ts';
+import { moveAccessibilityFocusTo } from '../../src/platform/input-assistance/components/a11yFocus.ts';
 import type { Place } from '../../src/lib/location/placeTypes';
 
 const CATEGORIES = [
@@ -283,6 +288,21 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
     }
   }, [city, loadTopBuddies]);
 
+  // Blocking a Buddy replaces their profile with this screen as its sheet closes. iOS moves
+  // the cursor to a new screen itself; Android leaves it on an unnamed view.
+  const { afterBlock } = useLocalSearchParams<{ afterBlock?: string }>();
+  const back = useRef<View>(null);
+  const savedRow = useRef<View>(null);
+  const onScreen = useIsOnScreen();
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !afterBlock) return;
+    return afterWindowReturns(() => {
+      if (!onScreen()) return;
+      holdAnnouncements();
+      moveAccessibilityFocusTo(back.current);
+    }, holdForWindowReturn);
+  }, [afterBlock, onScreen]);
+
   return (
     <ScrollView
       style={styles.page}
@@ -291,7 +311,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
     >
       {/* Back nav */}
       <View style={[styles.backRow, { paddingTop: insets.top + 8 }]}>
-        {tabBottomInset === undefined && <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)} hitSlop={8} style={{ padding: 4 }}>
+        {tabBottomInset === undefined && <Pressable ref={back} accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)} hitSlop={8} style={{ padding: 4 }}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>}
       </View>
@@ -371,20 +391,16 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.md }}
         >
-          {availableNow.map(b => (
-            <Pressable
+          <MenuFocusScope order={availableNow.map(b => b.id)} fallback={savedRow}>{availableNow.map(b => (
+            <BuddyCard
               key={b.id}
-              style={{ width: 140 }}
-              onPress={() => router.push(`/(rent-a-buddy)/buddy/${b.id}` as any)}
-            >
-              <BuddyCard
-                buddy={b}
-                compact
-                availableNow
-                onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
-              />
-            </Pressable>
-          ))}
+              width={140}
+              buddy={b}
+              compact
+              availableNow
+              onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
+            />
+          ))}</MenuFocusScope>
         </ScrollView>
       ) : suggestedCityBuddies.length > 0 && suggestedCity ? (
         // Viewer's city is live but empty — show real buddies from the nearest
@@ -402,20 +418,16 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.md }}
           >
-            {suggestedCityBuddies.map(b => (
-              <Pressable
+            <MenuFocusScope order={suggestedCityBuddies.map(b => b.id)} fallback={savedRow}>{suggestedCityBuddies.map(b => (
+              <BuddyCard
                 key={b.id}
-                style={{ width: 140 }}
-                onPress={() => router.push(`/(rent-a-buddy)/buddy/${b.id}` as any)}
-              >
-                <BuddyCard
-                  buddy={b}
-                  compact
-                  availableNow
-                  onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
-                />
-              </Pressable>
-            ))}
+                width={140}
+                buddy={b}
+                compact
+                availableNow
+                onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
+              />
+            ))}</MenuFocusScope>
           </ScrollView>
           <Pressable
             style={{ paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.sm }}
@@ -452,6 +464,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
 
       {/* Saved Buddies */}
       <Pressable
+        ref={savedRow} accessibilityRole="button"
         style={styles.savedRow}
         onPress={() => router.push('/(rent-a-buddy)/saved' as any)}
       >
@@ -472,13 +485,13 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
             {loadingTop ? (
               <><BuddyCardSkeleton /><BuddyCardSkeleton /></>
             ) : topBuddies.length > 0 ? (
-              topBuddies.map(b => (
+              <MenuFocusScope order={topBuddies.map(b => b.id)} fallback={savedRow}>{topBuddies.map(b => (
                 <BuddyCard
                   key={b.id}
                   buddy={b}
                   onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
                 />
-              ))
+              ))}</MenuFocusScope>
             ) : (
               <View style={styles.noCity}>
                 <Text style={styles.noCityText}>No verified Buddies in {city} yet.</Text>

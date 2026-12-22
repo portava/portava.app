@@ -42,8 +42,9 @@ Three numbers carry the weight:
   platform.
 - **Everything in `09` sections 3–10 is design: no migration, no table, no route, no flag** (`09`
   §11). There is no `wallet` table anywhere in the tree, and `rent_buddy_payouts` has no INSERT
-  anywhere in the repository (verified: `routes/rentABuddySpec.ts:2170`, `:2208` are the only two
-  references outside dispositions and hashes, and both are UPDATEs).
+  in the admin hold and release handlers. Both update existing rows
+  (`routes/rentABuddySpec.ts:2472#status: "on_hold"` and
+  `routes/rentABuddySpec.ts:2521#status: "released"`).
 
 **The distinguishing fact is never the row count.** An empty `creator_activity_scores`, an empty
 `rent_buddy_payouts` and an empty `feature_flags` row all look identical from outside to a working
@@ -146,10 +147,10 @@ Every row was re-verified at this commit. **Severity is about what is wrong now,
 written; verified 2026-09-22 — `08` §2.3's correction carries the measurement and the one resolver
 (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:292#export async function resolveFeeSchedule(`). The severity and the
 R/C column are NOT re-scored here: that is a re-measurement of this register, not a citation repair.** |
-| **M2** | **`rent_buddy_payouts` has no INSERT anywhere in the repository.** The only two references in `src/` are UPDATEs — hold (`routes/rentABuddySpec.ts:2170`) and release (`:2208`). The table can only ever be empty; two admin routes operate on rows no code creates. | **S2** | C | `09` §1.4 |
+| **M2** | The admin routes hold (`routes/rentABuddySpec.ts:2472#status: "on_hold"`) or release (`routes/rentABuddySpec.ts:2521#status: "released"`) an existing payout. A separate read checks failed updates (`routes/rentABuddySpec.ts:2424#async function sendPayoutCasFailure`). These handlers cannot originate payouts. | **S2** | C | `09` §1.4 |
 | **M3** | **Payout transitions are unguarded.** Both are a bare `.update({ status: … }).eq("id", payoutId)` with no predicate on the current status, so releasing an already-released or held-under-investigation payout succeeds silently. | **S2** | R | `routes/rentABuddySpec.ts:2169-2178`, `:2207-2215` |
 | **M4** | **The traveller service fee is structurally always zero.** The ledger reads `traveler_service_fee_usd` (`lib/rentBuddyEarningsLedger.ts:68`); both seeds populate only `traveler_service_fee_pct`; **no code anywhere reads `_pct`** — the only non-type references are the admin write (`routes/rentABuddyMarketplace.ts:2645`) and the admin screen (`travel-buddy-standalone/app/(rent-a-buddy)/admin/fee-rules.tsx:73`). The 5 % in the seed is a number nothing can act on. | **S2** | R (mismatch) / C (charging) | `08` §2.4 |
-| **M5** | **The ledger records money as collected that was never collected.** `in_app_amount_collected: Number(booking.deposit_usd ?? 0)` (`lib/rentBuddyEarningsLedger.ts:96`), and for `payment_mode = 'full_in_app'` `deposit_usd` **is** the whole total (`routes/rentABuddy.ts:1594`). So a full-in-app booking books its entire value as in-app collected at the moment of booking, while `pay-full` returns 503. | **S1** | R | `09` §1.3.1 |
+| **M5** | Historical collection error. A prepaid booking assigns the whole total to the in-app share (`services/rentBuddy/PricingService.ts:214#depositUsd: total`). The ledger previously treated this amount as collected. See the repair history in §1.3.1 of the payment architecture. | **S1** | R | `09` §1.3.1 |
 | **M6** | **The ledger never settles.** `is_estimated: true` and `cash_balance_confirmed: false` are written at creation (`lib/rentBuddyEarningsLedger.ts:98-99`) and `createEarningsLedgerEntry` is the only writer in the tree; the flag the read path branches on (`routes/rentABuddyMarketplace.ts:2281`) can therefore never be false. | **S2** | R | `09` §1.3.2 |
 | **M7** | **Earnings aggregates are summed in JavaScript over an unpaginated select.** `routes/rentABuddy.ts:6251-6290` and `routes/rentABuddyMarketplace.ts:2136-2183` pull booking rows and sum them with no pagination; PostgREST's default row cap silently truncates the sum for any buddy past it. | **S1** | R | `09` §1.3.4 |
 | **M8** | **A second tip overwrites the first.** The tip path performs three unrelated writes with no transaction — an upsert into `rent_buddy_tips` keyed on `booking_id` that **replaces** rather than accumulates, plus two explicitly best-effort UPDATEs. | **S1** | R | `routes/rentABuddyMarketplace.ts:1878-1899`; `09` §1.3 |

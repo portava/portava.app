@@ -82,7 +82,7 @@ export interface SafeReturnContact {
 
 // ── Mapper ────────────────────────────────────────────────────────────────────
 
-function mapSession(r: any): SafeReturnSession {
+export function mapSession(r: any): SafeReturnSession {
   return {
     id:                       r.id,
     userId:                   r.user_id,
@@ -371,11 +371,11 @@ async function checkSetupReceipt(db: SupabaseClient, sessionId: string, userId: 
   if (error) throw error;
   if (data?.metadata?.contactsSaved !== review.contacts.length ||
       data.metadata.contactsRequested !== review.contacts.length) return false;
-  const contacts = await db.from("safe_return_contacts").select("id, can_receive_live_location").eq("session_id", sessionId);
+  const contacts = await db.from("safe_return_contacts").select("id, contact_user_id, contact_method, can_receive_live_location").eq("session_id", sessionId);
   if (contacts.error) throw contacts.error;
   const expected = new Map(review.contacts.map(c => [c.id, c.canReceiveLiveLocation]));
   return expected.size === review.contacts.length && contacts.data?.length === expected.size &&
-    contacts.data.every(c => expected.has(c.id) && expected.get(c.id) === c.can_receive_live_location);
+    contacts.data.every(c => c.contact_method === "in_app" && !!c.contact_user_id && expected.has(c.id) && expected.get(c.id) === c.can_receive_live_location);
 }
 
 /** Start the timer (status pending → active, sets timer_start_at). The deadline never moves. */
@@ -388,6 +388,14 @@ export async function startSession(
 ): Promise<SafeReturnStart> {
   try {
     if (review && !await checkSetupReceipt(db, sessionId, userId, review)) return { outcome: "no_match" };
+    if (!review) {
+      // Older clients can still start a pending timer without a review receipt.
+      // A stored phone number or email has no delivery path for missed check-ins.
+      const recipients = await db.from("safe_return_contacts").select("contact_user_id, contact_method").eq("session_id", sessionId);
+      if (recipients.error) throw recipients.error;
+      if (!Array.isArray(recipients.data)) return { outcome: "unavailable", reason: "Recipient list unavailable" };
+      if (recipients.data.some(c => c.contact_method !== "in_app" || !c.contact_user_id)) return { outcome: "no_match" };
+    }
     const now = new Date(Date.now()).toISOString();
     // The API checks Trips and plan permissions. The reviewed writer must
     // still see those exact sources and contacts when the timer changes.

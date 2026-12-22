@@ -148,6 +148,12 @@ export function TripRoamPanel({
   function travelerName(id: string) {
     return id === viewer ? "You" : members.find((m) => m.id === id)?.name ?? "Traveler";
   }
+  function coordinatorName(c: { id: string; handle: string | null }) {
+    if (c.id === viewer) return "You";
+    const name = members.find((m) => m.id === c.id)?.name;
+    if (name) return c.handle ? `${name} (@${c.handle})` : name;
+    return c.handle ? `@${c.handle}` : "someone whose name isn’t available";
+  }
   function propose(c: TripOutingChoice, previous?: string) {
     if (pending.current || !isCurrent()) return;
     const command = {
@@ -289,6 +295,21 @@ export function TripRoamPanel({
           {["approved", "expired"].includes(l.currentState ?? "") && (
             <HoldNotice {...withdrawalHold(l)} />
           )}
+          {!l.receipt && canReview(l) && l.coordinator !== undefined && (
+            <Text>
+              {l.coordinator
+                ? `Coordinator: ${coordinatorName(l.coordinator)}. They can request places once everyone has confirmed and the booker hands over, until ${new Date(l.coordinator.expiresAt).toLocaleString()}.`
+                : "This trip has no coordinator who can request places right now."}
+            </Text>
+          )}
+          {!!l.approvalEndedAt && (
+            <Text accessibilityRole="alert">
+              Your earlier approval ended because the trip’s coordinator, or
+              their permission, changed. Approvals are given for one
+              coordinator arrangement and don’t carry over. Confirm again if
+              you still want to join.
+            </Text>
+          )}
           {canReview(l) && l.currentState !== "checked_in" &&
             (!l.myConsent || l.checkpoint !== l.reviewedCheckpoint) && (
               <Button
@@ -299,6 +320,7 @@ export function TripRoamPanel({
                     tripPartyAction(l.id, {
                       action: "consent",
                       checkpoint: l.checkpoint,
+                      ...(l.approvalCycle ? { cycle: l.approvalCycle } : {}),
                     }),
                   )
                 }

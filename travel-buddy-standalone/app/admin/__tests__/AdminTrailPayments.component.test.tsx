@@ -1,0 +1,106 @@
+/** Trail payments that somebody has to settle: why each is listed, asking to cancel one, and closing the case of a paid one. */
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+// NOTE: intentional stub — expo-router's real module needs a navigator.
+jest.mock('expo-router', () => ({
+  useFocusEffect: (fn: () => void) => require('react').useEffect(fn, [fn]), router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
+}));
+// NOTE: the real admin gate and request services run against an observed synthetic session.
+jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
+jest.mock('../../../src/services/apiToken.ts', () => ({ ...jest.requireActual('../../../src/services/apiToken.ts'), freshToken: () => mockToken() }));
+jest.mock('../../../src/context/SessionContext.tsx', () => ({ ...jest.requireActual('../../../src/context/SessionContext.tsx'), useSession: () => mockContext }));
+
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+import AdminTrailPaymentsScreen from '../trail-payments';
+
+const operator = { isAuthed: true, roleLoaded: true, loading: false, role: 'admin', userId: 'operator-A' };
+let mockContext: typeof operator = operator;
+const mockToken = async () => observedOwnerAccessToken('operator-A', 'initial');
+const uid = (n: number) => 'af000000-0000-4000-8000-' + String(n).padStart(12, '0');
+const started = { instruction: uid(1), trip: uid(2), request: uid(3), payer: uid(4), provider: 'Test transit', amount: 1200, currency: 'USD', linked: true, over: false, taken: false, capture_started_at: '2026-12-22T10:00:00Z', permission_ended_at: null,
+  withdrawal_paused: false, cancel_requested_at: null, operator_case: null, case_closed_ref: null, others_unpaid: false, others_withdrawing: false, blocks_new_fare: false, refund_refused: false, refund_unanswered: false, last_verified: { at: '2026-12-22T10:00:00Z', state: 'requires_capture' }, release_tries: 0 };
+const paid = { ...started, instruction: uid(5), taken: true, others_unpaid: true, last_verified: { at: '2026-12-22T10:00:00Z', state: 'succeeded' } };
+const reply = (status: number, body: unknown) => ({ status, ok: status === 200, headers: { get: () => null }, json: async () => body }) as unknown as Response;
+const request = jest.fn<Promise<Response>, [string, RequestInit?]>();
+const base = process.env.EXPO_PUBLIC_API_BASE_URL, originalFetch = global.fetch, ROOT = 'https://admin.test/api/admin/trail-payments';
+beforeEach(() => {
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://admin.test'; global.fetch = request as unknown as typeof fetch; request.mockReset(); mockContext = operator;
+  setDiscoveryViewerFromSession('operator-A'); seedObservedOwnerSession('operator-A', 'initial');
+});
+afterEach(async () => {
+  await cleanup(); global.fetch = originalFetch;
+  if (base === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = base;
+  disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null);
+});
+const list = (payments: unknown[], next: string | null = null) => request.mockResolvedValueOnce(reply(200, { payments, next }));
+const posts = () => request.mock.calls.filter(([, o]) => o?.method === 'POST').map(([url, o]) => [url, JSON.parse(String(o!.body))]);
+const twice = (id: string) => act(async () => { void fireEvent.press(screen.getByTestId(id)); void fireEvent.press(screen.getByTestId(id)); });
+
+it('says why each payment is listed', async () => {
+  list([started, paid, { ...started, instruction: uid(6), capture_started_at: null, withdrawal_paused: true }, { ...paid, instruction: uid(7), others_unpaid: false, blocks_new_fare: true, refund_refused: true, refund_unanswered: true },
+    { ...started, instruction: uid(8), capture_started_at: null, permission_ended_at: '2026-12-22T10:00:00Z', over: true }, { ...paid, instruction: uid(9), others_unpaid: false, others_withdrawing: true, case_closed_ref: 'CASE-3' }]);
+  await render(<AdminTrailPaymentsScreen />);
+  await screen.findByTestId('trail-payment-' + uid(1));
+  for (const text of ['The charge was started and has no confirmed outcome', "Paid, and somebody else's share of the fare cannot be paid any more", "The payer asked to withdraw. That is on hold because somebody else's share of the fare was charged or is being charged",
+    'Paid, and somebody who shares the fare asked to withdraw. Settle that payment first, then close this case', 'Closed before, case CASE-3',
+    'Paid, and a new fare for the same activity waits until this money went back in full', 'The card processor refused a refund', 'A refund was asked for more than an hour ago and has no answer',
+    'The permission ended, and the hold is not confirmed as released', 'The trip, the review or its terms have ended, so it cannot be charged any more']) expect(screen.getByText(text)).toBeTruthy();
+  expect([screen.getAllByText('Ask to cancel').length, screen.getAllByText('Close case').length]).toEqual([3, 2]);
+  expect(screen.queryByTestId('trail-payment-act-' + uid(9))).toBeNull();
+  expect(screen.getAllByText(/^Close the case before you send this money back yourself\./)).toHaveLength(1);
+});
+
+it('closes the case of a paid one once, under a reference, and reads the list again', async () => {
+  list([paid]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
+  for (const bad of ['', 'x', 'two words']) { await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), bad); await twice('trail-payment-act-' + uid(5)); }
+  expect(posts()).toEqual([]);
+  await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), ' CASE-9 ');
+  request.mockResolvedValueOnce(reply(200, { closed: true })); list([]);
+  await twice('trail-payment-act-' + uid(5));
+  expect(await screen.findByText('The case is closed. No money moved.')).toBeTruthy();
+  expect(await screen.findByTestId('trail-payments-empty')).toBeTruthy();
+  expect(posts()).toEqual([[`${ROOT}/${uid(5)}/close`, { case: 'CASE-9' }]]);
+});
+
+it.each([['canceled', /^The card processor confirmed it: the payment is cancelled/], ['captured', /^This payment was charged before it could be cancelled/], ['withdrawn', /never sent to the card processor/], ['reconciling', /not confirmed as cancelled/]])('a request to cancel that the processor answers with %s is called no more than that', async (state, text) => {
+  list([started]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(1));
+  await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(1)), 'CASE-1');
+  request.mockResolvedValueOnce(reply(200, { state })); list([started]);
+  await twice('trail-payment-act-' + uid(1));
+  expect(await screen.findByText(text)).toBeTruthy();
+  expect(posts()).toEqual([[`${ROOT}/${uid(1)}/cancel`, { case: 'CASE-1' }]]);
+});
+
+it('a refusal or a lost answer is not called done, and the list is read again', async () => {
+  for (const answer of [reply(409, { error: 'conflict', message: 'Only a payment that was taken and that something waits for can be closed.' }), reply(200, {})]) {
+    list([paid]); const view = await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
+    await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9');
+    request.mockResolvedValueOnce(answer); list([paid]);
+    await twice('trail-payment-act-' + uid(5));
+    expect(await screen.findByText(/^Not confirmed: /)).toBeTruthy();
+    expect(await screen.findByTestId('trail-payment-' + uid(5))).toBeTruthy();
+    await view.unmount();
+  }
+});
+
+it('reads further pages, and says so when the list failed or cannot be verified', async () => {
+  list([started], uid(1)); const view = await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payments-more');
+  list([paid]); await fireEvent.press(screen.getByTestId('trail-payments-more'));
+  await screen.findByTestId('trail-payment-' + uid(5)); expect(screen.getByTestId('trail-payment-' + uid(1))).toBeTruthy();
+  expect(request.mock.calls.map(([url]) => url)).toEqual([ROOT, `${ROOT}?after=${uid(1)}`]);
+  await view.unmount();
+  for (const bad of [reply(503, { message: 'later' }), reply(200, {}), reply(200, { payments: [{ ...paid, others_unpaid: undefined }], next: null })]) {
+    request.mockResolvedValueOnce(bad); const again = await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payments-error');
+    expect(screen.queryByTestId('trail-payments-empty')).toBeNull(); await again.unmount();
+  }
+});
+
+it('shows nothing to anybody but an administrator', async () => {
+  mockContext = { ...operator, role: 'user' }; await render(<AdminTrailPaymentsScreen />); await act(async () => {});
+  expect(screen.queryByText('Trail payments')).toBeNull(); expect(request).not.toHaveBeenCalled();
+});

@@ -1,3 +1,4 @@
+import { pr827Root } from "./replayHistory.js";
 /**
  * discoveryVerifyPhase03.db.test.ts — census-discovery §59 (P12) and §62 (P15),
  * DV-76: `12` Phase 0.3 "Complete privacy/tagging Phase 0 … other catalogued
@@ -43,7 +44,7 @@ function inRolledBackTx(ids: { x: string; y: string; z: string }, body: string):
 }
 const asRole = (role: "authenticated" | "anon", sub: string | null) =>
   `SELECT set_config('request.jwt.claim.sub', '${sub ?? ""}', true);\nSELECT set_config('request.jwt.claim.role', '${role}', true);\nSET LOCAL ROLE ${role};`;
-const mixedHistory = Boolean(process.env["CROSSWALK_PR827_MIGRATIONS"]);
+const mixedHistory = Boolean(pr827Root);
 const fresh = () => ({ x: randomUUID(), y: randomUUID(), z: randomUUID() });
 
 describe("DV-76 — Phase 0.3 at the database, for a client that skips the route (census-discovery §59, §62)", { skip: !HAVE_DB }, () => {

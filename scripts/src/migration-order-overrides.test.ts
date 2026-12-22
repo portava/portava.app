@@ -632,7 +632,10 @@ describe("4383 and the PR 827 service privilege withdrawals", () => {
     }
   });
   it("does not mistake the release branch's 4075 and 4076 for the other history", () => {
-    const release = listMigrationFiles();
+    const combined = listMigrationFiles();
+    const conflicts = serviceGrantConflicts(combined, []);
+    assert.deepEqual(conflicts, PR827_FILES.slice(1).map(([name]) => name));
+    const release = combined.filter(f => !conflicts.includes(f));
     assert.ok(release.includes(repair));
     assert.ok(release.includes("4075_distribution_stats_classify_enum.sql"));
     assert.ok(release.includes("4076_place_contributor_stamp_tiers.sql"));
@@ -778,19 +781,13 @@ describe("the release hold on databases with PR 827's history", () => {
   };
   // Shared CI's shape: everything through 4043 applied, PR 827's files recorded, the release files pending.
   const applied = files.filter((f) => f < "4044").map((f) => row(f, checksumOf(readFileSync(join(MIGRATIONS_DIR, f), "utf8")), "ci"));
-  const shared = [...applied, ...marks.map((f) => row(f, "0".repeat(64), "manual"))];
+  const shared = [...applied, ...marks.map((f) => row(f, checksumOf(readFileSync(join(MIGRATIONS_DIR, f), "utf8")), "manual"))];
 
   // The ledger, and the catalog only where the ledger has not answered yet.
   const onlyReads = (sent: string[], catalogToo: boolean) => {
     assert.equal(sent.length, catalogToo ? 2 : 1, sent.join("\n"));
     assert.match(sent[0], /^SENT select filename, checksum, applied_by from /);
     if (catalogToo) assert.match(sent[1], /^SENT select m\.filename from /);
-  };
-
-  const onlyFeeReads = (sent: string[]) => {
-    assert.equal(sent.length, 2, sent.join("\n"));
-    assert.match(sent[0], /^SENT select to_regclass\('public\.feature_flags'\)/);
-    assert.match(sent[1], /^SENT select flag from public\.feature_flags/);
   };
 
   it("stops the real run before its first write, and the dry run after the full list", () => {
@@ -807,7 +804,7 @@ describe("the release hold on databases with PR 827's history", () => {
     for (const held of [run(null, [marks[0]]), run(applied, [marks[0]]), run(applied, [marks[0]], "--dry-run")]) {
       assert.equal(held.status, 1, held.text.slice(-2000));
       assert.match(held.text, /RELEASE HOLD/);
-      onlyReads(held.sent, true);
+      onlyReads(held.sent, false);
     }
     // Without a ledger the dry run keeps its answer, which beta-db.yml reads, and says what comes first.
     const dry = run(null, [marks[0]], "--dry-run");
@@ -816,15 +813,13 @@ describe("the release hold on databases with PR 827's history", () => {
     onlyReads(dry.sent, false);
   });
 
-  it("lets a database without PR 827's files through, dry and real", () => {
-    const dry = run(applied, [], "--dry-run");
-    assert.equal(dry.status, 0, dry.text.slice(-2000));
-    onlyReads(dry.sent.slice(0, 2), true);
-    onlyFeeReads(dry.sent.slice(2));
-    const real = run(applied, []);
-    assert.equal(real.status, 0, real.text.slice(-2000));
-    assert.ok(real.sent.some((l) => l.startsWith("SENT INSERT INTO public.schema_migration_ledger")), "the receipt for 4383");
-    assert.ok(real.sent.length > 100, "the connection is the one the planner writes through, so only reads above means no write");
+  it("holds even an empty target when the batch itself contains PR 827, dry and real", () => {
+    for (const args of [[], ["--dry-run"]]) {
+      const held = run(applied, [], ...args);
+      assert.equal(held.status, 1);
+      assert.match(held.text, /RELEASE HOLD/);
+      onlyReads(held.sent, false);
+    }
   });
 });
 

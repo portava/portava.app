@@ -1,3 +1,4 @@
+import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
@@ -924,7 +925,11 @@ router.post("/rent-a-buddy/bookings/:bookingId/report-no-show", asyncHandler(asy
     .select()
     .single();
 
-  if (error) return sendError(res, "db_error", error.message);
+  if (error) {
+    const refusal = bookingChangeRefusal(error, "event");
+    if (refusal) return res.status(409).json(refusal);
+    return sendError(res, "db_error", error.message);
+  }
 
   // Enter a 2-hour grace period so the other party can respond before escalation.
   // The expiry sweeper promotes no_show_pending → disputed after the window closes.
@@ -938,7 +943,11 @@ router.post("/rent-a-buddy/bookings/:bookingId/report-no-show", asyncHandler(asy
     .in("status", [...NO_SHOW_REPORTABLE_STATUSES])
     .select("id");
 
-  if (updateError) return sendError(res, "db_error", updateError.message);
+  if (updateError) {
+    const refusal = bookingChangeRefusal(updateError, "reported");
+    if (refusal) return res.status(409).json(refusal);
+    return sendError(res, "db_error", updateError.message);
+  }
   if (affectedRows(movedRows) === 0) {
     // The booking left a reportable state between the read and this write. The
     // safety event above stands (it is a report, and it happened), but no

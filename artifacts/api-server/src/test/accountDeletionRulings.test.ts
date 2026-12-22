@@ -17,7 +17,7 @@ import {
   executeAccountDeletion,
   DELETION_POLICY_VERSION,
   DELETION_WORKER_VERSION,
-} from "../services/accountDeletion/AccountDeletionService.js";
+} from "../services/accountDeletion/AccountDeletionService.js"; import { accountDeletionEnabled, DELETION_SWITCHED_OFF } from "../services/accountDeletion/deletionSwitch.js";
 
 const USER = "11111111-1111-1111-1111-111111111111";
 
@@ -191,6 +191,46 @@ describe("ruling 3 — a completed receipt stops naming a person", () => {
     for (const key of Object.keys(receipt)) {
       assert.doesNotMatch(key, /email|username|handle|ip_address|device|hash/,
         `receipt field "${key}" would make the record identifying`);
+    }
+  });
+});
+
+describe("permanent deletion rollout", () => {
+  it("treats unreadable configuration as paused", () => {
+    const env = new Proxy({}, { get() { throw new Error("configuration unavailable"); } });
+    assert.equal(accountDeletionEnabled(env), false);
+  });
+  it("rechecks before claiming if the switch changes during readiness checks", async () => {
+    const sc = fakeClient({});
+    const rpc = sc.rpc.bind(sc);
+    sc.rpc = async (fn, args) => {
+      if (fn === "account_deletion_checks_ready") delete process.env.ACCOUNT_PERMANENT_DELETION_ENABLED;
+      return rpc(fn, args);
+    };
+    try {
+      const out = await executeAccountDeletion(sc, USER, PERMANENT_DELETION_TEST_OPTIONS);
+      assert.equal(out.steps[0]?.error, DELETION_SWITCHED_OFF);
+      assert.ok(sc._rpcCalls.some(x => x.fn === "account_deletion_checks_ready"));
+      assert.ok(!sc._rpcCalls.some(x => x.fn === "claim_account_permanent_deletion"));
+      assert.deepEqual([sc._updates, sc._deletes], [[], []]);
+    } finally { process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = "true"; }
+  });
+  it("refuses an otherwise authorized deletion with no claim or writes unless explicitly enabled", async () => {
+    const old = process.env.ACCOUNT_PERMANENT_DELETION_ENABLED;
+    try {
+      for (const setting of [undefined, "false", "", "1", "TRUE", "true "]) {
+        if (setting === undefined) delete process.env.ACCOUNT_PERMANENT_DELETION_ENABLED;
+        else process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = setting;
+        const sc = fakeClient({});
+        const out = await executeAccountDeletion(sc, USER, PERMANENT_DELETION_TEST_OPTIONS);
+        assert.equal(out.ok, false);
+        assert.equal(out.steps[0]?.error, DELETION_SWITCHED_OFF);
+        assert.equal(out.deletionRequestId, undefined);
+        assert.deepEqual([sc._rpcCalls, sc._updates, sc._deletes], [[], [], []]);
+      }
+    } finally {
+      if (old === undefined) delete process.env.ACCOUNT_PERMANENT_DELETION_ENABLED;
+      else process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = old;
     }
   });
 });

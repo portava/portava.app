@@ -62,11 +62,57 @@ export interface ReceiptPassResult { attempts: number; marked: number; failed: n
 
 const KNOWN_CODES = new Set(["DeviceNotRegistered", "MessageTooBig", "MessageRateExceeded", "MismatchSenderId", "InvalidCredentials"]);
 
+const RECEIPT_ALARM = "push receipts: ALARM — a safety push the provider had accepted reached no device (provider receipt); it was recorded as sent until now and is not sent again";
+/** How long the pass that recorded a loss, or took its owed alarm, has to raise the alarm before another pass may. */
+const OWED_RECEIPT_ALARM_MS = 2 * 60_000;
+
+async function clearOwedReceiptAlarm(db: SupabaseClient, id: string, metadata: Record<string, unknown>): Promise<void> {
+  const { alarmOwed: _owed, alarmTakenAt: _taken, ...rest } = metadata;
+  try {
+    const cleared = await db.from("notification_delivery_attempts").update({ metadata: rest }).eq("id", id).eq("metadata->>alarmOwed", "true");
+    if (cleared.error) logger.warn({ err: cleared.error, id }, "push receipts: the owed mark of a reported alarm could not be taken off; the alarm is raised once more after two minutes");
+  } catch (err) { logger.warn({ err, id }, "push receipts: the owed mark of a reported alarm could not be taken off; the alarm is raised once more after two minutes"); }
+}
+
+/**
+ * Independent tests of 2026-12-22, N2: receipt losses whose alarm is still owed, because the pass that recorded them
+ * stopped (or lost the reply) before it raised the alarm. A pass takes the attempt for itself for two minutes, raises
+ * the alarm, then takes the mark off; two passes at once raise one alarm.
+ */
+export async function reportOwedReceiptAlarms(
+  db: SupabaseClient, nowMs: number,
+  alarm: (fields: Record<string, unknown>, message: string) => void = logger.error.bind(logger),
+): Promise<number> {
+  const before = new Date(nowMs - OWED_RECEIPT_ALARM_MS).toISOString();
+  // Exclude active claims before limiting the page. Recheck on the write in case a peer claimed it since.
+  const available = `metadata->>alarmTakenAt.is.null,metadata->>alarmTakenAt.lt.${before}`;
+  const owed = await db.from("notification_delivery_attempts").select("id, notification_id, user_id, error_message, metadata")
+    .eq("channel", "push").eq("status", "failed").eq("metadata->>alarmOwed", "true").lt("metadata->>receiptsReadAt", before)
+    .or(available).order("created_at", { ascending: true }).limit(RECEIPT_ATTEMPTS_PER_PASS);
+  if (owed.error || !Array.isArray(owed.data)) { logger.warn({ err: owed.error }, "push receipts: could not look for owed alarms"); return 0; }
+  let raised = 0;
+  for (const row of owed.data as Array<{ id: string; notification_id: string | null; user_id: string | null; error_message: string | null; metadata: Record<string, unknown> | null }>) {
+    const metadata = { ...(row.metadata ?? {}), alarmTakenAt: new Date(nowMs).toISOString() };
+    let mine = true; // no usable answer: the alarm is raised, twice is the safe side
+    try {
+      const taken = await db.from("notification_delivery_attempts").update({ metadata }).eq("id", row.id).eq("status", "failed").eq("metadata->>alarmOwed", "true")
+        .or(available).select("id");
+      if (!taken.error && Array.isArray(taken.data)) mine = taken.data.length > 0;
+    } catch { /* raised */ }
+    if (!mine) continue;
+    alarm({ id: row.id, notificationId: row.notification_id, userId: row.user_id, reason: row.error_message, outcome: "undelivered" }, `${RECEIPT_ALARM}; the pass that recorded it did not report it, a later pass does`);
+    raised += 1;
+    await clearOwedReceiptAlarm(db, row.id, metadata);
+  }
+  return raised;
+}
+
 /** One pass. Null when the attempts or the provider could not be read: nothing is marked, and a later pass asks again. */
 export async function readDueReceipts(
   db: SupabaseClient, nowMs: number,
   alarm: (fields: Record<string, unknown>, message: string) => void = logger.error.bind(logger),
 ): Promise<ReceiptPassResult | null> {
+  await reportOwedReceiptAlarms(db, nowMs, alarm).catch((err) => logger.warn({ err }, "push receipts: could not report owed alarms"));
   const due = await db.from("notification_delivery_attempts")
     .select("id, notification_id, user_id, created_at, metadata")
     .eq("channel", "push").eq("status", "sent")
@@ -106,9 +152,11 @@ export async function readDueReceipts(
   // The class of each notice, for the alarm of a lost safety alert. Unreadable: no alarm is raised blind; the attempt is still corrected.
   const noticeIds = [...new Set(attempts.map((a) => a.notification_id).filter((id): id is string => typeof id === "string"))];
   const safety = new Set<string>();
+  let classUnknown = false;
   if (noticeIds.length > 0) {
     const notices = await db.from("notifications").select("id, category, event_type").in("id", noticeIds);
-    if (notices.error || !Array.isArray(notices.data)) logger.warn({ err: notices.error }, "push receipts: could not read the notices of the attempts; a lost safety alert among them raises no alarm on this pass");
+    // Review of 2026-12-22, B4: such an attempt used to be marked failed without its alarm, and no later pass saw it again.
+    if (notices.error || !Array.isArray(notices.data)) { classUnknown = true; logger.warn({ err: notices.error }, "push receipts: could not read the notices of the attempts; an attempt that reached no device is left for a later pass, which can tell whether it owes an alarm"); }
     else for (const n of notices.data as Array<{ id: string; category?: string | null; event_type?: string | null }>) {
       if (retryClassFor({ category: n.category, eventType: n.event_type }) === "safety") safety.add(n.id);
     }
@@ -134,6 +182,7 @@ export async function readDueReceipts(
     if (missing > 0 && ok === 0 && failedCount > 0 && age < RECEIPT_GIVE_UP_MS) { result.waiting += 1; continue; } // the missing one may still say ok
 
     const nobody = ok === 0 && failedCount > 0;
+    if (nobody && classUnknown && attempt.notification_id !== null) { result.waiting += 1; continue; }
     const lostSafety = nobody && attempt.notification_id !== null && safety.has(attempt.notification_id);
     const codes = Object.entries(errors).map(([code, n]) => `${code} \u00d7 ${n}`).join(", ");
     const metadata = {
@@ -141,12 +190,15 @@ export async function readDueReceipts(
       receiptsReadAt: new Date(nowMs).toISOString(),
       ...(expired(attempt) ? { receiptWindowExpired: true } : {}),
       receipts: { ok, ...(failedCount ? { errors } : {}), ...(missing ? { missing } : {}) },
-      ...(lostSafety ? LOST_ALERT : {}),
+      // N2: the alarm is owed from the same write that records the loss. A process that stops after this write and
+      // before the alarm leaves the mark, and a later pass reports it (reportOwedReceiptAlarms).
+      ...(lostSafety ? { ...LOST_ALERT, alarmOwed: true } : {}),
     };
     // Only the pass whose write changes the row goes on: two workers reading the same attempt raise one alarm.
     const write = await db.from("notification_delivery_attempts")
       .update(nobody ? { status: "failed", error_message: `${RECEIPTS_ALL_FAILED} (${codes})`, metadata } : { metadata })
       .eq("id", attempt.id).eq("status", "sent").is("metadata->>receiptsReadAt", null).select("id");
+    // No usable answer for a lost safety alert: the write may be stored, and its mark makes a later pass report it.
     if (write.error || !Array.isArray(write.data)) { logger.warn({ err: write.error, id: attempt.id }, "push receipts: could not record the receipts of an attempt; a later pass reads them again"); continue; }
     if (write.data.length === 0) continue;
     result.marked += 1;
@@ -155,8 +207,10 @@ export async function readDueReceipts(
       continue;
     }
     result.failed += 1;
-    if (lostSafety) alarm({ id: attempt.id, notificationId: attempt.notification_id, userId: attempt.user_id, reason: codes, outcome: "undelivered" },
-      "push receipts: ALARM — a safety push the provider had accepted reached no device (provider receipt); it was recorded as sent until now and is not sent again");
+    if (lostSafety) {
+      alarm({ id: attempt.id, notificationId: attempt.notification_id, userId: attempt.user_id, reason: codes, outcome: "undelivered" }, RECEIPT_ALARM);
+      await clearOwedReceiptAlarm(db, attempt.id, metadata);
+    }
     else logger.warn({ id: attempt.id, notificationId: attempt.notification_id, codes }, "push receipts: a push the provider had accepted reached no device; its attempt is now failed");
   }
   return result;

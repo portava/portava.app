@@ -124,6 +124,9 @@ function CurrentTray({
   const generation = useRef(0);
   const retired = useRef(new Map<string, number>());
   const pending = useRef(new Set<string>());
+  // Cards whose write has left this device, with the advice to show if its
+  // result is never learned. A card with only its picker open is not here.
+  const sent = useRef(new Map<string, string>());
 
   const showTray = useCallback(
     (cards: TelegraphSuggestion[]) => {
@@ -163,7 +166,10 @@ function CurrentTray({
       controller.abort();
       setVisit(null);
       setSuggestions([]);
-      setIssue('');
+      // Aborting a sent write leaves its result unknown. That advice, or advice
+      // already on screen, outlives the cards until the next visit.
+      const advice = [...sent.current.values()].pop();
+      if (advice) setIssue(advice);
       setStale(false);
       void AsyncStorage.removeItem(scopedTelegraphCacheKey(threadId, owner.ownerId)).catch(() => {});
     }};
@@ -200,6 +206,9 @@ function CurrentTray({
   // A second device can withdraw permission without a focus change. The
   // picker shares this visit, so retire the visit if its cards are no longer
   // authorized. Never regenerate, restore a dismissed card or replay a write.
+  // The server omits a card once its own write lands, so a sent card is not
+  // evidence either way; it leaves the tray when that request settles. A just
+  // settled one is in `retired` before the tray repaints without it.
   useEffect(() => {
     if (!visit || !suggestions.length) return;
     let stopped = false;
@@ -207,7 +216,7 @@ function CurrentTray({
       if (stopped || !visit.isCurrent()) return;
       const allowed = await getTelegraphSuggestions(threadId, undefined, visit);
       if (stopped || !visit.isCurrent()) return;
-      const unchanged = suggestions.every(card => allowed.some(next =>
+      const unchanged = suggestions.every(card => sent.current.has(card.id) || retired.current.has(card.id) || allowed.some(next =>
         next.id === card.id && next.trip_id === card.trip_id &&
         next.action_type === card.action_type && next.expires_at === card.expires_at &&
         next.title === card.title && next.reason === card.reason && next.category === card.category &&
@@ -271,22 +280,21 @@ function CurrentTray({
     const current = () => visit.isCurrent() && Date.parse(card.expires_at) > Date.now();
     const context = {...visit, isCurrent:current};
     pending.current.add(card.id);
-    let issued = false;
     let confirmed = false;
     let warning = 'Couldn’t confirm this change. Reopen the conversation to check.';
     try {
       if (dismiss) {
-        issued = true;
+        sent.current.set(card.id, warning);
         confirmed = await dismissSuggestion(threadId, card.id, context);
       } else if (card.action_type === 'add_to_plan') {
         const tripId = card.trip_id ?? await onAddToPlan?.(card, context);
         if (!tripId || !current()) return;
         warning = 'Couldn’t confirm the addition. Check the trip plan before trying again.';
-        issued = true;
+        sent.current.set(card.id, warning);
         confirmed = (await addSuggestionToPlan(threadId, card.id, tripId, {title:card.title}, context)).ok;
       } else if (card.action_type === 'create_meetup') {
         if (!onCreateMeetup) return;
-        issued = true;
+        sent.current.set(card.id, warning);
         const prefill = await getSuggestionMeetupPrefill(threadId, card.id, context);
         if (prefill && current() && (card.trip_id ?? null) === prefill.tripId) {
           onCreateMeetup(prefill);
@@ -294,7 +302,7 @@ function CurrentTray({
         }
       } else if (card.action_type === 'start_time_poll') {
         warning = 'Couldn’t confirm the poll. Check the conversation before trying again.';
-        issued = true;
+        sent.current.set(card.id, warning);
         confirmed = (await startTimePoll(threadId, card.id, undefined, context)).ok;
       } else if (onViewPlace) {
         onViewPlace(card);
@@ -302,6 +310,7 @@ function CurrentTray({
       }
     } finally {
       pending.current.delete(card.id);
+      const issued = sent.current.delete(card.id);
       // The primary action may have landed even when its reply was lost or
       // the secondary retire write failed. Never automatically repeat it.
       if (confirmed || issued) {
@@ -319,7 +328,8 @@ function CurrentTray({
     if (card) void actOn(card, true);
   }
 
-  if (!visit?.isCurrent() || (!suggestions.length && !issue)) return null;
+  // Without a visit only the advice left by a withdrawal can remain.
+  if ((visit && !visit.isCurrent()) || (!suggestions.length && !issue)) return null;
 
   return (
     <Animated.View style={[styles.tray, { opacity }]}>

@@ -14,9 +14,10 @@
  * Only `fetch` and the two auth modules beneath the real services are replaced.
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AppState } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { LayoverCrewLocationCard } from '../LayoverCrewLocationCard.tsx';
+import { CREW_LOCATION_REREAD_MS, LayoverCrewLocationCard } from '../LayoverCrewLocationCard.tsx';
 
 // NOTE: intentionally exhaustive — requireActual on lib/supabase.ts constructs a
 // real Supabase client through SecureStoreAdapter, which needs native modules.
@@ -193,5 +194,97 @@ describe('LayoverCrewLocationCard — the read it lands is the read the map gets
     expect((seen[0] as any).inCrew).toBe(true);
     expect((seen[0] as any).crewmates[0].userId).toBe('u-a');
     expect(calls.filter((c) => c.method === 'GET').length).toBe(1);
+  });
+});
+
+describe('LayoverCrewLocationCard — a share leaves the card and the map when it is over (D42-7)', () => {
+  let onAppState: ((state: string) => void) | null = null;
+  beforeEach(() => {
+    jest.useFakeTimers();
+    onAppState = null;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, cb: (state: string) => void) => {
+      onAppState = cb;
+      return { remove: () => { onAppState = null; } };
+    }) as any);
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  const mate = (over: Record<string, unknown> = {}) => ({ ...(crewBody().crewmates as any[])[0], ...over });
+  const inMs = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const later = async (ms: number) => { await act(async () => { await jest.advanceTimersByTimeAsync(ms); }); };
+  const reads = (calls: Call[]) => calls.filter((c) => c.method === 'GET' && c.url.endsWith('/crew/location')).length;
+
+  async function mount(read: () => unknown) {
+    const calls = route({ read });
+    const seen: any[] = [];
+    const view = await render(<LayoverCrewLocationCard sessionId="sess-1" timezone="UTC" onRead={(r) => { seen.push(r); }} />);
+    await later(0);
+    return { calls, seen, view, last: () => seen[seen.length - 1] };
+  }
+
+  it('11. at its own end a share leaves the card and the map, without a read, and the others stay', async () => {
+    const body = crewBody({ crewmates: [mate({ endsAt: inMs(30_000) }), mate({ userId: 'u-b', name: 'Bo', endsAt: inMs(3_600_000) })] });
+    const { calls, last } = await mount(() => body);
+    expect(screen.getByTestId('layover-crew-location-mate-u-a')).toBeTruthy();
+    await later(31_000);
+    expect(screen.queryByTestId('layover-crew-location-mate-u-a')).toBeNull();
+    expect(screen.getByTestId('layover-crew-location-mate-u-b')).toBeTruthy();
+    expect(last().crewmates.map((c: any) => c.userId)).toEqual(['u-b']);
+    expect(reads(calls)).toBe(1);
+  });
+
+  it('12. my own share stops being shown as running at its end', async () => {
+    const mine = mate({ userId: 'u-me', endsAt: inMs(30_000) });
+    await mount(() => crewBody({ mine, crewmates: [] }));
+    expect(screen.getByTestId('layover-crew-location-mine')).toBeTruthy();
+    await later(31_000);
+    expect(screen.queryByTestId('layover-crew-location-mine')).toBeNull();
+  });
+
+  it('13. a share stopped by the crewmate is gone after the next interval read', async () => {
+    let body = crewBody();
+    const { calls, last } = await mount(() => body);
+    expect(last().crewmates).toHaveLength(1);
+    body = crewBody({ crewmates: [] });
+    await later(CREW_LOCATION_REREAD_MS + 1);
+    expect(reads(calls)).toBe(2);
+    expect(screen.queryByTestId('layover-crew-location-mate-u-a')).toBeNull();
+    expect(last().crewmates).toEqual([]);
+  });
+
+  it('14. in the background it does not read; coming back it reads at once', async () => {
+    const { calls } = await mount(() => crewBody());
+    await act(async () => { onAppState?.('background'); });
+    await later(CREW_LOCATION_REREAD_MS * 3);
+    expect(reads(calls)).toBe(1);
+    await act(async () => { onAppState?.('active'); });
+    await later(0);
+    expect(reads(calls)).toBe(2);
+  });
+
+  it('15. a capability that is off is not polled', async () => {
+    const { calls } = await mount(() => ({ ok: true, available: false }));
+    await later(CREW_LOCATION_REREAD_MS * 3);
+    expect(reads(calls)).toBe(1);
+  });
+
+  it('16. taken off the screen, the card withdraws what it gave the map', async () => {
+    const { last, view } = await mount(() => crewBody());
+    expect(last().ok).toBe(true);
+    await act(async () => { view.unmount(); });
+    expect(last().ok).toBe(false);
+  });
+
+  it('17. a response arriving after unmount cannot repopulate the map', async () => {
+    let respond!: (value: unknown) => void;
+    const pending = new Promise<unknown>((resolve) => { respond = resolve; });
+    const { last, view, seen } = await mount(() => pending);
+    expect(seen).toHaveLength(0);
+    await act(async () => { view.unmount(); });
+    expect(last().ok).toBe(false);
+    respond(crewBody());
+    await later(0);
+    expect(seen).toHaveLength(1);
+    expect(last().ok).toBe(false);
   });
 });

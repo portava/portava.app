@@ -66,7 +66,7 @@ const IOS_BUNDLE_ID = "com.passporttravelbuddy.app";
 const ANDROID_PACKAGE = "com.passporttravelbuddy.app";
 const APP_SCHEME = "travelbuddy";
 /** Deep-link path prefixes — keep in sync with app.json android.intentFilters. */
-const APP_LINK_PATHS = ["/passport", "/passport/*", "/u", "/u/*", "/invite/*"];
+const APP_LINK_PATHS = ["/passport", "/passport/*", "/u", "/u/*", "/invite/*", "/stamp/*"];
 
 /** Shared-cache lifetime for share pages (~5 min). */
 const SHARE_PAGE_CACHE = "public, max-age=300";
@@ -273,8 +273,8 @@ const shareHandler = asyncHandler(async (req: any, res: any) => {
   }
 
   const origin = requestOrigin(req);
-  const pageUrl = `${origin}/u/${encodeURIComponent(username)}`;
-  const deepLink = `${APP_SCHEME}://passport/@${encodeURIComponent(username)}`;
+  const stampId = queryValue(req.query.stamp, isUuid); const stampQuery = stampId ? `?stamp=${stampId}` : ""; const pageUrl = `${origin}/u/${encodeURIComponent(username)}${stampQuery}`;
+  const deepLink = `${APP_SCHEME}://passport/@${encodeURIComponent(username)}${stampQuery}`;
 
   const { data: profile } = await sc
     .from("profiles")
@@ -678,8 +678,8 @@ function makeEntityShareHandler(spec: EntitySpec) {
     // Both links keep the raw id: the web path so the URL round-trips, the deep
     // link so the app can resolve it with the viewer's own credentials — the app
     // may legitimately show what this anonymous page must not.
-    const pageUrl = `${origin}/${spec.webSegment}/${encodeURIComponent(id)}`;
-    const deepLink = `${APP_SCHEME}://${spec.appSegment}/${encodeURIComponent(id)}`;
+    const share = spec.webSegment === "event" ? readShareToken(req.query.share) : NO_SHARE; const pageUrl = `${origin}/${spec.webSegment}/${encodeURIComponent(id)}${share.query}`;
+    const deepLink = `${APP_SCHEME}://${spec.appSegment}/${encodeURIComponent(id)}${share.query}`;
 
     let resolved: ResolvedEntity | null = null;
     if (isUuid(id)) {
@@ -696,7 +696,7 @@ function makeEntityShareHandler(spec: EntitySpec) {
 
     res
       .status(200)
-      .set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": SHARE_PAGE_CACHE })
+      .set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": share.sent ? "private, no-store" : SHARE_PAGE_CACHE })
       .send(
         buildSharePageHtml({
           title: resolved?.title ?? APP_NAME,
@@ -706,7 +706,7 @@ function makeEntityShareHandler(spec: EntitySpec) {
           pageUrl,
           imageUrl: `${origin}/api/users/_/og-image.png`,
           deepLink,
-          noindex: resolved === null,
+          noindex: resolved === null || share.sent,
           ogType: "website",
           kicker: resolved ? spec.kicker : APP_NAME.toUpperCase(),
         }),
@@ -754,3 +754,23 @@ router.get("/invite/:token", (req: any, res: any) => {
 });
 
 export default router;
+
+// ── Query values carried into the app button ─────────────────────────────────
+
+/** A single query value that passes `valid`; repeated or malformed values are dropped. */
+function queryValue(raw: unknown, valid: (s: string) => boolean): string | null {
+  return typeof raw === "string" && valid(raw) ? raw : null;
+}
+
+/** `sent`: the request carried a share value, so its page must not be stored or indexed. */
+interface ShareToken { sent: boolean; query: string }
+const NO_SHARE: ShareToken = { sent: false, query: "" };
+
+/**
+ * An event's share token (event_share_links.token: 16 random bytes as hex) is a
+ * bearer secret. It only passes through to the app: never looked up, never logged.
+ */
+function readShareToken(raw: unknown): ShareToken {
+  const token = queryValue(raw, (s) => /^[0-9a-f]{32}$/i.test(s));
+  return { sent: raw !== undefined, query: token ? `?share=${token}` : "" };
+}

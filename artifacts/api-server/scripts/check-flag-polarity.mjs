@@ -169,6 +169,8 @@
 // Exit 0 only if every flag is classified, every reader matches, and every
 // entry is still true. Exit 1 otherwise.
 
+import { splitSqlStatements, stripSqlComments as stripRoutineComments } from "../src/scripts/lib/layoverCutoverCore.ts";
+import { sqlFlagReaderEvidence } from "../src/scripts/lib/flagSqlReaders.ts";
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -255,6 +257,18 @@ const isTestPath = (rel) => rel.includes('__tests__/') || /(^|\/)test\//.test(re
 // happens to a caller when the read fails?
 // ─────────────────────────────────────────────────────────────────────────────
 const CLASSIFIED = [
+  { flag: 'rab_verified_booking_commission', kind: 'CAPABILITY', reason: '4079 opts a new v2 booking with pinned commercial terms into verified commission accounting. The immutable booking stamp controls later processing even if the gate changes.' },
+  { flag: 'rab_cumulative_booking_allocation', kind: 'CAPABILITY', reason: '4074 selects cumulative accounting for newly admitted bookings only when enabled. Its disabled branch locks legacy accounting.' },
+  { flag: 'creator_booking_rate_publication', kind: 'CAPABILITY', reason: '4076 permits publication and pins dated terms on new bookings only when enabled. Existing signed terms survive the switch.' },
+  { flag: 'discovery_booking_referral_pilot', kind: 'CAPABILITY', reason: '4072/4077 allow issuance, qualification and booking attribution only when enabled. Expiry continues independently.' },
+  {
+    flag: 'discovery_place_dwell_privacy_approved', kind: 'CAPABILITY',
+    reason: 'The place-dwell API checks this independent approval with the legacy rollout flag and fails closed. Migration 4055 keeps this capability off while its own traveler consent is pending.',
+  },
+  {
+    flag: 'discovery_trail_open_privacy_approved', kind: 'CAPABILITY',
+    reason: 'True permits the Trail-open API to check rollout, viewer consent and Trail visibility. False, absent or unreadable prevents recording. This flag alone grants no traveler consent.',
+  },
   // ── The ones that matter most: names whose polarity the conventions miss ──
   {
     flag: 'map_telemetry_retention_enabled',
@@ -690,6 +704,11 @@ const DISPOSITIONS = new Set([
 
 const INERT_SEEDED_FLAGS = [
   {
+    flag: 'discovery_confirmed_tour_use', seededIn: '4089_confirmed_tour_use.sql:3', kind: 'CAPABILITY',
+    disposition: 'owner-decision',
+    reason: 'Not inert in the database: the confirmed-tour-use function in 4089 joins on this flag being enabled, and 4093 reports confirmed itinerary uses in creator coverage only while it is on (tests: test/db/verifiedTourUse.db.test.ts, test/db/creatorLedgerRoutes.db.test.ts). No TypeScript under src/ reads it, which is all this scan sees. Seeded FALSE; turning it on is the owner\'s launch call for confirmed tour use.',
+  },
+  {
     flag: 'account_deletion_worker_enabled', seededIn: '2073_account_deletion_worker_flag.sql:27', kind: 'CAPABILITY',
     disposition: 'remove-from-seed',
     reason:
@@ -1061,12 +1080,6 @@ const UNSEEDED_DISPOSITIONS = new Set([
 // check-flag-polarity offers when a migration seeds an UNSEEDED_READS flag.
 const UNSEEDED_READS = [
   {
-    flag: 'ranking_debug_incident_capture_enabled',
-    file: 'services/ranking/DiscoveryRankingService.ts',
-    disposition: 'deliberate',
-    reason: 'Only PR 827 migration 4054 installs the incident functions and their capture switch. Seeding this on the release-only schema would select unavailable capture and purge functions. The mixed replay checks the actual 4054 row, incident scope and masked reads.',
-  },
-  {
     flag: 'place_provenance_stamping_enabled',
     file: 'lib/placeProvenance.ts',
     disposition: 'deliberate',
@@ -1296,6 +1309,7 @@ const UNRESOLVABLE = [
 // ─────────────────────────────────────────────────────────────────────────────
 const V = 'verified by hand at c89f09a77';
 const DIRECT_READS = [
+  { file: 'lib/rankingDebugSamplePurgeScheduler.ts', flag: 'ranking_debug_samples_purge_enabled', reason: 'census-discovery §133 (DV-52), verified by hand on this branch: readPurgeFlag returns the raw `enabled` value, and null on an error, a throw or an absent row. The tick calls purge_old_ranking_debug_samples only when that value is exactly TRUE; FALSE is `disabled`, null is `no_flag`, and neither issues a DELETE. Fail-closed: the read gates a DELETE, so every non-TRUE answer deletes nothing. Pinned by src/test/discoveryServeLogRetention.test.ts R1–R3.' },
   { file: 'lib/rankingDebugSamplePurgeScheduler.ts', flag: 'ranking_debug_incident_capture_enabled',
     reason: 'On 4054 the legacy switch is absent. A boolean incident control identifies mandatory expiry, including when capture is off. Missing or unreadable controls never authorize deletion. Verified in discoveryServeLogRetention.test.ts.' },
   { file: 'lib/mediaAnalytics.ts', flag: 'MEDIA_ANALYTICS_ENABLED', reason: 'Reviewed 2026-11-14: persistMediaEventBatch requires an explicit boolean receipt. Error, throw, absent or malformed flag returns failed for every event and performs no insert; FALSE explicitly discards the batch. TRUE proceeds to an awaited insert with returned-ID validation. mediaAnalyticsReceipt.test.ts covers failed reads and insert receipts; privacy PGlite tests cover trigger-suppressed rows.' },
@@ -1320,7 +1334,7 @@ const DIRECT_READS = [
 
   // ── Reads whose failure direction is genuinely fail-closed ───────────────
   { file: 'compass/CompassFallbackFeedBuilder.ts', flag: 'COMPASS_FALLBACK_MODE_ENABLED', reason: `Read directly, error branch ${V}: try/catch → false. Fail-closed.` },
-  { file: 'lib/creatorActivityScoreScheduler.ts',  flag: 'ACTIVITY_DISCOVERY_BOOST_ENABLED', reason: `Read directly, error branch ${V}: catch → false, with an inline comment stating the job is skipped rather than run on a degraded connection. Fail-closed.` }, { file: 'lib/rankingDebugSamplePurgeScheduler.ts', flag: 'ranking_debug_samples_purge_enabled', reason: 'census-discovery §133 (DV-52), verified by hand on this branch: readPurgeFlag returns the raw `enabled` value, and null on an error, a throw or an absent row. The tick calls purge_old_ranking_debug_samples only when that value is exactly TRUE; FALSE is `disabled`, null is `no_flag`, and neither issues a DELETE. Fail-closed: the read gates a DELETE, so every non-TRUE answer deletes nothing. Pinned by src/test/discoveryServeLogRetention.test.ts R1–R3.' },
+  { file: 'lib/creatorActivityScoreScheduler.ts',  flag: 'ACTIVITY_DISCOVERY_BOOST_ENABLED', reason: `Read directly, error branch ${V}: catch → false, with an inline comment stating the job is skipped rather than run on a degraded connection. Fail-closed.` },
   { file: 'lib/media/postMediaModerationHold.ts', flag: 'media_moderation_classifier_enabled', reason: 'The D-82 post-media hold (census-media MD269 (a), verifier F2, lane M 2026-10-07) reads the §36 stage flag itself so a failed read is told apart from FALSE: `error` → unknown and a throw → unknown, and unknown REFUSES the post write (503, try again); only an explicit enabled=true row turns the hold on, absent/false is off. Fail-closed for the gate it serves (held media never reaches a post on an unread flag). Pinned by src/test/mediaPostMediaHoldD82.test.ts "verifier F2".' },
   { file: 'lib/fsq/fsqPlaces.ts',                  flag: 'fsq_places_enabled',            reason: `Read directly, error branch ${V}: checks \`error\` → false AND catch → false. Fail-closed.` },
   { file: 'server/trips/planItemAudience.ts',     flag: 'trip_plan_selected_participants_enabled', reason: 'Read directly (both reads), error branch verified by hand at wave W plan-visibility (2026-10-12, census-trips §96): THREE-valued — an error or a throw is `unread`, never `off`. The write door (selectionStoreState) answers unread → 503 and off → the §90 422; the reader (readSelectedPlanItemIds) answers off → no selection and unread → null, which planItemAccessFor turns into no selection plus selectionUnread. Both directions fail closed; pinned by tripPlanVisibilityRuling.test.ts W6b/W6c.' },
@@ -1895,6 +1909,8 @@ const sqlGateOwners = new Map([
   ['roam_watch_selection', 'roam_watch_exploration_enabled'],
 ]);
 const sqlGateReads = new Set();
+
+const sqlReaders = sqlFlagReaderEvidence(sql => splitSqlStatements(stripRoutineComments(sql)));
 let migrationFileCount = 0;
 let seedStatementCount = 0;
 
@@ -1917,6 +1933,7 @@ if (!existsSync(MIGRATIONS_DIR)) {
     // reported totals and inviting the scanner to extract flag names out of
     // English. Stripped before matching, quote-aware so a `--` inside a
     // description literal is not mistaken for a comment.
+    sqlReaders.visit(`migrations/${f}`, text);
     text = stripSqlComments(text);
     const functions = /\b(create(?:\s+or\s+replace)?|drop)\s+function\s+(?:if\s+exists\s+)?public\.(rab_apply_quote_guard|roam_watch_selection)\s*\(/gi;
     for (const match of text.matchAll(functions)) {
@@ -2133,6 +2150,9 @@ for (const e of CLASSIFIED) {
   classifiedByName.set(e.flag, e);
 }
 
+const sqlEvidence = sqlReaders.inspect();
+for (const issue of sqlEvidence.errors) fail(issue);
+uses.push(...sqlEvidence.uses);
 const inventory = new Map(); // flag -> {kind, source}
 for (const u of uses) {
   if (inventory.has(u.flag)) continue;

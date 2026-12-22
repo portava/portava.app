@@ -2,7 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { androidUploadTasks, type AndroidUploadModule } from '../androidBackgroundUpload.ts';
 import { createUploadLifetime } from '../uploadLifetime.ts';
-import { newPostcardUploadJob, runPostcardUpload, type PipelineDeps, type PostcardUploadInput } from '../postcardUploadPipeline.ts';
+import { publicationWait, newPostcardUploadJob, runPostcardUpload, type PipelineDeps, type PostcardUploadInput } from '../postcardUploadPipeline.ts';
 import { PostcardUploadQueue, queueKey } from '../postcardUploadQueue.ts';
 
 const input: PostcardUploadInput = { asset: { uri: 'file:///private/photo.jpg', fileName: 'photo.jpg', mimeType: 'image/jpeg', isVideo: false, fileSizeBytes: 5, width: 1, height: 1, durationSeconds: null }, visibility: 'private', location: {}, addToPassport: false };
@@ -336,4 +336,24 @@ it('retains the first cancellation cause when native AbortSignal lacks reason', 
     assert.equal(lifetime.endedBy(), cause);
     assert.deepEqual(calls, [(cause === 'user' ? 'cancel:' : 'clear:') + lifetime.key]);
   }
+});
+
+it('a media_not_ready publication conflict keeps the verified job without discarding or reuploading', async () => {
+  assert.equal(publicationWait(409, {error:'draft_cancelled'}), null);
+  assert.equal(publicationWait(400, {error:'media_not_ready'}), null);
+  const message = publicationWait(409, {error:'media_not_ready'});
+  assert.ok(message);
+  let uploads=0, discarded=0, publications=0;
+  const runtime=deps({
+    putWhole: async()=>{uploads++;return {ok:true};},
+    discardShell: async()=>{discarded++;},
+    publish: async()=>++publications===1 ? {ok:false,retryable:true,message} : {ok:true,data:{}},
+  });
+  const paused=await runPostcardUpload(newPostcardUploadJob('job','a',input,1),runtime);
+  assert.equal(paused.stage,'verified');
+  assert.equal(paused.retryable,true);
+  assert.equal(paused.lastError,message);
+  const done=await runPostcardUpload(JSON.parse(JSON.stringify(paused)),runtime);
+  assert.equal(done.stage,'done');
+  assert.deepEqual({uploads,discarded,publications},{uploads:1,discarded:0,publications:2});
 });

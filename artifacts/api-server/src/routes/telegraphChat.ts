@@ -25,7 +25,7 @@ import { Router, type RequestHandler } from "express";
 import { applyLifecycleExclusion, messageKernelEnabled } from "../services/telegraphMessageKernel.js";
 import { isStructuredEnvelopeBody } from "../services/messageTranslation.js";
 import { KERNEL_INTENT_RECENCY_MS } from "../services/telegraph/contextKernel.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger.js";
 import {
@@ -673,7 +673,7 @@ router.post(
         "We could not open that suggestion right now. Please try again shortly.");
       return;
     }
-    if (!suggestion) {
+    if (!suggestion) { if (await answerWithPostedPoll(client, res, suggestionId, threadId, user.id)) return; // the first reply was lost, or another device was first
       sendError(res, "not_found", "Suggestion not found");
       return;
     }
@@ -690,7 +690,7 @@ router.post(
 
     const { data: msg, error: msgErr } = await client
       .from("messages")
-      .insert({
+      .insert({ id: pollMessageId(suggestionId), // one card, one message: a second insert collides with the first
         thread_id: threadId,
         sender_id: user.id,
         body: pollBody,
@@ -698,7 +698,7 @@ router.post(
       .select("id")
       .single();
 
-    if (msgErr) {
+    if (msgErr) { if (msgErr.code === "23505" && await answerWithPostedPoll(client, res, suggestionId, threadId, user.id)) return;
       sendError(res, "db_error", "Failed to create poll", { exposeDetail: true });
       return;
     }
@@ -773,3 +773,39 @@ router.patch("/me/telegraph-chat-settings", async (req, res) => {
 });
 
 export default router;
+
+/**
+ * The id of the one poll message a suggestion can become (D43-1). Two devices, or a second tap after the card
+ * could not be retired, then meet on the primary key instead of posting twice. The suggestion id is private to
+ * its owner, so nobody else can take this id first.
+ */
+export function pollMessageId(suggestionId: string): string {
+  const h = createHash("sha256").update(`telegraph-suggestion-poll:${suggestionId.toLowerCase()}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${((parseInt(h[16]!, 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** Answer with the poll this suggestion already became. False, with nothing sent, when there is none. */
+async function answerWithPostedPoll(
+  client: any, res: import("express").Response, suggestionId: string, threadId: string, userId: string,
+): Promise<boolean> {
+  const { data, error } = await client.from("messages").select("id, body")
+    .eq("id", pollMessageId(suggestionId)).eq("thread_id", threadId).eq("sender_id", userId).maybeSingle();
+  if (error) {
+    chatLogger.error({ err: error, suggestionId, threadId }, "posted poll could not be read back");
+    sendError(res, "degraded_unavailable", "We could not check that poll right now. Please try again shortly.");
+    return true;
+  }
+  if (!data) return false;
+  let options: unknown;
+  try { options = JSON.parse(data.body)?.options; } catch { /* edited or withdrawn since: the id is still the answer */ }
+  const suggestionRetired = await suggestionIsRetired(client, suggestionId, userId);
+  res.status(200).json({ ok: true, userId, threadId, suggestionId, messageId: data.id, options: Array.isArray(options) ? options : [], suggestionRetired, replayed: true });
+  return true;
+}
+
+/** Retire the card if it is still shown. A card that is already acted on counts as retired and logs nothing. */
+async function suggestionIsRetired(client: any, suggestionId: string, userId: string): Promise<boolean> {
+  const { data, error } = await client.from("telegraph_chat_suggestions").select("status").eq("id", suggestionId).eq("user_id", userId).maybeSingle();
+  if (!error && data && data.status !== "shown") return true;
+  return markSuggestionActed(client, suggestionId, userId);
+}

@@ -22,13 +22,15 @@
  *  - labels carry no ids or recommendation tokens.
  */
 import React from 'react';
-import { AccessibilityInfo, AppState } from 'react-native';
+import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
 import { CompassPicksSection } from '../CompassPicksSection.tsx';
 import { useCompassFeed } from '../../../hooks/compass/useCompassFeed.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
+import { moveAccessibilityFocusTo } from '../../../platform/input-assistance/components/a11yFocus.ts';
+import { _resetMenuAnnouncementsForTests } from '../../interaction/menuAnnouncements.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
@@ -51,6 +53,12 @@ jest.mock('../../../lib/supabase.ts', () => {
     return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
   } } } };
 });
+
+// NOTE: replace only the native focus bridge.
+jest.mock('../../../platform/input-assistance/components/a11yFocus.ts', () => ({
+  ...jest.requireActual('../../../platform/input-assistance/components/a11yFocus.ts'),
+  moveAccessibilityFocusTo: jest.fn(() => true),
+}));
 
 const post = jest.mocked(fetchOwnedApi);
 const analytics = jest.mocked(postCompassAnalyticsEvent);
@@ -87,7 +95,7 @@ function touchTarget(el: ReturnType<typeof screen.getByText>) {
   return node;
 }
 function hostWith(prop: string) {
-  const stack: unknown[] = [screen.root];
+  const stack: unknown[] = [screen.container]; // the Why sheet is a sibling of the section
   while (stack.length) {
     const node = stack.pop() as { props?: Record<string, unknown>; children?: unknown[] } | string | null;
     if (!node || typeof node === 'string') continue;
@@ -95,6 +103,12 @@ function hostWith(prop: string) {
     stack.push(...(node.children ?? []));
   }
   throw new Error(`No host with ${prop}`);
+}
+/** Choose Why in an open menu, then let iOS report that the menu has gone. */
+async function chooseWhy() {
+  const dismissed = (hostWith('onRequestClose') as unknown as { props: { onDismiss?: () => void } }).props.onDismiss;
+  await fireEvent.press(button('Why am I seeing this?'));
+  if (Platform.OS === 'ios') await act(async () => { dismissed?.(); });
 }
 function expectNoSaveAddFollowOrFeedback() {
   for (const path of posted()) {
@@ -104,6 +118,8 @@ function expectNoSaveAddFollowOrFeedback() {
 
 beforeEach(() => {
   jest.useFakeTimers();
+  _resetMenuAnnouncementsForTests();
+  jest.mocked(moveAccessibilityFocusTo).mockClear();
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   AppState.currentState = 'active';
   post.mockReset().mockResolvedValue(ok as never);
@@ -189,7 +205,7 @@ describe('CompassPicksSection — separate pick actions', () => {
 
 describe('CompassFeedbackMenu in a pick — target and dismissal', () => {
   it('sends feedback for the pick whose menu was opened, and says the outcome, refused or accepted', async () => {
-    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    const announce = jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mockClear();
     await render(<CompassPicksSection city="Paris" enabled />);
 
     // Refused: an empty receipt is not an update.
@@ -200,7 +216,8 @@ describe('CompassFeedbackMenu in a pick — target and dismissal', () => {
     expect(post.mock.calls[0]![1]).toEqual(expect.objectContaining({
       body: expect.objectContaining({ action: 'show_more', recommendationId: GEM.recommendationToken, servedItemId: GEM.id }),
     }));
-    expect(announce).toHaveBeenLastCalledWith('Could not update your picks. Try again.');
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(announce).toHaveBeenLastCalledWith('Could not update your picks. Try again.', { queue: true });
     expect(analytics).not.toHaveBeenCalled();
     await act(async () => { jest.advanceTimersByTime(3000); });
 
@@ -213,7 +230,8 @@ describe('CompassFeedbackMenu in a pick — target and dismissal', () => {
     expect(post.mock.calls[1]![1]).toEqual(expect.objectContaining({
       body: expect.objectContaining({ action: 'show_more', recommendationId: GEM.recommendationToken, servedItemId: GEM.id }),
     }));
-    expect(announce).toHaveBeenLastCalledWith('Got it — showing more like this');
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(announce).toHaveBeenLastCalledWith('Got it — showing more like this', { queue: true });
     expect(analytics).toHaveBeenCalledTimes(1);
     expect(analytics).toHaveBeenCalledWith(expect.objectContaining({ event_name: 'compass_feedback_submitted' }), expect.anything());
     expect(push).not.toHaveBeenCalled();
@@ -254,7 +272,7 @@ describe('CompassFeedbackMenu in a pick — target and dismissal', () => {
   it('Why from the menu explains this pick and never saves, adds, follows or navigates', async () => {
     await render(<CompassPicksSection city="Paris" enabled />);
     await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
-    await fireEvent.press(button('Why am I seeing this?'));
+    await chooseWhy();
     await act(async () => {});
     expect(posted()).toEqual(['/api/compass/why/' + EVENT.recommendationToken]);
     await fireEvent.press(button('Got it'));
@@ -275,4 +293,101 @@ describe('CompassFeedbackMenu in a pick — target and dismissal', () => {
     expect(push).not.toHaveBeenCalled();
     expect(analytics).not.toHaveBeenCalled();
   });
+});
+
+describe.each(['ios', 'android'] as const)('screen reader focus after a Compass sheet closes on %s', (os) => {
+  const native = Platform.OS;
+  // One pick, so More options names a single button. (Comparing hosts prints the whole tree.)
+  beforeEach(() => { Platform.OS = os; page([GEM]); });
+  afterEach(() => { Platform.OS = native; });
+  const focus = jest.mocked(moveAccessibilityFocusTo);
+  const focused = () => focus.mock.calls.map(([node]) => (node as { props: { accessibilityLabel: string } }).props.accessibilityLabel);
+  /** Close with `name`, then deliver what the platform reports once the sheet has gone. */
+  async function closeWith(name: string) {
+    const dismissed = (hostWith('onRequestClose') as unknown as { props: { onDismiss?: () => void } }).props.onDismiss;
+    await fireEvent.press(button(name));
+    expect(focus).not.toHaveBeenCalled();
+    if (os === 'ios') await act(async () => { dismissed?.(); });
+    else await act(async () => { jest.advanceTimersByTime(1800); });
+  }
+  const more = () => button('More options');
+
+  it('returns to More options after Cancel', async () => {
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(more());
+    await closeWith('Cancel');
+    expect(focused()).toEqual(['More options']);
+  });
+
+  it('returns to More options after feedback, then says the outcome', async () => {
+    const announce = jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mockClear();
+    post.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ updated: true }) } as never);
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(more());
+    await closeWith('More like this');
+    expect(focused()).toEqual(['More options']);
+    expect(announce).not.toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(announce).toHaveBeenCalledWith('Got it — showing more like this', { queue: true });
+  });
+
+  it('returns from Why to the control that opened it', async () => {
+    await render(<CompassPicksSection city="Paris" enabled />);
+    const pill = 'Why am I seeing Cafe? Recommended for you';
+    await fireEvent.press(button(pill));
+    await closeWith('Got it');
+    expect(focused()).toEqual([pill]);
+
+    focus.mockClear();
+    await fireEvent.press(more());
+    await chooseWhy();
+    await closeWith('Close');
+    expect(focused()).toEqual(['More options']);
+  });
+});
+
+describe.each(['ios', 'android'] as const)('a pick that leaves the list on %s', (os) => {
+  const native = Platform.OS;
+  const focus = jest.mocked(moveAccessibilityFocusTo);
+  const announce = jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions);
+  beforeEach(() => { Platform.OS = os; announce.mockClear(); });
+  afterEach(() => { Platform.OS = native; });
+  const later = () => act(async () => { jest.advanceTimersByTime(4000); });
+  const targets = () => focus.mock.calls.map(([node]) => (node as { props: { accessibilityLabel: string } }).props.accessibilityLabel);
+
+  it('moves focus to the next pick, then says what happened', async () => {
+    post.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ updated: true }) } as never);
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
+    await fireEvent.press(button('Hide this'));
+    expect(screen.queryByText('Night market')).toBeNull();
+    await later();
+    expect(targets()).toEqual(['More options']);
+    expect(announce.mock.calls).toEqual([['This item will be hidden', { queue: true }]]);
+    expect(announce.mock.invocationCallOrder[0]).toBeGreaterThan(focus.mock.invocationCallOrder[0]!);
+  });
+
+  it('says so when a refused change brings the pick back', async () => {
+    post.mockResolvedValueOnce({ ...ok, ok: false, status: 503 } as never);
+    await render(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
+    await fireEvent.press(button('Not now'));
+    await later();
+    expect(screen.getByText('Night market')).toBeTruthy();
+    expect(announce.mock.calls).toEqual([['Could not update your picks. Try again.', { queue: true }]]);
+  });
+});
+
+it('opens Why from the menu only after iOS has closed the menu, and again for the next pick', async () => {
+  await render(<CompassPicksSection city="Paris" enabled />);
+  await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
+  const dismissed = (hostWith('onRequestClose') as unknown as { props: { onDismiss?: () => void } }).props.onDismiss;
+  await fireEvent.press(button('Why am I seeing this?'));
+  expect(screen.queryByRole('button', { name: 'Got it' })).toBeNull();
+  await act(async () => { dismissed?.(); });
+  await fireEvent.press(button('Got it'));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[1]!);
+  await chooseWhy();
+  expect(posted()).toEqual([EVENT, GEM].map(item => '/api/compass/why/' + item.recommendationToken));
+  expect(button('Got it')).toBeTruthy();
 });

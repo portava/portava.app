@@ -29,7 +29,7 @@
  *        app/event/__tests__/EventDetail.offerRefresh.component.test.tsx
  */
 import React from 'react';
-import { Alert, Share } from 'react-native';
+import { Alert, AppState, Share } from 'react-native';
 import { render, act, fireEvent, screen } from '@testing-library/react-native';
 
 // ── Supabase SDK transport only ────────────────────────────────────────────────
@@ -1026,5 +1026,76 @@ describe('5 · admission evidence across other entry points', () => {
     expect(expiryText()!.props.children).toEqual(original);
     expect(server.count('POST', ACCEPT)).toBe(0);
     expect(server.count('GET', DETAIL, EARLIER)).toBe(3);
+  });
+});
+
+// ═══ 6 · The app returns from the background with the event still in front ══════
+describe('6 · return from the background without navigating', () => {
+  const listeners = new Set<(state: string) => void>();
+  beforeEach(() => {
+    listeners.clear();
+    jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, listener: (state: string) => void) => {
+      listeners.add(listener);
+      return { remove: () => { listeners.delete(listener); } };
+    }) as never);
+  });
+  const appState = async (...states: string[]) => {
+    for (const state of states) await act(async () => { for (const listener of [...listeners]) listener(state); });
+    await settle();
+  };
+  const reads = (user = LATER) => server.count('GET', DETAIL, user);
+
+  it('6a · rereads once and removes an offer withdrawn while away', async () => {
+    await mountAs(LATER);
+    expect(acceptBtn()).toBeTruthy();
+    await appState('inactive', 'background');
+    server.cut(2);
+    clockTo(T0 + 1_000);
+    expect(reads()).toBe(1);
+    await appState('inactive', 'active');
+    expect(reads()).toBe(2);
+    expect(queueText(2)).toBeTruthy();
+    expect(expiryText()).toBeNull();
+    expect(acceptBtn()).toBeNull();
+    await appState('background', 'active');
+    expect(reads()).toBe(3);
+  });
+
+  it('6b · a passing inactive state (a system dialog) reads nothing', async () => {
+    await mountAs(LATER);
+    await appState('inactive', 'active', 'inactive', 'active');
+    expect(reads()).toBe(1);
+  });
+
+  it('6c · an event without a queue entry keeps the 60 s rule', async () => {
+    await mountAs(LATER, OTHER_EVENT_ID);
+    clockTo(T0 + 59_000);
+    await appState('background', 'active');
+    expect(reads()).toBe(1);
+    clockTo(T0 + 61_000);
+    await appState('background', 'active');
+    expect(reads()).toBe(2);
+  });
+
+  it('6d · a read already under way answers the return too', async () => {
+    await mountAs(LATER);
+    const gate = server.hold('GET', DETAIL);
+    await appState('background', 'active');
+    expect(reads()).toBe(2);
+    await appState('background', 'active');
+    expect(reads()).toBe(2);
+    await release(gate);
+    expect(acceptBtn()).toBeTruthy();
+  });
+
+  it('6e · a screen that is not in front waits for focus, and stops listening after it closes', async () => {
+    const view = await mountAs(LATER);
+    await blur();
+    await appState('background', 'active');
+    expect(reads()).toBe(1);
+    await focus();
+    expect(reads()).toBe(2);
+    await act(async () => { await view.unmount(); });
+    expect(listeners.size).toBe(0);
   });
 });

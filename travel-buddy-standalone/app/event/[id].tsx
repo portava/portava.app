@@ -21,7 +21,7 @@
  *   event full + no waitlist → "Full — no waitlist"
  *   attendeeActions.canRsvp → RSVP dropdown (open/started; not banned)
  */
-import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { recordCardEvidence } from '../../src/services/eventMenuEvidence';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -50,7 +50,7 @@ import {
 } from '../../src/services/events';
 import { scheduleLocalNotificationAt, cancelScheduledNotification } from '../../src/lib/safeNotifications';
 import { checkCityAvailable, getTopInCity, type BuddyProfile } from '../../src/services/rentABuddy';
-import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard';
+import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusScope } from '../../src/components/interaction/MenuFocusScope';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
 import { useEventRsvp } from '../../src/hooks/useEventRsvp';
@@ -182,7 +182,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   const [isSaved, setIsSaved] = useState<boolean | null>(null);
   const saving = useRef(false);
   const [hiding, setHiding] = useState(false);
-  const shareAttempt = useRef<symbol | null>(null);
+  const shareAttempt = useRef<symbol | null>(null); const buddyCta = useRef<View>(null);
   const hideAttempt = useRef<symbol | null>(null);
   useFocusEffect(useCallback(() => {
     setHiding(false);
@@ -284,17 +284,17 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   // Both granting and withdrawing an offer can change a queued guest's
   // next action during a short absence. Other events retain the detail TTL.
   const revalidateOnFocus = useRef(false);
-
-  useFocusEffect(useCallback(() => {
+  // Also runs when the app returns from the background with this screen in front.
+  usePrivateFocusEffect(useCallback(() => {
     const now = Date.now();
     // A read already under way answers this return too (rapid focus changes),
     // unless it has been in flight longer than the cache window.
     const inFlight = readStartedAt.current;
-    if (inFlight !== null && now - inFlight < FOCUS_REFETCH_TTL_MS) return;
+    if (inFlight !== null && now - inFlight < FOCUS_REFETCH_TTL_MS) return keepRead;
     if (revalidateOnFocus.current || now - lastLoadAt.current >= FOCUS_REFETCH_TTL_MS) {
       lastLoadAt.current = now;
       load();
-    }
+    } return keepRead;
   }, [load]));
 
   /** Pull-to-refresh / host dashboard refresh: bypass the TTL guard. */
@@ -728,7 +728,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         <>
           {/* Minimal back header for loading state */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
@@ -740,7 +740,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         <>
           {/* Private-wall header */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
@@ -752,7 +752,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             <Text style={[styles.errorText, { color: color.faint, marginTop: space.xs, fontSize: 13 }]}>
               You need an invitation to view the details.
             </Text>
-            <Pressable onPress={() => router.back()} style={[styles.retryBtn, { marginTop: space.lg }]}>
+            <Pressable onPress={() => returnToPreviousScreen('/(tabs)/events')} style={[styles.retryBtn, { marginTop: space.lg }]}>
               <Text style={styles.retryText}>Go back</Text>
             </Pressable>
           </View>
@@ -761,7 +761,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         <>
           {/* Minimal back header for error state */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
@@ -770,7 +770,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           {(error.includes('404') || error.toLowerCase().includes('not found')) ? (
             <View style={styles.center}>
               <Text style={styles.errorText}>This event is no longer available.</Text>
-              <Pressable onPress={() => router.back()} style={styles.retryBtn}>
+              <Pressable onPress={() => returnToPreviousScreen('/(tabs)/events')} style={styles.retryBtn}>
                 <Text style={styles.retryText}>Go back</Text>
               </Pressable>
             </View>
@@ -796,7 +796,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         /* Private / invite-only event — show minimal wall, no address/times/attendees */
         <ScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false}>
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>
@@ -812,7 +812,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       ) : event && (event.state === 'cancelled' || event.state === 'archived') ? (
         <>
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>{event.title ?? 'Event'}</Text>
@@ -820,7 +820,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           </View>
           <View style={styles.center}>
             <Text style={styles.errorText}>This event is no longer available.</Text>
-            <Pressable onPress={() => router.back()} style={styles.retryBtn}>
+            <Pressable onPress={() => returnToPreviousScreen('/(tabs)/events')} style={styles.retryBtn}>
               <Text style={styles.retryText}>Go back</Text>
             </Pressable>
           </View>
@@ -829,7 +829,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         <ScrollView contentContainerStyle={{ paddingBottom: barInset }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
           {/* Header scrolls with event content */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
             </Pressable>
             <Text style={styles.headerTitle} numberOfLines={1}>{event?.title ?? 'Event'}</Text>
@@ -1228,7 +1228,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                     if (hideAttempt.current !== attempt) return;
                     hideAttempt.current = null;
                     setHiding(false);
-                    if (hidden) router.back();
+                    if (hidden) returnToPreviousScreen('/(tabs)/events');
                     else Alert.alert('Could not hide event', 'Refresh the event list and try again.');
                   }}
                 >
@@ -1252,7 +1252,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               <View style={styles.findBuddySection}>
                 {/* Header — tapping navigates to the full search screen */}
                 <Pressable
-                  testID="find-buddy-cta"
+                  ref={buddyCta} accessibilityRole="button" testID="find-buddy-cta"
                   style={({ pressed }) => [styles.findBuddyCta, pressed && { opacity: 0.8 }]}
                   onPress={() => {
                     const url = buildRentBuddyCtaUrl(event);
@@ -1278,9 +1278,9 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                   </>
                 ) : previewBuddies && previewBuddies.length > 0 ? (
                   <>
-                    {previewBuddies.map((buddy) => (
+                    <MenuFocusScope order={previewBuddies.map(buddy => buddy.id)} fallback={buddyCta}>{previewBuddies.map((buddy) => (
                       <BuddyCard key={buddy.id} buddy={buddy} compact />
-                    ))}
+                    ))}</MenuFocusScope>
                     {/* See all — navigates to full search screen */}
                     <Pressable
                       testID="see-all-buddies"
@@ -1647,3 +1647,6 @@ const styles = StyleSheet.create({
   rsvpMenuLeave:      { padding: space.md },
   rsvpMenuLeaveText:  { ...t.body, color: '#DC2626', fontWeight: '600' },
 });
+
+/** Leaving does not end a read: the in-flight rule reuses its answer. */
+function keepRead() {}

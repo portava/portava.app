@@ -1,3 +1,4 @@
+import { pr827Root } from "./replayHistory.js";
 /**
  * census-discovery §55 (lane P6, outcome measurement) — on a REAL PostgreSQL 16.
  *
@@ -78,7 +79,7 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
     assert.equal(scalar(`SELECT enabled::text FROM public.feature_flags WHERE flag = '${FLAG}'`), "false");
   });
 
-  const privateViewing = Boolean(process.env["CROSSWALK_PR827_MIGRATIONS"]);
+  const privateViewing = Boolean(pr827Root);
   test("B2. attention rows are admitted by every live CHECK, idle included, and a retry lands nothing", () => {
     const rid = servedRecommendationId({ userId: user, sessionId: SESSION, servedAt: SERVED_AT }, 0, "db/p6-a");
     exec(`INSERT INTO public.rank_events (user_id, item_id, item_kind, position, features, outcome, served_at, surface, session_id, recommendation_id, schema_version, privacy_class)

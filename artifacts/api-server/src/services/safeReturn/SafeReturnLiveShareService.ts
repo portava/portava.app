@@ -336,7 +336,7 @@ const GRANT_SELECT =
  * `recipient_contact_id … ON DELETE SET NULL`, so deleting a contact leaves an
  * active share that still names the recipient and has no consent row behind it.
  */
-async function readCurrentGrant(
+export async function readCurrentGrant(
   db: SupabaseClient,
   shareId: string,
   callerUserId: string,

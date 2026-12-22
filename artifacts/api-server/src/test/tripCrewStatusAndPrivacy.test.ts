@@ -409,6 +409,27 @@ describe("B. POST /trips/:tripId/crew/live-share/start — recipient allow-list"
     );
   });
 
+  it("the map distinguishes accepted recipients from both kinds of pending invitations", async () => {
+    setClients(baseState());
+    const r = await req("GET", `/api/trips/${TRIP_ID}/crew/map`, undefined, OWNER_TOKEN);
+    assert.equal(r.status, 200);
+    const eligible = (id: string) => r.body.members.find((m: any) => m.userId === id)?.canReceiveLiveShare;
+    assert.equal(eligible(ACCEPTED_ID), true);
+    assert.equal(eligible(INVITED_ID), false);
+    assert.equal(eligible(PENDING_ID), false);
+  });
+
+  it("plan_end with no future deadline refuses before a session can be written", async () => {
+    const rec = setClients(baseState());
+    for (const planEndAt of [undefined, null, "2000-01-01T00:00:00Z"]) {
+      const r = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/start`,
+        { ...liveShareBody([ACCEPTED_ID]), duration: "plan_end", planEndAt }, OWNER_TOKEN);
+      assert.equal(r.status, 400);
+      assert.equal(r.body.error, "invalid_payload");
+    }
+    assert.equal(rec.inserts.filter(i => i.table === "trip_crew_location_sessions").length, 0);
+  });
+
   it("B2. CONTROL — an accepted member IS a valid recipient", async () => {
     const rec = setClients(baseState());
     const r = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/start`, liveShareBody([ACCEPTED_ID]), OWNER_TOKEN);
@@ -458,7 +479,7 @@ function liveSharingState(over: Partial<FakeState> = {}): FakeState {
 }
 
 describe("C. GET /crew/map — an unreadable privacy table is not a permissive one", () => {
-  it("C1. CONTROL — with hotel blur OFF and everything readable, exact coords ARE served", async () => {
+  it("C1. CONTROL — with hotel blur OFF and everything readable, an approximate share still withholds the point", async () => {
     setClients(liveSharingState({
       locationPreferences: [{ user_id: ACCEPTED_ID, hotel_blur_enabled: false }],
     }));
@@ -467,7 +488,8 @@ describe("C. GET /crew/map — an unreadable privacy table is not a permissive o
     const card = r.body.members.find((m: any) => m.userId === ACCEPTED_ID);
     assert.ok(card, "member card missing");
     assert.equal(card.statusLabel, "live_sharing_active");
-    assert.deepEqual(card.exactCoords, { lat: 10.3273, lng: 123.9057 });
+    assert.equal(card.liveShareActive, true);
+    assert.equal(card.exactCoords, null);
   });
 
   it("C2. CONTROL — with hotel blur ON, exact coords are withheld", async () => {

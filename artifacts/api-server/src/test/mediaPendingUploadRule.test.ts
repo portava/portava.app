@@ -50,10 +50,10 @@ const PATH = `${OWNER}/${POST}/${MEDIA}.mp4`;
 
 type Row = Record<string, unknown>;
 
-function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAgo?: number; listFails?: boolean }) {
+function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAgo?: number; listFails?: boolean; holdAtClaim?: boolean }) {
   const rows: Row[] = [{
     id: MEDIA, user_id: OWNER, post_id: POST, storage_path: PATH, storage_bucket: "post-media",
-    mime_type: "video/mp4", processing_status: "pending",
+    mime_type: "video/mp4", processing_status: "pending", moderation_status: "pending",
     created_at: new Date(NOW - opts.reservedMinAgo * MIN).toISOString(),
     updated_at: new Date(NOW - (opts.renewedMinAgo ?? opts.reservedMinAgo) * MIN).toISOString(),
   }];
@@ -78,6 +78,7 @@ function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAg
       update: (patch: Row) => { op = { kind: "update", patch }; return b; },
       eq: (c: string, v: unknown) => { preds.push((r) => r[c] === v); return b; },
       is: (c: string, v: unknown) => { preds.push((r) => (r[c] ?? null) === v); return b; },
+      in: (c: string, vs: unknown[]) => { preds.push((r) => vs.includes(r[c])); return b; },
       lt: (c: string, v: string) => { preds.push((r) => String(r[c]) < v); return b; },
       order: () => b,
       limit: () => b,
@@ -108,6 +109,7 @@ function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAg
       row.updated_at = new Date(NOW).toISOString();
     } else if (name === 'withdraw_postcard_media') {
       if ([row.created_at, row.updated_at].some(t => Date.parse(String(t)) >= Date.parse(args.p_before!))) return { data: false, error: null };
+      if (opts.holdAtClaim) row.moderation_status = 'flagged';
       row.deleted_at ??= new Date(NOW).toISOString();
     } else return { data: null, error: { message: 'unhandled RPC' } };
     return { data: true, error: null };
@@ -207,4 +209,27 @@ describe("R8 — the resumable session renews the slot BEFORE it mints part URLs
     assert.ok(renew > 0 && mint > renew, "the session must renew the slot before minting");
     assert.match(src.slice(renew, mint), /const minted = renewed\.ok \?/, "a failed renewal must not reach the minting");
   });
+});
+
+for (const status of ['flagged', 'limited', 'rejected', 'unknown', null]) {
+  it('keeps unsweepable moderation state ' + status + ' even after expiry', async () => {
+    const w = world({ reservedMinAgo: 600 });
+    w.rows[0].moderation_status = status;
+    assert.equal((await pass(w)).swept, 0);
+    assert.equal(w.rows.length, 1);
+    assert.ok(w.objects.has(PATH));
+  });
+}
+it('keeps the completed source snapshot after draft cancellation', async () => {
+  const w = world({ reservedMinAgo: 600 });
+  Object.assign(w.rows[0], { moderation_status: 'approved', recovery_snapshot: { processing_status: 'ready' } });
+  assert.equal((await pass(w)).swept, 0);
+  assert.ok(w.objects.has(PATH));
+});
+
+it('preserves a moderation hold that arrives between the final listing and withdrawal', async () => {
+  const w = world({ reservedMinAgo: 600, holdAtClaim: true });
+  assert.equal((await pass(w)).swept, 0);
+  assert.equal(w.rows[0].moderation_status, 'flagged');
+  assert.ok(w.objects.has(PATH));
 });

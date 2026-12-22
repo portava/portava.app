@@ -202,12 +202,12 @@ describe("§9.2 subgroup-scoped live shares on the crew map (2780)", () => {
     const inside = await getCrewMap(fake(crewTables(true, true)).client as any, TRIP_ID, VIEWER);
     const sharerIn = inside.members.find((c) => c.userId === SHARER)!;
     assert.ok(sharerIn, "sharer card missing");
-    // A live share under a 'nearby' grant is the only way a card carries exact coordinates.
-    assert.ok(sharerIn.exactCoords, `no live share for a subgroup member: ${JSON.stringify(sharerIn)}`);
+    assert.equal(sharerIn.exactCoords, null);
+    assert.ok(sharerIn.liveShareActive, `no live share for a subgroup member: ${JSON.stringify(sharerIn)}`);
     invalidateTripOperationalProjectionsGate();
     const outside = await getCrewMap(fake(crewTables(true, false)).client as any, TRIP_ID, VIEWER);
     const sharerOut = outside.members.find((c) => c.userId === SHARER)!;
-    assert.ok(!sharerOut.exactCoords, `a subgroup-scoped share reached a viewer outside the subgroup: ${JSON.stringify(sharerOut)}`);
+    assert.ok(!sharerOut.liveShareActive, `a subgroup-scoped share reached a viewer outside the subgroup: ${JSON.stringify(sharerOut)}`);
     assert.notEqual(sharerOut.statusLabel, sharerIn.statusLabel, "the subgroup scope changed nothing");
   });
   it("gate off: subgroup_id is not read and the session is trip-scoped exactly as before", async () => {
@@ -216,7 +216,8 @@ describe("§9.2 subgroup-scoped live shares on the crew map (2780)", () => {
     const f = fake(crewTables(false, false));
     const r = await getCrewMap(f.client as any, TRIP_ID, VIEWER);
     const sharer = r.members.find((c) => c.userId === SHARER)!;
-    assert.ok(sharer.exactCoords, `the trip-scoped share did not reach an allowed viewer: ${JSON.stringify(sharer)}`);
+    assert.equal(sharer.exactCoords, null);
+    assert.ok(sharer.liveShareActive, `the trip-scoped share did not reach an allowed viewer: ${JSON.stringify(sharer)}`);
   });
 });
 

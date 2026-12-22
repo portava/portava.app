@@ -259,6 +259,39 @@ it("revoking either coordinator ends the pair permanently, unless a payment need
   }
 });
 
+it("a changed Roam coordinator ends the members' approval of an unsent pair; expiry, renewal and the Buddy side keep it", {skip: !HAVE_DB}, () => {
+  // An open link: a retired one is out of scope for good, whatever was approved on it.
+  const consent = `UPDATE roam_trip_links SET consented=people,retired_by_request=NULL WHERE id='${next.link}';`;
+  const approvals = (kept: boolean) => `DO $approvals$ BEGIN
+    IF (SELECT consented=people FROM roam_trip_links WHERE id='${next.link}') IS DISTINCT FROM ${kept}
+      OR (SELECT consented='{}' FROM roam_trip_links WHERE id='${next.link}') IS DISTINCT FROM ${!kept}
+    THEN RAISE EXCEPTION 'member approvals: expected kept=${kept}'; END IF; END $approvals$;`;
+  const remove = `DELETE FROM roam_trip_coordinators WHERE trip='${trip}';`;
+  const stopPair = `DO $expire$ BEGIN PERFORM trail_stop_pair('${next.id}'); END $expire$;`;
+  const stopped = {reason:"revoked",lease:false,capped:false,buddy:"no_effect",receipt:null,roam:"needs_review",original:"completed"};
+  for (const change of [
+    `UPDATE roam_trip_coordinators SET principal='${actor}' WHERE trip='${trip}';`,
+    remove,
+    `${remove} INSERT INTO roam_trip_coordinators(trip,principal,expires_at) VALUES ('${trip}','${principal}','2030-01-01');`,
+    `UPDATE roam_trip_coordinators SET expires_at=now() WHERE trip='${trip}';
+     UPDATE roam_trip_coordinators SET expires_at='2030-01-01' WHERE trip='${trip}';`,
+  ]) assert.deepEqual(rehearsal(consent, "1 minute", change + approvals(false))[2], stopped);
+  // A payment under way holds both owners for reconciliation. The members' approval ends all the same.
+  assert.deepEqual(rehearsal(`${consent} UPDATE rent_buddy_bookings SET payment_status='captured' WHERE id='${next.booking}';`, "1 minute", remove + approvals(false))[2],
+    {...stopped,reason:"reconciliation",buddy:"held",roam:"queued"});
+  // The pair ran out first, which keeps the approval. A coordinator who changes later still ends it.
+  assert.equal(rehearsal(consent, "16 minutes", stopPair + approvals(true) + remove + approvals(false))[2].reason, "expired");
+  for (const same of [
+    `UPDATE roam_trip_coordinators SET expires_at='2031-01-01' WHERE trip='${trip}';`,
+    `UPDATE rab_source_contracts SET enabled=false WHERE subject='${actor}' AND kind='coordinator';`,
+  ]) assert.doesNotThrow(() => rehearsal(consent, "1 minute", same + approvals(true)));
+  // The same coordinator renewed after the permission had already run out.
+  assert.doesNotThrow(() => rehearsal(`${consent} UPDATE roam_trip_coordinators SET expires_at=now()-interval '1 minute' WHERE trip='${trip}';`, "1 minute",
+    `UPDATE roam_trip_coordinators SET expires_at='2030-01-01' WHERE trip='${trip}';` + approvals(true)));
+  // A request that was sent is the admission owner's.
+  assert.doesNotThrow(() => rehearsal(`${consent} UPDATE roam_trip_links SET receipt='{"outcome":"pending"}' WHERE id='${next.link}';`, "1 minute", remove + approvals(true)));
+});
+
 it("a paired permit cannot outlive the original deadline or a lost lease at either native write", {skip: !HAVE_DB}, () => {
   const lease = `UPDATE trail_mixed_recoveries SET lease=gen_random_uuid(),due=clock_timestamp()+interval '30 seconds' WHERE id='${next.id}';`;
   const begin = `UPDATE rab_owner_operations SET state='executing' WHERE id='${next.rab}';`;

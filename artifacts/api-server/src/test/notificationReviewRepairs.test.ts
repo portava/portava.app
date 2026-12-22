@@ -14,12 +14,12 @@ import assert from "node:assert/strict";
 import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
 import { _setTestFetch, pushTtl, sendPushNotification } from "../lib/push.js";
 import { noticeEventTime, ORIGINAL_EVENT_AT } from "../lib/noticeEventTime.js";
-import { noticeEventAt, noticePushExpired, noticePushTtlSeconds, pushTtlSeconds, PUSH_USEFUL_FOR_MS } from "../lib/pushRetryQueue.js";
+import { PushRetryQueue, noticeEventAt, noticePushExpired, noticePushTtlSeconds, pushTtlSeconds, PUSH_USEFUL_FOR_MS } from "../lib/pushRetryQueue.js";
 import { expectedBackTime, travellerTimeZone, NO_TIMER_TIME } from "../services/safeReturn/expectedBackTime.js";
 import { evaluateNotification, redactLocationText } from "../compass/CompassNotificationEngine.js";
 import { gateRefusesNow, GATE_REFUSES_NOW, RetryCheckUnreadable, alertNoLongerTrue, BUDDY_ALERT_NOT_OPEN } from "../lib/pushRetrySafety.js";
 import { sendPushWithRetry } from "../lib/pushWithRetry.js";
-import { readDueReceipts, _setTestReceiptsFetch, RECEIPTS_ALL_FAILED, RECEIPT_WAIT_MS, RECEIPT_GIVE_UP_MS } from "../lib/pushReceipts.js";
+import { reportOwedReceiptAlarms, RECEIPT_ATTEMPTS_PER_PASS, readDueReceipts, _setTestReceiptsFetch, RECEIPTS_ALL_FAILED, RECEIPT_WAIT_MS, RECEIPT_GIVE_UP_MS } from "../lib/pushReceipts.js";
 import { _resetPushProviderAlarm, setPushProviderPager } from "../lib/pushProviderAlarm.js";
 import { notificationBacklog, startNotificationWorkerOnly, WORKER_ONLY_RETRY_PASSES_EXPECTED, type WorkerBacklog } from "../lib/notificationWorkerOnly.js";
 import { workerDrainSetting } from "../scripts/runNotificationWorker.js";
@@ -193,6 +193,22 @@ describe("repair 5: a push outside the router asks the person's own switch and q
   });
 });
 
+it("pending alarms cannot occupy the cleanup page ahead of an ordinary ended attempt", async () => {
+  const old = "2020-01-01T00:00:00.000Z";
+  const ended = (id: string, payload: Record<string, unknown>) => ({
+    id, delivery_attempt_id: id, status: "failed", attempt_count: 2, updated_at: old, payload,
+    last_error: "HTTP 403", "notification_delivery_attempts.channel": "push",
+    "notification_delivery_attempts.status": "pending", "notification_delivery_attempts.created_at": old,
+  });
+  const busy = Array.from({ length: 50 }, (_, i) => ended("a" + i, { alarmOwed: true }));
+  const rows = [...busy, ended("z1", {}), ended("z2", { alarmOwed: false })];
+  const db = makeFailClosedClient({ evaluateOr: true, rows: {
+    push_retry_queue: rows,
+    notification_delivery_attempts: rows.map(({ id }) => ({ id, status: "pending" })),
+  } });
+  assert.equal(await new PushRetryQueue(db)["finishLeftAttempts"](), 2);
+});
+
 describe("repair 7: the provider's delayed receipts are read", () => {
   const now = Date.parse("2026-12-20T12:00:00.000Z");
   const sentAt = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();
@@ -218,6 +234,21 @@ describe("repair 7: the provider's delayed receipts are read", () => {
     return { db: makeFailClosedClient(spec), asked, alarms, pages, writes, run: () => readDueReceipts(makeFailClosedClient(spec), now, (_f, message) => { alarms.push(message); }) };
   }
 
+  it("a full page of active alarm claims cannot hide an older unreported loss", async () => {
+    // The filter on a JSON ->> path reads text. The first page is already held by a different pass.
+    const loss = (id: string, taken?: string) => ({
+      ...attempt(id, "n-sos", ["t1"]), status: "failed",
+      metadata: { receiptsReadAt: sentAt(10), alarmOwed: "true", alarmTakenAt: taken },
+    });
+    const busy = Array.from({ length: RECEIPT_ATTEMPTS_PER_PASS }, (_, i) => loss(String(i), sentAt(1)));
+    const db = makeFailClosedClient({ evaluateOr: true, rows: {
+      notification_delivery_attempts: [...busy, loss("never claimed"), loss("expired claim", sentAt(3))],
+    } });
+    const ids: unknown[] = [];
+    await reportOwedReceiptAlarms(db, now, ({ id }) => ids.push(id));
+    assert.deepEqual(ids.sort(), ["expired claim", "never claimed"]);
+  });
+
   it("every receipt ok: the attempt is marked read and stays sent; one request, to the receipts endpoint", async () => {
     const w = world([attempt("a1", "n-chat", ["t1", "t2"])], { t1: { status: "ok" }, t2: { status: "ok" } });
     assert.deepEqual(await w.run(), { attempts: 1, marked: 1, failed: 0, waiting: 0 });
@@ -232,7 +263,10 @@ describe("repair 7: the provider's delayed receipts are read", () => {
     const gone = { status: "error", details: { error: "DeviceNotRegistered" } };
     const w = world([attempt("a-sos", "n-sos", ["s1"]), attempt("a-chat", "n-chat", ["c1"])], { s1: gone, c1: gone });
     assert.deepEqual(await w.run(), { attempts: 2, marked: 2, failed: 2, waiting: 0 });
-    const writes = w.writes();
+    // N2: the loss of the safety push is stored with its owed mark, and one more write takes the mark off after the alarm.
+    const all = w.writes();
+    assert.deepEqual(all.map((x) => [x.patch.status, x.patch.metadata.alarmOwed]), [["failed", true], [undefined, undefined], ["failed", undefined]]);
+    const writes = all.filter((x) => x.patch.status !== undefined);
     assert.deepEqual(writes.map((x) => [x.patch.status, x.patch.error_message]), [
       ["failed", `${RECEIPTS_ALL_FAILED} (DeviceNotRegistered \u00d7 1)`], ["failed", `${RECEIPTS_ALL_FAILED} (DeviceNotRegistered \u00d7 1)`],
     ]);

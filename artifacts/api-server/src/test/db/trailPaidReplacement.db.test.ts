@@ -40,7 +40,7 @@ describe("a paid booking replaced by another payer", { skip: !HAVE_DB }, () => {
     const before = charged();
 
     // The replacement: USD 1200, payable by Ben. The desk has confirmed it; Ben has not approved it.
-    const replacement = await museum.offer({ shares: { ben: 1200 } });
+    const replacement = await museum.offer({ shares: { ben: 1200 }, occurrence: "museum-second" }); // another occurrence: the same activity is not charged twice on a trip
     replacement.confirm("replacement");
     const ben = replacement.scope("ben");
     const refusedAuthority = async () => {
@@ -114,7 +114,7 @@ describe("a paid booking replaced by another payer", { skip: !HAVE_DB }, () => {
     it(`${name} keeps an authorized refund of the original charge pending until it is confirmed, then counts it once, to the original payer${paidFor ? ", after Ben has paid for the replacement" : ""}`, async () => {
       const { museum, original, first, euros, kept, ...start } = await paid();
       let worker = start.worker;
-      const replacement = await museum.offer({ shares: { ben: 1200 } }); // the refund concerns a booking that is no longer the current one
+      const replacement = await museum.offer({ shares: { ben: 1200 }, occurrence: "museum-second" }); // the refund concerns a booking that is no longer the current one
       let second: string | null = null;
       if (paidFor) { await replacement.share({ ben: 1200 }); await replacement.agree(); replacement.confirm("replacement"); second = await w.buy(worker, replacement, "ben"); }
       const ben = second && await w.receipts(second);

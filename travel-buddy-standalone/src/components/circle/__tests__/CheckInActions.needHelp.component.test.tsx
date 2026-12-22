@@ -92,7 +92,7 @@ describe('CheckInActions — need help', () => {
     ['unreadable_answer', 504, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
     ['unreadable_answer', 200, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
     ['bad_gateway', 502, 'Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.', false],
-    ['rate_limited', 429, 'Alert not sent', 'You have sent several alerts in a short time. Wait a moment, or open Safe Return to reach your emergency contacts.', false],
+    ['rate_limited', 429, 'Alert not sent', 'You have sent several alerts in a short time. Wait a moment or contact someone directly.', false],
     ['forbidden', 403, 'Alert not sent', 'You are not a member of this circle, so the host could not be alerted.', false],
   ])('%s (%s): its own wording, the emergency sentence, Safe Return always, Try Again only where it can help', async (error, status, title, text, retry) => {
     circle.postNeedHelp.mockResolvedValue({ ok: false, error, status });

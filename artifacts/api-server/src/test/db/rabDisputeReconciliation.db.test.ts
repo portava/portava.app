@@ -1014,6 +1014,44 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
       WHERE t.idempotency_key=$1 ORDER BY 1`, [`decision:${made[0]!["id"]}`]), [{ account: "platform_revenue", minor: -60 }, { account: "user_receivable", minor: 60 }]);
   });
 
+  it("an update suppressed by a trigger cannot report a successful payment write or reach the journal", async () => {
+    const b = await paid("suppressed_update");
+    const session = await w.session();
+    const proposal = readFileSync(new URL("./fixtures/bookingPaymentWriteGuardProposal.sql", import.meta.url), "utf8");
+    const attempt = `SELECT public.rab_commit_payment(p.id, to_jsonb(p),
+      jsonb_build_object('updated_at', p.updated_at + interval '1 second') ||
+      CASE WHEN $2::boolean THEN jsonb_build_object('state', p.state) ELSE '{}'::jsonb END,
+      CASE WHEN $3::boolean THEN jsonb_build_array(jsonb_build_object(
+        'idempotency_key', 'rabpay:' || p.id || ':probe', 'entries', '{}'::jsonb))
+      ELSE '[]'::jsonb END) AS result FROM public.rent_buddy_booking_payments p WHERE p.id=$1`;
+    const read = async () => (await session.query("SELECT to_jsonb(p) AS payment FROM public.rent_buddy_booking_payments p WHERE id=$1", [b.payment])).rows[0].payment;
+    try {
+      await session.query("BEGIN");
+      await session.query(proposal);
+      const before = await read();
+      await session.query(`CREATE FUNCTION public.test_suppress_payment_write() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+        CREATE TRIGGER aaa_test_suppress_payment BEFORE UPDATE ON public.rent_buddy_booking_payments
+        FOR EACH ROW EXECUTE FUNCTION public.test_suppress_payment_write()`);
+      for (const state of [false, true]) {
+        await session.query("SAVEPOINT denied");
+        // Malformed entries would fail at the journal account lookup if it were reached.
+        await assert.rejects(session.query(attempt, [b.payment, state, true]), /payment_update_not_applied/);
+        await session.query("ROLLBACK TO SAVEPOINT denied");
+        assert.deepEqual(await read(), before);
+      }
+      await session.query("DROP TRIGGER aaa_test_suppress_payment ON public.rent_buddy_booking_payments");
+      for (const state of [false, true]) {
+        const previous = await read();
+        const result = await session.query(attempt, [b.payment, state, false]);
+        assert.deepEqual(result.rows[0].result, { postings: [] });
+        assert.notEqual((await read()).updated_at, previous.updated_at);
+      }
+    } finally {
+      try { await session.query("ROLLBACK"); } finally { await session.end(); }
+    }
+  });
+
   // Last: every decision above is on record.
   it("the rollback refuses while a decision is on record", async () => {
     const c = await contradicted(await paid("decided"), "won", "won", HALF);

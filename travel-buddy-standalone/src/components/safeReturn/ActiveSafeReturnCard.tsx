@@ -218,7 +218,7 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
       return;
     }
 
-    const eligible = contacts.filter(c => c.canReceiveLiveLocation);
+    const eligible = contacts.filter(c => c.contactUserId && c.canReceiveLiveLocation);
     if (!eligible.length) {
       Alert.alert('No contacts', 'No contacts in this session have location sharing enabled.');
       return;

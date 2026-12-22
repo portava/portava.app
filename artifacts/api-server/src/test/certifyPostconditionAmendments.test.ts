@@ -629,11 +629,22 @@ it("requires reviewed ownership for the memory trigger and private SQL helpers",
   assert.equal(current.reasserted.length, 2);
   const before = plan(files);
   assert.equal(before.reasserted.length, 0);
-  for (const number of ["2994", "3890", "3992", "4241", "4254", "4281", "4287", "4316", "4385"]) {
+  for (const number of ["2994", "3890", "3992", "4241", "4254", "4281", "4287", "4316", "4079", "4385"]) {
     const owner = ORDER.find(f => f.startsWith(number + "_"))!;
     const missing = plan(ORDER.filter(f => f !== owner));
-    assert.equal(missing.reasserted.length, 1, number);
-    assert.deepEqual(plan(ORDER, f => sqlOf(f) + (f === owner ? "\n-- changed" : "")).blocks, missing.blocks);
+    // The intact branch can still prove its own helpers when the other is absent.
+    // Changed bytes on an installed branch invalidate the entire helper exception.
+    const booking = "4079_verified_booking_commission.sql";
+    const fence = "4385_trail_capture_withdrawal_fence.sql";
+    const changed = plan(ORDER, f => sqlOf(f) + (f === owner ? "\n-- changed" : ""));
+    if (number === "4385" || number === "4079") {
+      assert.equal(missing.reasserted.length, 2, number);
+      const neither = plan(ORDER.filter(f => f !== fence && f !== booking));
+      assert.equal(neither.reasserted.length, 1);
+      assert.deepEqual(changed.blocks, neither.blocks);
+      continue;
+    } else assert.equal(missing.reasserted.length, 1, number);
+    assert.deepEqual(changed.blocks, missing.blocks);
   }
 });
 
@@ -646,15 +657,16 @@ describe("the Trail payment checks after 4395", () => {
   });
   const edited = (name: string) => (f: string) => sqlOf(f) + (f === name ? "\n-- changed" : "");
 
-  it("lets its fourteen private helpers be private, and only once the reviewed file is installed", () => {
-    const helpers = /trail_fare_over\(uuid\)|trail_fare_payment_ended\(uuid\)|trail_fare_share_(?:ended|unsettled|waiting)\(uuid,uuid,integer\)|trail_fare_returned\(uuid,boolean\)|trail_fare_(?:terms_changed|share|others_unpaid|blocks_new|news)\(uuid\)|trail_fare_end_withdrawn\(\)|trail_fare_activity\(uuid,integer,uuid\)|trail_fare_earlier\(uuid,uuid,jsonb\)/g;
+  it("keeps all 22 private helpers private, and only once the reviewed file is installed", () => {
+    const helpers = [...sqlOf(later).matchAll(/\('public\.(trail_fare_\w+\([^']*\))', true, false, NULL\)/g)].map(m => m[1]!);
+    assert.equal(new Set(helpers).size, 22);
     const current = plan([boundary], ORDER), before = plan([boundary], without);
     assert.deepEqual(current.refused, []);
-    const matches = current.blocks.find(b => b.line === 419)!.text.match(helpers) ?? [];
-    assert.equal(new Set(matches).size, 14);
-    for (const signature of new Set(matches)) assert.equal(matches.filter(m => m === signature).length, 2, signature);
+    const boundaryText = current.blocks.find(b => b.line === 419)!.text;
+    for (const signature of helpers) assert.equal(boundaryText.split(signature).length - 1, 2, signature);
     assert.equal(before.reasserted.length, 1, "a database without 4395 keeps the reviewed helpers of the files it has");
-    assert.equal(before.blocks.find(b => b.line === 419)!.text.match(helpers), null);
+    const earlierText = before.blocks.find(b => b.line === 419)!.text;
+    for (const signature of helpers) assert.equal(earlierText.includes(signature), false, signature);
     assert.equal(plan([boundary], ORDER, edited(later)).reasserted.length, 0, "an unreviewed 4395 exempts nothing");
   });
 

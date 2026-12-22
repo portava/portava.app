@@ -138,7 +138,7 @@ export function composeCrewPositions(
   for (const c of crew ?? []) {
     if (c.ghostMode) continue;
     if (HIDDEN_CREW_STATUSES.has(c.statusLabel)) continue;
-    if (!c.liveShareActive) continue;
+    if (!c.liveShareActive || !(Date.parse(c.liveShareExpiresAt ?? '') > now)) continue;
     const lat = c.exactCoords?.lat;
     const lng = c.exactCoords?.lng;
     if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;

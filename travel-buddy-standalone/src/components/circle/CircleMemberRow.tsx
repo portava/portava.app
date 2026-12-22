@@ -87,8 +87,14 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
           text: 'Block',
           style: 'destructive',
           onPress: async () => {
-            await blockUser(member.userId);
-            setHidden(true);
+            const fallback = 'Check your blocked accounts before trying again.';
+            try {
+              const result = await blockUser(member.userId);
+              if (result.ok) setHidden(true);
+              else Alert.alert('Block not confirmed', errorCopy(result.error, fallback));
+            } catch {
+              Alert.alert('Block not confirmed', fallback);
+            }
           },
         },
       ],
@@ -176,7 +182,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
                 : <MessageCircle size={18} color={color.signal} />}
             </Pressable>
           )}
-          <Pressable style={s.actionBtn} onPress={handleOverflow} hitSlop={8}>
+          <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={`More actions for ${member.displayName || member.username}`} onPress={handleOverflow} hitSlop={8}>
             <MoreHorizontal size={18} color={color.mute} />
           </Pressable>
         </View>

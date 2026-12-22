@@ -42,7 +42,8 @@ BEGIN
  IF (expired OR revoked) AND untouched IS TRUE THEN
    UPDATE public.rab_owner_operations SET state='no_effect' WHERE id=x.rab;
    UPDATE public.roam_core_jobs SET state='needs_review',lease=NULL WHERE operation=x.roam;
-   -- Retire the delegated authority, leaving each member's own consent intact.
+   -- Retire the delegated authority. Expiry leaves each member's own consent
+   -- intact; a changed Roam coordinator ends it in trail_pair_revoke.
    DELETE FROM public.roam_delegations WHERE link=j.link AND principal=j.principal AND review=j.review;
  END IF;
  UPDATE public.trail_mixed_recoveries SET status='review_required',lease=NULL,due='infinity',
@@ -117,6 +118,17 @@ BEGIN
    FOR target IN SELECT id FROM public.trail_mixed_recoveries WHERE trip=OLD.trip AND principal=OLD.principal
      AND status<>'completed' AND stopped_for IS NULL ORDER BY id LOOP
      PERFORM public.trail_stop_pair(target,true);
+   END LOOP;
+   -- The members approved the earlier coordinator. A renewal after the permission
+   -- ran out keeps their approval; a sent request belongs to the admission owner.
+   -- Links of pairs that stopped earlier are included. The pair is locked first.
+   IF TG_OP='UPDATE' AND NEW.principal=OLD.principal AND NEW.trip=OLD.trip
+      AND OLD.expires_at<=clock_timestamp() THEN RETURN NULL; END IF;
+   FOR target IN SELECT DISTINCT l.id FROM public.trail_mixed_recoveries x
+     JOIN public.roam_core_jobs j ON j.operation=x.roam JOIN public.roam_trip_links l ON l.id=j.link
+     WHERE x.trip=OLD.trip AND l.receipt IS NULL AND l.retired_by_request IS NULL ORDER BY l.id LOOP
+     UPDATE public.roam_trip_links SET consented='{}',roster_revision=gen_random_uuid()
+     WHERE id=target AND receipt IS NULL;
    END LOOP;
  ELSE
    IF OLD.kind<>'coordinator' OR NOT OLD.enabled THEN RETURN NULL; END IF;

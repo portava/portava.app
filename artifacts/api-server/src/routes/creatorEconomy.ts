@@ -117,3 +117,19 @@ router.get("/creator-economy/me/payout-eligibility", asyncHandler(async (req, re
   if (!(await creatorLedgerEnabled(sc))) { sendCreatorRefusal(res, "disabled"); return; }
   res.json({ payoutEligibility: payoutEligibilityAnswer() });
 }));
+
+import { scopedSchemaQuery } from "../lib/capability/scopedSchemaQuery.js";
+
+// All signed travelers can inspect the current and next edition, without
+// recipient, approver, or publisher identities or pending approvals.
+router.get("/creator-economy/booking-rates", asyncHandler(async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const sc = getServiceClient() ?? auth.client;
+  const { data, error } = await scopedSchemaQuery<{ rates: unknown[]; launchBaseline: { kind: string } }>("creatorBookingRates", () => sc.rpc("published_creator_booking_rates"));
+  if (error) return sendError(res, "degraded_unavailable", "Booking rates are unavailable.");
+  if (data === null) return sendError(res, "feature_disabled", "Rate publication is disabled.");
+  if (!Array.isArray(data.rates) || data.launchBaseline?.kind !== "owner_launch") return sendError(res, "degraded_unavailable", "Booking rates are unavailable.");
+  res.json({ rates: data.rates, launchBaseline: data.launchBaseline });
+}));

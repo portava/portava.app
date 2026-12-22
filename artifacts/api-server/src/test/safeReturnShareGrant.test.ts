@@ -464,6 +464,53 @@ describe("starting a share", () => {
     assert.equal(store.rows("notifications").length, 0);
   });
 
+  // The session and the contact are read before the insert, so either can change while it is on its way.
+  const contactRead: Match = (s) => s.table === "safe_return_contacts" && s.kind === "select";
+  const during = async (change: () => void) => {
+    const gate = store.pause(contactRead, "after");
+    const starting = app.startShare();
+    await gate.reached;
+    change();
+    gate.release();
+    return starting;
+  };
+  for (const [name, change] of [
+    ["the session is confirmed safe", () => { Object.assign(theSession(), { status: "safe", closed_at: iso(T0) }); }],
+    ["the session is cancelled", () => { Object.assign(theSession(), { status: "cancelled", closed_at: iso(T0) }); }],
+    ["live sharing is switched off", () => { theSession().live_share_enabled = false; }],
+    ["the contact's permission is withdrawn", () => { theContact().can_receive_live_location = false; }],
+    ["the contact is reassigned", () => { theContact().contact_user_id = OTHER_CONTACT_USER; }],
+    ["the contact is removed", () => { store.deleteContact(CONTACT); }],
+  ] as Array<[string, () => void]>) {
+    it(`${name} while a share is starting: a conflict, a stopped share and no notice`, async () => {
+      const r = await during(change);
+      assert.equal(r.status, 409, r.text);
+      assertWithheld(r);
+      assertNothingPrivate(r.text);
+      assert.deepEqual(shares().map((s) => s.status), ["stopped"]);
+      assert.equal(store.rows("notifications").length, 0);
+      assert.equal((await app.view(RECIPIENT, shares()[0]!.id)).status >= 400, true);
+    });
+  }
+
+  const rereadsGrant: Match = (s) => s.table === "safe_return_live_shares" && s.kind === "select";
+  it("a grant that cannot be read back is stopped, not announced", async () => {
+    store.fail(rereadsGrant);
+    const r = await app.startShare();
+    assert.equal(r.status, 503, r.text);
+    assert.deepEqual(shares().map((s) => s.status), ["stopped"]);
+    assert.equal(store.rows("notifications").length, 0);
+  });
+
+  it("a stop that also fails is reported as unconfirmed, and the closed session still serves nothing", async () => {
+    store.fail(writing("safe_return_live_shares", "update"));
+    const r = await during(() => { Object.assign(theSession(), { status: "safe", closed_at: iso(T0) }); });
+    assert.equal(r.status, 503, r.text);
+    assert.equal(store.rows("notifications").length, 0);
+    store.heal();
+    assertWithheld(await app.view(RECIPIENT, shares()[0]!.id));
+  });
+
   it("a lost audit row or a lost notice does not unsay a share that started", async () => {
     store.fail(writing("safe_return_events", "insert"));
     store.fail(writing("notifications", "insert"));

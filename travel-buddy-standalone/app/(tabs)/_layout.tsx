@@ -277,7 +277,16 @@ export default function TabLayout() {
   const { resolvedLocation } = useLocationContext();
   const pathname = usePathname();
   const pathnameRef = useRef(pathname);
-  useEffect(() => { pathnameRef.current = pathname; }, [pathname]);
+  const retryProfile = useRef(false);
+  useEffect(() => {
+    // Keep the Passport refresh without invalidating an in-flight profile
+    // read on every unrelated screen transition.
+    const enteringPassport = isTabPathActive(pathname, ['/passport']) && !isTabPathActive(pathnameRef.current, ['/passport']);
+    if (enteringPassport || retryProfile.current) {
+      setProfileRevision(revision => revision + 1);
+    }
+    pathnameRef.current = pathname;
+  }, [pathname]);
 
   // ── Slide-in animation shared values ──────────────────────────────────
   const slideX = useSharedValue(0);
@@ -359,12 +368,17 @@ export default function TabLayout() {
   // or username (user abandoned onboarding mid-flow), redirect back to finish.
   const profileGateChecked = useRef<string | null>(null);
   useEffect(() => {
+    retryProfile.current = false;
     if (!isAuthed || loading || !userId) return;
     let active = true;
-    // Refresh after navigation, including returning from profile editing.
+    // Refresh on account changes, profile edits and Passport entry.
     // getMyProfile shares any in-flight read with the Passport screen.
     getMyProfile().then((res) => {
-      if (!active || !res.ok || !res.data || res.data.id !== userId) return;
+      if (!active) return;
+      if (!res.ok || !res.data || res.data.id !== userId) {
+        retryProfile.current = true;
+        return;
+      }
       const { id, displayName, username, avatarUrl } = res.data;
       setMenuProfile({ id, displayName, username, avatarUrl });
       if (profileGateChecked.current !== userId) {
@@ -372,10 +386,11 @@ export default function TabLayout() {
         if (!displayName || !username) router.replace('/(auth)/onboarding' as any);
       }
     }).catch(() => {
-      // Non-fatal — leave user on tabs if profile check fails.
+      // Retry on the next route change without interrupting an outstanding read.
+      if (active) retryProfile.current = true;
     });
     return () => { active = false; };
-  }, [isAuthed, loading, userId, pathname, profileRevision]);
+  }, [isAuthed, loading, userId, profileRevision]);
 
   useGeofenceMonitor(); useSenseAutoCheck({ enabled: isAuthed && !loading, locationKey: senseLocationKey(resolvedLocation) }); // TM-live COMP-F11: nothing else ever asks Compass Sense to look
 

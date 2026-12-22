@@ -24,7 +24,8 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
   const claim = randomUUID();
   let started = false;
   try {
-    await new NotificationRouter(db).route(notice, async () => {
+    const router = new NotificationRouter(db);
+    await router.route(notice, async () => {
       const allowed = await stillAllowed(db, notice, context);
       const safe = await new NotificationPrivacyGuard(db).sanitise(notice.title, notice.body, {
         recipientId: notice.userId, category: notice.category, eventType: notice.eventType,
@@ -47,7 +48,11 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
       if (stopping()) return false;
       const claimed = (await claimOnce()) ?? (await claimOnce());
       if (claimed === null) throw new Error("Unconfirmed dispatch claim");
-      if (!claimed || !allowed || safe.blocked) return false;
+      if (!allowed || safe.blocked) {
+        await router.recordPushRefused(notice, !allowed ? "refused at dispatch: the recipient may no longer get it" : "refused at dispatch: blocked by the privacy guard");
+        return false;
+      }
+      if (!claimed) return false;
       started = true;
       notice.title = safe.title;
       notice.body = safe.body;

@@ -69,7 +69,7 @@ export async function getMyProfile(): Promise<ProfileResult<OwnProfile>> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
   }
-  const token = await freshToken();
+  const limit = accountReadLimit(); const token = await limit.run(freshToken).catch(() => undefined); if (token === undefined) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: 'Please sign in' };
 
   const key = `${apiBase()}:${token}:${profileReadGeneration}`;
@@ -77,14 +77,14 @@ export async function getMyProfile(): Promise<ProfileResult<OwnProfile>> {
   if (pending) return pending;
   const request = (async (): Promise<ProfileResult<OwnProfile>> => {
     try {
-      const res = await fetch(`${apiBase()}/api/me/profile`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await limit.run(() => fetch(`${apiBase()}/api/me/profile`, {
+        headers: { Authorization: `Bearer ${token}` }, signal: limit.signal,
+      }));
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
+        const body = await limit.run(() => res.json()).catch(() => ({}));
         return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
       }
-      return { ok: true, data: await res.json() };
+      return { ok: true, data: await limit.run(() => res.json()) };
     } catch (e) {
       if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
       return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
@@ -648,7 +648,7 @@ export async function getAccountStatus(): Promise<ProfileResult<AccountStatusRes
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, data: null, errorKind: 'config_error', message: 'Backend not configured' };
   }
-  const token = await freshToken();
+  const limit = accountReadLimit(); const token = await limit.run(freshToken).catch(() => undefined); if (token === undefined) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
   if (!token) {
     return {
       ok: false,
@@ -659,14 +659,14 @@ export async function getAccountStatus(): Promise<ProfileResult<AccountStatusRes
   }
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/account-status`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await limit.run(() => fetch(`${apiBase()}/api/me/account-status`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: limit.signal,
+    }));
     if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
+      const body = await limit.run(() => res.json()).catch(() => ({})); // a stalled body must not turn a refusal into 'offline'
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
     }
-    return { ok: true, data: await res.json() };
+    return { ok: true, data: await limit.run(() => res.json()) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
@@ -839,6 +839,30 @@ async function readPassportPage(path: string) {
       const data = await response.json();
       if (!current()) throw new Error('Viewer changed');
       return data;
+    },
+  };
+}
+
+/** Same limit as fetchOwnedApi: Android's own network timeout is unlimited. */
+const ACCOUNT_READ_LIMIT_MS = 10_000;
+
+/** One deadline shared by every step of a read (token, headers, body). */
+function accountReadLimit() {
+  const controller = new AbortController();
+  const deadline = Date.now() + ACCOUNT_READ_LIMIT_MS;
+  return {
+    signal: controller.signal,
+    async run<T>(step: () => Promise<T>): Promise<T> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expired = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          // isNetworkError reads this wording as network_unreachable.
+          reject(new Error('Network request failed: no answer in time'));
+          controller.abort();
+        }, Math.max(1, deadline - Date.now()));
+      });
+      try { return await Promise.race([expired, step()]); }
+      finally { clearTimeout(timer); }
     },
   };
 }

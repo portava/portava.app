@@ -1530,6 +1530,23 @@ describe("NotificationRouter — first dispatch: lifetime, single-attempt calls,
     assert.deepEqual([ordinary.attempts[0].status, ordinary.attempts[0].metadata.operationalFailure, alarms.length], ["failed", undefined, 0]);
   });
 
+  // Review of 2026-12-22, B2: a recorded loss ends every other claim of the notice, so it must prove that the alarm was raised.
+  it("the alarm of a lost safety alert is raised before its loss is recorded", async () => {
+    const cases: Array<[string, any, FakeDbOpts, Partial<NotificationRow>]> = [
+      ["no address", okFetch, { deviceTokens: [] }, {}],
+      ["refused for good", status(401), {}, {}],
+      ["past its lifetime", okFetch, {}, { createdAt: minutesAgo(45) }],
+    ];
+    for (const [label, fetchImpl, dbOpts, notice] of cases) {
+      const db = makeFakeDb({ onlyPushSwitchOn: true, ...dbOpts });
+      const recordedAtAlarm: number[] = [];
+      _setTestRouterAlarm(() => { recordedAtAlarm.push(pushAttempts(db).length); });
+      _setTestFetch(fetchImpl);
+      await new NotificationRouter(db.client).route({ ...BASE_NOTIF, category: "safe_return", eventType: "safe_return.missed", ...notice } as NotificationRow);
+      assert.deepEqual([recordedAtAlarm, pushAttempts(db).map((a) => a.metadata?.operationalFailure)], [[0], [true]], label);
+    }
+  });
+
   it("a safety alert for somebody with no push address raises the alarm and carries the failure record", async () => {
     const r = await route({ category: "safe_return", eventType: "safe_return.missed" }, okFetch, { deviceTokens: [] });
     assert.deepEqual([r.asked, r.attempts.map((a) => [a.status, a.error_message, a.metadata?.operationalFailure]), alarms.length],

@@ -276,6 +276,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
     }
   };
   const [whyOpen, setWhyOpen] = useState(false);
+  const whyButton = useRef<View>(null);
   // The AI chat tab stays mounted across navigation (it's a persistent tab,
   // not a stack screen), so tapping into a place and coming back would
   // otherwise leave this sheet's local state open — a "ghost sheet" that
@@ -412,6 +413,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
             ) : null}
             {place.recommendationToken ? (
               <Pressable
+                ref={whyButton}
                 style={({ pressed }) => [s.whyBtn, pressed && s.pressed]}
                 onPress={() => setWhyOpen(true)}
                 hitSlop={6}
@@ -432,6 +434,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
           visible={whyOpen}
           recommendationId={place.recommendationToken}
           onClose={() => setWhyOpen(false)}
+          returnFocusRef={whyButton}
         />
       ) : null}
     </>
@@ -443,6 +446,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
 function EventBlockCard({ event }: { event: CompassUiEvent }) {
   const router = useRouter();
   const [whyOpen, setWhyOpen] = useState(false);
+  const whyButton = useRef<View>(null);
   useFocusEffect(useCallback(() => () => setWhyOpen(false), []));
   const openEvent = () => {
     reportCompassViewed(event.recommendationToken ?? null, event.id);
@@ -514,6 +518,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
             ) : null}
             {event.recommendationToken ? (
               <Pressable
+                ref={whyButton}
                 style={({ pressed }) => [s.whyBtn, pressed && s.pressed]}
                 onPress={() => setWhyOpen(true)}
                 hitSlop={6}
@@ -533,6 +538,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
           visible={whyOpen}
           recommendationId={event.recommendationToken}
           onClose={() => setWhyOpen(false)}
+          returnFocusRef={whyButton}
         />
       ) : null}
     </>

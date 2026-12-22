@@ -103,6 +103,11 @@
               "scheme": "https",
               "host": "rumazi.com",
               "pathPrefix": "/invite"
+            },
+            {
+              "scheme": "https",
+              "host": "rumazi.com",
+              "pathPrefix": "/stamp"
             }
           ],
           "category": [

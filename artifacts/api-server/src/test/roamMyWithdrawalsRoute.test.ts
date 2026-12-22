@@ -52,13 +52,19 @@ before(async () => {
   app.use(express.json());
   app.use("/api", roamOutingsRouter);
   server = createServer(app);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
 });
 after(() => {
   _clearTestClient();
   _setTestServiceClient(null);
-  server.close();
+  if (server?.listening) server.close();
 });
 beforeEach(() => {
   reply = { data: { items: [ITEM] }, error: null };
@@ -181,5 +187,47 @@ describe("a withdrawal that PostgreSQL ended because of a deadlock", () => {
     first = [deadlock];
     assert.equal((await send()).status, 500);
     assert.equal(calls.length, 1);
+  });
+});
+
+describe("a coordinator change and the calls that meet it", () => {
+  const post = (path: string, body: unknown) => fetch(`${base}${path}`, {
+    method: "POST", headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const deadlock = { data: null, error: { code: "40P01", message: "deadlock detected" } };
+  const handover = () => post(`/trips/roam/${ITEM.id}/dispatch`, { checkpoint: 1, scope: "a".repeat(64) });
+  const CYCLE = "f1000000-0000-4000-a000-000000000001";
+
+  it("a handover that PostgreSQL ended is asked for once more, and the second answer is reported", async () => {
+    first = [deadlock];
+    reply = { data: { error: "party_review_required" }, error: null };
+    const response = await handover();
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "party_review_required" });
+    assert.deepEqual(calls.map((c) => c.name), ["roam_core_enqueue", "roam_core_enqueue"]);
+    assert.deepEqual(calls[1], calls[0]);
+  });
+
+  it("a handover is not asked for a third time, nor repeated after another failure", async () => {
+    reply = deadlock;
+    assert.equal((await handover()).status, 500);
+    assert.equal(calls.length, 2);
+    calls = [];
+    reply = { data: null, error: { code: "57014", message: "failed" } };
+    assert.equal((await handover()).status, 500);
+    assert.equal(calls.length, 1);
+  });
+
+  it("an approval carries the cycle the member was shown, and works without one", async () => {
+    reply = { data: { error: "coordinator_changed" }, error: null };
+    const response = await post(`/roam/trip-links/${ITEM.id}`, { action: "consent", checkpoint: 1, cycle: CYCLE });
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "coordinator_changed" });
+    reply = { data: { myConsent: true }, error: null };
+    assert.equal((await post(`/roam/trip-links/${ITEM.id}`, { action: "consent", checkpoint: 1 })).status, 200);
+    assert.deepEqual(calls.map((c) => (c.args as { terms: unknown }).terms), [{ checkpoint: 1, cycle: CYCLE }, { checkpoint: 1 }]);
+    calls = [];
+    assert.equal((await post(`/roam/trip-links/${ITEM.id}`, { action: "consent", checkpoint: 1, cycle: "earlier" })).status, 400);
+    assert.deepEqual(calls, []);
   });
 });

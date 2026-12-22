@@ -228,6 +228,13 @@ function assertNoHostileRemovals(c: any) {
 
 // ── stories.media_url ────────────────────────────────────────────────────────
 
+/** A file is found by its row only. Once a list of files could not be read, the rows
+ * stay, and so does the identity: another attempt reads them again. */
+function assertRowsKept(c: ReturnType<typeof makeClient>, out: any, subject: string) {
+  assert.deepEqual([out.ok, stepOf(out, "confirm_file_names")?.error, c._authDeleted], [false, `file_names_unread:${subject}`, []]);
+  for (const table of ["stories", "messages", "hidden_gems", "reviews"]) assert.equal(indexOfOp(c, table, "delete"), -1, `${table} was deleted`);
+}
+
 describe("account deletion — stories.media_url", () => {
   it("collects the story's object, in both the bare-key and public-URL shapes", async () => {
     const c = makeClient({
@@ -314,7 +321,7 @@ describe("account deletion — stories.media_url", () => {
     assert.equal(s.ok, false, "a failed read must be recorded as a failure");
     assert.ok(out.warnings.some((w: string) => w.includes("story media")),
       `the surviving-object risk must be surfaced: ${JSON.stringify(out.warnings)}`);
-    assert.deepEqual(c._authDeleted, [USER_ID], "the rest of the deletion still runs");
+    assertRowsKept(c, out, "story media");
   });
 });
 
@@ -437,9 +444,7 @@ describe("account deletion — messages.media_url and media_thumbnail_url", () =
     assert.equal(stepOf(out, "collect_message_media_paths")?.ok, false);
     assert.ok(out.warnings.some((w: string) => w.includes("message media")),
       `the surviving-object risk must be surfaced: ${JSON.stringify(out.warnings)}`);
-    // The row delete is a SEPARATE step and must still have run: a stalled
-    // deletion is worse than a partial one.
-    assert.equal(stepOf(out, "delete_messages")?.ok, true);
+    assertRowsKept(c, out, "messages,message media");
   });
 });
 
@@ -529,7 +534,7 @@ describe("account deletion — hidden_gems.image_url", () => {
     assert.equal(stepOf(out, "collect_hidden_gem_media_paths")?.ok, false);
     assert.ok(out.warnings.some((w: string) => w.includes("hidden gem media")),
       `the surviving-object risk must be surfaced: ${JSON.stringify(out.warnings)}`);
-    assert.deepEqual(c._authDeleted, [USER_ID]);
+    assertRowsKept(c, out, "hidden gem media");
   });
 });
 
@@ -650,7 +655,7 @@ describe("account deletion — reviews.photos (text[])", () => {
     assert.equal(stepOf(out, "collect_review_photo_paths")?.ok, false);
     assert.ok(out.warnings.some((w: string) => w.includes("review photo")),
       `the surviving-object risk must be surfaced: ${JSON.stringify(out.warnings)}`);
-    assert.deepEqual(c._authDeleted, [USER_ID]);
+    assertRowsKept(c, out, "review photo");
   });
 });
 

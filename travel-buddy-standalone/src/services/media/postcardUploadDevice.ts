@@ -6,7 +6,7 @@
  * node-tested modules; this file wires them to the device and nothing more.
  */
 import type { QueueRuntime } from './postcardUploadQueue.ts';
-import type { ApiResult, PipelineDeps, PostcardUploadInput } from './postcardUploadPipeline.ts';
+import { publicationWait, type ApiResult, type PipelineDeps, type PostcardUploadInput } from './postcardUploadPipeline.ts';
 import type { FileLike, ResumableTransport } from './resumableUpload.ts';
 import { acknowledgedPostcard, apiCall, deviceResumableTransport, putPart, readFileBlob, uploadPoster } from './uploadHttp.ts';
 import { backgroundFile, backgroundPartTransport, loadExpoFs, sweepStagedParts, type FsLike, type PartDescriptor, type StagedSweepResult } from './backgroundTransfer.ts';
@@ -48,6 +48,8 @@ async function call<T>(
     // may still have committed: retry it rather than fail and withdraw it.
     return data ? { ok: true, data } : { ok: false, retryable: path === '/api/postcards' || path.endsWith('/publish'), message: 'Unexpected response from the server.' };
   }
+  const wait = path.endsWith('/publish') && publicationWait(r.status, r.body);
+  if (wait) return { ok: false, retryable: true, message: wait };
   const retryable = r.status === 408 || r.status === 429 || r.status >= 500;
   return { ok: false, retryable, message: messageOf(r.body, r.status) };
 }

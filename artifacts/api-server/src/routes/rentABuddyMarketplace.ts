@@ -1,3 +1,4 @@
+import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import { z } from "zod";
 /**
  * Rent a Buddy — Marketplace Layer
@@ -2041,84 +2042,28 @@ router.post("/rent-a-buddy/bookings/:bookingId/addons", async (req, res) => {
     return sendError(res, 'invalid_payload', "Add-ons can only be attached to a booking that has not started yet.");
   }
 
-  const { addonIds } = req.body ?? {};
-  if (!Array.isArray(addonIds) || addonIds.length === 0) return sendError(res, 'invalid_payload', "addonIds array required.");
+  const ids = z.array(z.string().uuid()).min(1).safeParse(req.body?.addonIds);
+  if (!ids.success) return sendError(res, "invalid_payload", "Select valid add-ons.");
 
-  // Load addons
-  const { data: addons } = await svc
-    .from("rent_buddy_addons")
-    .select("*")
-    .in("id", addonIds)
-    .eq("is_active", true);
-
-  let addonRows = (addons ?? []) as any[];
-  if (addonRows.length === 0) return sendError(res, 'invalid_payload', "No valid add-ons found.");
-
-  // Idempotency: skip add-ons already attached to this booking so a retry (or a
-  // double-tap) does not double-INSERT the join rows AND double-CHARGE the
-  // deposit/total. Only newly-attached add-ons are inserted and priced in.
-  const { data: existingAddons } = await svc
-    .from("rent_buddy_booking_addons")
-    .select("addon_id")
-    .eq("booking_id", bookingId);
-  const alreadyAttached = new Set(((existingAddons ?? []) as any[]).map((r) => r.addon_id));
-  addonRows = addonRows.filter((a) => !alreadyAttached.has(a.id));
-  if (addonRows.length === 0) {
-    return res.json({
-      ok: true, alreadyAttached: true,
-      totalUsd: Number(bk.total_usd), depositUsd: Number(bk.deposit_usd), cashBalanceUsd: Number(bk.cash_balance_usd),
-    });
-  }
-
-  const addonsTotal = addonRows.reduce((sum: number, a: any) => sum + Number(a.price_usd ?? 0), 0);
-
-  // Insert booking addons
-  const inserts = addonRows.map((a: any) => ({
-    booking_id: bookingId,
-    addon_id: a.id,
-    title: a.title,
-    price_usd: a.price_usd,
-  }));
-  const { error: addonInsErr } = await svc.from("rent_buddy_booking_addons").insert(inserts);
-  if (addonInsErr) return sendError(res, 'db_error', addonInsErr.message);
-
-  // Recalculate total + deposit
-  const newTotal = Number(bk.total_usd) + addonsTotal;
-  const { data: limits } = await svc.from("rent_buddy_user_limits").select("*").eq("user_id", user.id).maybeSingle();
-  const { data: buddyRow } = await svc.from("rent_buddy_profiles").select("*").eq("id", bk.buddy_id).maybeSingle();
-
-  // The traveller's completed-bookings count used to be read here to feed the
-  // deposit ladder's "first-time traveller" floor. The ladder is gone (no
-  // deposit is taken — owner decision 2026-10-04), so the read is gone too
-  // rather than left behind computing nothing.
-  const depositResult = calculateDeposit({
-    cashBalanceDisabled: (limits as any)?.cash_balance_disabled ?? false,
-    fullInAppRequired: (limits as any)?.full_in_app_payment_required ?? false,
-    disableDepositCash: (buddyRow as any)?.disable_deposit_cash ?? false,
-    buddyCashBalanceAccepted: (buddyRow as any)?.cash_balance_accepted ?? true,
-    riskHold: (buddyRow as any)?.risk_hold ?? false,
-    totalUsd: newTotal,
+  // Never fall back to separate writes. An acceptance or retry must see both
+  // the line items and the new price, or neither.
+  const { data, error } = await svc.rpc("rab_attach_booking_addons", {
+    p_booking: bookingId, p_traveler: user.id, p_addons: [...new Set(ids.data)],
   });
-
-  const { error: totalsErr } = await svc
-    .from("rent_buddy_bookings")
-    .update({
-      total_usd: newTotal,
-      deposit_usd: depositResult.depositUsd,
-      cash_balance_usd: depositResult.cashBalanceDue,
-      addons_total_usd: (Number(bk.addons_total_usd ?? 0) + addonsTotal),
-      payment_mode: depositResult.paymentMode,
-      deposit_rule_applied: depositResult.depositRuleApplied,
-      deposit_percent: depositResult.depositPercent,
-      deposit_reason: depositResult.depositReason,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", bookingId);
-  if (totalsErr) return sendError(res, 'db_error', totalsErr.message);
-
-  emitAnalyticsEvent(svc, "addon_attached", { userId: user.id, city: bk.city, category: bk.category, amountUsd: addonsTotal });
-
-  res.json({ ok: true, newTotal, depositUsd: depositResult.depositUsd, cashBalanceDue: depositResult.cashBalanceDue, addonsAdded: addonRows.length });
+  if (error) {
+    const refusal = bookingChangeRefusal(error, "addons");
+    if (refusal) return res.status(409).json(refusal);
+    if (error.code === "P0001" && error.message === "booking_addons_invalid")
+      return sendError(res, "invalid_payload", "One or more add-ons are unavailable for this Buddy.");
+    if (error.code === "P0001" && error.message === "booking_addons_changed")
+      return res.status(409).json({ error: "booking_addons_changed", message: "Refresh the booking before adding extras." });
+    return sendError(res, "db_error", "Could not attach add-ons.");
+  }
+  if (data?.ok !== true) return sendError(res, "db_error", "Could not confirm add-ons.");
+  if (data.alreadyAttached) return res.json(data);
+  const { addedUsd, ...result } = data;
+  emitAnalyticsEvent(svc, "addon_attached", { userId: user.id, city: bk.city, category: bk.category, amountUsd: addedUsd });
+  return res.json(result);
 });
 
 // ── Tips ──────────────────────────────────────────────────────────────────────

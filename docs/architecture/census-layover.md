@@ -9353,10 +9353,10 @@ Tests:
 
 **L163, built under the lead's ruling adopting OD-MAP-4** (`docs/ops/owner-decisions-20261004.md`, OD-MAP-4: a pseudonymised, access-restricted audit record kept for up to 12 months, then deleted).
 
-Account deletion now runs a FATAL layover block (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1488#const layoverEventsOk = await step(steps, "pseudonymise_layover_events"`). It does three things, in this order:
+Account deletion now runs a FATAL layover block (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1498#const layoverEventsOk = await step(steps, "pseudonymise_layover_events"`). It does three things, in this order:
 1. **Pseudonymises the events.** Each loses its user and session, gets one random pseudonym for this deletion, has its metadata emptied, and gets a `retain_until` 365 days out.
 2. **Deletes the traveller's crew memberships.**
-3. **Deletes the sessions** (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1510#const layoverSessionsOk`). Every other layover table goes with them through the session cascade.
+3. **Deletes the sessions** (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1520#const layoverSessionsOk`). Every other layover table goes with them through the session cascade.
 
 Migration 3621 makes that representable: a nullable user and session, the session FK set to SET NULL, and the `layover_events_identity_or_pseudonym` CHECK (`artifacts/api-server/src/migrations/3621_layover_erasure_audit_pseudonym.sql:87#layover_events_identity_or_pseudonym CHECK`). That CHECK refuses a pseudonym next to a user id, and any retention past 12 months. `artifacts/api-server/src/lib/layoverAuditRetentionScheduler.ts:302#export function runLayoverAuditRetentionSweep(` deletes each row at `retain_until`. The dispositions manifest records `layover_events` as RETAINED_WITH_REASON (`artifacts/api-server/src/lib/deletionDispositions.ts:306#table: "layover_events",`) and the rest as erased.
 
@@ -10135,7 +10135,7 @@ LAY-4a (owner, 2026-10-12, on this PR; verbatim): *"Yes, approve PUSH_IOS_TIME_S
 - **The router treats a return warning as the traveller's own flight, not a world change** (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:59#const returnAction = returnWarningActionOf(n.eventType);`).
   - `leave_now` and `get_help` map to `emergency_safety`, and `start_heading_back` to `trip_critical`. The Attention Engine's budget cannot touch either.
   - **User settings are unchanged and still decide first.** `filterChannels` lets the urgent rung through quiet hours or push-off only when the traveller's own `safety_override` is on. The `important` rung respects quiet hours.
-- **Push delivery (LAY-4, reworked for LAY-4a in §66.6)** (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:570#export function returnWarningPushDelivery(`, used at `artifacts/api-server/src/services/notifications/NotificationRouter.ts:379#const returnDelivery = returnWarningPushDelivery(`).
+- **Push delivery (LAY-4, reworked for LAY-4a in §66.6)** (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:570#export function returnWarningPushDelivery(`, used at `artifacts/api-server/src/services/notifications/NotificationRouter.ts:384#const returnDelivery = returnWarningPushDelivery(`).
   - An actionable warning gets FCM high priority / APNs 10 and the `layover_return` channel. A device without that channel gets expo's fallback channel.
   - iOS `interruptionLevel: "time-sensitive"` needs BOTH the rollout switch `PUSH_IOS_TIME_SENSITIVE_ENTITLED=true` (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:534#export function iosTimeSensitiveRolloutEnabled(`) AND the device's own report (§66.6). Anything else means the normal level. `critical` is never requested.
   - iOS applies the traveller's own Time Sensitive and Focus settings to the request.
@@ -10366,7 +10366,7 @@ built and reachable from a production entry point.
 - **Router.** `leave_now` and `get_help` route as emergency safety, and `start_heading_back` as trip-critical
   (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:59#const returnAction = returnWarningActionOf(n.eventType);`).
   Delivery attempts are logged, never "delivered"
-  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:379#const returnDelivery = returnWarningPushDelivery(`).
+  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:384#const returnDelivery = returnWarningPushDelivery(`).
 
 Every case LAY-1 names is pinned. All were green on `9e60178be`: `layoverReturnWarning` 23/23,
 `layoverReturnDeliveryBound` 30/30, `routerRegression` 5/5, and 208 tests across 10 router and dedup suites. The pinned
@@ -12234,7 +12234,7 @@ Measured on branch `claude/wave4-build-20261017` against the working tree, 2026-
   - the share, `artifacts/api-server/src/routes/layoverCrewLocation.ts:220#router.post("/airport/sessions/:id/crew/location"`;
   - the stop, never flag-gated, `artifacts/api-server/src/routes/layoverCrewLocation.ts:274#router.delete("/airport/sessions/:id/crew/location"`;
   - the precise control, `artifacts/api-server/src/routes/layoverCrewLocation.ts:285#router.put("/airport/sessions/:id/crew/location/precise-control"`. A share past its scope is purged when it is read (`artifacts/api-server/src/routes/layoverCrewLocation.ts:169#if (projected.ended.length > 0) await deleteCrewGrants(`).
-- **Client.** `LayoverCrewLocationCard` offers Exact only while the separate switch is on (`travel-buddy-standalone/src/components/layover/LayoverCrewLocationCard.tsx:137#const offered: CrewSharePrecision[] = precise ? ['area', 'venue', 'exact'] : ['area', 'venue'];`). It lists crewmates with a proximity bucket and offers a one-tap stop. `LayoverMapCard` gains `crewLocations`: exact draws at its point, venue at its cell centre, area draws no pin, and a crew pin never opens the add-to-plan sheet (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:262#for (const c of crewLocations ?? []) {`).
+- **Client.** `LayoverCrewLocationCard` offers Exact only while the separate switch is on (`travel-buddy-standalone/src/components/layover/LayoverCrewLocationCard.tsx:148#const offered: CrewSharePrecision[] = precise ? ['area', 'venue', 'exact'] : ['area', 'venue'];`). It lists crewmates with a proximity bucket and offers a one-tap stop. `LayoverMapCard` gains `crewLocations`: exact draws at its point, venue at its cell centre, area draws no pin, and a crew pin never opens the add-to-plan sheet (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:262#for (const c of crewLocations ?? []) {`).
 
 ### The six rows
 

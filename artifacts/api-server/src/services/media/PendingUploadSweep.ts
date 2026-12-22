@@ -144,7 +144,7 @@ export async function sweepAbandonedPendingUploads(
     const { data, error } = await sc
       .from("post_media")
       .select("id, user_id, post_id, storage_path, storage_bucket, mime_type, created_at, updated_at")
-      .eq("processing_status", "pending").is("recovery_snapshot", null)
+      .eq("processing_status", "pending").is("recovery_snapshot", null).in("moderation_status", ["pending", "approved"])
       .lt("created_at", cutoff)
       .order("created_at", { ascending: true })
       .limit(limit);
@@ -180,7 +180,7 @@ export async function sweepAbandonedPendingUploads(
         .from("post_media")
         .select("id, updated_at")
         .eq("id", row.id)
-        .eq("processing_status", "pending").is("recovery_snapshot", null)
+        .eq("processing_status", "pending").is("recovery_snapshot", null).in("moderation_status", ["pending", "approved"])
         .maybeSingle();
       if (stillErr) {
         log.warn?.({ err: stillErr, mediaId: row.id }, "pending-upload sweep: re-read failed — row kept for retry");
@@ -198,6 +198,19 @@ export async function sweepAbandonedPendingUploads(
       });
       if (claimErr) { errors++; log.warn?.({ err: claimErr, mediaId: row.id }, "pending-upload sweep: withdrawal failed — bytes retained"); continue; }
       if (claimed !== true) { completedMeanwhile++; continue; }
+      // The expiry RPC checks age and recovery, but moderation can change
+      // while the slot is being listed. Read the withdrawn row before deleting
+      // bytes. The database freezes it on withdrawal (4039).
+      const { data: frozen, error: frozenErr } = await sc.from("post_media")
+        .select("deleted_at")
+        .eq("id", row.id).eq("processing_status", "pending")
+        .is("recovery_snapshot", null).in("moderation_status", ["pending", "approved"])
+        .maybeSingle();
+      if (frozenErr || !frozen?.deleted_at) {
+        errors++;
+        log.warn?.({ mediaId: row.id }, "pending-upload sweep: clean withdrawal unconfirmed — bytes retained");
+        continue;
+      }
       // `remove` REPORTS failure in `{ error }`; a missing object is not one.
       const { error: rmErr } = await bucket.remove([path, `${path}.feed.jpg`]);
       if (rmErr) {

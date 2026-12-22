@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { color } from '../../theme/tokens.ts';
 
-type ReturnTab = '/(tabs)/media' | '/(tabs)/discovery';
+type ReturnTab = '/(tabs)/media' | '/(tabs)/discovery' | '/(tabs)/events';
 
 export function returnToPreviousScreen(fallback: ReturnTab) {
   if (router.canGoBack()) router.back();

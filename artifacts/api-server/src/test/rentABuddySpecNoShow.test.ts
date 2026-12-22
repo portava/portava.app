@@ -10,6 +10,7 @@
  * Run: node --import tsx/esm --test src/test/rentABuddySpecNoShow.test.ts
  */
 import { describe, it, before, after, beforeEach } from "node:test";
+import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
@@ -71,6 +72,7 @@ function req(
 // ── Fake client state ─────────────────────────────────────────────────────────
 
 interface NSState {
+  refuse?: "event" | "status";
   bookings:       Record<string, any>;
   buddyProfiles:  Record<string, any>;
   safetyEvents:   any[];
@@ -106,6 +108,10 @@ function makeClient() {
 
       async _resolve(): Promise<any> {
         const t = this._table;
+        if ((state.refuse === "event" && t === "rent_buddy_safety_events" && this._insertData) ||
+            (state.refuse === "status" && t === "rent_buddy_bookings" && this._updateData)) {
+          return { data: null, error: { code: "P0001", message: "booking_no_show_blocked", details: "reconfirmation_open", hint: "private" } };
+        }
 
         if (this._insertData !== null) {
           const row = { id: `gen-${Math.random().toString(36).slice(2)}`, ...this._insertData };
@@ -428,6 +434,10 @@ function makeResolveClient() {
 
       async _resolve(): Promise<any> {
         const t = this._table;
+        if ((state.refuse === "event" && t === "rent_buddy_safety_events" && this._insertData) ||
+            (state.refuse === "status" && t === "rent_buddy_bookings" && this._updateData)) {
+          return { data: null, error: { code: "P0001", message: "booking_no_show_blocked", details: "reconfirmation_open", hint: "private" } };
+        }
 
         // ── INSERT ──────────────────────────────────────────────────────────
         if (this._insertData !== null) {
@@ -586,5 +596,52 @@ describe("POST resolve-dispute — no_show_count increment guard", () => {
       0,
       "no_show_count must not increment when booking is resolved as completed",
     );
+  });
+});
+
+for (const stage of ["event", "status"] as const) {
+  it(`reports a pending change at the ${stage} write without claiming a grace period`, async () => {
+    state.refuse = stage;
+    const r = await req("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/report-no-show`, {});
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, "booking_no_show_blocked");
+    assert.equal(r.body.reportRecorded, stage === "status");
+    assert.equal(state.safetyEvents.length, stage === "status" ? 1 : 0);
+    assert.equal(state.bookings[BOOKING_ID].status, "confirmed");
+    assert.equal(r.body.gracePeriodExpiresAt, undefined);
+    assert.doesNotMatch(JSON.stringify(r.body), /private|reconfirmation_open/);
+  });
+}
+
+describe("booking change refusals", () => {
+  const start = { code: "P0001", message: "booking_start_blocked" };
+  for (const [details, expected] of [
+    ["payment_unresolved", /payment to finish/],
+    ["finance_answer_required", /unavailable/],
+    ["reconfirmation_open", /pending booking change/],
+    ["internal detail", /^Review the booking before starting\.$/],
+  ] as const) {
+    it(`gives a safe start explanation for ${details}`, () => {
+      assert.match(bookingChangeRefusal({ ...start, details }, "start")!.message, expected);
+    });
+  }
+
+  it("distinguishes a recorded safety check-in from a no-show report", () => {
+    const result = bookingChangeRefusal({ ...start, message: "booking_no_show_blocked" }, "checkin");
+    assert.equal(result?.checkinRecorded, true);
+    assert.equal(result?.reportRecorded, undefined);
+  });
+
+  it("distinguishes blocked terms, price and rejected add-ons", () => {
+    const price = { ...start, message: "booking_price_change_unrecorded" };
+    assert.match(bookingChangeRefusal({ ...start, message: "booking_terms_change_blocked" }, "terms")!.message, /pending/);
+    assert.match(bookingChangeRefusal(price, "terms")!.message, /price/);
+    assert.deepEqual(bookingChangeRefusal(price, "addons"), bookingChangeRefusal(price, "terms"));
+  });
+
+  it("leaves unrelated, wrong-stage and non-trigger failures alone", () => {
+    assert.equal(bookingChangeRefusal(start, "event"), null);
+    assert.equal(bookingChangeRefusal({ ...start, code: "23505" }, "start"), null);
+    assert.equal(bookingChangeRefusal({ ...start, message: "booking_start_blocked extra" }, "start"), null);
   });
 });

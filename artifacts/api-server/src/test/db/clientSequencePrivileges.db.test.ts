@@ -182,12 +182,12 @@ SELECT 'ANON=' || has_sequence_privilege('anon', 'public.zz_3503_probe_seq', 'US
         has_sequence_privilege(role, to_regclass(name), 'USAGE,SELECT,UPDATE') AS allowed
       FROM (VALUES
         ('public.discovery_booking_referral_taps_id_seq', 'public.record_booking_referral_tap(uuid,uuid,uuid,uuid,text)'),
-        ('public.rent_buddy_commission_proofs_seq_seq', 'public.record_verified_booking_commission(jsonb)')
+        ('public.rent_buddy_commission_proofs_seq_seq', 'public.reconcile_verified_booking_commission(uuid)')
       ) AS contracts(name,writer)
       CROSS JOIN (VALUES ('anon'), ('authenticated'), ('service_role')) AS clients(role)`);
     assert.equal(grants.length, 6);
     for (const grant of grants) {
-      assert.equal(grant.present, grant.installed, `${grant.name}: the private writer and its sequence belong to the same migration`);
+      assert.equal(grant.present, grant.installed, `${grant.name}: the private function and its sequence belong to the same migration`);
       assert.equal(grant.allowed, grant.installed ? false : null, `${grant.name}: ${grant.role} must not have direct sequence access`);
     }
   });

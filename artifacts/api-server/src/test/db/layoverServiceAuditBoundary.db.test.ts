@@ -6,7 +6,7 @@ import { openPressedLayoverDb, PRESSED_SKIP_REASON, type PressedDb, type Pressed
 import { productionBaseFlags, startPressedLayoverApp, startSession, type PressedApp } from './pressedLayoverApp.js';
 import { auditedLayoverClient, withLayoverSystemAudit } from '../../lib/layoverServiceAudit.js';
 import { _setTestClient } from '../../lib/http.js';
-import { executeAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js'; process.env.ACCOUNT_PERMANENT_DELETION_ENABLED = 'true';
+import { executeAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js'; import { enableSyntheticDeletion } from '../helpers/permanentDeletionRollout.js'; enableSyntheticDeletion();
 let db:PressedDb, app:PressedApp, owner:PressedUser, other:PressedUser, ownSid:string, otherSid:string, ownStop:string, otherStop:string;
 async function protectedRows(){
  const tables=await db.query<{name:string}>("SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND left(c.relname,8)='layover_' ORDER BY 1");

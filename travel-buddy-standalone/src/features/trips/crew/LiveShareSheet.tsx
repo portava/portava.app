@@ -1,6 +1,6 @@
 /**
  * LiveShareSheet — bottom sheet for starting a temporary live location share
- * with selected trip crew members. Duration options: 15m / 30m / 1h / plan_end.
+ * with selected trip crew members. Duration options: 15m / 30m / 1h.
  * Visibility is capped at "neighborhood" by default (never exact).
  */
 import React, { useState } from 'react';
@@ -9,7 +9,8 @@ import {
 } from 'react-native';
 import { X, Navigation, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
-import type { CrewMemberCard, ShareDuration } from './tripCrewLocation.ts';
+import type { ActiveLiveShare, CrewMemberCard, ShareDuration } from './tripCrewLocation.ts';
+import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { startLiveShare } from './tripCrewLocation.ts';
 
 interface Props {
@@ -17,14 +18,13 @@ interface Props {
   tripId: string;
   members: CrewMemberCard[];
   onDismiss: () => void;
-  onStarted: (expiresAt: string) => void;
+  onStarted: (share: ActiveLiveShare) => void;
 }
 
 const DURATIONS: { value: ShareDuration; label: string }[] = [
   { value: '15m', label: '15 minutes' },
   { value: '30m', label: '30 minutes' },
   { value: '1h', label: '1 hour' },
-  { value: 'plan_end', label: 'Until plan ends' },
 ];
 
 const VISIBILITY_OPTIONS = [
@@ -41,7 +41,8 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const eligibleMembers = members.filter((m) => !m.ghostMode && m.statusLabel !== 'location_hidden');
+  const eligibleMembers = members.filter((m) => m.canReceiveLiveShare === true && !m.ghostMode && m.statusLabel !== 'location_hidden');
+  const audienceLabel = `Share with all ${eligibleMembers.length} crew member${eligibleMembers.length === 1 ? '' : 's'}`;
 
   function toggleMember(userId: string) {
     setSelectedIds((prev) => {
@@ -65,6 +66,8 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
       return;
     }
 
+    const owner = captureMessagingOwnerRequest();
+    if (!owner) { setError('Check your account before sharing.'); return; }
     setLoading(true);
     setError(null);
     const result = await startLiveShare(tripId, {
@@ -74,11 +77,17 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
     });
     setLoading(false);
 
+    if (!owner.isCurrent()) return;
     if (!result.ok) {
       setError(result.error);
       return;
     }
-    onStarted(result.data.expiresAt);
+    if (result.data?.ok !== true || !result.data.sessionId || !(Date.parse(result.data.expiresAt) > Date.now())) {
+      setError('Could not confirm location sharing. Check your active shares.');
+      return;
+    }
+    onStarted({ userId: owner.ownerId, sessionId: result.data.sessionId, expiresAt: result.data.expiresAt,
+      visibilityLevel: visibility, allowedMemberIds: allowedIds, startedAt: new Date().toISOString() });
     onDismiss();
   }
 
@@ -97,8 +106,7 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
         </View>
 
         <Text style={s.note}>
-          Your approximate location will be shared with crew members for the chosen duration.
-          Exact coordinates are never shared.
+          Choose the area label selected crew members can see and when sharing ends.
         </Text>
 
         {/* Duration picker */}
@@ -141,11 +149,11 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
         {/* Share with all toggle */}
         <View style={s.toggleRow}>
           <View style={{ flex: 1 }}>
-            <Text style={s.toggleLabel}>Share with all {eligibleMembers.length} crew members</Text>
+            <Text style={s.toggleLabel}>{audienceLabel}</Text>
             <Text style={s.toggleSub}>Turn off to choose specific crew members</Text>
           </View>
           <Switch
-            accessibilityLabel={`Share with all ${eligibleMembers.length} crew members`}
+            accessibilityLabel={audienceLabel}
             value={shareWithAll}
             onValueChange={(v) => { setShareWithAll(v); setError(null); }}
             trackColor={{ true: color.signal }}

@@ -23,6 +23,9 @@ export type Ruling = (typeof RULINGS)[number];
 export interface LeftoverId { table: string; columns: string[]; ruling: Ruling; holds: string }
 
 const LIST = `
+no person | discovery_daily_trend_counts | subject_key | 4048 aggregates place and neighborhood keys for groups of at least fifteen travelers
+clear | rent_buddy_landmark_photos | owner_id | 4045 keeps the uploader until the storage worker removes the bytes. Verify cleanup before removing the record.
+keep | creator_booking_rate_editions | approved_by published_by | 4076 records two distinct signers for financial terms. Proposed only. Confirm the audit period and restrict access before rollout.
 gone | compass_memories | user_id | what Compass learned about them (delete_compass_memories)
 gone | intel_observations | actor_id | reports about places, under a contributor number (erase_intel_contributions)
 gone | intel_confirmations | actor_id | confirmations of such reports (erase_intel_contributions)
@@ -180,7 +183,7 @@ keep | rab_intro_contact_reports | reporter | a report about such an introductio
 keep | rab_appointment_notices | recipient | which notice of a booking was sent
 keep | rab_approach_grants | sender viewer sender_device sender_key viewer_device viewer_key | who shared the way to a booking with whom; the position is cleared at its end
 keep | rab_meetup_devices | actor | the device of a person at a booking
-keep | trail_fare_instructions | payer operator_canceled_by | a payment for a Trail, and who cancelled it
+keep | trail_fare_instructions | payer operator_canceled_by case_closed_by | the Trail fare payer and the operators who cancelled the payment or closed its case
 keep | trail_party_funding | payer | money reserved for a group
 keep | trail_party_funding_releases | payer | money of a group that was given back
 keep | trail_mixed_recoveries | organizer principal | the repair of a booking inside a Trail

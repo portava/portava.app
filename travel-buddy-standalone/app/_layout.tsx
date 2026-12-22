@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState, type PropsWithChildren } from 'react'
 import { Stack, router, usePathname, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Sentry from '@sentry/react-native';
-import { redactCrashBreadcrumb, redactCrashEvent } from '../src/lib/crashInputPrivacy.ts';
-// Register the geofence background task at module root — must be imported
-// before any call to Location.startGeofencingAsync.
+import { redactCrashEvent } from '../src/lib/crashInputPrivacy.ts';
+import { jsOnlySentry } from '../src/lib/jsOnlySentry.ts';
+// Register the geofence task at module root, before any startGeofencingAsync call.
 import '../src/tasks/geofenceExitTask';
 import '../src/tasks/checkpointArrivalTask';
 import '../src/platform/input-assistance/voice/installOnDeviceSpeech';
@@ -13,7 +13,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Platform, Linking, AppState } from 'react-native';
 
 // Initialize Sentry as early as possible — before any component tree mounts —
-// so that native crashes and JS errors during startup are captured.
+// so that JS errors during startup are captured (not native crashes: jsOnlySentry.ts).
 // EXPO_PUBLIC_SENTRY_DSN must be set in the EAS / Replit environment secrets.
 // When the DSN is absent (e.g. local dev without the secret) Sentry is a no-op.
 const startupSentryDsn = sentryDsnFor(process.env.EXPO_PUBLIC_DEPLOYMENT_ENV, process.env.EXPO_PUBLIC_SENTRY_DSN);
@@ -26,7 +26,7 @@ if (startupSentryDsn) Sentry.init({
   sendDefaultPii: false,
   attachScreenshot: false,
   attachViewHierarchy: false,
-  beforeBreadcrumb: redactCrashBreadcrumb,
+  ...jsOnlySentry, // native SDK off, breadcrumbs redacted
   beforeSend: redactCrashEvent,
   beforeSendTransaction: redactCrashEvent,
 });
@@ -58,6 +58,7 @@ import { StampAnimationProvider } from '../src/context/StampAnimationContext';
 import { setNotificationHandler } from '../src/lib/safeNotifications'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
 import { BlockedIdsProvider } from '../src/context/BlockedIdsContext';
 import { CallProvider } from '../src/context/CallContext';
+import { TrailHistoryProvider } from '../src/context/TrailHistoryContext';
 import { FeatureFlagsProvider } from '../src/context/FeatureFlagsContext';
 import { CallRealtimeBinding } from '../src/components/calls/CallRealtimeBinding';
 import { CallSurface } from '../src/components/calls/CallSurface';
@@ -318,6 +319,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
       <SafeAreaProvider>
         <FeatureFlagsProvider>
         <SessionProvider>
+        <TrailHistoryProvider>
           <BlockedIdsProvider>
           <CompassProvider>
           <LanguagePreferenceProvider>
@@ -381,6 +383,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
           </LanguagePreferenceProvider>
           </CompassProvider>
           </BlockedIdsProvider>
+        </TrailHistoryProvider>
         </SessionProvider>
         </FeatureFlagsProvider>
       </SafeAreaProvider>

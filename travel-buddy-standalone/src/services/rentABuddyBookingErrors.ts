@@ -205,7 +205,25 @@ export function isBookingIneligible(code: string | null | undefined): boolean {
 
 // Failures whose cause is KNOWN: still the retry arm (retrying is honest), but
 // the sentence says what failed instead of a generic "on our side".
+export function bookingFailureCode(body: unknown, status: number): string {
+  const failure = body as { error?: unknown; reportRecorded?: unknown; checkinRecorded?: unknown } | null;
+  const code = failure?.error;
+  if (status === 409 && code === 'booking_no_show_blocked') {
+    if (failure?.reportRecorded === true) return 'booking_no_show_report_saved';
+    if (failure?.checkinRecorded === true) return 'booking_no_show_checkin_saved';
+  }
+  return typeof code === 'string' ? code : `HTTP ${status}`;
+}
+
 const BOOKING_FAILURE_COPY: Record<string, string> = {
+  booking_start_blocked: 'Check the payment status and resolve any pending booking changes before starting.',
+  booking_no_show_blocked: 'Resolve the pending booking change before reporting a no-show.',
+  booking_no_show_report_saved: 'Your report was saved. The grace period could not start while a booking change is pending.',
+  booking_no_show_checkin_saved: 'Your safety check-in was saved. The grace period could not start while a booking change is pending.',
+  booking_terms_change_blocked: 'Resolve the pending booking change before changing these terms.',
+  booking_addons_payment_pending: 'Check the existing payment before adding paid extras.',
+  booking_addons_changed: 'Refresh the booking before adding extras.',
+  booking_price_change_unrecorded: 'Request a change to the agreed price before continuing.',
   age_verification_unavailable:
     "We couldn't check your age just now, so the booking wasn't sent. Please try again in a moment.",
   appointment_review_required: 'This needs a reviewed offer with the time and price agreed. Request a new offer to continue.',

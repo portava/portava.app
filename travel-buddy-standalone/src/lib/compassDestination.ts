@@ -8,6 +8,12 @@ export function compassDestinationId(item: { id: string; type: string }) {
   return item.id;
 }
 
+/** The id the report service accepts for a place: its own UUID. Map-only places have none. */
+export function reportablePlaceId(id: string) {
+  const raw = id.replace(/^(place:|db\/)/, '');
+  return UUID.test(raw) ? raw : null;
+}
+
 type DestinationItem = { id: string; type: string; data?: Record<string, unknown> | null };
 
 export function compassPlaceId(item: DestinationItem) {

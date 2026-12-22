@@ -1,3 +1,4 @@
+import { pr827Root, installedRepoFiles } from "./replayHistory.js";
 /**
  * postconditionAmendments — the chain-end half of every declaration in
  * src/scripts/lib/postconditionAmendments.ts, on the database the whole chain
@@ -27,7 +28,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HAVE_DB, psql } from "./localDb.js";
@@ -39,13 +40,13 @@ const MIG = resolve(__dir, "../../migrations");
 // The disposable crosswalk runner completes both histories before launching
 // the release tests. Only the named PR 827 successors are additional inputs.
 // The production planner checks each file digest before amending any assertion.
-const extraRoot = process.env["CROSSWALK_PR827_MIGRATIONS"];
+const extraRoot = pr827Root;
 const successors = new Set(extraRoot ? [
   "4047_post_media_owner_descriptions.sql",
   "4059_discovery_request_event_retention.sql",
   "4079_verified_booking_commission.sql",
 ] : []);
-const installed = new Set([...readdirSync(MIG).filter(f => f.endsWith(".sql")), ...successors]);
+const installed = new Set([...installedRepoFiles, ...successors]);
 const sqlOf = (f: string) => readFileSync(join(extraRoot && successors.has(f) ? extraRoot : MIG, f), "utf8");
 const run = (block: string) => psql(`BEGIN;\n${block}\nROLLBACK;\n`);
 const declOf = (file: string, line: number) => POSTCONDITION_AMENDMENTS.find((a) => a.file === file && a.blockLine === line);
@@ -203,7 +204,7 @@ describe("certify:migrations stage 4 — every declared amendment, at the chain 
 });
 
 describe("committed release owners through 4391", { skip: !HAVE_DB }, () => {
-  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+  const files = installedRepoFiles;
   const plan = planPostconditionAmendments({
     files: files.filter(f => /^(4323|4336|4341|4364|4373|4374|4376|4384|4391)_/.test(f)),
     applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
@@ -276,7 +277,7 @@ describe("committed release owners through 4391", { skip: !HAVE_DB }, () => {
 });
 
 describe("historical owner checks after the reissues", { skip: !HAVE_DB }, () => {
-  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+  const files = installedRepoFiles;
   const plan = planPostconditionAmendments({
     files: files.filter(f => /^(2782|3435|3477|3768|3911|3912|3913|3935|3974)_/.test(f)),
     applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
@@ -307,7 +308,7 @@ describe("historical owner checks after the reissues", { skip: !HAVE_DB }, () =>
 
 describe("3932 against the retired booking override", { skip: !HAVE_DB }, () => {
   it("3932 rejects a restored KYC override even if disabled and still checks the five boosts", () => {
-    const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+    const files = installedRepoFiles;
     const plan = planPostconditionAmendments({
       files: files.filter(f => f.startsWith("2085_")), applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf,
     });
@@ -325,7 +326,7 @@ describe("3932 against the retired booking override", { skip: !HAVE_DB }, () => 
 });
 
 describe("private helper and trigger checks", { skip: !HAVE_DB }, () => {
-  const files = readdirSync(MIG).filter(f => f.endsWith(".sql"));
+  const files = installedRepoFiles;
   const plan = planPostconditionAmendments({
     files: files.filter(f => /^(2190|2973|4385)_/.test(f)), applied: installed, amendments: POSTCONDITION_AMENDMENTS, sqlOf,
   });

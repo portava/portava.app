@@ -29,11 +29,6 @@ import { runHandleStart } from './SafeReturnSetupSheet.handleStart';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { runContactLoad } from './SafeReturnSetupSheet.contactLoad';
-import {
-  listEmergencyContacts,
-  type EmergencyContact,
-} from '../../services/emergencyContacts.ts';
-
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -123,8 +118,6 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   const [emergencyNote, setEmergencyNote] = useState('');
   const [trustedContacts, setTrustedContacts] = useState<TrustedContact[]>([]);
   const [selectedContacts, setSelectedContacts] = useState<Set<string>>(new Set());
-  const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContact[]>([]);
-  const [selectedEmergencyContacts, setSelectedEmergencyContacts] = useState<Set<string>>(new Set());
   const [contactsLoading, setContactsLoading] = useState(false);
   // True when the contact lists could not be READ. Distinct from "both lists
   // are empty": on a safety surface the user must not be told they have no one
@@ -162,11 +155,9 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
       setContactsLoading(true);
       void runContactLoad({
         getTrustedContacts: () => getTrustedContacts(context),
-        listEmergencyContacts: () => listEmergencyContacts(context),
       }).then(result => {
         if (!handle.isLive() || !isCurrent()) return;
-        setTrustedContacts(result.trustedContacts);
-        setEmergencyContacts(result.emergencyContacts);
+        setTrustedContacts(result.trustedContacts.filter(c => Boolean(c.userId?.trim())));
         setContactsLoadError(result.loadError);
         setContactsLoading(false);
       });
@@ -230,7 +221,6 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
     if (saving || next === escalationLevel) return;
     if (next === 0) {
       setSelectedContacts(new Set());
-      setSelectedEmergencyContacts(new Set());
     }
     // Keep a refusal when moving between the two location-capable levels.
     if (next < 2) setLiveShareEnabled(false);
@@ -244,14 +234,6 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
     setSelectedContacts((prev) => {
       const next = new Set(prev);
       if (next.has(userId)) next.delete(userId); else next.add(userId);
-      return next;
-    });
-  }
-
-  function toggleEmergencyContact(id: string) {
-    setSelectedEmergencyContacts((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
       return next;
     });
   }
@@ -280,22 +262,17 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
             contactMethod: 'in_app' as const,
             canReceiveLiveLocation: shareArea,
           })),
-        ...emergencyContacts
-          .filter((ec) => selectedEmergencyContacts.has(ec.id))
-          .map((ec) => ({
-            contactName: ec.name,
-            contactPhone: ec.phone ?? undefined,
-            contactEmail: ec.email ?? undefined,
-            contactMethod: ec.notifyMethod,
-            canReceiveLiveLocation: shareArea && ec.notifyMethod !== 'sms',
-          })),
       ];
+      if (trustedCircleEnabled && !contacts.length && !(notifyTrip && (notifyHostEnabled || notifyTripCrewEnabled))) {
+        Alert.alert('Choose who to alert', 'Select an in-app contact or choose Notify me only.');
+        return;
+      }
 
       const outcome = await runHandleStart({
         createSession: async () => { const created = await createSession({
           timerMinutes: layoverSessionId ? undefined : duration, layoverSessionId,
           escalationLevel,
-          trustedCircleEnabled,
+          trustedCircleEnabled: contacts.length > 0,
           liveShareEnabled: shareArea,
           notifyHostEnabled: notifyTrip && notifyHostEnabled,
           notifyTripCrewEnabled: notifyTrip && notifyTripCrewEnabled,
@@ -457,35 +434,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
                 <ActivityIndicator color={color.deep} style={{ marginVertical: space.md }} />
               ) : (
                 <>
-                  {/* Profile-level emergency contacts */}
-                  {emergencyContacts.length > 0 && (
-                    <>
-                      <Text style={styles.contactGroupLabel}>Saved emergency contacts</Text>
-                      {emergencyContacts.map((ec) => (
-                        <Pressable
-                          key={ec.id}
-                          accessibilityRole="checkbox" accessibilityLabel={ec.name}
-                          accessibilityState={{checked:selectedEmergencyContacts.has(ec.id), disabled:saving}} disabled={saving}
-                          style={[styles.contactRow, selectedEmergencyContacts.has(ec.id) && styles.contactRowActive]}
-                          onPress={() => toggleEmergencyContact(ec.id)}
-                        >
-                          <View style={[styles.checkBox, selectedEmergencyContacts.has(ec.id) && styles.checkBoxActive]}>
-                            {selectedEmergencyContacts.has(ec.id) && <Text style={styles.checkMark}>✓</Text>}
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.contactName}>{ec.name}</Text>
-                            {ec.label ? <Text style={styles.contactHandle}>{ec.label}</Text> : null}
-                          </View>
-                          <View style={styles.methodBadge}>
-                            <Text style={styles.methodBadgeText}>
-                              {ec.notifyMethod === 'sms' ? 'SMS' : ec.notifyMethod === 'email' ? 'Email' : 'In-app'}
-                            </Text>
-                          </View>
-                        </Pressable>
-                      ))}
-                    </>
-                  )}
-
+                  <Text style={styles.emptyMsg}>Only in-app contacts can receive Safe Return alerts. SMS and email alerts are unavailable.</Text>
                   {/* In-app trusted contacts */}
                   {trustedContacts.length > 0 && (
                     <>
@@ -510,14 +459,14 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
                     </>
                   )}
 
-                  {emergencyContacts.length === 0 && trustedContacts.length === 0 && (
+                  {trustedContacts.length === 0 && (
                     <Text style={styles.emptyMsg}>
                       {contactsLoadError
                         // We could not find out. Saying "no contacts saved yet"
                         // here would tell a user setting up a safety timer that
                         // their alert list is empty when it may be full.
                         ? "Couldn't load your contacts."
-                        : 'No contacts saved yet. Add emergency contacts in Settings, or follow people on the app.'}
+                        : 'No in-app contacts available. Follow people in the app or choose Notify me only.'}
                     </Text>
                   )}
                 </>

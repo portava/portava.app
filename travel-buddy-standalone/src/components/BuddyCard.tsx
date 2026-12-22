@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState, type RefObject } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Star, CheckCircle, Globe, Zap, Clock, Bookmark, BookmarkCheck, MapPin } from 'lucide-react-native';
@@ -32,7 +32,7 @@ interface BuddyCardProps {
   compatibilityScore?: number;
   whyMatched?: string;
   compact?: boolean;
-  availableNow?: boolean;
+  availableNow?: boolean; width?: number;
   /** If passed, used as the primary booking CTA handler; if omitted, navigates directly to checkout with buddyId. */
   onBook?: () => void;
   onPress?: () => void;
@@ -44,11 +44,11 @@ interface BuddyCardProps {
 }
 
 export function BuddyCard({
-  buddy, compatibilityScore, whyMatched, compact, availableNow, onBook, onPress, onDismiss,
+  buddy, compatibilityScore, whyMatched, compact, availableNow, width, onBook, onPress, onDismiss,
   savedInitial = false, recommendationId,
 }: BuddyCardProps) {
-  const [dismissed, setDismissed] = useState(false);
-  const [whyOpen, setWhyOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(false); const [failure, setFailure] = useState<string | null>(null);
+  const [whyOpen, setWhyOpen] = useState(false); const whyOpener = useRef<RefObject<View | null> | null>(null);
   const [saved, setSaved] = useState(savedInitial);
   const [savingInProgress, setSavingInProgress] = useState(false);
   const [coverImgFailed, setCoverImgFailed] = useState(false);
@@ -84,8 +84,8 @@ export function BuddyCard({
   };
 
   return (
-    <Pressable
-      style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
+    <Pressable accessible={false /* its controls are separate stops */}
+      style={({ pressed }) => [styles.card, width != null && { width }, pressed && { opacity: layout.pressedOpacity }]}
       onPress={onPress ?? handleViewProfile}
     >
       {/* Image */}
@@ -190,7 +190,7 @@ export function BuddyCard({
             style={({ pressed }) => [styles.saveBtn, pressed && { opacity: 0.7 }]}
             onPress={handleSave}
             hitSlop={8}
-            accessibilityLabel={saved ? 'Unsave buddy' : 'Save buddy'}
+            accessibilityRole="button" accessibilityLabel={saved ? 'Unsave buddy' : 'Save buddy'}
           >
             {saved
               ? <BookmarkCheck size={16} color={color.signal} fill={`${color.signal}30`} />
@@ -201,7 +201,7 @@ export function BuddyCard({
           {/* View Profile */}
           <Pressable
             style={({ pressed }) => [styles.profileBtn, pressed && { opacity: 0.7 }]}
-            onPress={handleViewProfile}
+            onPress={handleViewProfile} accessibilityRole="button"
           >
             <Text style={styles.profileBtnText}>View Profile</Text>
           </Pressable>
@@ -209,20 +209,20 @@ export function BuddyCard({
           {/* Request Booking */}
           <Pressable
             style={({ pressed }) => [styles.bookBtn, pressed && { opacity: 0.7 }]}
-            onPress={handleBook}
+            onPress={handleBook} accessibilityRole="button"
           >
             <Text style={styles.bookBtnText}>Book</Text>
           </Pressable>
         </View>
 
         {/* Compass feedback menu */}
-        <View style={styles.feedbackRow}>
+        <View style={styles.feedbackRow}>{failure ? <Text style={styles.failure}>{failure}</Text> : null}
           <CompassFeedbackMenu
-            recommendationId={buddy.id}
+            recommendationId={buddy.id} itemId={buddy.userId}
             itemType="buddy"
             category="rent_a_buddy"
-            onWhyPress={recommendationId ? () => setWhyOpen(true) : undefined}
-            onDismiss={() => { setDismissed(true); onDismiss?.(); }}
+            onWhyPress={recommendationId ? (opener) => { whyOpener.current = opener; setWhyOpen(true); } : undefined}
+            onDismiss={() => { setFailure(null); setDismissed(true); onDismiss?.(); }} onRestore={message => { setFailure(message); setDismissed(false); }}
           />
         </View>
       </View>
@@ -230,7 +230,7 @@ export function BuddyCard({
       <CompassWhySheet
         visible={whyOpen}
         recommendationId={recommendationId ?? null}
-        onClose={() => setWhyOpen(false)}
+        onClose={() => setWhyOpen(false)} returnFocusRef={whyOpener.current}
       />
     </Pressable>
   );
@@ -330,5 +330,6 @@ const styles = StyleSheet.create({
   },
   bookBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
 
+  failure: { ...t.small, flex: 1, color: color.ink },
   feedbackRow: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: space.xs },
 });

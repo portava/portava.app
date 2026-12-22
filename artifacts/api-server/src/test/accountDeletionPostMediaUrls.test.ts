@@ -278,7 +278,8 @@ describe("account deletion — posts.media_urls uploads (no post_media row: main
     assert.equal(s.ok, false);
     assert.ok(out.warnings.some((w: string) => w.startsWith("post upload objects may remain in storage")),
       JSON.stringify(out.warnings));
-    assert.equal(stepOf(out, 'tombstone_or_delete_posts').ok, false);
+    assert.equal(stepOf(out, 'confirm_file_names').error, 'file_names_unread:post upload');
+    assert.equal(stepOf(out, 'tombstone_or_delete_posts'), undefined, 'no post goes while its files are unread');
     assert.equal(out.ok, false);
     assert.deepEqual(c._authDeleted, []);
   });

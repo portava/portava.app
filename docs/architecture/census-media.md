@@ -8,7 +8,7 @@
 | **Tree censused** | `claude/portava-continuation-uqta94`, HEAD `68ed59d9`. Backend paths relative to `artifacts/api-server/src/`, client paths to `travel-buddy-standalone/` unless stated. |
 | `head_commit` | `1fe72289b` — RE-DECLARED 2026-09-15 at the squash merge of PR #482. The previous value was `80a8d655a`, a commit on the pre-merge branch. **The squash made it an orphan**: it still exists in a clone that fetched the branch, but it is on no line of history leading to `main`, and `check:census-freshness` refuses an orphan because the check would pass locally and fail in a fresh clone. Nothing about this census was re-measured and NO verdict moves — `1fe72289b` is the commit its previous declaration's tree became, so zero counted files have changed since it. The prior declaration and its reasoning follow. — RE-DECLARED 2026-09-14 by §16, replacing `42aeac38`. RE-DECLARED 2026-09-14 by the Media pass, which re-measured **all 153 non-`C` rows** and moved none — the finding being that what remains is client screens, seeded-off flags and rankers outside any lane's file set. Eight counted files changed, all of them that pass's own refusal work. It does **NOT** certify the 297 `C` rows, and §1's reading rule applies unchanged. The previous declaration read: `42aeac38` — DECLARED 2026-09-11, and **it starts a clock rather than certifying a past**. Read the next row before quoting it. |
 | **What that declaration does and does not say** | `42aeac38` is #476's squash — the commit where this document itself reached `main`. The 450 verdicts were taken at working tree `68ed59d9`, which this repository's squash-merge orphaned: it resolves in no clone, so **nobody can diff `68ed59d9..42aeac38`, and this declaration does not claim that interval was empty.** What it does claim is mechanically checked: `git diff --name-only 42aeac38..HEAD` over the 26 paths now in `CENSUS_SCOPE["census-media.md"]` returns **0 files**, and from here on any change to one of them ages this census. That is the whole value — before it, `check:census-freshness` reported this document as CANNOT BE CHECKED, which is the weakest of the three states and the one it had been in since it was written. FRESH here means *no counted file has moved since `42aeac38`*. It does **not** mean the rows were re-read; none has been. Declared by the Trips lane while recounting the sibling census, on the pattern `check:census-freshness` itself recommends for an orphaned declaration; if the Media lane disagrees, reverting costs only the check. |
-| **Database** | Not queried. Production storage facts are the ones supplied as ground truth plus the committed snapshot `artifacts/api-server/baseline/20260907_production_tables.txt` and `src/scripts/checkProductionDrift.ts:172-180`. |
+| **Database** | Not queried. Production storage facts are the ones supplied as ground truth plus the committed snapshot `artifacts/api-server/baseline/20260907_production_tables.txt` and `src/scripts/checkProductionDrift.ts:198-206`. |
 | **Method** | Requirement-level, four buckets, one bucket per requirement. Every BUILT verdict cites a `file:line` that was opened and read. |
 | **Sibling** | `docs/architecture/census-trips.md`, produced in the same pass under the same denominator rule, so the two are directly comparable. Trips scores **47.9 % constructed / 19.7 % correct** — its §36 recount at merged `main` `014a25d5`, which superseded the 41.7 % / 17.3 % this row used to quote. Its spec-attributable figure was **withdrawn**, not restated: §26 of that census established the 0.0 % was false, and no measured replacement exists. |
 
@@ -239,7 +239,7 @@ construction number. But a reader who stops at CORRECT% will be misled, so:
 | `trip_readiness_enabled`, `MEDIA_RANKING_ENABLED`, `MEDIA_*_BOOST_*` | `false` | Ranking; the live feed falls back to chronological. |
 
 And three tables the code targets are **absent from production** (`baseline/20260907_production_tables.txt`;
-`scripts/checkProductionDrift.ts:177-180` classifies each *"In portava-ci, absent from production"*):
+`scripts/checkProductionDrift.ts:203-206` classifies each *"In portava-ci, absent from production"*):
 `media_intent_signals` (§15.1 "I Want This"), `media_view_requests` and
 `media_view_request_optins` (§19). A fourth, `hidden_gem_contributions` (§16.3), is on the
 same list at `checkProductionDrift.ts:176`. `routes/hiddenGems.ts:80` imports the
@@ -551,7 +551,7 @@ testable structure by §3 and §4.1. Narrative.
 | MD127 | §16.2 Paid promotion never increases factual confidence | **C** | `hiddenGemState.ts:22-27` — *"a paid-promoted gem takes a commercial-risk PENALTY — promotion can only ever lower factual confidence, never lift it."* |
 | MD128 | §16.2 Access restrictions and seasonality | **C** | `hiddenGemState.ts:37-50` carries `access_changed`, `seasonal`, `hard_to_find`, `temporarily_unavailable`. |
 | MD129 | §16.2 Suppress aggressive recommendations if a small place is being overloaded | **C** | `hiddenGemState.ts:28-31` — an overcrowded / fragile gem is **demoted** in `scoreGemForRanking`. |
-| MD130–MD138 | §16.3 the nine structured contributions: still here · still worth it · access changed · closed · too crowded · seasonal · harder to reach · better entrance · no longer hidden | **C** ×9 | `hiddenGemState.ts:53-59` `GEM_CONTRIBUTION_TYPES`, served through `routes/hiddenGems.ts:80` → `HiddenGemContributionService.ts:81,90,186`, stored by `2252_hidden_gem_contributions.sql`. **Deployment caveat: `hidden_gem_contributions` is absent from production** (`scripts/checkProductionDrift.ts:176`). Nine correct implementations against storage that is not there. |
+| MD130–MD138 | §16.3 the nine structured contributions: still here · still worth it · access changed · closed · too crowded · seasonal · harder to reach · better entrance · no longer hidden | **C** ×9 | `hiddenGemState.ts:53-59` `GEM_CONTRIBUTION_TYPES`, served through `routes/hiddenGems.ts:80` → `HiddenGemContributionService.ts:81,90,186`, stored by `2252_hidden_gem_contributions.sql`. **Deployment caveat: `hidden_gem_contributions` is absent from production** (`scripts/checkProductionDrift.ts:202`). Nine correct implementations against storage that is not there. |
 | MD139 | §16.3 Each contribution is an observation, not an immediate canonical state change | **C** | `hiddenGemState.ts:14-18` — *"A single structured contribution is an OBSERVATION, not a canonical flip (§16.3): every contribution-driven state requires `CONTRIBUTION_FLIP_THRESHOLD` independent observations before it changes the state, so no one report can move the gem."* The single best-built requirement in this census. |
 
 ### §17 Time · §18 Visual Consensus · §19 Missions / Request a View · §20 Pulse · §21 Map · §22 Crowd Flow
@@ -1063,7 +1063,7 @@ directions.
 | Verdict | What is unresolved | What would settle it |
 | --- | --- | --- |
 | MD36, MD37, MD38, MD338, MD339 (`media_assets` / attachments) | `media_canonical_enabled` is off, so the canonical asset store has no writer; `media_assets` is in production and, so far as the tree can show, is written by nothing. | A row count, or flipping the flag. |
-| MD106 (§15.1 I Want This) | `media_intent_signals` is **absent from production** (`scripts/checkProductionDrift.ts:177`). | Applying 2256. |
+| MD106 (§15.1 I Want This) | `media_intent_signals` is **absent from production** (`scripts/checkProductionDrift.ts:203`). | Applying 2256. |
 | MD154–MD158 (§19 Request-a-View) | `media_view_requests` and `media_view_request_optins` are **absent from production** (`:174-175`). | Applying 2257. |
 | MD130–MD139 (§16.3 gem contributions) | `hidden_gem_contributions` is **absent from production** (`:172`), and `routes/hiddenGems.ts:80` imports the service that reads it. | Applying 2252. |
 | MD159 (§20 city visual pulse) | Every zone's state label comes from a gated live claim, and `docs/architecture/intel-spine-liveness.md` measured every `intel_*` table at `count(*) = 0` in production. The pulse is correct and can currently only ever render "no state". | Any production observation. |
@@ -4279,8 +4279,8 @@ is account-scoped and stops if the account changes mid-drain. Each part is an
 OS background transfer of exactly its byte range
 (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:164#sessionType: mod.FileSystemSessionType.BACKGROUND,`),
 and the queue is resumed on every foreground
-(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:195#export function installPostcardUploadResume`,
-mounted at `travel-buddy-standalone/app/_layout.tsx:343#<MediaUploadResumeSetup />`).
+(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:197#export function installPostcardUploadResume`,
+mounted at `travel-buddy-standalone/app/_layout.tsx:345#<MediaUploadResumeSetup />`).
 The whole path is gated by a client constant that is FALSE
 (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#DEFAULT_ENABLED = false`).
 With it off, the composer takes the pre-existing signed-PUT path. The only
@@ -4322,7 +4322,7 @@ Saved places and current or upcoming trips are cached BEFORE they are needed
 (`travel-buddy-standalone/src/services/media/mediaOffline.ts:282#export async function prepareOfflineMedia`,
 `travel-buddy-standalone/src/services/media/mediaOfflineDevice.ts:75#export function installMediaOfflineWarmup(`).
 That warm-up is mounted only while `MEDIA_WORLD_SHELL_ENABLED` is on
-(`travel-buddy-standalone/app/_layout.tsx:344#<MediaOfflineWarmupSetup />`).
+(`travel-buddy-standalone/app/_layout.tsx:346#<MediaOfflineWarmupSetup />`).
 
 **§40 services, under `travel-buddy-standalone/src/services/media/`.** They sit
 beside `features/media/services/`, not inside it, because the file ownership
@@ -9402,7 +9402,7 @@ the code, not the census sentence.
      "a photo is evidence, not a claim"
      (`artifacts/api-server/src/routes/mapObservations.ts:371#a photo is evidence, not a claim`).
      The client now wires the prompt
-     (`travel-buddy-standalone/app/map/index.tsx:3055#onRequestMedia={requestContributionMedia}`).
+     (`travel-buddy-standalone/app/map/index.tsx:3058#onRequestMedia={requestContributionMedia}`).
      Two flags gate it, `map_contributions_enabled` and
      `intel_capture_quick_signal`, plus intel consent
      (`artifacts/api-server/src/lib/intelEvidenceCapture.ts:210#if (!(await hasValidIntelConsent(sc, actorId))) return reject("consent_required");`).
@@ -10173,7 +10173,7 @@ which the uploader passes for its own slot.
 
 **The sweep** is `travel-buddy-standalone/src/services/media/backgroundTransfer.ts:353#export async function sweepStagedParts(`.
 It runs at launch and on every foreground, before the queue resumes
-(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:202#await sweepOrphanedStagedParts();`).
+(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:204#await sweepOrphanedStagedParts();`).
 Its rules:
 - A copy whose slot belongs to a job that can still RESUME, under ANY account on
   the device (`travel-buddy-standalone/src/services/media/postcardUploadQueue.ts:313#export async function liveUploadOwners(`),

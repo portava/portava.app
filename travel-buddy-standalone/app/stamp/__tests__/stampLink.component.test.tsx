@@ -8,6 +8,7 @@ import {
 import { StampDetailModal } from '../../../src/components/stamps/StampDetailModal.tsx';
 import { mapStamp } from '../../../src/services/passportStampMappers.ts';
 import StampLink from '../[stampId]';
+import { clearPostAuthRedirect, getPostAuthRedirect, postAuthDestination } from '../../../src/lib/postAuthRedirect.ts';
 
 let mockId = 's1';
 let mockViewer = 'owner';
@@ -201,4 +202,38 @@ it('withholds sharing when a privacy write and its read both fail, then retries 
   expect(request.mock.calls.map(([,options]) => options.method ?? 'GET')).toEqual(['PATCH','GET','GET']);
   expect(screen.queryByText('Share')).toBeNull();
   expect(screen.getByRole('button',{name:'Private',selected:true})).toBeTruthy();
+});
+
+describe('a stamp link opened while signed out', () => {
+  beforeEach(() => {
+    clearPostAuthRedirect();
+    disposeObservedOwnerSession();
+    setDiscoveryViewerFromSession(null);
+  });
+
+  it('offers Sign in, and signing in returns to the stamp', async () => {
+    const view = await render(<StampLink />);
+    expect(await screen.findByText('Sign in to view this stamp.')).toBeTruthy();
+    expect(screen.queryByText('Try again')).toBeNull();
+    expect(getPostAuthRedirect()).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(router.replace).toHaveBeenCalledWith('/(auth)/sign-in');
+    expect(postAuthDestination()).toBe('/stamp/s1');
+    expect(request).not.toHaveBeenCalled();
+
+    // Back on the stamp after signing in: it loads and the detour is finished.
+    await view.unmount();
+    signIn('owner');
+    request.mockResolvedValueOnce(response({ stamp }));
+    await render(<StampLink />);
+    expect(await screen.findByText('Tokyo')).toBeTruthy();
+    expect(getPostAuthRedirect()).toBeNull();
+  });
+
+  it('keeps an unusual id as one path segment', async () => {
+    mockId = 'a/b c';
+    await render(<StampLink />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Sign in' }));
+    expect(postAuthDestination()).toBe('/stamp/a%2Fb%20c');
+  });
 });

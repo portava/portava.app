@@ -124,3 +124,27 @@ All four database jobs in [run 51034622941](https://github.com/portava/portava.a
 The [PostgreSQL 16 payment run on 33281c0fd](https://github.com/portava/portava.app/actions/runs/51036491004) passed its before, after and mixed worker checks. The separate local six-suite run on the proposed 4395 revision still needs investigation of V6. It passed alone and failed in the full run.
 
 For release `b570db444`, local notification checks passed 241 unit tests and database cases K1 through K4. K4 exercised the two-minute cutoff and the history of 201 failed rows before an accepted push. These checks used synthetic recipients and a local sink. An interrupted worker can still retry a safety alert if the provider accepted it before the worker could write the outcome. This follows decision G.
+
+## Booking attempts on the rehearsal branch
+
+The [booking attempt suite](../../artifacts/api-server/src/test/db/bookingCaptureOutcomeProposal.db.test.ts) integrates the synthetic cases from `3e93c5256` with a case for a missing reference while provider cancellation is owed. The first clone demonstrates how a second attempt can be charged before the original provider confirms. The second clone combines the proposed opening rule with the existing capture rehearsal and exercises rollback. The third uses the opening rule alone. A passing reproduction on the first clone documents the outstanding problem in the earlier design.
+
+The [proposed trigger](../../artifacts/api-server/src/test/db/fixtures/bookingCaptureOutcomeProposal.sql) checks only new attempts with zero captured money. A provider capture must still be recorded even if it arrives as a new row. Both new tests failed on the earlier proposal. With the correction the paired rehearsal reports a late duplicate, while the proposal alone retains both payments without providing reconciliation. These fixtures do not enable a hosted payment rule. Provider reconciliation, operator resolution, release ordering and a verified restore remain outstanding.
+
+The [CI inventory request for b570db444](https://github.com/portava/portava.app/actions/runs/51046318618/job/157618215670) again returned HTTP 403 naming `backups_read`. The migration job reported a release hold and no pending file applied. Do not treat a successful disposable replay as proof of a hosted restore.
+
+## Versioned booking replies
+
+The [changed-terms rehearsal](../../artifacts/api-server/src/test/db/bookingMaterialChangePolicy.db.test.ts) combines the timing and Finance revisions through `9873bb28e` with the reply checks at `7aeb62c15`. A reply includes the change ID and step number the traveller saw. The booking lock serializes revisions and answers. An answer for an older step returns `terms_changed`. Repeating a reply for a closed window reads that decision without touching a newer window. A key reused with a different price, initiator, term flag, reference, Buddy agreement, supplied start or response window returns `change_key_conflict`.
+
+The disposable PostgreSQL run passed 30 cases, including three regressions for delayed answers and conflicting keys. All 125 registration tests passed with 62 required database files. Separately, the booking attempt suite passed all 20 cases after extending only the database copy timeout. The original attempt stopped waiting for the first clone after 60 seconds and cancelled four cases.
+
+A late sweep records cancellation at the response deadline. Each revision checks the service start. Moving it earlier can shorten the deadline, and a later revision cannot extend it. The fixture uses the earliest possible start for a local booking time without a supplied instant. The draft requires Buddy agreement before a platform price reduction. That policy remains subject to owner review.
+
+An ordinary traveller cancellation during an imposed change records a decline in the same transaction. The database checks the deadline when processing the cancellation. A window already closed by time counts as expired even before the sweep runs. A traveller-initiated change retains the original cancellation policy. The fixture records the refund basis only.
+
+A sequence of prices uses the latest accepted or applied price. A traveller request needs the Buddy’s agreement. A declined or expired imposed change after the booking started or ended goes to manual review. It cannot automatically establish a full refund.
+
+The [recovery rollback](../../artifacts/api-server/src/test/db/fixtures/bookingRecoveryRollbackProposal.sql) now owns its transaction. All eight local rollback cases passed, including refusal under plain psql while a worker holds a lease and refusal after the co-host function was modified. The paired layer stays installed until the dependent layer is removed.
+
+This rehearsal records the reason and amount basis for a refund. No provider was called. It does not implement payment collection, crediting the traveller, settling partially delivered service, or communicating a deadline. The application must send the version it displayed, show updated terms on a mismatch and collect an explicit new answer. No installed booking flow uses this fixture.

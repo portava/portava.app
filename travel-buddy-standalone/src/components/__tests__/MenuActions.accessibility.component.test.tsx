@@ -122,6 +122,11 @@ test('Telegraph cancellation sends no signal and each choice is reachable separa
   expect(save).toHaveBeenCalledTimes(1);
 });
 
+/** The iOS dismissal report of the open menu; read it before the menu closes. */
+const menuGone=(root:any):(()=>void)|undefined=>{
+  const find=(node:any):any=>!node||typeof node==='string'?null:node.props?.onRequestClose?node:(node.children??[]).map(find).find(Boolean);
+  return find(root)?.props.onDismiss;
+};
 test('Compass explanation and cancel stay separate from feedback writes',async()=>{
   const explain=jest.fn();
   await render(<CompassFeedbackMenu itemType="place" recommendationId="r1" onWhyPress={explain} />);
@@ -130,7 +135,10 @@ test('Compass explanation and cancel stay separate from feedback writes',async()
   action('Not now');
   await fireEvent.press(action('Cancel'));
   await fireEvent.press(action('More options'));
+  const gone=menuGone(screen.container);
   await fireEvent.press(action('Why am I seeing this?'));
+  expect(explain).not.toHaveBeenCalled();
+  await act(async()=>gone?.());
   expect(explain).toHaveBeenCalledTimes(1);
   expect(mockCompass).not.toHaveBeenCalled();
 });

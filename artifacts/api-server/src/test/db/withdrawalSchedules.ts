@@ -40,6 +40,8 @@ export async function heldPayment(w: World, by: Worker, title: string, on: On = 
 }
 /** What a payer reads when a withdrawal is refused because the capture may still land. */
 export const BEING_TAKEN = /^This payment is already being taken\./;
+/** The same once it was taken, with 4395: money that was charged is refunded, never withdrawn. */
+export const CHARGED = /^This payment was already charged, so it can't be withdrawn\./;
 
 export function payment(w: World, booking: Booking, instruction: string, trip: string) {
   const base = `/trips/${trip}/plan/whole-trails/${booking.request}`;
@@ -139,6 +141,9 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
     return next;
   };
   let runs = 0;
+  let repaired: boolean | undefined;
+  /** Whether this database refuses to call a charged payment withdrawn. 4385 alone does not. */
+  const refusesCharged = async () => repaired ??= !!await w.one("SELECT to_regprocedure('public.trail_fare_due_credits(integer)') IS NOT NULL");
 
   /** Throws with the whole story when the rule is broken. */
   return async function run(schedule: Schedule): Promise<string[]> {
@@ -180,7 +185,7 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
         say(`capture ${reached ? `held ${step.held}` : `answered ${JSON.stringify(await slow)}`}`);
       } else if (step.do === "finish") await land(step.how);
       else if (step.do === "withdraw") {
-        const pending = await unresolved(), r = await p.ask(step.door, other, terms);
+        const pending = await unresolved(), charged = (await p.recorded()).captured && await refusesCharged(), r = await p.ask(step.door, other, terms);
         assert.ok(r.status < 500, `${step.door}: ${r.status} ${JSON.stringify(r.body)}\n${log.join("\n")}`);
         say(`${step.door}: ${r.status} ${r.confirmed ? "confirmed" : "not confirmed"}`);
         if (r.confirmed) await confirmed(step.door);
@@ -188,7 +193,8 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
           assert.ok(!(pending && r.confirmed), `${step.door} was confirmed over an unresolved capture\n${log.join("\n")}`);
           // The payment is the only reason to keep somebody from withdrawing it, and only while it is unresolved.
           const refusedForIt = r.body?.payment === "capture_started" || BEING_TAKEN.test(r.body?.message);
-          if (refusedForIt || (step.door === "fare withdraw" && !r.confirmed)) assert.ok(pending, `${step.door} was refused without an unresolved capture\n${log.join("\n")}`);
+          if (step.door === "fare withdraw" && charged) assert.deepEqual([r.confirmed, CHARGED.test(r.body?.message)], [false, true], `charged, and ${JSON.stringify(r.body)}\n${log.join("\n")}`);
+          else if (refusedForIt || (step.door === "fare withdraw" && !r.confirmed)) assert.ok(pending, `${step.door} was refused without an unresolved capture\n${log.join("\n")}`);
           if (pending) assert.ok(refusedForIt, `${step.door} does not say why: ${r.status} ${JSON.stringify(r.body)}\n${log.join("\n")}`);
         }
       } else if (step.do === "release" && step.reaches) say(`released by the carrier: ${JSON.stringify(await p.release(other))}`);
@@ -261,7 +267,9 @@ export function scheduleRunner(w: World, processor: PersistentPaymentProcessor, 
     const captured = effects().length;
     assert.ok(captured <= 1, story());
     assert.deepEqual((await p.journal()).map((t) => t.kind).length, captured, `one journal entry per capture:\n${story()}`);
-    assert.equal((await p.ask("fare withdraw", other)).confirmed, true, `nothing is in the way any more:\n${story()}`);
+    const last = await p.ask("fare withdraw", other);
+    if (captured && await refusesCharged()) assert.deepEqual([last.confirmed, CHARGED.test(last.body?.message)], [false, true], `it was charged:\n${story()}`);
+    else assert.equal(last.confirmed, true, `nothing is in the way any more:\n${story()}`);
     assert.equal(await p.act("capture", other).then(() => effects().length), captured, `nothing more can be taken:\n${story()}`);
     if (opts.settledBy) assert.equal((await w.standing(p.instruction))!.capturable, 0, `nothing is held after the withdrawal:\n${story()}`);
     return log;

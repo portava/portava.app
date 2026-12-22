@@ -7,7 +7,8 @@
  * Run: node --import tsx --test src/components/search/__tests__/searchRoute.test.ts
  */
 import { test } from 'node:test';
-import assert from 'node:assert/strict';
+import { URL } from 'node:url';
+import assert from 'node:assert/strict'; import { existsSync } from 'node:fs';
 import { resolveRoute, taxonomySearchTerm, parseDestinationParams, normaliseCountryCode } from '../searchRoute.ts';
 import type { UnifiedSearchResult } from '../../../services/discovery.ts';
 
@@ -45,7 +46,7 @@ test('taxonomySearchTerm uses the title, else the decoded slug, and is null for 
 
 test('search resolves profile handles and preserves other supported routes', () => {
   assert.equal(resolveRoute(row('hidden_gems', '/hidden-gem/g1')), '/gems/g1');
-  assert.equal(resolveRoute(row('stamps', '/stamps/first-flight')), '/stamp/first-flight');
+  assert.equal(resolveRoute(row('stamps', '/stamps/first-flight')), '/stamps');
   const legacy = row('circles', '/circle/c9');
   assert.equal(resolveRoute(legacy), null);
   assert.equal(resolveRoute({ ...legacy, metadata: { ownerId: 'u9' } }), '/u/u9');
@@ -90,4 +91,13 @@ test('legacy, malformed, repeated and unknown params stay a city page; only kind
   assert.equal(parseDestinationParams({ slug: 'côte-d%27ivoire', kind: 'country', cc: 'CI', country: "Côte d'Ivoire" }).name, "Côte d'Ivoire");
   assert.equal(parseDestinationParams({ slug: ['a', 'b'] }).slug, '', 'a repeated slug is not guessed');
   assert.equal(parseDestinationParams({}).name, 'Destination');
+});
+
+test('a catalogue stamp opens the Stamps screen; only an earned stamp id opens /stamp/:id', () => {
+  const earned = '0a1b2c3d-1111-4222-8333-444455556666';
+  for (const slug of ['first-flight', 'x', `${earned}-x`, `${earned}/edit`]) {
+    assert.equal(resolveRoute(row('stamps', `/stamps/${slug}`)), '/stamps', slug);
+  }
+  assert.equal(resolveRoute(row('stamps', `/stamps/${earned}`)), `/stamp/${earned}`);
+  assert.ok(existsSync(new URL('../../../../app/stamps.tsx', import.meta.url)), 'the destination screen exists');
 });

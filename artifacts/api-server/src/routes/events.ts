@@ -5323,7 +5323,7 @@ router.post("/events/:id/close-rsvps", async (req, res) => {
   const { data: ev, error: evErr } = await sc.from("events").select("id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
   if (!ev) { sendError(res, "not_found", "Event not found"); return; }
 
-  await sc.from("events").update({ rsvp_closed: true, updated_at: new Date().toISOString() }).eq("id", id);
+  if (!await writeRsvpClosed(sc, id, true, res)) return;
   await logEventActivity(sc, id, user.id, "rsvps_closed", {});
 
   res.json({ ok: true });
@@ -5349,7 +5349,7 @@ router.post("/events/:id/reopen-rsvps", async (req, res) => {
   const { data: ev, error: evErr } = await sc.from("events").select("id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
   if (!ev) { sendError(res, "not_found", "Event not found"); return; }
 
-  await sc.from("events").update({ rsvp_closed: false, updated_at: new Date().toISOString() }).eq("id", id);
+  if (!await writeRsvpClosed(sc, id, false, res)) return;
   await logEventActivity(sc, id, user.id, "rsvps_reopened", {});
 
   res.json({ ok: true });
@@ -7985,4 +7985,22 @@ async function inviterHadAuthority(sc: any, invite: any): Promise<boolean> {
 async function authorizedInvites(sc: any, invites: any[]): Promise<any[]> {
   const allowed = await Promise.all(invites.map((invite) => inviterHadAuthority(sc, invite)));
   return invites.filter((_, i) => allowed[i]);
+}
+
+/** Write the RSVP switch and require the stored row. Answers the request itself when nothing was stored. */
+async function writeRsvpClosed(sc: any, eventId: string, closed: boolean, res: Parameters<typeof sendError>[0]): Promise<boolean> {
+  const { data, error } = await sc.from("events")
+    .update({ rsvp_closed: closed, updated_at: new Date().toISOString() })
+    .eq("id", eventId)
+    .select("id");
+  if (error) {
+    logger.error({ err: error, eventId, closed }, "event RSVP switch: write failed");
+    sendError(res, "degraded_unavailable", "We could not confirm the RSVP change. Check the event and try again.");
+    return false;
+  }
+  if (!Array.isArray(data) || data.length !== 1) {
+    sendError(res, "conflict", "The event changed while this request was in flight. Reload and try again.");
+    return false;
+  }
+  return true;
 }

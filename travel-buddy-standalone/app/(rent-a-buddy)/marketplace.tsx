@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, TextInput, ScrollView, Pressable, StyleSheet,
   ActivityIndicator, RefreshControl, Switch,
@@ -9,6 +9,7 @@ import { ArrowLeft, Search, Sparkles, MapPin, SlidersHorizontal } from 'lucide-r
 import { color, space, radius, type as t, layout } from '../../src/theme/tokens';
 import { TravelErrorState, TravelLoadingState } from '../../src/components/primitives';
 import { BuddyCard } from '../../src/components/BuddyCard';
+import { MenuFocusScope } from '../../src/components/interaction/MenuFocusScope';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import type { Place } from '../../src/lib/location/placeTypes';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
@@ -85,6 +86,7 @@ export default function Marketplace() {
   const [refreshing, setRefreshing]           = useState(false);
   const [error, setError]                     = useState<string | null>(null);
   const [cityNotLaunched, setCityNotLaunched] = useState(false);
+  const resultCount                           = useRef<Text>(null);
 
   const budget = BUDGET_OPTS[budgetIdx];
   const rating = RATING_OPTS[ratingIdx];
@@ -343,7 +345,8 @@ export default function Marketplace() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={[s.list, { paddingBottom: plainInset }]}
         >
-          <Text style={s.resultCount}>{total} Buddies in {city}</Text>
+          <Text ref={resultCount} style={s.resultCount}>{total} Buddies in {city}</Text>
+          <MenuFocusScope order={buddies.map(buddy => buddy.id)} fallback={resultCount}>
           {buddies.map(buddy => (
             <BuddyCard
               key={buddy.id}
@@ -352,6 +355,7 @@ export default function Marketplace() {
               onPress={() => router.push({ pathname: '/(rent-a-buddy)/buddy/[id]', params: { id: buddy.id } } as any)}
             />
           ))}
+          </MenuFocusScope>
           {buddies.length < total && (
             <Pressable style={s.loadMoreBtn} onPress={onLoadMore} disabled={loadingMore}>
               {loadingMore

@@ -577,7 +577,7 @@ describe("Trip Crew Location — preferences", () => {
     }));
     const r = await req("GET", `/api/trips/${TRIP_ID}/crew/location-preferences`);
     assert.equal(r.status, 200);
-    assert.equal(r.body.defaultVisibility, "city_only");
+    assert.equal(r.body.defaultVisibility, "hidden");
     assert.equal(r.body.ghostModeEnabled, false);
     assert.equal(r.body.shareArrivalStatus, true);
   });
@@ -731,7 +731,7 @@ describe("Trip Crew Location — lib unit tests (buildCrewCard)", () => {
     assert.equal(card.planCheckInStatus, "arrived");
   });
 
-  it("33. Live-share + lat/lng + no hotel blur → exactCoords returned", () => {
+  it("33. live share with blur off still limits disclosure to the chosen area", () => {
     const expiresAt = new Date(Date.now() + 900_000).toISOString();
     // A FRESH position. This test previously passed updatedAt: null and still
     // expected coordinates — which is precisely the §10.2 defect: an exact
@@ -751,9 +751,8 @@ describe("Trip Crew Location — lib unit tests (buildCrewCard)", () => {
     });
     assert.equal(card.statusLabel, "live_sharing_active");
     assert.equal(card.freshness, "live");
-    assert.ok(card.exactCoords, "exactCoords must be present during live-share");
-    assert.equal(card.exactCoords!.lat, 10.3157);
-    assert.equal(card.exactCoords!.lng, 123.8854);
+    assert.equal(card.liveShareActive, true);
+    assert.equal(card.exactCoords, null);
   });
 
   // ── §10.2 freshness — "The Trip Map must never draw a stale location as if
@@ -806,10 +805,10 @@ describe("Trip Crew Location — lib unit tests (buildCrewCard)", () => {
     assert.equal(card.exactCoords, null, "currency cannot be claimed for an unknown age");
   });
 
-  it("33d. §10.2 a RECENT position still publishes coordinates (the rule does not over-reach)", () => {
+  it("33d. §10.2 a RECENT position keeps freshness without publishing coordinates", () => {
     const card = liveShareCard(45 * 60_000);
     assert.equal(card.freshness, "recent");
-    assert.ok(card.exactCoords, "within the 60-minute bound coords remain live truth");
+    assert.equal(card.exactCoords, null);
   });
 
   it("34. Live-share + hotel blur enabled → exactCoords is null", () => {

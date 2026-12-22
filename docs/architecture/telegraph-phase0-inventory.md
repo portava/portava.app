@@ -32,7 +32,7 @@ are files, tables, routes, event types and literals, each re-derived on every ru
 
 ### 2. Migrations that touch a messaging table
 
-67 of 1103 migration files reference at least one messaging table.
+68 of 1161 migration files reference at least one messaging table.
 
 MEASURED ON THE SQL WITH COMMENTS STRIPPED. A table named only in a `--` or
 `/* */` comment is not counted; before this, 13 of the 37 files listed here
@@ -101,6 +101,7 @@ touch no messaging table.
 - `src/migrations/4022_telegraph_receipt_and_window_compatibility.sql`
 - `src/migrations/4025_higgsfield_generation_jobs.sql`
 - `src/migrations/4039_postcard_withdrawn_upload_cleanup.sql`
+- `src/migrations/4050_discovery_tag_consent.sql`
 - `src/migrations/4202_rab_quote_consent.sql`
 - `src/migrations/4207_rab_late_rescue.sql`
 - `src/migrations/4209_rab_service_plans.sql`
@@ -131,7 +132,7 @@ touch no messaging table.
 | `src/routes/highlights.ts` | 25 | message_threads, messages |
 | `src/routes/meetups.ts` | 12 | message_threads, messages |
 | `src/routes/messaging.ts` | 32 | message_requests, message_thread_members, message_threads, message_translations, messages, saved_messages |
-| `src/routes/rentABuddy.ts` | 143 | messages |
+| `src/routes/rentABuddy.ts` | 145 | messages |
 | `src/routes/telegraphChat.ts` | 8 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphCoordination.ts` | 9 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphForward.ts` | 3 | message_thread_members, message_threads, messages |

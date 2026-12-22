@@ -769,7 +769,7 @@ Backend paths relative to `artifacts/api-server/src/`; client paths to
 | --- | --- | --- | --- |
 | T214 | `LocationShare` — purpose / audience / precision / expiry / lifecycle | W | Three of five. `trip_crew_location_sessions` (`baseline:10507-10521`) carries audience (`allowed_member_ids`), precision (`visibility_level` CHECK `city_only\|neighborhood\|nearby`) and expiry (`expires_at NOT NULL` + a status CHECK `active\|stopped\|expired`). **No `purpose` column** and no `LIVE\|RECENT\|LAST_KNOWN\|EXPIRED` lifecycle vocabulary. |
 | T215 | A meetup grant cannot be silently reused for general Nearby discovery or future tracking | W | The purpose *registry* is real and ratcheted — twelve purposes with lawful basis, precision class and retention (`lib/locationPurposes.ts:105-304`), guarded by `scripts/checkLocationPurposes.ts` — but **no share row carries a purpose** (T214), so nothing binds a grant to one. Reuse is prevented only because there is no Nearby to reuse into. |
-| T216 | Expired location becomes inaccessible, not merely hidden in UI | C | Server-side and structural. Recipient access runs through `requireSafeReturnRecipient` **before the handler** (`routes/safeReturn.ts:1052#requireSafeReturnRecipient,`), the module states *"exact coords never appear in API responses (enforced by `toPublicSession`)"* (`:22`), and the session status CHECK admits `expired` as a terminal state (`baseline:10520`). Expiry removes the read, not the render. |
+| T216 | Expired location becomes inaccessible, not merely hidden in UI | C | Server-side and structural. Recipient access runs through `requireSafeReturnRecipient` **before the handler** (`routes/safeReturn.ts:1011#requireSafeReturnRecipient,`), the module states *"exact coords never appear in API responses (enforced by `toPublicSession`)"* (`:22`), and the session status CHECK admits `expired` as a terminal state (`baseline:10520`). Expiry removes the read, not the render. |
 | T217 | Safety mode NORMAL → SAFETY_ATTENTION → SAFETY_EVENT | W | Two escalation ladders exist and neither is this one: Safe Return sessions escalate via `trigger-missed` (`routes/safeReturn.ts:13`) into `safe_return.missed` / `trusted_circle_alert` urgent notifications, and circle presence escalates via `needs_help` (`routes/circle.ts:1556-1589`). Neither is a conversation-level mode. |
 | T218 | Safety mode promotes trusted contact, status, help, route/return, call, block/report; de-prioritizes entertainment | W | Every named affordance exists — `components/ThreadSafetySheet.tsx` in the thread, trusted contacts (`routes/safeReturn.ts:22`), call entry (`app/messages/[id].tsx:1728-1745`), block/report (`:58,60`) — but nothing **promotes** or **de-prioritizes**: the surface never reorders. |
 | T219 | Block cascade across direct delivery, location, presence, Nearby, Bump discovery, shared-memory resurfacing, Crew suggestions and Compass retrieval | W | Five of eight have real enforcement: delivery (`routes/messaging.ts:1798-1802`), Compass (`compass/CompassTools.ts:1285` `refreshHiddenUsers`), discovery (`test/discoverySearchBlockedSubmitter.test.ts`), memories (`test/memoriesBlockFailClosed.test.ts`), Buddy search (`test/rentABuddySearchBlocks.test.ts`). Nearby, Bump and Crew suggestions have no referent; shared-memory resurfacing is covered. |
@@ -923,7 +923,7 @@ Backend paths relative to `artifacts/api-server/src/`; client paths to
 | T312 | Removed member reads future sequence → **DENY** | C | Achieved by a blunter rule that is strictly stronger: `.is('left_at', null)` (`routes/messaging.ts:1575`) denies a departed member the *entire* thread, not merely future messages. There is no sequence, but the required outcome holds. |
 | T313 | New member reads pre-membership history without policy → **DENY** | W | **Expected DENY, actual ALLOW.** The read path has no `joined_at` bound (T211). This is the single clearest divergence in the census. |
 | T314 | Blocked sender sends DM → **DENY** | W | Denied on the happy path (`routes/messaging.ts:1798-1802`, fail-closed `isBlockedBetween`) — but the membership read that decides whether to consult the guard drops its error (`routes/messaging.ts:2695#const { data: otherMembers, error: otherMembersErr } = await client`), so a transient read failure yields ALLOW (T220). PR #472 closes it. |
-| T315 | Expired exact location read → **DENY** | C | `requireSafeReturnRecipient` runs as middleware before the handler (`routes/safeReturn.ts:1052#requireSafeReturnRecipient,`), coordinates never leave `toPublicSession` (`:22`), and `expired` is a terminal session status (`baseline:10520`). |
+| T315 | Expired exact location read → **DENY** | C | `requireSafeReturnRecipient` runs as middleware before the handler (`routes/safeReturn.ts:1011#requireSafeReturnRecipient,`), coordinates never leave `toPublicSession` (`:22`), and `expired` is a terminal session status (`baseline:10520`). |
 | T316 | Availability audience excludes viewer → **DENY** | C | `migrations/2260_availability_windows.sql:44-49` — RLS enabled, owner-only SELECT of their own rows, **no cross-user read policy at all**, and service-role-only writes so `source` and `visibility` cannot be self-set through PostgREST. A viewer reaches another traveler's window only through the projection, which re-checks explicit-source + active + visibility together. |
 | T317 | Private Memory source shared without derivative authorization → **DENY** | N `∅` | Vacuous: no Memory share path exists (T117), so the case cannot arise and nothing guards it. |
 | T318 | Authorized user reads current safe share projection → **ALLOW** | N | There is no share projection to read (T44). The positive case has no implementation. |
@@ -2972,12 +2972,11 @@ executed on the same database and verified to remove every 2810 object while
 leaving migration 2400's `visible_from_at` intact and all 36 message rows
 untouched.
 
-**It is applied to no database**, and it is declared as such in the drift
-ratchet rather than waiting to be noticed
-(`scripts/checkProductionDrift.ts:570` `telegraph_outbox`). Two reasons, both
-recorded there and in the file's own header: nothing drains the outbox, so
-turning it on would grow a table nobody empties; and the sequence is only
-meaningful after a per-conversation backfill an operator runs deliberately.
+The October 24 production snapshot lists `telegraph_outbox`
+(`artifacts/api-server/baseline/20261024_production_tables.txt:539#telegraph_outbox`).
+The drift checker records its removal from the exceptions
+(`scripts/checkProductionDrift.ts:581#telegraph_outbox`). Table presence alone cannot
+verify the backfill, the active flag or outbox delivery.
 
 The application side is `services/telegraphMessageKernel.ts`, built on exactly
 the pattern `groupChatHistoryBound.ts` established: with the flag OFF,
@@ -3113,7 +3112,7 @@ stay the only door.
 
 **The ceiling for §11.7.** Every row here is W and none can be more:
 **no database has 2811**, the four tables are on the drift ratchet
-(`scripts/checkProductionDrift.ts:596#message_edits: {`, `scripts/checkProductionDrift.ts:604#message_reactions: {`, `scripts/checkProductionDrift.ts:615#message_attachments: {`, `scripts/checkProductionDrift.ts:625#conversation_action_refs: {`) with the reason
+(`scripts/checkProductionDrift.ts:622#message_edits: {`, `scripts/checkProductionDrift.ts:630#message_reactions: {`, `scripts/checkProductionDrift.ts:641#message_attachments: {`, `scripts/checkProductionDrift.ts:651#conversation_action_refs: {`) with the reason
 recorded per table, and the command endpoint is gated on 2810's flag, which is
 seeded FALSE everywhere. The DDL and its re-application were EXECUTED on a
 throwaway PostgreSQL 16 carrying the baseline plus the chain; the rollback is
@@ -13508,7 +13507,7 @@ unconditional right to leave are unchanged.
 - **Importance.** It now comes from the installed enum, never a literal (`travel-buddy-standalone/src/lib/callNotificationChannel.ts:42#importance: AndroidImportance.MAX,`).
 - **New channel id.** Android fixes a channel's importance when the channel is created, and only the user can change it after that. Every install that had already run the app would keep `incoming_calls` at DEFAULT. So the channel moves to a new id (`travel-buddy-standalone/src/lib/callNotificationChannel.ts:35#export const CALL_CHANNEL_ID = 'incoming_calls_v2';`).
 - **Old id deleted.** Start-up deletes the old id before creating the new one (`travel-buddy-standalone/src/lib/callNotificationChannel.ts:54#for (const id of LEGACY_CALL_CHANNEL_IDS) await deps.remove(id);`).
-- **Server.** The server's push now names the new id (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:386#notification.eventType === "call.incoming" ? "incoming_calls_v2" : undefined;`). `travel-buddy-standalone/app.json` and the comments in `artifacts/api-server/src/lib/push.ts` name it too.
+- **Server.** The server's push now names the new id (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:391#notification.eventType === "call.incoming" ? "incoming_calls_v2" : undefined;`). `travel-buddy-standalone/app.json` and the comments in `artifacts/api-server/src/lib/push.ts` name it too.
 - **Deploy order.** The app and server can ship in either order. A push that names a channel the device does not have is posted to expo's fallback channel, which is IMPORTANCE_HIGH with the default sound. That is already louder than the silent DEFAULT `incoming_calls` channel every Android install has today.
 
 **Tests.**
@@ -13604,13 +13603,13 @@ own (T215's example: Nearby).
   - `SHARE_STORE_FORBIDDEN_READERS` (`artifacts/api-server/src/lib/locationSharePurpose.ts:141#export const SHARE_STORE_FORBIDDEN_READERS`)
     names the Nearby files, which must never name the table.
 - **Writer.** `startLiveShare` stamps `live_session_sharing`
-  (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:128#purpose: CREW_LIVE_SHARE_PURPOSE,`). Only when
+  (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:129#purpose: CREW_LIVE_SHARE_PURPOSE,`). Only when
   the column is absent does it write the pre-3753 row
-  (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:132#isPurposeColumnAbsent(error)`).
+  (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:133#isPurposeColumnAbsent(error)`).
 - **Readers.**
-  - `getCrewMap` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:450#const purposeAdmitted`)
-  - `getViewerOwnPresence` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:691#const ownShares`)
-  - `getActiveLiveShares` (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:236#admitted = await admitSharesForPurpose`)
+  - `getCrewMap` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:437#const purposeAdmitted`)
+  - `getViewerOwnPresence` (`artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:685#const ownShares`)
+  - `getActiveLiveShares` (`artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:238#admitted = await admitSharesForPurpose`)
   - the conversation capability's INPUT 8
     (`artifacts/api-server/src/domain/telegraph/policies/conversationCapabilityPolicy.ts:278#admitSharesForPurpose(sc`)
 
@@ -13624,7 +13623,7 @@ migration is built, not correct. 3753 is applied nowhere, so no row moves to C.
 | id | Was | Now | Why |
 | --- | --- | --- | --- |
 | T149 | W | **W** | The missing first term now exists in the tree: `purpose` on the share store, with a CHECK equal to the registry, immutable, stamped by the writer and enforced by every reader. **Still W:** 3753 is applied nowhere. |
-| T215 | W | **W** | A grant is now bound: a share granted for another purpose is invisible to the crew map (`artifacts/api-server/src/test/locationSharePurpose.test.ts:278#a grant made for ANOTHER purpose`), and the pure rule holds for all 12×12 pairs (`artifacts/api-server/src/test/locationSharePurpose.test.ts:183#a share for X is invisible`). Nearby is pinned never to read the store (`artifacts/api-server/src/test/locationSharePurpose.test.ts:365#Nearby never names the share store`), and a new reader cannot ship undeclared (`artifacts/api-server/src/test/locationSharePurpose.test.ts:348#no undeclared file names the store`). **Still W:** 3753 is unapplied, and LSP-1 below is open. |
+| T215 | W | **W** | A grant is now bound: a share granted for another purpose is invisible to the crew map (`artifacts/api-server/src/test/locationSharePurpose.test.ts:278#a grant made for ANOTHER purpose`), and the pure rule holds for all 12×12 pairs (`artifacts/api-server/src/test/locationSharePurpose.test.ts:183#a share for X is invisible`). Nearby is pinned never to read the store (`artifacts/api-server/src/test/locationSharePurpose.test.ts:387#Nearby never names the share store`), and a new reader cannot ship undeclared (`artifacts/api-server/src/test/locationSharePurpose.test.ts:370#no undeclared file names the store`). **Still W:** 3753 is unapplied, and LSP-1 below is open. |
 | T356 | W | **W** | All four authorization terms (purpose, audience, precision, expiry) now exist on the share row in the tree. **Still W:** 3753 is unapplied. |
 | T214 | W | **W** | Purpose is added. **Still W:** there is still no `LIVE\|RECENT\|LAST_KNOWN\|EXPIRED` lifecycle vocabulary on the share, and this lane did not invent its thresholds. |
 | T307 | W | **W** | Its stated ceiling ("temporary location lacks purpose binding") is closed in the tree. **Still W** until 3753 is applied. |
@@ -14165,7 +14164,7 @@ re-checked, when, and what is not.
   (`travel-buddy-standalone/src/components/MessageMediaBubble.tsx:128#openMessageVideo({ mediaRef: mediaUrl`).
   `travel-buddy-standalone/src/features/telegraph/media/CompactPlaybackHost.tsx:187#<SharedVideoPlayer` renders it,
   and the root layout mounts the host once, AFTER the Stack and outside every screen and list
-  (`travel-buddy-standalone/app/_layout.tsx:370#<CallSurface /><CompactPlaybackHost />` — line-neutral, import at the
+  (`travel-buddy-standalone/app/_layout.tsx:372#<CallSurface /><CompactPlaybackHost />` — line-neutral, import at the
   foot), the pattern the shipped call pill already uses. §82 declared the root layout NOT-GRADED for this census, and
   that declaration is left standing: T62's verdict is pinned instead by a scoped suite that READS the layout and fails
   if the mount is removed or moved inside the Stack (90.3), so a change that breaks the mount fails CI rather than
@@ -15632,7 +15631,7 @@ Owner ruling 2026-10-17: "Allow users to unarchive conversations." This closes t
 
 **Tests.** `telegraphUnarchive.test.ts` (18 cases), `TelegraphInboxArchived.component.test.tsx` (8) and `inboxArchive.component.test.ts` (9). They were red first, against an empty route and stub modules. Ten server mutations and seven client mutations each turned a case red.
 
-**Rent-a-Buddy: an open question for the owner.** When a booking completes, its thread is archived for both parties unless BOTH chose "stay connected" (`artifacts/api-server/src/routes/rentABuddy.ts:3956#Both parties must call before completion fires`). The code enforces one consequence of that: a completed booking can be called only when both opted in (`artifacts/api-server/src/lib/calls/callGatewayAdapter.ts:80#!!b.stay_connected_traveler && !!b.stay_connected_buddy`).
+**Rent-a-Buddy: an open question for the owner.** When a booking completes, its thread is archived for both parties unless BOTH chose "stay connected" (`artifacts/api-server/src/routes/rentABuddy.ts:3959#Both parties must call before completion fires`). The code enforces one consequence of that: a completed booking can be called only when both opted in (`artifacts/api-server/src/lib/calls/callGatewayAdapter.ts:80#!!b.stay_connected_traveler && !!b.stay_connected_buddy`).
 - Here, unarchive reopens only the caller's own view. The other party stays archived, the booking row is unchanged, and calling is still refused (`artifacts/api-server/src/test/telegraphUnarchive.test.ts:287#calling stays refused after it`).
 - What is unclear: that file's comment says "calls end with messaging". But nothing refuses a message in a completed booking thread without mutual stay-connected, either before this change or after it. Archive has never blocked sends.
 - The question: should messaging after completion, without mutual stay-connected, be refused? If it should, it needs a send gate on the booking's state, not on archived_at. That is not built.

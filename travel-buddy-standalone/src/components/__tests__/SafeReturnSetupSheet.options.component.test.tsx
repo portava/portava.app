@@ -58,7 +58,7 @@ const press = async (label:string) => fireEvent.press(await screen.findByText(la
 async function chooseFull() {
   await press('Full escalation');
   await press('Trusted friend');
-  await press('SMS contact');
+  expect(screen.queryByText('SMS contact')).toBeNull();
 }
 const privateOnly = {escalationLevel:0,trustedCircleEnabled:false,liveShareEnabled:false,
   notifyHostEnabled:false,notifyTripCrewEnabled:false,contacts:[]};
@@ -79,17 +79,17 @@ test('alert only keeps selected people and removes hidden location and trip perm
   expect(drafts[0]).toMatchObject({escalationLevel:1,trustedCircleEnabled:true,liveShareEnabled:false,
     notifyHostEnabled:false,notifyTripCrewEnabled:false,contacts:[
       {contactUserId:'friend-id',canReceiveLiveLocation:false},
-      {contactMethod:'sms',canReceiveLiveLocation:false},
+
     ]});
 });
 test('location can be shared with the app contact but not SMS, host or crew without a trip', async () => {
   await render(sheet());
   await press('Alert + Share location');
   await press('Trusted friend');
-  await press('SMS contact');
+  expect(screen.queryByText('SMS contact')).toBeNull();
   await press('Start Safe Return');
   expect(drafts[0]).toMatchObject({liveShareEnabled:true,notifyHostEnabled:false,notifyTripCrewEnabled:false,
-    contacts:[{canReceiveLiveLocation:true},{canReceiveLiveLocation:false}]});
+    contacts:[{contactUserId:'friend-id',contactMethod:'in_app',canReceiveLiveLocation:true}]});
 });
 test('no full-trip escalation control without a trip', async () => {
   await render(sheet());
@@ -269,4 +269,20 @@ test('an edited plan end discards the previous choice and the private draft',asy
   expect(view.getByRole('radio',{name:'30 minutes',checked:true})).toBeTruthy();
   await press('Start Safe Return');
   expect(drafts[0]).toMatchObject({...privateOnly,timerMinutes:30});
+});
+
+test('only in-app recipients can be selected and a contact alert needs a recipient', async () => {
+  await render(sheet());
+  await press('Alert Trusted Circle');
+  await screen.findByText('Trusted friend');
+  expect(screen.queryByText('SMS contact')).toBeNull();
+  expect(screen.getByText(/SMS and email alerts are unavailable/)).toBeTruthy();
+  expect((global.fetch as jest.Mock).mock.calls.some(([url]) => String(url).endsWith('/emergency-contacts'))).toBe(false);
+  await press('Start Safe Return');
+  expect(drafts).toHaveLength(0);
+  expect(starts).toHaveLength(0);
+  await press('Trusted friend');
+  await press('Start Safe Return');
+  expect(drafts[0]).toMatchObject({ contacts: [{contactMethod:'in_app',contactUserId:'friend-id'}] });
+  expect(JSON.stringify(drafts)).not.toMatch(/contactEmail|contactPhone|SMS contact/);
 });

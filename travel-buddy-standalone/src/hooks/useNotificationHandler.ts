@@ -58,7 +58,7 @@ function resolveRoute(data: NotifData): string | null {
 export function useNotificationHandler(): void {
   const { userId, sessionRevision, loading } = useSession();
   const startup = useRef<{ account: string; handled: boolean } | null>(null);
-  const lastTap = useRef<string | null>(null);
+  // The opened tap (lastOpened, below) outlives this hook, which unmounts while an account signs in.
 
   useEffect(() => {
     if (Platform.OS === 'web' || loading) return;
@@ -73,8 +73,8 @@ export function useNotificationHandler(): void {
       // The native listener and launch lookup can deliver the same tap.
       // Repeating alerts reuse an identifier, so include the delivery time.
       const key = request.identifier ? JSON.stringify([request.identifier, date, response.actionIdentifier]) : null;
-      if (key && key === lastTap.current) return;
-      lastTap.current = key;
+      if (key && key === lastOpened?.key && (lastOpened.userId || !userId)) return;
+      lastOpened = { key, userId };
       router.push(route as never);
     }
     const sub = addNotificationResponseReceivedListener(response => {
@@ -93,3 +93,10 @@ export function useNotificationHandler(): void {
     return () => { mounted = false; sub.remove(); };
   }, [loading, userId, sessionRevision]);
 }
+
+/**
+ * The tap opened last, and who was signed in. The native "last response" is
+ * never cleared, so without this the next account would open it again. A tap
+ * opened while signed out (userId null) opens once more after sign-in.
+ */
+let lastOpened: { key: string | null; userId: string | null } | null = null;

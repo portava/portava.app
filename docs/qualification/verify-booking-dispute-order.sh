@@ -1,9 +1,15 @@
 #!/bin/sh
 # From the candidate's artifacts/api-server, reuse its local fixture functions.
-# No temporary source files and no external database or provider.
+# Run beside the original fixture so relative imports resolve. No external database or provider.
 set -eu
 cd src/test
 grep -q '^/\*\* The quote body' rentBuddyPaymentSlice.test.ts
+# Logger workers inherit --input-type from stdin invocations and Node 24
+# rejects that flag for file-based workers. Execute a private module instead.
+module=$(node -e 'process.stdout.write("./.dispute-order-"+require("node:crypto").randomUUID()+".mts")')
+(umask 077; set -C; : > "$module")
+trap 'rm -f "$module"' EXIT
+trap 'exit 1' INT TERM HUP
 {
   sed '/^\/\*\* The quote body/,$d' rentBuddyPaymentSlice.test.ts
   cat <<'TS'
@@ -32,4 +38,5 @@ for (const outcome of ['won','lost'] as const) {
 }
 assert.deepEqual(mismatches,[],'Final disposition must survive older deliveries');
 TS
-} | node --import tsx/esm --input-type=module-typescript
+} > "$module"
+node --import tsx/esm "$module"

@@ -586,6 +586,22 @@ describe("Privacy: no GPS in API responses", () => {
 // ── 6. Trusted Circle: only notify if trusted_circle_enabled = true ───────────
 
 describe("TC alert privacy", () => {
+  for (const contact of [
+    { contactMethod: "in_app", contactName: "Unlinked" },
+    { contactMethod: "sms", contactPhone: "synthetic" },
+    { contactMethod: "email", contactEmail: "test@example.com" },
+    { contactMethod: "sms", contactUserId: OTHER_USER_ID },
+  ]) it("refuses unsupported recipient before creating a timer: " + JSON.stringify(contact), async () => {
+    const client = makeFakeClient({ featureFlags: { safe_return_enabled: true }, sessions: [], contacts: [], events: [] });
+    setClients(client);
+    const result = await req("POST", "/api/me/safe-return/sessions", {
+      timerMinutes: 30, trustedCircleEnabled: true, escalationLevel: 1, contacts: [contact],
+    });
+    assert.equal(result.status, 400);
+    assert.equal(result.body.error, "invalid_payload");
+    assert.deepEqual(client.__inserted["safe_return_sessions"] ?? [], []);
+    assert.deepEqual(client.__inserted["safe_return_contacts"] ?? [], []);
+  });
   it("6a. TC not notified when trusted_circle_enabled = false (session create)", async () => {
     const client = makeFakeClient({
       featureFlags: { safe_return_enabled: true },

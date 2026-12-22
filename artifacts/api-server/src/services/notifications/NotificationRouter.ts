@@ -192,8 +192,13 @@ export class NotificationRouter {
     // Preference reads are side-effect free. An interrupted send stays recoverable
     // until the winning worker is about to start channel work.
     if (beforeDispatch && !(await beforeDispatch())) return;
-    const push = (): Promise<void> => activeChannels.includes('push')
-      ? this.sendPush(notification, userId, beforeDispatch !== undefined, claim)
+    // Review of 2026-12-22, B10: a safety-class push that is not urgent (ALL CLEAR, "they are safe") used to end here on one
+    // failed preference read, with no retry and no alarm. Consent is still not assumed: the push goes to the retry queue,
+    // whose worker reads the preferences again before it sends anything, and waits while they stay unreadable.
+    const deferForPreferences = unreadableReason !== undefined && wantedChannels.includes('push')
+      && retryClassFor({ category: notification.category, eventType: notification.eventType }) === "safety";
+    const push = (): Promise<void> => activeChannels.includes('push') || deferForPreferences
+      ? this.sendPush(notification, userId, beforeDispatch !== undefined, claim, deferForPreferences ? PREFERENCES_UNREADABLE : null)
       : this.logAttempt(notification.id, userId, 'push', declinedStatus, unreadableReason);
     if (pushOnly) { await push(); return; }
     const results = await Promise.allSettled([
@@ -216,7 +221,7 @@ export class NotificationRouter {
     for (const result of results) if (result.status === 'rejected' && result.reason instanceof UnconfirmedPushRetry) throw result.reason;
   }
 
-  private async sendPush(notification: NotificationRow, userId: string, audienceChecked = false, claim: PushClaim = { started: null, settled: false }): Promise<void> {
+  private async sendPush(notification: NotificationRow, userId: string, audienceChecked = false, claim: PushClaim = { started: null, settled: false }, deferFor: string | null = null): Promise<void> {
     const safetyPush = retryClassFor({ category: notification.category, eventType: notification.eventType }) === "safety"; // the notice's own fields: one place decides the class
     try {
       // ── Admin kill switch ──────────────────────────────────────────────────
@@ -225,7 +230,7 @@ export class NotificationRouter {
       // suppressed with its own reason, and a safety push goes to the retry queue instead of the
       // provider (`deferred`); the retry worker reads the switch again before it sends anything.
       const pushSwitch = await pushSwitchState(this.db);
-      let deferred: string | null = pushSwitch === "unreadable" && safetyPush ? SWITCH_UNREADABLE : null;
+      let deferred: string | null = pushSwitch === "unreadable" && safetyPush ? SWITCH_UNREADABLE : pushSwitch === "on" ? deferFor : null; // a switch that is off still ends the push
       if (pushSwitch !== "on" && !deferred) {
         (pushSwitch === "off" ? logger.debug : logger.error).call(logger, { notificationId: notification.id }, `NotificationRouter: push not sent — push_notifications_enabled ${pushSwitch === "off" ? "=false" : "unreadable"}`);
         await this.logAttempt(
@@ -452,7 +457,7 @@ export class NotificationRouter {
         // the kill-switch and registry tests); the retry worker writes the final one.
         const attemptId = await this.logAttemptReturnId(
           notification.id, userId, 'push', deferred === SWITCH_UNREADABLE || deferred === CATEGORY_FLAG_UNREADABLE ? 'suppressed' : deferred ? 'failed' : 'pending',
-          deferred === SWITCH_UNREADABLE || deferred === CATEGORY_FLAG_UNREADABLE ? `${deferred}; queued for retry` : deferred ?? 'transient failure — retry requested', // the registry reason is pinned exactly
+          deferred === SWITCH_UNREADABLE || deferred === CATEGORY_FLAG_UNREADABLE || deferred === PREFERENCES_UNREADABLE ? `${deferred}; queued for retry` : deferred ?? 'transient failure — retry requested', // the registry reason is pinned exactly
           { tokenCount: tokens.length },
         );
 
@@ -707,6 +712,12 @@ export class NotificationRouter {
     }
   }
 
+  /** Review of 2026-12-22, A3: a dispatch that was refused (a block, a restricted account, Ghost Mode) leaves a record of
+   *  that decision, so a claim another process left behind does not send what was just refused. */
+  async recordPushRefused(notification: NotificationRow, reason: string): Promise<void> {
+    await this.logAttempt(notification.id, notification.userId, 'push', 'suppressed', reason);
+  }
+
   private async logAttempt(
     notificationId: string,
     userId: string,
@@ -767,6 +778,7 @@ async function pushSwitchState(db: SupabaseClient): Promise<"on" | "off" | "unre
 }
 
 const SWITCH_UNREADABLE = "push switch unreadable";
+const PREFERENCES_UNREADABLE = "preferences_unreadable";
 /** A safety notice whose category kill switch (COMPASS_<CATEGORY>_SAFETY_BLOCK) could not be read at its first dispatch: queued, not dropped. */
 export const CATEGORY_FLAG_UNREADABLE = "category safety switch unreadable";
 /** Stands in for the two address reads of a push that is already deferred: the retry worker reads the addresses itself. */

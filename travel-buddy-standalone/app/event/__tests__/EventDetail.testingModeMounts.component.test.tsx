@@ -19,7 +19,7 @@ import { render, act, waitFor, fireEvent } from '@testing-library/react-native';
 // NOTE: switch the same mounted route between two audience generations.
 let mockScope = 'viewer-a';
 jest.mock('../../../src/hooks/usePrivateSurfaceKey', () => ({
-  usePrivateSurfaceKey: () => mockScope,
+  ...jest.requireActual('../../../src/hooks/usePrivateSurfaceKey'), usePrivateSurfaceKey: () => mockScope,
 }));
 // NOTE: keep a hide pending until the test supplies the server response.
 jest.mock('../../../src/services/eventMenuEvidence', () => ({
@@ -37,7 +37,7 @@ jest.mock('react-native-safe-area-context', () => ({
 // ── expo-router ───────────────────────────────────────────────────────────────
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: jest.fn(), back: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), canGoBack: () => true },
   useLocalSearchParams: () => mockParams,
   useFocusEffect: (cb: () => (() => void) | void) => {
     const React = require('react');

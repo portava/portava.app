@@ -113,4 +113,35 @@ router.post("/admin/creator-ledger/transactions/reverse", asyncHandler(async (re
   res.status(r.replayed ? 200 : 201).json({ ...r.value, replayed: r.replayed === true });
 }));
 
+import { scopedSchemaQuery } from "../lib/capability/scopedSchemaQuery.js";
+
+const RateApproval = z.object({ requestId: IdParam, effectiveFrom: z.string().datetime({ offset: true }),
+  mode: z.enum(["launch", "referral_pilot"]) }).strict();
+
+function manageBookingRate(action: "approve" | "publish") {
+  return asyncHandler(async (req, res) => {
+    const ctx = await requireAdmin(req, res, { roles: ["admin", "owner"] });
+    if (!ctx) return;
+    res.set("Cache-Control", "private, no-store");
+    const approval = action === "approve" ? RateApproval.safeParse(req.body) : null;
+    const id = approval?.success ? approval.data.requestId : req.params.id;
+    if ((approval && !approval.success) || !IdParam.safeParse(id).success ||
+        (action === "publish" && !z.object({}).strict().safeParse(req.body ?? {}).success)) {
+      return sendError(res, "invalid_payload", "Supply the approval ID and exact dated terms for this operation.");
+    }
+    const { data, error } = await scopedSchemaQuery<{ status: string }>("creatorBookingRates",
+      () => ctx.sc.rpc("manage_creator_booking_rate", { p_action: action, p_actor: ctx.userId, p_id: id,
+        p_effective: approval?.success ? approval.data.effectiveFrom : null, p_mode: approval?.success ? approval.data.mode : null }));
+    if (error || !data) return sendError(res, "degraded_unavailable", "Rate publication is unavailable.");
+    if (data.status === "disabled") return sendError(res, "feature_disabled", "Rate publication is disabled.");
+    if (data.status === "forbidden") return sendError(res, "forbidden", "A designated rate authority is required.");
+    if (data.status === "not_found") return sendError(res, "not_found", "Rate approval not found.");
+    if (data.status !== "ok") { res.status(409).json({ error: "conflict", reason: data.status }); return; }
+    res.json(data);
+  });
+}
+
+router.post("/admin/creator-ledger/booking-rates/approvals", manageBookingRate("approve"));
+router.post("/admin/creator-ledger/booking-rates/:id/publish", manageBookingRate("publish"));
+
 export default router;

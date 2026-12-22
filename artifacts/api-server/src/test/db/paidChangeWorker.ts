@@ -25,6 +25,8 @@ import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/le
 import { reconcilePayout, supabasePayoutFinance, type PayoutReconciliationRequest } from "../../services/payments/bookingPayments/payoutReconciliation.ts";
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
 import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
+import { confirmSupplementaryPayment, endSupersededAttempts, quoteSupplement, startSupplementaryCheckout } from "../../services/payments/bookingPayments/supplementaryCheckout.ts";
+import { clearFirstCapture, readAgreedServiceMinor, supabaseSupplements } from "./fixtures/supplementStore.ts";
 import { executePlannedPayouts, holdOrReleasePayout, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
 import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
 import { requestBookingRefund, settleReviewedSegment } from "../../services/payments/bookingPayments/refunds.ts";
@@ -114,10 +116,21 @@ const tax = createFakeTaxProvider();
 const buddyDeps: PaymentSliceDeps = {
   provider: enforcePaymentPolicy(guardPaymentProvider(payments, () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax }),
   tax, store: deps.store, ledger, paymentsOperational: () => ({ operational: true, reason: "ok" }),
+  // Only a database that has the proposal knows agreed prices.
+  agreedServiceMinor: async (id) => (await pool.query("SELECT to_regclass('public.rab_material_change_price_state') IS NOT NULL AS there")).rows[0].there
+    ? readAgreedServiceMinor(bridge.client, id) : { ok: true, value: null },
   bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified", newId: randomUUID, now: () => new Date(),
 };
+/** With the last check before a first capture, in a database that has it. A checkout there answers without the client secret. */
+const firstChecked = async (d: PaymentSliceDeps): Promise<PaymentSliceDeps> =>
+  (await pool.query("SELECT to_regprocedure('public.rab_clear_first_capture(uuid,uuid)') IS NOT NULL AS there")).rows[0].there
+    ? { ...d, clearFirstCapture: (id, actor) => clearFirstCapture(bridge.client, id, actor) } : d;
 const buddy: Record<string, (d: PaymentSliceDeps, ...args: any[]) => Promise<unknown>> = {
-  onboard: startRecipientOnboarding, quote: quoteBookingPayment, checkout: startBookingCheckout, confirm: confirmBookingPayment,
+  onboard: startRecipientOnboarding, quote: quoteBookingPayment, checkout: async (d, req) => startBookingCheckout(await firstChecked(d), req), confirm: async (d, req) => confirmBookingPayment(await firstChecked(d), req),
+  // A proposal, for a database that has it (bookingSupplementaryCapture.db.test.ts).
+  endSuperseded: (d) => endSupersededAttempts(d, supabaseSupplements(bridge.client)),
+  quoteSupplement: (d, req) => quoteSupplement(d, supabaseSupplements(bridge.client), req),
+  supplement: (d, req) => startSupplementaryCheckout(d, supabaseSupplements(bridge.client), req), confirmSupplement: (d, req) => confirmSupplementaryPayment(d, supabaseSupplements(bridge.client), req),
   refund: requestBookingRefund, plan: planMonthlyPayouts, execute: executePlannedPayouts, hold: holdOrReleasePayout,
   reconcile: (d, req: PayoutReconciliationRequest) => reconcilePayout(d, supabasePayoutFinance(bridge.client), req),
 };
@@ -129,7 +142,8 @@ const serve = () => served ??= (async () => {
   app.use(express.json());
   for (const name of ["payments", "rentABuddyMarketplace", "rentABuddy", "rentABuddySpec"]) app.use((await import(`../../routes/${name}.ts`)).default);
   const { createRentABuddyPaymentsRouter } = await import("../../routes/rentABuddyPayments.ts");
-  app.use(createRentABuddyPaymentsRouter(() => buddyDeps)); app.use((await import("../../routes/rentABuddyRefundRequests.ts")).createRefundRequestsRouter(() => buddyDeps));
+  const checkedDeps = await firstChecked(buddyDeps);
+  app.use(createRentABuddyPaymentsRouter(() => checkedDeps)); app.use((await import("../../routes/rentABuddyRefundRequests.ts")).createRefundRequestsRouter(() => buddyDeps));
   // As routes/trips.ts mounts it.
   app.locals.trailFareOwners = owners;
   app.use("/trips/:tripId/plan/whole-trails", (await import("../../lib/masterRanking/wholeTrail.ts")).wholeTrailReviews);
@@ -150,6 +164,7 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   sweep: async (most?: number, limitMs?: number) => { const { since: _, ...run } = await fares.releaseDueHolds(owners, { most, limitMs }); return run; },
   open: (after: string | null = null) => fares.openFarePayments(after),
   operator: (who: string, instruction: string, reference: string) => fares.operatorCancelFare(who, instruction, reference, owners),
+  closeCase: (who: string, instruction: string, reference: string) => fares.closeFareCase(who, instruction, reference),
   pendingPayers: async (trip: string) => (await fares.pendingFarePayers(trip, "00000000-0000-4000-8000-000000000000"))!.payers.map((p) => p.payer),
   /** What the trip routes do once a trip has ended, and what the header tells the person acting. */
   tripEnded: async (trip: string, actor: string, repeated?: boolean) => {

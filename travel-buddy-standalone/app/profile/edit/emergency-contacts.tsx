@@ -2,7 +2,7 @@
  * Settings → Emergency Contacts
  *
  * List, add, edit, and remove profile-level emergency contacts.
- * These contacts are reused every time you start a Safe Return session.
+ * Saved contact details are separate from Safe Return in-app recipients.
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -27,20 +27,6 @@ import { useSession } from '../../../src/context/SessionContext';
 import { useNavBarScrollHandler } from '../../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../../src/hooks/useNavBarCollapse';
 
-// ── Method labels ─────────────────────────────────────────────────────────────
-
-const METHOD_LABELS: Record<string, string> = {
-  in_app: 'In-app',
-  sms:    'SMS',
-  email:  'Email',
-};
-
-const METHODS: Array<{ value: 'in_app' | 'sms' | 'email'; label: string }> = [
-  { value: 'in_app', label: 'In-app' },
-  { value: 'sms',    label: 'SMS' },
-  { value: 'email',  label: 'Email' },
-];
-
 // ── Empty state ───────────────────────────────────────────────────────────────
 
 function EmptyState({ onAdd }: { onAdd: () => void }) {
@@ -49,7 +35,7 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
       <ShieldCheck size={36} color={color.mute} />
       <Text style={styles.emptyTitle}>No emergency contacts yet</Text>
       <Text style={styles.emptyBody}>
-        Add trusted people who should be alerted if you miss a Safe Return check-in. You control when and how they're notified.
+        Save contact details for your own reference. Safe Return cannot alert people from this list.
       </Text>
       <Pressable style={styles.emptyBtn} onPress={onAdd}>
         <Plus size={15} color={color.onInk} />
@@ -92,9 +78,6 @@ function ContactRow({
             </View>
           ) : null}
         </View>
-        <Text style={styles.methodBadge}>
-          Notify via {METHOD_LABELS[contact.notifyMethod] ?? contact.notifyMethod}
-        </Text>
       </View>
       <View style={styles.rowActions}>
         <Pressable
@@ -249,33 +232,7 @@ function EditModal({
           </View>
 
           <View style={styles.field}>
-            <Text style={styles.fieldLabel}>How to notify them</Text>
-            <View style={styles.methodRow}>
-              {METHODS.map((m) => {
-                const active = form.notifyMethod === m.value;
-                return (
-                  <Pressable
-                    key={m.value}
-                    style={[styles.methodChip, active && styles.methodChipActive]}
-                    onPress={() => field('notifyMethod', m.value)}
-                    accessibilityRole="radio"
-                    accessibilityLabel={m.label}
-                    accessibilityState={{ checked: active }}
-                  >
-                    <Text style={[styles.methodChipText, active && styles.methodChipTextActive]}>
-                      {m.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Text style={styles.methodNote}>
-              {form.notifyMethod === 'in_app'
-                ? "They'll receive a notification inside Portava (must have the app)."
-                : form.notifyMethod === 'sms'
-                ? 'An SMS will be sent to their phone number when you miss a check-in.'
-                : 'An email will be sent when you miss a check-in.'}
-            </Text>
+            <Text style={styles.methodNote}>Saving a number or email does not enable alerts. Choose in-app contacts in Safe Return setup.</Text>
           </View>
         </ScrollView>
       </KeyboardSafeScrollView>
@@ -318,7 +275,7 @@ export default function EmergencyContactsScreen() {
   function handleDelete(c: EmergencyContact) {
     Alert.alert(
       `Remove ${c.name}?`,
-      'They will no longer be notified during Safe Return sessions.',
+      'This removes their saved details. It does not change any Safe Return timer.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -402,7 +359,7 @@ export default function EmergencyContactsScreen() {
           scrollEventThrottle={16}
         >
           <Text style={styles.hint}>
-            🔒 These contacts are only notified when you miss a Safe Return check-in — and only if you choose to alert them during setup.
+            Safe Return cannot alert people from this list. Choose in-app contacts when setting up your timer.
           </Text>
 
           {contacts.map((c) => (

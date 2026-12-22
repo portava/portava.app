@@ -4,16 +4,14 @@
  * Assembles the crew map for a trip by joining:
  *   - Accepted members list (trips + trip_members)
  *   - Per-user location preferences (trip_crew_location_preferences)
- *   - Current location (user_location_state — city/district always; lat/lng
- *     only forwarded to buildCrewCard when viewer has active live-share)
+ *   - Current area and observation metadata from user_location_state
  *   - Location preferences (location_preferences — hotel_blur_enabled)
  *   - Plan check-in status (plan_checkins)
  *   - Safe Return active status (safe_return_sessions)
  *   - Active live-share sessions (trip_crew_location_sessions)
  *
- * buildCrewCard() enforces the privacy contract: exact coords are only
- * included in cards where the viewer has an active live-share grant from
- * that member AND hotel_blur_enabled is false.
+ * Crew shares disclose an area label. Neither the response nor the shared
+ * presence store receives a precise point from these grants.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildCrewCard, type RawMemberLocation, type CrewMemberCard } from "./tripCrewLocation.js";
@@ -128,15 +126,9 @@ export interface CrewPresenceAdmission {
  * finding, not the bug: four models, each folding its own ceilings, each
  * minting its own idea of how revealing a person's position may be.
  *
- * The ARITHMETIC is unchanged. The three bounds below are the three conditions
- * `buildCrewCard` already applies to `exactCoords` — an active, time-boxed
- * grant (§6.1 `canSeePresence`), the member's hotel/home blur, and §10.2's
- * "never draw a stale location as if it were current" — restated as §52 rungs
- * so the ONE store can fold them. What changed is that the coordinate a viewer
- * receives is now `estimate.position`: a point the fusion store retained
- * because the fold landed on `precise`, and which it would have dropped at any
- * other rung. A producer that stamped a coordinate on a card with no grant
- * behind it is NARROWED here rather than served.
+ * An active share gives access to an area label. Even a fresh observation
+ * with blur explicitly disabled must remain below precise. No point enters
+ * this store from the crew reader.
  *
  * `nowMs` is the same instant the live-share window and every card's freshness
  * were read at — the whole point of `getCrewMap`'s clock parameter is that
@@ -156,19 +148,16 @@ export function admitCrewPresence(
   nowMs: number,
   tripId: string,
 ): CrewPresenceAdmission {
-  // (1) §6.1. A member the presence predicate refused discloses NOTHING, so the
-  //     honest rung is `none` and the store suppresses them outright — no
-  //     estimate for a ghost is stronger than an estimate nobody may read.
-  //     Otherwise: a coordinate needs an active, time-boxed grant; without one
-  //     the crew map serves an area LABEL and nothing finer.
+  // All current choices are approximate. Even an overclaimed input card
+  // must not add coordinates back through the shared presence store.
   const grantBound: LocationPrecision =
-    card.presenceReason !== null ? "none" : card.liveShareActive ? "precise" : "zone";
+    card.presenceReason !== null ? "none" : raw.liveShare?.visibilityLevel === "city_only" ? "presence_only" : "zone";
 
   // (2) The member's own hotel/home blur. `raw.hotelBlurEnabled` is already
   //     fail-closed in getCrewMap: an unreadable location_preferences sets it
   //     for everybody, so "we could not check" narrows here exactly as "they
   //     said no" does.
-  const blurBound: LocationPrecision = raw.hotelBlurEnabled ? "zone" : "precise";
+  const blurBound: LocationPrecision = raw.hotelBlurEnabled === false ? "precise" : "zone";
 
   // (3) §10.2, judged on the position's own clock by `classifyPresence` and
   //     carried on the card. A position we cannot vouch for as current may
@@ -189,10 +178,7 @@ export function admitCrewPresence(
     state: CREW_CLAIM_STATE[card.freshnessClass] ?? "unknown",
     confidence: CREW_CONFIDENCE[card.confidence] ?? 0,
     evidence: [crewEvidence(card.source)],
-    point:
-      typeof raw.locationState?.lat === "number" && typeof raw.locationState?.lng === "number"
-        ? { lat: raw.locationState.lat, lng: raw.locationState.lng }
-        : null,
+    point: null,
   };
 
   const admission = presenceFusion.admit(
@@ -261,9 +247,9 @@ export async function getCrewMap(
   const [ownerRes, membersRes] = await Promise.all([
     db.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
     db.from("trip_members")
-      .select("user_id, status")
+      .select("user_id, role, status")
       .eq("trip_id", tripId)
-      .in("role", ["owner", "member", "invited"]),
+      .in("role", ["owner", "co_host", "member", "invited"]),
   ]);
 
   // REFUSE, do not shrink. An unreadable trip_members returned `[]`, which this
@@ -296,6 +282,13 @@ export async function getCrewMap(
   if (blockedSet === null) {
     return { members: [], totalCount: 0 };
   }
+
+  // Invitations stay on the map but are not recipients. Mirror getAcceptedMemberIds,
+  // including legacy null status, without exposing the member's role.
+  const recipients = new Set(memberRows.filter(r =>
+    ["owner", "co_host", "member"].includes(r.role) && (r.status === null || r.status === "accepted")
+  ).map(r => r.user_id));
+  if (ownerId) recipients.add(ownerId);
 
   // Collect all user IDs (owner + accepted members + invited), excluding viewer
   // and anyone in a block relationship with the viewer.
@@ -344,7 +337,7 @@ export async function getCrewMap(
   //     privacy-guard to conditionally expose when live-share is active.
   const locationRes = await db
     .from("user_location_state")
-    .select("user_id, city, district, country, updated_at, last_known_at, lat, lng, source, accuracy_meters")
+    .select("user_id, city, district, country, updated_at, last_known_at, source, accuracy_meters")
     .in("user_id", allUserIds);
   // REFUSE. This IS the map. An unreadable location table produced a full crew
   // map on which every member had no location — indistinguishable from a crew
@@ -360,14 +353,8 @@ export async function getCrewMap(
     .from("location_preferences")
     .select("user_id, hotel_blur_enabled")
     .in("user_id", allUserIds);
-  // FAIL CLOSED AT THE FIELD, don't refuse the request. hotel_blur_enabled
-  // gates one thing and one thing only: the exact-coordinate upgrade inside an
-  // already-granted live share. An empty set means "nobody blurs", and that was
-  // also what a DB error produced — so an unreadable location_preferences
-  // published exact lat/lng for a member whose setting says never to. Treating
-  // every member as blurred when the table cannot be read withholds the
-  // strongest claim in the payload and leaves the rest of the map (area labels,
-  // check-ins, freshness) intact and true, which a 503 would not.
+  // If preferences cannot be read, assume blur for everyone. The crew
+  // choices independently limit disclosure to an area even with blur off.
   const hotelBlurUnreadable = Boolean(locPrefsRes.error);
   if (hotelBlurUnreadable) {
     logger.warn(
@@ -375,9 +362,9 @@ export async function getCrewMap(
       "getCrewMap: location_preferences unreadable — withholding exact coordinates for every member",
     );
   }
-  const hotelBlurSet = new Set<string>(
+  const unblurredMembers = new Set<string>(
     ((locPrefsRes.data as any[]) ?? [])
-      .filter((r) => r.hotel_blur_enabled === true)
+      .filter((r) => r.hotel_blur_enabled === false)
       .map((r) => r.user_id),
   );
 
@@ -476,7 +463,7 @@ export async function getCrewMap(
     const prefs = prefsMap.get(uid);
     const loc = locationMap.get(uid);
     const liveShare = liveShareMap.get(uid) ?? null;
-    const hotelBlur = hotelBlurSet.has(uid);
+    const hotelBlur = !unblurredMembers.has(uid);
 
     const raw: RawMemberLocation = {
       userId: uid,
@@ -484,7 +471,7 @@ export async function getCrewMap(
       handle: profile?.username ?? null,
       avatarUrl: profile?.avatar_url ?? null,
       prefs: prefs ? {
-        defaultVisibility: prefs.default_visibility ?? "city_only",
+        defaultVisibility: prefs.default_visibility ?? "hidden",
         ghostModeEnabled: Boolean(prefs.ghost_mode_enabled),
         shareArrivalStatus: prefs.share_arrival_status !== false,
         shareSafeReturnStatus: Boolean(prefs.share_safe_return_status),
@@ -501,9 +488,6 @@ export async function getCrewMap(
         lastKnownAt: loc.last_known_at ?? null,
         source: loc.source ?? null,
         accuracyMeters: typeof loc.accuracy_meters === "number" ? loc.accuracy_meters : null,
-        // lat/lng are forwarded; buildCrewCard only uses them when live-share is active
-        lat: loc.lat ?? null,
-        lng: loc.lng ?? null,
       } : null,
       hotelBlurEnabled: hotelBlurUnreadable || hotelBlur,
       checkInStatus: checkinMap.get(uid) ?? null,
@@ -521,7 +505,8 @@ export async function getCrewMap(
     //
     // Then through the presence fusion layer, at that same instant: the card's
     // coordinate is the one the store admitted, or none. See admitCrewPresence.
-    return admitCrewPresence(buildCrewCard(raw, nowMs), raw, nowMs, tripId).card;
+    const card = admitCrewPresence(buildCrewCard(raw, nowMs), raw, nowMs, tripId).card;
+    return { ...card, canReceiveLiveShare: recipients.has(uid) };
   });
 
   return { members: cards, totalCount: cards.length, checkInsUnreadable };
@@ -567,7 +552,7 @@ export async function getCrewPreferences(
 
   const row = data as any;
   return {
-    defaultVisibility: row?.default_visibility ?? "city_only",
+    defaultVisibility: row?.default_visibility ?? "hidden",
     ghostModeEnabled: Boolean(row?.ghost_mode_enabled),
     shareArrivalStatus: row?.share_arrival_status !== false,
     shareSafeReturnStatus: Boolean(row?.share_safe_return_status),
@@ -598,6 +583,15 @@ export async function upsertCrewPreferences(
   if (patch.ghostModeEnabled !== undefined) record.ghost_mode_enabled = patch.ghostModeEnabled;
   if (patch.shareArrivalStatus !== undefined) record.share_arrival_status = patch.shareArrivalStatus;
   if (patch.shareSafeReturnStatus !== undefined) record.share_safe_return_status = patch.shareSafeReturnStatus;
+
+  // The historical database default is city_only. Changing Ghost Mode alone
+  // must never opt a first-time member into sharing their city. A concurrent
+  // explicit choice wins over this initialization.
+  if (patch.defaultVisibility === undefined) {
+    const seeded = await db.from("trip_crew_location_preferences")
+      .upsert({ ...record, default_visibility: "hidden" }, { onConflict: "trip_id,user_id", ignoreDuplicates: true });
+    if (seeded.error) return { ok: false, error: seeded.error.message };
+  }
 
   const { error } = await db
     .from("trip_crew_location_preferences")

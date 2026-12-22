@@ -20,17 +20,17 @@ export type ShareDuration = "15m" | "30m" | "1h" | "plan_end";
 function expiresAtFromDuration(
   duration: ShareDuration,
   planEndAt?: string | null,
-): string {
+): string | null {
   const now = Date.now();
   if (duration === "15m") return new Date(now + 15 * 60_000).toISOString();
   if (duration === "30m") return new Date(now + 30 * 60_000).toISOString();
   if (duration === "1h")  return new Date(now + 60 * 60_000).toISOString();
-  // plan_end: use plan item end time, or fall back to 1 hour
+  // Never extend an expired or unknown plan by silently choosing a fixed duration.
   if (duration === "plan_end" && planEndAt) {
     const end = new Date(planEndAt).getTime();
     if (end > now) return new Date(end).toISOString();
   }
-  return new Date(now + 60 * 60_000).toISOString();
+  return null;
 }
 
 // ── Audit helper ──────────────────────────────────────────────────────────────
@@ -81,6 +81,7 @@ export async function startLiveShare(
   const { tripId, userId, duration, allowedMemberIds, planEndAt } = input;
   const visibilityLevel = input.visibilityLevel ?? "neighborhood";
   const expiresAt = expiresAtFromDuration(duration, planEndAt);
+  if (!expiresAt) return { ok: false, error: "A future plan end is required." };
 
   // Stop any existing active session.
   //
@@ -197,7 +198,7 @@ export async function stopLiveShare(
 
 /**
  * Get active live shares visible to the viewer in a trip.
- * Only returns sessions where viewerId is in allowed_member_ids.
+ * Owners can also manage their own shares. Only the owner sees the recipient list.
  */
 export async function getActiveLiveShares(
   db: SupabaseClient,
@@ -209,6 +210,7 @@ export async function getActiveLiveShares(
   visibilityLevel: string;
   expiresAt: string;
   startedAt: string;
+  allowedMemberIds?: string[];
 }>> {
   const now = new Date().toISOString();
   const { data, error } = await db
@@ -227,7 +229,7 @@ export async function getActiveLiveShares(
   // than inventing a second vocabulary for the same condition on the same table.
   if (error) throw new CrewMapUnavailableError("trip_crew_location_sessions", String((error as any)?.message ?? (error as any)?.code ?? "db_error"));
 
-  const audience = ((data as any[]) ?? []).filter((row) => (row.allowed_member_ids ?? []).includes(viewerId));
+  const audience = ((data as any[]) ?? []).filter((row) => row.user_id === viewerId || (row.allowed_member_ids ?? []).includes(viewerId));
   // PURPOSE BINDING (3753): this list serves the crew live share and nothing
   // else; a share granted for another purpose is not on it. An unreadable
   // purpose is the same 503 as an unreadable session table.
@@ -245,6 +247,7 @@ export async function getActiveLiveShares(
       visibilityLevel: row.visibility_level,
       expiresAt: row.expires_at,
       startedAt: row.started_at,
+      ...(row.user_id === viewerId ? { allowedMemberIds: row.allowed_member_ids ?? [] } : {}),
     }));
 }
 

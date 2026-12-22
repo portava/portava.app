@@ -1,3 +1,4 @@
+import { pr827Root } from "./replayHistory.js";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { it } from "node:test";
@@ -12,7 +13,7 @@ const expected = [
 /** PR 827's 4053, 4059, 4075 and 4076 take the four privileges away, and owner decision D1 of
  * 2026-12-18 keeps it that way: ORDER_OVERRIDES.json leaves 4383 out. The crosswalk names those
  * files in a variable. Once they are in this tree, the first of them says the same. */
-const mixedHistory = Boolean(process.env["CROSSWALK_PR827_MIGRATIONS"])
+const mixedHistory = Boolean(pr827Root)
   || existsSync(new URL("../../migrations/4053_trail_audit_minimization.sql", import.meta.url));
 
 it("the server role holds all four privileges on the release history, and none beside PR 827's limits", { skip: !HAVE_DB }, () => {

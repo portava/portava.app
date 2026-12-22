@@ -109,6 +109,19 @@ it.each([['Withdraw share approval', true], ['Decline proposed share', false]])(
   expect(screen.queryByText('Share approval withdrawn')).toBeNull();
   expect(write()).toHaveLength(1);
 });
+it.each([['Withdraw my shared constraints and approval', /^Your shared constraints were withdrawn\. Somebody else's payment for a fare you share was already started or taken/],
+  ['Withdraw share approval', /^Somebody else's payment for a fare you share was already started or taken/]])('%s while somebody else is charged: recorded and on hold, never called withdrawn', async (label, text) => {
+  const whole = label !== 'Withdraw share approval';
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, payment_approved:true}))
+    .mockResolvedValueOnce(whole ? ok({withdrawn:false, constraints_withdrawn:true, payment:'withdrawal_paused', revision:2})
+      : {ok:false, status:409, json:async () => ({error:'conflict', message:'On hold.', reason:'withdrawal_paused'})} as never)
+    .mockResolvedValueOnce(ok({...head, payment_approved:!whole, facts_shared:!whole, withdrawal_paused:true}));
+  await open(); await tap(label);
+  await waitFor(() => expect(call).toHaveBeenCalledTimes(4));
+  expect(await screen.findByText(text)).toBeTruthy();
+  expect(screen.getAllByText(/your fare payments\.$/)).toHaveLength(1);
+  expect(screen.queryByText(/could not be confirmed|already started and may go through|permission was withdrawn/)).toBeNull();
+});
 const ENDS_IT = 'Withdrawing or declining ends the payment you started for these fares. It cannot be started again for them.';
 const ENDED = 'Your payment for these fares has ended and cannot be started again. Paying for this review takes new fares.';
 it.each([[{payment_sent:true}, true], [{payment_sent:false}, false], [{}, false]])('%j: says before a withdrawal that it ends a payment which was sent', async (more, shown) => {
@@ -164,8 +177,8 @@ it.each([[{payment_pending:true, paying:true}, true], [{payment_pending:true, pa
   expect(!!screen.queryByText(PENDING)).toBe(shown);
   expect(screen.queryByText(/has ended|takes new fares/)).toBeNull();
 });
-const OTHERS_FIRST = 'held, waiting for the others. Nobody is charged before everybody\'s share is on hold.', EARLIER_OPEN = 'waits for your earlier payment for the same activity, which has no confirmed outcome yet. You are only charged if that one was not taken, or after it was refunded in full.',
-  EARLIER_PAID = 'your earlier payment for the same activity went through. You are only charged for this one once that one was refunded in full.';
+const OTHERS_FIRST = 'held, waiting for the others. Nobody is charged before everybody\'s share is on hold.', EARLIER_OPEN = 'waits for an earlier payment for the same activity, yours or somebody else\'s on this trip, which has no confirmed outcome yet. You are only charged if that one was not taken, or after it was refunded in full.',
+  EARLIER_PAID = 'an earlier payment for the same activity went through, yours or somebody else\'s on this trip. You are only charged for this one once that one was refunded in full.';
 it.each([
   [{share_waiting_fares:[0]}, 'Fare 1: ' + OTHERS_FIRST], [{earlier_pending_fares:[3]}, 'Fare 4: ' + EARLIER_OPEN], [{earlier_taken_fares:[0, 3]}, 'Fare 1 and fare 4: ' + EARLIER_PAID],
   [{share_waiting_fares:[0], earlier_pending_fares:[1], earlier_taken_fares:[2]}, `Fare 1: ${OTHERS_FIRST} Fare 2: ${EARLIER_OPEN} Fare 3: ${EARLIER_PAID}`],

@@ -84,7 +84,7 @@ beforeEach(() => {
   seedObservedOwnerSession('owner','session');
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   mockGetSessionContacts.mockResolvedValue([
-    { id: 'c1', contactUserId: null, contactName: 'Ana', canReceiveLiveLocation: true },
+    { id: 'c1', contactUserId: 'ana-user', contactName: 'Ana', canReceiveLiveLocation: true },
   ]);
 });
 afterEach(() => {
@@ -102,6 +102,14 @@ async function tapShare() {
 }
 
 describe('ActiveSafeReturnCard — was the recipient told?', () => {
+  it('never offers a saved address without an in-app recipient', async () => {
+    mockGetSessionContacts.mockResolvedValueOnce([
+      { id: 'legacy', contactUserId: null, contactName: 'Unlinked', canReceiveLiveLocation: true },
+    ]);
+    await tapShare();
+    expect(mockStartLiveShare).not.toHaveBeenCalled();
+    expect(alertSpy.mock.calls[0]?.[0]).toBe('No contacts');
+  });
   it('says the contact was NOT notified when the server says so', async () => {
     mockStartLiveShare.mockResolvedValue({ ok: true, share: { id: 'sh1', expiresAt: null }, recipientNotified: false, recipientNoticeReason: 'notice_failed' });
     await tapShare();

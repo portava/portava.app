@@ -190,7 +190,8 @@ function makeClient(opts: {
         }
         if (q._op !== "select" && q._op !== UPLOAD_READ) return Promise.resolve({ data: null, error: null });
 
-        if (ignoreRange.has(table)) {
+        // The list of files is read to its end: these tests are about the rows.
+        if (ignoreRange.has(table) && q._op !== UPLOAD_READ) {
           return Promise.resolve({ data: fullPage, error: null });
         }
 
@@ -203,9 +204,7 @@ function makeClient(opts: {
         return Promise.resolve({ data, error: null });
       },
     };
-    if (!opts.noRange) {
-      q.range = (from: number, to: number) => { q._range = [from, to]; return q; };
-    }
+    Object.defineProperty(q, "range", { get: () => (opts.noRange && q._op !== UPLOAD_READ ? undefined : (from: number, to: number) => { q._range = [from, to]; return q; }) });
     return q;
   }
 

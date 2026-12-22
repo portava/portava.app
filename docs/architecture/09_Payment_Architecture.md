@@ -25,7 +25,7 @@
 > **Three §1 claims have also gone stale, all in the safe direction.** §1.3.3's three disagreeing
 > fee constants are gone (one resolver, no numeric fallback). §1.4's *"unguarded transitions"* is
 > fixed — payout hold and release are compare-and-swap
-> (`artifacts/api-server/src/routes/rentABuddySpec.ts:2403#PAYOUT_NOT_HOLDABLE_FROM`). The tip path
+> (`artifacts/api-server/src/routes/rentABuddySpec.ts:2412#PAYOUT_NOT_HOLDABLE_FROM`). The tip path
 > is one accumulating transaction, not three best-effort writes.
 >
 > **What §11 still gets right, and why.** Portava moves no money. No payment processor is installed
@@ -121,7 +121,7 @@ shape, and each one is a reason section 5 chooses double-entry instead:
 1. **It records money as collected that was never collected.** The upsert set
    `in_app_amount_collected: Number(booking.deposit_usd ?? 0)`. For
    `payment_mode = 'full_in_app'`, `deposit_usd` **is** the whole total
-   (`routes/rentABuddy.ts:1594`). So a full-in-app booking booked its entire value as in-app
+   (`services/rentBuddy/PricingService.ts:214#depositUsd: total`). So a full-in-app booking booked its entire value as in-app
    collected at the moment of booking, while `pay-full` returns 503 and no money exists.
    **CLOSED, 2026-10-04 — in FIVE places, not one.** The writer was repaired first and the
    aggregates over the same table were not, so for a while the ledger row said 0 while every
@@ -589,7 +589,7 @@ this document may make. It is recorded here so it cannot be inherited as silence
 - **`payment_status` transitions.** The enum exists live; no reader, no writer (§1.2).
 - **Refund eligibility.** 501 (`routes/rentABuddy.ts:3220-3225`).
 - **Tax documents.** The earnings route says so to the user's face: *"Tax documents are not
-  available yet"* (`routes/rentABuddy.ts:8738`). `tax_withheld` in §5.2 is a reserved account type
+  available yet"* (`routes/rentABuddy.ts:8743#const taxNote =`). `tax_withheld` in §5.2 is a reserved account type
   with no writer.
 - **Cash-flow settlement of the cash half.** Deliberately out of ledger scope (§9.2).
 - **Any cash path for contributor rewards.** `intel_qiu_cash_pool` is a declared flag with a
@@ -638,7 +638,7 @@ Recorded because both read as current otherwise.
   Two trees share migration numbers. Read `docs/migrations.md:12-22` before citing a number, and
   cite the baseline dump for what is actually live.
 - **`migrations/2074_rent_buddy_kyc_gate_flag.sql:32-33`** says payments are *"two 501 responses"*;
-  the deposit and full-payment handlers here return 503 (`routes/rentABuddy.ts:2541#return res.status(503)`, `routes/rentABuddy.ts:2551#return res.status(503)`).
+  the deposit and full-payment handlers here return 503 (`routes/rentABuddy.ts:2542#return res.status(503)`, `routes/rentABuddy.ts:2552#return res.status(503)`).
 - **`migrations/0047_rent_buddy.sql`** (root, archived) grants the traveller `FOR ALL USING
   (auth.uid() = traveler_id)` on bookings — which would let a client edit `total_price`. The
   **live** schema does not: `rb_booking_parties` is SELECT-only and `rb_booking_traveler_ins` is

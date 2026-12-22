@@ -67,12 +67,92 @@ describe("Proposed standalone Roam expiry in an isolated clone", { skip: !HAVE_D
     assert.ok(!outcomes.includes("submitted"));
     const d = await s.durable();
     assert.deepEqual([d.parties, d.linkReceipt], [[], null]);
-    // Under the restored permission the booker hands over again: a new operation, one request.
+    // The restored permission is a new one: every member approves again, then the booker hands over once.
+    await membersApproveAgain(s, s.principal, "the permission was removed and restored");
+  });
+
+  /** After the coordinator changed, the booker alone cannot hand over. Everybody's new approval gives one new operation and one request. */
+  async function membersApproveAgain(s: Stop, coordinator: string, what: string) {
+    assert.deepEqual((await s.durable()).consented, [], `DECISION 1: ${what}, and the members' earlier approvals still stand`);
+    for (const who of s.people) {
+      assert.deepEqual(await s.enqueue(), { error: "party_review_required" }, `DECISION 1: ${what}, and the booker could hand over without every member`);
+      assert.equal((await s.action(who, "consent", { checkpoint: 1 })).myConsent, true);
+    }
     const fresh = await s.enqueue();
     assert.equal(fresh.state, "queued");
     assert.notEqual(fresh.operation, s.operation, "DECISION 2: handing over again gave the earlier job back");
-    assert.equal(await dispatch(s), "submitted");
+    assert.equal(await (await r.worker({ principal: coordinator })).run(), "submitted");
     assert.equal((await s.durable()).requests.filter((q) => q.action === "request").length, 1);
+  }
+  const replaceCoordinator = (s: Stop, principal: string) =>
+    w.root.all("UPDATE public.roam_trip_coordinators SET principal=$2 WHERE trip=$1", [s.trip, principal]);
+
+  it("decision 1: a replaced coordinator ends every member's approval, and the new one inherits nothing", async () => {
+    const s = await r.stop(), other = await r.stop();
+    const untouched = await other.durable();
+    await replaceCoordinator(s, s.outsider);
+    assert.deepEqual((await s.durable()).jobs.map((j) => j.state), ["needs_review"]);
+    assert.equal(await dispatch(s), "idle");
+    assert.equal(await (await r.worker({ principal: s.outsider })).run(), "idle");
+    assert.equal(await s.request(), null);
+    assert.deepEqual(await other.durable(), untouched, "another trip keeps its approvals and its job");
+    await membersApproveAgain(s, s.outsider, "the coordinator was replaced");
+  });
+
+  it("decision 1: approvals the booker had not handed over yet end with the coordinator too", async () => {
+    const s = await r.stop({ enqueue: false });
+    assert.deepEqual([...(await s.durable()).consented].sort(), [...s.people].sort());
+    await replaceCoordinator(s, s.outsider);
+    await membersApproveAgain(s, s.outsider, "the coordinator was replaced before the handover");
+  });
+
+  it("decision 1: a permission ended early and given back in full still needs every member", async () => {
+    const s = await r.stop();
+    const [{ until }] = await w.root.all<Json>("SELECT expires_at::text AS until FROM public.roam_trip_coordinators WHERE trip=$1", [s.trip]) as [Json];
+    await w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp() WHERE trip=$1", [s.trip]);
+    await w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=$2::timestamptz WHERE trip=$1", [s.trip, until]);
+    await membersApproveAgain(s, s.principal, "the permission was ended early and given back");
+  });
+
+  it("decision 1: the same coordinator renewed, before or after the permission ran out, keeps the members' approvals", async () => {
+    for (const lapsed of [false, true]) {
+      const s = await r.stop({ grantSeconds: lapsed ? 1 : 1200 });
+      if (lapsed) await w.root.all("SELECT pg_sleep(1.1)");
+      await w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp()+interval '30 minutes' WHERE trip=$1", [s.trip]);
+      assert.deepEqual([...(await s.durable()).consented].sort(), [...s.people].sort());
+      // The review names the end of the permission, so the earlier job is spent. The booker alone hands over again.
+      assert.equal(await dispatch(s), lapsed ? "idle" : "needs_review");
+      const fresh = await s.enqueue();
+      assert.equal(fresh.state, "queued");
+      assert.notEqual(fresh.operation, s.operation);
+      assert.equal(await dispatch(s), "submitted");
+    }
+  });
+
+  it("decision 1: a request already sent and an admitted party keep their approvals when the coordinator changes", async () => {
+    const sent = await r.stop(), admitted = await r.stop();
+    for (const s of [sent, admitted]) assert.equal(await dispatch(s), "submitted");
+    assert.equal((await admitted.approve()).outcome, "approved");
+    for (const s of [sent, admitted]) {
+      const before = await s.durable();
+      await replaceCoordinator(s, s.outsider);
+      assert.deepEqual(await s.durable(), before);
+    }
+  });
+
+  it("decision 1: a handover that commits while the coordinator is being replaced does not survive it", async () => {
+    const s = await r.stop({ enqueue: false }), booker = await w.session();
+    await booker.all("BEGIN");
+    const scope = await booker.one<Json>("SELECT public.roam_coordinate($1,$2,'proposal','{}') v", [s.booker, s.link]);
+    const job = await booker.one<Json>("SELECT public.roam_core_enqueue($1,$2,$3) v", [s.booker, s.link, JSON.stringify({ checkpoint: scope.checkpoint, scope: scope.scope })]);
+    assert.equal(job.state, "queued");
+    const replaced = replaceCoordinator(s, s.outsider);
+    await w.waitingOnLock(w.root.pid);
+    await booker.all("COMMIT");
+    await replaced;
+    assert.deepEqual((await s.durable()).jobs.map((j) => [j.operation, j.state]), [[job.operation, "needs_review"]]);
+    assert.equal(await dispatch(s), "idle");
+    await membersApproveAgain(s, s.outsider, "the coordinator was replaced during the handover");
   });
 
   it("decision 4: a retry does not restart the 15 minutes", async () => {

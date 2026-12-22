@@ -65,10 +65,11 @@ export async function readLivingCommunityPosts(sc: any, ids: string[], placeId: 
   const paths = [...new Set(urls.map(objectPath).filter((v): v is string => !!v))];
   // No per-photo round trips for ordinary public media. All canonical assets,
   // retained moderation and attachment overrides are read once for the page.
+  const emptyLedger: Array<{ storage_path: string; verdict: string }> = [];
   const [byPath, byUrl, ledger] = await Promise.all([
     paths.length ? all(sc.from('media_assets').select('id,owner_user_id,storage_bucket,storage_path,public_url,moderation_status,processing_status,visibility,deleted_at', { count: 'exact' }).in('storage_path', paths).limit(640)) : [],
     urls.length ? all(sc.from('media_assets').select('id,owner_user_id,storage_bucket,storage_path,public_url,moderation_status,processing_status,visibility,deleted_at', { count: 'exact' }).in('public_url', urls).limit(640)) : [],
-    paths.length ? all(sc.from('post_media_moderation_ledger').select('storage_path,verdict', { count: 'exact' }).in('storage_path', paths).limit(640)) : [],
+    paths.length ? all(sc.from('post_media_moderation_ledger').select('storage_path,verdict', { count: 'exact' }).in('storage_path', paths).limit(640)) : emptyLedger,
   ]);
   const assets = [...new Map([...byPath, ...byUrl].map(a => [a.id, a])).values()];
   const attachments = assets.length ? await all(sc.from('media_attachments').select('media_asset_id,entity_id,visibility_override', { count: 'exact' })

@@ -75,6 +75,28 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
     const response=await fetch(`${base}/postcards/${s.post}/media/${s.media}/complete`,{method:'POST',headers:{authorization:`Bearer ${owner.token}`,'content-type':'application/json'},body:JSON.stringify({mimeType:'image/png',fileSizeBytes:999,width:1,height:1,...(time?{photoCapturedAt:time}:{})})});
     return {status:response.status,body:await response.json()};
   }
+  for (const moderation of ['flagged','rejected','approved']) {
+    it('draft withdrawal preserves completed '+moderation+' bytes through retries and expiry',async()=>{
+      const s=await source();
+      assert.equal((await complete(s)).status,200);
+      const original=bytes.get(s.path);
+      assert.ok(original);
+      const headers={authorization:`Bearer ${owner.token}`};
+      const url=`${base}/postcards/${s.post}`;
+      const published=await fetch(url+'/publish',{method:'POST',headers});
+      assert.equal(published.status,200);
+      await db.exec(`UPDATE post_media SET moderation_status='${moderation}' WHERE id='${s.media}'`);
+      for(let attempt=0;attempt<2;attempt++){
+        const cancelled=await fetch(url+'/draft',{method:'DELETE',headers});
+        assert.equal(cancelled.status,200);
+        assert.deepEqual(bytes.get(s.path),original);
+      }
+      assert.deepEqual(await db.query(`SELECT postcard_draft_state,status FROM posts WHERE id='${s.post}'`),[{postcard_draft_state:'cancelled',status:'deleted'}]);
+      const sweep=await sweepAbandonedPendingUploads(db.client,{nowMs:Date.now()+366*86400000});
+      assert.equal(sweep.ok,true);
+      assert.deepEqual(bytes.get(s.path),original);
+    });
+  }
   it('reserves the immutable source path through the mounted upload route before signing, then completes that same slot',async()=>{
     const post=randomUUID();
     await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status,post_status,postcard_draft_state,postcard_requested_visibility) VALUES('${post}','${owner.id}','reservation proof','private','active','draft','draft','public')`);

@@ -87,12 +87,13 @@ import {
 } from '../../src/features/trips/map/tripMapModel.ts';
 import {
   composeTripMap,
+  composeCrewPositions,
   persistOptimizeAcceptance,
   type ComposedTripMap,
 } from '../../src/features/trips/map/tripMapSources.ts';
 import { fetchTripPlanMap, reorderPlanItems, createPlanItem } from '../../src/features/trips/planning/tripPlan.ts';
 import { listSaved } from '../../src/services/discoveryBookmarks.ts';
-import { getCrewMap } from '../../src/features/trips/crew/tripCrewLocation.ts';
+import { useTripCrewMap } from '../../src/hooks/useTripCrewMap.ts';
 import { fetchTripRoutePlan } from '../../src/services/routePlan.ts';
 import { getActiveSession } from '../../src/services/safeReturn.ts';
 import { fetchCompassRecommendations } from '../../src/services/compass.ts';
@@ -1299,7 +1300,7 @@ function FullScreenMapScreenInner() {
   //
   //   lodging / stops / meeting points  ← the trip's plan-map items
   //   saved ideas                       ← the trip's wishlist (listSaved)
-  //   crew                              ← getCrewMap, as COARSE AREA LABELS ONLY
+  //   crew                              ← useTripCrewMap, refreshed independently
   //                                       (§23) — no coordinates are ever invented
   //   routes                            ← the viewer's route plan for the trip
   //   Safe Return                       ← the active Safe Return session
@@ -1311,16 +1312,16 @@ function FullScreenMapScreenInner() {
   // path (`persistOptimizeAcceptance`), never a silent rewrite.
   const tripId = firstParam(params.tripId);
   const tripCity = title;
+  const { members: currentCrew } = useTripCrewMap(tripId ?? null);
   const [composedTrip, setComposedTrip] = useState<ComposedTripMap | null>(null);
   const [proposal, setProposal] = useState<OptimizeProposal | null>(null);
 
   const buildComposedTrip = useCallback(async (): Promise<ComposedTripMap | null> => {
     if (!tripId) return null;
     const nowIso = new Date().toISOString();
-    const [planItems, savedPlaces, crewRes, routePlan, safeRes, compassRes] = await Promise.all([
+    const [planItems, savedPlaces, routePlan, safeRes, compassRes] = await Promise.all([
       fetchTripPlanMap(tripId).catch(() => []),
       listSaved(tripId).catch(() => []),
-      getCrewMap(tripId).catch(() => ({ ok: false as const, error: 'unavailable' })),
       fetchTripRoutePlan(tripId).catch(() => null),
       getActiveSession().catch(() => ({ session: null })),
       fetchCompassRecommendations({ surface: 'trip', tripId, city: tripCity ?? undefined }).catch(
@@ -1335,7 +1336,7 @@ function FullScreenMapScreenInner() {
       tripId,
       planItems,
       savedPlaces,
-      crew: crewRes.ok ? crewRes.data.members : [],
+      crew: [], // Never cache a short-lived grant with the plan or restore one after optimization.
       routePlan,
       safeReturnSession,
       compassRecommendations: compassRes.ok ? (compassRes.data?.recommendations ?? []) : [],
@@ -1357,10 +1358,12 @@ function FullScreenMapScreenInner() {
   );
 
   const tripObjects = useMemo(() => {
-    if (!tripId || !composedTrip) return null;
-    const objs = tripToMapObjects(composedTrip.source, { now: new Date().toISOString() }) as MapObject[];
+    if (!tripId || composedTrip?.source.tripId !== tripId) return null;
+    const now = Date.now();
+    const source = { ...composedTrip.source, crew: composeCrewPositions(currentCrew, now) };
+    const objs = tripToMapObjects(source, { now: new Date(now).toISOString() }) as MapObject[];
     return objs.length > 0 ? objs : null;
-  }, [tripId, composedTrip]);
+  }, [tripId, composedTrip, currentCrew]);
 
   // ── §30 capabilities ────────────────────────────────────────────────────────
   // `canEnterMode` fails closed, and nothing in the app ever called

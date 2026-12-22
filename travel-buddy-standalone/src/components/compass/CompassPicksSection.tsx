@@ -16,7 +16,7 @@
  *   • "Why this?" button → CompassWhySheet
  *   • Overflow menu → CompassFeedbackMenu (not now / hide / report …)
  */
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, AccessibilityInfo,
 } from 'react-native';
@@ -30,6 +30,7 @@ import { router } from 'expo-router';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts';
 import { CompassWhySheet } from './CompassWhySheet.tsx';
+import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx';
 import { CompassFeedbackMenu } from './CompassFeedbackMenu.tsx';
 import { postCompassAnalyticsEvent, reportCompassViewed, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
 import type { CompassFeedItem } from '../../services/compass.ts';
@@ -255,12 +256,13 @@ interface CardProps {
   page:        ReturnType<typeof useCompassCards>;
   item:        CompassFeedItem;
   sectionName: string;
-  onWhyPress:  () => void;
+  onWhyPress:  (opener: RefObject<View | null>) => void;
   onDismiss:   () => void;
   onRestore:   () => void;
 }
 
 function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDismiss, onRestore }: CardProps) {
+  const reason = useRef<View>(null);
   const { isCurrent } = useMediaSurfaceActivity(() => {});
   const mounted = useRef(false);
   useLayoutEffect(() => {
@@ -360,7 +362,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
           category={item.category ?? undefined}
           city={city ?? undefined}
           sectionName={sectionName}
-          onWhyPress={() => { if (canAct()) onWhyPress(); }}
+          onWhyPress={(opener) => { if (canAct()) onWhyPress(opener); }}
           onDismiss={onDismiss}
           onRestore={onRestore}
         />
@@ -395,8 +397,9 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
 
       {/* Reason / context */}
       <Pressable
+        ref={reason}
         style={s.reasonPill}
-        onPress={() => { if (canAct()) onWhyPress(); }}
+        onPress={() => { if (canAct()) onWhyPress(reason); }}
         hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel={`Why am I seeing ${title}? ${formatCompassContext(item)}`}
@@ -450,13 +453,14 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
 interface SectionHeaderProps {
   city: string | null;
   onSwitchCity?: () => void;
+  titleRef?: RefObject<Text | null>;
 }
 
-function SectionHeader({ city, onSwitchCity }: SectionHeaderProps) {
+function SectionHeader({ city, onSwitchCity, titleRef }: SectionHeaderProps) {
   return (
     <View style={s.header}>
       <Sparkles size={12} color={color.signal} />
-      <Text style={s.sectionTitle}>Compass Picks</Text>
+      <Text ref={titleRef} style={s.sectionTitle}>Compass Picks</Text>
       {city && onSwitchCity ? (
         <Pressable style={s.cityTarget} onPress={onSwitchCity}
           accessibilityRole="button" accessibilityLabel={`Change city, ${city}`}>
@@ -505,6 +509,8 @@ export function CompassPicksSection({
   const readPlace = useMemo(() => placeReader(page), [page]);
   const [hidden, setHidden] = useState<Set<CompassFeedItem>>(new Set());
   const [explaining, setExplaining] = useState<CompassFeedItem | null>(null);
+  const whyOpener = useRef<RefObject<View | null> | null>(null);
+  const heading = useRef<Text>(null);
   const displayItems = page.items.filter(item => !hidden.has(item)).slice(0, 8);
   const why = explaining && displayItems.includes(explaining) ? explaining.recommendationToken : undefined;
 
@@ -560,12 +566,13 @@ export function CompassPicksSection({
   return (
     <>
       <View style={s.container}>
-        <SectionHeader city={effectiveCity} onSwitchCity={onSwitchCity} />
+        <SectionHeader city={effectiveCity} onSwitchCity={onSwitchCity} titleRef={heading} />
         <EventMenuScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={s.row}
         >
+          <MenuFocusScope order={displayItems.map(item => item.recommendationToken ?? item.id)} fallback={heading}>
           {displayItems.map(item => (
             <VisibleRecommendation key={item.recommendationToken ?? item.id} surface="compass"
               item={item.id} token={item.recommendationToken} page={page}
@@ -575,16 +582,17 @@ export function CompassPicksSection({
                 page={page}
                 item={item}
                 sectionName="compass_picks"
-                onWhyPress={() => setExplaining(item)}
+                onWhyPress={(opener) => { whyOpener.current = opener; setExplaining(item); }}
                 onDismiss={() => dismiss(item, true)}
                 onRestore={() => dismiss(item, false)}
               />
             </VisibleRecommendation>
           ))}
+          </MenuFocusScope>
         </EventMenuScrollView>
       </View>
-      {why && <CompassWhySheet key={why} visible session={page.session}
-        recommendationId={why} onClose={() => setExplaining(null)} />}
+      <CompassWhySheet visible={!!why} session={page.session} recommendationId={why ?? null}
+        onClose={() => setExplaining(null)} returnFocusRef={whyOpener.current} />
     </>
   );
 }

@@ -11,6 +11,8 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { scopedTelegraphCacheKey, telegraphCacheKey } from '../../services/telegraphSuggestionCache.ts';
 import { render, waitFor, act } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
@@ -89,5 +91,36 @@ describe('SessionProvider.signOut → push device unregistration', () => {
     await act(async () => { await signOutFromUi!(); });
     expect(mockOrder).toEqual(['unregister', 'auth.signOut']);
     await waitFor(() => expect(utils.getByText('signed-out')).toBeTruthy());
+  });
+});
+
+describe('Telegraph cleanup without a mounted suggestion tray', () => {
+  const old = telegraphCacheKey('never-opened');
+  const another = scopedTelegraphCacheKey('never-opened', 'other-viewer');
+  beforeEach(async () => {
+    mockOrder.length = 0;
+    await AsyncStorage.clear();
+    await AsyncStorage.multiSet([[old, 'private title'], [another, 'scoped'], ['unrelated', 'kept']]);
+  });
+  afterEach(async () => { jest.restoreAllMocks(); await AsyncStorage.clear(); });
+
+  it('erases legacy text at startup and again at logout without touching other accounts', async () => {
+    await mountProvider();
+    await waitFor(async () => expect(await AsyncStorage.getItem(old)).toBeNull());
+    await AsyncStorage.setItem(old, 'late legacy text');
+    await act(async () => { await signOutFromUi!(); });
+    expect(await AsyncStorage.getItem(old)).toBeNull();
+    expect(await AsyncStorage.getItem(another)).toBe('scoped');
+    expect(await AsyncStorage.getItem('unrelated')).toBe('kept');
+  });
+
+  it('keeps sign-in and sign-out usable when listing storage keys fails', async () => {
+    const keys = jest.spyOn(AsyncStorage, 'getAllKeys').mockRejectedValue(new Error('storage unavailable'));
+    await mountProvider();
+    expect(keys).toHaveBeenCalled();
+    keys.mockClear();
+    await act(async () => { await signOutFromUi!(); });
+    expect(keys).toHaveBeenCalled();
+    expect(mockOrder).toEqual(['unregister', 'auth.signOut']);
   });
 });

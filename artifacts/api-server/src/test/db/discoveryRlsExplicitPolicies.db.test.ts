@@ -1,3 +1,4 @@
+import { pr827Root } from "./replayHistory.js";
 /**
  * discoveryRlsExplicitPolicies — census-discovery DV-71 / §54: migration 3390
  * and its rollback, executed against real PostgreSQL 16.
@@ -86,7 +87,7 @@ const NARROWED: Array<{ t: Table; policy: string; predicate: RegExp }> = [
   { t: "content_trails", policy: "content_trails_review_visible", predicate: /review_state = 'approved'|trail_review_visible/ },
   { t: "trail_edges", policy: "trail_edges_review_visible", predicate: /review_state = 'approved'|trail_review_visible/ },
 ];
-const mixedHistory = Boolean(process.env["CROSSWALK_PR827_MIGRATIONS"]);
+const mixedHistory = Boolean(pr827Root);
 if (mixedHistory) NARROWED.push({
   t: "content_trails", policy: "content_trails_source_audience", predicate: /trail_member_source_visible\(id\)/,
 });

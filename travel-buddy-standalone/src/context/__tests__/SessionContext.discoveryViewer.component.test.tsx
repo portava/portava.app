@@ -194,6 +194,14 @@ describe('SessionProvider → Discovery viewer scope', () => {
 });
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+it.each(['user-y', null])('clears old Telegraph text on auth transition to %s', async next => {
+  const ui = await mountProvider();
+  await AsyncStorage.setItem('telegraph_suggestions_unopened', 'old text');
+  await act(async () => { mockAuthCallback!(next); });
+  await waitFor(() => expect(ui.getByText(next ?? 'signed-out')).toBeTruthy());
+  expect(await AsyncStorage.getItem('telegraph_suggestions_unopened')).toBeNull();
+});
+
 describe('Layover device cache boundary', () => {
   it('a direct account switch clears private Layover data before the new account is published', async () => {
     const ui = await mountProvider();

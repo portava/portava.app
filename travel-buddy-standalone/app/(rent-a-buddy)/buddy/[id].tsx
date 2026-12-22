@@ -163,7 +163,7 @@ export default function BuddyProfileScreen() {
   const inFront = useRef(false);
   const blockedWhileAway = useRef(false);
   const leaveAfterBlock = useCallback(() => {
-    if (inFront.current) router.replace('/(rent-a-buddy)/' as any);
+    if (inFront.current) router.replace({ pathname: '/(rent-a-buddy)/' as any, params: { afterBlock: '1' } });
     else blockedWhileAway.current = true;
   }, []);
   useFocusEffect(useCallback(() => {

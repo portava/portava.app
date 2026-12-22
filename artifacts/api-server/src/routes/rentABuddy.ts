@@ -1,3 +1,4 @@
+import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import { z } from "zod";
 import {readMarketOffer} from "../services/rentBuddy/MarketOffer.js";
 import { createHash } from "node:crypto";
@@ -3595,6 +3596,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/start", async (req, res) => {
     .select("id");
 
   if (startErr) {
+    const refusal = bookingChangeRefusal(startErr, "start");
+    if (refusal) return res.status(409).json(refusal);
     if (["rescue_review_required","meetup_review_required"].includes(startErr.message))
       return res.status(409).json({error:startErr.message,message:"Review the meetup terms and verify the traveler’s code to start service."});
     req.log?.error?.({ err: startErr, bookingId }, "start: booking update failed");
@@ -5140,6 +5143,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/no-show", async (req, res) => {
     .select("id");
 
   if (noShowUpdErr) {
+    const refusal = bookingChangeRefusal(noShowUpdErr, "checkin");
+    if (refusal) return res.status(409).json(refusal);
     req.log?.error?.({ err: noShowUpdErr, bookingId }, "no-show: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The no-show report could not be applied." });
   }
@@ -9182,7 +9187,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
     if (field === "service" && proposed.service_id) bookingPatch.package_id = proposed.service_id;
     if (field === "price_usd" && proposed.price_usd !== undefined) bookingPatch.total_usd = proposed.price_usd;
 
-    const applied = await serviceClient.from("rent_buddy_bookings").update(bookingPatch).eq("id", bookingId).in("status", CHANGE_ALLOWED_STATUSES).select("id"); if (applied.error) return sendError(res, "db_error", applied.error.message); if (affectedRows(applied.data) === 0) return tooLate();
+    const applied = await serviceClient.from("rent_buddy_bookings").update(bookingPatch).eq("id", bookingId).in("status", CHANGE_ALLOWED_STATUSES).select("id");
+    if (applied.error) {
+      const refusal = bookingChangeRefusal(applied.error, "terms");
+      if (refusal) return res.status(409).json(refusal);
+      return sendError(res, "db_error", applied.error.message);
+    }
+    if (affectedRows(applied.data) === 0) return tooLate();
   }
 
   if (layoverChange) { const applied = await acceptLayoverBuddyChange(serviceClient, booking, changeReq, auth.user.id, responseNote); if (!applied.ok) return res.status(applied.status).json({ error: applied.reason }); } else await serviceClient
@@ -9787,3 +9798,49 @@ async function endAttemptsOwedBefore(db: any, travelerId: string, offerId: strin
   await endOwedAttempts(productionPaymentDeps(db), all.data.map((b: any) => b.id));
   return true;
 }
+
+import { asyncHandler } from "../lib/asyncHandler.js";
+import { scopedSchemaQuery } from "../lib/capability/scopedSchemaQuery.js";
+
+router.post("/rent-a-buddy/referral-links", asyncHandler(async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const serviceClient = sc(auth.client);
+  if (!await requireRentBuddyEnabled(serviceClient, res)) return;
+  res.set("Cache-Control", "private, no-store");
+  if (!await isFlagEnabled(serviceClient, "discovery_booking_referral_pilot")) return res.json({ links: [] });
+  const { sourceType, sourceId, recommendationId } = req.body ?? {};
+  if (!["buddy","trail"].includes(sourceType) || typeof sourceId !== "string" || !UUID_RE.test(sourceId)
+    || typeof recommendationId !== "string" || !/^[a-zA-Z0-9_-]{22}$/.test(recommendationId)) {
+    return res.status(400).json({ error: "invalid_referral_source" });
+  }
+  const { data, error } = await scopedSchemaQuery("bookingReferral", () => serviceClient.rpc("issue_discovery_booking_links", {
+    p_actor: auth.user.id, p_recommendation: recommendationId,
+    p_buddy: sourceType === "buddy" ? sourceId : null, p_trail: sourceType === "trail" ? sourceId : null,
+  }));
+  if (error || !Array.isArray(data)) return res.status(503).json({ error: "booking_links_unavailable" });
+  return res.json({ links: data.map(link => ({ linkId: link.link_id, buddyId: link.buddy_id, label: link.display_name })) });
+}));
+
+// A trusted pilot link names the listing and recipient server-side. Views,
+// saves, and bookings without a link never call this action.
+router.post("/rent-a-buddy/buddies/:buddyId/booking-link-taps", asyncHandler(async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const serviceClient = sc(auth.client);
+  if (!await requireRentBuddyEnabled(serviceClient, res)) return;
+  if (!await isFlagEnabled(serviceClient, "discovery_booking_referral_pilot")) {
+    return res.json({ ok: true });
+  }
+  const { linkId, packageId = null, clickId } = req.body ?? {};
+  if (!UUID_RE.test(req.params.buddyId) || typeof linkId !== "string" || !UUID_RE.test(linkId)
+      || (packageId !== null && (typeof packageId !== "string" || !UUID_RE.test(packageId)))
+      || typeof clickId !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(clickId)) {
+    return res.status(400).json({ error: "invalid_booking_link_tap" });
+  }
+  const { error } = await scopedSchemaQuery("bookingReferral", () => serviceClient.rpc("record_booking_referral_tap", {
+    p_viewer: auth.user.id, p_link: linkId, p_buddy: req.params.buddyId, p_package: packageId, p_click: clickId,
+  }));
+  if (error) return res.status(503).json({ error: "booking_link_tap_unavailable" });
+  return res.json({ ok: true });
+}));

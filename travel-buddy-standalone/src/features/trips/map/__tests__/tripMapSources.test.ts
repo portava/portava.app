@@ -295,6 +295,10 @@ test('composeCrewPositions draws ONLY a live-shared, current, coordinate-bearing
     sharing({ userId: 'no-class', freshnessClass: undefined }),
     // No grant to this viewer: an area label, never a pin — even with coordinates on the wire.
     crewCard({ userId: 'area-only', statusLabel: 'neighborhood', exactCoords: { lat: 16.06, lng: 108.21 }, freshnessClass: 'LIVE' }),
+    sharing({ userId: 'expired', liveShareExpiresAt: agoIso(1) }),
+    sharing({ userId: 'boundary', liveShareExpiresAt: agoIso(0) }),
+    sharing({ userId: 'unknown-end', liveShareExpiresAt: null }),
+    sharing({ userId: 'invalid-end', liveShareExpiresAt: 'invalid' }),
     sharing({ userId: 'ghost', ghostMode: true }),
     sharing({ userId: 'nan', exactCoords: { lat: Number.NaN, lng: 108.2 } }),
   ];

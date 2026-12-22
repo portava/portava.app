@@ -46,24 +46,16 @@ import {
   getActiveSession,
   getSessionById,
   listHistory,
-  listContacts,
-  markContactNotified,
 } from "../services/safeReturn/SafeReturnService";
 import {
   shouldSuggest,
   getSuggestionReason,
 } from "../services/safeReturn/SafeReturnTriggerService";
-import {
-  sendMissedCheckIn,
-  notifyTrustedCircle,
-  notifyHost,
-  notifyTripCrew, CHECKED_IN,
-  alertFellShort,
-  type AlertOutcome,
-} from "../services/safeReturn/SafeReturnNotificationService";
+import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationService";
+import { deliverMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
 import {
   startShare,
-  stopShareSettled, sessionCarriesLiveShare, listSenderShares,
+  stopShareSettled, readCurrentGrant, sessionCarriesLiveShare, listSenderShares,
   getRecipientView,
 } from "../services/safeReturn/SafeReturnLiveShareService";
 import {
@@ -132,11 +124,11 @@ function sendFlagUnknown(res: Parameters<typeof sendError>[1] extends never ? ne
 // ── Schemas ───────────────────────────────────────────────────────────────────
 
 const contactSchema = z.object({
-  contactUserId:          z.string().uuid().optional().nullable(),
+  contactUserId:          z.string().uuid(),
   contactName:            z.string().max(200).optional().nullable(),
   contactPhone:           z.string().max(30).optional().nullable(),
   contactEmail:           z.string().email().max(200).optional().nullable(),
-  contactMethod:          z.enum(["in_app", "sms", "email"]),
+  contactMethod:          z.literal("in_app"),
   canReceiveLiveLocation: z.boolean().optional().default(false),
 });
 
@@ -844,44 +836,11 @@ router.post("/me/safe-return/sessions/:id/trigger-missed", async (req, res) => {
   // was not. The escalation is NEVER abandoned because one channel failed —
   // reaching two of three people beats reaching none — so this is a 200 with an
   // honest body, not a refusal.
-  const outcomes: Record<string, AlertOutcome> = {};
-  let alertsIncomplete = false;
-
-  outcomes.traveller = await sendMissedCheckIn(db, session);
-
-  if (session.escalationLevel >= 1) {
-    const contactsRead = await listContacts(db, session.id, user.id);
-    const flagTc = await isFlagEnabled(db, "safe_return_trusted_circle_alerts_enabled");
-    if (flagTc === "unknown") {
-      // A flag we cannot read must not silently cancel an alert. Attempt the
-      // notification: `trusted_circle_enabled` on the session is the user's own
-      // consent and is checked inside notifyTrustedCircle, so this cannot
-      // notify anyone the user did not nominate.
-      req.log.error({ sessionId: session.id }, "safe-return escalation: trusted-circle flag unreadable — attempting the alert anyway");
-    }
-    if (flagTc !== "off") {
-      const contacts = contactsRead.ok ? contactsRead.value : [];
-      if (!contactsRead.ok) {
-        req.log.error(
-          { reason: contactsRead.reason, sessionId: session.id },
-          "safe-return escalation: contacts unreadable — we cannot say who should have been alerted",
-        );
-      }
-      outcomes.trustedCircle = await notifyTrustedCircle(db, session, contacts, !contactsRead.ok);
-      // Mark contacts as notified — only the ones an alert was attempted for.
-      const stamps = await Promise.all((outcomes.trustedCircle.reason === CHECKED_IN.reason ? [] : contacts).map((c) => markContactNotified(db, c.id)));
-      if (stamps.some((r) => !r.ok)) {
-        req.log.error({ sessionId: session.id }, "safe-return escalation: notified_at not stamped for every contact");
-      }
-    }
-  }
-
-  if (session.escalationLevel >= 3) {
-    outcomes.host = await notifyHost(db, session);
-    outcomes.crew = await notifyTripCrew(db, session);
-  }
-
-  for (const o of Object.values(outcomes)) if (alertFellShort(o)) alertsIncomplete = true;
+  const flagTc = session.escalationLevel >= 1
+    ? await isFlagEnabled(db, "safe_return_trusted_circle_alerts_enabled") : "off";
+  if (flagTc === "unknown") req.log.error({ sessionId: session.id }, "Trusted circle flag unreadable, attempting the alert");
+  const outcomes = await deliverMissedAlerts(db, session, flagTc !== "off");
+  const alertsIncomplete = Object.values(outcomes).some(alertFellShort);
   if (alertsIncomplete) {
     req.log.error({ sessionId: session.id, outcomes }, "safe-return escalation: NOT everyone who should have been alerted was");
   }
@@ -993,7 +952,7 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
       share.recipientContactId !== parsed.data.recipientContactId || share.recipientUserId !== reviewed)) {
     sendError(res, "degraded_unavailable", "Could not verify the location share."); return;
   }
-  const recipientNotice = await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: share.recipientUserId, expiresAt: share.expiresAt ?? null });
+  if (!await confirmStartedShare(db, req, res, share)) return; const recipientNotice = await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: share.recipientUserId, expiresAt: share.expiresAt ?? null });
   res.status(201).json({ recipientNotified: recipientNotice.notified, ...(recipientNotice.reason ? { recipientNoticeReason: recipientNotice.reason } : {}),
     ok: true,
     share: {
@@ -1255,7 +1214,7 @@ router.get("/me/safe-return/sessions/:id/contacts", async (req, res) => {
   try {
     const { data: rows, error } = await db
       .from("safe_return_contacts")
-      .select("id, contact_user_id, contact_name, can_receive_live_location")
+      .select("id, contact_user_id, contact_method, contact_name, can_receive_live_location")
       .eq("session_id", session.id);
 
     if (error) {
@@ -1266,9 +1225,9 @@ router.get("/me/safe-return/sessions/:id/contacts", async (req, res) => {
 
     const contacts = ((rows as any[]) ?? []).map((r: any) => ({
       id:                    r.id,
-      contactUserId:         r.contact_user_id ?? null,
+      contactUserId:         r.contact_method === "in_app" ? r.contact_user_id ?? null : null,
       contactName:           r.contact_name ?? null,
-      canReceiveLiveLocation: !!r.can_receive_live_location,
+      canReceiveLiveLocation: r.contact_method === "in_app" && !!r.contact_user_id && !!r.can_receive_live_location,
     }));
 
     res.status(200).json({ ok: true, contacts });
@@ -1388,3 +1347,22 @@ async function noticeLiveShareRecipient(
 import { planScopeAdmitsViewer } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor, withholdPrivatePlanItems } from "../services/safeReturn/safeReturnPlanItemAccess.js";
 import { prepareLayoverSafeReturn, bindLayoverSafeReturn, guardLayoverSafeReturnMutation } from "../services/airport/LayoverSafeReturnService.js";
+
+/**
+ * The session and the contact were read before the share was inserted, so either
+ * can have been closed or withdrawn since. Read the whole grant again before the
+ * traveller or the contact hears of it. A share that is no longer allowed, or
+ * cannot be confirmed, is stopped and nobody is notified.
+ */
+async function confirmStartedShare(db: any, req: any, res: any, share: { id: string; userId: string; sessionId: string }): Promise<boolean> {
+  const grant = await readCurrentGrant(db, share.id, share.userId);
+  if (!("error" in grant)) return true;
+  const stopped = await stopShareSettled(db, share.id, share.userId, share.sessionId);
+  req.log.warn({ shareId: share.id, reason: grant.error, stop: stopped.outcome }, "safe-return live-share start: grant not current after insert");
+  if (grant.error === "unavailable" || stopped.outcome === "unavailable") {
+    sendError(res, "degraded_unavailable", "We could not confirm that sharing started. Check your live shares before trying again.");
+  } else {
+    sendError(res, "conflict", "This session or contact changed, so sharing did not start.");
+  }
+  return false;
+}

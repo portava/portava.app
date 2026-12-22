@@ -91,7 +91,8 @@ export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirm
   // monitored. It can be cancelled. (Server policy for such a start is open.)
   const [expiredSeen, setExpiredSeen] = useState(false);
   const expired = expiredSeen || (endsAt !== null && Date.parse(endsAt) <= Date.now());
-  const reviewComplete = review.contacts !== null && !checking;
+  const unavailable = review.session.trustedCircleEnabled && review.contacts?.some(c => !c.contactUserId);
+  const reviewComplete = review.contacts !== null && !checking && !unavailable;
 
   async function start() {
     if (!context || busyRef.current || !reviewComplete || expired || review.contacts === null) return;
@@ -172,6 +173,7 @@ export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirm
             {(c.contactName ?? 'Contact') + (c.canReceiveLiveLocation ? ' · can see approximate area' : '')}
           </Text>
         ))}
+      {unavailable ? <Text accessibilityRole="alert" style={styles.warn}>A contact cannot receive in-app alerts. Cancel this timer and choose in-app contacts.</Text> : null}
       {expired ? (
         <Text style={styles.warn}>This timer&apos;s end time passed before monitoring started. Cancel it and set up a new one.</Text>
       ) : null}

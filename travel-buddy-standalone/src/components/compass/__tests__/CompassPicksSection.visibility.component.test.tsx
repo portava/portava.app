@@ -163,12 +163,19 @@ it('restores an optimistic hide on a negative acknowledgement and emits no succe
   expect(analytics).not.toHaveBeenCalled();
 });
 
+/** The iOS dismissal report of the open menu; read it before the menu closes. */
+const menuGone=(root:any):(()=>void)|undefined=>{
+  const find=(node:any):any=>!node||typeof node==='string'?null:node.props?.onRequestClose?node:(node.children??[]).map(find).find(Boolean);
+  return find(root)?.props.onDismiss;
+};
 it('forgets a pending explanation on correction even when the item ID stays the same',async()=>{
   let finish!:(value:typeof ok)=>void;
   post.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
   const view=await render(rail());
   await fireEvent.press(view.getAllByLabelText('More options')[0]!);
+  const gone=menuGone(view.container);
   await fireEvent.press(view.getByText('Why am I seeing this?'));
+  await act(async()=>gone?.());
   expect(post).toHaveBeenCalledWith('/api/compass/why/'+event.recommendationToken,
     expect.objectContaining({owner:expect.objectContaining({sessionId:'a1'})}));
   page([{...event,recommendationToken:'z'.repeat(36)}]);

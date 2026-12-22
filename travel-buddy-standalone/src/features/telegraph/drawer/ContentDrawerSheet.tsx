@@ -186,13 +186,13 @@ export function ContentDrawerSheet({
             </View>
           ) : null}
 
-          {failed || searchFailed ? (
-            <Text style={styles.empty} testID="telegraph-drawer-failed">
+          {searchFailed || (failed && !loading && !searching && results === null) ? (
+            <View><Text style={styles.empty} testID="telegraph-drawer-failed">
               We could not read this conversation’s content. Try again.
-            </Text>
+            </Text><Pressable accessibilityRole="button" onPress={() => { if (searchFailed) void runSearch(); if (failed) void load(tab); }} hitSlop={8}><Text style={[styles.close, { textAlign: 'center' }]}>Try again</Text></Pressable></View>
           ) : null}
 
-          {!failed && !searchFailed && !searching && results !== null ? (
+          {!searchFailed && !searching && results !== null ? (
             <FlatList
               testID="telegraph-drawer-results"
               data={results}

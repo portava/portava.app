@@ -454,6 +454,62 @@ describe("checkout refusals — every one creates nothing", () => {
     assert.equal(w.store.payments.size, 0);
   });
 
+  it("requires the new agreed total before the first charge and recalculates tax", async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    const deps: PaymentSliceDeps = { ...w.deps, agreedServiceMinor: async () => ({ ok: true, value: 3000 }) };
+    const req = { bookingId: BOOKING, actorUserId: TRAVELER };
+    for (const extra of [{}, { expectedTotalMinor: 4400 }]) {
+      const stale = await startBookingCheckout(deps, { ...req, ...extra });
+      assert.equal(stale.body["error"], "quote_changed");
+      assert.equal(w.store.payments.size, 0);
+    }
+    const paid = await startBookingCheckout(deps, { ...req, expectedTotalMinor: 3300 });
+    assert.equal(paid.httpStatus, 201);
+    assert.deepEqual([...w.store.payments.values()].map(p => p.amount.amountMinor), [3300]);
+  });
+
+  for (const gate of ["wrong payment", "unavailable", "superseded", "cleared"] as const) {
+    it(`first capture clearance: ${gate}, with no client-side confirmation before review`, async () => {
+      seedBooking(w);
+      await onboardBuddy(w);
+      const request = { bookingId: BOOKING, actorUserId: TRAVELER };
+      const checks: string[] = [];
+      const deps: PaymentSliceDeps = { ...w.deps, clearFirstCapture: async (id, actor) => {
+        assert.equal(actor, TRAVELER);
+        checks.push(id);
+        if (gate === "unavailable") return { ok: false, detail: "unavailable" };
+        if (gate === "superseded") return { ok: true, value: { refused: "price_revision_superseded" } };
+        return { ok: true, value: { cleared: gate === "cleared" ? id : "another-attempt" } };
+      } };
+      const opened = await startBookingCheckout(deps, request);
+      assert.equal(opened.httpStatus, 201);
+      assert.equal(opened.body["clientSecret"], null);
+      const replay = await startBookingCheckout(deps, request);
+      assert.equal(replay.body["paymentId"], opened.body["paymentId"]);
+      assert.equal(replay.body["clientSecret"], null);
+      assert.equal(checks.length, 0);
+      const prior = w.fake.control.webhooks.pending().length;
+      const result = await confirmBookingPayment(deps, { ...request, paymentMethodRef: "fake_pm_card", returnUrl: null });
+      assert.deepEqual(checks, [opened.body["paymentId"]]);
+      assert.equal(result.httpStatus, gate === "cleared" ? 200 : gate === "superseded" ? 409 : 503);
+      if (gate === "superseded") assert.equal(result.body["error"], "price_revision_superseded");
+      if (gate !== "cleared") {
+        assert.equal(w.fake.control.webhooks.pending().length, prior);
+        assert.equal(w.store.payments.get(String(opened.body["paymentId"]))?.state, "awaiting_payment");
+      } else assert.ok(w.fake.control.webhooks.pending().length > prior);
+    });
+  }
+
+  it("an unreadable agreement prevents fallback to the original price", async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    const deps: PaymentSliceDeps = { ...w.deps, agreedServiceMinor: async () => ({ ok: false, detail: "unavailable" }) };
+    const result = await startBookingCheckout(deps, { bookingId: BOOKING, actorUserId: TRAVELER, expectedTotalMinor: 4400 });
+    assert.equal(result.httpStatus, 503);
+    assert.equal(w.store.payments.size, 0);
+  });
+
   it("a market WITHOUT direct charges is refused, never silently made a destination charge", async () => {
     w.enabledMarkets = ["US", "GB", "JP"];
     seedBooking(w, { serviceCountry: "JP", currency: "JPY", serviceMinor: 5000 });
@@ -3569,5 +3625,82 @@ describe("a booking is cancelled while its payment is on its way", () => {
     assert.notEqual((await slow).httpStatus, 200);
     await deliverAll(w);
     assert.deepEqual([told(), taken()], ["ended", 0]);
+  });
+});
+
+describe("supplementary payment receipts", () => {
+  it("resuming a supplementary intent keeps the provider secret private until clearance", async () => {
+    const { startSupplementaryCheckout } = await import("../services/payments/bookingPayments/supplementaryCheckout.js");
+    const w = world();
+    seedBooking(w);
+    await onboardBuddy(w);
+    const req = { bookingId: BOOKING, actorUserId: TRAVELER, changeId: "revision", obligationId: "quote", expectedTotalMinor: 4400 };
+    const initial = await startBookingCheckout(w.deps, req);
+    assert.ok(initial.body["clientSecret"], "the fake provider must actually supply a secret");
+    const [payment] = w.store.payments.values();
+    assert.ok(payment);
+    const due = { obligation: req.obligationId, serviceMinor: 4000, currency: "USD", charge: "authorized", totalMinor: 4400, openPayment: payment.id };
+    const unused = async (): Promise<never> => { throw new Error("resume must neither insert nor clear"); };
+    const resumed = await startSupplementaryCheckout(w.deps, {
+      due: async () => ({ ok: true, value: due }), authorize: async () => ({ ok: true, value: due }),
+      insert: unused, clear: unused, toEnd: unused,
+    }, req);
+    assert.equal(resumed.httpStatus, 201);
+    assert.equal(resumed.body["paymentId"], payment.id);
+    assert.equal(resumed.body["clientSecret"], null);
+    assert.equal(resumed.body["nextAction"], "confirm_payment");
+    assert.equal(w.store.payments.size, 1);
+  });
+
+  it("refuses clearance for a different payment before confirming with the provider", async () => {
+    const { confirmSupplementaryPayment } = await import("../services/payments/bookingPayments/supplementaryCheckout.js");
+    const w = world();
+    seedBooking(w);
+    await onboardBuddy(w);
+    const req = { bookingId: BOOKING, actorUserId: TRAVELER, changeId: "revision", paymentMethodRef: "fake_pm_card", returnUrl: null };
+    assert.equal((await startBookingCheckout(w.deps, req)).httpStatus, 201);
+    await deliverAll(w); // Drain the intent creation event before checking for a confirmation.
+    const [payment] = w.store.payments.values();
+    assert.ok(payment);
+    const before = structuredClone(payment);
+    const due = { obligation: "quote", serviceMinor: payment.components.serviceMinor, currency: payment.amount.currency, charge: "authorized", totalMinor: payment.amount.amountMinor, openPayment: payment.id };
+    const unused = async (): Promise<never> => { throw new Error("unexpected payment write"); };
+    let calls = 0;
+    const base = w.deps.provider;
+    const deps = { ...w.deps, provider: { ...base, async confirmPaymentIntent(input: Parameters<typeof base.confirmPaymentIntent>[0]) {
+      calls++;
+      return base.confirmPaymentIntent(input);
+    } } };
+    const confirm = (cleared: string, over: Partial<typeof due> = {}) => confirmSupplementaryPayment(deps, {
+      due: async () => ({ ok: true, value: { ...due, ...over } }), authorize: unused, insert: unused, toEnd: unused,
+      clear: async id => {
+        assert.equal(id, payment.id);
+        return { ok: true, value: { cleared } };
+      },
+    }, req);
+    assert.equal((await confirm("different-payment")).httpStatus, 503);
+    for (const over of [{ currency: "EUR" }, { totalMinor: due.totalMinor + 1 }, { serviceMinor: due.serviceMinor + 1 }]) {
+      assert.equal((await confirm(payment.id, over)).httpStatus, 503);
+    }
+    assert.equal(calls, 0);
+    assert.deepEqual(w.store.payments.get(payment.id), before);
+    assert.deepEqual(await deliverAll(w), []);
+    assert.equal((await confirm(payment.id)).httpStatus, 200);
+    assert.equal(calls, 1);
+  });
+
+  it("rejects ambiguous or inconsistent supplementary amounts and identities", async () => {
+    const { supabaseSupplements } = await import("./db/fixtures/supplementStore.js");
+    const valid = { obligation: "revision", currency: "USD", service_minor: 1000, total_minor: 1100, charge: "charge", open_payment: "attempt" };
+    const port = (data: unknown) => supabaseSupplements({ rpc: async () => ({ data, error: null }) });
+    const read = (over: Record<string, unknown>) => port({ ...valid, ...over }).due(BOOKING, TRAVELER, "change");
+    assert.equal((await read({})).ok, true);
+    assert.equal((await read({ charge: null, total_minor: null, open_payment: null })).ok, true);
+    for (const over of [{ service_minor: true }, { service_minor: [1000] }, { total_minor: 999 }, { total_minor: -1 },
+      { total_minor: null }, { open_payment: false }, { charge: null }, { charge: " " }, { obligation: " " }, { currency: " " }]) {
+      assert.equal((await read(over)).ok, false, JSON.stringify(over));
+    }
+    assert.equal((await port({ cleared: "other" }).clear("requested", TRAVELER)).ok, false);
+    assert.equal((await port({ cleared: "requested" }).clear("requested", TRAVELER)).ok, true);
   });
 });

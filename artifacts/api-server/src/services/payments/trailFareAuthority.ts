@@ -38,19 +38,21 @@ const observation=z.object({at:z.string().datetime({offset:true}),captured:n,ref
 // client sends trail_fare_instruction only once 4320's receipt is present.
 const fareDispute=z.object({state:z.enum(['needs_response','under_review','won','lost']),amount_minor:amount,currency,
   at:z.string().datetime({offset:true})});
-// 4395: another payment of the payer's for the same activity, from other fares, may still be taken or was taken.
+// 4395: another payment for the same activity, from other fares, may still be taken or was taken: anybody's on the trip.
 const earlierPayment=z.enum(['pending','taken']).nullable().optional();
 const instruction=z.object({id,created_at:z.string().datetime({offset:true}),request:id,version:id,quote:id,line:n,provider:name,amount,currency,until:n,
   refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),refund_credited_minor:n.optional(),last_verified:observation.nullable(),native_canceled:z.boolean(),
   binding:allocation.extend({locator,native_amount_minor:amount,issuer:name,booking:name,native_receipt:name,settlement,valid_until:n.optional()}),void_requested:z.boolean(),
   // 4385: a capture was claimed and the processor's answer to it is not on record yet.
-  // 4395: somebody asked to cancel it. A request, never an outcome.
+  // 4395: somebody asked to cancel it. A request, never an outcome. `withdrawal_paused`: its payer asked to withdraw
+  // while somebody else's share of the fare was charged. It is neither released nor charged until that is settled.
   withdrawn:z.boolean(),claimed:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),share_ended:z.boolean().optional(),share_unsettled:z.boolean().optional(),terms_changed:z.boolean().optional(),
-  share_waiting:z.boolean().optional(),others_unpaid:z.boolean().optional(),earlier_payment:earlierPayment,intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
+  share_waiting:z.boolean().optional(),others_unpaid:z.boolean().optional(),withdrawal_paused:z.boolean().optional(),earlier_payment:earlierPayment,intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
 export const fareDecision=z.discriminatedUnion('action',[
   z.object({action:z.literal('authorize'),line:n,token:digest}).strict(),
   z.object({action:z.literal('withdraw'),instruction:id}).strict(),
   z.object({action:z.literal('request_cancel'),instruction:id}).strict(),
+  z.object({action:z.literal('keep'),instruction:id}).strict(),
   z.object({action:z.literal('place_hold'),instruction:id}).strict(),
   z.object({action:z.literal('capture'),instruction:id}).strict(),
   z.object({action:z.literal('request_refund'),instruction:id,token:digest}).strict(),
@@ -275,13 +277,16 @@ export async function releaseDueHolds(owners:TrailFareOwners|undefined,{most=20,
   return {...run,...z.object({waiting:n,since:z.string().nullable()}).parse(await rpc('trail_fare_unreleased',{}))};
 }
 // `over`: the trip, the review or its terms have ended, so it cannot be taken any more. `taken`: it was, and waits for
-// somebody to settle it, because the others' shares cannot follow or because the payer's new fare waits for the refund.
+// somebody to settle it, because the others' shares cannot follow, because one of them asked to withdraw
+// (`others_withdrawing`, and `withdrawal_paused` on that share), because a new fare waits for the refund, or because
+// the processor refused a refund (`refund_refused`) or did not answer one for an hour (`refund_unanswered`).
 // `carrier_answered_at`: `over` goes by what the carrier last said about the terms, and this is how old that is.
 const openPayment=z.object({instruction:id,trip:id,request:id,payer:id,provider:name,amount,currency,linked:z.boolean(),over:z.boolean(),
   capture_started_at:z.string().nullable(),permission_ended_at:z.string().nullable(),cancel_requested_at:z.string().nullable(),
   operator_canceled_at:z.string().nullable(),operator_case:z.string().nullable(),release_tries:n,release_tried_at:z.string().nullable(),
   last_verified:z.object({at:z.string(),state:z.string()}).nullable(),carrier_answered_at:z.string(),taken:z.boolean(),others_unpaid:z.boolean(),blocks_new_fare:z.boolean(),
-  share_waiting:z.boolean(),earlier_payment:earlierPayment});
+  withdrawal_paused:z.boolean(),withdrawal_requested_at:z.string().nullable(),others_withdrawing:z.boolean(),case_closed_at:z.string().nullable(),case_closed_ref:z.string().nullable(),
+  refund_refused:z.boolean(),refund_unanswered:z.boolean(),share_waiting:z.boolean(),earlier_payment:earlierPayment});
 /** For operators: payments without an outcome, and those that were taken and have to be settled, fifty at a time. */
 export async function openFarePayments(after:string|null) {
   const payments=z.array(openPayment).parse(await rpc('trail_fare_open_payments',{after_id:after}));
@@ -290,12 +295,21 @@ export async function openFarePayments(after:string|null) {
 export const operatorCancel=z.object({case:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:\/-]{3,127}$/)}).strict();
 /**
  * An operator asks to cancel a payment that has no outcome, without the carrier. The answer is the
- * processor's: 'canceled', what was taken, or 'reconciling'. There is no way to declare one.
+ * processor's: 'canceled', what was taken, or 'reconciling'. 'withdrawn' if it was never asked for anything. There is no way to declare one.
  */
 export async function operatorCancelFare(operator:string,instructionId:string,caseRef:string,owners?:TrailFareOwners) {
   const asked=await rpc('trail_fare_operator_cancel',{operator,instruction_id:instructionId,case_ref:caseRef});
   if(asked?.error) return {error:z.enum(['invalid','not_found','conflict']).parse(asked.error)};
-  return {state:await releaseOne(dueRelease.parse(asked),owners)};
+  const due=dueRelease.parse(asked), row=await ownRow({actor:due.payer,target:due.trip,request_id:due.request},due.instruction);
+  // Nothing was sent to the processor, and the claim that would send it is refused from now on.
+  if(row && !row.claimed) return {state:'withdrawn'};
+  return {state:row ? outcome(await releaseHold(row,owners)) : 'reconciling'};
+}
+/** An operator closes the case of a payment that was taken. It moves no money and allows no charge, and what waits for that payment goes on waiting. */
+export async function closeFareCase(operator:string,instructionId:string,caseRef:string) {
+  const done=await rpc('trail_fare_operator_close',{operator,instruction_id:instructionId,case_ref:caseRef});
+  if(done?.error) return {error:z.enum(['invalid','not_found','conflict']).parse(done.error)};
+  return z.object({closed:z.literal(true)}).parse(done);
 }
 /**
  * Reads again at the processor what was sent and has no outcome yet, so that a hold that ran out while it
@@ -315,7 +329,7 @@ export async function readWaitingPayments(owners:TrailFareOwners|undefined,{most
   return list.length;
 }
 // What a payer has to hear about a payment although they did nothing themselves (4395 says what each one means).
-const fareNews=z.object({instruction:id,trip:id,payer:id,news:z.enum(['others_unpaid','hold_ended','share_ended','time_over'])});
+const fareNews=z.object({instruction:id,trip:id,payer:id,news:z.enum(['others_unpaid','hold_ended','share_ended','time_over','released','ready'])});
 export type FareNews=z.infer<typeof fareNews>;
 export async function untoldFareNews() {return z.array(fareNews).parse(await rpc('trail_fare_untold_news',{}));}
 export async function fareNewsTold(instructionId:string,news:FareNews['news']) {
@@ -372,7 +386,7 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
   // Once the review carries other terms than the ones approved, it never carries those again. Every other refusal may
   // pass: a missing approval, a calendar that moved, a block or a suspension. Unread reviews keep the history visible but cannot support a payment offer.
   const reviews=new Map<string,ReturnType<typeof current>>();
-  // A hold may be placed while the others' shares or the payer's earlier payment are not ready. A charge may not.
+  // A hold may be placed while the others' shares or an earlier payment for the activity are not ready. A charge may not.
   const collectionBlocked=async(row:History,charge:boolean)=>{
     if(row.share_ended) return 'share_ended' as const;
     if(row.until<=Math.floor(Date.now()/1000)) return 'expired' as const;
@@ -383,6 +397,7 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
       const ctx=await review, approved=ctx?.lines.find(l=>l.line===row.line);
       if(!ctx) return 'not_now' as const;
       if(!approved || !isDeepStrictEqual(allocation.parse(row.binding),approved.allocation)) return 'terms_changed' as const;
+      if(row.withdrawal_paused) return 'withdrawal_paused' as const;
       if(row.share_unsettled) return 'share_unsettled' as const; // may pass, so after everything that does not
       if(charge && row.earlier_payment) return row.earlier_payment==='taken' ? 'earlier_taken' as const : 'earlier_pending' as const;
       if(charge && row.share_waiting) return 'share_waiting' as const;
@@ -409,7 +424,8 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
     const blocked=!takeable && !holdable ? null : row.cancel_requested===undefined ? 'unavailable' as const : canVoid ? 'released' as const : await collectionBlocked(row,takeable);
     // Asking for a release also ends the permission. It is not shown as withdrawn while the payment can still be taken.
     return {...summary,...status,...(row.capture_pending===undefined?{}:{capture_pending:open}),withdrawn:row.withdrawn && !open,can_void:canVoid,
-      hold:holdState(row,status),can_request_cancel:Boolean(open) && row.cancel_requested===false,
+      hold:holdState(row,status),can_request_cancel:Boolean(open) && row.cancel_requested===false && !row.withdrawal_paused,
+      ...(row.withdrawal_paused?{can_keep:!row.share_ended && !row.terms_changed && row.until>Math.floor(Date.now()/1000)}:{}),
       can_place_hold:holdable && !blocked,...(holdable && blocked?{hold_blocked:blocked}:{}),
       can_capture:takeable && !blocked,...(takeable && blocked?{capture_blocked:blocked}:{}),
       refund_offer:refund && (previous?.state==='available' || previous?.state==='pending') ? {amount_minor:refund.amount_minor,token:rankingDigest(refund)} : null};
@@ -988,7 +1004,21 @@ async function decide(scope:FareScope,index:number,token:string,op:'authorize'|'
   const p={...proof.p,instruction:instructionId,checkout_digest:checkout ? rankingDigest(checkout) : undefined,...(op==='claim' ? {purpose:'hold'} : {})};
   const result=funding ? await rpc('trail_claim_funded_fare',{...scope,p,...funding})
     : await rpc('trail_fare_instruction',{...scope,op,p});
+  if(result?.error==='stale') return 'stale' as const;
   return result && !result.error ? result : null;
+}
+/**
+ * A claim counts on what every payer's budget said when it was read. Of several people who place their holds at
+ * once only the first still finds that, so the others read it again and ask again. A refused claim did nothing.
+ */
+const STALE_TRIES=8;
+async function whileStale<T>(claim:()=>Promise<T|'stale'>):Promise<T|null> {
+  for(let tries=1;;tries++) {
+    const answer=await claim();
+    if(answer!=='stale') return answer;
+    if(tries===STALE_TRIES) return null;
+    await new Promise(next=>setTimeout(next,Math.random()*50*tries));
+  }
 }
 async function fareCredit(row:History,owners?:TrailFareOwners) {
   if(row.binding.settlement.chargeModel!=='platform') return null;
@@ -1020,7 +1050,7 @@ async function othersReady(scope:FareScope,shares:Record<string,number>,row:Hist
 }
 // The claim says what it is for. A capture claim is marked before the processor is asked (4385):
 // from then on no withdrawal of this payment is confirmed until its outcome is on record.
-async function claimCollection(scope:FareScope,row:History,purpose:'hold'|'capture',owners?:TrailFareOwners) {
+const claimCollection=(scope:FareScope,row:History,purpose:'hold'|'capture',owners?:TrailFareOwners)=>whileStale(async()=>{
   const ctx=await current(scope), line=ctx?.lines.find(l=>l.line===row.line);
   if(!ctx || !line || ctx.quote!==row.quote || ctx.version!==row.version) return null;
   if(purpose==='capture' && !(owners?.payments && await othersReady(scope,line.shares,row,owners.payments))) return null;
@@ -1028,8 +1058,8 @@ async function claimCollection(scope:FareScope,row:History,purpose:'hold'|'captu
   const proof=funding && await verified(ctx,line,owners);
   if(!proof) return null;
   const claim=await rpc('trail_claim_fare_capture',{...scope,...funding,p:{...proof.p,instruction:row.id,purpose}});
-  return claim?.id===row.id;
-}
+  return claim?.error==='stale' ? 'stale' as const : claim?.id===row.id;
+});
 
 async function placeFareHold(scope:FareScope,instructionId:string,owners?:TrailFareOwners) {
   const provider=owners?.payments;
@@ -1099,25 +1129,70 @@ async function settleFare(scope:FareScope,command:Extract<z.infer<typeof fareDec
     if(posted?.state==='confirmed') return {state:status.state};
   }
   try {
-    const result=await provider.refundPayment({intent:row.intent,
-      idempotencyKey:p.command_key,amountMinor:approval.amount_minor,
-      reason:'service_unavailable',refundPlatformFee:false,reverseTransfer:false});
-    if(result.status!=='ok' || result.provider!==provider.id) return pending;
-    const refund=result.value;
-    if(refund.intentRef!==row.intent.intentRef || refund.recipientRef!==row.intent.recipientRef ||
-      refund.amount.currency!==row.currency || refund.amount.amountMinor!==approval.amount_minor || refund.livemode) return pending;
-    const linked=await rpc('trail_fare_credit',{...scope,p:{...p,operation:refund.refundRef}});
-    if(!linked?.reserved || refund.state!=='succeeded') return pending;
-    return {state:(await paymentStatus(row,provider)).state};
+    const sent=await sendRefund(scope,row,{credit:approval.credit,amount_minor:approval.amount_minor},provider);
+    return sent==='refused' ? {state:'refund_rejected'} : sent==='done' ? {state:(await paymentStatus(row,provider)).state} : pending;
   } catch {return pending;}
 }
+/** What the processor answers when a refund can never have an effect. Anything else may still have one, or may be tried again. */
+const NO_REFUND:readonly string[]=['invalid_request','invalid_amount','invalid_currency','currency_mismatch','amount_exceeds_refundable','not_found','illegal_state'];
+/**
+ * Sends a refund that is on record as asked for, under its own key, so that it is one refund however often it is sent.
+ * 'refused': the processor said so for good, and that is on record (4395). Null: no outcome yet.
+ */
+async function sendRefund(scope:FareScope,row:History,asked:{credit:string;amount_minor:number},provider:PaymentProvider,unfinished?:Unfinished):Promise<'done'|'refused'|null> {
+  if(!row.intent) return null;
+  const b=row.binding, command_key=creditKey(row.id,asked.credit);
+  const result=await provider.refundPayment({intent:row.intent,idempotencyKey:command_key,amountMinor:asked.amount_minor,
+    reason:'service_unavailable',refundPlatformFee:false,reverseTransfer:false});
+  if(result.provider!==provider.id) return null;
+  if(result.status!=='ok') {
+    unfinished?.(refusal(result));
+    return result.status==='failed' && !result.retriable && NO_REFUND.includes(result.reason) &&
+      await rpc('trail_fare_credit_refused',{instruction_id:row.id,command:command_key,reason:result.reason})===true ? 'refused' : null;
+  }
+  const refund=result.value;
+  if(refund.intentRef!==row.intent.intentRef || refund.recipientRef!==row.intent.recipientRef ||
+    refund.amount.currency!==row.currency || refund.amount.amountMinor!==asked.amount_minor || refund.livemode) return null;
+  const linked=await rpc('trail_fare_credit',{...scope,p:{instruction:row.id,payer:b.payer,issuer:b.issuer,booking:b.booking,native_receipt:b.native_receipt,
+    locator:b.locator,currency:row.currency,...asked,command_key,operation:refund.refundRef}});
+  return linked?.reserved && refund.state==='succeeded' ? 'done' : null;
+}
+const dueCredit=dueRelease.extend({credit:name,amount_minor:amount});
+/**
+ * Sends again what was asked back and never answered: the worker may have stopped before the processor heard of it. The
+ * database lists them and spaces out the tries. Not while the charge is disputed: the bank may have returned the money already.
+ */
+export async function resendDueRefunds(owners:TrailFareOwners|undefined,{most=20,limitMs=15_000,unfinished}:{most?:number;limitMs?:number;
+  unfinished?:(instruction:string,why:unknown)=>void}={}):Promise<number> {
+  const provider=owners?.payments;
+  if(provider?.id!=='fake' || !fakePaymentProviderPermitted()) return 0;
+  const list=z.array(dueCredit).parse(await rpc('trail_fare_due_credits',{most}));
+  for(let start=0;start<list.length;start+=4) await Promise.all(list.slice(start,start+4).map(async due=>{
+    const scope={actor:due.payer,target:due.trip,request_id:due.request}, report=(why:unknown)=>unfinished?.(due.instruction,why);
+    try {
+      await within(limitMs,(async()=>{
+        const row=await ownRow(scope,due.instruction);
+        if(!row?.intent || row.intent.processor!==provider.id) return report('the payment has no reference');
+        if(contested(row)) return report('the charge is disputed');
+        await sendRefund(scope,row,{credit:due.credit,amount_minor:due.amount_minor},provider,report);
+        await paymentStatus(row,provider);
+      })());
+    } catch(why) {report(why); /* It is sent again later. */}
+  }));
+  return list.length;
+}
+// Why a withdrawal is not confirmed. 'capture_started': the payment may still be taken (4385). 'withdrawal_paused': the request is
+// kept, because of somebody else's charge for the same fare. 'already_charged': it was taken, so only a refund can undo it (4395).
+const withdrawalRefused=z.enum(['capture_started','withdrawal_paused','already_charged']);
+export type WithdrawalRefusal=z.infer<typeof withdrawalRefused>;
 export async function decideFare(scope:FareScope,command:z.infer<typeof fareDecision>,owners?:TrailFareOwners) {
   if(command.action==='place_hold') return placeFareHold(scope,command.instruction,owners);
   if(command.action==='capture' || command.action==='request_refund') return settleFare(scope,command,owners);
   if(command.action==='request_void') return requestFareVoid(scope,command.instruction,owners);
   if(command.action==='withdraw') {
     const r=await rpc('trail_fare_instruction',{...scope,op:'withdraw',p:{instruction:command.instruction}});
-    if(r?.error==='capture_started') return {error:r.error} as const;
+    const refused=withdrawalRefused.safeParse(r?.error);
+    if(refused.success) return {error:refused.data};
     if(!r || r.error) return null;
     const row=instruction.parse(r.instructions[0]);
     if(!row.claimed) return {withdrawn:true};
@@ -1127,6 +1202,8 @@ export async function decideFare(scope:FareScope,command:z.infer<typeof fareDeci
   }
   if(command.action==='request_cancel') {
     const r=await rpc('trail_fare_instruction',{...scope,op:'request_cancel',p:{instruction:command.instruction}});
+    const refused=withdrawalRefused.safeParse(r?.error);
+    if(refused.success) return {error:refused.data};
     if(!r || r.error) return null;
     const row=instruction.parse(r.instructions[0]);
     // Nothing was sent to the processor, and the claim that would send it is refused from now on.
@@ -1134,8 +1211,13 @@ export async function decideFare(scope:FareScope,command:z.infer<typeof fareDeci
     const status=await releaseHold(row,owners).catch(()=>null);
     return {state:status?outcome(status):'reconciling'};
   }
+  if(command.action==='keep') {
+    const r=await rpc('trail_fare_instruction',{...scope,op:'keep',p:{instruction:command.instruction}});
+    const row=r && !r.error && await ownRow(scope,command.instruction);
+    return row ? {state:(await paymentStatus(row,owners?.payments??getPaymentProvider())).state} : null;
+  }
   const r=await decide(scope,command.line,command.token,'authorize',owners);
-  return r ? {instruction:r.id} : null;
+  return r && r!=='stale' ? {instruction:r.id} : null;
 }
 
 // A payer can request recovery for their historical instruction. Only a carrier
@@ -1281,12 +1363,14 @@ export async function openTrailFareIntent(scope:FareScope,index:number,token:str
   // Ranking remains in shadow and only the local processor fixture may create an intent.
   const provider=owners.payments;
   if(!provider || provider.id!=='fake' || !fakePaymentProviderPermitted()) return 'refused';
-  const ctx=await current(scope);
-  const l=ctx?.lines.find(x=>x.line===index);
-  if(!ctx || !l || pricing.amount.amountMinor!==l.allocation.amount_minor || pricing.amount.currency!==l.allocation.currency) return 'refused';
-  const funding=await reviewPartyFunding(scope,ctx,pricing.amount.currency,owners);
-  if (!funding) return 'refused';
-  const claimed=await decide(scope,index,token,'claim',owners,instructionId,pricing,funding);
+  const claimed=await whileStale(async()=>{
+    const ctx=await current(scope);
+    const l=ctx?.lines.find(x=>x.line===index);
+    if(!ctx || !l || pricing.amount.amountMinor!==l.allocation.amount_minor || pricing.amount.currency!==l.allocation.currency) return null;
+    const funding=await reviewPartyFunding(scope,ctx,pricing.amount.currency,owners);
+    if (!funding) return null;
+    return decide(scope,index,token,'claim',owners,instructionId,pricing,funding);
+  });
   if(!claimed || claimed.id!==instructionId) return 'refused';
   return createIntent(provider,scope,instructionId,pricing);
 }
@@ -1411,9 +1495,12 @@ export async function reconcileFareCredit(provider:PaymentProvider,parent:Paymen
   if(provider.id!=='fake' || snap.livemode || parent.reference.kind!=='trail_fare') return true;
   const key=await provider.readFareRefundRequest?.(snap);
   if(!key?.startsWith('trail-fare-credit:')) return true;
-  return await rpc('trail_reconcile_fare_credit',{instruction_id:parent.reference.id,processor_id:provider.id,
+  const said={instruction_id:parent.reference.id,processor_id:provider.id,
     handle:intentHandle(parent),p:{command_key:key,operation:snap.refundRef,event:eventId,state:snap.state,
-      currency:snap.amount.currency,amount_minor:snap.amount.amountMinor}})===true;
+      currency:snap.amount.currency,amount_minor:snap.amount.amountMinor}};
+  if(await rpc('trail_reconcile_fare_credit',said)===true) return true;
+  // It went through although an operator had closed its case, because there was no answer (4395).
+  return snap.state==='succeeded' && await rpc('trail_fare_late_credit',said)===true;
 }
 
 // The verified webhook establishes the handle. Only an authoritative fresh processor read

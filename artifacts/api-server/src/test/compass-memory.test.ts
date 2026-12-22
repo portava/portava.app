@@ -68,20 +68,23 @@ function makeClient(seed: Record<string, Row[]> = {}, callerUserId = ALICE) {
   function builder(table: string) {
     const rows = () => (db[table] = db[table] ?? []);
     const filters: Array<(r: Row) => boolean> = [];
-    let orderSpec: { col: string; asc: boolean } | null = null;
-    let limitN: number | null = null;
+    const orders: Array<{ col: string; asc: boolean }> = [];
+    let limitN: number | null = null; let span: [number, number] | null = null;
     let pending: { type: "update"; patch: Row } | { type: "delete" } | null = null;
     let insertedRows: Row[] | null = null;
 
     function readResult(): Row[] {
       let list = rows().filter((r) => filters.every((f) => f(r)));
-      if (orderSpec) {
-        const { col, asc } = orderSpec;
+      if (orders.length) {
         list = [...list].sort((a, b) => {
-          const av = String(a[col] ?? ""); const bv = String(b[col] ?? "");
-          return asc ? av.localeCompare(bv) : bv.localeCompare(av);
+          for (const { col, asc } of orders) {
+            const by = String(a[col] ?? "").localeCompare(String(b[col] ?? ""));
+            if (by) return asc ? by : -by;
+          }
+          return 0;
         });
       }
+      if (span) list = list.slice(span[0], span[1] + 1);
       if (limitN !== null) list = list.slice(0, limitN);
       return list;
     }
@@ -111,8 +114,9 @@ function makeClient(seed: Record<string, Row[]> = {}, callerUserId = ALICE) {
         filters.push((r) => re.test(String(r[col] ?? "")));
         return b;
       },
-      order: (col: string, opts?: { ascending?: boolean }) => { orderSpec = { col, asc: opts?.ascending !== false }; return b; },
+      order: (col: string, opts?: { ascending?: boolean }) => { orders.push({ col, asc: opts?.ascending !== false }); return b; },
       limit: (n: number) => { limitN = n; return b; },
+      range: (from: number, to: number) => { span = [from, to]; return b; },
       insert: (payload: Row | Row[]) => {
         const arr = Array.isArray(payload) ? payload : [payload];
         const now = new Date().toISOString();
@@ -765,6 +769,92 @@ describe("F. Compression cadence", () => {
     const again = await compressConversationIfDue(client, ALICE, convId);
     assert.equal(again, 0);
     assert.equal(client._db.compass_memories.length, 2);
+  });
+
+  const conversation = (count: number, compressed: number) => {
+    const convId = randomUUID(), start = Date.parse("2026-12-01T10:00:00Z");
+    const client = makeClient({
+      compass_conversations: [{ id: convId, user_id: ALICE, compressed_message_count: compressed }],
+      compass_conversation_messages: Array.from({ length: count }, (_, i) => ({
+        id: randomUUID(), conversation_id: convId, role: "user", content: `message ${i}`,
+        created_at: new Date(start + i * 1000).toISOString(),
+      })),
+    });
+    return { client, convId, counter: () => client._db.compass_conversations[0].compressed_message_count };
+  };
+
+  for (const [name, answer] of [
+    ["a refused commit", { data: null, error: { message: "timeout" } }],
+    ["a concurrent edit", { data: { state: "changed" }, error: null }],
+  ] as const) {
+    it(`${name} keeps the messages due, and the next run stores the insight`, async () => {
+      const { client, convId, counter } = conversation(8, 0), commit = client.rpc;
+      _setTestOpenAI(makeOpenAIMock([{ category: "food", content: "Prefers vegan food", scope: "long_term" }]));
+      client.rpc = async () => answer;
+      assert.equal(await compressConversationIfDue(client, ALICE, convId), 0);
+      assert.equal(counter(), 0);
+      client.rpc = commit;
+      assert.equal(await compressConversationIfDue(client, ALICE, convId), 1);
+      assert.equal(counter(), 8);
+      assert.deepEqual(client._db.compass_memories.map((m: Row) => m.content), ["Prefers vegan food"]);
+    });
+  }
+
+  it("one failed insight of two keeps the batch due, and the retry does not duplicate the saved one", async () => {
+    const { client, convId, counter } = conversation(8, 0), commit = client.rpc;
+    _setTestOpenAI(makeOpenAIMock([
+      { category: "food", content: "Prefers vegan food", scope: "long_term" },
+      { category: "budget", content: "Travels on a tight budget", scope: "long_term" },
+    ]));
+    client.rpc = async (fn: string, args: Row) =>
+      args.p_item.category === "budget" ? { data: null, error: { message: "timeout" } } : commit(fn, args);
+    await compressConversationIfDue(client, ALICE, convId);
+    assert.equal(counter(), 0);
+    client.rpc = commit;
+    await compressConversationIfDue(client, ALICE, convId);
+    assert.equal(counter(), 8);
+    assert.deepEqual(client._db.compass_memories.map((m: Row) => m.content).sort(),
+      ["Prefers vegan food", "Travels on a tight budget"]);
+  });
+
+  it("an unavailable model keeps the messages due; an unusable answer does not repeat forever", async () => {
+    const down = conversation(8, 0);
+    _setTestOpenAI(openAIError);
+    assert.equal(await compressConversationIfDue(down.client, ALICE, down.convId), 0);
+    assert.equal(down.counter(), 0);
+    const prose = conversation(8, 0);
+    _setTestOpenAI({ chat: { completions: { create: async () => ({ choices: [{ message: { content: "no JSON" } }] }) } } } as any);
+    assert.equal(await compressConversationIfDue(prose.client, ALICE, prose.convId), 0);
+    assert.equal(prose.counter(), 8);
+  });
+
+  it("continues past the first 200 messages from the stored position", async () => {
+    const { client, convId, counter } = conversation(210, 200);
+    let seen = "";
+    _setTestOpenAI(makeOpenAIMock((opts: any) => {
+      seen = JSON.stringify(opts.messages);
+      return [{ category: "food", content: "Prefers vegan food", scope: "long_term" }];
+    }));
+    assert.equal(await compressConversationIfDue(client, ALICE, convId), 1);
+    assert.equal(counter(), 210);
+    assert.ok(seen.includes("message 200") && seen.includes("message 209"));
+    assert.ok(!seen.includes("message 199"));
+  });
+
+  it("drains a backlog larger than one window in successive runs", async () => {
+    const { client, convId, counter } = conversation(230, 0);
+    _setTestOpenAI(makeOpenAIMock([]));
+    await compressConversationIfDue(client, ALICE, convId);
+    assert.equal(counter(), 200);
+    await compressConversationIfDue(client, ALICE, convId);
+    assert.equal(counter(), 230);
+  });
+
+  it("a slower run does not move the counter back over a newer one", async () => {
+    const { client, convId, counter } = conversation(8, 0);
+    _setTestOpenAI(makeOpenAIMock(() => { client._db.compass_conversations[0].compressed_message_count = 20; return []; }));
+    await compressConversationIfDue(client, ALICE, convId);
+    assert.equal(counter(), 20);
   });
 });
 

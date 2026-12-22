@@ -280,7 +280,8 @@ const liveShareSchema = z.object({
   visibilityLevel:  z.enum(LIVE_SHARE_VISIBILITY).optional(),
   allowedMemberIds: z.array(z.string()).min(1, "At least one recipient required"),
   planEndAt:        z.string().datetime().optional().nullable(),
-});
+}).refine(input => input.duration !== "plan_end" || (!!input.planEndAt && Date.parse(input.planEndAt) > Date.now()),
+  { message: "A future plan end is required.", path: ["planEndAt"] });
 
 // ── GET /api/trips/:tripId/crew/map ───────────────────────────────────────────
 

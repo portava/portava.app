@@ -2158,7 +2158,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   // ── Settings ──────────────────────────────────────────────────────────────
   { key: 'settings-community-guidelines', path: 'settings/community-guidelines', title: 'Community guidelines', parent: 'settings-index', icon: null, requiresAuth: false },
   { key: 'admin-reported-content', path: 'admin/reported-content', title: 'Reported content', parent: 'admin-moderation-reports', icon: null, requiresAuth: true, adminOnly: true },
-  { key: 'admin-trail-reviews', path: 'admin/trail-reviews', title: 'Trail review', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true },
+  { key: 'admin-trail-reviews', path: 'admin/trail-reviews', title: 'Trail review', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true }, { key: 'admin-trail-payments', path: 'admin/trail-payments', title: 'Trail payments', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true },
   { key: 'settings-privacy-policy', path: 'settings/privacy-policy', title: 'Privacy information', parent: 'settings-index', icon: null, requiresAuth: false, deepLink: '/settings/privacy-policy' },
   {
     key: 'settings-index',

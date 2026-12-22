@@ -180,7 +180,7 @@ export default function SafetyVerificationScreen() {
         <SettingsRow
           icon={<LifeBuoy size={18} color={PP.ink} />}
           title="Emergency Contacts"
-          subtitle="People we can reach if something goes wrong"
+          subtitle="Saved details for your own reference"
           onPress={() => router.push('/profile/edit/emergency-contacts' as any)}
         />
         <SettingsDivider />

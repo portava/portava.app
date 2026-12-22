@@ -7,8 +7,10 @@
 -- It does not touch the paired rehearsal (bookingPairedExpiryRehearsal.sql) or the capture rehearsal
 -- (bookingCaptureRehearsal.sql). Those have their own owners and need their own rollback.
 --
--- Run it in ONE transaction (psql -1, or the applier's own). Every refusal below then leaves the
--- database exactly as it was.
+-- Run this file on its own. Its transaction protects every step even when
+-- the client continues after a refusal. Retry lock timeouts after draining.
+BEGIN;
+SET LOCAL lock_timeout='10s';
 --
 -- Before running it:
 --   * Stop the Roam coordinator workers and wait 30 seconds, the length of a lease. A job a worker
@@ -110,3 +112,4 @@ DROP TRIGGER rab_retire_cancelled_holds ON public.rent_buddy_bookings;
 DROP FUNCTION public.rab_retire_cancelled_holds();
 DROP TRIGGER rab_retire_coordinator_holds ON public.rab_source_contracts;
 DROP FUNCTION public.rab_retire_coordinator_holds();
+COMMIT;

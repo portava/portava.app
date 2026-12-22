@@ -50,7 +50,14 @@ function makeFake(tables: Record<string, Rows>) {
         if (prop === "then") {
           return (onF: any, onR: any) => {
             if (pendingInsert) {
-              const row = { id: `gen-${table}-${Math.random().toString(36).slice(2)}`, ...pendingInsert };
+              const row: any = { id: `gen-${table}-${Math.random().toString(36).slice(2)}`, ...pendingInsert };
+              if (table === "safe_return_live_shares") {
+                // The route reads the stored share back with its session and contact.
+                row.status = "active";
+                (tables[table] ??= []).push({ ...row,
+                  session: tables.safe_return_sessions?.find((s) => s.id === row.session_id) ?? null,
+                  contact: tables.safe_return_contacts?.find((c) => c.id === row.recipient_contact_id) ?? null });
+              }
               return Promise.resolve({ data: single ? row : [row], error: null }).then(onF, onR);
             }
             return Promise.resolve({ data: single ? (rows[0] ?? null) : rows, error: null }).then(onF, onR);

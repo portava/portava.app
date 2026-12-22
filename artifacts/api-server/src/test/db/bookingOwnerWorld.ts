@@ -34,10 +34,12 @@ export async function bookingOwnerWorld(label: string) {
   const name = `booking_owner_${label}_${process.pid}_${randomUUID().slice(0, 8)}`;
   const urlFor = (db: string) => LOCAL_DB_URL.replace(/\/[^/?]*(\?.*)?$/, `/${db}$1`);
   const template = new URL(LOCAL_DB_URL).pathname.slice(1);
-  const admin = (sql: string) => { useDatabase(urlFor("postgres")); try { exec(sql); } finally { useDatabase(urlFor(name)); } };
+  const admin = (sql: string, timeoutMs = 60_000) => { useDatabase(urlFor("postgres")); try { exec(sql, { timeoutMs }); } finally { useDatabase(urlFor(name)); } };
   // A template cannot be copied while another connection uses it. Those are short.
   for (let n = 0; ; n++) {
-    try { admin(`CREATE DATABASE ${name} TEMPLATE ${template}`); break; }
+    // Copying the entire template can take longer than a normal query on busy
+    // disks. A client timeout can leave a completed clone without its owner.
+    try { admin(`CREATE DATABASE ${name} TEMPLATE ${template}`, 180_000); break; }
     catch (e) { if (n === 100 || !/being accessed by other users/.test(String(e))) throw e; await new Promise((r) => setTimeout(r, 100)); }
   }
   const open: pg.Client[] = [];

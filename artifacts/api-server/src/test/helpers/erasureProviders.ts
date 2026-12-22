@@ -98,6 +98,9 @@ export async function openErasureProviders(file: string, deleteIdentity: (id: st
       res.writeHead(reply.status, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body));
     });
   });
+  // A worker that stood still on a busy computer would send into a connection that was
+  // closed for being idle, and the provider would seem silent in a case that says it is not.
+  server.keepAliveTimeout = 0;
   await new Promise<void>((open, failed) => { server.once('error', failed); server.listen(0, '127.0.0.1', open); });
 
   return {

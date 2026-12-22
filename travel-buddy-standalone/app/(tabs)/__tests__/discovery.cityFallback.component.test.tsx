@@ -29,11 +29,13 @@
 
 import React from 'react';
 import { act, render, screen } from '@testing-library/react-native';
+import { saveSortForCategory } from '../../../src/components/discovery/discoveryFilterStorage.ts';
 import DiscoveryHub from '../discovery.tsx';
 
 /** Every (destination, lat, lng) triple the tab has been rendered with. */
 const mockOpenPlan = jest.fn();
 let mockCity: unknown;
+let mockCategory: string | undefined;
 let mockCompassPlace: string | undefined;
 let mockForYouAdd: (card: object) => void;
 jest.mock('../../../src/services/ownedApiRequest.ts', () => ({
@@ -47,7 +49,7 @@ jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { setParams: jest.fn(), push: jest.fn(), replace: jest.fn(), back: jest.fn(), navigate: jest.fn(), dismiss: jest.fn() },
   useRouter:            () => ({ push: jest.fn(), back: jest.fn() }),
-  useLocalSearchParams: () => ({city: mockCity, compassPlaceId: mockCompassPlace}),
+  useLocalSearchParams: () => ({city: mockCity, category: mockCategory, compassPlaceId: mockCompassPlace}),
   usePathname:          () => '/',
   useSegments:          () => [],
   useFocusEffect: (cb: () => (() => void) | void) => {
@@ -267,6 +269,7 @@ beforeEach(() => {
   tabProps.length = 0;
   mockCompassPlace = undefined;
   mockCity = undefined;
+  mockCategory = undefined;
   mockRecents = [];
   mockLocationState = { place: { city: null, country: null }, coords: null };
 });
@@ -294,6 +297,15 @@ describe('DiscoveryHub — no city is ever invented', () => {
 
     expect(shownCity()).not.toBe('Paris');
     expect(shownCity()).toBe('(empty)');
+  });
+
+  it('loads the category counts once when a deep link restores the same sort', async () => {
+    mockCity = 'Porto';
+    mockCategory = 'food';
+    const { getDiscoveryCategoryCounts } = require('../../../src/services/discovery');
+    await renderHub();
+    expect(getDiscoveryCategoryCounts).toHaveBeenCalledTimes(1);
+    expect(getDiscoveryCategoryCounts.mock.calls[0][0]).toBe('Porto');
   });
 
   it('never requests category counts for a city it invented', async () => {
@@ -393,6 +405,27 @@ describe('DiscoveryHub — the fallback is the last known city', () => {
 
     expect(shownCity()).toBe('(empty)');
     expect(lastTriple().destination).toBe('');
+  });
+});
+
+describe('Category link', () => {
+  const counts = () => (require('../../../src/services/discovery').getDiscoveryCategoryCounts as jest.Mock).mock.calls;
+  beforeEach(() => { mockLocationState = { place: { city: 'Tokyo', country: 'Japan' }, coords: { lat: 35.68, lng: 139.69 } }; });
+
+  it('asks once more only when a later link brings a saved sort', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default ?? require('@react-native-async-storage/async-storage');
+    await saveSortForCategory(AsyncStorage, 'nightlife', 'rating');
+    mockCategory = 'food';
+    const view = await renderHub();
+    mockCategory = 'events';
+    await view.rerender(<DiscoveryHub />);
+    await act(async () => {});
+    expect(counts()).toHaveLength(1);
+    mockCategory = 'nightlife';
+    await view.rerender(<DiscoveryHub />);
+    await act(async () => {});
+    expect(counts()).toHaveLength(2);
+    expect(counts()[1][1]).toMatchObject({ sortBy: 'rating' });
   });
 });
 
