@@ -25,7 +25,7 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
   let started = false;
   try {
     const router = new NotificationRouter(db);
-    await router.route(notice, async (held) => {
+    await router.route(notice, async () => {
       // Nothing has been started while these two are read: a failure here is "not started" for certain (N3).
       let allowed: boolean; let safe: Awaited<ReturnType<NotificationPrivacyGuard["sanitise"]>>;
       try {
@@ -44,13 +44,15 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
       // A worker told to stop makes no new claim: the row stays unstarted for the next worker.
       if (stopping()) return false;
       if (!allowed || safe.blocked) {
-        // A known refusal (review of 7d0ab60e4, N16 and N21). First it is written on the claim, so that no worker can
-        // carry the claim out; if that cannot be written nothing is started and the notice waits as it was. Then the
-        // start call removes the handoff, whatever it answers or fails to answer, and the refusal is recorded.
+        // A known refusal (reviews of 7d0ab60e4 and 945d9a31f: N16, N21). RECORD, then start. The record is what stops
+        // every other claim of this notice (a worker reads it as the push's outcome), so the handoff, which carries the
+        // context the refusal was made with, is removed only once the record is known to be stored. Not stored: nothing
+        // is started, and the next pass refuses again with that context. Then the start call removes the handoff,
+        // whatever it answers; if it fails, a later pass calls it again without a second record (N24). The claim is
+        // removed by the router's rule, which now finds the record.
         const reason = !allowed ? REFUSED_AUDIENCE : REFUSED_PRIVACY;
-        if (held && !await new PushRetryQueue(db).refuseFirstDispatch(held, reason)) throw new DispatchNotStarted("a refusal could not be written on the claim");
-        try { await askDispatchStart(() => db.rpc("notification_dispatch_start", args)); } catch { logger.warn("A refused notice's handoff may still be waiting; a later pass refuses it again"); }
-        await router.recordPushRefused(notice, reason);
+        if (!await router.recordPushRefused(notice, reason)) throw new DispatchNotStarted("a refusal could not be recorded");
+        try { await askDispatchStart(() => db.rpc("notification_dispatch_start", args)); } catch { logger.warn("A refused notice's handoff may still be waiting; a later pass removes it"); }
         return false;
       }
       const claimed = await askDispatchStart(() => db.rpc("notification_dispatch_start", args));

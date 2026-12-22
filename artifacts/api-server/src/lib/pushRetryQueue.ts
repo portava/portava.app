@@ -471,7 +471,7 @@ export function pushAttemptIsInterim(status: unknown, errorMessage: unknown): bo
   if (status === "pending") return true;
   return typeof errorMessage === "string" && (errorMessage.endsWith("; queued for retry") || errorMessage === "push_tokens_unreadable");
 }
-/** Written on the claim of a dispatch that knew the push must not go out (PushRetryQueue.refuseFirstDispatch). */
+/** The recorded reason of a dispatch that knew the push must not go out (a suppressed push attempt). */
 export const REFUSED_AUDIENCE = "refused at dispatch: the recipient may no longer get it";
 export const REFUSED_PRIVACY = "refused at dispatch: blocked by the privacy guard";
 /** A claim removed because another early claim of the same notice is already waiting in the queue. */
@@ -488,7 +488,7 @@ export function takePushClaim(row: object): StartedDispatch | null {
 export function holdPushClaim(row: object, claim: StartedDispatch): void { (row as Record<symbol, unknown>)[PUSH_CLAIM] = claim; }
 
 const DELIBERATE_ENDS: ReadonlySet<string> = new Set([
-  PUSH_NOT_WANTED_NOW, FIRST_DISPATCH_RECORDED, REFUSED_AUDIENCE, REFUSED_PRIVACY,
+  PUSH_NOT_WANTED_NOW, FIRST_DISPATCH_RECORDED,
   NOTICE_GONE, "recipient may no longer receive this notice", LEFT_CONVERSATION, "recipient has archived the conversation", MUTED_CONVERSATION,
   "withdrawal no longer current or allowed", CHECKED_IN_SINCE, ALL_CLEAR_SINCE, HELP_REQUEST_SINCE, GATE_REFUSES_NOW, EVENT_NO_LONGER_STANDS, BUDDY_ALERT_NOT_OPEN,
 ]);
@@ -1648,17 +1648,15 @@ export class PushRetryQueue {
   }
 
   /**
-   * A dispatch that KNOWS the push must not go out (the recipient may no longer get it, or the privacy guard blocked
-   * the text) writes that on its claim, in one conditional write, before anything else (review of 7d0ab60e4, N16): a
-   * claim left in processing would be carried out by a worker, which does not make those checks again once the
-   * handoff is gone. False: not written (not held any more, or the write failed); the caller starts nothing.
+   * Whether the notice of a safety push is gone, dismissed or expired, or its alert no longer true (a check-in, an all
+   * clear): the reason, or null. For a dispatch about to send under a NEW claim because its own row vanished: the claim
+   * it gave way to may have been ended for exactly that, with nothing recorded yet (review of 945d9a31f, N17 rest;
+   * also N18, a notice erased with its account). Throws when it cannot be read.
    */
-  async refuseFirstDispatch(mine: StartedDispatch, reason: string): Promise<boolean> {
-    try {
-      const { data, error } = await this.db.from("push_retry_queue").update({ status: "failed", last_error: reason, updated_at: new Date(_testNowFn ? Date.parse(getNow()) : Date.now()).toISOString() })
-        .eq("id", mine.id).eq("claim_nonce", mine.nonce).eq("status", "processing").select("id");
-      return !error && Array.isArray(data) && data.length > 0;
-    } catch { return false; }
+  async alertStopped(noticeId: string): Promise<string | null> {
+    const notice = await readNotice(this.db, noticeId);
+    if (!notice || notice.dismissed_at || (notice.expires_at && Date.parse(notice.expires_at) <= Date.parse(getNow()))) return NOTICE_GONE;
+    return alertNoLongerTrue(this.db, notice);
   }
 
   private async noticeOutcome(noticeId: string, exceptRowId: string, userId: string): Promise<NoticeOutcome | null> {

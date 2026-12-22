@@ -1,6 +1,6 @@
 /**
  * Review of 7d0ab60e4, through dispatchStoredNotice itself (N19 asks for tests that do not call the helpers directly):
- *   N16  a known refusal is written on the claim BEFORE the start call, and a claim that cannot be written starts nothing;
+ *   N16  a known refusal is RECORDED before the start call, and a record that cannot be stored starts nothing;
  *   N20  a Ghost Mode setting that could not be read is no refusal: nothing is started, nothing is written on the claim.
  */
 import { describe, it } from "node:test";
@@ -14,31 +14,40 @@ const USER = "00000000-0000-4000-8000-000000000001", SENDER = "00000000-0000-400
 const CLAIM = { id: "q-1", nonce: "n-1" };
 type Row = Record<string, unknown>;
 
-/** Every read answers empty unless the table is listed in `fail`; writes to the claim are applied; all calls are logged in order. */
-function fake(opts: { fail?: string[]; claimWrite?: "refused" } = {}) {
+/**
+ * Reads answer empty unless the table is listed in `fail`; attempts are kept, and their writes can be made to fail or
+ * to lose the reply; the claim can be deleted; every call is logged in order.
+ */
+function fake(opts: { fail?: string[]; record?: "fails"; start?: "no-answer"; attempts?: Row[] } = {}) {
   const log: string[] = [];
-  const claim: Row = { id: CLAIM.id, claim_nonce: CLAIM.nonce, status: "processing", user_id: USER, notification_id: NOTICE, payload: { early: "true" } };
+  const claim: Row & { gone?: boolean } = { id: CLAIM.id, claim_nonce: CLAIM.nonce, status: "processing", user_id: USER, notification_id: NOTICE, payload: { early: "true" } };
+  const attempts: Row[] = [...(opts.attempts ?? [])];
   const from = (table: string) => {
-    let verb = "select"; let patch: Row | null = null;
+    let verb = "select"; let row: Row | null = null; let after = "";
     const answer = () => {
       log.push(`${verb} ${table}`);
       if (opts.fail?.includes(table)) return { data: null, error: { message: "unreadable", code: "XX000" } };
-      if (table === "push_retry_queue" && verb === "update") {
-        if (opts.claimWrite === "refused" || claim.status !== "processing") return { data: [], error: null };
-        Object.assign(claim, patch); return { data: [{ id: claim.id }], error: null };
+      if (table === "notification_delivery_attempts") {
+        if (verb === "insert") { if (opts.record === "fails") return { data: null, error: { message: "write failed", code: "XX000" } }; attempts.push({ id: `a-${attempts.length + 1}`, ...row }); return { data: [attempts.at(-1)], error: null }; }
+        return { data: attempts.filter((a) => String(a.id) > after), error: null };
       }
+      if (table === "push_retry_queue" && verb === "delete") { claim.gone = true; return { data: [], error: null }; }
       return { data: [], error: null, count: 0 };
     };
     const chain: Record<string, unknown> = new Proxy({}, { get: (_t, key: string) => {
       if (key === "then") return (ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) => Promise.resolve(answer()).then(ok, no);
       if (key === "maybeSingle" || key === "single") return () => { const a = answer(); return Promise.resolve({ ...a, data: Array.isArray(a.data) ? a.data[0] ?? null : a.data }); };
-      if (key === "update" || key === "insert" || key === "upsert" || key === "delete") return (p?: Row) => { verb = key; patch = p ?? null; return chain; };
+      if (key === "gt") return (_c: string, v: string) => { after = v; return chain; };
+      if (key === "update" || key === "insert" || key === "upsert" || key === "delete") return (p?: Row) => { verb = key; row = p ?? null; return chain; };
       return () => chain;
     } });
     return chain;
   };
-  const db = { from, rpc: (name: string, args: Row) => { log.push(`rpc ${name} blocked=${String(args?.p_blocked)}`); return Promise.resolve({ data: false, error: null }); } } as unknown as SupabaseClient;
-  return { db, log, claim };
+  const db = { from, rpc: (name: string, args: Row) => {
+    log.push(`rpc ${name} blocked=${String(args?.p_blocked)}`);
+    return opts.start === "no-answer" ? Promise.reject(new Error("socket hang up")) : Promise.resolve({ data: false, error: null });
+  } } as unknown as SupabaseClient;
+  return { db, log, claim, attempts };
 }
 
 const notice = (extra: Partial<NotificationRow>): NotificationRow => ({
@@ -46,31 +55,41 @@ const notice = (extra: Partial<NotificationRow>): NotificationRow => ({
   actorId: null, sourceType: "safe_return_session", sourceId: null, actionUrl: null, createdAt: new Date().toISOString(), ...extra,
 } as unknown as NotificationRow);
 
-describe("a refusal known at dispatch (N16), through dispatchStoredNotice", () => {
+describe("a refusal known at dispatch (N16, N21, N24), through dispatchStoredNotice", () => {
   // A trip notice with no trip is refused by the audience check before it reads anything.
   const refused = notice({ sourceType: "trips", sourceId: null });
+  const starts = (log: string[]) => log.filter((l) => l.startsWith("rpc notification_dispatch_start"));
+  const records = (f: { attempts: Row[] }) => f.attempts.map((a) => [a.channel, a.status, a.error_message]);
 
-  it("writes the refusal on the claim first, then calls the start, then records it; the claim cannot be carried out any more", async () => {
+  it("records the refusal first, then calls the start as blocked; the claim ends on the record", async () => {
     const f = fake();
     await dispatchStoredNotice(f.db, refused, {}, () => false, CLAIM);
-    assert.deepEqual([f.claim.status, f.claim.last_error], ["failed", REFUSED_AUDIENCE]);
-    const write = f.log.indexOf("update push_retry_queue"), start = f.log.findIndex((l) => l.startsWith("rpc notification_dispatch_start"));
-    assert.ok(write >= 0 && start > write, `the claim is written before the start call: ${f.log.join(" | ")}`);
-    assert.equal(f.log[start], "rpc notification_dispatch_start blocked=true");
-    assert.ok(f.log.indexOf("insert notification_delivery_attempts", start) > start, `the refusal is recorded after it: ${f.log.join(" | ")}`);
+    assert.deepEqual(records(f), [["push", "suppressed", REFUSED_AUDIENCE]]);
+    const record = f.log.indexOf("insert notification_delivery_attempts"), start = f.log.findIndex((l) => l.startsWith("rpc "));
+    assert.ok(record >= 0 && start > record, `recorded before the start call: ${f.log.join(" | ")}`);
+    assert.deepEqual(starts(f.log), ["rpc notification_dispatch_start blocked=true"]);
+    assert.equal(f.claim.gone, true, "the claim is removed: the record answers for the push");
   });
 
-  it("the record cannot be stored: the claim is already ended, so no worker sends without the checks", async () => {
-    const f = fake({ fail: ["notification_delivery_attempts"] });
-    await dispatchStoredNotice(f.db, refused, {}, () => false, CLAIM).catch(() => {});
-    assert.deepEqual([f.claim.status, f.claim.last_error], ["failed", REFUSED_AUDIENCE]);
+  it("the record cannot be stored: no start call, so the handoff keeps the context for the next pass, and the claim stays", async () => {
+    const f = fake({ record: "fails" });
+    await dispatchStoredNotice(f.db, refused, {}, () => false, CLAIM);
+    assert.deepEqual([starts(f.log), f.claim.gone ?? false, f.claim.status], [[], false, "processing"], f.log.join(" | "));
   });
 
-  it("the claim cannot be written: nothing is started, and the handoff is not touched", async () => {
-    const f = fake({ claimWrite: "refused" });
-    await dispatchStoredNotice(f.db, refused, {}, () => false, CLAIM); // "not started" is logged, not thrown, by this entry
-    assert.equal(f.log.some((l) => l.startsWith("rpc ")), false, f.log.join(" | "));
-    assert.equal(f.claim.status, "processing");
+  it("the start call gets no answer: the refusal is recorded all the same, and the claim ends on it (N21)", async () => {
+    const f = fake({ start: "no-answer" });
+    await dispatchStoredNotice(f.db, refused, {}, () => false, CLAIM);
+    assert.deepEqual(records(f), [["push", "suppressed", REFUSED_AUDIENCE]]);
+    assert.ok(starts(f.log).length >= 1);
+    assert.equal(f.claim.gone, true);
+  });
+
+  it("a later pass over a refusal that is already recorded calls the start again and writes no second record (N24)", async () => {
+    const f = fake({ attempts: [{ id: "a-0", channel: "push", status: "suppressed", error_message: REFUSED_AUDIENCE }] });
+    await dispatchStoredNotice(f.db, refused, {}, () => false, CLAIM);
+    assert.equal(f.attempts.length, 1, f.log.join(" | "));
+    assert.deepEqual(starts(f.log), ["rpc notification_dispatch_start blocked=true"]);
   });
 });
 
@@ -80,7 +99,7 @@ describe("an unreadable Ghost Mode setting (N20), through dispatchStoredNotice",
     await dispatchStoredNotice(f.db, notice({}), { senderId: SENDER }, () => false, CLAIM);
     assert.ok(f.log.includes("select location_preferences"));
     assert.equal(f.log.some((l) => l.startsWith("rpc ") || l === "update push_retry_queue" || l.startsWith("insert ")), false, f.log.join(" | "));
-    assert.equal(f.claim.status, "processing");
+    assert.deepEqual([f.claim.status, f.claim.gone ?? false], ["processing", false]);
     // The control: with the setting readable the same dispatch reaches its start call, as allowed. So it was the setting.
     const readable = fake();
     await dispatchStoredNotice(readable.db, notice({}), { senderId: SENDER }, () => false, CLAIM);

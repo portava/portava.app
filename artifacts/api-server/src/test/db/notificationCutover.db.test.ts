@@ -1779,9 +1779,12 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     {
       const c = person("k5_start_fails");
       await victim("start-fails", [["guarded-store", "die-after"]], "guarded-store", (w) => send(w, safe(c.id)));
+      // The dead dispatch's claim gets the lowest id there is: a claim gives way only to a lower one (N15), so every
+      // later pass removes its own. With random ids each new lowest one would stay, and the count would depend on chance.
+      exec(`UPDATE public.push_retry_queue SET id='00000000-0000-4000-8000-0000000000c5' WHERE user_id='${c.id}'`);
       G1.arm("claim", "fail500-all");
       for (let n = 0; n < 3; n++) await control(G1, "recover").catch(() => {});
-      assert.ok(live(c.id).length >= 1 && live(c.id).length <= 2, `a pass whose start call is refused leaves at most the lower of the two claims behind (N3, N15): ${state(c)}`);
+      assert.equal(live(c.id).length, 1, `a pass whose start call is refused leaves no further claim behind (N3): ${state(c)}`);
       exec(`UPDATE public.notifications SET created_at=created_at-interval '40 minutes' WHERE user_id='${c.id}';
         -- Give the old claim the largest id. Fresh claims must never postpone
         -- reporting an expired alert just because their random ids sort first.
@@ -1880,10 +1883,12 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       G1.arm("claim", "fail500-all");
       try {
         for (const c of waiting) await send(G1, safe(c.id)).catch(() => {});
+        // Each waiting claim gets the lowest id there is, so that every later pass's claim gives way to it (N15: only
+        // to a lower id). With random ids each new lowest one would stay beside it.
+        waiting.forEach((c, n) => exec(`UPDATE public.push_retry_queue SET id='00000000-0000-4000-8000-00000000070${n}' WHERE user_id='${c.id}'`));
         const T = Date.now();
         for (let n = 1; n <= 12; n++) { await control(G1, "recover").catch(() => {}); await pass(T + n * 50_000); }
-        // One or two: the lowest id never gives way (N15), so a pass whose new claim sorts before the waiting one keeps it beside it until a worker's next look.
-        for (const c of waiting) assert.deepEqual([got(c), live(c.id).length >= 1 && live(c.id).length <= 2], [0, true], `a bounded number of claims for each waiting alert, not one for each pass: ${state(c)}`);
+        for (const c of waiting) assert.deepEqual([got(c), live(c.id).length], [0, 1], `one claim for each waiting alert, not one for each pass: ${state(c)}`);
         // A new alert that needs a retry is sent at its normal retry time.
         const fresh = person("k7_new");
         sinkRefusals = 1;
@@ -2056,9 +2061,13 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     // Each is held at the removal of its own claim, if it gets there, so that both have read before either removes.
     worker.arm("claim-end", "hold", first);
     recovery.arm("claim-end", "hold", second);
-    const atRemoval = [worker.reached("claim-end"), recovery.reached("claim-end")].map((p) => p.then(() => true, () => false));
+    const at = { worker: false, recovery: false };
+    const atRemoval = [worker.reached("claim-end").then(() => { at.worker = true; }, () => {}), recovery.reached("claim-end").then(() => { at.recovery = true; }, () => {})];
     worker.release("claim"); recovery.release("claim");
     await Promise.race([Promise.all(atRemoval), sleep(4_000)]);
+    // Only the holder of the higher id gets as far as removing its claim. Which one that is, is this run's chance; the
+    // unit test (notificationUnsentDispatchClaim) runs both orders.
+    assert.deepEqual(at, { worker: first > second, recovery: second > first }, `only the holder with the higher id removes its claim (${first} the worker's, ${second} the recovery pass's): ${state(c)}`);
     const both = Promise.all([looking, recovering]).then(() => true);
     while (!(await Promise.race([both, sleep(500).then(() => false)]))) { worker.release("claim-end"); recovery.release("claim-end"); }
     const lower = first < second ? first : second;
@@ -2066,11 +2075,12 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await laterPasses(c, "the next look sends it once");
   });
 
-  it("K8.7 (N17) a dispatch whose claim a worker has ended, for a dismissed alert, does not send after all", async () => {
-    const { got, state, pass, safe, stale } = k8();
+  it("K8.7 (N17) a dispatch whose claim a worker has ended, for a dismissed alert, with the worker's record not stored, does not send after all", async () => {
+    const { got, state, pass, safe, stale, noticeOf } = k8();
     // The producer has started the handoff and stalls just before it makes its claim the started one. The recipient
-    // dismisses the alert. A worker takes the stale claim and ends it for that (a finished row; no attempt is written).
-    // The producer wakes and finds its claim "lost": the row is there, ended, and that used to read as "nobody has it".
+    // dismisses the alert. A worker takes the stale claim and ends it for that; its delivery attempt cannot be stored.
+    // The producer wakes and finds its claim "lost": the row is there, ended, with no recorded outcome. That used to
+    // read as "nobody has it", and the producer sent the dismissed alert under a new claim.
     const c = person("k8_n17");
     const producer = await startWorker("k8-n17");
     producer.arm("upgraded", "hold", c.tokens[0]);
@@ -2078,9 +2088,11 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await producer.reached("upgraded");
     exec(`UPDATE public.notifications SET dismissed_at = now() WHERE user_id='${c.id}'`);
     stale(c.id);
-    await pass(G1, Date.now() + 1_000);
+    const worker = await startWorker("k8-n17-worker");
+    worker.arm("attempt-store", "fail500-all", noticeOf(c.id));
+    await pass(worker, Date.now() + 1_000);
     const ended = rows<{ status: string; last_error: string | null }>(`SELECT status, last_error FROM public.push_retry_queue WHERE user_id='${c.id}'`);
-    assert.deepEqual(ended.map((r) => r.status), ["failed"], `the worker ended the claim for the dismissal: ${state(c)} ${JSON.stringify(ended)}`);
+    assert.deepEqual([ended.map((r) => r.status), pushAttempts(c.id)], [["failed"], 0], `the worker ended the claim for the dismissal and stored no attempt: ${state(c)} ${JSON.stringify(ended)}`);
     producer.release("upgraded");
     await answer;
     await sleep(500);
