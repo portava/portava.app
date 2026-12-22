@@ -7,6 +7,7 @@
  * Run: node --import tsx --test src/components/search/__tests__/searchRoute.test.ts
  */
 import { test } from 'node:test';
+import { URL } from 'node:url';
 import assert from 'node:assert/strict'; import { existsSync } from 'node:fs';
 import { resolveRoute, taxonomySearchTerm, parseDestinationParams, normaliseCountryCode } from '../searchRoute.ts';
 import type { UnifiedSearchResult } from '../../../services/discovery.ts';

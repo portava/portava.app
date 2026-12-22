@@ -63,8 +63,8 @@ afterEach(() => {
 
 const advance = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 /** The result, or 'pending' when the read is still open just after the limit. */
-async function afterLimit<T>(read: Promise<T>): Promise<T | 'pending'> {
-  let settled: T | 'pending' = 'pending';
+async function afterLimit(read: ReturnType<typeof getAccountStatus | typeof getMyProfile>) {
+  let settled: Awaited<typeof read> | 'pending' = 'pending';
   void read.then(value => { settled = value; });
   await jest.advanceTimersByTimeAsync(LIMIT - 1);
   expect(settled).toBe('pending');

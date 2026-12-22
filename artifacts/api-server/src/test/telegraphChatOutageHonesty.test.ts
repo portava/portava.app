@@ -605,3 +605,73 @@ describe("the actual plan chosen for a suggestion", () => {
     }
   });
 });
+
+describe("one suggestion becomes at most one poll (D43-1)", () => {
+  const POLL = `${SUGGESTIONS}/${SUG}/start-poll`, OPTIONS = ["Morning", "Evening"];
+  /** The shared fake has no primary key; messages.id has one in the database. */
+  function keyed(state: Record<string, any[]>, opts?: Parameters<typeof makeFakeClient>[1]): FakeClient {
+    const db = use(state, opts), from = db.from.bind(db);
+    db.from = ((table: string) => {
+      const q: any = from(table), insert = q.insert;
+      if (table === "messages") q.insert = (row: any) => {
+        if (!db._store.messages!.some((m) => m.id === row.id)) return insert.call(q, row);
+        const refused: any = { select: () => refused, single: async () => ({ data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } }) };
+        return refused;
+      };
+      return q;
+    }) as typeof db.from;
+    return db;
+  }
+  const post = (options = OPTIONS) => call(harness.base, "POST", POLL, A, { options });
+
+  it("a second device that had already read the card gets the first poll back", async () => {
+    const db = keyed(store());
+    const first = await post();
+    db._store.telegraph_chat_suggestions![0].status = "shown"; // what the second request read before the first finished
+    const second = await post(["Noon", "Night"]);
+    assert.deepEqual([first.status, second.status], [200, 200]);
+    assert.equal(second.body.messageId, first.body.messageId);
+    assert.deepEqual(second.body.options, OPTIONS, "the poll that exists, not the one that was refused");
+    assert.equal(db._store.messages!.length, 1);
+    assert.equal(db._store.telegraph_chat_suggestions![0].status, "acted");
+  });
+
+  it("a card that could not be retired adds no second poll when it is tapped again", async () => {
+    const db = keyed(store(), { errors: { telegraph_chat_suggestions: { ...down("telegraph_chat_suggestions"), ops: ["update"] } } });
+    const first = await post(), second = await post();
+    assert.equal(first.body.suggestionRetired, false);
+    assert.deepEqual([second.status, second.body.messageId, second.body.suggestionRetired], [200, first.body.messageId, false]);
+    assert.equal(db._store.messages!.length, 1);
+  });
+
+  it("a repeat after a lost reply returns the original poll, also once suggestions are off", async () => {
+    const db = keyed(store());
+    const first = await post();
+    Object.assign(db._store.profiles![0], { show_telegraph_dm: false, show_telegraph_trip: false, show_telegraph_circle: false });
+    const again = await post();
+    assert.deepEqual([again.status, again.body.messageId, again.body.suggestionRetired], [200, first.body.messageId, true]);
+    assert.equal(db._store.messages!.length, 1);
+  });
+
+  it("a different duplicate, or a poll that cannot be read back, is not reported as posted", async () => {
+    const db = keyed(store());
+    await post();
+    db._store.telegraph_chat_suggestions![0].status = "shown";
+    db._store.messages![0].sender_id = GONE;
+    const foreign = await post();
+    assert.ok(foreign.status >= 400);
+    assert.equal(foreign.body.messageId, undefined);
+    keyed(store({ telegraph_chat_suggestions: [] }), { errors: { messages: down("messages") } });
+    const unread = await post();
+    assert.deepEqual([unread.status, unread.body.error], [503, "degraded_unavailable"]);
+  });
+
+  it("another card gets its own poll", async () => {
+    const other = store();
+    other.telegraph_chat_suggestions!.push({ ...other.telegraph_chat_suggestions![0], id: GONE });
+    const db = keyed(other);
+    await post();
+    await call(harness.base, "POST", `${SUGGESTIONS}/${GONE}/start-poll`, A, { options: OPTIONS });
+    assert.equal(new Set(db._store.messages!.map((m) => m.id)).size, 2);
+  });
+});
