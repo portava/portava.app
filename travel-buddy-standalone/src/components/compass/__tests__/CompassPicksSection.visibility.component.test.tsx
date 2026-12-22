@@ -6,7 +6,7 @@ import { CompassPicksSection } from '../CompassPicksSection.tsx';
 import { useCompassFeed } from '../../../hooks/compass/useCompassFeed.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { _resetDiscoveryViewerScopeForTests, invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
 import { _resetReportedOutcomes, postCompassAnalyticsEvent } from '../../../services/compass.ts';
 
@@ -268,4 +268,22 @@ it('keeps the heading, with a short line, after the last pick is hidden',async()
   page([]);
   await view.rerender(rail());
   expect(view.queryByText('Compass Picks')).toBeNull();
+});
+
+it('still sends a report when a block or another hide refreshes the caches meanwhile',async()=>{
+  let finish!:(value:typeof ok)=>void;
+  post.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}))
+    .mockResolvedValueOnce({...ok,status:200,json:async()=>({ok:true,alreadyReported:false})} as never);
+  const view=await render(rail());
+  await fireEvent.press(view.getAllByLabelText('More options')[1]!);
+  await fireEvent.press(view.getByText('Report'));
+  await act(async()=>invalidateDiscoveryCaches());
+  await act(async()=>finish({...ok,json:async()=>({updated:true})}));
+  expect(post).toHaveBeenCalledTimes(2);
+  const [path,options]=post.mock.calls[1]!;
+  expect(path).toBe('/api/hidden-gems/cafe/report');
+  // The transport asks this owner again before it sends.
+  expect(options?.owner?.isCurrent()).toBe(true);
+  login('a2');
+  expect(options?.owner?.isCurrent()).toBe(false);
 });

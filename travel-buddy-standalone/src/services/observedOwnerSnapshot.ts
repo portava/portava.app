@@ -1,4 +1,4 @@
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 
 export interface MessagingOwnerRequest {
   readonly ownerId: string;
@@ -20,8 +20,11 @@ const registry = globalThis as typeof globalThis & { [observerKey]?: ObservedOwn
 /**
  * Capture BEFORE any lazy import or token refresh. No SDK imports are needed
  * to read an already observed session. An uninitialized observer fails closed.
+ *
+ * `loginOnly` ends with the login alone. By default the snapshot also ends whenever
+ * Discovery answers go stale, such as after a block or a "Not interested".
  */
-export function captureObservedOwnerSnapshot(): MessagingOwnerRequest | null {
+export function captureObservedOwnerSnapshot(options?: { loginOnly?: boolean }): MessagingOwnerRequest | null {
   const observer = registry[observerKey];
   const identity = observer?.identity;
   const scope = Object.freeze(currentDiscoveryScope());
@@ -31,7 +34,15 @@ export function captureObservedOwnerSnapshot(): MessagingOwnerRequest | null {
   return Object.freeze({
     ...identity,
     isCurrent: () => valid && observer.active && registry[observerKey] === observer
-      && observer.revision === revision && isCurrentDiscoveryScope(scope),
+      && observer.revision === revision && (options?.loginOnly === true || isCurrentDiscoveryScope(scope)),
     invalidate: () => { valid = false; },
   });
+}
+
+/** The account in use. A failed token refresh makes Discovery anonymous for a while;
+ * the observed login tells that apart from signing out. */
+export function currentAccountKey(): string | undefined {
+  const { viewer } = currentDiscoveryScope();
+  const observer = registry[observerKey];
+  return viewer === ANONYMOUS_VIEWER && observer?.active && observer.identity ? `u:${observer.identity.ownerId}` : viewer;
 }

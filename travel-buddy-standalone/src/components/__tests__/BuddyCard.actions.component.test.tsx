@@ -1,10 +1,12 @@
 /** A Buddy card's own controls: each is a separate stop, and a report reaches the person, not the listing. */
 import React from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
 import { BuddyCard } from '../BuddyCard.tsx';
 import { reportContent } from '../../services/reports.ts';
-import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, emitObservedAuthEvent, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { _resetDiscoveryViewerScopeForTests, openDiscoveryLease, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import type { BuddyProfile } from '../../services/rentABuddy.ts';
 
 // NOTE: observe navigation without the device stack.
@@ -17,6 +19,14 @@ jest.mock('../../hooks/compass/useCompassFeedback.ts', () => ({
   ...jest.requireActual('../../hooks/compass/useCompassFeedback.ts'),
   useCompassFeedback: () => ({ sendFeedback: mockFeedback }),
 }));
+// NOTE: supply local sign-in changes to the real session observer.
+jest.mock('../../lib/supabase.ts', () => {
+  const listeners = new Set<unknown>();
+  return { isSupabaseConfigured: true, supabase: { auth: { listeners, onAuthStateChange(listener: unknown) {
+    listeners.add(listener);
+    return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
+  } } } };
+});
 const mockFeedback = jest.fn();
 const report = jest.mocked(reportContent);
 
@@ -37,7 +47,7 @@ beforeEach(() => {
   mockFeedback.mockResolvedValue(true);
   setDiscoveryViewerFromSession('viewer-a');
 });
-afterEach(() => { _resetDiscoveryViewerScopeForTests(); });
+afterEach(() => { disposeObservedOwnerSession(); _resetDiscoveryViewerScopeForTests(); });
 
 it('reports the person behind the listing', async () => {
   report.mockResolvedValue({ ok: true, data: { reportId: 'saved' } });
@@ -120,4 +130,35 @@ it('does not send a report under the next account', async () => {
   await act(async () => { setDiscoveryViewerFromSession('viewer-b'); });
   await act(async () => { finish(true); });
   expect(report).not.toHaveBeenCalled();
+});
+
+describe('while the feedback is on its way', () => {
+  let finish!: (ok: boolean) => void;
+  beforeEach(async () => {
+    seedObservedOwnerSession('viewer-a', 'login-1');
+    report.mockResolvedValue({ ok: false, error: 'Not authenticated' });
+    mockFeedback.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    await render(<BuddyCard buddy={BUDDY} />);
+    await choose('Report');
+  });
+
+  it('shows and speaks the refusal when only the token could not be refreshed', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions').mockImplementation(() => {});
+    await act(async () => { openDiscoveryLease(null); });
+    await act(async () => { finish(true); });
+    expect(screen.getByText('Synthetic Ana')).toBeTruthy();
+    expect(screen.getByText(FAILED)).toBeTruthy();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1300)); });
+    expect(announce.mock.calls.map(([message]) => message)).toEqual([FAILED]);
+    // The token works again: same account, same message.
+    await act(async () => { setDiscoveryViewerFromSession('viewer-a'); });
+    expect(screen.getByText(FAILED)).toBeTruthy();
+  });
+
+  it('stops without a word after a real sign-out', async () => {
+    await act(async () => { emitObservedAuthEvent('SIGNED_OUT', null); setDiscoveryViewerFromSession(null); });
+    await act(async () => { finish(true); });
+    expect(report).not.toHaveBeenCalled();
+    expect(screen.queryByText(FAILED)).toBeNull();
+  });
 });

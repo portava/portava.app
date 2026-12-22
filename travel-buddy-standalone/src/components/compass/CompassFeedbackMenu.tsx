@@ -29,7 +29,8 @@ import { reportContent } from '../../services/reports.ts';
 import { reportablePlaceId } from '../../lib/compassDestination.ts';
 import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
 import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
-import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingLogin } from '../../services/messagingOwnerRequest.ts';
+import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { useMenuFocusScope } from '../interaction/MenuFocusScope.tsx';
 import { announceResult, holdAnnouncements, holdForWindowReturn } from '../interaction/menuAnnouncements.ts';
@@ -196,7 +197,7 @@ export function CompassFeedbackMenu({
   const reported = itemId ?? recommendationId;
   const isPerson = itemType === 'buddy' || itemType === 'traveler';
   // The server refuses a report about oneself.
-  const own = isPerson && currentDiscoveryScope().viewer === `u:${reported}`;
+  const own = isPerson && currentAccountKey() === `u:${reported}`;
   const reportTarget = own ? null : itemType === 'place' ? reportablePlaceId(reported) : reported;
   const visibleActions = ACTIONS.filter((a) =>
     a.key === 'why' ? onWhyPress !== undefined : a.key !== 'report' || reportTarget !== null);
@@ -214,11 +215,12 @@ export function CompassFeedbackMenu({
     const actionDef = visibleActions.find((a) => a.key === key);
     pending.current = true;
     // The card can be gone by the time the answer arrives, and a toast with it.
-    const { viewer } = currentDiscoveryScope();
+    const account = currentAccountKey();
     const failed = key === 'report' ? 'Could not send the report. Try again.' : 'Could not update your picks. Try again.';
     // `session` ends when the feed is replaced. A report must outlive that, but not the login.
-    const login = key === 'report' && session ? captureMessagingOwnerRequest() ?? session : session;
-    const sameLogin = () => (login ? login.isCurrent() : viewer === undefined || currentDiscoveryScope().viewer === viewer);
+    const login = key === 'report' && session ? captureMessagingLogin() ?? session : session;
+    const sameLogin = () => (login ? login.isCurrent() : account === undefined || currentAccountKey() === account);
+    const say = (message: string) => announceResult(message, currentDiscoveryScope().viewer);
     leaving.current = Boolean(actionDef?.dismisses);
     if (actionDef?.dismisses) onDismiss?.();
     // Dismissal can unmount this menu. The parent owns the response and
@@ -245,12 +247,12 @@ export function CompassFeedbackMenu({
             });
         if (!sameLogin()) return;
         if (!confirmed) {
-          announceResult(refusal, viewer);
+          say(refusal);
           onRestore?.(refusal);
           return;
         }
       } else if (!ok) {
-        announceResult(failed, viewer);
+        say(failed);
         if (actionDef?.dismisses) onRestore?.(failed);
         else setToastMsg(failed);
         return;
@@ -258,12 +260,12 @@ export function CompassFeedbackMenu({
       onAccepted?.();
       if (actionDef?.tags) onTagShowMore?.();
       const outcome = TOAST_LABELS[key] ?? null;
-      if (outcome) announceResult(outcome, viewer);
+      if (outcome) say(outcome);
       setToastMsg(outcome);
       if (!ok) return;
     } catch {
       if (sameLogin()) {
-        announceResult(failed, viewer);
+        say(failed);
         if (actionDef?.dismisses) onRestore?.(failed);
       }
       return;

@@ -8,7 +8,7 @@ import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; // census-trust TV-2c
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
 import { Stamp } from './ui.tsx';
 import type { BuddyProfile } from '../services/rentABuddy.ts';
-import { saveBuddy, unsaveBuddy } from '../services/rentABuddy.ts'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
+import { saveBuddy, unsaveBuddy } from '../services/rentABuddy.ts'; import { onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx';
 import { CompassWhySheet } from './compass/CompassWhySheet.tsx';
 import { CachedImage } from './CachedImage.tsx';
@@ -47,7 +47,7 @@ export function BuddyCard({
   buddy, compatibilityScore, whyMatched, compact, availableNow, width, onBook, onPress, onDismiss,
   savedInitial = false, recommendationId,
 }: BuddyCardProps) {
-  const [dismissed, setDismissed] = useState(false); const viewer = useSyncExternalStore(onDiscoveryScopeChange, () => currentDiscoveryScope().viewer); const [failure, setFailure] = useState<{ message: string; viewer: unknown } | null>(null);
+  const [dismissed, setDismissed] = useState(false); const viewer = useSyncExternalStore(onDiscoveryScopeChange, currentAccountKey); const [failure, setFailure] = useState<{ message: string; viewer: unknown } | null>(null);
   const [whyOpen, setWhyOpen] = useState(false); const whyOpener = useRef<RefObject<View | null> | null>(null);
   const [saved, setSaved] = useState(savedInitial);
   const [savingInProgress, setSavingInProgress] = useState(false);

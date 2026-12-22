@@ -4,7 +4,7 @@
  * Primary source: Compass feed (when enabled). Falls back to OSM when
  * compassEnabled is false. Uses PlaceCard for full interaction parity.
  */
-import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts'; import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 import { VisibleRecommendation } from './VisibleRecommendation.tsx';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -244,7 +244,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   // load() call can detect they've been superseded and bail out safely.
   const loadIdRef = React.useRef(0);
   const [scopeRevision, setScopeRevision] = useState(0);
-  const renderedScope = currentDiscoveryScope();
+  const renderedScope = currentDiscoveryScope(); const account = currentAccountKey();
   useEffect(() => {
     let previous = currentDiscoveryScope();
     return onDiscoveryScopeChange(() => {
@@ -435,7 +435,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     category={item.item.category}
                     onWhyPress={(opener) => { whyOpener.current = opener; setExplaining(item); }}
                     sectionName="for_you" onAccepted={() => clearFailure(item)} onDismiss={() => { clearFailure(item); mark(item, 'dismiss'); }}
-                    onRestore={message => { setFailure({ key: markKey(item), message, viewer: renderedScope.viewer }); mark(item, 'restore'); }}
+                    onRestore={message => { setFailure({ key: markKey(item), message, viewer: account }); mark(item, 'restore'); }}
                     onTagShowMore={() => mark(item, 'more')}
                   />
                 </View>
@@ -477,11 +477,11 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     itemType="place"
                     category={item.place.category ?? undefined}
                     sectionName="for_you" onAccepted={() => clearFailure(item)} onDismiss={() => { clearFailure(item); mark(item, 'dismiss'); }}
-                    onRestore={message => { setFailure({ key: markKey(item), message, viewer: renderedScope.viewer }); mark(item, 'restore'); }}
+                    onRestore={message => { setFailure({ key: markKey(item), message, viewer: account }); mark(item, 'restore'); }}
                     onTagShowMore={() => mark(item, 'more')}
                   />
                 )}
-              </View>{failure?.key === markKey(item) && failure.viewer === renderedScope.viewer ? <Text style={styles.noticeText}>{failure.message}</Text> : null}
+              </View>{failure?.key === markKey(item) && failure.viewer === account ? <Text style={styles.noticeText}>{failure.message}</Text> : null}
             </VisibleRecommendation>
           );
         })}</MenuFocusScope>
