@@ -353,3 +353,22 @@ test('resume sends only the reviewed contact identifiers and permission bits, an
   expect(screen.getByLabelText('Start monitoring').props.accessibilityState.disabled).toBe(true);
   expect(onStarted).not.toHaveBeenCalled();
 });
+
+test('a saved timer with an unlinked contact can be cancelled but cannot promise alerts', async () => {
+  const timer = newTimer('traveler');
+  const transport = global.fetch;
+  global.fetch = async (url, init) => {
+    if (String(url).endsWith('/sessions/active')) return {
+      ...reply(200, { session: { ...publicRow(timer), trustedCircleEnabled: true, escalationLevel: 1 } }), url: String(url),
+    } as unknown as Response;
+    if (String(url).endsWith('/contacts')) return {
+      ...reply(200, { contacts: [{ id: 'legacy', contactUserId: null, contactName: 'Old address', canReceiveLiveLocation: false }] }), url: String(url),
+    } as unknown as Response;
+    return transport(url, init);
+  };
+  await render(sheet(jest.fn()));
+  await screen.findByText(/cannot receive in-app alerts/);
+  expect(screen.getByRole('button', {name: 'Start monitoring', disabled: true})).toBeTruthy();
+  expect(screen.getByRole('button', {name: 'Cancel this timer', disabled: false})).toBeTruthy();
+  expect(requests.some(r => r.path.endsWith('/start'))).toBe(false);
+});

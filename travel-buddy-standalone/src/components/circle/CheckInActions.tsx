@@ -50,7 +50,7 @@ interface Props {
   contextId: string;
   disabled?: boolean;
   onCheckInComplete: (checkinType: CheckinType) => void;
-  /** Opens Safe Return (emergency contacts). */
+  /** Opens Safe Return setup. */
   onNeedHelp: () => void;
   /**
    * True when the viewer HOSTS this trip/event. The circle need-help alert
@@ -113,7 +113,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
     if (isHost) {
       Alert.alert(
         'I need help',
-        'Safe Return notifies your emergency contacts — not your Circle members. Your location stays private.',
+        'Set up a check-in timer and choose in-app contacts to alert if you miss it. Opening Safe Return sends no immediate alert.',
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Open Safe Return', onPress: onNeedHelp, style: 'destructive' },
@@ -123,7 +123,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
     }
     Alert.alert(
       'I need help',
-      `Alert the host of this ${contextType} that you need help (your location is not shared), or open Safe Return to notify your emergency contacts.`,
+      `Alert the host of this ${contextType} that you need help (your location is not shared), or set up a Safe Return timer for a later check-in.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Alert the host', onPress: () => { void alertHost(); }, style: 'destructive' },

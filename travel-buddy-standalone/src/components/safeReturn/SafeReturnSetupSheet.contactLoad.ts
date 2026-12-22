@@ -31,7 +31,7 @@ export interface ContactLoadDeps<TC, EC> {
   /** Resolves `null` when the list COULD NOT BE READ (not "there are none"). */
   getTrustedContacts: () => Promise<TC[] | null>;
   /** Returns `{ contacts, error? }`; a set `error` means the read failed. */
-  listEmergencyContacts: () => Promise<{ contacts: EC[]; error?: string }>;
+  listEmergencyContacts?: () => Promise<{ contacts: EC[]; error?: string }>;
 }
 
 export interface ContactLoadResult<TC, EC> {
@@ -62,7 +62,7 @@ export async function runContactLoad<TC, EC>(
   try {
     const [tc, ec] = await Promise.all([
       deps.getTrustedContacts(),
-      deps.listEmergencyContacts(),
+      deps.listEmergencyContacts?.() ?? Promise.resolve<{ contacts: EC[]; error?: string }>({ contacts: [] }),
     ]);
     // A `null` trusted list or an `error` on the emergency list is a failed
     // read, not an empty one. Before this check the loadError contract below

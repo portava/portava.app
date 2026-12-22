@@ -49,7 +49,7 @@ export function needHelpFailureCopy(
   const unknown = failure.reason == null || UNKNOWN_OUTCOME.has(failure.reason) || failure.status === 502 || failure.status === 504 || serverFault;
   if (unknown) return say('Alert status unknown', 'We couldn’t confirm whether your host was alerted. Contact them directly or open Safe Return.');
   // Refusals the server makes before it looks for the host. Their wording was here before decision K.
-  if (failure.status === 429) return say('Alert not sent', 'You have sent several alerts in a short time. Wait a moment, or open Safe Return to reach your emergency contacts.');
+  if (failure.status === 429) return say('Alert not sent', 'You have sent several alerts in a short time. Wait a moment or contact someone directly.');
   if (failure.status === 403) return say('Alert not sent', 'You are not a member of this circle, so the host could not be alerted.');
   // Known not to have been sent: the server said `not_sent`, the server itself refused or failed
   // before it reached the host step, or the app has no server to ask. Trying again can help.

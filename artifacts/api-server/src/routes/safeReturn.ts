@@ -124,11 +124,11 @@ function sendFlagUnknown(res: Parameters<typeof sendError>[1] extends never ? ne
 // ── Schemas ───────────────────────────────────────────────────────────────────
 
 const contactSchema = z.object({
-  contactUserId:          z.string().uuid().optional().nullable(),
+  contactUserId:          z.string().uuid(),
   contactName:            z.string().max(200).optional().nullable(),
   contactPhone:           z.string().max(30).optional().nullable(),
   contactEmail:           z.string().email().max(200).optional().nullable(),
-  contactMethod:          z.enum(["in_app", "sms", "email"]),
+  contactMethod:          z.literal("in_app"),
   canReceiveLiveLocation: z.boolean().optional().default(false),
 });
 
@@ -1214,7 +1214,7 @@ router.get("/me/safe-return/sessions/:id/contacts", async (req, res) => {
   try {
     const { data: rows, error } = await db
       .from("safe_return_contacts")
-      .select("id, contact_user_id, contact_name, can_receive_live_location")
+      .select("id, contact_user_id, contact_method, contact_name, can_receive_live_location")
       .eq("session_id", session.id);
 
     if (error) {
@@ -1225,9 +1225,9 @@ router.get("/me/safe-return/sessions/:id/contacts", async (req, res) => {
 
     const contacts = ((rows as any[]) ?? []).map((r: any) => ({
       id:                    r.id,
-      contactUserId:         r.contact_user_id ?? null,
+      contactUserId:         r.contact_method === "in_app" ? r.contact_user_id ?? null : null,
       contactName:           r.contact_name ?? null,
-      canReceiveLiveLocation: !!r.can_receive_live_location,
+      canReceiveLiveLocation: r.contact_method === "in_app" && !!r.contact_user_id && !!r.can_receive_live_location,
     }));
 
     res.status(200).json({ ok: true, contacts });

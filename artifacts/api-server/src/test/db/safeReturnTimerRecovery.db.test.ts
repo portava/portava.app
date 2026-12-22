@@ -125,6 +125,13 @@ describe("Safe Return interrupted timer recovery", { skip: PRESSED_SKIP_REASON }
       reviewedSetup: { ...review(session), contacts: [{ id: saved!.id, canReceiveLiveLocation: allowed }] },
     });
     assert.equal((await start(true)).status, 409);
+    for (const method of ["sms", "email", "in_app"]) {
+      await db.exec(`UPDATE public.safe_return_contacts SET contact_method='${method}', contact_user_id=NULL WHERE id='${saved!.id}'`);
+      assert.equal((await start(false)).status, 409);
+      assert.equal((await call(`/sessions/${session.id}/start`, owner, {})).status, 404);
+      assert.deepEqual(await events(session.id), ["session_created"]);
+    }
+    await db.exec(`UPDATE public.safe_return_contacts SET contact_method='in_app', contact_user_id='${target.id}' WHERE id='${saved!.id}'`);
     assert.equal((await start(false)).status, 200);
     assert.deepEqual(await events(session.id), ["session_created", "session_started"]);
   });
