@@ -1,6 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
-import { View, Text, Pressable, Modal, StyleSheet, Platform } from 'react-native';
+import { AccessibilityInfo, View, Text, Pressable, Modal, StyleSheet, Platform } from 'react-native';
 import { MoreVertical } from 'lucide-react-native';
 import { useBlockUser } from '../../hooks/useBlockUser.ts';
 import { useMuteUser } from '../../hooks/useMuteUser.ts';
@@ -12,6 +12,7 @@ import { BlockUserConfirmSheet } from './BlockUserConfirmSheet.tsx';
 import { MuteUserSheet } from './MuteUserSheet.tsx';
 import { RestrictUserSheet } from './RestrictUserSheet.tsx';
 import { ReportUserSheet } from './ReportUserSheet.tsx';
+import { ROW_HANDOFF_MS, useMenuFocusScope } from './MenuFocusScope.tsx';
 import type { ReportReason } from '../../services/reports.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 
@@ -26,6 +27,11 @@ export interface UserOverflowMenuProps {
   onReportSuccess?: (userId: string) => void;
   iconColor?: string;
   iconSize?: number;
+}
+
+/** Queued, so iOS finishes speaking the newly focused element first. */
+function announce(message: string) {
+  try { AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true }); } catch { /* not available */ }
 }
 
 export function UserOverflowMenu(props: UserOverflowMenuProps) {
@@ -63,7 +69,7 @@ function UserMenuForTarget({
     afterDismiss.current = null;
     // A chosen action owns focus. Otherwise return it to the opener.
     if (show) show();
-    else focus.onDismiss();
+    else settled();
   }
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -72,18 +78,58 @@ function UserMenuForTarget({
   const [muteOpen, setMuteOpen] = useState(false);
   const [restrictOpen, setRestrictOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const focus = useMenuFocusReturn(menuOpen || blockOpen || muteOpen || restrictOpen || reportOpen);
+  const anyOpen = menuOpen || blockOpen || muteOpen || restrictOpen || reportOpen;
+  const focus = useMenuFocusReturn(anyOpen);
+  const name = displayName.trim() || 'This traveler';
+  const result = useRef<string | null>(null);
+  const isOpen = useRef(false);
+  const closing = useRef(false);
+  const removing = useRef(false);
+  const inFlight = useRef(false);
+
   function cancel(close: (open: boolean) => void) {
     focus.request();
+    closing.current = Platform.OS === 'ios';
     close(false);
   }
+  /** The sheet is off screen: return focus first, since moving it interrupts speech. */
+  function settled() {
+    closing.current = false;
+    focus.onDismiss();
+    const message = result.current;
+    result.current = null;
+    if (message) announce(message);
+  }
+  /** A confirmed change. Focus stays put if the traveler closed the sheet while waiting. */
+  function finish(message: string, close: (open: boolean) => void) {
+    if (!isOpen.current && !closing.current) { announce(message); return; }
+    result.current = message;
+    if (isOpen.current) cancel(close);
+  }
+  useLayoutEffect(() => {
+    isOpen.current = anyOpen;
+    if (anyOpen) closing.current = false;
+    // iOS settles on the native dismissal event instead.
+    else if (Platform.OS !== 'ios') settled();
+  }, [anyOpen]);
+
+  // The button can disappear while focus is in its menu, usually because a block hides the row.
+  const scope = useMenuFocusScope();
+  useLayoutEffect(() => {
+    if (isAlreadyBlocked) return;
+    removing.current = false;
+    const unregister = scope?.register(userId, { opener: focus.opener, isOpen: () => isOpen.current });
+    return () => {
+      unregister?.();
+      if (isOpen.current || closing.current || afterDismiss.current || inFlight.current || removing.current) scope?.leave(userId);
+    };
+  }, [scope, userId, isAlreadyBlocked, focus.opener]);
 
   const { doBlock, loading: blocking } = useBlockUser();
   const { doMute, doUnmute, loading: muting } = useMuteUser();
   const { doRestrict, doUnrestrict, loading: restricting } = useRestrictUser();
   const { doReport, loading: reporting } = useReportUser();
 
-  const inFlight = useRef(false);
   const busy = blocking || muting || restricting || reporting;
   async function confirm(request: () => Promise<boolean>, close: () => void, success: () => void) {
     if (inFlight.current) return;
@@ -91,29 +137,38 @@ function UserMenuForTarget({
     setConfirmationFailed(false);
     try {
       if (await request()) { close(); success(); }
-      else setConfirmationFailed(true);
+      else {
+        setConfirmationFailed(true);
+        // iOS has no live regions, so the sheet's alert text is not read there.
+        if (Platform.OS === 'ios' || !isOpen.current) announce('Could not confirm the change. Try again.');
+      }
     } finally {
       inFlight.current = false;
     }
   }
 
   function handleBlock() {
-    void confirm(() => doBlock(userId), () => setBlockOpen(false), () => onBlockSuccess?.(userId));
+    void confirm(() => doBlock(userId), () => {
+      removing.current = true;
+      setBlockOpen(false);
+      // This component is about to go. Speak after focus has reached another element.
+      setTimeout(() => announce(`${name} blocked`), ROW_HANDOFF_MS + 100);
+    }, () => onBlockSuccess?.(userId));
   }
 
   function handleMuteToggle() {
     void confirm(() => isMuted ? doUnmute(userId) : doMute(userId),
-      () => setMuteOpen(false), () => onMuteSuccess?.(userId, !isMuted));
+      () => finish(`${name} ${isMuted ? 'unmuted' : 'muted'}`, setMuteOpen), () => onMuteSuccess?.(userId, !isMuted));
   }
 
   function handleRestrictToggle() {
     void confirm(() => isRestricted ? doUnrestrict(userId) : doRestrict(userId),
-      () => setRestrictOpen(false), () => onRestrictSuccess?.(userId, !isRestricted));
+      () => finish(`${name} ${isRestricted ? 'unrestricted' : 'restricted'}`, setRestrictOpen), () => onRestrictSuccess?.(userId, !isRestricted));
   }
 
   function handleReport(reason: ReportReason, details?: string) {
     void confirm(() => doReport({ targetUserId: userId, reason, details }),
-      () => setReportOpen(false), () => onReportSuccess?.(userId));
+      () => finish('Report sent', setReportOpen), () => onReportSuccess?.(userId));
   }
 
   if (isAlreadyBlocked) return null;
@@ -168,7 +223,7 @@ function UserMenuForTarget({
         displayName={displayName}
         onConfirm={handleBlock}
         onCancel={() => cancel(setBlockOpen)}
-        onDismiss={focus.onDismiss}
+        onDismiss={settled}
         loading={blocking}
         failed={confirmationFailed}
       />
@@ -178,7 +233,7 @@ function UserMenuForTarget({
         isMuted={isMuted}
         onConfirm={handleMuteToggle}
         onCancel={() => cancel(setMuteOpen)}
-        onDismiss={focus.onDismiss}
+        onDismiss={settled}
         loading={muting}
         failed={confirmationFailed}
       />
@@ -188,7 +243,7 @@ function UserMenuForTarget({
         isRestricted={isRestricted}
         onConfirm={handleRestrictToggle}
         onCancel={() => cancel(setRestrictOpen)}
-        onDismiss={focus.onDismiss}
+        onDismiss={settled}
         loading={restricting}
         failed={confirmationFailed}
       />
@@ -197,7 +252,7 @@ function UserMenuForTarget({
         displayName={displayName}
         onSubmit={handleReport}
         onCancel={() => cancel(setReportOpen)}
-        onDismiss={focus.onDismiss}
+        onDismiss={settled}
         loading={reporting}
         failed={confirmationFailed}
       />

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { purgeDerivedMedia } from "../services/media/DerivedMediaLifecycleService.js";
 import * as lifecycle from "../services/media/MediaLifecycleService.js";
-import { AdaptiveArtifacts } from "../lib/media/adaptive/artifacts.js"; import { storedKey } from "./helpers/storageAddress.js"; import { runConfiguredMediaCleanup } from "../scripts/runMediaDerivativeCleanup.js"; import { _setTestServiceClient } from "../lib/supabase.js";
+import { AdaptiveArtifacts } from "../lib/media/adaptive/artifacts.js"; import { OBJECT_MISSING, storedKey } from "./helpers/storageAddress.js"; import { runConfiguredMediaCleanup } from "../scripts/runMediaDerivativeCleanup.js"; import { _setTestServiceClient } from "../lib/supabase.js";
 
 const assetId = "11111111-1111-4111-8111-111111111111";
 const ownerId = "22222222-2222-4222-8222-222222222222";
@@ -87,10 +87,11 @@ function fixture(root: string) {
       return { then: result.then.bind(result), abortSignal(signal: AbortSignal) { state.signals.push(signal); return this; } };
     },
     storage: {
+      getBucket: async (id: string) => ({ data: { id, public: false }, error: null }),
       from(bucket: string) { return {
         async info(given: string) { const path = storedKey(given);
           try {const stat=await lstat(join(root,bucket,path));return {data:{id:assetId,version:"synthetic",bucketId:bucket,name:path,size:stat.size},error:null};}
-          catch(error:any) {if(error.code!=="ENOENT")throw error;return {data:null,error:{status:404,statusCode:"NoSuchKey"}};}
+          catch(error:any) {if(error.code!=="ENOENT")throw error;return {data:null,error:OBJECT_MISSING};}
         },
         async remove(paths: string[]) {
         state.calls.push(`remove:${bucket}`);

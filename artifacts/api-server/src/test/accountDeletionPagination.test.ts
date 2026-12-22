@@ -50,7 +50,7 @@ import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjec
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { removeClaimedAssetFixture } from "./helpers/accountMediaDeletionFixture.js";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { storedKey } from "./helpers/storageAddress.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { OBJECT_MISSING, storedKey } from "./helpers/storageAddress.js";
 import {
   executeAccountDeletion,
   COLLECTION_PAGE_SIZE,
@@ -226,7 +226,7 @@ function makeClient(opts: {
     storage: {
       getBucket: async (id: string) => ({ data: { id, public: false }, error: null }),
       from: (bucket: string) => ({
-        info: async (given: string) => { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:{status:404,statusCode:'NoSuchKey'}}; },
+        info: async (given: string) => { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:OBJECT_MISSING}; },
         remove: async (paths: string[]) => {
           ops.push({ table: `storage:${bucket}`, op: "remove", paths });
           storageRemoved.push({ bucket, paths });

@@ -33,20 +33,21 @@ router.get('/admin/deletion-requests/:id/reconciliation', asyncHandler(async (re
 router.get('/admin/deletion-receipts', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res); if (!admin) return;
   res.setHeader('Cache-Control', 'private, no-store');
-  const receipts = await openReceipts(admin.sc, 100);
-  if (!receipts) { sendError(res, 'degraded_unavailable', 'The finished deletions could not be read. Nothing was changed.'); return; }
+  const open = await openReceipts(admin.sc, 100);
+  if (!open) { sendError(res, 'degraded_unavailable', 'The finished deletions could not be read. Nothing was changed.'); return; }
   void logAdminAccess(admin.sc, admin.userId, 'profile', 'list', 'view', accessReason(req));
-  res.json({ receipts });
+  res.json({ receipts: open.receipts, more: open.more });
 }));
 
-const closing = z.object({ id: z.string().uuid(), generation: z.string().uuid(), reason: z.string().trim().min(3).max(1000) });
+const closing = z.object({ id: z.string().uuid(), generation: z.string().uuid(), reason: z.string().trim().min(3).max(1000), files: z.number().int().min(0) });
 router.post('/admin/deletion-receipts/:id/close', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res); if (!admin) return;
   const body = closing.safeParse({ ...req.body, id: req.params.id });
   if (!body.success) { sendError(res, 'invalid_payload', 'Select the finished deletion and enter what was checked.'); return; }
-  const result = await closeReceipt(admin.sc, body.data.id, { actorId: admin.userId, generation: body.data.generation, reason: body.data.reason });
+  const result = await closeReceipt(admin.sc, body.data.id, { actorId: admin.userId, generation: body.data.generation, reason: body.data.reason, files: body.data.files });
   if (result.kind === 'refused') { sendError(res, 'conflict', result.message); return; }
-  if (result.kind === 'unavailable') { sendError(res, 'degraded_unavailable', 'Closing could not be confirmed. Refresh the list before trying again.'); return; }
+  if (result.kind === 'unavailable') { sendError(res, 'degraded_unavailable', 'The kept file names could not be read. Nothing was changed.'); return; }
+  if (result.kind === 'unconfirmed') { sendError(res, 'db_error', 'Closing could not be confirmed. Refresh the list before trying again.'); return; }
   res.json({ ok: true, closed: true, alreadyClosed: result.alreadyClosed, deletionRequestId: body.data.id, generation: body.data.generation });
 }));
 

@@ -26,17 +26,18 @@ function readable(row: DeletionReceipt): boolean {
     && row.files.every(file => typeof file?.bucket === 'string' && typeof file.path === 'string');
 }
 
-export async function listDeletionReceipts(session: Session): Promise<AdminApiResult<DeletionReceipt[]>> {
-  const result = await adminGet<{ receipts?: DeletionReceipt[] }>('/api/admin/deletion-receipts', { session });
+/** `more`: the server holds back others until some of these are closed. */
+export async function listDeletionReceipts(session: Session): Promise<AdminApiResult<{ rows: DeletionReceipt[]; more: boolean }>> {
+  const result = await adminGet<{ receipts?: DeletionReceipt[]; more?: boolean }>('/api/admin/deletion-receipts', { session });
   if (!result.ok) return result;
-  const rows = result.data?.receipts;
-  if (!Array.isArray(rows) || !rows.every(readable) || new Set(rows.map(row => row.id)).size !== rows.length) return { ok: false, error: 'The list could not be verified.' };
-  return { ok: true, data: rows };
+  const rows = result.data?.receipts, more = result.data?.more;
+  if (typeof more !== 'boolean' || !Array.isArray(rows) || !rows.every(readable) || new Set(rows.map(row => row.id)).size !== rows.length) return { ok: false, error: 'The list could not be verified.' };
+  return { ok: true, data: { rows, more } };
 }
 
 export async function closeDeletionReceipt(receipt: DeletionReceipt, reason: string, session: Session): Promise<AdminApiResult<{ closed: true }>> {
   const result = await adminPost<{ ok: boolean; closed: boolean; deletionRequestId: string; generation: string }>(
-    `/api/admin/deletion-receipts/${encodeURIComponent(receipt.id)}/close`, { generation: receipt.generation, reason }, { session });
+    `/api/admin/deletion-receipts/${encodeURIComponent(receipt.id)}/close`, { generation: receipt.generation, reason, files: receipt.files.length }, { session });
   if (!result.ok) return result;
   const reply = result.data;
   if (reply?.ok !== true || reply.closed !== true || reply.deletionRequestId !== receipt.id || reply.generation !== receipt.generation) {

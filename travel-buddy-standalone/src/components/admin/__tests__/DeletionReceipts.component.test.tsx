@@ -35,7 +35,7 @@ afterEach(async () => {
   disposeObservedOwnerSession();
   setDiscoveryViewerFromSession(null);
 });
-const list = (...receipts: unknown[]) => request.mockResolvedValueOnce(reply(200, { receipts }));
+const list = (...receipts: unknown[]) => request.mockResolvedValueOnce(reply(200, { receipts, more: false }));
 const show = () => render(<DeletionReceipts owner={owner} version={0} />);
 const closed = { ok: true, closed: true, alreadyClosed: false, deletionRequestId: FIRST, generation: GENERATION };
 
@@ -52,8 +52,7 @@ it('shows nothing when nothing is open', async () => {
   expect(screen.toJSON()).toBeNull();
 });
 it('says so when the list failed or cannot be verified, and reads it again', async () => {
-  for (const bad of [reply(503, { message: 'later' }), reply(200, {}), reply(200, { receipts: [{ ...receipt, marks: [] }] }), reply(200, { receipts: [receipt, receipt] }),
-    reply(200, { receipts: [{ ...receipt, id: 'x' }] }), reply(200, { receipts: [{ ...receipt, fileCount: 0 }] }), reply(200, { receipts: [null] })]) {
+  for (const bad of [reply(503, { message: 'later' }), reply(200, {}), reply(200, { receipts: [receipt] }), ...[[{ ...receipt, marks: [] }], [receipt, receipt], [{ ...receipt, id: 'x' }], [{ ...receipt, fileCount: 0 }], [null]].map(receipts => reply(200, { receipts, more: false }))]) {
     request.mockResolvedValueOnce(bad); const view = await show();
     await screen.findByTestId('receipts-error'); expect(screen.queryByTestId('deletion-receipts')).toBeNull();
     list(receipt); await fireEvent.press(screen.getByText('Try again'));
@@ -74,17 +73,35 @@ it('closes one receipt only with a reason, sends it once, and leaves the other i
   expect(request).toHaveBeenCalledTimes(2);
   const [url, init] = request.mock.calls[1];
   expect(url).toBe(`https://admin.test/api/admin/deletion-receipts/${FIRST}/close`);
-  expect(JSON.parse(String(init!.body))).toEqual({ generation: GENERATION, reason: 'Looked in Storage' });
+  expect(JSON.parse(String(init!.body))).toEqual({ generation: GENERATION, reason: 'Looked in Storage', files: 1 });
 });
-it('keeps the receipt when closing was refused or the answer is about another one', async () => {
-  for (const [answer, message] of [[reply(409, { error: 'conflict', message: 'This deletion changed' }), /This deletion changed/], [reply(200, { ...closed, deletionRequestId: SECOND }), /did not match/],
-    [reply(200, { ...closed, generation: SECOND }), /did not match/], [reply(200, { ok: true }), /did not match/]] as const) {
+it('says that a receipt is not closed only when the server refused', async () => {
+  for (const [answer, message] of [[reply(409, { error: 'conflict', message: 'This deletion changed' }), /^Not closed: This deletion changed/], [reply(400, { error: 'invalid_payload', message: 'Enter what was checked' }), /^Not closed: Enter what/],
+    [reply(503, { error: 'degraded_unavailable', message: 'Nothing was changed' }), /^Not closed: Nothing was changed/]] as const) {
     list(receipt); const view = await show();
     await fireEvent.changeText(await screen.findByTestId('receipt-reason-' + FIRST), 'Looked in Storage');
     request.mockResolvedValueOnce(answer); await fireEvent.press(screen.getByTestId('receipt-close-' + FIRST));
-    await screen.findByText(message); expect(screen.getByTestId('receipt-' + FIRST)).toBeTruthy();
+    await screen.findByText(message); expect(screen.getByTestId('receipt-' + FIRST)).toBeTruthy(); expect(screen.queryByText(/Outcome unconfirmed/)).toBeNull();
     await view.unmount();
   }
+});
+it('reads the list again when it is not known whether a receipt was closed, and never calls that not closed', async () => {
+  const lost = () => request.mockRejectedValueOnce(new TypeError('Network request failed')), answers = (body: unknown, status = 200) => () => request.mockResolvedValueOnce(reply(status, body));
+  for (const answer of [lost, answers({ error: 'db_error', message: 'Closing could not be confirmed' }, 500), answers({ ...closed, deletionRequestId: SECOND }), answers({ ...closed, generation: SECOND }), answers({ ok: true })]) {
+    for (const after of [[receipt], []]) {
+      list(receipt); const view = await show(), before = request.mock.calls.length;
+      await fireEvent.changeText(await screen.findByTestId('receipt-reason-' + FIRST), 'Looked in Storage');
+      answer(); list(...after); await fireEvent.press(screen.getByTestId('receipt-close-' + FIRST));
+      await screen.findByText(new RegExp(`Outcome unconfirmed\\. Deletion receipt ${FIRST}`));
+      expect(!!screen.queryByTestId('receipt-' + FIRST)).toBe(after.length === 1); expect(screen.queryByText(/Not closed/)).toBeNull();
+      expect(request.mock.calls.length - before).toBe(2);
+      await view.unmount();
+    }
+  }
+});
+it('says that more are waiting than the list holds', async () => {
+  request.mockResolvedValueOnce(reply(200, { receipts: [receipt], more: true })); await show();
+  await screen.findByText(/More finished deletions are waiting/);
 });
 it('drops a late list after a newer one, and shows nothing to the next person', async () => {
   let late!: (value: Response) => void; request.mockReturnValueOnce(new Promise(resolve => { late = resolve; }));

@@ -23,7 +23,7 @@ import { HighlightViewer } from '../src/components/HighlightViewer';
 import { useHighlightRingState } from '../src/hooks/useHighlightRingState';
 import { UserAvatarButton } from '../src/components/interaction/UserAvatarButton';
 import { UserNameButton } from '../src/components/interaction/UserNameButton';
-import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu';
+import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu'; import { MenuFocusScope } from '../src/components/interaction/MenuFocusScope.tsx';
 import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel';
@@ -141,7 +141,7 @@ function CircleContent({scope, tripId}: {scope: NotificationScope; tripId?: stri
   const bottomInset = usePlainBottomInset();
   const { userId, isAuthed, configured } = useSession();
   const guests = useTripGuestList(tripId, scope);
-  const sequence = useRef(0);
+  const sequence = useRef(0); const selectedTab = useRef<View>(null);
   const [tab, setTab]               = useState<'circle' | 'followers'>('circle');
   const [following, setFollowing]   = useState<FollowUser[]>([]);
   const [followers, setFollowers]   = useState<FollowUser[]>([]);
@@ -313,12 +313,12 @@ function CircleContent({scope, tripId}: {scope: NotificationScope; tripId?: stri
         ) : null}
 
         <View style={styles.tabBar}>
-          <Pressable style={[styles.tab, tab === 'circle' && styles.tabActive]} onPress={() => setTab('circle')}>
+          <Pressable ref={tab === 'circle' ? selectedTab : undefined} testID="circle-tab-circle" style={[styles.tab, tab === 'circle' && styles.tabActive]} onPress={() => setTab('circle')}>
             <Text style={[styles.tabText, tab === 'circle' && styles.tabTextActive]}>
               Following{following.length > 0 ? ` ${following.length}` : ''}
             </Text>
           </Pressable>
-          <Pressable style={[styles.tab, tab === 'followers' && styles.tabActive]} onPress={() => setTab('followers')}>
+          <Pressable ref={tab === 'followers' ? selectedTab : undefined} testID="circle-tab-followers" style={[styles.tab, tab === 'followers' && styles.tabActive]} onPress={() => setTab('followers')}>
             <Text style={[styles.tabText, tab === 'followers' && styles.tabTextActive]}>
               Followers{followers.length > 0 ? ` ${followers.length}` : ''}
             </Text>
@@ -480,9 +480,9 @@ function CircleContent({scope, tripId}: {scope: NotificationScope; tripId?: stri
             )}
 
             {/* ── Following / Followers list ── */}
-            {list.map((u) => (
+            <MenuFocusScope order={list.map(u => u.id)} fallback={selectedTab}>{list.map((u) => (
               <CircleUserRow key={u.id} u={u} reason={circleReason(u, tab)} tripId={tripId} guests={guests} />
-            ))}
+            ))}</MenuFocusScope>
             {list.length === 0 && listFailed[tab] && (
               <View style={styles.emptyBox} testID="circle-list-error">
                 <Text style={styles.emptyTitle}>

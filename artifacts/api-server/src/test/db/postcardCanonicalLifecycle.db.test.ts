@@ -16,7 +16,7 @@ import { _markPostgrestBackedForTest } from '../../lib/supabase.js';
 import { activateMediaRestoration, stageMediaRestorationCaption, abortMediaRestoration, copyMediaRestorationDependency, verifyMediaRestorationDependencies, copyMediaRestorationOriginal, prepareRetainedMediaRestoration, removeCopiedMediaOriginal, copyRetainedMediaOriginal, prepareRetainedMediaOriginal, purgeWithdrawnAccountMedia } from '../../services/media/MediaLifecycleService.js';
 import { eraseAccountMedia } from '../../services/accountDeletion/accountMediaDeletion.js';
 import { createDubbingStore } from '../../lib/media/dubbing/store.js';
-import { MAX_CAPTION_ARTIFACT_BYTES, purgeAuthoredCaptionTracks } from '../../services/media/AuthoredCaptionsService.js'; import { storedKey } from '../helpers/storageAddress.js';
+import { MAX_CAPTION_ARTIFACT_BYTES, purgeAuthoredCaptionTracks } from '../../services/media/AuthoredCaptionsService.js'; import { OBJECT_MISSING, storedKey } from '../helpers/storageAddress.js';
 
 function gate() { let open!: () => void; const promise = new Promise<void>(resolve => { open = resolve; }); return { promise, open }; }
 const last = (result: QueryResult | QueryResult[]) => Array.isArray(result) ? result[result.length - 1]! : result;
@@ -306,16 +306,16 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
     await assert.rejects(db.exec(`DELETE FROM media_assets WHERE id='${first.assetId}'`),/media_permanent_deletion_requires_admin/);
     await assert.rejects(db.exec(`UPDATE media_assets SET recovery_generation=NULL WHERE id='${first.assetId}'`),/media_retention_generation_immutable/);
     await assert.rejects(db.exec(`UPDATE media_assets SET purge_status='retained' WHERE id='${first.assetId}'`),/media_permanent_deletion_already_authorized/);
-    const remove=db.client.storage.from,paths:string[]=[];
-    const objects=new Set([s.path]);
+    const remove=db.client.storage.from,getBucket=db.client.storage.getBucket,paths:string[]=[];
+    const objects=new Set([s.path]);db.client.storage.getBucket=(async(id:string)=>({data:{id,public:false},error:null})) as any;
     db.client.storage.from=(bucket:string)=>({
-      info:async(given:string)=>{const path=storedKey(given);return objects.has(path)?{data:{id:randomUUID(),version:'original',bucketId:bucket,name:path,size:100},error:null}:{data:null,error:{status:404,statusCode:'NoSuchKey'}};},
+      info:async(given:string)=>{const path=storedKey(given);return objects.has(path)?{data:{id:randomUUID(),version:'original',bucketId:bucket,name:path,size:100},error:null}:{data:null,error:OBJECT_MISSING};},
       remove:async(keys:string[])=>{paths.push(...keys);for(const path of keys)objects.delete(path);return {data:keys,error:null};},
     } as any);
     try {
       const pending=(await assets(s))[0];
       await purgeWithdrawnAccountMedia(db.client,first.assetId!,owner,{env:{},expectedVersion:Number(pending.version)});
-    } finally {db.client.storage.from=remove;}
+    } finally {db.client.storage.from=remove;db.client.storage.getBucket=getBucket;}
     const completed=(await assets(s))[0];assert.equal(completed.purge_status,'completed');assert.ok(paths.includes(s.path));
     assert.equal(completed.recovery_generation,retained.recovery_generation);
     assert.equal((await audit(s)).filter(e=>e.event_type==='permanent_deletion_authorized').length,1);
@@ -354,10 +354,10 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
     const recorded=await recordMediaAssetDetailed(db.client,{ownerUserId:user,storageBucket:'post-media',storagePath:`${user}/retained-proof.jpg`,publicUrl:`post-media/${user}/retained-proof.jpg`,mediaType:'image',mimeType:'image/jpeg',sizeBytes:100,sourceType:'user'});
     assert.ok(recorded.assetId);
     assert.equal((await db.client.rpc('retire_media_asset',{p_asset:recorded.assetId,p_actor:user})).error,null);
-    const remove=db.client.storage.from;const paths:string[]=[];
-    const objects=new Set([`${user}/retained-proof.jpg`]);
+    const remove=db.client.storage.from,getBucket=db.client.storage.getBucket;const paths:string[]=[];
+    const objects=new Set([`${user}/retained-proof.jpg`]);db.client.storage.getBucket=(async(id:string)=>({data:{id,public:false},error:null})) as any;
     db.client.storage.from=(bucket:string)=>({
-      info:async(given:string)=>{const path=storedKey(given);return objects.has(path)?{data:{id:randomUUID(),version:'original',bucketId:bucket,name:path,size:100},error:null}:{data:null,error:{status:404,statusCode:'NoSuchKey'}};},
+      info:async(given:string)=>{const path=storedKey(given);return objects.has(path)?{data:{id:randomUUID(),version:'original',bucketId:bucket,name:path,size:100},error:null}:{data:null,error:OBJECT_MISSING};},
       remove:async(keys:string[])=>{paths.push(...keys);for(const path of keys)objects.delete(path);return {data:keys,error:null};},
     } as any);
     try {
@@ -369,7 +369,7 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
       assert.deepEqual(await db.query(`SELECT id FROM media_assets WHERE id='${recorded.assetId}'`),[]);
       await db.exec(`DELETE FROM posts WHERE id='${accountSource.post}'`);
       assert.deepEqual(await db.query(`SELECT id FROM post_media WHERE id='${accountSource.media}'`),[]);
-    } finally {db.client.storage.from=remove;}
+    } finally {db.client.storage.from=remove;db.client.storage.getBucket=getBucket;}
   });
 
   it('synthetic teardown rejects foreign identities, rolls back failures, and restores both production guards', async () => {
@@ -698,7 +698,7 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
     const state={objects,copies:0,uploads:0,uploadMode:'normal',finishUpload:()=>{},removes:0,removedPaths:[] as string[],purging:false,restorePath:null as string|null,dependencySource:null as string|null,beforeCopy:async()=>{},beforeDownload:async(_path:string)=>{},removeMode:'forbidden',mode:'normal',complete:()=>{const bytes=state.dependencySource?new Uint8Array(objects.get(state.dependencySource)!.bytes):new Uint8Array(100);if(state.mode==='corrupt')bytes[0]^=1;objects.set(state.restorePath??target,{id:randomUUID(),version:randomUUID(),bytes});}};
     db.client.storage.getBucket=async()=>({data:{id:'post-media',public:false},error:null} as any);
     db.client.storage.from=()=>({
-      info:async(given:string)=>{const path=storedKey(given),object=objects.get(path);return object ? {data:{id:object.id,version:object.version,bucketId:'post-media',name:path,size:object.bytes.length},error:null} : {data:null,error:{status:404,statusCode:'NoSuchKey',message:'Object not found'}};},
+      info:async(given:string)=>{const path=storedKey(given),object=objects.get(path);return object ? {data:{id:object.id,version:object.version,bucketId:'post-media',name:path,size:object.bytes.length},error:null} : {data:null,error:OBJECT_MISSING};},
       download:(given:string)=>({asStream:async()=>{const path=storedKey(given);await state.beforeDownload(path);return {data:objects.has(path)?new ReadableStream<Uint8Array>({start(controller){controller.enqueue(objects.get(path)!.bytes);controller.close();}}):null,error:objects.has(path)?null:{message:'missing'}};}}),
       list:async(prefix:string,options:{limit?:number;offset?:number}={})=>({data:[...objects.keys()].filter(path=>path.startsWith(`${prefix}/`)).slice(options.offset??0,(options.offset??0)+(options.limit??100)).map(path=>({name:path.slice(prefix.length+1)})),error:null}),
       upload:async(path:string,bytes:Uint8Array,options:{upsert:boolean;contentType:string})=>{

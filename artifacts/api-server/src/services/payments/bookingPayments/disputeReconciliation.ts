@@ -22,7 +22,7 @@ import { factsOf, heldDispute, parseDisputeEvidence, projectDisputeEvidence, set
 import { readFail, readOk, type BookingPaymentRecord, type Read } from "./model.js";
 import { lossShareOf, planChange, preparePostings } from "./paymentWrite.js";
 import { admitOperator, financeRead, isFinanceOperator } from "./refundReconciliation.js";
-import { PAYMENT_WITH_REVIEW_COLUMNS, heldRow, paymentRow, settledDispute, toPayment, withReviewedRefund } from "./supabaseStore.js";
+import { financeSelect, heldRow, paymentRow, settledDispute, toPayment, withReviewedRefund } from "./supabaseStore.js";
 import { applyDispute, applyIntent, balanceTooLow, bookIntent } from "./webhookProcessor.js";
 
 type Answer = Record<string, unknown>;
@@ -48,12 +48,13 @@ export function supabaseDisputeFinance(sc: any): DisputeFinance {
   return {
     isOperator: (userId) => isFinanceOperator(sc, userId),
     async load(paymentId) {
-      const read = (columns: string) => financeRead(sc.from("rent_buddy_booking_payments").select(columns).eq("id", paymentId).maybeSingle(), (v) => v as Answer | null);
-      let r = await read(PAYMENT_WITH_REVIEW_COLUMNS), held = r.ok && r.value ? await read("disputes, updated_at") : r;
+      const reviewed = () => financeRead(financeSelect.reviewedPayment(sc).eq("id", paymentId).maybeSingle(), (v) => v as Answer | null);
+      const evidence = () => financeRead(sc.from("rent_buddy_booking_payments").select("disputes, updated_at").eq("id", paymentId).maybeSingle(), (v) => v as Answer | null);
+      let r = await reviewed(), held = r.ok && r.value ? await evidence() : r;
       // Written between the two reads: they are not of the same payment as it was at one moment, so both are read again.
       for (let again = 0; again < 3 && r.ok && r.value && held.ok && held.value && held.value["updated_at"] !== r.value["updated_at"]; again++) {
-        r = await read(PAYMENT_WITH_REVIEW_COLUMNS);
-        held = await read("disputes, updated_at");
+        r = await reviewed();
+        held = await evidence();
       }
       if (!r.ok || !r.value) return r as Read<null>;
       const disputes = held.ok && held.value?.["updated_at"] === r.value["updated_at"] ? parseDisputeEvidence(held.value?.["disputes"]) : null;

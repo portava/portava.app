@@ -12,6 +12,7 @@ import {
   executeDeletionRequest,
   recoverDeletionRequest,
   reconcileDeletionRequest,
+  leftOpenText,
   listDeletionRequests,
   type DeletionOutcome,
   type DeletionRequest,
@@ -26,8 +27,6 @@ import {
 } from '../../src/components/admin/AdminConsoleParts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionRequest[] };
-
-const LEFT_OPEN = 'The account is permanently deleted, but not everything was confirmed. Look under “Finished, still to check”.';
 
 function day(iso: string | null): string {
   if (!iso) return 'unknown';
@@ -162,7 +161,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
       }
       if (action !== 'recover') setFinished(old => old + 1);
       if ('steps' in r.data) setResult(r.data);
-      else if ('completed' in r.data) setRecoveredNotice(r.data.clean ? 'Permanent deletion was verified.' : LEFT_OPEN);
+      else if ('completed' in r.data) setRecoveredNotice(r.data.clean ? 'Permanent deletion was verified.' : leftOpenText(r.data.marks));
       else setRecoveredNotice(r.data.accountStatus === 'active' ? 'Profile recovered. Existing moderation restrictions still apply.' : 'Profile recovered to its previous deactivated state.');
       setData(d => d.state === 'ready' ? { state: 'ready', rows: d.rows.filter(x => x !== row) } : d);
       setReasons(old => ({ ...old, [row.id]: '' }));
@@ -205,7 +204,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
         {result && (
           <View style={a.card} testID="deletion-result">
             <Text style={a.notice} accessibilityLiveRegion="polite">
-              {!result.ok ? 'Finished with problems. Check the steps below.' : result.clean ? 'Permanent deletion verified.' : LEFT_OPEN}
+              {!result.ok ? 'Finished with problems. Check the steps below.' : result.clean ? 'Permanent deletion verified.' : leftOpenText(result.marks)}
             </Text>
             {result.steps.map((s) => (
               <Text key={s.step} style={s.ok ? a.meta : a.formError} testID={`deletion-step-${s.step}`}>

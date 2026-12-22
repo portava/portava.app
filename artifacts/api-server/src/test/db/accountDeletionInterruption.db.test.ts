@@ -1494,18 +1494,31 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.deepEqual([providers.objectsUnder(s.user), await unconfirmedFiles(s)], [[s.bulk[0]], [s.bulk[0]]], 'the answer was 200, and one name was missing in it');
     assert.equal(ok(await replay(s)), 1); await assertComplete(s, `${DELETION_WORKER_VERSION}+storage-unconfirmed`); assert.deepEqual(await unconfirmedFiles(s), []);
   });
+  it('a name kept by an attempt that stopped before its mark was stored is tried again, and does not outlive a clean receipt', async () => {
+    const s = await subject(); providers.fail('storage.remove', s.bulk[0]!, 'keep');
+    // The second call writes the mark, just after the name. Its failure keeps the rows, so the next attempt starts without a mark.
+    await failOnce(s, { ...fails('rpc/erase_media_events_for_actor'), nth: 2 });
+    assert.deepEqual([(await receipt(s)).worker_version, await unconfirmedFiles(s), providers.objectsUnder(s.user).includes(s.bulk[0]!)], [DELETION_WORKER_VERSION, [s.bulk[0]], true]);
+    assert.equal(ok(await replay(s)), 1); await assertComplete(s);
+    assert.deepEqual([await unconfirmedFiles(s), providers.objectsUnder(s.user)], [[], []]);
+  });
   it('a finished deletion with a mark stays in a list with its file names until an administrator closes it', async () => {
     const s = await subject(), clean = await subject(), stuck = s.bulk[0]!; for (let tries = 0; tries < 3; tries++) providers.fail('storage.remove', stuck, 'keep');
     const last = await alone(s); assert.equal(last.ok, true); assert.equal((await alone(clean)).ok, true); assert.ok(last.warnings.every(text => !text.includes('1700000000001')), 'the reply names no file');
-    const listed = async (subject: Subject) => (await openReceipts(db.client, 200))!.find(row => row.id === subject.request);
+    const listed = async (subject: Subject) => (await openReceipts(db.client, 199))!.receipts.find(row => row.id === subject.request);
     const [bucket, path] = [stuck.slice(0, stuck.indexOf('/')), stuck.slice(stuck.indexOf('/') + 1)], row = (await listed(s))!;
     assert.deepEqual([row.marks, row.fileCount, row.files, row.generation, await listed(clean)], [['storage-unconfirmed'], 1, [{ bucket, path }], s.generation, undefined]);
     assert.deepEqual([await receiptMarks(db.client, s.request), await receiptMarks(db.client, clean.request)], [['storage-unconfirmed'], []]);
     const found = await report(s); assert.deepEqual([found.nextAction, found.evidence.closed], ['check_and_close', false]); assert.ok(!JSON.stringify(found).includes('1700000000001'));
     const person = await stranger(), [banned, idle] = [await stranger(), await stranger()];
     await db.exec(`UPDATE profiles SET role='admin' WHERE id IN ('${banned}','${idle}'); UPDATE profiles SET account_status='deactivated' WHERE id='${idle}'; INSERT INTO user_account_states(user_id,state) VALUES('${banned}','banned')`);
-    const close = (more: Partial<{ actorId: string; generation: string; reason: string }> = {}, id = s.request) => closeReceipt(db.client, id, { actorId: admin, generation: s.generation, reason: 'Looked in Storage', ...more });
+    const close = (more: Partial<{ actorId: string; generation: string; reason: string; files: number }> = {}, id = s.request) => closeReceipt(db.client, id, { actorId: admin, generation: s.generation, reason: 'Looked in Storage', files: 1, ...more });
     for (const actorId of [person, banned, idle, randomUUID()]) assert.match(JSON.stringify(await close({ actorId })), /active administrator/);
+    // Closing deletes the names, so every one of them has to be on the screen first.
+    const late = `synthetic/${'x'.repeat(8)}`; await db.exec(`INSERT INTO account_deletion_files_unconfirmed SELECT '${s.request}','avatars','${late}'||lpad(n::text,4,'0') FROM generate_series(1,650) n`);
+    const all = (await listed(s))!; assert.deepEqual([all.fileCount, all.files.length, new Set(all.files.map(file => `${file.bucket}/${file.path}`)).size], [651, 651, 651]);
+    assert.match(JSON.stringify(await close({ files: 100 })), /More file names are kept than were shown/); assert.equal((await unconfirmedFiles(s)).length, 651, 'nothing was closed');
+    await db.exec(`DELETE FROM account_deletion_files_unconfirmed WHERE deletion_request_id='${s.request}' AND bucket='avatars'`);
     assert.match(JSON.stringify(await close({ reason: '  ' })), /a reason/); for (const changed of [close({ generation: randomUUID() }), close({}, randomUUID())]) assert.match(JSON.stringify(await changed), /has changed/);
     const open = await subject(); assert.match(JSON.stringify(await close({ generation: open.generation }, open.request)), /not finished/);
     assert.deepEqual([(await listed(s))?.fileCount, await unconfirmedFiles(s)], [1, [stuck]], 'none of these closed it');

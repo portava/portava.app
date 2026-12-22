@@ -440,6 +440,19 @@ export interface StartedDispatch { id: string; nonce: string }
 export const EARLY_CLAIM = "claimed before the notice was stored or routed; nothing has been sent yet";
 /** An early claim whose notice was handled by another dispatch, which has its own record or its own claim. */
 export const OTHER_DISPATCH_HAS_IT = "another dispatch of this notice recorded its outcome or holds its own claim";
+/** How long an early claim whose notice is not there yet waits before it is looked at again. */
+export const EARLY_CLAIM_RECHECK_SECONDS = 120;
+/** Tries of the write that turns an early claim into the started claim, and the wait between them (times the try). */
+export const UPGRADE_CLAIM_TRIES = 3;
+export const UPGRADE_CLAIM_WAIT_MS = 100;
+/**
+ * A push attempt written when the push was only postponed, not decided: `pending` beside a queued retry, or the
+ * record of a failed read ("...; queued for retry", "push_tokens_unreadable"). The texts are NotificationRouter's.
+ */
+export function pushAttemptIsInterim(status: unknown, errorMessage: unknown): boolean {
+  if (status === "pending") return true;
+  return typeof errorMessage === "string" && (errorMessage.endsWith("; queued for retry") || errorMessage === "push_tokens_unreadable");
+}
 /** An early claim whose notice was never stored: its producer died first, and promised nobody anything. */
 export const NOTICE_NEVER_STORED = "the notice of this claim was never stored";
 const PUSH_CLAIM = Symbol.for("rumazi.notification.pushClaim");
@@ -773,6 +786,15 @@ export class PushRetryQueue {
    * "unknown": the write had no usable answer; the claim may or may not be renewed.
    */
   async upgradeEarlyClaim(started: StartedDispatch, opts: Pick<EnqueueOpts, "notificationId" | "tokens" | "payload" | "audienceChecked" | "eventType" | "category" | "priority" | "eventAt">): Promise<"held" | "lost" | "unknown"> {
+    // Review of 2026-12-22, N3: one lost reply left the alert to the worker, two minutes later. The write is safe to
+    // repeat (it changes the row only while this dispatch holds it), so it is made again before giving up.
+    for (let attempt = 1; ; attempt++) {
+      const held = await this.upgradeEarlyClaimOnce(started, opts);
+      if (held !== "unknown" || attempt >= UPGRADE_CLAIM_TRIES) return held;
+      await new Promise((resolve) => setTimeout(resolve, UPGRADE_CLAIM_WAIT_MS * attempt));
+    }
+  }
+  private async upgradeEarlyClaimOnce(started: StartedDispatch, opts: Pick<EnqueueOpts, "notificationId" | "tokens" | "payload" | "audienceChecked" | "eventType" | "category" | "priority" | "eventAt">): Promise<"held" | "lost" | "unknown"> {
     const now = getNow();
     try {
       const { data, error } = await this.db.from("push_retry_queue").update({
@@ -1451,18 +1473,46 @@ export class PushRetryQueue {
       logger.info({ id: item.id, notificationId: noticeId }, `push retry: an early claim ended without a send — ${why}`);
       await this.endFirstDispatch(mine);
     };
+    // Review of 2026-12-22, N4: a notice can be stored after its claim went stale (a slow store). The dispatch that
+    // stores it finds its claim taken ("lost") and leaves the push to the worker, so the worker must still have the
+    // claim then: while the alert could still be useful the claim waits in the queue and is looked at again.
+    const noNotice = async (): Promise<void> => {
+      if (stillUseful(item.payload, lifetimeStart(storedEventTime(item.payload), item.created_at), getNow(), true)) { await h.putBack(EARLY_CLAIM_RECHECK_SECONDS, 0, EARLY_CLAIM); return; }
+      await drop(NOTICE_NEVER_STORED);
+    };
     if (!noticeId) { await drop(NOTICE_NEVER_STORED); return; }
     const full = await this.db.from("notifications").select("*").eq("id", noticeId).maybeSingle();
     if (full.error) throw new RetryCheckUnreadable("push retry: the notice of an early claim is unreadable");
-    if (!full.data) { await drop(NOTICE_NEVER_STORED); return; }
+    if (!full.data) { await noNotice(); return; }
     const stored = full.data as { created_at?: unknown; event_type?: unknown };
-    if (!stillUseful(item.payload, lifetimeStart(storedEventTime(item.payload) ?? (typeof stored.created_at === "string" ? noticeEventTime(stored.created_at, (stored as { metadata?: unknown }).metadata) : stored.created_at), item.created_at), getNow(), true, stored.event_type)) { await h.tooOld(); return; }
-    const recorded = await this.db.from("notification_delivery_attempts").select("id").eq("notification_id", noticeId).eq("channel", "push").limit(1);
-    if (recorded.error || !Array.isArray(recorded.data)) throw new RetryCheckUnreadable("push retry: the delivery attempts of an early claim are unreadable");
+    // N1: two early claims of one notice used to give way to each other, and both were removed: nothing was sent and
+    // nothing raised an alarm. A claim gives way only to a row that is not an early claim (a retry, or a started
+    // claim: that dispatch has the push), or to the ONE early claim that wins, the one with the lowest id.
     const others = await this.db.from("push_retry_queue").select("id").in("status", ["queued", "processing"]).neq("id", item.id)
-      .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`).limit(1);
+      .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`).or(`payload->>early.is.null,id.lt.${item.id}`).limit(1);
     if (others.error || !Array.isArray(others.data)) throw new RetryCheckUnreadable("push retry: the other claims of a notice are unreadable");
-    if (recorded.data.length > 0 || others.data.length > 0) { await drop(OTHER_DISPATCH_HAS_IT); return; }
+    // N2: an attempt written when the push was only postponed (a read failed and the retry was to be queued) is not
+    // an outcome. If that retry was never stored no other row exists, and this claim is all that is left of the alert.
+    if (others.data.length > 0) { await drop(OTHER_DISPATCH_HAS_IT); return; }
+    // Check the outcome after checking other claims. A dispatch may have
+    // recorded its delivery and removed its claim while we were reading.
+    // Interim attempts can fill a whole page. Never resend or report expiry
+    // until the entire history has been checked for a terminal outcome.
+    let afterId: string | undefined;
+    for (;;) {
+      let query = this.db.from("notification_delivery_attempts").select("id, status, error_message")
+        .eq("notification_id", noticeId).eq("channel", "push").order("id").limit(50);
+      if (afterId) query = query.gt("id", afterId);
+      const recorded = await query;
+      if (recorded.error || !Array.isArray(recorded.data)) throw new RetryCheckUnreadable("push retry: the delivery attempts of an early claim are unreadable");
+      const attempts = recorded.data as Array<{ id: string; status: string; error_message: string | null }>;
+      if (!attempts.length) break;
+      if (attempts.some(a => !pushAttemptIsInterim(a.status, a.error_message))) { await drop(OTHER_DISPATCH_HAS_IT); return; }
+      const last = attempts[attempts.length - 1]?.id;
+      if (!last || (afterId && last <= afterId)) throw new RetryCheckUnreadable("push retry: delivery history did not advance");
+      afterId = last;
+    }
+    if (!stillUseful(item.payload, lifetimeStart(storedEventTime(item.payload) ?? (typeof stored.created_at === "string" ? noticeEventTime(stored.created_at, (stored as { metadata?: unknown }).metadata) : stored.created_at), item.created_at), getNow(), true, stored.event_type)) { await h.tooOld(); return; }
     const checked = await h.deliberateStop();
     if (checked.stop) { await h.end("failed", item.attempt_count, checked.stop); return; }
     if (this.stopping()) { await h.putBack(0, 0, EARLY_CLAIM); return; }

@@ -381,6 +381,14 @@ export interface DeletionOutcome {
 }
 /** Only an empty list says that nothing was left open. */
 const nothingLeftOpen = (marks: unknown): boolean => Array.isArray(marks) && marks.length === 0;
+const UNRECORDED = 'outcomes-not-recorded';
+/** What to say about a finished deletion that left something open, or may have. */
+export function leftOpenText(marks: unknown): string {
+  if (!Array.isArray(marks)) return 'The account is permanently deleted. Whether everything was confirmed could not be read. Look under “Finished, still to check”.';
+  // No list can name what an older version never wrote down.
+  if (marks.length > 0 && marks.every(mark => mark === UNRECORDED)) return 'The account is permanently deleted. An older version did part of it and did not record what it left open, so no list can show it.';
+  return 'The account is permanently deleted, but not everything was confirmed. Look under “Finished, still to check”.';
+}
 
 const validTime = (value: unknown): value is string =>
   typeof value === 'string' && Number.isFinite(Date.parse(value));
@@ -461,14 +469,14 @@ export async function executeDeletionRequest(userId: string, generation: string,
 }
 
 /** Verify an existing dispatch result without sending another erase. */
-export async function reconcileDeletionRequest(requestId: string, generation: string, reason: string, session: DeletionSession): Promise<AdminApiResult<{ completed: true; clean: boolean }>> {
+export async function reconcileDeletionRequest(requestId: string, generation: string, reason: string, session: DeletionSession): Promise<AdminApiResult<{ completed: true; clean: boolean; marks?: string[] | null }>> {
   const result = await adminPost<{ ok: boolean; completed: boolean; alreadyCompleted: boolean; deletionRequestId: string; generation: string; marks?: string[] | null }>(
     `/api/admin/deletion-requests/${encodeURIComponent(requestId)}/reconcile`, { generation, reason }, { session });
   if (!result.ok) return result;
   const receipt = result.data;
   if (receipt?.ok !== true || receipt.completed !== true || typeof receipt.alreadyCompleted !== 'boolean'
       || receipt.deletionRequestId !== requestId || receipt.generation !== generation) return unconfirmedReceipt();
-  return { ok: true, data: { completed: true, clean: nothingLeftOpen(receipt.marks) } };
+  return { ok: true, data: { completed: true, clean: nothingLeftOpen(receipt.marks), marks: receipt.marks } };
 }
 
 /** Restore the selected deletion generation; malformed success is not recovery. */

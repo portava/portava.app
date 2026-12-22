@@ -14,6 +14,13 @@ Given by the owner on 2026-12-22:
 
 The owner called the 15 minutes a proposed default, to be checked against real booking flows.
 
+Added by the owner later the same day:
+
+4. The original enqueue time is stored. It is the start of the 15 minutes.
+5. No time is inferred for a recovery that was queued before the rule existed and whose history is unknown.
+6. A recovery that has partly executed is reconciled before any expiry or release.
+7. Fresh approval is needed whenever the payable price, the currency or a material booking term changes, and a revoked coordinator permission is ended for good on both sides, also when it is restored with the same expiry. Both apply to a pair as they do to a standalone request.
+
 ## What the code does today
 
 Read from `4283_trail_mixed_recovery.sql`; later migrations that touch the table (4284, 4286, 4296, 4305, 4318, 4332 to 4334, 4346, 4348, 4353, 4354, 4368, 4369, 4391) were not read line by line for this note.
@@ -32,8 +39,9 @@ Read from `4283_trail_mixed_recovery.sql`; later migrations that touch the table
    - `partial`, or any payment attempt for the booking that is neither `failed` nor `canceled`, or a Roam request already sent: do not expire. Mark it for reconciliation and leave both sides as they are.
 3. The earlier deadline wins: a consent, offer, attestation (`rab_owner_operations.valid_until`) or meeting deadline before the 15 minutes ends the recovery at that time.
 4. "Both sides valid before execution" is partly there: the claim compares the reviewed plan (`trail_reviewed_job`, `trail_mixed_matches`) and sets `review_required` on a mismatch. Whether it also checks the Buddy coordinator's contract and the Roam trip permission at claim time I did not establish; the follow-up decision that a permission switched off is withdrawn consent applies to both.
-5. A recovery already waiting when the rule is installed has no enqueue time. The owner's answer for standalone Roam jobs was to expire them at installation without inventing a time. For a pair, the same answer is safe only for `pending` rows; `partial` rows go to reconciliation.
+5. A recovery already waiting when the rule is installed has no enqueue time, and the owner decided that none is inferred. For standalone Roam jobs the decision is to close them at installation and end their grant in the same transaction. For a pair that is safe only for `pending` rows after a reconciling read shows that neither side executed; `partial` rows, and rows with a payment under way, go to reconciliation and are neither expired nor released.
 6. The booker has to be told that fresh approval is required. I found no notice written by the claim.
+7. Price. The Buddy side's review digest covers amount, currency and terms (`rab_owner_review`). The Roam side stores no price. Whether the paired review (`trail_reviewed_job`, `trail_mixed_matches`) ends the Roam approval when the Buddy price of the same stop changes was not read.
 
 ## Tests that would show it
 

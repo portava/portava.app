@@ -268,6 +268,28 @@ describe("static schema-reference check — catches the recurrence", () => {
     assert.equal(findUndeclaredReferences(fixture, sites, new Set(["places.other"])).length, 1);
   });
 
+  it("resolves all Finance reconciliation reads including both dispute snapshots", () => {
+    const dir = resolve(API_ROOT, "src/services/payments/bookingPayments");
+    const store = resolve(dir, "supabaseStore.ts");
+    const { sites, skipped } = extractSchemaReferences(API_ROOT, [
+      store, ...["refund", "payout", "dispute"].map(name => resolve(dir, name + "Reconciliation.ts")),
+    ]);
+    const lines = readFileSync(store, "utf8").split("\n");
+    const start = lines.findIndex(line => line.startsWith("export const financeSelect = {"));
+    const end = lines.findIndex((line, i) => i > start && line === "};");
+    assert.ok(start >= 0 && end > start);
+    const inScope = (s: { file: string; line: number }) =>
+      !s.file.endsWith("/supabaseStore.ts") || (s.line > start && s.line <= end);
+    assert.deepEqual(skipped.filter(inScope), []);
+    const reads = sites.filter(inScope).filter(s => s.method === "select");
+    assert.deepEqual(reads.filter(s => s.unresolved || !s.columns.length), []);
+    assert.deepEqual(reads.map(s => s.table).sort(), [
+      "rent_buddy_booking_payments", "rent_buddy_booking_payments", "rent_buddy_booking_payments",
+      "rent_buddy_monthly_payouts", "rent_buddy_payment_refunds",
+    ]);
+    assert.ok(reads.some(s => s.columns.includes("disputes") && s.columns.includes("updated_at")));
+  });
+
   it("finds nothing new in routes+services, the dirs the live check also covers", () => {
     const { sites } = extractSchemaReferences(API_ROOT, [
       resolve(API_ROOT, "src/routes"), resolve(API_ROOT, "src/services"),

@@ -21,7 +21,7 @@ import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./de
 import { readFail, readOk, type MonthlyPayoutRecord, type Read } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
 import { returnRefundFeesOwed } from "./webhookProcessor.js";
-import { PAYOUT_COLUMNS, projectPayoutSnapshot, toPayout } from "./supabaseStore.js";
+import { financeSelect, projectPayoutSnapshot, toPayout } from "./supabaseStore.js";
 
 const REFERENCE_KIND = "rab_monthly_payout";
 const DAY_MS = 86_400_000;
@@ -67,7 +67,7 @@ export function supabasePayoutFinance(sc: any): PayoutFinance {
       p_operator: d.operatorUserId, p_payout: d.payout.id, p_reason: d.reason, p_seen: d.payout.updatedAt, p_evidence: d.evidence, p_snapshot: projectPayoutSnapshot(d.snapshot),
     }), (v) => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : { refused: "unreadable_answer" })),
     recorded: (provider, recipientRef) => read(
-      sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("provider", provider).eq("recipient_ref", recipientRef),
+      financeSelect.payouts(sc).eq("provider", provider).eq("recipient_ref", recipientRef),
       (rows) => (rows as Record<string, unknown>[]).map(toPayout),
     ),
   };

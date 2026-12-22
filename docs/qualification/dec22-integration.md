@@ -35,3 +35,12 @@ Keep item 55 open. Preserve the [shared Trail payment hold](rc-capture-withdrawa
 - Item 52 now has 19 passing rehearsal tests across three proposed SQL changes. The [Roam tests](../../artifacts/api-server/src/test/db/bookingRoamExpiryRehearsal.db.test.ts) include expiry after claim, no guessed age for queued jobs, restored permission, retries and committed receipts. The [Buddy tests](../../artifacts/api-server/src/test/db/bookingBuddyReleaseRehearsal.db.test.ts) check immediate release on permission removal, a ten-minute grace period after attestation expiry, interrupted execution, fresh approval and Buddy withdrawal. The expiry test replays the adjusted time stored by the fixture and separately verifies that a changed deadline still conflicts. The five capture tests above complete this total.
 
 The three proposed changes also passed all 19 cases with all three SQL fixtures installed together on each isolated PostgreSQL 17 clone. They still require deadlock and rollout checks, paired recovery and notices, outstanding expiry causes, Finance resolution and migration registration. Keep the installed behavior tests and the 83-file plan unchanged pending that work.
+
+
+## Finance projections, booking terms and mobile checks
+
+At `fe5d3851a`, the shared schema extractor resolves the four previously opaque Finance selects and the second dispute snapshot. The columns remain covered by the shared store’s migration inventory. The local checks passed 158 tests across five files, including the production schema scan. The hosted schema comparison still needs its own result.
+
+A PostgreSQL 17 run passed 181 tests with zero skips across booking decisions, refund reconciliation, dispute reconciliation and the single payout path. This included the price and currency tests from `fc8d4335f` and both rollout orders for the PR 827 payout path. The processor was simulated.
+
+The focus and timing suites passed 110 component tests in the ordinary renderer. Both compiler checks passed separately with compiler mode enabled. The API and mobile typechecks and all 13 census freshness checks passed. The timing runner now rejects an existing export with differing files. Neither real-device accessibility nor production latency was measured.
