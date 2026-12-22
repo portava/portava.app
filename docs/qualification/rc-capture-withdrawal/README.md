@@ -139,11 +139,14 @@ releases nothing and allows no charge. A new fare that waits for the payment goe
 case again. So does anything else that has to be settled later: what was closed is on record (K48). It is refused while
 somebody who shares the fare is still waiting to withdraw.
 
-Closing also ends a refund that had no answer for an hour (K52): `no_effect_event` then says `closed:` and the case.
-Neither the sweep nor the payer can send it again, because the operator may send the money back in another way. So the
-order is: close the case, wait a few minutes, because an attempt that had already started can still arrive, then look at
-the processor whether the refund went through after all, and only then send the money back by hand. If it did go through, the processor's event is booked as usual. The others who share the fare go on
-waiting until the money came back, or until their time is over.
+When the processor has not acknowledged the request for an hour, closing the case stops retries (K52).
+A prior attempt can still arrive. Keep the refund in reconciliation until the processor confirms its outcome.
+Elapsed time and case closure alone cannot establish that it is safe to issue another refund.
+
+An accepted refund awaiting its final event can also appear as `refund_unanswered` (K52c). Closing the case removes
+the listing while the payment remains open under 4403. Do not issue a second refund. Request the missing event
+and check the posted amount and remaining holds before resuming deletion. A failed refund can still require
+operator review under 4411.
 
 Administrators have both requests in the app, under **Trail payments** (`/admin/trail-payments`). The screen says why each
 payment is listed and calls it cancelled only when the processor said so.
