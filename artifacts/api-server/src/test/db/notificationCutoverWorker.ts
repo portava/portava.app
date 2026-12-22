@@ -23,7 +23,9 @@
  *                        (fixtures/legacyNotificationInbox.ts).
  *
  * The parent steers it over IPC:
- *   { arm: point, mode }   one-shot, at the next request of that kind:
+ *   { arm: point, mode, match? }   one-shot, at the next request of that kind; with `match`, at the next one whose
+ *                                  query string or body contains that text (a notice's, a person's or a queue row's id),
+ *                                  so that a row some earlier case left cannot take the armed request:
  *       hold         stop BEFORE the request, say { at: point }, wait for { release: point }
  *       lose-reply   let the request finish, then fail as a dropped reply
  *       die-before   say { at: point } and SIGKILL before the request
@@ -83,23 +85,24 @@ if (!process.send || !localOrigin(cfg?.gateway) || !localOrigin(cfg.sink)) {
 }
 const say = (message: object) => new Promise<void>((done) => process.send!(message, () => done()));
 
-const armed = new Map<string, Mode>();
+const armed = new Map<string, { mode: Mode; match?: string }>();
 const held = new Map<string, () => void>();
 let stopAsked = false;
-process.on("message", (message: { arm?: string; mode?: Mode; release?: string }) => {
+process.on("message", (message: { arm?: string; mode?: Mode; match?: string; release?: string }) => {
   if (message.arm === "__stop") { stopAsked = true; return; }
-  if (message.arm && message.mode) { if (message.mode === "off") armed.delete(message.arm); else armed.set(message.arm, message.mode); }
+  if (message.arm && message.mode) { if (message.mode === "off") armed.delete(message.arm); else armed.set(message.arm, { mode: message.mode, match: message.match }); }
   if (message.release) { held.get(message.release)?.(); held.delete(message.release); }
 });
 
 /** Runs one outgoing request under whatever the parent armed for its point. */
-async function steered(point: string | null, send: () => Promise<Response>): Promise<Response> {
-  const mode = point ? armed.get(point) : undefined;
-  if (!point || !mode) return send();
+async function steered(point: string | null, send: () => Promise<Response>, text = ""): Promise<Response> {
+  const arming = point ? armed.get(point) : undefined;
+  if (!point || !arming || (arming.match !== undefined && !text.includes(arming.match))) return send();
+  const mode = arming.mode;
   // "fail500-all" stays armed (every such request is refused, as in a lasting fault) until the point is armed "off".
   if (mode !== "fail500-all") armed.delete(point);
   // The stored call whose reply is lost is followed by a refused one (review of 40bc4882e, N7).
-  if (mode === "lose-then-fail500") armed.set(point, "fail500");
+  if (mode === "lose-then-fail500") armed.set(point, { mode: "fail500", match: arming.match });
   if (mode === "hold") {
     const released = new Promise<void>((resolve) => held.set(point, resolve));
     await say({ at: point });
@@ -163,7 +166,8 @@ const gatewayFetch: typeof fetch = async (input, init) => {
       message: "Could not find the function public.notification_insert_unless_duplicate in the schema cache",
     }), { status: 404, headers: { "content-type": "application/json" } });
   }
-  return steered(pointOf(method, url.pathname, typeof init?.body === "string" ? init.body : "", url.search), () => fetch(url, { ...init, redirect: "error" }));
+  const body = typeof init?.body === "string" ? init.body : "";
+  return steered(pointOf(method, url.pathname, body, url.search), () => fetch(url, { ...init, redirect: "error" }), `${decodeURIComponent(url.search)} ${body}`);
 };
 
 // The service client's own readiness check, as lib/supabase.ts installs it: a
