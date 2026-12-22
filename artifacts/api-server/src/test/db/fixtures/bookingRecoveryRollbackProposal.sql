@@ -8,8 +8,13 @@
 -- It does not touch the paired rehearsal (bookingPairedExpiryRehearsal.sql) or the capture rehearsal
 -- (bookingCaptureRehearsal.sql). Those have their own owners and need their own rollback.
 --
--- Run it in ONE transaction (psql -1, or the applier's own). Every refusal below then leaves the
--- database exactly as it was.
+-- Order with the paired layer: the co-host rule removed here calls trail_stop_pair, so the paired
+-- layer is installed before the forward change and removed only AFTER this rollback. This script does
+-- not check for it.
+--
+-- It is its own transaction: every refusal below leaves the database exactly as it was, also when the
+-- file is fed to plain psql. It waits at most ten seconds for its locks. A lock timeout or a deadlock
+-- with normal traffic means nothing was changed: run it again.
 --
 -- Before running it:
 --   * Stop the Roam coordinator workers and wait 30 seconds, the length of a lease. A job a worker
@@ -29,6 +34,9 @@
 --     are removed they are applied one last time (step 1): every queued standalone Roam job is closed
 --     for review, because its original enqueue time cannot be carried across the rollback, and every
 --     standalone Buddy hold whose ten minutes have passed is released.
+
+BEGIN;
+SET LOCAL lock_timeout='10s';
 
 -- Writers wait here; the checks below then see a still picture.
 LOCK TABLE public.roam_occurrences, public.roam_trip_coordinators, public.roam_core_jobs, public.roam_coord_operations,
@@ -107,3 +115,5 @@ DROP TRIGGER rab_retire_cancelled_holds ON public.rent_buddy_bookings;
 DROP FUNCTION public.rab_retire_cancelled_holds();
 DROP TRIGGER rab_retire_coordinator_holds ON public.rab_source_contracts;
 DROP FUNCTION public.rab_retire_coordinator_holds();
+
+COMMIT;

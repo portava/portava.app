@@ -172,3 +172,15 @@ the four co-host cases for admitted and unsent parties are in Codex's Roam suite
 - No registry, census or pin was updated; that is Codex's.
 - The exact deadline instant cannot be produced with the database clock. The tests set the deadline to
   the current instant and call afterwards, which exercises "at or after".
+
+## Changes after the independent review
+
+- The rollback is now its own transaction. Fed to plain `psql`, which goes on after an error, a
+  refusal used to be followed by the removal of the functions. It now stops everything (tested).
+- It waits at most ten seconds for its locks. Under normal traffic it can meet a deadlock or the
+  timeout; nothing is changed then, and it is run again.
+- Order with the paired layer: the co-host rule calls `trail_stop_pair`, so the paired layer is
+  installed before the forward change and removed only after this rollback. The script does not check
+  for it.
+- The review's PostgreSQL 16 runs (16.15, local): the rollback suite 8 of 8, the edge tests 12 of 12,
+  the regression tests 7 of 7.
