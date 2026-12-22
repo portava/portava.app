@@ -6135,6 +6135,14 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     for (const state of ["full", "waitlist"]) assert.deepEqual(await outcome("event_waitlist_offer", state), ["sent", null, 1, 2, EVENT], state);
     for (const state of ["postponed", "completed", "draft"]) assert.deepEqual(await outcome("event_waitlist_offer", state), ["failed", EVENT_NO_LONGER_STANDS, 0, 1, EVENT], state);
     assert.deepEqual(await outcome("event_updated", "postponed"), ["sent", null, 1, 2, EVENT], "the other event pushes are as before");
+    // D33-9: nor once the event has started.
+    const { offerEventStands } = await import("../lib/pushRetrySafety.js");
+    const at = Date.parse(QUEUED_AT);
+    assert.deepEqual([
+      offerEventStands({ state: "open", starts_at: null }, at), offerEventStands({ state: "open", starts_at: new Date(at + 60_000).toISOString() }, at),
+      offerEventStands({ state: "open", starts_at: new Date(at - 60_000).toISOString() }, at), offerEventStands({ state: "open", starts_at: "not a time" }, at),
+      offerEventStands({ state: "cancelled", starts_at: null }, at), offerEventStands({ state: "draft" }, at), offerEventStands({ state: "completed" }, at), offerEventStands(null, at),
+    ], [true, true, false, false, false, false, false, false]);
     // D33-5: the offer push now names its category and event type; neither changes how long it lives.
     const { pushLifetimeMs } = await import("../lib/pushRetryQueue.js");
     const { OFFER_PUSH_ABOUT } = await import("../lib/eventOfferPush.js");

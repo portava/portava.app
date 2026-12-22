@@ -693,8 +693,14 @@ than before.
   in-app notice stands.
 - Unreadable device registry: the offer push sends nothing (its owner check
   reads the same table); the withdrawal push sends nothing either, and its
-  claim is spent (D33-7, unchanged). An unreadable profile alone still leaves
-  the registered phones for the offer push.
+  claim is spent (D33-7, unchanged). With profiles unreadable the offer push
+  is normally not sent either: its owner check reads profiles and the device
+  registry together.
+- D33-9: the offer push is not sent, and its retry ends, unless the event is
+  open, full or on waitlist and has not started. This stops the push only.
+  The sweeper still makes the offer and writes the in-app notice for such an
+  event; that is the waitlist's own rule (who is offered a seat) and is
+  reported to Codex, not changed here.
 - D33-3, D33-8: a retry of the offer push ends unless the event is open, full
   or on waitlist and the recipient's offer still runs. An unreadable row
   keeps the retry queued. Limit: an offer that was withdrawn and made again

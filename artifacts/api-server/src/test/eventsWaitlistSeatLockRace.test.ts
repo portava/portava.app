@@ -740,6 +740,18 @@ describe("the sweeper pushes the offer it makes (47-item check, D33-4)", () => {
   }
 });
 
+describe("the sweeper's offer is not announced on the phone for an event that takes nobody or has started (D33-9)", () => {
+  // The offer itself and its in-app notice are the waitlist's rule and are not asserted here: only that no push goes out.
+  for (const present of [false, true]) for (const [what, set] of [["cancelled", `state = 'cancelled'`], ["completed", `state = 'completed'`], ["draft", `state = 'draft'`], ["open, started an hour ago", `starts_at = now() - interval '1 hour'`]] as const) {
+    it(`${present ? "PRESENT" : "ABSENT"}, ${what}: no push`, async () => {
+      const d = current = sweepable(await world({ present, queue: [[W4, 1, LAPSED], [W1, 2, null]] }));
+      await d.db.exec(`UPDATE public.events SET ${set} WHERE id = '${EV}';`);
+      await sweepWith(d.client);
+      assert.deepEqual(pushes, []);
+    });
+  }
+});
+
 describe("sweeper lock lane — a route's offer and the sweeper's, for the same lapsed seat: one offer", () => {
   // max 2, going [A1]: one seat, held by W4's offer, which has LAPSED. W1, W2 queued; W3 queued and leaves (DELETE /waitlist
   // syncs, and the sync's catch-up offers the seat: W4's lapsed offer is not live). The sweeper then expires W4.

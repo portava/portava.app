@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "./logger.js";
-import { everyPushAddressOf } from "./pushRetrySafety.js";
+import { everyPushAddressOf, offerEventStands } from "./pushRetrySafety.js";
 import { registeredTokenOwners } from "./pushRetryQueue.js";
 import { sendPushWithRetry } from "./pushWithRetry.js";
 
@@ -25,8 +25,17 @@ type Log = { warn: (obj: unknown, msg?: string) => void };
 /** Returns the number of messages handed to the provider. */
 export async function pushWaitlistOffer(db: SupabaseClient, eventId: string, userId: string, log: Log = logger): Promise<number> {
   try {
+    // D33-9: the sweeper offers a freed seat without looking at the event, so an offer can be made for an event that is
+    // cancelled, not open any more, or already started. Nothing is announced on the phone for those. Unreadable: no push.
+    const event = await db.from("events").select("state, starts_at").eq("id", eventId).maybeSingle();
+    if (event.error) { log.warn({ err: event.error, eventId, userId }, "waitlist promotion: the event could not be read — the offer stands, its push was not sent"); return 0; }
+    if (!offerEventStands(event.data as { state?: unknown; starts_at?: unknown } | null, Date.now())) {
+      log.warn({ eventId, userId, state: (event.data as { state?: unknown } | null)?.state ?? null }, "waitlist promotion: the event takes nobody any more or has started — no offer push");
+      return 0;
+    }
     const { data: profile, error: profileErr } = await db.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle();
-    if (profileErr) log.warn({ err: profileErr, eventId, userId }, "waitlist promotion: push token unreadable — the offer stands; only phones in the device registry are pushed");
+    // (The owner check below reads profiles as well, so with profiles unreadable it usually fails too and nothing is pushed.)
+    if (profileErr) log.warn({ err: profileErr, eventId, userId }, "waitlist promotion: push token unreadable — the offer stands; its push needs the device registry and the owner check");
     // Every phone of theirs, not only the last one to register (D33-2).
     const found = await everyPushAddressOf(db, userId, (profile as { expo_push_token?: unknown } | null)?.expo_push_token);
     if (!found.length) return 0;
