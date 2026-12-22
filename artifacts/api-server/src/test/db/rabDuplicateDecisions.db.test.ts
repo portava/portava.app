@@ -309,6 +309,18 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     assert.deepEqual(await said(going.id, o.payment), [409, "replacement_not_whole"], "Stripe has not finished that refund");
   });
 
+  // Whether money that was repaid another way may count, and on what proof, is not decided yet. Until then nobody is paid twice, and nobody is paid.
+  it("the refund of a payment too many bounced and it was repaid by bank transfer: no decision is possible, the text says so, and the booking stays held", async () => {
+    const b = await earned("bank_transfer"), late = await again(b);
+    await refunded(b, late.id);
+    await givenUp(await bounced(late.id), 4400);
+    const answers = [];
+    for (const [paymentId, replacesId] of [[late.id, null], [b.payment, null], [late.id, b.payment], [b.payment, late.id]] as const) answers.push(await decide(paymentId, replacesId));
+    assert.deepEqual(answers.map((r) => [r.httpStatus, r.body["error"]]), [[409, "money_not_back"], [409, all ? "replacement_required" : "money_not_back"], [409, "replacement_not_whole"], [409, "money_not_back"]]);
+    assert.match(String(answers[0]!.body["message"]), /do not repay it again/);
+    assert.deepEqual([await waits(b), (await written(b)).length, await planning(2, b.payment, late.id)], [true, 0, [TWICE, TWICE]]);
+  });
+
   it("nobody decides about a booking of their own, also not as one of Finance", async () => {
     const b = await earned("own_booking"), late = await again(b);
     await refunded(b, late.id);
