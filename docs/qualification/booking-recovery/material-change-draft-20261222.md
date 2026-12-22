@@ -55,12 +55,12 @@ Revised after Finance read the first version (section 8).
 
 | Object | What it holds or does |
 | --- | --- |
-| `rab_material_changes` | one window per booking at a time: who is answerable (Buddy, platform, traveller), original and revised price, one deadline, the outcome, the cause, the refund basis and reason |
+| `rab_material_changes` | one window per booking at a time: whose window it is (Buddy, platform, traveller), original and revised price, one deadline, the outcome, the cause, the refund basis and reason |
 | `rab_material_change_steps` | every change made in a window, in order, each under a key stored once |
 | `rab_material_change_open` | records a change. Opens a window, or adds to the open one without moving its deadline, or records a lower price at once |
 | `rab_material_change_answer` | the traveller accepts or declines. The answer names the change it answers, for an acceptance and for a decline. If that change is decided already, its stored outcome is returned and whatever window is open now is left alone. At or after the deadline the answer is too late. An acceptance also names the step the traveller saw; if the terms moved since, it is refused (`terms_changed`) |
 | `rab_material_change_expire_due(limit)` | the sweep: closes every window that has run out, and every decline that could not cancel yet, at most `limit` a pass (200 unless told), and returns how many. It never waits for a booking that somebody else holds; that one is left for the next pass. A cancellation that another installed rule refuses leaves that window open, with the refusal noted on the record (`cancellation_refused`), and does not stop the others |
-| `rab_material_change_cancellation_check(booking, change, seen step)` | for the cancellation route to ask before it cancels: does a cancellation still mean what the traveller's screen said? Empty for yes; `terms_changed` when the window has changed hands since that step, or has ended without cancelling the booking. It only reads. Nothing calls it yet |
+| `rab_material_change_cancellation_check(booking, change, seen step)` | for the cancellation route to ask before it cancels: does a cancellation still mean what the traveller's screen said? Empty for yes; `terms_changed` when terms were first imposed after that step, when the window has ended without cancelling the booking, or when a handed-back window has passed its deadline and the screen showed the full basis. It only reads. Nothing calls it yet |
 | trigger `zz_rab_material_change_on_cancel` on `rent_buddy_bookings` | ends the open window when the traveller cancels the ordinary way. It writes these records only; it never changes the booking or refuses the cancellation. The one object the draft adds to an installed table |
 | the same trigger, for a cancellation by anybody else | taken up only when the imposed window had already run out: the record is then `expired` with a full basis, and says who ended the booking in `booking_status_after`. Before the deadline such a cancellation is left as it was (finding 9) |
 | trigger `zz_rab_material_change_no_show_gate` on `rent_buddy_bookings` | refuses a no-show report (`booking_no_show_blocked`) while an imposed change is open or has run out and is not cancelled yet. A request of the traveller's own does not stop a report |
@@ -71,7 +71,7 @@ Revised after Finance read the first version (section 8).
 | trigger `zz_rab_material_change_price_gate` on `rent_buddy_bookings` | refuses a change of `total_usd` or `reviewed_total_minor` written in place onto a confirmed, scheduled or begun booking that has a reviewed total (`booking_price_change_unrecorded`). A booking from the quote path is fixed by the installed rule already; this covers the one that is not. A booking not yet agreed, and one without a reviewed total, are not touched |
 | `rab_material_change_price_in_force` | the agreed price in force for a booking: the last one applied or accepted here, and before any the booking's own total (`total_usd`, in minor units) where it has a reviewed total. Not the reviewed total itself: until the Buddy accepts, the price can still move, and only the booking's total moves with it. What a first payment has to be compared with. Says nothing about what was paid |
 | trigger `zz_rab_material_change_addon_gate` on `rent_buddy_booking_addons` | refuses a priced add-on on the bookings the price rule covers, before it is stored (`booking_price_change_unrecorded`). An add-on without a price is not touched |
-| `rab_material_change_refund_basis` | what the payment owners read, one row per decided change: outcome, cause, who was answerable, `full` / `difference` / `original_policy` / `none`, the price agreed before and the two differences from it, who answered and who agreed. Added: `price_role` (`latest_price` or `superseded`, for a decision that changed the price), `replaced_by`, the price first agreed, the caller's reference, and `price_set_by`: who made the step that set the window's final price. `agreed_by` is the Buddy's user who agreed to that price, at that step or a later one at the same price. The differences are of agreed prices: an agreed higher price may not have been paid |
+| `rab_material_change_refund_basis` | what the payment owners read, one row per decided change: outcome, cause, whose window it was (`initiator`; for a cancelled booking the answerable party is in `refund_reason`, not there), `full` / `difference` / `original_policy` / `none`, the price agreed before and the two differences from it, who answered and who agreed. Added: `price_role` (`latest_price` or `superseded`, for a decision that changed the price), `replaced_by`, the price first agreed, the caller's reference, and `price_set_by`: who made the step that set the window's final price. `agreed_by` is the Buddy's user who agreed to that price, at that step or a later one at the same price. The differences are of agreed prices: an agreed higher price may not have been paid |
 | `rab_material_change_price_state` | one row per booking: the price first agreed, the price agreed last and the decision that set it, a proposed price with its step and deadline, and how many price decisions were superseded. Nothing in it says what was paid |
 | Finance link: `rab_material_change_payment_state` | for each price decision a payment status derived from Finance's answer: `superseded`, `cancelled`, `pending`, `refund_due`, `settled`, or `unknown` when Finance has no answer, holds it, or answered for another decision. Finance's figure is repeated as it came |
 
@@ -328,7 +328,10 @@ Added with the price rules of decision 6:
 41. **How long the full refund is kept.** The draft keeps it until that window ends: by an answer, by
     its deadline, or because the terms are back at the ones in force. After that the booking stands
     on its original terms and a cancellation follows its original policy. Whether it should last
-    longer is not decided.
+    longer is not decided. Two cases decide it. First: the traveller asks for 60, the Buddy sets 65
+    and then goes back to 40, the price in force; the window ends at once, so the Buddy alone ends
+    the traveller's full refund. Second: after a hand-back the traveller declines and does not
+    cancel; the window ends as restored, and a cancellation after it follows the original policy.
 
 42. **Coordinated bookings and Trail stops.** A booking a coordinator confirmed has a standing
     operation with the amount its payer attested (4218, 4232). The payment owners refuse to collect
@@ -529,3 +532,11 @@ After the payments review, two price rules:
 | --- | --- |
 | A coordinated booking attested and paid at 40 took an accepted increase to 45. The payment side refused the extra 5, and the service could not start | the increase is refused when it is recorded, and again at the acceptance for a booking that became coordinated meanwhile |
 | A price cut after payment on a booking that is a stop of a Trail was applied at once, and its refund unfunded the Trail | every other price is refused on a Trail's stop |
+
+After the review of that commit, three low points:
+
+| Fault | Now |
+| --- | --- |
+| Between the deadline of a handed-back window and the sweep, the route check still approved a screen that showed the full basis, while the cancellation already followed the original policy | the check answers `terms_changed` there |
+| After a hand-back a no-show could be reported before the deadline, which takes the traveller's cancellation away | refused until that deadline, at the report and at the booking |
+| The state did not say that terms had been imposed or whose they were | `imposed_from_step` and `handed_back_from` are returned for an open window |

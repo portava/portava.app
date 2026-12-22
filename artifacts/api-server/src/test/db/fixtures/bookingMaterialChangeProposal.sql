@@ -192,6 +192,10 @@ CREATE FUNCTION public.rab_material_change_state(p_change uuid) RETURNS jsonb
    'steps',(SELECT count(*) FROM public.rab_material_change_steps s WHERE s.change_id=c.id))
    ||CASE WHEN c.outcome='open' AND c.cancellation_refused IS NOT NULL THEN jsonb_build_object('cancellation_refused',c.cancellation_refused) ELSE '{}'::jsonb END
    ||CASE WHEN c.outcome='open' AND c.decline_pending_at IS NOT NULL THEN jsonb_build_object('decline_pending',true) ELSE '{}'::jsonb END
+   -- For the screen: terms were imposed from this step, and whose imposed terms were taken back. While the
+   -- window is open and before its deadline, the traveller's cancellation then has a full basis.
+   ||CASE WHEN c.outcome='open' AND c.imposed_from_step IS NOT NULL THEN jsonb_build_object('imposed_from_step',c.imposed_from_step) ELSE '{}'::jsonb END
+   ||CASE WHEN c.outcome='open' AND c.handed_back_from IS NOT NULL THEN jsonb_build_object('handed_back_from',c.handed_back_from) ELSE '{}'::jsonb END
  FROM public.rab_material_changes c WHERE c.id=p_change
 $state$;
 REVOKE ALL ON FUNCTION public.rab_material_change_state(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -316,13 +320,17 @@ CREATE TRIGGER zz_rab_material_change_on_cancel AFTER UPDATE OF status ON public
 -- showed no change). Empty: yes. terms_changed: terms were first imposed after that step, so the
 -- cancellation has a full basis the screen did not show, or the window has ended without cancelling
 -- the booking, so a full basis the screen showed is gone. A hand-back changes nothing here: the
--- full basis stays until the window ends. It reads only, and it
+-- full basis stays until the window ends. A handed-back window ends at its deadline, whether the
+-- sweep has found it or not: from then on a screen that showed the full basis is out of date too.
+-- It reads only, and it
 -- is not one transaction with the cancellation: a step can still land between the two. The cancel
 -- trigger above keeps the record honest for that case; it cannot keep the booking.
 CREATE FUNCTION public.rab_material_change_cancellation_check(p_booking uuid,p_change uuid,p_seen_step integer) RETURNS text
- LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $check$
+ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $check$
  SELECT CASE WHEN p_change IS NULL THEN NULL
    WHEN m.id IS NULL THEN 'no_such_change'
+   WHEN m.outcome='open' AND m.initiator='traveller' AND m.handed_back_from IS NOT NULL AND m.deadline<=clock_timestamp()
+     THEN CASE WHEN coalesce(p_seen_step,0)>=m.imposed_from_step THEN 'terms_changed' END
    WHEN m.outcome='open' AND (m.imposed_from_step IS NULL OR coalesce(p_seen_step,0)>=m.imposed_from_step) THEN NULL
    WHEN m.outcome IN ('declined','expired') THEN NULL
    ELSE 'terms_changed' END
@@ -333,11 +341,14 @@ $check$;
 -- cancelled yet. The deadline is capped by the start, so before it nobody can have failed to appear,
 -- and after it the booking is to be cancelled with a full basis: a report in between would turn that
 -- into a dispute against the traveller, by the party answerable for the change. The start is refused
--- in the same state (below). A request of the traveller's own does not stop a report.
+-- in the same state (below). A request of the traveller's own does not stop a report, unless terms
+-- were imposed in it and taken back: until its deadline the traveller can still cancel with a full
+-- basis, and a report before that would take the cancellation away.
 CREATE FUNCTION public.rab_material_change_no_show_gate() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $noshow$
 BEGIN
- IF EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=NEW.id AND m.outcome='open' AND m.initiator<>'traveller')
+ IF EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=NEW.id AND m.outcome='open'
+     AND (m.initiator<>'traveller' OR (m.handed_back_from IS NOT NULL AND clock_timestamp()<m.deadline)))
  THEN RAISE EXCEPTION 'booking_no_show_blocked' USING DETAIL='reconfirmation_open'; END IF;
  RETURN NEW;
 END $noshow$;
@@ -354,7 +365,8 @@ CREATE FUNCTION public.rab_material_change_no_show_report_gate() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $report$
 BEGIN
  IF EXISTS (SELECT FROM public.rab_material_changes m JOIN public.rent_buddy_bookings b ON b.id=m.booking_id
-     WHERE m.booking_id=NEW.booking_id AND m.outcome='open' AND m.initiator<>'traveller' AND b.status IN ('confirmed','scheduled'))
+     WHERE m.booking_id=NEW.booking_id AND m.outcome='open' AND b.status IN ('confirmed','scheduled')
+       AND (m.initiator<>'traveller' OR (m.handed_back_from IS NOT NULL AND clock_timestamp()<m.deadline)))
  THEN RAISE EXCEPTION 'booking_no_show_blocked' USING DETAIL='reconfirmation_open'; END IF;
  RETURN NEW;
 END $report$;
@@ -702,8 +714,10 @@ GRANT EXECUTE ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boole
 -- An accepted change of other terms at the same price is not a price decision and replaces none.
 -- booking_original_minor is the price first agreed; change_reference the caller's reference of the
 -- last step.
--- A window can hold several steps by different parties. initiator says who is answerable for the
--- window. price_set_by says who made the step that set its final price, and agreed_by is the Buddy's
+-- A window can hold several steps by different parties. initiator says whose window it was when it
+-- ended. For a cancelled booking (declined, expired) the answerable party is in refund_reason, not
+-- in initiator: a window whose imposed terms were taken back ends as the traveller's, and its
+-- cancellation still has the imposing party as its reason. price_set_by says who made the step that set its final price, and agreed_by is the Buddy's
 -- user who agreed to that price, at that step or a later one at the same price. So a price the Buddy
 -- set in a window that the platform opened is shown as the Buddy's.
 -- decrease_minor and increase_minor are differences of agreed prices. They are not amounts to refund
