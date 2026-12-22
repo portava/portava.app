@@ -5,7 +5,8 @@
  * permitted local processor it asks nothing. Each payment has its own time limit, and the reason why
  * one was not released is logged. `waiting` counts all that are left, since when the oldest waits.
  *
- * Then it reads again what still waits for its outcome, so that a hold that ran out is noticed.
+ * Then it reads again what still waits for its outcome, so that a hold that ran out is noticed, and sends a refund
+ * again that was asked for and never answered.
  *
  * Afterwards it tells whoever was not told that their started payment outlived the trip or their place
  * on it, and what became of a shared fare (trailPaymentNotice.ts). Afterwards, so that a payment it has
@@ -14,7 +15,7 @@
 import { logger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
 import { tellFareNews, tellMissedPayers } from "../domain/trips/policies/trailPaymentNotice.js";
-import { readWaitingPayments, releaseDueHolds, type TrailFareOwners } from "../services/payments/trailFareAuthority.js";
+import { readWaitingPayments, releaseDueHolds, resendDueRefunds, type TrailFareOwners } from "../services/payments/trailFareAuthority.js";
 
 const INTERVAL_MS = 60_000;
 const state = { lastAttemptAt: null as string | null, lastSuccessAt: null as string | null, consecutiveFailures: 0, waiting: 0, waitingSince: null as string | null };
@@ -27,6 +28,7 @@ export async function runTrailFareReleaseTick(owners: TrailFareOwners | undefine
     const run = await releaseDueHolds(owners, { unfinished: said("Trail payment hold not released yet") });
     state.waiting = run.waiting; state.waitingSince = run.since;
     await readWaitingPayments(owners, { unfinished: said("Trail payment not read again yet") });
+    await resendDueRefunds(owners, { unfinished: said("Trail payment refund not answered yet") });
     state.lastSuccessAt = new Date().toISOString();
     state.consecutiveFailures = 0;
     if (run.tried) logger.info(run, run.released ? "Trail payment holds released" : "Trail payment holds tried, none released");

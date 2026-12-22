@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, mock, test } from 'node:test';
 import { executeAccountDeletion } from '../services/accountDeletion/AccountDeletionService.js';
 import { keyInAddress, leavesItsFolder, otherNamesOf, otherReadings, purgePathOf, restoredRecordOf, type PurgePath } from '../lib/media/purgePaths.js';
-import { eraseAccountMedia, FOREIGN_MEDIA_FILE, MORE_MEDIA_RECORDS, removalAccepts } from '../services/accountDeletion/accountMediaDeletion.js'; import { addUnwritten, fileTargets, unwrittenFiles, whoseFile } from '../services/accountDeletion/accountFiles.js';
+import { eraseAccountMedia, FOREIGN_MEDIA_FILE, MORE_MEDIA_RECORDS, removalAccepts } from '../services/accountDeletion/accountMediaDeletion.js'; import { addUnwritten, fileTargets, namesWithin, unwrittenFiles, whoseFile } from '../services/accountDeletion/accountFiles.js';
 import { erasureHoldRefusal, readErasureHolds } from '../services/accountDeletion/erasureHolds.js';
 import { accountMediaFixture, accountId, otherId, assetId, receiptId, source, translation, dubbing, type Operation, type Row } from './helpers/accountMediaDeletionFixture.js';
 import { awaitLoggerTransportReady } from './helpers/loggerTransportReady.js'; import { storedKey } from './helpers/storageAddress.js';
@@ -484,8 +484,16 @@ const shownAs = (storage_path: string, user_id = accountId, id = assetId) => ({ 
 const gone = (fixture: ReturnType<typeof accountMediaFixture>) => [...new Set(fixture.operations.filter(operation => operation.action === 'remove').flatMap(operation => operation.paths!))].sort();
 test('an account with very many files is worked through as well', async () => {
   const targets = fileTargets(), count = 150_000; for (let n = 0; n < count; n++) targets.push({ bucket: 'post-media', path: `${accountId}/${1_700_000_000_000 + n}.jpg` });
-  assert.deepEqual([await addUnwritten(accountMediaFixture().client, accountId, targets), targets.length, new Set(targets.map(({ path }) => path)).size, targets.unclear], [0, 3 * count, 3 * count, 0]);
+  assert.deepEqual([await addUnwritten(accountMediaFixture().client, accountId, targets), targets.length, new Set(targets.map(({ path }) => path)).size, targets.unclear], [[], 3 * count, 3 * count, []]);
 });
+const keptNames = (fixture: ReturnType<typeof accountMediaFixture>) => [...new Set((fixture.rows.account_deletion_files_unconfirmed ?? []).map(({ bucket, path }) => `${bucket}/${path}`))].sort();
+/** It stopped before any row that names a file went, and it left no lasting mark. */
+function assertStoppedNamed(fixture: ReturnType<typeof accountMediaFixture>, outcome: Awaited<ReturnType<typeof execute>>, subject: string) {
+  assert.deepEqual([outcome.ok, outcome.steps.find(step => step.step === 'confirm_file_names')], [false, { step: 'confirm_file_names', ok: false, error: `file_names_unread:${subject}` }]);
+  assert.match(erasureHoldRefusal(outcome)!, new RegExp(`could be read: ${subject}\\.`));
+  const request = fixture.rows.user_deletion_requests![0]!; assert.deepEqual([request.status, fixture.state.authDeleted], ['failed', []]); assert.doesNotMatch(String(request.worker_version), /\+/);
+  assert.deepEqual(fixture.operations.filter(({ table, action }) => action === 'delete' && !['media_assets', 'shared_moment_contributions'].includes(table)).map(({ table }) => table), [], 'no row went');
+}
 test('a file that only a post names goes under every name, with its copies', async () => {
   const fixture = accountMediaFixture({ post_media: [shownAs(`${upload}.jpg?v=2`)] }), outcome = await execute(fixture);
   assert.deepEqual([outcome.ok, outcome.warnings, gone(fixture)], [true, [], [`${upload}.feed.jpg`, `${upload}.jpg`, `${upload}.jpg?v=2`, `${upload}.thumb.jpg`]]);
@@ -501,18 +509,73 @@ test('a file that a post of theirs names only in a roundabout way is kept when s
     const { shown, media_assets = [] } = rows, fixture = accountMediaFixture({ media_assets, post_media: [shownAs(`${upload}.jpg?v=2`), ...(shown ? [shownAs(shown, otherId, receiptId)] : [])] }), outcome = await execute(fixture);
     assert.deepEqual([outcome.ok, outcome.steps.find(step => !step.ok)], [true, { step: 'collect_renamed_paths', ok: false, error: '1 of them belong to a row of somebody else' }], what);
     assert.deepEqual([gone(fixture), outcome.warnings.filter(text => /may remain in storage/.test(text)).length], [all.filter(path => path !== kept), 1], what);
-    assert.match(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+storage-unconfirmed$/);
+    assert.match(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+storage-unconfirmed$/); assert.deepEqual(keptNames(fixture), [`post-media/${kept}`], 'an administrator can look for it');
   }
   for (const reply of [{ data: null, error: new Error('synthetic outage') }, { data: null, error: null }]) for (let nth = 1; nth <= 5; nth++) {
     const fixture = whoElse(accountMediaFixture({ post_media: [shownAs(`${upload}.jpg?v=2`), shownAs(`${upload}.mov`, accountId, receiptId)] }), call => (call === nth ? reply : undefined)), outcome = await execute(fixture);
-    assert.deepEqual([outcome.ok, outcome.steps.find(step => !step.ok)], [true, { step: 'collect_renamed_paths', ok: false, error: 'who else names them could not be read' }]);
+    assert.deepEqual([outcome.ok, outcome.steps.find(step => !step.ok)], [false, { step: 'collect_renamed_paths', ok: false, error: 'who else names them could not be read' }]);
     assert.deepEqual(gone(fixture), [`${upload}.feed.jpg`, `${upload}.jpg?v=2`, `${upload}.mov`, `${upload}.mov.poster.jpg`, `${upload}.thumb.jpg`], 'only what their own rows give, and what the upload put beside it');
-    assert.match(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+storage-unconfirmed$/);
+    assertStoppedNamed(fixture, outcome, 'files under another name'); assert.equal((await execute(fixture)).ok, true);
+    assert.ok(gone(fixture).includes(`${upload}.jpg`), 'the rows were still there, so the next attempt finds it'); assert.doesNotMatch(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+/);
   }
 });
 test('a post whose file Storage would read as a step out of the folder marks the receipt, and takes nothing there', async () => {
   const given = `${accountId}/%252e%252e/${otherId}/1.jpg`, fixture = accountMediaFixture({ post_media: [shownAs(given)] }), outcome = await execute(fixture);
   assert.deepEqual([outcome.ok, gone(fixture), outcome.steps.find(step => !step.ok)!.step], [true, [given], 'collect_unclear_paths']);
+  assert.deepEqual(keptNames(fixture), [`post-media/${accountId}/%2e%2e/${otherId}/1.jpg`]);
+});
+// Everything of theirs that can name a file, and every read of it. Which reads there are is
+// learned from a run in which none fails, so a new list of files is tried here as well.
+const everyList = () => { const by = { user_id: accountId, author_id: accountId, owner_id: accountId, sender_id: accountId, submitted_by: accountId, reviewer_id: accountId, uploader_id: accountId, host_id: accountId, appellant_id: accountId, actor_user_id: accountId, actor_id: accountId, id: assetId };
+  const file = (n: number) => `post-media/${accountId}/170000000020${n}.jpg`;
+  return accountMediaFixture({ profiles: [{ id: accountId, account_status: 'active', avatar_url: `profile-media/avatars/${accountId}/9.jpg` }], post_media: [shownAs(`${upload}.jpg?v=2`), { ...shownAs(`_recovered/${otherId}/${receiptId}/original.jpg`), id: receiptId }], posts: [{ ...by, media_urls: [file(0)] }], stories: [{ ...by, media_url: file(1) }], messages: [{ ...by, media_url: file(2), msg_type: 'gif', body: file(3) }],
+    hidden_gems: [{ ...by, image_url: file(4) }], reviews: [{ ...by, photos: [file(5)] }], highlights: [{ ...by, media_url: file(6) }], collections: [{ ...by, cover_url: file(7) }], appeals: [{ ...by, evidence_url: file(8) }] }); };
+const named = (fixture: ReturnType<typeof accountMediaFixture>) => Object.fromEntries(['post_media', 'posts', 'stories', 'messages', 'hidden_gems', 'reviews', 'highlights', 'collections', 'appeals'].map(table => [table, structuredClone(fixture.rows[table])]));
+test('whichever read fails before the rows go, no row that names a file goes, and the next attempt finishes with every file', async () => {
+  const clean = everyList(), done = await execute(clean), files = gone(clean); assert.deepEqual([done.ok, done.warnings], [true, []], JSON.stringify(done.steps.filter(step => !step.ok)));
+  assert.ok(Array.from({ length: 9 }, (_, n) => `${accountId}/170000000020${n}.jpg`).every(path => files.includes(path)) && files.includes(`avatars/${accountId}/9.jpg`), files.join(' '));
+  const from = clean.operations.findIndex(({ table }) => table === 'claim_account_permanent_deletion'), to = clean.operations.findIndex(({ action }) => action === 'remove'), reads = clean.operations.slice(from, to).filter(({ action }) => action === 'select').length;
+  assert.ok(reads > 25, `${reads} reads`); const stops = new Set<string>();
+  for (const reply of [{ data: null, error: new Error('synthetic outage') }, { data: null, error: null }]) for (let nth = 1; nth <= reads; nth++) {
+    const fixture = everyList(), before = named(fixture); let claimed = false, seen = 0, failed = '';
+    fixture.state.before = operation => { claimed ||= operation.table === 'claim_account_permanent_deletion'; if (!claimed || operation.action !== 'select' || ++seen !== nth) return undefined; failed = `${operation.table}: ${operation.columns}`; return reply; };
+    const outcome = await execute(fixture), told = `read ${nth}, ${failed}, ${reply.error ? 'an error' : 'no answer'}`;
+    // It may go on only where the read had nothing to do with a file.
+    if (outcome.ok) { assert.deepEqual([gone(fixture), keptNames(fixture)], [files, []], `${told}: went on without a file`); continue; }
+    stops.add(outcome.steps.at(-1)!.step); assert.deepEqual([named(fixture), fixture.state.authDeleted, fixture.rows.user_deletion_requests![0]!.status], [before, [], 'failed'], told);
+    assert.doesNotMatch(String(fixture.rows.user_deletion_requests![0]!.worker_version), /storage-unconfirmed/, told);
+    fixture.state.before = () => undefined; assert.equal((await execute(fixture)).ok, true, told); assert.deepEqual([gone(fixture), keptNames(fixture)], [files, []], told);
+  }
+  assert.ok(stops.has('confirm_file_names'), [...stops].join());
+});
+test('a file whose name cannot be kept stops the deletion, and the next attempt keeps it', async () => {
+  const theirs = () => accountMediaFixture({ media_assets: [{ ...source(otherId, otherId), storage_path: `${upload}.jpg`, thumbnail_path: null }], post_media: [shownAs(`${upload}.jpg?v=2`)] }), row = [shownAs(`${upload}.jpg?v=2`)];
+  for (const how of ['refused', 'lost']) {
+    const fixture = theirs(), broken = { data: null, error: new Error('synthetic outage') };
+    if (how === 'refused') fixture.state.before = operation => (operation.table === 'account_deletion_files_unconfirmed' && operation.action === 'upsert' ? broken : undefined);
+    else fixture.state.after = (operation, reply) => (operation.table === 'account_deletion_files_unconfirmed' && operation.action === 'upsert' ? broken : reply);
+    const outcome = await execute(fixture); assert.deepEqual([outcome.ok, outcome.steps.at(-1)!.step, outcome.steps.at(-1)!.ok], [false, 'record_storage_outcome', false], how);
+    assert.match(erasureHoldRefusal(outcome)!, /rows that name those files were kept/); assert.deepEqual([fixture.rows.post_media, fixture.state.authDeleted, fixture.rows.user_deletion_requests![0]!.status], [row, [], 'failed']);
+    assert.doesNotMatch(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+/, 'the rows still name it');
+    fixture.state.before = () => undefined; fixture.state.after = (_, reply) => reply; assert.equal((await execute(fixture)).ok, true);
+    assert.deepEqual([keptNames(fixture), fixture.state.authDeleted], [[`post-media/${upload}.jpg`], [accountId]]); assert.match(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+storage-unconfirmed$/);
+  }
+});
+test('a removal that never got an answer keeps the name of each file, and without a receipt it stops', async () => {
+  const silent = () => { const fixture = accountMediaFixture({ post_media: [shownAs(`${upload}.jpg`)] }), { from } = fixture.client.storage; fixture.client.storage.from = () => { throw new Error('synthetic outage'); }; return { fixture, mend: () => { fixture.client.storage.from = from; } }; };
+  const all = [`post-media/${upload}.feed.jpg`, `post-media/${upload}.jpg`, `post-media/${upload}.thumb.jpg`], { fixture } = silent(); assert.equal((await execute(fixture)).ok, true); assert.deepEqual(keptNames(fixture), all);
+  const bare = silent(), only = () => executeAccountDeletion(bare.fixture.client, accountId, { ...PERMANENT_DELETION_TEST_OPTIONS, contentOnly: true }), outcome = await only();
+  assert.deepEqual([outcome.ok, outcome.steps.at(-1), bare.fixture.rows.post_media], [false, { step: 'confirm_file_names', ok: false, error: '3 file(s) may be left, and there is no receipt to keep their names' }, [shownAs(`${upload}.jpg`)]]);
+  bare.mend(); assert.equal((await only()).ok, true); assert.deepEqual(gone(bare.fixture), all.map(name => name.replace('post-media/', '')));
+});
+test('a value that leads to no file is kept by its name alone, without a token and without the text around it', () => {
+  const file = `${accountId}/1.jpg`, kept = (value: string) => namesWithin(value, accountId).map(({ bucket, path }) => `${bucket} ${path}`);
+  for (const [value, names] of [
+    [`https://old.example/storage/v1/object/sign/post-media/${accountId}%2F1.jpg?token=SECRET#x`, [`post-media https://old.example/storage/v1/object/sign/post-media/${accountId}%2F1.jpg`]],
+    [`/api/media/file?path=post-media/${file}&token=SECRET&w=2`, [`post-media /api/media/file?path=post-media/${file}`]], [`//old.example/storage/v1/${file}?t=SECRET`, [`unknown //old.example/storage/v1/${file}`]],
+    [`PRIVATE WORDS (post-media/${file}) and "profile-media/${accountId}/2.jpg" MORE`, [`post-media post-media/${file}`, `profile-media profile-media/${accountId}/2.jpg`]],
+    [`PRIVATE post-media WORDS ${accountId} MORE`, [`unknown ${accountId}`]], [`${accountId}/a b.jpg`, [`unknown ${accountId}/a b.jpg`]], [`post-media/${accountId.toUpperCase()}%2Fa b.jpg?v=2`, [`post-media post-media/${accountId.toUpperCase()}%2Fa b.jpg?v=2`]],
+  ] as const) assert.deepEqual(kept(value), names, value);
 });
 // The list is asked for twice: before the claim, and again before the record changes.
 const listing = (answer: (call: number) => { data: unknown; error: unknown } | undefined, media = [source()]) => {
@@ -560,7 +623,7 @@ test('a restored file whose record belongs to another account is kept, and so is
   const fixture = accountMediaFixture({ media_assets: [theirs], post_media: [{ id: assetId, user_id: accountId, storage_bucket: 'post-media', storage_path: path }, { id: receiptId, user_id: accountId, storage_bucket: 'post-media', storage_path: path }] }), outcome = await execute(fixture);
   assert.ok(outcome.warnings.includes('1 restored file(s) named by their posts belong to the media record of another account and were kept — those objects may remain in storage'), JSON.stringify(outcome.warnings));
   assert.deepEqual([outcome.ok, fixture.rows.media_assets, fixture.operations.filter(operation => operation.action === 'remove')], [true, [theirs], []]);
-  assert.match(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+storage-unconfirmed$/);
+  assert.match(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+storage-unconfirmed$/); assert.deepEqual(keptNames(fixture), [`post-media/${path}`]);
 });
 test('every restored file is looked up, also when there are many', async () => {
   const id = (n: number) => `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`, path = (n: number) => `_recovered/${id(n)}/${receiptId}/original.jpg`;
@@ -574,8 +637,8 @@ test('a restored file whose record cannot be looked up marks the outcome', async
     const fixture = accountMediaFixture({ post_media: [{ id: assetId, user_id: accountId, storage_bucket: 'post-media', storage_path: path }] });
     fixture.state.before = operation => (operation.table === 'media_assets' && operation.columns === 'id' && operation.filters.some(([kind]) => kind === 'in') ? reply : undefined);
     const outcome = await execute(fixture);
-    assert.equal(outcome.steps.find(step => step.step === 'check_restored_files')!.ok, false);
+    assert.equal(outcome.steps.find(step => step.step === 'check_restored_files')!.ok, false); assertStoppedNamed(fixture, outcome, 'restored files');
     assert.ok(outcome.warnings.includes('Whose restored files some posts name could not be read — those objects may remain in storage'), JSON.stringify(outcome.warnings));
-    assert.match(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+storage-unconfirmed$/);
+    fixture.state.before = () => undefined; assert.equal((await execute(fixture)).ok, true); assert.doesNotMatch(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+/);
   }
 });

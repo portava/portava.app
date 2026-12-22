@@ -20,7 +20,7 @@ import fc from "fast-check";
 
 import { persistentPaymentProcessor, type PersistentPaymentProcessor } from "../helpers/persistentPaymentProcessor.ts";
 import { HAVE_DB } from "./localDb.ts";
-import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
+import { paidChangeWorld, removeDeletionDependency, WorkerGone, type World } from "./paidChangeWorld.ts";
 import { approvedPayment, BEING_TAKEN, DOORS, heldPayment, payment, scheduleRunner, type Step, schedules, UNNAMED, type Payment, type Schedule } from "./withdrawalSchedules.ts";
 
 type Booking = Awaited<ReturnType<Awaited<ReturnType<World["day"]>>["offer"]>>;
@@ -35,7 +35,12 @@ const UNMARK = "ALTER TABLE public.trail_fare_instructions DROP COLUMN capture_c
 const ROLLBACK_EMPTY = ROLLBACK.replace("COMMIT;", `${UNMARK};\nCOMMIT;`);
 /** 4395 extends two definitions of 4385's, so it comes off first (trailPaymentCancellation.db.test.ts). What is left is what 4385 installed. */
 const LATER_ROLLBACK = read("../../../../../db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql");
-const only4385 = (w: World) => w.db.query(LATER_ROLLBACK);
+/** The answer to a withdrawal of a payment that was taken: only a refund returns the money, so there is nothing to confirm (4395). */
+const refusedAsCharged = (r: { confirmed: boolean; status: number; body: any }) => assert.deepEqual([r.confirmed, r.status, r.body?.reason], [false, 409, "already_charged"], JSON.stringify(r));
+async function only4385(w: World) {
+  await removeDeletionDependency(w, PREFLIGHT, LATER_ROLLBACK);
+  return w.db.query(LATER_ROLLBACK);
+}
 const FUNCTIONS = `SELECT md5(string_agg(d, '|' ORDER BY d)) FROM (
   SELECT pg_get_functiondef(p.oid)||pg_get_userbyid(p.proowner)||coalesce(p.proacl::text,'') FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname ~ '^trail_(fare_(instruction|capture)|claim_f|review_action)'
   UNION ALL SELECT pg_get_triggerdef(t.oid) FROM pg_trigger t WHERE t.tgrelid='public.trail_fare_instructions'::regclass AND NOT t.tgisinternal) x(d)`;
@@ -97,7 +102,7 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
     const original = await museum.offer({ shares: { ana: 1000 } });
     await original.share(); await original.agree(); original.confirm("original");
     await w.buy(worker, original, "ana");
-    booking = await museum.offer({ shares: { ben: 1200 } });
+    booking = await museum.offer({ shares: { ben: 1200 }, occurrence: "museum-second" }); // another occurrence: the same activity is not charged twice on a trip
     await booking.share({ ben: 1200 }); await booking.agree(); booking.confirm("replacement");
     instruction = await w.hold(worker, booking, "ben");
   });
@@ -131,7 +136,11 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
       const answers = await w.race(order.map((action, n) => () => act(action, n ? other : worker)));
       const taken = (await w.standing(instruction))!.captured;
       if (first === "withdraw") assert.deepEqual([answers, taken], [[ENDED, null], 0]);
-      else assert.deepEqual([answers, taken], [[{ state: "captured" }, STARTED], 1200]);
+      else {
+        // Refused either way: before the charge is on record as started, and as charged when the withdrawal's turn came only after that.
+        assert.deepEqual([answers[0], taken], [{ state: "captured" }, 1200]);
+        assert.ok([STARTED.error, "already_charged"].includes((answers[1] as any)?.error), JSON.stringify(answers[1]));
+      }
       await settled(taken ? { "ben USD": 1200 } : {});
     });
   }
@@ -144,8 +153,8 @@ describe("a withdrawal against a claimed capture", { skip: !HAVE_DB }, () => {
     assert.deepEqual([first.state, first.capture_pending, first.withdrawn], ["captured", false, false], "the read that learns the outcome already says so");
     assert.deepEqual(await act("capture", fresh), { state: "captured" });
     assert.deepEqual(captures(), ["ok:succeeded"]);
-    // On record now. Withdrawing the permission afterwards works as it does today and returns no money.
-    assert.deepEqual(await act("withdraw", fresh), { withdrawn: true, state: "captured", hold: "none" });
+    // On record now. There is nothing left to withdraw, and the answer says so instead of confirming it.
+    assert.deepEqual(await act("withdraw", fresh), { error: "already_charged" });
     assert.deepEqual(await w.standing(instruction), TAKEN);
     await settled({ "ben USD": 1200 }, fresh);
   });
@@ -359,11 +368,11 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
       capture.release();
       assert.deepEqual(await capture.slow, { state: "captured" });
       assert.deepEqual([captures(p).map((a) => a.outcome), (await w.standing(p.instruction))!.captured], [["ok:succeeded"], 1200]);
-      // The outcome is on record. Taking the permission back now answers as it always did, and returns no money.
+      // The outcome is on record. The review's own three doors answer as they always did, and return no money.
       const done = await p.row(other);
       assert.deepEqual([done.state, done.capture_pending], ["captured", false]);
       const last = await p.ask(door, other);
-      assert.equal(last.confirmed, true, JSON.stringify(last));
+      if (door === "fare withdraw") refusedAsCharged(last); else assert.equal(last.confirmed, true, JSON.stringify(last));
       assert.deepEqual([taken(p), (await w.standing(p.instruction))!.refunded], [1, 0]);
     });
 
@@ -438,7 +447,8 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
       assert.equal(await p.pending(), false);
       await w.deliver(fresh, { duplicates: 1 });
       assert.equal((await p.journal()).length, taken(p));
-      assert.equal((await p.ask("fare withdraw", fresh)).confirmed, true);
+      const last = await p.ask("fare withdraw", fresh);
+      if (taken(p)) refusedAsCharged(last); else assert.equal(last.confirmed, true, JSON.stringify(last));
       await fresh.stop();
     });
   }
@@ -710,7 +720,8 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
       assert.deepEqual(await p.act("capture", worker), { state: "captured" });
       assert.deepEqual([captures(p).length, new Set(captures(p).map((a) => a.key)).size, taken(p), await p.pending()], [2, 1, 1, false]);
       await w.deliver(other, { duplicates: 1 });
-      assert.deepEqual([(await p.journal()).length, (await p.ask("fare withdraw", other)).confirmed], [1, true]);
+      assert.equal((await p.journal()).length, 1);
+      refusedAsCharged(await p.ask("fare withdraw", other));
     });
   }
 
@@ -727,7 +738,8 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
     for (const door of DOORS.filter((d) => d !== "withdraw")) assert.equal((await p.ask(door, other)).confirmed, false, door);
     const row = await p.row(worker);
     assert.deepEqual([row.state, row.captured, row.withdrawn, row.capture_pending, row.can_capture], ["captured", 1200, false, false, false]);
-    assert.deepEqual([await p.act("capture", worker), taken(p), (await p.ask("fare withdraw", other)).confirmed], [{ state: "captured" }, 1, true]);
+    assert.deepEqual([await p.act("capture", worker), taken(p)], [{ state: "captured" }, 1]);
+    refusedAsCharged(await p.ask("fare withdraw", other));
   });
 
   it("F33 a cancel that reaches the processor after the capture: the payer sees it was taken, and the carrier's credit returns it", async () => {
@@ -803,7 +815,8 @@ describe("every way to take a payment back, against a capture of it", { skip: !H
       assert.equal(await mine.marked(), true);
       await refusedEverywhere(mine, other);
       assert.deepEqual(end === "captured" ? await mine.act("capture", other) : await mine.release(other), { state: end === "captured" ? "captured" : "canceled" });
-      assert.equal((await mine.ask("fare withdraw", other)).confirmed, true);
+      const last = await mine.ask("fare withdraw", other);
+      if (end === "captured") refusedAsCharged(last); else assert.equal(last.confirmed, true, JSON.stringify(last));
     }
     await older.stop();
   });
@@ -935,7 +948,7 @@ describe("generated schedules", { skip: !HAVE_DB }, () => {
           const seen: Array<{ schedule: Schedule; log: string[] }> = [];
           const result = await fc.check(fc.asyncProperty(schedules, async (s) => { seen.push({ schedule: s, log: await run(s) }); }), { seed: SEED, numRuns: RUNS });
           w.evidence("S1-schedules", { seed: SEED, runs: result.numRuns, failed: result.failed, path: result.counterexamplePath, counterexample: result.counterexample, saved, seen });
-          assert.ok(!result.failed, fc.defaultReportMessage(result) ?? "");
+          assert.ok(!result.failed, `${fc.defaultReportMessage(result) ?? ""}\n${String(result.errorInstance)}`);
           assert.equal(result.numRuns, RUNS);
           // A generator that stops reaching the window would pass without testing anything.
           const met = seen.filter(({ log }) => log.some((line) => line.endsWith("not confirmed"))).length;

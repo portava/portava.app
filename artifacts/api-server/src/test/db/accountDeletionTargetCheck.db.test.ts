@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { HAVE_DB, exec, psql } from './localDb.js';
 
 const script = readFileSync(new URL('../../../../../docs/qualification/claude-erasure-reconciliation/target-check.sql', import.meta.url), 'utf8');
+const OPERATOR = '4411_trail_payment_operator_hold.sql', OPERATOR_ROLLBACK = '../../../../../db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql';
 const query = script.slice(script.indexOf('WITH retired AS'), script.indexOf('ROLLBACK;'));
 
 describe('account deletion target check', { skip: !HAVE_DB }, () => {
@@ -52,7 +53,8 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       LOOP EXECUTE format('ALTER TABLE public.profiles DROP CONSTRAINT %I',c.conname); END LOOP; END $$;`);
     assert.deepEqual([kept.verdict, kept.profile_goes_with_its_identity], ['blocked', false]);
     for (const world of ['DROP FUNCTION public.account_deletion_rules_ready();', 'ALTER TABLE public.rent_buddy_bookings DISABLE TRIGGER account_deletion_refuses_booking;', 'REVOKE INSERT ON public.identity_copies_unconfirmed FROM service_role;',
-      'DROP FUNCTION public.account_deletion_checks_ready();', 'ALTER TABLE public.user_deletion_requests DISABLE TRIGGER refuse_claim_while_held;', 'REVOKE INSERT ON public.identity_redaction_requests FROM service_role;']) {
+      'DROP FUNCTION public.account_deletion_checks_ready();', 'ALTER TABLE public.user_deletion_requests DISABLE TRIGGER refuse_claim_while_held;', 'REVOKE INSERT ON public.identity_redaction_requests FROM service_role;',
+      'DROP FUNCTION public.account_trail_payment_needs_operator(uuid);', 'REVOKE EXECUTE ON FUNCTION public.account_trail_payment_needs_operator(uuid) FROM service_role;', 'CREATE OR REPLACE FUNCTION public.account_trail_payment_needs_operator(p_user uuid) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT NULL::boolean$$;']) {
       const lax = check(world); assert.deepEqual([lax.verdict, lax.worker_gate_ready], ['blocked', false], world);
     }
   });
@@ -71,7 +73,9 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
   });
   it('is blocked by the rollback of 4403, which loses no request, no file name and no check, and clear once it is back', () => {
     const file = '4403_account_deletion_open_ends.sql', body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
-    const up = body(`../../migrations/${file}`), down = body('../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql');
+    // 4411 stands on 4403: it is undone first, and comes back last.
+    const up = `${body(`../../migrations/${file}`)}${body(`../../migrations/${OPERATOR}`)}`, down = `${body(OPERATOR_ROLLBACK)}${body('../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql')}`;
+    assert.deepEqual([check(`${down}${body(`../../migrations/${file}`)}`).worker_gate_ready, check(`${down}${up}`).worker_gate_ready], [false, true], 'not ready without 4411');
     const receipt = `INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${file}','synthetic','ci') ON CONFLICT (filename) DO NOTHING;`;
     const expect = (what: string, condition: string) => `DO $$ BEGIN IF (${condition}) IS DISTINCT FROM true THEN RAISE EXCEPTION 'synthetic: ${what}'; END IF; END $$;`;
     const gone = expect('the receipt of the migration stays', `NOT EXISTS(SELECT 1 FROM schema_migration_ledger WHERE filename='${file}')`);
@@ -86,6 +90,34 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     const again = check(`${filled}${down}${up}${kept}${asked}`); assert.deepEqual([again.worker_gate_ready, again.receipts_needing_review], [true, { finished_with_unconfirmed_copies: 1 }]);
     const closed = `INSERT INTO account_deletion_receipt_checks(deletion_request_id,reason) SELECT ${one},'SYNTHETIC'; DELETE FROM account_deletion_files_unconfirmed;`, stays = expect('a check is lost', '(SELECT count(*) FROM account_deletion_receipt_checks)=1');
     const looked = check(`${filled}${closed}${down}${stays}${up}${stays}`); assert.deepEqual([looked.verdict, looked.receipts_needing_review], ['clear', {}]);
+  });
+  it('is blocked by the rollback of 4411, which puts the guard of 4403 back word for word, and clear once it is back', () => {
+    const body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, ''), up = body(`../../migrations/${OPERATOR}`), down = body(OPERATOR_ROLLBACK);
+    const expect = (what: string, condition: string) => `DO $$ BEGIN IF (${condition}) IS DISTINCT FROM true THEN RAISE EXCEPTION 'synthetic: ${what}'; END IF; END $$;`, text = "(SELECT prosrc FROM pg_proc WHERE oid='public.refuse_deletion_while_held()'::regprocedure)";
+    const older = /CREATE FUNCTION public\.refuse_deletion_while_held\(\)[^]*?\$fn\$;/.exec(body('../../migrations/4403_account_deletion_open_ends.sql'))![0].replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION');
+    const receipt = `INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${OPERATOR}','synthetic','ci') ON CONFLICT (filename) DO NOTHING;`, keep = (name: string) => `CREATE TEMP TABLE ${name} ON COMMIT DROP AS SELECT ${text} AS body;`;
+    const undone = `${receipt}${keep('newer')}${down}${keep('undone')}${older}${expect('the guard is not that of 4403', `${text}=(SELECT body FROM undone)`)}${expect('the receipt of the migration stays', `NOT EXISTS(SELECT 1 FROM schema_migration_ledger WHERE filename='${OPERATOR}')`)}
+      ${expect('the question stays', "to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NULL")}${expect('a guard is off', "(SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND tgfoid='public.refuse_deletion_while_held()'::regprocedure)=2")}`;
+    const without = check(undone), back = check(`${undone}${up}${expect('the guard did not come back', `${text}=(SELECT body FROM newer)`)}`); assert.deepEqual([without.verdict, without.worker_gate_ready, back.verdict, back.worker_gate_ready], ['blocked', false, 'clear', true]);
+    // Undone after 4403 instead of before it, it leaves no guard behind that would stop 4403 from coming back.
+    const base = body('../../migrations/4403_account_deletion_open_ends.sql'), wrong = `${body('../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql')}${down}${expect('a guard stays', "to_regprocedure('public.refuse_deletion_while_held()') IS NULL")}`;
+    const late = check(`${wrong}${base}${up}`); assert.deepEqual([check(wrong).worker_gate_ready, late.verdict, late.worker_gate_ready], [false, 'clear', true]);
+    // An older 4395 knows no closed case. On that one it does not start either, and says which it needs.
+    for (const [gone, says] of [['trail_fare_open_case(uuid)', /4411 needs the 4395 in which an operator can close a case/], ['trail_fare_returned(uuid,boolean)', /4411 needs 4395 and 4403/]] as const) {
+      const refused = psql(`BEGIN; DROP FUNCTION public.${gone} CASCADE; ${down}${up} ROLLBACK;`); assert.notEqual(refused.status, 0, gone); assert.match(refused.stderr, says); }
+  });
+  it('refuses preflight and rollback of 4395 when 4403 was removed before 4411', () => {
+    const body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+      .replace(/^(BEGIN(?: TRANSACTION READ ONLY)?|COMMIT|ROLLBACK);$/gm, '');
+    const remove4403 = body('../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql');
+    const preflight = body('../../../../../docs/qualification/rc-capture-withdrawal/preflight.sql');
+    const rollback = body('../../../../../db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql');
+    for (const sql of [preflight, rollback]) {
+      const refused = psql(`BEGIN;\n${remove4403}\n${sql}\nROLLBACK;`);
+      assert.notEqual(refused.status, 0);
+      assert.match(refused.stderr, /4411 is installed and still needs trail_fare_open_case/);
+    }
+    assert.equal(check('').worker_gate_ready, true);
   });
   it('blocks where a trip would go with its owner', () => {
     const key = (action: string) => `ALTER TABLE public.trips DROP CONSTRAINT trips_owner_id_fkey; ${action && `ALTER TABLE public.trips ADD CONSTRAINT trips_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.profiles(id) ${action};`}`;

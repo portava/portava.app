@@ -85,7 +85,15 @@ function changeWorld(w: World, r: BuddyWorld) {
     try { await w.root.all("UPDATE public.rent_buddy_bookings SET status='in_progress' WHERE id=$1", [a.booking]); }
     finally { await w.root.all("SET session_replication_role=origin"); }
   };
-
+  /** Fixture only: a booking with a reviewed total that did not come through the quote path, which the installed rule does not fix in place. */
+  const unquoted = async (a: Appointment, set = "") => {
+    await w.root.all("SET session_replication_role=replica");
+    try { await w.root.all(`UPDATE public.rent_buddy_bookings SET rab_quote_version=NULL,rab_accepted_version=NULL${set} WHERE id=$1`, [a.booking]); }
+    finally { await w.root.all("SET session_replication_role=origin"); }
+  };
+  /** What the booking itself says its price is, and the agreed price in force. */
+  const figures = async (a: Appointment) => (await w.root.all<Json>(`SELECT total_usd::float8 AS total,reviewed_total_minor::int AS reviewed,
+      public.rab_material_change_price_in_force(id)::int AS force FROM public.rent_buddy_bookings WHERE id=$1`, [a.booking]))[0]!;
   const sweep = (s: Session = r.service) => r.call<number>(s, "SELECT public.rab_material_change_expire_due() v", []);
   /** The open window's deadline comes this many seconds closer; 0 seconds left means it is now. */
   const leaves = (a: Appointment, seconds: number) =>
@@ -139,7 +147,7 @@ function changeWorld(w: World, r: BuddyWorld) {
     return accepted;
   };
   return { confirmed, change, answer, sweep, leaves, deadline, booking, basis, payments, attempt, lands, rollback, startsAt, endedOtherwise,
-    finance, prices, price, blocked, link, starts, beganAnyway, paidForty, accepts };
+    finance, prices, price, blocked, link, starts, beganAnyway, paidForty, accepts, unquoted, figures };
 }
 
 describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's side", { skip: !HAVE_DB }, () => {
@@ -813,6 +821,49 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.deepEqual(await who(last.a), [{ initiator: "platform", by: "platform", agreed: last.a.providers[0], revised: 3600, kind: "price_reduced" }]);
   });
 
+  it("a price written onto an agreed booking in place, as the older change route does, is refused: the record is the one way", async () => {
+    // What the older route writes once the other party accepted a price, and what the add-on route writes.
+    const routeWrite = (a: Appointment, total: string) => w.root.all(
+      `UPDATE public.rent_buddy_bookings SET total_usd=${total},updated_at=now() WHERE id=$1 AND status IN ('requested','confirmed','scheduled')`, [a.booking]);
+    const { a, traveller } = await c.paidForty();
+    // A booking from the quote path is fixed by the installed rule already. Nothing is added for it.
+    await assert.rejects(routeWrite(a, "30"), /immutable_appointment_terms/);
+    await c.unquoted(a);
+    const before = await c.figures(a);
+    assert.deepEqual([before.reviewed, before.force], [4000, 4000]);
+    const paid = await c.payments(a);
+    for (const total of ["30", "total_usd-10", "total_usd+15"]) await assert.rejects(routeWrite(a, total), /booking_price_change_unrecorded/, total);
+    await assert.rejects(w.root.all("UPDATE public.rent_buddy_bookings SET reviewed_total_minor=3000 WHERE id=$1", [a.booking]), /booking_price_change_unrecorded/);
+    assert.deepEqual([await c.figures(a), await c.payments(a), await c.basis(a)], [before, paid, []]);
+    // Anything else the route writes is not this rule's.
+    await w.root.all("UPDATE public.rent_buddy_bookings SET updated_at=now(),total_usd=total_usd WHERE id=$1", [a.booking]);
+    // The recorded way works, leaves the booking's own figures as reviewed, and gives the price in force.
+    const lower = await c.change(a, "buddy", 3000, `lower-${a.booking}`, { other: false });
+    assert.equal(lower.state, "applied", JSON.stringify(lower));
+    assert.deepEqual(await c.figures(a), { ...before, force: 3000 });
+    assert.deepEqual((await c.basis(a)).map((b) => [b.kind, b.scope, b.original, b.revised]), [["price_reduced", "difference", 4000, 3000]]);
+    // A higher price that waits for its answer is not in force. Accepted, it is.
+    assert.equal((await c.change(a, "buddy", 3600, `up-${a.booking}`, { other: false })).state, "open");
+    assert.equal((await c.figures(a)).force, 3000);
+    assert.equal((await c.answer(a, traveller, "accept")).state, "accepted");
+    assert.equal((await c.figures(a)).force, 3600);
+    await assert.rejects(routeWrite(a, "36"), /booking_price_change_unrecorded/, "also not to the agreed price: these records do not write the booking");
+    // Once the service has begun the price is as fixed.
+    await c.beganAnyway(a);
+    await assert.rejects(w.root.all("UPDATE public.rent_buddy_bookings SET total_usd=30 WHERE id=$1", [a.booking]), /booking_price_change_unrecorded/);
+    // A booking that is not agreed yet, and one without a reviewed total, are left as they are.
+    const early = await c.confirmed();
+    await c.unquoted(early.a, ",status='requested'");
+    await routeWrite(early.a, "total_usd+1");
+    const legacy = await c.confirmed();
+    await c.unquoted(legacy.a, ",reviewed_total_minor=NULL");
+    await routeWrite(legacy.a, "total_usd+1");
+    assert.deepEqual([(await c.figures(early.a)).total, (await c.figures(legacy.a)).total, (await c.figures(legacy.a)).force], [before.total + 1, before.total + 1, null]);
+    assert.equal((await c.change(legacy.a, "buddy", 3000, `legacy-${legacy.a.booking}`, { other: false })).error, "reviewed_total_required");
+    for (const role of ["anon", "authenticated"])
+      assert.equal(await w.root.one<boolean>("SELECT has_function_privilege($1,'public.rab_material_change_price_in_force(uuid)','EXECUTE')", [role]), false);
+  });
+
   it("a traveller cannot lower a price alone, also not one that is still to be paid, and only the service reads the prices", async () => {
     const { a, op, traveller } = await c.paidForty();
     await c.accepts(a, traveller, 5000, `fifty-${op}`);
@@ -938,7 +989,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
       for (const what of relations) assert.equal(await w.root.one<boolean>("SELECT has_table_privilege($1,$2,'SELECT')", [role, what]), false, `${role} may read ${what}`);
     }
     assert.deepEqual((await usable("service_role")).map((f) => f.name),
-      ["rab_material_change_answer", "rab_material_change_expire_due", "rab_material_change_open", "rab_material_change_start_block"]);
+      ["rab_material_change_answer", "rab_material_change_expire_due", "rab_material_change_open", "rab_material_change_price_in_force", "rab_material_change_start_block"]);
     for (const what of relations) {
       assert.equal(await w.root.one<boolean>("SELECT has_table_privilege('service_role',$1,'SELECT')", [what]), true, what);
       assert.equal(await w.root.one<boolean>("SELECT has_table_privilege('service_role',$1,'INSERT,UPDATE,DELETE')", [what]), false, what);

@@ -35,7 +35,7 @@ describe("reconciling a replaced booking", { skip: !HAVE_DB }, () => {
     const sibling = await dinner.offer({ shares: { ana: 700 } });
     await sibling.share(); await sibling.agree(); sibling.confirm("sibling");
     const euros = await w.buy(worker, sibling, "ana");
-    const replacement = await museum.offer({ shares: { ben: 1200 } });
+    const replacement = await museum.offer({ shares: { ben: 1200 }, occurrence: "museum-second" }); // another occurrence: the same activity is not charged twice on a trip
     await replacement.share(); await replacement.agree(); replacement.confirm("replacement");
     const second = await w.buy(worker, replacement, "ben");
     assert.deepEqual(await w.balances(), { "ana USD": 1000, "ana EUR": 700, "ben USD": 1200 });

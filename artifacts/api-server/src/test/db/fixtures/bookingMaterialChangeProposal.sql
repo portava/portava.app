@@ -5,9 +5,10 @@
 -- Buddy booking. It records a material change, who is answerable for it, the price before and after,
 -- one deadline that later changes cannot extend, the traveller's answer or the expiry, and the cause when
 -- the booking is cancelled because of it. It stands on its own and changes no installed function or
--- table. It adds two triggers to rent_buddy_bookings. One only writes this file's own records when the
--- traveller cancels. The other refuses the start of a service while a change still waits for its
--- answer; it refuses nothing for a booking without an open change.
+-- table. It adds three triggers to rent_buddy_bookings. One only writes this file's own records when
+-- the traveller cancels. One refuses the start of a service while a change still waits for its
+-- answer; it refuses nothing for a booking without an open change. One refuses a price written onto
+-- an agreed booking in place, past these records, as the older change-request route does.
 --
 -- What it is not: it writes no payment, refund, journal or report row and calls no provider. The
 -- payment owners read public.rab_material_change_refund_basis and decide the money. It does not change
@@ -256,6 +257,37 @@ CREATE TRIGGER zz_rab_material_change_start_gate BEFORE UPDATE OF status ON publ
  FOR EACH ROW WHEN (OLD.status IN ('confirmed','scheduled') AND NEW.status::text IN ('in_progress','completed','completed_pending_traveler_confirmation'))
  EXECUTE FUNCTION public.rab_material_change_start_gate();
 
+-- The agreed price in force, in minor units: the last one applied or accepted here, and the reviewed
+-- total before any. Empty for a booking without a reviewed total. It is the price a first payment has
+-- to be compared with: a lower price agreed before payment is in these records and not on the booking.
+-- It says nothing about what was paid.
+CREATE FUNCTION public.rab_material_change_price_in_force(p_booking uuid) RETURNS bigint
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $force$
+ SELECT coalesce((SELECT m.revised_minor FROM public.rab_material_changes m
+    WHERE m.booking_id=b.id AND m.outcome IN ('applied','accepted') ORDER BY m.seq DESC LIMIT 1),b.reviewed_total_minor)
+ FROM public.rent_buddy_bookings b WHERE b.id=p_booking
+$force$;
+
+-- One way to change a price. A booking that came through the quote path cannot change in place at all
+-- (immutable_appointment_terms). A booking with a reviewed total and no quote version can: the older
+-- change-request route writes total_usd onto it once the other party accepts, and the add-on route
+-- raises it. Neither leaves a record here, so nothing is given back and nothing more is asked for.
+-- This refuses such a write on an agreed booking. The price changes through rab_material_change_open;
+-- the booking's own figures stay as reviewed, and rab_material_change_price_in_force gives the price.
+-- A booking that is not agreed yet, and one without a reviewed total, are not touched.
+CREATE FUNCTION public.rab_material_change_price_gate() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=pg_catalog,public AS $price$
+BEGIN
+ RAISE EXCEPTION 'booking_price_change_unrecorded'
+  USING DETAIL='The price of an agreed booking changes only through a recorded change of terms.',
+        HINT='rab_material_change_open';
+END $price$;
+REVOKE ALL ON FUNCTION public.rab_material_change_price_gate() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER zz_rab_material_change_price_gate BEFORE UPDATE ON public.rent_buddy_bookings
+ FOR EACH ROW WHEN (OLD.reviewed_total_minor IS NOT NULL AND OLD.status IN ('confirmed','scheduled','in_progress')
+  AND (NEW.total_usd IS DISTINCT FROM OLD.total_usd OR NEW.reviewed_total_minor IS DISTINCT FROM OLD.reviewed_total_minor))
+ EXECUTE FUNCTION public.rab_material_change_price_gate();
+
 -- Records a change of terms. p_window_seconds is the reconfirmation length the caller's policy gives; it
 -- only matters for the change that opens a window. p_agreed_by is the Buddy's user who agreed: required
 -- for a change the traveller asked for and for a lower price from the platform, ignored otherwise.
@@ -294,9 +326,7 @@ BEGIN
  IF b.status::text NOT IN ('confirmed','scheduled') THEN RETURN jsonb_build_object('error','booking_not_changeable','status',b.status); END IF;
  IF b.reviewed_total_minor IS NULL THEN RETURN '{"error":"reviewed_total_required"}'; END IF;
  -- The price in force: the last one applied or accepted here, and the reviewed total before any.
- SELECT m.revised_minor INTO base FROM public.rab_material_changes m
-  WHERE m.booking_id=p_booking AND m.outcome IN ('applied','accepted') ORDER BY m.seq DESC LIMIT 1;
- base:=coalesce(base,b.reviewed_total_minor);
+ base:=public.rab_material_change_price_in_force(p_booking);
  IF p_initiator='traveller' OR (p_initiator='platform' AND p_revised_minor<base) THEN
   IF p_agreed_by IS NULL OR NOT EXISTS (SELECT FROM public.rent_buddy_profiles bp WHERE bp.id=b.buddy_id AND bp.user_id=p_agreed_by)
   THEN RETURN '{"error":"buddy_agreement_required"}'; END IF;
@@ -386,10 +416,10 @@ END $due$;
 
 REVOKE ALL ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz),
   public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due(),
-  public.rab_material_change_start_block(uuid) FROM PUBLIC,anon,authenticated,service_role;
+  public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz),
   public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due(),
-  public.rab_material_change_start_block(uuid) TO service_role;
+  public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid) TO service_role;
 
 -- What the payment owners read. Facts only: no amount to refund is worked out here beyond the two
 -- price differences, and nothing says whether money was taken. One row per change, so change_id can

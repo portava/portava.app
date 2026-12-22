@@ -26,6 +26,8 @@ BEGIN
  THEN RAISE EXCEPTION 'material_change_rollback_refused'
    USING DETAIL='Recorded changes exist. They are the basis of refunds and of cancellation causes.'; END IF;
 END $guard$;
+DROP TRIGGER zz_rab_material_change_price_gate ON public.rent_buddy_bookings;
+DROP FUNCTION public.rab_material_change_price_gate();
 DROP TRIGGER zz_rab_material_change_start_gate ON public.rent_buddy_bookings;
 DROP FUNCTION public.rab_material_change_start_gate();
 DROP FUNCTION public.rab_material_change_start_block(uuid);
@@ -36,6 +38,7 @@ DROP VIEW public.rab_material_change_refund_basis;
 DROP FUNCTION public.rab_material_change_expire_due();
 DROP FUNCTION public.rab_material_change_answer(uuid,uuid,text,uuid,integer);
 DROP FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz);
+DROP FUNCTION public.rab_material_change_price_in_force(uuid);
 DROP FUNCTION public.rab_material_change_close(uuid,text,uuid);
 DROP FUNCTION public.rab_material_change_state(uuid);
 DROP FUNCTION public.rab_material_change_delivery(text,timestamptz,timestamptz);

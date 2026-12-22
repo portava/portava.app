@@ -531,9 +531,10 @@ describe("account deletion — the page cap is bounded AND loud", () => {
       out.warnings.some((w: string) => w.includes(String(COLLECTION_MAX_PAGES))),
       "the warning should name the cap it hit",
     );
-    // The rest of the deletion still runs — a stalled deletion is worse than a
-    // partial one, which is why this warns rather than aborting.
-    assert.equal(c._authDeleted.length, 1);
+    // What was not read cannot be named once the rows are gone (owner, 2026-12-22):
+    // the deletion stops before it deletes them.
+    assert.equal(stepOf(out, "confirm_file_names").error, "file_names_unread:story media");
+    assert.deepEqual([out.ok, c._authDeleted], [false, []]);
   });
 });
 

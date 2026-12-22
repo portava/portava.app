@@ -90,13 +90,13 @@ describe("a booking with one changed term", { skip: !HAVE_DB }, () => {
       // The desk lets the unpaid originals go. The held one is released at the processor, never captured.
       for (const stage of ["reviewed", "authorized", "held"]) old[stage]!.booking.cancel(`${stage}-released`);
       const paid: string[] = [];
-      const captured = old["captured"]!, waits = payer === "ana" && !change.another;
+      const captured = old["captured"]!, waits = !change.another; // whoever pays: the activity is the same
       for (const stage of stages) {
         const now = next[stage]!;
         await now.share(); await now.agree();
         if (stage !== "captured" || !waits) { paid.push(await w.buy(worker, now, payer)); continue; }
         const instruction = await w.hold(worker, now, payer), capture = () => worker.call("decide", now.scope(payer), { action: "capture", instruction });
-        assert.equal(await capture(), null, "she has paid for this activity already");
+        assert.equal(await capture(), null, "this activity is paid already");
         assert.deepEqual(await w.receipts(captured.instruction!), kept, "what she paid before is unchanged, row for row");
         assert.deepEqual([await w.refund(worker, captured.booking, "ana", captured.instruction!, 1000), await capture()], [{ state: "refunded" }, { state: "captured" }]);
         await w.deliver(worker);
@@ -175,7 +175,7 @@ describe("a booking with one changed term", { skip: !HAVE_DB }, () => {
     const day = await w.day("Museum", { currency: "USD", hour: 1, budget: BUDGET, crew: ["ana", "ben", "cam"] });
     const chain: Array<{ payer: Person; minor: number; instruction: string }> = [];
     for (const [payer, minor] of [["ana", 1000], ["ben", 1200], ["cam", 900]] as const) {
-      const booking = await day.offer({ shares: { [payer]: minor } });
+      const booking = await day.offer({ shares: { [payer]: minor }, occurrence: `museum-for-${payer}` }); // another occurrence: the same activity is not charged twice on a trip
       await booking.share({ [payer]: payer === "ana" ? BUDGET : minor }); await booking.agree(); booking.confirm(`for-${payer}`);
       const kept = await Promise.all(chain.map((c) => w.receipts(c.instruction)));
       for (const c of chain) {
