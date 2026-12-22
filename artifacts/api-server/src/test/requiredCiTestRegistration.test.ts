@@ -197,13 +197,23 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   // The Buddy booking chat suite (4405) joined on 2026-12-18.
   const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
   const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
-  assert.equal(databaseFiles.length, 46);
+  assert.equal(databaseFiles.length, 56);
   assert.ok(files.has("src/test/db/rentBuddySafetyReportDelivery.db.test.ts"));
   assert.ok(files.has("src/test/db/rentBuddySafetyExitParity.db.test.ts"));
   assert.ok(files.has("src/test/db/rentBuddySafetyAlertQueue.db.test.ts"));
   assert.ok(files.has("src/test/db/rentBuddyBookingChat.db.test.ts"));
   assert.ok(files.has("src/test/db/rabCancelledBookingStop.db.test.ts"));
   assert.ok(files.has("src/test/db/rabRefundRequests.db.test.ts"));
+  assert.ok(files.has("src/test/db/trailPaymentCancellation.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabDisputeReconciliation.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabDisputedPayouts.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabFailedRefunds.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabLossFindings.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabLossShare.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabRefundByHand.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabRefundReconciliation.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabReplacementFinance.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabSinglePayoutPath.db.test.ts"));
   assert.ok(files.has("src/test/db/roamRefusedReview.db.test.ts"));
   assert.equal(raceFiles.length, 3);
   for (const file of databaseFiles) {

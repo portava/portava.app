@@ -173,7 +173,7 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "c02889f89de1d772f5aa2658e2cd000cfdd4b72dbf10460778f4d7a90371df22") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "567b7109d2e3af03680f0b77e4e928b15b250c30c4f96a233e91d24afb20d6de") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
@@ -251,6 +251,16 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/rentBuddyBookingChat.db.test.ts",
     "src/test/db/rabCancelledBookingStop.db.test.ts",
     "src/test/db/rabRefundRequests.db.test.ts",
+    "src/test/db/trailPaymentCancellation.db.test.ts",
+    "src/test/db/rabDisputeReconciliation.db.test.ts",
+    "src/test/db/rabDisputedPayouts.db.test.ts",
+    "src/test/db/rabFailedRefunds.db.test.ts",
+    "src/test/db/rabLossFindings.db.test.ts",
+    "src/test/db/rabLossShare.db.test.ts",
+    "src/test/db/rabRefundByHand.db.test.ts",
+    "src/test/db/rabRefundReconciliation.db.test.ts",
+    "src/test/db/rabReplacementFinance.db.test.ts",
+    "src/test/db/rabSinglePayoutPath.db.test.ts",
   ];
   const races = [
     "src/test/trailPartyFundingRace.test.ts",

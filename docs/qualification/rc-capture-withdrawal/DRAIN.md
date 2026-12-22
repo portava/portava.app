@@ -1,6 +1,18 @@
 # Installing and rolling back 4385 and 4395
 
-4395 (provisional number) extends 4385. It installs after it and comes off before it; the database
+## Release hold for shared payments (22 December)
+
+Do not install the current 4395. The owner approved these rules for its revision.
+
+- Block repeat payment for the same activity across the trip, including a replacement offered to another traveler. Permit a split only when each payer explicitly accepts their share of the same obligation. Continue to require every share to be held before capture.
+- Keep the payment identity across date changes. Give a separately agreed occurrence its own identity. Test case and whitespace changes as well as a reschedule.
+- Pause withdrawal when another share is being charged or has been charged. Surface the case for reconciliation, keep it visible after fare expiry and prevent a fresh charge while it is unresolved.
+
+Require concurrent database tests, a rollback and reapply rehearsal, refreshed SQL and function hashes, a new target comparison and green CI on the revised commit before release. The backup restore and drain requirements still apply.
+
+## Installation order
+
+4395 extends 4385. It installs after it and comes off before it; the database
 refuses any other order. 4385 needs the API drained first, in both directions. 4395 needs no drain
 to install, and its rollback has [a list of its own](#rolling-back-4395) to clear. When both are
 missing, the applier installs both in one run, so this page is followed once.
