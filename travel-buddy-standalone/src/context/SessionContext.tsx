@@ -1,4 +1,5 @@
 import { clearPostAuthRedirect } from '../lib/postAuthRedirect.ts';
+import { sweepTelegraphCache } from '../services/telegraphSuggestionCache.ts';
 import { telegraphRealtime } from '../services/telegraphRealtimeService.ts';
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { AppState } from 'react-native';
@@ -40,8 +41,8 @@ const TELEGRAPH_SCOPED_PREFIX = 'telegraph_suggestions_scoped_v1_';
 async function clearScopedStorageForUser(userId: string): Promise<void> {
   if (!isAccountScopedStorageEnabled()) return;
   try {
-    const AS = require('@react-native-async-storage/async-storage').default;
-    const allKeys: string[] = await AS.getAllKeys();
+    const AS = sessionStorageAdapter();
+    const allKeys = await AS.getAllKeys();
     const toRemove = allKeys.filter((k) =>
       SCOPED_KEY_PREFIXES.some((p) => k === `${p}${userId}`) ||
       (k.startsWith(TELEGRAPH_SCOPED_PREFIX) && k.endsWith(`_${userId}`)),
@@ -49,6 +50,22 @@ async function clearScopedStorageForUser(userId: string): Promise<void> {
     if (toRemove.length > 0) await AS.multiRemove(toRemove);
   } catch {
     // Non-fatal — native module absent (e.g. web / test environment).
+  }
+}
+
+function sessionStorageAdapter(): typeof import('@react-native-async-storage/async-storage').default {
+  const storage = require('@react-native-async-storage/async-storage');
+  return storage.default ?? storage;
+}
+
+// Legacy suggestions can contain private text even when no tray mounts.
+// This session-level sweep never owns scoped keys, including during an account switch.
+async function clearLegacySuggestions(): Promise<void> {
+  try {
+    const storage = sessionStorageAdapter();
+    await sweepTelegraphCache(storage, '', null, () => false);
+  } catch {
+    // Storage can be unavailable. Retry at the next session boundary.
   }
 }
 
@@ -122,6 +139,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // transport failure must preserve a restriction, its date or a retry wall.
   const receivedStatus = useRef(false);
   useEffect(() => {
+    void clearLegacySuggestions();
     let lastSessionId: string | undefined;
     let cleanup: Promise<unknown> | undefined;
     let active = true; let lastUid: string | null | undefined; let authEpoch = 0;
@@ -161,7 +179,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // Invalidate pending writes immediately; await storage erasure before
         // mounting the replacement account. A cleanup failure cannot prevent logout.
         const outbox = outgoingUserId ? clearTelegraphOutboxForOwner(outgoingUserId) : Promise.resolve();
-        cleanup = Promise.allSettled([cleanup, clearLayoverOfflineStorage(), outbox]);
+        cleanup = Promise.allSettled([cleanup, clearLayoverOfflineStorage(), clearLegacySuggestions(), outbox]);
       }
       if (cleanup) void cleanup.then(publish);
       else publish();
@@ -401,8 +419,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // Lazy-require keeps this from crashing on web (where AsyncStorage is
     // unavailable) — getStorage() in compass.ts does the same.
     try {
-      const AS = require('@react-native-async-storage/async-storage').default;
-      await Promise.allSettled([clearLayoverOfflineStorage(), ...PRIVATE_ASYNC_KEYS.map((k) => AS.removeItem(k))]);
+      const AS = sessionStorageAdapter();
+      await Promise.allSettled([clearLegacySuggestions(), clearLayoverOfflineStorage(), ...PRIVATE_ASYNC_KEYS.map((k) => AS.removeItem(k))]);
     } catch {
       // Non-fatal — native module absent (e.g. web / test environment).
     }
