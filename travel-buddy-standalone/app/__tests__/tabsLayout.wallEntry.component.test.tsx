@@ -156,6 +156,28 @@ describe('(tabs)/_layout — primary navigation', () => {
     expect(screen.getByLabelText('Passport').props.accessibilityState.selected).toBe(true);
   });
 
+  it('tries a failed first read again on the next screen change and still finishes onboarding', async () => {
+    const view = await render(<TabLayout />);
+    expect(mockGetMyProfile).toHaveBeenCalledTimes(1);
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: null, avatarUrl: null } });
+    mockPathname = '/discovery'; await view.rerender(<TabLayout />);
+    expect(mockGetMyProfile).toHaveBeenCalledTimes(2);
+    expect(router.replace).toHaveBeenCalledWith('/(auth)/onboarding');
+  });
+
+  it('keeps an edit whose read is still running when the screen changes', async () => {
+    const profile = { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: null };
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: profile });
+    const view = await render(<TabLayout />);
+    let finish: (value: unknown) => void = () => {};
+    mockGetMyProfile.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    await act(async () => mockProfileChanged?.());
+    mockPathname = '/discovery'; await view.rerender(<TabLayout />);
+    expect(mockGetMyProfile).toHaveBeenCalledTimes(2);
+    await act(async () => finish({ ok: true, data: { ...profile, avatarUrl: 'avatars/new-photo.jpg' } }));
+    expect(screen.getByTestId('passport-menu-avatar').props.source).toMatchObject({ uri: 'avatars/new-photo.jpg' });
+  });
+
   it('refreshes an inline display-photo change without requiring tab navigation', async () => {
     mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: null } });
     await render(<TabLayout />);

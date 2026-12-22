@@ -29,6 +29,7 @@
 
 import React from 'react';
 import { act, render, screen } from '@testing-library/react-native';
+import { saveSortForCategory } from '../../../src/components/discovery/discoveryFilterStorage.ts';
 import DiscoveryHub from '../discovery.tsx';
 
 /** Every (destination, lat, lng) triple the tab has been rendered with. */
@@ -404,6 +405,27 @@ describe('DiscoveryHub — the fallback is the last known city', () => {
 
     expect(shownCity()).toBe('(empty)');
     expect(lastTriple().destination).toBe('');
+  });
+});
+
+describe('Category link', () => {
+  const counts = () => (require('../../../src/services/discovery').getDiscoveryCategoryCounts as jest.Mock).mock.calls;
+  beforeEach(() => { mockLocationState = { place: { city: 'Tokyo', country: 'Japan' }, coords: { lat: 35.68, lng: 139.69 } }; });
+
+  it('asks once more only when a later link brings a saved sort', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default ?? require('@react-native-async-storage/async-storage');
+    await saveSortForCategory(AsyncStorage, 'nightlife', 'rating');
+    mockCategory = 'food';
+    const view = await renderHub();
+    mockCategory = 'events';
+    await view.rerender(<DiscoveryHub />);
+    await act(async () => {});
+    expect(counts()).toHaveLength(1);
+    mockCategory = 'nightlife';
+    await view.rerender(<DiscoveryHub />);
+    await act(async () => {});
+    expect(counts()).toHaveLength(2);
+    expect(counts()[1][1]).toMatchObject({ sortBy: 'rating' });
   });
 });
 
