@@ -3803,6 +3803,7 @@
       "review20261222CoHostChange": "The disposable Roam fixture ends unsent approvals when the co-hosts change. Tests cover both host actions and reject stale or incomplete approvals. No installed owner behavior changes.",
       "review20261222ReconfirmHosts": "Admitted parties reconfirm in the disposable Roam test fixture. Both host actions and repeated changes require fresh consent without extending the deadline. No installed schema or interface changes.",
       "review20261222PaymentRevision": "The payment rehearsal changes replacement fixtures to identify distinct occurrences and adds checks for cross-payer duplicates, paused withdrawal, operator closure, races and rollback. The mobile tests cover unavailable actions and the notice policy distinguishes a released hold from a paid share with another share outstanding. This records code review only. The shared migration, processor and delivery checks remain open.",
+      "review20261222PaymentGuard": "K16 and K43 now verify the installed 4403 dependency before removing it on an isolated clone to exercise the earlier payment rollback assertions. Both cases passed on the revised shared template. No hosted database was changed.",
       "files": [
         "artifacts/api-server/src/test/db/fixtures/bookingPairedExpiryRehearsal.sql",
         "travel-buddy-standalone/app/trip/__tests__/timing/tripDetailFixture.tsx",
@@ -4824,7 +4825,7 @@
         "artifacts/api-server/src/test/db/tripInviteCopy.ts": "124bb06bf2ba565f7aa1ba972387ec8aff86aae7",
         "artifacts/api-server/src/domain/trips/policies/TripAttentionPolicy.ts": "b4a776d55ab3b1ebe5211b8fb1a594f7b33b8623",
         "artifacts/api-server/src/domain/trips/policies/trailPaymentNotice.ts": "fada77ddebe5af21a2001135720f18251fa4e629",
-        "artifacts/api-server/src/test/db/trailPaymentCancellation.db.test.ts": "b1081d30d97eaa45e4bbd69381db937aa1f37066",
+        "artifacts/api-server/src/test/db/trailPaymentCancellation.db.test.ts": "9ca1fa33f12a90e2ab0c3985b05d785cc399da71",
         "travel-buddy-standalone/src/features/trips/shared/trailPaymentNotice.ts": "21b7781b98b63168f929bcf30e0ba55280a4569a",
         "artifacts/api-server/src/test/db/rentBuddyBookingChat.db.test.ts": "93ae5cf1fc3df12ef479b903b70bfb2786c21a9c",
         "artifacts/api-server/src/test/db/rabCancelledBookingStop.db.test.ts": "54b3db5f01cd778c07bfa60f67e4b2d330e35192",
