@@ -138,6 +138,39 @@ describe("owner decisions of 2026-12-22, Roam: not in the database yet", { skip:
     await approvedAgain(s, job.operation, "the host removed a co-host after the party approved");
   });
 
+  const party = async (s: Stop) => (await w.root.all<Json>(`SELECT state, (extract(epoch FROM deadline)*1000)::float8 AS until
+    FROM public.roam_parties WHERE outing_id=$1 AND request_id=$2`, [s.outing, s.link]))[0]!;
+  /** What the owner decided for a party already admitted when the hosts change: it confirms again, within the outing's own reconfirmation time. */
+  async function reconfirming(s: Stop, what: string) {
+    const now = await party(s);
+    assert.equal(now.state, "reconfirm", `DECISION CO-HOST: ${what}, and the admitted party was not asked to confirm again (it is ${now.state})`);
+    const seconds = await w.root.one<number>("SELECT reconfirm_seconds FROM public.roam_occurrences WHERE id=$1", [s.outing]);
+    assert.ok(now.until <= Date.now() + seconds * 1000 + 1000, `the party has the outing's ${seconds} seconds to answer, not longer`);
+  }
+
+  it("co-host decision: a co-host who joins after the party was admitted makes the party confirm again", async () => {
+    const s = await r.stop();
+    assert.equal(await dispatch(s), "submitted");
+    assert.equal((await s.approve()).outcome, "approved");
+    assert.equal((await party(s)).state, "approved");
+    await cohosts(s).add(s.outsider);
+    await reconfirming(s, "a co-host joined after the party was admitted");
+  });
+
+  it("co-host decision: a co-host the host removes after the party was admitted makes the party confirm again", async () => {
+    const s = await r.stop({ enqueue: false }), hosts = cohosts(s);
+    await hosts.add(s.outsider);
+    // The party approves the outing with its co-host, is handed over and is admitted.
+    for (const who of s.people) assert.equal((await s.action(who, "consent", { checkpoint: await hosts.checkpoint() })).myConsent, true);
+    assert.equal((await s.enqueue()).state, "queued");
+    assert.equal(await dispatch(s), "submitted");
+    const admitted = await s.hostAction("approve", { bookerId: s.booker, requestId: s.link, party: s.people.length, checkpoint: await hosts.checkpoint() });
+    assert.equal(admitted.outcome, "approved", JSON.stringify(admitted));
+    assert.equal((await party(s)).state, "approved");
+    await hosts.remove(s.outsider);
+    await reconfirming(s, "the host removed a co-host after the party was admitted");
+  });
+
   it("decision 4: a retry does not restart the 15 minutes", async () => {
     const s = await r.stop();
     await older(s, 10 * MINUTE);
