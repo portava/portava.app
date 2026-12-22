@@ -70,6 +70,7 @@ const CHECKOUT_REFUSALS: Readonly<Record<string, string>> = {
   booking_not_payable: "This booking can no longer accept a payment confirmation.",
   no_open_payment: "There is no payment waiting to be confirmed for this booking.",
   trail_booking_price_changed: "The price of a booking on a Trail can't be paid after a change yet. Please contact support. No charge was made.",
+  payment_not_in_app: "This booking was agreed with part of the price paid directly to your Buddy, so it can't be paid in the app. No charge was made. Please contact support.",
   price_revision_superseded: "The price of this booking changed. Please review the new total. No charge was made.",
 };
 
@@ -457,6 +458,16 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
   // A late capture can arrive between opening this attempt and confirming it.
   const captured = loaded.payments.find((p) => p.amountCapturedMinor > 0 || PAID_STATES.includes(p.state));
   if (captured) return awaitingReconciliation(captured.id);
+  // A booking can switch to cash after checkout. Keep a submitted or
+  // captured payment in reconciliation and cancel only an open attempt.
+  if (loaded.booking.paymentMode !== "full_in_app") {
+    return (await endOpenAttempts(deps, [open], "abandoned")).length > 0 ? END_OWED() : NOT_IN_APP();
+  }
+  if (loaded.booking.serviceMinor === null) return READ_FAILED();
+  if (open.components.serviceMinor !== loaded.booking.serviceMinor || open.amount.currency !== loaded.booking.currency) {
+    if ((await endOpenAttempts(deps, [open], "abandoned")).length > 0) return END_OWED();
+    return refusal(409, "price_revision_superseded", CHECKOUT_REFUSALS["price_revision_superseded"]!);
+  }
   // Somebody asked to end it. It is ended, and not paid.
   if (open.providerCancelOwed) return (await endOpenAttempts(deps, [open], "abandoned")).length > 0 ? END_OWED() : refusal(409, "no_open_payment", "There is no payment waiting to be confirmed for this booking.");
   if (deps.clearFirstCapture) {
@@ -577,5 +588,5 @@ export async function settleOwedCancels(deps: PaymentSliceDeps, payments: readon
 // twice. OD-PAY-3 rules out a deposit in the first release, so nothing but
 // 'full_in_app' is charged; anything else is refused before a provider is asked.
 function NOT_IN_APP(): SliceOutcome {
-  return refusal(409, "payment_not_in_app", "This booking was agreed with part of the price paid directly to your Buddy, so it can't be paid in the app. No charge was made. Please contact support.");
+  return refusal(409, "payment_not_in_app", CHECKOUT_REFUSALS["payment_not_in_app"]!);
 }

@@ -517,6 +517,63 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.ok(down);
   });
 
+  it("P9j a booking without a reviewed total: its price is changed on the booking itself, and the old amount is not taken", async () => {
+    const plain = async (name: string) => {
+      const b = await c.booked(worker, name, false);
+      await w.db.query(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rent_buddy_bookings SET reviewed_total_minor=NULL WHERE id='${b.booking}'; COMMIT`);
+      return b;
+    };
+    const write = (b: Buddy, minor: number) => w.db.query("UPDATE public.rent_buddy_bookings SET total_usd=$2::numeric/100 WHERE id=$1", [b.booking, minor]);
+    const clear = (b: Buddy, id: string) => worker.call("rpc", "rab_clear_first_capture", { p_payment: id, p_actor: b.as.actorUserId });
+    const b = await plain("p9j");
+    assert.equal((await b.checkout(worker, 4400)).httpStatus, 201);
+    await write(b, 3000);
+    const said = await b.confirm(worker);
+    assert.notEqual(said.httpStatus, 200);
+    assert.equal((await lastAttempt(b))["state"], "canceled");
+    assert.deepEqual(await c.taken(b), [0]);
+    assert.equal((await b.checkout(worker, 3300)).httpStatus, 201);
+    assert.equal((await b.confirm(worker)).httpStatus, 200);
+    await w.deliver(worker);
+    assert.deepEqual(await c.taken(b), [0, 3300]);
+    // The last check by itself, for a price that was written before this was installed.
+    const old = await plain("p9jo");
+    assert.equal((await old.checkout(worker, 4400)).httpStatus, 201);
+    await w.db.query("BEGIN"); await w.db.query("SET LOCAL session_replication_role=replica"); await write(old, 3000); await w.db.query("COMMIT");
+    const refused = await old.confirm(worker);
+    assert.deepEqual([refused.httpStatus, refused.body.error], [409, "price_revision_superseded"], JSON.stringify(refused.body));
+    assert.equal((await lastAttempt(old))["state"], "canceled");
+    assert.equal(await stores(old, { service_minor: 4000, amount_minor: 4400 }), "price_revision_superseded", "nor as a new attempt");
+    // The payer is at their bank with it. The sweep ends it, and nobody has to come back.
+    const bank = await plain("p9jb");
+    await bank.checkout(worker, 4400);
+    w.processor.control.script.requireActionOnNextConfirm();
+    assert.equal((await bank.confirm(worker)).httpStatus, 202);
+    await write(bank, 3000);
+    await sweep();
+    assert.equal((await lastAttempt(bank))["state"], "canceled");
+    // An add-on route turns the booking to cash and leaves the total: the payer would pay in the app and owe the same in cash.
+    const cash = (b: Buddy) => w.db.query("UPDATE public.rent_buddy_bookings SET payment_mode='deposit_plus_cash' WHERE id=$1", [b.booking]);
+    const turned = await plain("p9jc");
+    await turned.checkout(worker, 4400);
+    w.processor.control.script.requireActionOnNextConfirm();
+    assert.equal((await turned.confirm(worker)).httpStatus, 202);
+    await cash(turned);
+    await sweep();
+    assert.equal((await lastAttempt(turned))["state"], "canceled", "also while the payer is at their bank");
+    const before = await plain("p9jd");
+    await before.checkout(worker, 4400);
+    await w.db.query("BEGIN"); await w.db.query("SET LOCAL session_replication_role=replica"); await cash(before); await w.db.query("COMMIT");
+    const cashed = await before.confirm(worker);
+    assert.deepEqual([cashed.httpStatus, cashed.body.error], [409, "payment_not_in_app"], JSON.stringify(cashed.body));
+    assert.deepEqual([(await lastAttempt(before))["state"], await c.taken(before)], ["canceled", [0]]);
+    // The same price again changes nothing.
+    const same = await plain("p9js");
+    await same.checkout(worker, 4400);
+    await write(same, 4000);
+    assert.equal((await clear(same, (await lastAttempt(same))["id"]))["refused"], undefined);
+  });
+
   it("P9h a reservation of 40, paid at 30, then 35 is agreed: the 5 can be paid, and nothing above the 40 or on a Trail", async () => {
     const b = await c.booked(worker, "p9h", false);
     await c.accepted(b, 3000);

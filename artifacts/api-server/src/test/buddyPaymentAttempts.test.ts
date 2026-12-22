@@ -165,6 +165,49 @@ beforeEach(async () => {
 });
 
 describe("one attempt", () => {
+  for (const changes of [{ serviceMinor: 3000 }, { serviceMinor: 4500 }, { currency: "EUR" }]) {
+    it(`refuses an old payment after the agreed terms change to ${JSON.stringify(changes)}`, async () => {
+      assert.equal((await checkout()).httpStatus, 201);
+      const p = attempts()[0]!;
+      booking(changes);
+      const result = await confirm();
+      assert.deepEqual([result.httpStatus, result.body["error"]], [409, "price_revision_superseded"]);
+      assert.deepEqual([await atProvider(p), row(p).amountCapturedMinor], ["canceled", 0]);
+    });
+  }
+
+  it("uses the accepted revision when the original booking still shows the old price", async () => {
+    deps = { ...deps, agreedServiceMinor: async () => ({ ok: true, value: 3500 }) };
+    const review = await checkout();
+    assert.equal(review.body["error"], "quote_changed");
+    const expectedTotalMinor = (review.body["quote"] as { total: { amountMinor: number } }).total.amountMinor;
+    assert.equal((await startBookingCheckout(deps, { bookingId: BOOKING, actorUserId: TRAVELER, expectedTotalMinor })).httpStatus, 201);
+    assert.equal(attempts()[0]!.components.serviceMinor, 3500);
+    assert.equal((await confirm()).httpStatus, 200);
+  });
+
+  for (const mode of ["deposit_plus_cash", "unknown"]) {
+    it(`refuses confirmation and cancels the old intent after switching to ${mode}`, async () => {
+      assert.equal((await checkout()).httpStatus, 201);
+      const p = attempts()[0]!;
+      booking({ paymentMode: mode });
+      const result = await confirm();
+      assert.deepEqual([result.httpStatus, result.body["error"]], [409, "payment_not_in_app"]);
+      assert.deepEqual([row(p).state, await atProvider(p), row(p).amountCapturedMinor], ["canceled", "canceled", 0]);
+    });
+  }
+
+  it("does not promise a cash booking is clear while cancellation is unconfirmed", async () => {
+    assert.equal((await checkout()).httpStatus, 201);
+    const p = attempts()[0]!;
+    booking({ paymentMode: "deposit_plus_cash" });
+    down();
+    const result = await confirm();
+    assert.deepEqual([result.httpStatus, result.body["reason"], row(p).providerCancelOwed], [503, "provider_cancel_owed", true]);
+    assert.equal((await confirm()).httpStatus, 409);
+    assert.equal(await atProvider(p), "canceled");
+  });
+
   it("failed at the bank: its intent is ended before the answer, and a late confirmation takes nothing", async () => {
     const p = await failedAtTheBank();
     const r = await ask();

@@ -119,7 +119,9 @@ CREATE FUNCTION public.rab_replacement_stands(p_payment uuid) RETURNS boolean
  WITH RECURSIVE before(id) AS (
   SELECT replaces_id FROM public.rab_payment_replacements WHERE payment_id=p_payment
   UNION SELECT r.replaces_id FROM before JOIN public.rab_payment_replacements r ON r.payment_id=before.id)
- SELECT coalesce((SELECT NOT EXISTS (SELECT FROM before WHERE NOT public.rab_payment_returned(before.id)) AND d.answer->>'outcome'='replacement' AND d.answer->>'decision' IS NOT NULL
+ SELECT coalesce((SELECT NOT EXISTS (SELECT FROM before WHERE NOT public.rab_payment_returned(before.id))
+   -- A payout of the first one can be found later as well (see rab_record_replacement).
+   AND NOT EXISTS (SELECT FROM before JOIN public.rent_buddy_booking_payments o ON o.id=before.id WHERE o.payout_id IS NOT NULL) AND d.answer->>'outcome'='replacement' AND d.answer->>'decision' IS NOT NULL
    AND (d.answer->>'replaces')::uuid=r.replaces_id
   FROM public.rab_payment_replacements r CROSS JOIN LATERAL (SELECT public.rab_finance_duplicate_decision(r.payment_id) AS answer) d WHERE r.payment_id=p_payment),false) $stands$;
 
@@ -348,8 +350,11 @@ BEGIN
  IF p.capture_class IS NOT NULL OR EXISTS (SELECT FROM public.rent_buddy_booking_payments x WHERE x.booking_id=b.id AND x.id<>p.id
    AND public.rab_payment_was_captured(x.amount_captured_minor,x.state)) THEN RETURN jsonb_build_object('refused','booking_already_captured'); END IF;
  -- After that: this answer says that no charge was made.
- price:=public.rab_material_change_price_in_force(b.id);
- IF price IS NOT NULL AND p.service_minor IS DISTINCT FROM price THEN RETURN jsonb_build_object('refused','price_revision_superseded'); END IF;
+ UPDATE public.rent_buddy_booking_payments x SET provider_cancel_owed=true,updated_at=greatest(clock_timestamp(),x.updated_at+interval '1 millisecond')
+ WHERE x.id=p.id AND public.rab_first_attempt_outdated(x);
+ IF b.payment_mode::text IS DISTINCT FROM 'full_in_app' THEN RETURN jsonb_build_object('refused','payment_not_in_app'); END IF;
+ price:=public.rab_first_price(b.id);
+ IF p.service_minor IS DISTINCT FROM price THEN RETURN jsonb_build_object('refused','price_revision_superseded'); END IF;
  IF b.rab_settlement_hold OR NOT (b.status::text IN ('confirmed','scheduled') OR b.status::text='in_progress' AND b.rab_handoff_started_at IS NOT NULL)
  THEN RETURN jsonb_build_object('refused','booking_not_payable'); END IF;
  IF p.state<>'awaiting_payment' OR p.intent_ref IS NULL OR p.provider_cancel_owed THEN RETURN jsonb_build_object('refused','no_open_payment'); END IF;
@@ -379,9 +384,9 @@ BEGIN
     AND public.rab_payment_was_captured(p.amount_captured_minor,p.state))
   THEN RAISE EXCEPTION 'booking_already_captured' USING HINT='An earlier attempt for this booking was paid. A booking is paid for once.'; END IF;
   -- A booking may already have a reviewed price before the first revision.
-  -- Only a legacy booking with neither price keeps the original checkout rule.
-  price:=public.rab_material_change_price_in_force(NEW.booking_id);
-  IF price IS NOT NULL AND price IS DISTINCT FROM NEW.service_minor THEN
+  -- On an unreviewed rebooking the current booking total is authoritative.
+  price:=public.rab_first_price(NEW.booking_id);
+  IF price IS DISTINCT FROM NEW.service_minor THEN
    RAISE EXCEPTION 'price_revision_superseded' USING HINT='This charge does not match the agreed booking price.'; END IF;
   RETURN NEW;
  END IF;
@@ -519,7 +524,30 @@ END $replace$;
 -- The price that a decided change left, or null when no change was decided.
 CREATE FUNCTION public.rab_decided_price(p_booking uuid) RETURNS bigint
  LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $decided$
- SELECT revised_minor FROM public.rab_material_changes WHERE booking_id=p_booking AND outcome IN ('accepted','applied') AND revised_minor<>original_minor ORDER BY seq DESC LIMIT 1 $decided$;
+ SELECT revised_minor FROM public.rab_material_changes WHERE booking_id=p_booking AND outcome IN ('accepted','applied') ORDER BY seq DESC LIMIT 1 $decided$;
+
+-- What the first payment has to be for. A booking without a reviewed total (a rebooking) keeps no record of a change: the
+-- change-request and add-on routes write total_usd, and checkout charges that.
+CREATE FUNCTION public.rab_first_price(p_booking uuid) RETURNS bigint
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $firstprice$
+ SELECT coalesce(public.rab_decided_price(b.id),round(b.total_usd*100)::bigint) FROM public.rent_buddy_bookings b WHERE b.id=p_booking $firstprice$;
+
+-- An open first attempt for another price, or of a booking that is no longer paid in the app: the payer would owe it in cash too.
+CREATE FUNCTION public.rab_first_attempt_outdated(p public.rent_buddy_booking_payments) RETURNS boolean
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $outdated$
+ SELECT p.supplementary_charge_id IS NULL AND NOT p.provider_cancel_owed AND public.rab_attempt_may_still_be_taken(p)
+  AND (p.service_minor IS DISTINCT FROM public.rab_first_price(p.booking_id) OR (SELECT b.payment_mode::text IS DISTINCT FROM 'full_in_app' FROM public.rent_buddy_bookings b WHERE b.id=p.booking_id)) $outdated$;
+
+-- Such a write ends it, as a decided change does: the payer may be at their bank with it.
+CREATE FUNCTION public.rab_price_write_ends_attempts() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $written$
+BEGIN
+ UPDATE public.rent_buddy_booking_payments p SET provider_cancel_owed=true,updated_at=greatest(clock_timestamp(),p.updated_at+interval '1 millisecond')
+ WHERE p.booking_id=NEW.id AND public.rab_first_attempt_outdated(p);
+ RETURN NULL;
+END $written$;
+CREATE TRIGGER rab_price_write_ends_attempts AFTER UPDATE OF total_usd,payment_mode ON public.rent_buddy_bookings
+ FOR EACH ROW WHEN (NEW.total_usd IS DISTINCT FROM OLD.total_usd OR NEW.payment_mode IS DISTINCT FROM OLD.payment_mode) EXECUTE FUNCTION public.rab_price_write_ends_attempts();
 
 -- The first payment of a booking whose price was changed after it was made. What was fixed at acceptance (reviewed total,
 -- accepted terms, payer reservation) keeps the old price, so the three rules below would only take that one. This asks what
@@ -595,8 +623,12 @@ GRANT SELECT ON public.rab_payment_classes TO service_role;
 REVOKE ALL ON FUNCTION public.rab_payment_was_captured(bigint,text),public.rab_counted_payment(uuid),public.rab_payment_returned(uuid),public.rab_replacement_stands(uuid),public.rab_replacement_undone(uuid),public.rab_payment_payout_refusal(uuid),public.rab_payout_capture_guard(),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),
  public.rab_supplement_due(uuid,uuid,uuid),public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_clear_supplement_capture(uuid,uuid),
  public.rab_record_replacement(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts(),public.rab_clearance_guard(),public.rab_supplement_fixed(),
- public.rab_one_open_attempt(),public.rab_reserved_price_refusal(uuid,bigint,text),public.rab_supplement_recheck(uuid),public.rab_attempts_to_end(uuid,integer),public.rab_decided_price(uuid),public.rab_check_repriced_charge(),public.rab_clear_first_capture(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+ public.rab_one_open_attempt(),public.rab_reserved_price_refusal(uuid,bigint,text),public.rab_supplement_recheck(uuid),public.rab_attempts_to_end(uuid,integer),public.rab_decided_price(uuid),public.rab_first_price(uuid),public.rab_first_attempt_outdated(public.rent_buddy_booking_payments),public.rab_price_write_ends_attempts(),public.rab_check_repriced_charge(),public.rab_clear_first_capture(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.rab_counted_payment(uuid),public.rab_payment_payout_refusal(uuid),public.rab_supplement_due(uuid,uuid,uuid),
  public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_clear_supplement_capture(uuid,uuid),public.rab_record_replacement(uuid),
  public.rab_decided_price(uuid),public.rab_clear_first_capture(uuid,uuid),public.rab_supplement_recheck(uuid),public.rab_attempts_to_end(uuid,integer) TO service_role;
+
+-- What was changed before this was installed. The sweep only sees attempts that are marked.
+UPDATE public.rent_buddy_booking_payments p SET provider_cancel_owed=true,updated_at=greatest(clock_timestamp(),p.updated_at+interval '1 millisecond')
+WHERE public.rab_first_attempt_outdated(p);
 COMMIT;

@@ -11,3 +11,9 @@ The supplementary capture suite uses `bookingFinanceStandIn.sql`. It exercises t
 The rehearsal rechecks coordinated bookings against the original payer, booking, reservation and amount. A new service price cannot exceed the amount that payer approved. A changed Trail price requires a new decision even for a reduction. The traveler can resume an interrupted bank check only after the stored clearance matches that payment.
 
 The proposed worker pages through attempts that must end and checks the current payments for each booking. An uncertain provider result requires another pass. The worker and draft adapter still need production integration and verification alongside the actual Finance implementation.
+
+## Rechecking the first payment
+
+Confirmation compares the open payment with the current in-app mode, service amount and currency. It uses the latest accepted revision when available. A submitted or captured payment stays in reconciliation. An obsolete open intent must be cancelled before the payer gets a definitive refusal. If the provider cannot confirm cancellation, the response says the earlier payment is still being checked.
+
+The proposed database guard also covers rebookings whose price is held only in the booking total. A price or mode change marks old attempts for cancellation, including those waiting on bank approval. The proposed rollback refuses while these attempts can still be collected. A payment with an earlier payout cannot serve as a replacement basis. These database protections and the cleanup adapter still need hosted verification. A booking read alone cannot serialize a concurrent booking change with capture.

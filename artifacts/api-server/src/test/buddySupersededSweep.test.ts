@@ -3,6 +3,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.ts";
+import { supabaseSupplements } from "./db/fixtures/supplementStore.ts";
 import { endSupersededAttempts, type SupplementPort } from "../services/payments/bookingPayments/supplementaryCheckout.ts";
 
 const ids = ["1", "2", "3", "4"];
@@ -28,14 +29,45 @@ it("out of time, the next sweep goes on behind the last one, and comes round to 
   assert.deepEqual([slow.asked, next.asked], [["b1"], ["b2", "b3", "b4", "b1"]]);
 });
 
-it("a page that cannot be read ends the sweep", async () => {
-  const w = world(async () => none);
-  assert.equal(await endSupersededAttempts(w.deps, { toEnd: async () => ({ ok: false, detail: "no" }) } as unknown as SupplementPort), 0);
+it("a page that cannot be read ends the sweep, and the next one starts somewhere else", async () => {
+  const w = world(async () => none), from: (string | null)[] = [];
+  const broken = { toEnd: async (after: string | null) => { from.push(after); return { ok: false, detail: "no" }; } } as unknown as SupplementPort;
+  for (let n = 0; n < 3; n++) assert.equal(await endSupersededAttempts(w.deps, broken), 0);
+  assert.equal(new Set(from).size, 3);
 });
 
-it("a sweep with no budget does not request even a page of pending checks", async () => {
+it("a page that fails because of one booking: those in front of it are ended first", async () => {
+  await endSupersededAttempts(world(async () => none).deps, { toEnd: async () => ({ ok: false, detail: "no" }) } as unknown as SupplementPort);
+  // Ids that sort behind every uuid, wherever the sweep starts.
+  const w = world(async () => none), all = ["g1", "g2", "g3-broken", "g4"];
+  const part = { toEnd: async (after: string | null, limit = 20) => {
+    const page = all.filter((id) => after === null || id > after).slice(0, limit);
+    return page.includes("g3-broken") ? { ok: false, detail: "timeout" } : { ok: true, value: page.map((id) => ({ paymentId: id, bookingId: id, owed: true })) };
+  } } as unknown as SupplementPort;
+  await endSupersededAttempts({ ...w.deps }, part);
+  assert.deepEqual(w.asked.slice(0, 2), ["g1", "g2"]);
+});
+
+it("a sweep goes round once, also when nothing is to be done", async () => {
+  // The place to start from is a random uuid: "0" sorts before it, and "g" behind it.
+  await endSupersededAttempts(world(async () => none).deps, { toEnd: async () => ({ ok: false, detail: "no" }) } as unknown as SupplementPort);
+  const from: (string | null)[] = [];
+  const quiet = { toEnd: async (after: string | null) => { from.push(after); return { ok: true, value: ["0", "g"].filter((id) => after === null || id > after).slice(0, 1).map((id) => ({ paymentId: id, bookingId: id, owed: false })) }; } } as unknown as SupplementPort;
+  assert.equal(await endSupersededAttempts(world(async () => none).deps, quiet), 0);
+  assert.deepEqual(from.slice(1), ["g", null, "0"]);
+});
+
+it("a sweep without time asks for nothing", async () => {
   let reads = 0;
   const idle = { toEnd: async () => { reads++; return { ok: true, value: [] }; } } as unknown as SupplementPort;
   assert.equal(await endSupersededAttempts(world(async () => none).deps, idle, Date.now() - 1), 0);
   assert.equal(reads, 0);
+});
+
+it("the number of rows that is asked for reaches the database", async () => {
+  const sent: unknown[] = [];
+  const port = supabaseSupplements({ rpc: async (_: string, args: unknown) => { sent.push(args); return { data: [], error: null }; } } as never);
+  await port.toEnd("x", 1);
+  await port.toEnd(null);
+  assert.deepEqual(sent, [{ p_after: "x", p_limit: 1 }, { p_after: null }]);
 });

@@ -43,7 +43,7 @@ export interface SupplementPort {
   /** The last check before the provider may take the money. */
   clear(paymentId: string, actorUserId: string): Promise<Answer<{ readonly cleared: string }>>;
   /** The next attempts after this one that are extra charges or are to be ended. Asked again, each may be marked now. `owed` is null where that failed. */
-  toEnd(after: string | null): Promise<Read<readonly { readonly paymentId: string; readonly bookingId: string; readonly owed: boolean | null }[]>>;
+  toEnd(after: string | null, limit?: number): Promise<Read<readonly { readonly paymentId: string; readonly bookingId: string; readonly owed: boolean | null }[]>>;
 }
 
 const MESSAGES: Readonly<Record<string, string>> = {
@@ -236,6 +236,8 @@ export async function confirmSupplementaryPayment(deps: PaymentSliceDeps, port: 
 
 /** Where the last sweep stopped, so that attempts which cannot be ended never stand in front of the others. A restart begins at any place. */
 let sweptTo: string | null = randomUUID();
+/** As many as rab_attempts_to_end answers at once. */
+const PAGE = 20;
 
 /**
  * End at the provider what may no longer be paid, without waiting for the traveller to come back: an extra charge after a later
@@ -246,17 +248,21 @@ let sweptTo: string | null = randomUUID();
 export async function endSupersededAttempts(deps: PaymentSliceDeps, port: SupplementPort, until = Date.now() + 60_000): Promise<number> {
   const seen = new Set<string>();
   const start = sweptTo;
-  let ended = 0, wrapped = start === null;
+  let ended = 0, wrapped = start === null, singly = 0;
   for (;;) {
     if (Date.now() >= until) return ended;
-    const page = await port.toEnd(sweptTo);
-    if (!page.ok) { logger.warn({ detail: page.detail }, "payment attempts to be ended could not be read"); return ended; }
+    const page = await (singly > 0 ? port.toEnd(sweptTo, 1) : port.toEnd(sweptTo));
+    if (!page.ok) {
+      logger.warn({ detail: page.detail }, "payment attempts to be ended could not be read");
+      // One by one, so that those in front of the one that fails are reached. That one could fail every time, in front of all
+      // the others, and its id is not known: the next sweep starts somewhere else.
+      if (singly === 0) { singly = PAGE; continue; }
+      sweptTo = randomUUID();
+      return ended;
+    }
+    if (singly > 0) singly--;
     for (const row of page.value) {
-      // Once around is sufficient, including when all rows need no action.
-      if (wrapped && start !== null && row.paymentId > start) {
-        sweptTo = null;
-        return ended;
-      }
+      if (wrapped && start !== null && row.paymentId > start) { sweptTo = null; return ended; } // once around
       if (row.owed === null) logger.warn({ bookingId: row.bookingId }, "an open payment attempt could not be checked and awaits the next try");
       if (row.owed && !seen.has(row.bookingId)) {
         if (Date.now() >= until) return ended;
