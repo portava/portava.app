@@ -22,7 +22,7 @@ import fc from "fast-check";
 
 import { persistentPaymentProcessor, type PersistentPaymentProcessor } from "../helpers/persistentPaymentProcessor.ts";
 import { HAVE_DB } from "./localDb.ts";
-import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
+import { paidChangeWorld, tripTimeOrigin, WorkerGone, type World } from "./paidChangeWorld.ts";
 import { approvedPayment, BEING_TAKEN, cancellations, DOORS, heldPayment, payment, scheduleRunner, UNNAMED, type Payment, type Schedule } from "./withdrawalSchedules.ts";
 
 type Worker = Awaited<ReturnType<World["worker"]>>;
@@ -40,6 +40,19 @@ const files = mkdtempSync(join(tmpdir(), "rumazi-processor-"));
 let opened = 0;
 after(() => rmSync(files, { recursive: true, force: true }));
 const openProcessor = () => persistentPaymentProcessor(join(files, `${++opened}.jsonl`));
+
+it("keeps a trip's original schedule when a later trip starts after the first departure", () => {
+  let now = 1_800_000_000;
+  const origin = tripTimeOrigin(() => now);
+  const departure = (trip: string, hour: number) => origin(trip) + hour * 3600 + 1800 - 600;
+  const first = departure("first", 1);
+  now += 7200;
+  assert.ok(first < now);
+  assert.equal(departure("later", 1), now + 4800);
+  assert.equal(departure("first", 30) - first, 29 * 3600);
+  now += 60;
+  assert.equal(departure("later", 1), now + 4740);
+});
 
 describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB }, () => {
   let w: World, processor: PersistentPaymentProcessor, worker: Worker, other: Worker, made = 0;

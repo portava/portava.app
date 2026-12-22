@@ -17,6 +17,13 @@ import { announceResult, holdAnnouncements, SPEAK_AFTER_FOCUS_MS } from './menuA
 import type { ReportReason } from '../../services/reports.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 
+// Allow TalkBack to finish restoring the activity window before targeting the opener.
+const ANDROID_RETURN_MS = 1800;
+const androidReturn = {
+  delayMs: ANDROID_RETURN_MS,
+  onSchedule: () => holdAnnouncements(ANDROID_RETURN_MS + SPEAK_AFTER_FOCUS_MS),
+};
+
 export interface UserOverflowMenuProps {
   userId: string;
   displayName: string;
@@ -84,8 +91,7 @@ function UserMenuForTarget({
   const [restrictOpen, setRestrictOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const anyOpen = menuOpen || blockOpen || muteOpen || restrictOpen || reportOpen;
-  const returnDelay = Platform.OS === 'android' ? 800 : 0;
-  const focus = useMenuFocusReturn(anyOpen, returnDelay);
+  const focus = useMenuFocusReturn(anyOpen, androidReturn);
   const name = displayName.trim() || 'This traveler';
   const result = useRef<string | null>(null);
   const isOpen = useRef(false);
@@ -115,9 +121,9 @@ function UserMenuForTarget({
   /** The sheet is off screen: return focus first, since moving it interrupts speech. */
   function settled() {
     closing.current = false;
-    holdAnnouncements(SPEAK_AFTER_FOCUS_MS + returnDelay);
+    holdAnnouncements();
     if (reopen.current) openMenu();
-    else if (!returnDelay) focus.onDismiss();
+    else if (Platform.OS !== 'android') focus.onDismiss();
     flushResult();
   }
   function flushResult() {
@@ -131,10 +137,11 @@ function UserMenuForTarget({
     if (isOpen.current) cancel(close);
   }
   useLayoutEffect(() => {
+    const wasOpen = isOpen.current;
     isOpen.current = anyOpen;
     if (anyOpen) { closing.current = false; holdAnnouncements(); }
     // iOS settles on the native dismissal event instead.
-    else if (Platform.OS !== 'ios') settled();
+    else if (wasOpen && Platform.OS !== 'ios') settled();
   }, [anyOpen]);
 
   // The button can disappear while focus is in its menu, usually because a block hides the row.
@@ -142,12 +149,12 @@ function UserMenuForTarget({
   useLayoutEffect(() => {
     if (isAlreadyBlocked) return;
     removing.current = false;
-    const unregister = scope?.register(userId, { opener: focus.opener, isOpen: () => isOpen.current });
+    const unregister = scope?.register(userId, { opener: focus.opener, isOpen: () => isOpen.current, cancelReturn: focus.cancelReturn });
     return () => {
       unregister?.();
       if (isOpen.current || closing.current || afterDismiss.current || inFlight.current || removing.current) scope?.leave(userId);
     };
-  }, [scope, userId, isAlreadyBlocked, focus.opener]);
+  }, [scope, userId, isAlreadyBlocked, focus.opener, focus.cancelReturn]);
 
   // After the row effect, whose cleanup reads these. A screen that goes away takes its sheet
   // with it, so no dismissal will arrive: a result still in flight is announced directly.

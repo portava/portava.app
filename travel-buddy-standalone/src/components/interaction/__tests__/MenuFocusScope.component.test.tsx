@@ -149,10 +149,30 @@ describe.each(['ios', 'android'] as const)('a menu button that disappears on %s'
     await act(async () => { void press('Block'); });
     await press('Close');
     await settle();
+    if (os === 'android') {
+      await act(async () => { jest.advanceTimersByTime(1799); });
+      expect(focus).not.toHaveBeenCalled();
+      await act(async () => { jest.advanceTimersByTime(1); });
+    }
     expect(focused()).toEqual(['More options for b']);
     await act(async () => { finish({ ok: true }); });
     await wait();
     expect(focused()).toEqual(['More options for b', 'More options for c']);
+  });
+
+  it('does not return focus behind a newer menu during dismissal', async () => {
+    await render(<List />);
+    await press('More options for b');
+    await press('Cancel');
+    await settle();
+    focus.mockClear();
+    await press('More options for a');
+    await wait();
+    expect(focus).not.toHaveBeenCalled();
+    await press('Cancel');
+    await settle();
+    await wait();
+    expect(focused()).toEqual(['More options for a']);
   });
 
   it('leaves focus alone when another menu is already open', async () => {
@@ -186,6 +206,10 @@ describe.each(['ios', 'android'] as const)('a menu button that disappears on %s'
     await press('More options for a');
     await press('Cancel');
     await settle();
+    await wait();
+    expect(focused()).toEqual(os === 'ios'
+      ? ['More options for b', 'More options for a']
+      : ['More options for a']);
     focus.mockClear();
     await finish();
     await wait();
@@ -201,7 +225,7 @@ describe.each(['ios', 'android'] as const)('a menu button that disappears on %s'
     focus.mockClear();
     covered = true;
     await finish();
-    await wait();
+    await act(async () => { jest.advanceTimersByTime(3000); });
     expect(focus).not.toHaveBeenCalled();
     expect(announce.mock.calls).toEqual([['b blocked', { queue: true }]]);
   });
