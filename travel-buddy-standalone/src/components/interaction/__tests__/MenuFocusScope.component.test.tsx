@@ -57,6 +57,10 @@ const button = (name: string) => screen.getByRole('button', { name });
 const press = (name: string) => fireEvent.press(button(name));
 const wait = () => act(async () => { jest.advanceTimersByTime(2000); });
 const settle = () => act(async () => {
+  if (Platform.OS === 'android') {
+    jest.advanceTimersByTime(1800);
+    return;
+  }
   if (Platform.OS !== 'ios') return;
   for (const entry of [...mockMounted]) {
     if (!entry.shown || entry.props.visible) continue;
@@ -153,6 +157,19 @@ describe.each(['ios', 'android'] as const)('a menu button that disappears on %s'
     await act(async () => { finish({ ok: true }); });
     await wait();
     expect(focused()).toEqual(['More options for b', 'More options for c']);
+  });
+
+  it('cancels a pending Android return when another row opens', async () => {
+    if (Platform.OS !== 'android') return;
+    await render(<List />);
+    await press('More options for b');
+    await press('Cancel');
+    await press('More options for a');
+    await wait();
+    expect(focus).not.toHaveBeenCalled();
+    await press('Cancel');
+    await wait();
+    expect(focused()).toEqual(['More options for a']);
   });
 
   it('leaves focus alone when another menu is already open', async () => {

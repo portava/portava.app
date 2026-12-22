@@ -6,7 +6,7 @@ import { useBlockUser } from '../../hooks/useBlockUser.ts';
 import { useMuteUser } from '../../hooks/useMuteUser.ts';
 import { useRestrictUser } from '../../hooks/useRestrictUser.ts';
 import { useReportUser } from '../../hooks/useReportUser.ts';
-import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
+import { ANDROID_RETURN_FALLBACK_MS, useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { BlockUserConfirmSheet } from './BlockUserConfirmSheet.tsx';
 import { MuteUserSheet } from './MuteUserSheet.tsx';
@@ -84,7 +84,9 @@ function UserMenuForTarget({
   const [restrictOpen, setRestrictOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const anyOpen = menuOpen || blockOpen || muteOpen || restrictOpen || reportOpen;
-  const focus = useMenuFocusReturn(anyOpen);
+  // Android closes the native dialog after the layout effect. A focus event
+  // sent underneath it is lost when TalkBack restores the activity window.
+  const focus = useMenuFocusReturn(anyOpen, holdAnnouncements);
   const name = displayName.trim() || 'This traveler';
   const result = useRef<string | null>(null);
   const isOpen = useRef(false);
@@ -114,9 +116,12 @@ function UserMenuForTarget({
   /** The sheet is off screen: return focus first, since moving it interrupts speech. */
   function settled() {
     closing.current = false;
-    holdAnnouncements();
+    // Queue even if the opener is removed. A successful Android return
+    // restarts the speech delay from the actual focus request.
+    const waitForWindow = Platform.OS === 'android' && result.current;
+    holdAnnouncements(SPEAK_AFTER_FOCUS_MS + (waitForWindow ? ANDROID_RETURN_FALLBACK_MS : 0));
     if (reopen.current) openMenu();
-    else focus.onDismiss();
+    else if (Platform.OS === 'ios') focus.onDismiss();
     flushResult();
   }
   function flushResult() {
@@ -141,12 +146,16 @@ function UserMenuForTarget({
   useLayoutEffect(() => {
     if (isAlreadyBlocked) return;
     removing.current = false;
-    const unregister = scope?.register(userId, { opener: focus.opener, isOpen: () => isOpen.current });
+    const unregister = scope?.register(userId, {
+      opener: focus.opener,
+      cancelReturn: focus.cancelReturn,
+      isOpen: () => isOpen.current,
+    });
     return () => {
       unregister?.();
       if (isOpen.current || closing.current || afterDismiss.current || inFlight.current || removing.current) scope?.leave(userId);
     };
-  }, [scope, userId, isAlreadyBlocked, focus.opener]);
+  }, [scope, userId, isAlreadyBlocked, focus.opener, focus.cancelReturn]);
 
   // After the row effect, whose cleanup reads these. A screen that goes away takes its sheet
   // with it, so no dismissal will arrive: a result still in flight is announced directly.

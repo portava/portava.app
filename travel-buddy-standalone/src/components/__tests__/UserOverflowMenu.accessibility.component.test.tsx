@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, Platform } from 'react-native';
+import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { moveAccessibilityFocusTo } from '../../platform/input-assistance/components/a11yFocus.ts';
 import { UserOverflowMenu } from '../interaction/UserOverflowMenu.tsx';
@@ -220,10 +220,25 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
     ['system back', () => act(async () => { shownModal().props.onRequestClose(); })],
     ['screen reader escape', async () => fireEvent(screen.getByRole('header'), 'accessibilityEscape')],
   ];
+  const windowEvent = (event: 'focus' | 'blur') => {
+    // React Native's Jest AppState mock records subscriptions without dispatching.
+    const calls = (AppState.addEventListener as jest.Mock).mock.calls;
+    const subscription = [...calls].reverse().find(([type]) => type === event);
+    expect(subscription).toBeDefined();
+    subscription![1]();
+  };
   const expectReturned = async () => {
     expect(screen.queryByRole('header')).toBeNull();
-    // iOS must wait for UIKit, or the focus request is lost under the closing modal.
-    if (os === 'ios') expect(focus).not.toHaveBeenCalled();
+    // Neither platform can focus the opener under a closing native modal.
+    expect(focus).not.toHaveBeenCalled();
+    if (os === 'android') {
+      await later(800);
+      expect(focus).not.toHaveBeenCalled();
+      windowEvent('focus');
+      await later(1000);
+      expect(focus).not.toHaveBeenCalled();
+      await later(200);
+    }
     await settle();
     await settle();
     expect(focus).toHaveBeenCalledTimes(1);
@@ -437,6 +452,34 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
     expect(spoken()).toEqual([]);
     expect(success).not.toHaveBeenCalled();
   });
+
+  if (os === 'android') {
+    it('cancels focus on window blur without dropping the confirmed Mute result', async () => {
+      announce.mockClear();
+      await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+      await openSheet('Mute');
+      await submit('Mute');
+      windowEvent('focus');
+      windowEvent('blur');
+      await later(3500);
+      expect(focus).not.toHaveBeenCalled();
+      expect(spoken()).toEqual(['Mai muted']);
+    });
+
+    it('returns once and then speaks if the host omits the window event', async () => {
+      announce.mockClear();
+      await render(<UserOverflowMenu userId="mai" displayName="Mai" />);
+      await openSheet('Mute');
+      await submit('Mute');
+      await later(1800);
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(focus.mock.calls[0][0].props.accessibilityLabel).toBe('More options for Mai');
+      expect(spoken()).toEqual([]);
+      await later(1500);
+      expect(spoken()).toEqual(['Mai muted']);
+      expect(focus).toHaveBeenCalledTimes(1);
+    });
+  }
 
   it('does not move focus to the button while another screen covers it', async () => {
     const navigation = { isFocused: () => false } as never;

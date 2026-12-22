@@ -8,7 +8,7 @@ import { moveAccessibilityFocusTo } from '../../platform/input-assistance/compon
  * Modal cannot report its dismissal, so there is no event to wait for. */
 export const ROW_HANDOFF_MS = 600;
 
-interface Row { opener: RefObject<View | null>; isOpen: () => boolean }
+interface Row { cancelReturn: () => void; opener: RefObject<View | null>; isOpen: () => boolean }
 interface Scope { using: (id: string) => void; register: (id: string, row: Row) => () => void; leave: (id: string) => void }
 const ScopeContext = createContext<Scope | null>(null);
 export const useMenuFocusScope = () => useContext(ScopeContext);
@@ -32,7 +32,10 @@ export function MenuFocusScope({ order, fallback, children }: {
     const rows = new Map<string, Row>();
     let last: string | null = null;
     return {
-      using(id) { last = id; },
+      using(id) {
+        if (last !== null && last !== id) rows.get(last)?.cancelReturn();
+        last = id;
+      },
       register(id, row) {
         rows.set(id, row);
         return () => { if (rows.get(id) === row) rows.delete(id); };
