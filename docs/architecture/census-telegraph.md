@@ -2974,7 +2974,7 @@ untouched.
 
 **It is applied to no database**, and it is declared as such in the drift
 ratchet rather than waiting to be noticed
-(`scripts/checkProductionDrift.ts:570` `telegraph_outbox`). Two reasons, both
+(`scripts/checkProductionDrift.ts:596` `telegraph_outbox`). Two reasons, both
 recorded there and in the file's own header: nothing drains the outbox, so
 turning it on would grow a table nobody empties; and the sequence is only
 meaningful after a per-conversation backfill an operator runs deliberately.
@@ -3113,7 +3113,7 @@ stay the only door.
 
 **The ceiling for §11.7.** Every row here is W and none can be more:
 **no database has 2811**, the four tables are on the drift ratchet
-(`scripts/checkProductionDrift.ts:596#message_edits: {`, `scripts/checkProductionDrift.ts:604#message_reactions: {`, `scripts/checkProductionDrift.ts:615#message_attachments: {`, `scripts/checkProductionDrift.ts:625#conversation_action_refs: {`) with the reason
+(`scripts/checkProductionDrift.ts:622#message_edits: {`, `scripts/checkProductionDrift.ts:630#message_reactions: {`, `scripts/checkProductionDrift.ts:641#message_attachments: {`, `scripts/checkProductionDrift.ts:651#conversation_action_refs: {`) with the reason
 recorded per table, and the command endpoint is gated on 2810's flag, which is
 seeded FALSE everywhere. The DDL and its re-application were EXECUTED on a
 throwaway PostgreSQL 16 carrying the baseline plus the chain; the rollback is
