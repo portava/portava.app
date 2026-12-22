@@ -4,11 +4,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { CircleMemberRow } from '../CircleMemberRow.tsx';
 import { blockUser } from '../../../services/blocks.ts';
 
-jest.mock('../../../services/blocks.ts', () => ({ blockUser: jest.fn() }));
-jest.mock('../../../services/messaging.ts', () => ({ openDirectThread: jest.fn() }));
-jest.mock('../../../services/reports.ts', () => ({ reportContent: jest.fn() }));
-jest.mock('../../ui/Avatar.tsx', () => ({ Avatar: () => null }));
-jest.mock('../../ui/VerifiedStamp.tsx', () => ({ VerifiedStamp: () => null }));
+jest.mock('../../../services/blocks.ts', () => ({ ...jest.requireActual('../../../services/blocks.ts'), blockUser: jest.fn() }));
+jest.mock('../../../services/messaging.ts', () => ({ ...jest.requireActual('../../../services/messaging.ts'), openDirectThread: jest.fn() }));
+jest.mock('../../../services/reports.ts', () => ({ ...jest.requireActual('../../../services/reports.ts'), reportContent: jest.fn() }));
+jest.mock('../../ui/Avatar.tsx', () => ({ ...jest.requireActual('../../ui/Avatar.tsx'), Avatar: () => null }));
+jest.mock('../../ui/VerifiedStamp.tsx', () => ({ ...jest.requireActual('../../ui/VerifiedStamp.tsx'), VerifiedStamp: () => null }));
 
 afterEach(() => { jest.restoreAllMocks(); jest.clearAllMocks(); });
 

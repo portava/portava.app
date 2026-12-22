@@ -3,17 +3,17 @@ import { useTripCrewMap } from '../useTripCrewMap.ts';
 import { getCrewMap } from '../../features/trips/crew/tripCrewLocation.ts';
 
 let mockViewer = 'alice';
-jest.mock('../usePrivateSurfaceKey.ts', () => ({
+jest.mock('../usePrivateSurfaceKey.ts', () => ({ ...jest.requireActual('../usePrivateSurfaceKey.ts'),
   usePrivateSurfaceKey: () => mockViewer,
   usePrivateFocusEffect: (start: () => () => void) => require('react').useEffect(start, [start]),
 }));
-jest.mock('../../services/messagingOwnerRequest.ts', () => ({
+jest.mock('../../services/messagingOwnerRequest.ts', () => ({ ...jest.requireActual('../../services/messagingOwnerRequest.ts'),
   captureMessagingOwnerRequest: () => {
     const owner = mockViewer;
     return { isCurrent: () => owner === mockViewer };
   },
 }));
-jest.mock('../../features/trips/crew/tripCrewLocation.ts', () => ({ getCrewMap: jest.fn() }));
+jest.mock('../../features/trips/crew/tripCrewLocation.ts', () => ({ ...jest.requireActual('../../features/trips/crew/tripCrewLocation.ts'), getCrewMap: jest.fn() }));
 const read = getCrewMap as jest.Mock;
 const reply = (...ids: string[]) => ({ ok: true, data: {
   featureEnabled: true, totalCount: ids.length,

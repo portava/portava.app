@@ -29,10 +29,10 @@ jest.mock('../../../../hooks/usePrivateSurfaceKey.ts', () => ({
   usePrivateSurfaceKey: () => 'alice',
   usePrivateFocusEffect: (start: () => () => void) => require('react').useEffect(start, [start]),
 }));
-jest.mock('../../../../services/messagingOwnerRequest.ts', () => ({
+jest.mock('../../../../services/messagingOwnerRequest.ts', () => ({ ...jest.requireActual('../../../../services/messagingOwnerRequest.ts'),
   captureMessagingOwnerRequest: () => ({ ownerId: 'alice', isCurrent: () => true, invalidate: jest.fn() }),
 }));
-jest.mock('../../../../services/apiToken.ts', () => ({ freshToken: async () => 'synthetic' }));
+jest.mock('../../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../../services/apiToken.ts'), freshToken: async () => 'synthetic' }));
 
 const prior = global.fetch;
 let active = false;
