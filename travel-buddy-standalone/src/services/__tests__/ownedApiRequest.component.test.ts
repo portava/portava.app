@@ -310,6 +310,71 @@ it('keeps the latest trip invitation list and clears it on session change',async
   await view.unmount();
 });
 
+describe('one invitation list for every open screen (19.B5)', () => {
+  const list = (...ids: string[]) => ({ ok: true, status: 200, json: async () => ({ invites: ids.map(tripId => ({ tripId })) }) });
+  const shown = (view: { result: { current: ReturnType<typeof usePendingTripInvites> } }) => view.result.current.invites.map(i => i.tripId);
+  const reads = () => fetchMock.mock.calls.filter(([url]) => url === 'https://api.test/api/me/trip-invites/pending').length;
+  async function twoScreens() {
+    fetchMock.mockResolvedValueOnce(list('a', 'b')).mockResolvedValueOnce(list('a', 'b'));
+    const badge = await renderHook(() => usePendingTripInvites()), trips = await renderHook(() => usePendingTripInvites());
+    await waitFor(() => { expect(shown(badge)).toEqual(['a', 'b']); expect(shown(trips)).toEqual(['a', 'b']); });
+    fetchMock.mockClear();
+    return { badge, trips };
+  }
+
+  it.each([
+    ['Trips', () => acceptTripInvite('a'), { tripId: 'a', status: 'accepted', role: 'member' }],
+    ['Requests', () => declineRequest('trip_invite', 'a'), { tripId: 'a', status: 'declined' }],
+    ['Friends', () => acceptFromFriends('a'), { tripId: 'a', status: 'accepted', role: 'member' }],
+  ])('an answer from %s updates every open screen with one read', async (_screen, answer, receipt) => {
+    const { badge, trips } = await twoScreens();
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => receipt }).mockResolvedValueOnce(list('b'));
+    await act(async () => { await answer(); });
+    await waitFor(() => { expect(shown(badge)).toEqual(['b']); expect(shown(trips)).toEqual(['b']); });
+    expect(reads()).toBe(1);
+    await badge.unmount(); await trips.unmount();
+  });
+
+  it('a refused answer also refreshes the list, and a cancelled outgoing invitation does not', async () => {
+    const { badge, trips } = await twoScreens();
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 410, json: async () => ({ error: 'gone' }) }).mockResolvedValueOnce(list('b'));
+    await act(async () => { await acceptTripInvite('a').catch(() => {}); });
+    await waitFor(() => expect(shown(trips)).toEqual(['b']));
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ tripId: 'mine', status: 'cancelled', inviteeId: 'guest' }) });
+    await act(async () => { expect((await cancelRequest('trip_invite', 'mine|guest')).ok).toBe(true); });
+    expect(reads()).toBe(0);
+    await badge.unmount(); await trips.unmount();
+  });
+
+  it('a list read on one screen reaches the others, but an older reply never replaces a newer one', async () => {
+    const { badge, trips } = await twoScreens();
+    const slow = deferred<unknown>();
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: () => slow.promise });
+    let older!: Promise<void>;
+    await act(async () => { older = badge.result.current.reload(); });
+    await waitFor(() => expect(reads()).toBe(1));
+    fetchMock.mockResolvedValueOnce(list('c'));
+    await act(async () => { await trips.result.current.reload(); });
+    expect(shown(badge)).toEqual(['c']);
+    expect(badge.result.current.loading).toBe(false);
+    await act(async () => { slow.resolve({ invites: [{ tripId: 'a' }] }); await older; });
+    expect([shown(badge), shown(trips)]).toEqual([['c'], ['c']]);
+    await badge.unmount(); await trips.unmount();
+  });
+
+  it('nothing is read or shown for a screen that has closed or an account that has changed', async () => {
+    const { badge, trips } = await twoScreens();
+    await badge.unmount();
+    const reply = deferred<unknown>();
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: () => reply.promise });
+    await act(async () => { void trips.result.current.reload(); });
+    await act(async () => { emitObservedAuthEvent('SIGNED_OUT', null); reply.resolve({ invites: [{ tripId: 'late' }] }); });
+    await waitFor(() => expect(shown(trips)).toEqual([]));
+    await trips.unmount();
+  });
+});
+
 it('binds event saves, removal and draft discard to the initiating session and confirmed response', async () => {
   const context = { owner: captureMessagingOwnerRequest()! };
   const updated = '2026-10-01T12:30:00.123456Z';

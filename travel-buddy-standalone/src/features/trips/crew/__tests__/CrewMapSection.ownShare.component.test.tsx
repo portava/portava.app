@@ -1,6 +1,6 @@
 import React from 'react';
 import { getCrewMap } from '../tripCrewLocation.ts';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { CrewMapSection } from '../CrewMapSection.tsx';
 
 // NOTE: intentionally exhaustive. No account writes.
@@ -42,9 +42,14 @@ const prior = global.fetch;
 let active = false;
 let stopAllowed = false;
 let unreadable = false;
+let ghost = true;
+let startReply: 'lost' | 'malformed' | null = null;
+/** Holds the next answer to this route until it is released. */
+const held = new Map<string, Promise<void>>();
+function hold(route: string) { let release!: () => void; held.set(route, new Promise<void>(done => { release = done; })); return release; }
 const calls: string[] = [];
 beforeEach(() => {
-  active = stopAllowed = unreadable = false;
+  active = stopAllowed = unreadable = false; ghost = true; startReply = null; held.clear();
   calls.length = 0;
   global.fetch = jest.fn(async (path: any, options?: any) => {
     const route = options.method + ' ' + String(path).split('/crew/')[1];
@@ -57,8 +62,17 @@ beforeEach(() => {
     const session = { userId: 'alice', sessionId: 'share', expiresAt, allowedMemberIds: ['a'] };
     const answer = (data: unknown, status = 200) => ({ ok: status === 200, status, json: async () => data });
     if (route === 'undefined live-shares') return answer({ liveShares: active ? [session] : [] });
-    if (route === 'undefined location-preferences' && !unreadable) return answer({ defaultVisibility: 'nearby', ghostModeEnabled: true });
-    if (route === 'POST live-share/start') { active = true; return answer({ ...session, ok: true }); }
+    if (route === 'undefined location-preferences' && !unreadable) {
+      const saved = { defaultVisibility: 'nearby', ghostModeEnabled: ghost }, wait = held.get(route);
+      held.delete(route); await wait;
+      return answer(saved);
+    }
+    if (route === 'POST ghost-mode/disable') { ghost = false; await held.get(route); return answer({ ok: true }); }
+    if (route === 'POST live-share/start') {
+      active = true;
+      if (startReply === 'lost') throw new TypeError('Network request failed');
+      return answer(startReply === 'malformed' ? { ok: true } : { ...session, ok: true });
+    }
     if (route === 'POST live-share/stop' && stopAllowed) { active = false; return answer({ ok: true }); }
     return answer({ message: 'refused' }, 403);
   }) as any;
@@ -122,4 +136,28 @@ it('offers only fixed durations without a plan end', async () => {
   await fireEvent.press(await screen.findByText('Share location temporarily'));
   expect(screen.queryByText('Until plan ends')).toBeNull();
   for (const label of ['15 minutes', '30 minutes', '1 hour']) expect(screen.getByText(label)).toBeTruthy();
+});
+
+it.each(['lost', 'malformed'] as const)('offers Stop for a share that started although its reply was %s', async reply => {
+  startReply = reply;
+  await render(<CrewMapSection tripId="trip" />);
+  await fireEvent.press(await screen.findByText('Share location temporarily'));
+  await fireEvent.press(screen.getByLabelText('Start sharing'));
+  expect(await screen.findByText('Stop sharing')).toBeTruthy();
+  expect(calls.filter(x => x === 'POST live-share/start')).toHaveLength(1);
+});
+
+it('a settings read that began before a confirmed change cannot undo it', async () => {
+  await render(<CrewMapSection tripId="trip" />);
+  await screen.findByLabelText('Ghost Mode');
+  const confirm = hold('POST ghost-mode/disable');
+  ghost = true;
+  const deliver = hold('undefined location-preferences');
+  await fireEvent(screen.getByLabelText('Ghost Mode'), 'valueChange', false);
+  ghost = true; // what the read below still sees
+  await fireEvent.press(screen.getByLabelText('Refresh crew map'));
+  await act(async () => { ghost = false; confirm(); });
+  await waitFor(() => expect(screen.getByLabelText('Ghost Mode').props.value).toBe(false));
+  await act(async () => { deliver(); });
+  expect(screen.getByLabelText('Ghost Mode').props.value).toBe(false);
 });

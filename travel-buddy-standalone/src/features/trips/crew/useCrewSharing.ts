@@ -14,7 +14,7 @@ export function useCrewSharing(tripId: string) {
   const [stopping, setStopping] = useState(false);
   const [warning, setWarning] = useState('');
   const current = useRef<ReturnType<typeof captureMessagingOwnerRequest>>(null);
-  const reads = useRef(0);
+  const reads = useRef(0); const settled = useRef(0); // the last read that began before a settings change ended
   const writing = useRef(false);
   const stopPending = useRef(false);
 
@@ -25,7 +25,7 @@ export function useCrewSharing(tripId: string) {
     const valid = () => id === reads.current && owner.isCurrent();
     setLoading(true);
     const settings = getCrewPreferences(tripId).then(result => {
-      if (valid() && !writing.current) setPrefs(result.ok && typeof result.data?.ghostModeEnabled === 'boolean'
+      if (valid() && !writing.current && id > settled.current) setPrefs(result.ok && typeof result.data?.ghostModeEnabled === 'boolean'
         && ['hidden','city_only','neighborhood','nearby','arrived_only'].includes(result.data.defaultVisibility) ? result.data : null);
     });
     const sessions = getActiveLiveShares(tripId).then(result => {
@@ -68,10 +68,10 @@ export function useCrewSharing(tripId: string) {
       ? await (change.ghostModeEnabled ? enableGhostMode(tripId) : disableGhostMode(tripId))
       : await updateCrewPreferences(tripId, change);
     if (!owner.isCurrent()) return;
-    writing.current = false;
+    writing.current = false; settled.current = reads.current;
     setSaving(false);
     if (result.ok && result.data?.ok === true) setPrefs({ ...prefs, ...change });
-    else setWarning('Could not confirm the change. Check your location settings again.');
+    else { setWarning('Could not confirm the change. Check your location settings again.'); reload(); } // it may have been saved
   }
 
   async function stop() {

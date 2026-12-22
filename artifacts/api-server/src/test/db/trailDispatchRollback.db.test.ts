@@ -1,0 +1,119 @@
+/**
+ * PROPOSED (D14-2): a 4333 rollback that refuses while a paired request waits for its host
+ * (fixtures/trailDispatchRollbackProposal.sql), in a throwaway clone.
+ *
+ * Every rollback here runs inside a transaction that is undone. The later rollbacks have their own suites. What they
+ * would have done before 4333's turn is made true directly (REVERSED): the coordinator no longer asks for the
+ * dispatch claim (4334), and the trigger on the digest is gone (4348).
+ */
+import { after, afterEach, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+
+import { HAVE_DB } from "./localDb.ts";
+import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
+import { roamWorld } from "./bookingOwnerRoamWorld.ts";
+import { pairWorld, pause, type Pair, type PairWorld } from "./trailPairWorld.ts";
+import { bare, fixture, migration, rollback, withoutAdded } from "./proposalFixtures.ts";
+
+const REVIEWED = rollback(4333), PROPOSED = fixture("trailDispatchRollbackProposal");
+const NO_CLAIM = `DO $s$
+  DECLARE f text:=pg_get_functiondef('public.roam_coordinate(uuid,uuid,text,jsonb)'::regprocedure);
+    asks text:='public.trail_dispatch_current(actor,l.id,key,(args->>''claim'')::uuid,op)';
+  BEGIN IF position(asks IN f)=0 THEN RAISE EXCEPTION 'the coordinator does not ask for a claim'; END IF; EXECUTE replace(f,asks,'true'); END $s$;`;
+const REVERSED = `DROP TRIGGER trail_save_dispatch_claim ON public.trail_mixed_recoveries; ${NO_CLAIM}`;
+const COLUMN = "SELECT EXISTS(SELECT FROM pg_attribute WHERE attrelid='public.trail_mixed_recoveries'::regclass AND attname='roam_dispatch_digest' AND NOT attisdropped)";
+const WAITS = /still waits for its host/;
+
+it("the proposed text is the reviewed 4333 rollback with only the marked lines added", () => {
+  assert.equal(withoutAdded(PROPOSED), REVIEWED);
+  assert.equal(PROPOSED.split("-- added (D14-2)").length, 3);
+  assert.ok(PROPOSED.indexOf(" THEN RAISE EXCEPTION 'A paired request still waits") < PROPOSED.indexOf("EXECUTE body;"), "refuses before the first change");
+});
+
+describe("PROPOSED: the 4333 rollback keeps the digest of a waiting paired request", { skip: !HAVE_DB }, () => {
+  let w: World, x: PairWorld;
+  before(async () => { w = await bookingOwnerWorld("dispatch_rollback"); x = await pairWorld(w, await roamWorld(w)); });
+  afterEach(async () => { await pause(w, false); await w?.sweep(); });
+  after(async () => { await w?.close(); });
+
+  async function sent() {
+    const { pairs: [p] } = await x.trail();
+    assert.equal((await x.enqueue(p!)).registered, true);
+    await x.submit(p!);
+    return p!;
+  }
+  /** Run inside a transaction and undo all of it. */
+  async function undone<T>(run: () => Promise<T>) {
+    await w.root.all("BEGIN");
+    try { return await run(); } finally { await w.root.all("ROLLBACK"); }
+  }
+  const approve = async (p: Pair) => w.root.rpc("roam_admission_command", { p_outing: p.outing, p_actor: await w.root.one("SELECT host_id FROM public.roam_occurrences WHERE id=$1", [p.outing]),
+    p_key: p.rab, p_command: { action: "approve", checkpoint: 1, bookerId: p.s.booker, requestId: p.link, party: 2 } });
+  const goesThrough = (text: string) => undone(async () => { await w.script(REVERSED); await w.script(bare(text)); return w.root.one<boolean>(COLUMN); });
+
+  it("CONTROL: the reviewed rollback drops the digest, and after 4333 is applied again the host cannot approve", async () => {
+    const p = await sent();
+    await pause(w);
+    const trigger = await w.root.one<string>("SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='trail_save_dispatch_claim'");
+    const answers = await undone(async () => {
+      await w.script(REVERSED);
+      await w.script(bare(REVIEWED));
+      assert.equal(await w.root.one(COLUMN), false);
+      await w.script(bare(migration(4333)));
+      await w.script(trigger);
+      await pause(w, false);
+      return approve(p);
+    });
+    assert.deepEqual(answers, { error: "party_review_required" });
+    // The same steps without the rollback: the request itself was approvable.
+    assert.equal((await undone(async () => { await pause(w, false); return approve(p); })).outcome, "approved");
+    assert.equal((await x.withdraw(p)).outcome, "withdrawn");
+  });
+
+  it("refuses while a request waits, changes nothing, and the host can still approve", async () => {
+    const p = await sent(), before = await x.row(p);
+    await pause(w);
+    await assert.rejects(goesThrough(PROPOSED), WAITS);
+    assert.equal(await w.root.one(COLUMN), true);
+    assert.deepEqual(await x.row(p), before);
+    assert.ok(before[0]!.roam_dispatch_digest);
+    await pause(w, false);
+    assert.equal((await x.approve(p)).outcome, "approved");
+  });
+
+  it("does not run over a request that is being sent", async () => {
+    const { pairs: [p] } = await x.trail();
+    assert.equal((await x.enqueue(p!)).registered, true);
+    await x.reserve(p!);
+    await pause(w);
+    // The worker's last call holds this row until it commits.
+    const sending = await w.hold("SELECT 1 FROM public.trail_mixed_recoveries WHERE version=$1 FOR UPDATE", [p!.version]);
+    try { await assert.rejects(undone(async () => { await w.script(NO_CLAIM); await w.script(bare(PROPOSED)); }), /lock timeout/); }
+    finally { await sending.release(); }
+    assert.equal(await goesThrough(PROPOSED), false, "a reserved operation gets a new permit later and does not stop the rollback");
+  });
+
+  it("goes through, with the reviewed result, once the request was answered, withdrawn or ran out", async () => {
+    const state = () => w.root.one(`SELECT jsonb_build_array((SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trail_mixed_effect_permit(uuid,uuid,uuid,jsonb,uuid,jsonb)'::regprocedure),
+      to_regprocedure('public.trail_dispatch_current(uuid,uuid,uuid,uuid,text)') IS NULL,(${COLUMN}))`);
+    const result = (text: string) => undone(async () => { await w.script(REVERSED); await w.script(bare(text)); return state(); });
+    const approved = await sent(), withdrawn = await sent(), late = await sent();
+    assert.equal((await x.approve(approved)).outcome, "approved");
+    assert.equal((await x.withdraw(withdrawn)).outcome, "withdrawn");
+    await pause(w);
+    await assert.rejects(result(PROPOSED), WAITS, "the third still waits");
+    await x.seed(`UPDATE public.roam_parties SET deadline=clock_timestamp()-interval '1 second' WHERE request_id='${late.link}'`);
+    assert.deepEqual(await result(PROPOSED), await result(REVIEWED));
+    for (const waiting of ["waitlisted", "held"]) {
+      await x.seed(`UPDATE public.roam_parties SET state='${waiting}',deadline=clock_timestamp()+interval '1 hour' WHERE request_id='${late.link}'`);
+      await assert.rejects(result(PROPOSED), WAITS, waiting);
+    }
+    await x.seed(`UPDATE public.roam_parties SET state='closed' WHERE request_id='${late.link}'`);
+  });
+
+  it("keeps the reviewed refusals: Roam is running, or 4334 is still installed", async () => {
+    await assert.rejects(undone(() => w.script(bare(PROPOSED))), /Pause the Roam owner before rollback/);
+    await pause(w);
+    await assert.rejects(undone(() => w.script(bare(PROPOSED))), /Roll back 4334 before 4333/);
+  });
+});

@@ -230,7 +230,7 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
             <Switch
               accessibilityLabel="Ghost Mode"
               value={ghostMode}
-              onValueChange={value => sharing.save({ ghostModeEnabled: value })}
+              onValueChange={value => { void sharing.save({ ghostModeEnabled: value }); }}
               trackColor={{ true: color.signal }}
             />
           )}
@@ -300,7 +300,7 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
         tripId={tripId}
         members={visibleMembers}
         onDismiss={() => setLiveShareOpen(false)}
-        onStarted={share => { sharing.started(share); void refresh(); }}
+        onUnconfirmed={sharing.reload} onStarted={share => { sharing.started(share); void refresh(); }}
       />
     </View>
   );

@@ -8,7 +8,7 @@ import { usePrivateFocusEffect, usePrivateSurfaceKey } from './usePrivateSurface
 import { useEffect, useLayoutEffect, useMemo, useState, useCallback } from 'react';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { getSessionUserId, onAuthChange } from '../services/auth.ts';
-import type { OwnedApiContext } from '../services/ownedApiRequest.ts';
+import type { OwnedApiContext } from '../services/ownedApiRequest.ts'; import { onInvitationAnswered } from '../services/tripInvitationResponse.ts';
 import { onTripSaved, listMyTrips, getTrip, type TripRow, getPendingTripInvites, type TripInvite } from '../services/trips.ts';
 
 export function useSession() {
@@ -117,26 +117,43 @@ export function usePendingTripInvites(enabled = true) {
   const [saved, setSaved] = useState<{scope:typeof scope; invites:TripInvite[]; error:string|null; loading:boolean}>();
   useLayoutEffect(() => {
     scope.mounted = true;
-    return () => { scope.mounted = false; scope.sequence++; };
+    return () => { scope.mounted = false; scope.sequence = ++inviteReads; };
   }, [scope]);
 
   const reload = useCallback(async () => {
     if (!isCurrent() || !scope.owner) return;
-    const ticket = ++scope.sequence;
+    const ticket = scope.sequence = ++inviteReads;
     const current = () => isCurrent() && ticket === scope.sequence;
     setSaved(prev => ({scope, invites: prev?.scope === scope ? prev.invites : [], error:null, loading:true}));
     try {
       const invites = await getPendingTripInvites({owner:scope.owner, isCurrent:current});
-      if (current()) setSaved({scope,invites,loading:false,error:null});
+      if (current()) for (const inbox of inviteInboxes) inbox.adopt(ticket, invites); // every open screen shows the newest list
     } catch {
       if (current()) setSaved({scope,invites:[],loading:false,error:'Could not load your trip invites.'});
     }
   }, [scope,isCurrent]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { const leave = joinInviteInboxes({ isCurrent, reload, adopt(ticket, invites) { if (!isCurrent() || ticket < scope.sequence) return; scope.sequence = ticket; setSaved({scope,invites,loading:false,error:null}); } }); void reload(); return leave; }, [reload, isCurrent, scope]);
   const visible = saved?.scope === scope && isCurrent() ? saved : null;
   return {
     invites:visible?.invites ?? [], error:visible?.error ?? null,
     loading:visible?.loading ?? isCurrent(), reload, isCurrent,
   };
 }
+
+// The tab badge, the Trips list and an open trip each hold the invitation list. All of them are current only for the
+// signed-in session, so a list one of them read is right for the others. Reads are numbered in the order they began:
+// an older reply never replaces a newer one.
+type InviteInbox = { isCurrent(): boolean; reload(): Promise<void>; adopt(ticket: number, invites: TripInvite[]): void };
+let inviteReads = 0;
+const inviteInboxes = new Set<InviteInbox>();
+
+function joinInviteInboxes(inbox: InviteInbox): () => void {
+  inviteInboxes.add(inbox);
+  return () => { inviteInboxes.delete(inbox); };
+}
+
+// One read after an answer given anywhere: its result reaches every open screen.
+onInvitationAnswered(() => {
+  for (const inbox of inviteInboxes) if (inbox.isCurrent()) return void inbox.reload();
+});

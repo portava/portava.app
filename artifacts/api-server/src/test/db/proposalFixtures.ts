@@ -1,0 +1,44 @@
+/** Reads proposal fixtures, migrations and rollbacks as text, so a test can prove a guard and a restored body without a database. Not a test file. */
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+
+const FIXTURES = new URL("./fixtures/", import.meta.url), MIGRATIONS = new URL("../../migrations/", import.meta.url);
+const ROLLBACKS = new URL("../../../../../db/rollback/", import.meta.url);
+
+export const md5 = (text: string) => createHash("md5").update(text).digest("hex");
+export const fixture = (name: string) => readFileSync(new URL(`${name}.sql`, FIXTURES), "utf8");
+function only(dir: URL, name: RegExp) {
+  const found = readdirSync(dir).filter((f) => name.test(f));
+  assert.equal(found.length, 1, `one file for ${name}: ${found.join(", ")}`);
+  return readFileSync(new URL(found[0]!, dir), "utf8");
+}
+export const migration = (n: number) => only(MIGRATIONS, new RegExp(`^${n}_.*\\.sql$`));
+export const rollback = (n: number) => only(ROLLBACKS, new RegExp(`-${n}-.*-rollback\\.sql$`));
+
+/** pg_proc.prosrc as this file would store it: the text between the dollar quotes of the one definition of `fn`. */
+export function bodyOf(sql: string, fn: string) {
+  const at = [...sql.matchAll(new RegExp(`CREATE (?:OR REPLACE )?FUNCTION public\\.${fn}\\(`, "g"))].map((m) => m.index!);
+  assert.equal(at.length, 1, `one definition of ${fn}`);
+  const quote = /AS (\$[a-z_0-9]*\$)/g;
+  quote.lastIndex = at[0]!;
+  const open = quote.exec(sql)!, from = open.index + open[0].length;
+  return sql.slice(from, sql.indexOf(open[1]!, from));
+}
+/** Everything after the dollar-quoted header: the function's name, arguments and attributes, up to its body. */
+export const headerOf = (sql: string, fn: string) =>
+  new RegExp(`CREATE (?:OR REPLACE )?(FUNCTION public\\.${fn}\\([\\s\\S]*?)AS \\$`).exec(sql)![1]!.replace(/\s+/g, " ");
+/** The md5 a guard in this file asks for. */
+export const guardOf = (sql: string) => {
+  const found = [...sql.matchAll(/IS DISTINCT FROM\s+'([0-9a-f]{32})'/g)].map((m) => m[1]!);
+  assert.equal(found.length, 1, "one md5 guard");
+  return found[0]!;
+};
+/** The statements between the file's BEGIN and COMMIT, to run inside a transaction the test rolls back. */
+export function bare(sql: string) {
+  const from = sql.indexOf("BEGIN;"), to = sql.lastIndexOf("COMMIT;");
+  assert.ok(from >= 0 && to > from && sql.slice(0, from).replace(/^--.*$/gm, "").trim() === "" && sql.slice(to + 7).trim() === "", "one transaction");
+  return sql.slice(from + 6, to);
+}
+/** A rollback text without the lines a proposal added between its markers, and without the proposal's header. */
+export const withoutAdded = (sql: string) => sql.slice(sql.indexOf("BEGIN;")).replace(/^[ ]*-- added \(.*\n(?:.*\n)*?[ ]*-- end added\n/gm, "");

@@ -18,7 +18,7 @@ interface Props {
   tripId: string;
   members: CrewMemberCard[];
   onDismiss: () => void;
-  onStarted: (share: ActiveLiveShare) => void;
+  onStarted: (share: ActiveLiveShare) => void; /** The server may hold a share this sheet could not confirm. */ onUnconfirmed: () => void;
 }
 
 const DURATIONS: { value: ShareDuration; label: string }[] = [
@@ -33,7 +33,7 @@ const VISIBILITY_OPTIONS = [
   { value: 'nearby' as const, label: 'Nearby (approx.)' },
 ];
 
-export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted }: Props) {
+export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted, onUnconfirmed }: Props) {
   const [duration, setDuration] = useState<ShareDuration>('30m');
   const [visibility, setVisibility] = useState<'city_only' | 'neighborhood' | 'nearby'>('neighborhood');
   const [shareWithAll, setShareWithAll] = useState(true);
@@ -78,12 +78,12 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
     setLoading(false);
 
     if (!owner.isCurrent()) return;
-    if (!result.ok) {
+    if (!result.ok) { onUnconfirmed(); // the share may have started: its Stop control must not depend on this reply
       setError(result.error);
       return;
     }
     if (result.data?.ok !== true || !result.data.sessionId || !(Date.parse(result.data.expiresAt) > Date.now())) {
-      setError('Could not confirm location sharing. Check your active shares.');
+      onUnconfirmed(); setError('Could not confirm location sharing. Check your active shares.');
       return;
     }
     onStarted({ userId: owner.ownerId, sessionId: result.data.sessionId, expiresAt: result.data.expiresAt,

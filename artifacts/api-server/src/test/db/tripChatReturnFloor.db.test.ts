@@ -1,0 +1,141 @@
+/**
+ * PROPOSED (D17-4): nobody loses the start of their trip chat when 4329 is rolled back
+ * (fixtures/tripChatDepartureRollbackProposal.sql and fixtures/tripChatReturnFloorProposal.sql), in a throwaway clone.
+ * With telegraph_history_bound_enabled off, routes/groupChat.ts bounds a member's messages by trip_return_from_at alone.
+ */
+import { after, afterEach, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+import { HAVE_DB, command, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
+import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
+import { fixture, migration, rollback, withoutAdded } from "./proposalFixtures.ts";
+
+type Json = Record<string, any>;
+const REVIEWED = rollback(4329), PROPOSED = fixture("tripChatDepartureRollbackProposal"), REPAIR = fixture("tripChatReturnFloorProposal");
+
+it("the proposed text is the reviewed 4329 rollback with only the marked guard added", () => {
+  assert.equal(withoutAdded(PROPOSED), REVIEWED);
+  assert.equal(PROPOSED.split("-- added (D17-4)").length, 2);
+  assert.ok(PROPOSED.indexOf("Synchronize that chat before rollback") < PROPOSED.indexOf("\nDROP TRIGGER"), "refuses before the first change");
+});
+
+describe("PROPOSED: a returned traveler keeps the start of the trip chat", { skip: !HAVE_DB }, () => {
+  let w: World;
+  const notices: string[] = [];
+  before(async () => {
+    w = await bookingOwnerWorld("chat_floor");
+    w.root.client.on("notice", (n) => { notices.push(String(n.message)); });
+    await w.root.all("INSERT INTO public.feature_flags(flag,enabled) VALUES ('telegraph_history_bound_enabled',false) ON CONFLICT(flag) DO UPDATE SET enabled=false");
+  });
+  afterEach(async () => { await w?.sweep(); });
+  after(async () => { await w?.close(); });
+
+  const installed = () => w.root.one<boolean>("SELECT EXISTS(SELECT FROM pg_trigger WHERE tgname='guard_trip_chat_access')");
+  const refused = async (sql: string, why: RegExp) => { await assert.rejects(w.root.all(sql), why); await w.root.all("ROLLBACK"); };
+  /** A traveler left, a message followed, and the traveler accepted a reviewed return. They have never opened this chat. */
+  async function returned(chat = true) {
+    const host = seedUser("host"), guest = seedUser("guest"), trip = randomUUID(), thread = randomUUID(), message = randomUUID();
+    const issue = (type: string, actor: string, payload: object) => command({ trip_id: trip, actor_user_id: actor, type, payload });
+    const generation = () => JSON.parse(scalar(`SELECT json_build_object('host','${host}','created_at',created_at,'status',status) FROM public.trip_members WHERE trip_id='${trip}' AND user_id='${guest}'`)!);
+    assert.equal(kernel(issue("CREATE_TRIP", host, { title: "Return", destination_city: "Porto", visibility: "private" })).ok, true);
+    assert.equal(kernel(issue("INVITE_PARTICIPANT", host, { user_id: guest })).ok, true);
+    const invitation = generation();
+    assert.equal(kernel(issue("ACCEPT_INVITE", guest, { invitation })).ok, true);
+    await w.root.all("UPDATE public.trip_members SET status='left',permissions_version=7 WHERE trip_id=$1 AND user_id=$2", [trip, guest]);
+    if (chat) {
+      await w.root.all("INSERT INTO public.message_threads(id,thread_type,trip_id,title,status) VALUES ($1,'trip',$2,'Return','active')", [thread, trip]);
+      await w.root.all("INSERT INTO public.messages(id,thread_id,sender_id,body) VALUES ($1,$2,$3,'While away')", [message, thread, host]);
+    }
+    assert.equal(kernel(issue("INVITE_PARTICIPANT", host, { user_id: guest, departure: { role: "member", created_at: invitation.created_at, permissions_version: 7 } })).ok, true);
+    const reply = issue("ACCEPT_INVITE", guest, { invitation: { ...generation(), reviewed: true, revision: "c".repeat(64) } });
+    assert.equal(JSON.parse(scalar(`SET ROLE service_role; SELECT public.trip_invitation_response_once(${jsonLiteral(reply)},true)`)!).ok, true);
+    /** What chat synchronization writes for a crew member without a row. */
+    const sync = async (joined = "clock_timestamp()") => (await w.session()).all(`INSERT INTO public.message_thread_members(thread_id,user_id,role,joined_at,left_at) VALUES ($1,$2,'member',${joined},NULL)`, [thread, guest]);
+    const row = () => w.root.one<Json>("SELECT to_jsonb(c) FROM public.message_thread_members c WHERE thread_id=$1 AND user_id=$2", [thread, guest]);
+    /** The messages from the absence that the app shows with the general history switch off. */
+    const shown = () => w.root.one<number>(`SELECT count(*)::int FROM public.messages m JOIN public.message_thread_members c ON c.thread_id=m.thread_id AND c.user_id=$2
+      WHERE m.id=$1 AND c.left_at IS NULL AND (c.trip_return_from_at IS NULL OR m.created_at>=c.trip_return_from_at)`, [message, guest]);
+    return { host, guest, trip, thread, message, sync, row, shown };
+  }
+  async function repair() {
+    notices.length = 0;
+    await w.root.all(REPAIR);
+    return Number(/given a chat start: (\d+)/.exec(notices.join("\n"))![1]);
+  }
+
+  it("CONTROL: a row made while the reviewed rollback is in place shows the absence, also after 4329 is back", async () => {
+    const t = await returned();
+    await w.script(REVIEWED);
+    await t.sync();
+    assert.equal((await t.row()).trip_return_from_at, null);
+    assert.equal(await t.shown(), 1);
+    await refused(REPAIR, /Install 4329 again/);
+    await w.script(migration(4329));
+    assert.equal((await t.row()).trip_return_from_at, null);
+    assert.equal(await t.shown(), 1);
+
+    const { trip_return_from_at: _none, visible_from_sequence: _sequence, ...before } = await t.row();
+    assert.equal(await repair(), 1);
+    const { trip_return_from_at: from, visible_from_sequence: _later, ...after } = await t.row();
+    assert.equal(from, after.visible_from_at);
+    assert.deepEqual(after, before, "the window, the join time and the member's own choices are as they were");
+    assert.equal(await t.shown(), 0);
+    assert.equal(await repair(), 0, "a second run changes nothing");
+  });
+
+  it("the proposed rollback refuses until the chat was synchronized, and then keeps the start", async () => {
+    const t = await returned(), without = await returned(false);
+    await refused(PROPOSED, /not in the trip chat yet/);
+    assert.equal(await installed(), true);
+    await t.sync("now()-interval '1 day'");
+    const row = await t.row();
+    assert.equal(row.trip_return_from_at, row.visible_from_at);
+    await w.script(PROPOSED); // the trip without a chat has no earlier messages and does not stop it
+    assert.equal(await installed(), false);
+    const { trip_access_ended_at: _dropped, ...kept } = row;
+    assert.deepEqual(await t.row(), kept);
+    assert.equal(await t.shown(), 0);
+    await w.script(migration(4329));
+    assert.equal(await installed(), true);
+    assert.equal(await without.row(), undefined);
+  });
+
+  it("repairs only an open row of an accepted returned traveler, never with an earlier start", async () => {
+    const stale = await returned(), closed = await returned(), gone = await returned(), done = await returned();
+    await done.sync();
+    await w.script(REVIEWED);
+    // A request that was slow, or an older client, named a time from before the return.
+    await stale.sync("now()-interval '1 day'");
+    await closed.sync();
+    await w.root.all("UPDATE public.message_thread_members SET left_at=clock_timestamp() WHERE thread_id=$1", [closed.thread]);
+    await gone.sync();
+    await w.script(migration(4329));
+    await w.root.all("ALTER TABLE public.trip_members DISABLE TRIGGER trip_members_end_thread_membership");
+    await w.root.all("UPDATE public.trip_members SET status='removed' WHERE trip_id=$1 AND user_id=$2", [gone.trip, gone.guest]);
+    await w.root.all("ALTER TABLE public.trip_members ENABLE TRIGGER trip_members_end_thread_membership");
+    // Someone who never left has no return and no start.
+    const crew = randomUUID();
+    await w.root.all("INSERT INTO public.message_threads(id,thread_type,trip_id,title,status) VALUES ($1,'group',NULL,'Other','active')", [crew]);
+    await w.root.all("INSERT INTO public.message_thread_members(thread_id,user_id) VALUES ($1,$2),($3,$4)", [crew, stale.guest, stale.thread, stale.host]);
+    const others = async () => [await closed.row(), await gone.row(), await done.row(),
+      ...(await w.root.all("SELECT to_jsonb(c) v FROM public.message_thread_members c WHERE (thread_id=$1) OR (thread_id=$2 AND user_id=$3)", [crew, stale.thread, stale.host]))];
+    const before = await others();
+    assert.equal(await stale.shown(), 1);
+    assert.equal(await repair(), 1);
+    assert.deepEqual(await others(), before);
+    const row = await stale.row();
+    assert.equal(await w.root.one("SELECT $1::timestamptz=max(invited_at) FROM public.trip_return_invitations WHERE trip_id=$2", [row.trip_return_from_at, stale.trip]), true);
+    assert.equal(row.visible_from_at, row.trip_return_from_at);
+    assert.equal(await stale.shown(), 0);
+  });
+
+  it("waits for nobody longer than its limit", async () => {
+    const t = await returned();
+    await w.script(REVIEWED); await t.sync(); await w.script(migration(4329));
+    const busy = await w.hold("SELECT 1 FROM public.trips WHERE id=$1 FOR UPDATE", [t.trip]);
+    try { await refused(REPAIR, /lock timeout/); } finally { await busy.release(); }
+    assert.equal((await t.row()).trip_return_from_at, null);
+    assert.equal(await repair(), 1);
+  });
+});

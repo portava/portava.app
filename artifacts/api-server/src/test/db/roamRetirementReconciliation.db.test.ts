@@ -1,0 +1,152 @@
+/**
+ * PROPOSED (D16-1, D16-2): unsent reviews that compete with a closed request are ended also where 4330 missed them
+ * (fixtures/roamRetirementReconciliationProposal.sql, on top of 4391), in a throwaway clone.
+ *
+ * The time without 4330's triggers, before its installation or after its rollback, is made by disabling the one that
+ * watches parties. The withdrawal, the later request, the approvals and the worker are the installed ones.
+ */
+import { after, afterEach, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+import { HAVE_DB } from "./localDb.ts";
+import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
+import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
+import { pause } from "./trailPairWorld.ts";
+import { bodyOf, fixture, guardOf, md5, migration } from "./proposalFixtures.ts";
+
+type Json = Record<string, any>;
+const FN = "roam_retire_competing_reviews", SCRIPT = fixture("roamRetirementReconciliationProposal");
+/** 4391's edits of one function, in their order. */
+const edits = (fn: string) => [...migration(4391).matchAll(new RegExp(`\\('public\\.${fn}\\(uuid,uuid,uuid\\)',\\s*\\$a\\$([\\s\\S]*?)\\$a\\$,\\s*\\$b\\$([\\s\\S]*?)\\$b\\$\\)`, "g"))].map((m) => [m[1]!, m[2]!] as const);
+
+it("the reconciliation calls the body 4391 leaves, computed from the two files", () => {
+  const changes = edits(FN);
+  assert.equal(changes.length, 2);
+  let body = bodyOf(migration(4330), FN);
+  for (const [from, to] of changes) { assert.equal(body.split(from).length, 2); body = body.replace(from, () => to); }
+  assert.equal(guardOf(SCRIPT), md5(body));
+  assert.doesNotMatch(SCRIPT, /\b(UPDATE|DELETE FROM|INSERT INTO)\s+public\./, "it writes only through 4330's own function");
+});
+
+describe("PROPOSED: reviews that a missed withdrawal should have ended", { skip: !HAVE_DB }, () => {
+  let w: World, r: RoamWorld;
+  const notices: string[] = [];
+  before(async () => {
+    w = await bookingOwnerWorld("roam_reconcile"); r = await roamWorld(w);
+    w.root.client.on("notice", (n) => { notices.push(String(n.message)); });
+  });
+  afterEach(async () => { await w?.sweep(); });
+  after(async () => { await w?.close(); });
+
+  const triggers = (on: boolean) => w.root.all(`ALTER TABLE public.roam_parties ${on ? "ENABLE" : "DISABLE"} TRIGGER roam_retire_alternates`);
+  const run = async (s: Stop) => (await r.worker(s)).run();
+  const link = (id: string) => w.root.one<Json>("SELECT to_jsonb(l) FROM public.roam_trip_links l WHERE id=$1", [id]);
+  const withdraw = async (s: Stop, requestId: string) => assert.equal((await s.command(s.booker, { action: "withdraw", requestId })).outcome, "withdrawn");
+  /** A review by the same travelers for the same stop and hours at another host's outing: approved, handed over, not sent. */
+  async function alternate(s: Stop) {
+    const id = randomUUID(), other = await s.rival();
+    assert.equal((await s.action(s.booker, "propose", { ...s.proposal(), outing: other.outing }, id)).id, id);
+    for (const who of s.people) assert.equal((await s.action(who, "consent", { checkpoint: 1 }, id)).myConsent, true);
+    assert.equal((await s.enqueue(id)).state, "queued");
+    return id;
+  }
+  /** Request A is with its host. Review B competes with it. */
+  async function competing() {
+    const s = await r.stop(), b = await alternate(s);
+    assert.equal(await run(s), "submitted");
+    assert.ok(await s.request());
+    return { s, b };
+  }
+  /** The booker asks for A's outing again without the app. The party row then names only this request. */
+  async function askAgain(s: Stop) {
+    const key = randomUUID();
+    const card = await w.root.one<string>(`INSERT INTO public.roam_reviewed_cards(outing_id,viewer,party,checkpoint,venue,city,expires_at,lane)
+      SELECT o.id,$2,1,o.checkpoint,o.venue,v.city,o.request_until,'trip' FROM public.roam_occurrences o JOIN public.places v ON v.id=o.venue WHERE o.id=$1 RETURNING token`, [s.outing, s.booker]);
+    const v = await r.service.one<Json>("SELECT public.roam_admission_command($1,$2,$3,$4) v", [s.outing, s.booker, key, JSON.stringify({ action: "request", checkpoint: 1, party: 1, card })]);
+    assert.equal(v.outcome, "pending", JSON.stringify(v));
+    return key;
+  }
+  /** A was withdrawn while nobody watched. With `again`, the booker's later request covers it (D16-1). */
+  async function missed(again: boolean) {
+    const { s, b } = await competing();
+    await triggers(false);
+    let later: string | null = null;
+    try { await withdraw(s, s.link); if (again) later = await askAgain(s); } finally { await triggers(true); }
+    if (later) await withdraw(s, later);
+    assert.equal((await link(b)).retired_by_request, null);
+    return { s, b };
+  }
+  /** The operator's run, and the number of reviews it reports. */
+  async function reconcile() {
+    notices.length = 0;
+    await pause(w);
+    try { await w.root.all(SCRIPT); } finally { await pause(w, false); }
+    const found = /closed linked requests: (\d+), reviews ended: (\d+)/.exec(notices.join("\n"));
+    assert.ok(found, notices.join("\n"));
+    return Number(found[2]);
+  }
+  const refused = async (why: RegExp) => { await assert.rejects(w.root.all(SCRIPT), why); await w.root.all("ROLLBACK"); };
+
+  for (const again of [true, false]) {
+    const what = again ? "the booker asked again for the same outing (D16-1)" : "4330's triggers were away (D16-2)";
+    it(`CONTROL: an old review is sent after the withdrawal when ${what}`, async () => {
+      const { s, b } = await missed(again);
+      assert.equal(await run(s), "submitted");
+      assert.ok(await s.request(b), "a request on approvals from before the withdrawal");
+    });
+
+    it(`ends the old review when ${what}, and only that`, async () => {
+      const { s, b } = await missed(again), [first, second] = [await s.durable(), await link(b)];
+      assert.equal(await reconcile(), 1);
+      assert.deepEqual(await link(b), { ...second, retired_by_request: s.link });
+      assert.deepEqual(await s.durable(), first, "the withdrawn request, its receipts and jobs are as they were");
+      assert.equal(await reconcile(), 0, "a second run changes nothing");
+      assert.notEqual(await run(s), "submitted");
+      assert.equal(await s.request(b), null);
+      // The travelers can review the same alternative again.
+      const fresh = await alternate(s);
+      assert.equal(await run(s), "submitted");
+      assert.ok(await s.request(fresh));
+    });
+  }
+
+  it("does not touch a review whose competitor still waits, was only passed by its limit, or is unrelated", async () => {
+    const waiting = await competing(), lapsed = await competing(), other = await r.stop();
+    await w.root.all("UPDATE public.roam_parties SET deadline=clock_timestamp()-interval '1 second' WHERE request_id=$1", [lapsed.s.link]);
+    await askAgain(lapsed.s); // the row no longer names the lapsed request, and no receipt says it was withdrawn
+    const all = async () => [await link(waiting.b), await link(lapsed.b), await link(other.link), await waiting.s.durable(), await lapsed.s.durable(), await other.durable()];
+    const before = await all();
+    assert.equal(await reconcile(), 0);
+    assert.deepEqual(await all(), before);
+  });
+
+  it("leaves a request that was already sent alone", async () => {
+    const { s, b } = await missed(false);
+    assert.equal(await run(s), "submitted");
+    const sent = await link(b);
+    assert.ok(sent.receipt);
+    assert.equal(await reconcile(), 0);
+    assert.deepEqual(await link(b), sent);
+  });
+
+  it("refuses while Roam runs, without the triggers, on another body, and while somebody writes", async () => {
+    const { b } = await missed(false);
+    await refused(/Pause the Roam owner/);
+    await pause(w);
+    try {
+      await triggers(false);
+      await refused(/Install the 4330 retirement triggers first/);
+      await triggers(true);
+      const body = await w.root.one<string>("SELECT pg_get_functiondef('public.roam_retire_competing_reviews(uuid,uuid,uuid)'::regprocedure)");
+      assert.ok(body.includes("DECLARE source_stop"));
+      await w.root.all(body.replace("DECLARE source_stop", "DECLARE  source_stop"));
+      await refused(/not the 4391 body/);
+      await w.root.all(body);
+      const busy = await w.hold("UPDATE public.roam_trip_links SET receipt=receipt WHERE id=$1", [b]);
+      try { await refused(/lock timeout/); } finally { await busy.release(); }
+    } finally { await pause(w, false); }
+    assert.equal((await link(b)).retired_by_request, null);
+    assert.equal(await reconcile(), 1);
+  });
+});

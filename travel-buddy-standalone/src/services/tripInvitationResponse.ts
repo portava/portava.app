@@ -15,13 +15,14 @@ export async function postTripInvitation(
   const id = encodeURIComponent(tripId);
   const path = screen === 'trips' ? `/api/trips/${id}/${action}-invite`
     : `/api/me/requests/trip_invite/${id}/${action}`;
+  const told = action === 'cancel' ? () => {} : announceAnswer; // a cancelled invitation was never in the sender's own list
   const res = await fetchOwnedApi(path, {
     method: 'POST', isCurrent, body: action === 'cancel' ? { inviteeId } : undefined,
     headers: revision ? {
       'Idempotency-Key': `invitation-${action}-${revision}`,
       'X-Trip-Invitation-Revision': revision,
     } : undefined,
-  });
+  }).finally(told); // also when refused or unanswered: the list on screen may be out of date
   const data = await res.json();
   const expected = action === 'accept' ? (screen === 'trips' ? 'accepted' : 'member')
     : action === 'decline' ? 'declined' : 'cancelled';
@@ -31,4 +32,16 @@ export async function postTripInvitation(
     throw new Error('Could not confirm this invitation. Refresh and try again.');
   }
   return { ok: res.ok, status: res.status, data };
+}
+
+const answerListeners = new Set<() => void>();
+
+/** Called once an answer to a received invitation has ended, whatever its result. Returns the unsubscribe. */
+export function onInvitationAnswered(listener: () => void): () => void {
+  answerListeners.add(listener);
+  return () => { answerListeners.delete(listener); };
+}
+
+function announceAnswer(): void {
+  for (const listener of answerListeners) listener();
 }
