@@ -14,8 +14,12 @@
  *     [--accept <reviewed.json>]               [{ "row": "row:…", "outcome": "<sha256>", "reason" }] for changes a person
  *                                              has reviewed. `outcome` is printed beside each change and covers both
  *                                              decisions and both engine versions, so a review never outlives its result
- *     [--report <dir>]                         writes report.txt and report.json only, with opaque row handles
- *     [--require-replay-all]                   a row no supplied engine can replay is a finding, not only a listed refusal
+ *     [--report <dir>]                         writes report.txt and report.json, for sharing: opaque row handles, and
+ *                                              no exact time or export digest. The terminal prints the same text
+ *     [--audit-report <dir>]                   writes audit.txt and audit.json, RESTRICTED: the same findings with the exact
+ *                                              decision times and the export digest. Never inside the --report directory
+ *     --require-replay-all                     mandatory for an owner export: every stored decision needs an engine that
+ *                                              replays it. A row no supplied engine replays is a finding either way
  *
  *   node --import tsx/esm src/scripts/checkLayoverStoredReplay.ts freeze --origin owner-export|synthetic-lab \
  *     --rows <rows.json> --counted-rows N --from <ISO> --to <ISO> \
@@ -46,8 +50,10 @@
  * EXIT 1  a finding: a stored decision that does not reproduce, an owner
  *         violation, an engine that cannot decide a row, a row the stored
  *         version's engine decides differently from what was stored, a
- *         later deadline / newly permissive verdict nobody has reviewed, or a
- *         review that no longer matches a result. Every finding is listed.
+ *         later deadline / newly permissive verdict (a regression) or more
+ *         usable time (recorded apart) nobody has reviewed, a review that no
+ *         longer matches a result, or a row no supplied engine replays. Every
+ *         finding is listed.
  * EXIT 2  the evidence, an option, a review file or an engine's output was
  *         refused, or the command could not run. Refusals name the problem and
  *         the row number, never a value from the file.
@@ -56,7 +62,7 @@
  * never history: the report says so on its first line.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -98,13 +104,28 @@ const num = (name: string) => {
   return Number(v);
 };
 
-const lines: string[] = [];
-const say = (s = "") => { lines.push(s); };
+const lines: string[] = [], auditLines: string[] = [];
+/** One line in both reports. */
+const say = (s = "") => { lines.push(s); auditLines.push(s); };
+/** An exact time or the export digest: the restricted audit report only. */
+const sayRestricted = (s: string) => { auditLines.push(s); };
 const json: Record<string, unknown> = { command: "check:layover-stored-replay" };
+/** What only the restricted audit report may hold. */
+const restricted: Record<string, unknown> = {};
 const reportDir = arg("--report");
+let auditDir = arg("--audit-report");
 /** Every finding, in the order it was found. The exit line names the first; none is lost. */
 const findings: string[] = [];
 const flag = (why: string) => { if (!findings.includes(why)) findings.push(why); };
+
+function writeReport(dir: string, name: string, text: string, body: unknown): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const [ext, content] of [["txt", text], ["json", stableJson(body) + "\n"]] as const) {
+    const file = path.join(dir, `${name}.${ext}`);
+    writeFileSync(file, content, { mode: 0o600 });
+    chmodSync(file, 0o600); // an existing file keeps its old mode otherwise
+  }
+}
 
 function finish(code: 0 | 1 | 2, why: string): never {
   if (findings.length) {
@@ -118,15 +139,15 @@ function finish(code: 0 | 1 | 2, why: string): never {
   json.exit = { code, why };
   const text = lines.join("\n") + "\n";
   process.stdout.write(text);
-  if (reportDir) {
-    try {
-      mkdirSync(reportDir, { recursive: true, mode: 0o700 });
-      writeFileSync(path.join(reportDir, "report.txt"), text, { mode: 0o600 });
-      writeFileSync(path.join(reportDir, "report.json"), stableJson(json) + "\n", { mode: 0o600 });
-    } catch {
-      process.stderr.write("the report could not be written\n");
-      process.exit(2);
+  try {
+    if (reportDir) writeReport(reportDir, "report", text, { ...json, audience: "shareable" });
+    if (auditDir) {
+      const note = "RESTRICTED AUDIT REPORT — holds exact decision times and the export digest. Share report.txt and report.json instead.";
+      writeReport(auditDir, "audit", [note, ...auditLines].join("\n") + "\n", { ...json, audience: "restricted", restricted });
     }
+  } catch {
+    process.stderr.write("a report could not be written\n");
+    process.exit(2);
   }
   process.exit(code);
 }
@@ -134,9 +155,16 @@ function finish(code: 0 | 1 | 2, why: string): never {
 // ── options: a mistyped or valueless check must not read as a check that passed ──
 const FREEZING = process.argv[2] === "freeze";
 const VALUE_OPTIONS = new Set(FREEZING
-  ? ["--origin", "--rows", "--counted-rows", "--from", "--to", "--label", "--writer-revision", "--collected-at", "--out", "--report"]
-  : ["--export", "--expect-rows", "--expect-sha256", "--expect-sessions", "--previous-engine", "--candidate-engine", "--accept", "--report"]);
+  ? ["--origin", "--rows", "--counted-rows", "--from", "--to", "--label", "--writer-revision", "--collected-at", "--out", "--report", "--audit-report"]
+  : ["--export", "--expect-rows", "--expect-sha256", "--expect-sessions", "--previous-engine", "--candidate-engine", "--accept", "--report", "--audit-report"]);
 {
+  if (reportDir && auditDir) {
+    const inside = path.relative(path.resolve(reportDir), path.resolve(auditDir));
+    if (inside === "" || (inside.split(path.sep)[0] !== ".." && !path.isAbsolute(inside))) {
+      auditDir = null;
+      finish(2, "--audit-report must be outside the --report directory: the shared directory may not hold restricted evidence");
+    }
+  }
   const given = process.argv.slice(FREEZING ? 3 : 2);
   if (given[0] === "--") given.shift(); // the package runner's separator
   const seen = new Set<string>();
@@ -283,8 +311,10 @@ if (FREEZING) {
   try { writeFileSync(out, stableJson(frozenOut) + "\n", { mode: 0o600, flag: "wx" }); }
   catch { finish(2, "could not create a new frozen file"); }
   say(`  frozen ${sorted.length} row(s), ${frozenOut.counts.sessions} session(s), engine versions ${JSON.stringify(frozenOut.counts.byEngineVersion)}`);
-  say(`  cohort sha256 ${frozenOut.cohortSha256}`);
-  say(`  next: check:layover-stored-replay --export <frozen.json> --expect-rows ${sorted.length} --expect-sha256 ${frozenOut.cohortSha256} --previous-engine <tree> --require-replay-all`);
+  restricted.cohortSha256 = frozenOut.cohortSha256;
+  say("  cohort sha256: read cohortSha256 in the frozen file (not printed: this output may be shared)");
+  sayRestricted(`  cohort sha256 ${frozenOut.cohortSha256}`);
+  say(`  next: check:layover-stored-replay --export <frozen.json> --expect-rows ${sorted.length} --expect-sha256 <cohortSha256> --previous-engine <tree> --require-replay-all --report <shared dir> --audit-report <restricted dir>`);
   finish(0, "frozen");
 }
 
@@ -311,15 +341,23 @@ const synthetic = frozen.provenance.origin !== "owner-export";
 if (!synthetic && (arg("--expect-rows") === null || arg("--expect-sha256") === null)) {
   finish(2, "an owner export needs the producer's --expect-rows and --expect-sha256");
 }
+if (!synthetic && !process.argv.includes("--require-replay-all")) {
+  finish(2, "an owner export needs --require-replay-all: a missing engine blocks certification");
+}
 if (arg("--accept") && !arg("--previous-engine")) finish(2, "--accept reviews a comparison: it needs --previous-engine");
 say(`LAYOVER STORED REPLAY — ${synthetic ? "SYNTHETIC COHORT (tooling proof only, R-2 stays pending)" : "OWNER EXPORT"}`);
 json.synthetic = synthetic;
-json.provenance = { origin: frozen.provenance.origin, collectedAt: frozen.provenance.collectedAt };
-json.evidence = { rows: frozen.counts.rows, sessions: frozen.counts.sessions, owners: frozen.counts.owners, byEngineVersion: frozen.counts.byEngineVersion, cohortSha256: frozen.cohortSha256 };
+json.provenance = { origin: frozen.provenance.origin };
+json.evidence = { rows: frozen.counts.rows, sessions: frozen.counts.sessions, owners: frozen.counts.owners, byEngineVersion: frozen.counts.byEngineVersion };
+Object.assign(restricted, {
+  cohortSha256: frozen.cohortSha256, collectedAt: frozen.provenance.collectedAt,
+  window: { from: frozen.provenance.scope.fromIso, to: frozen.provenance.scope.toIso }, clock: frozen.clock,
+});
 const rows = frozen.rows.map((e) => e.row as CohortRow);
-say(`evidence verified: ${rows.length} stored decision(s), ${frozen.counts.sessions} session(s), ${frozen.counts.owners} owner(s); cohort sha256 ${frozen.cohortSha256}`);
+say(`evidence verified: ${rows.length} stored decision(s), ${frozen.counts.sessions} session(s), ${frozen.counts.owners} owner(s)`);
+sayRestricted(`  cohort sha256 ${frozen.cohortSha256}`);
 say(`  engine versions in the cohort: ${Object.entries(frozen.counts.byEngineVersion).map(([v, n]) => `${v} ×${n}`).join(", ")}`);
-say(`  decision instants: ${frozen.clock.firstComputedAt} … ${frozen.clock.lastComputedAt}`);
+sayRestricted(`  decision instants: ${frozen.clock.firstComputedAt} … ${frozen.clock.lastComputedAt}`);
 
 // ── 2. same-version replay and the owner boundary ────────────────────────────
 const candidateRoot = path.resolve(arg("--candidate-engine") ?? THIS_TREE);
@@ -406,12 +444,12 @@ for (const { role, out } of replays) {
   if (s.mismatched > 0) flag(`${s.mismatched} stored decision(s) do not reproduce under their own engine (${role})`);
   (json.replay as Record<string, unknown>)[role] = { engineVersion: out.engineVersion, feasibilityVersion: out.feasibilityVersion, ...s, results: s.results.map((r) => ({ row: rowHandle(`${r.sessionId}#${r.snapshotId}`), status: r.status, refusal: r.refusal, mismatchedFields: r.mismatchedFields })) };
 }
-// A row no supplied engine replayed: its version is genuinely not running here. It is listed, never recomputed;
-// with --require-replay-all (an owner export that claims full coverage) it is a finding.
+// A row no supplied engine replayed: its version is genuinely not running here. It is listed, never recomputed,
+// and it always blocks: a decision nobody replayed cannot be certified.
 const unreplayed = rows.filter((_, i) => replays.every((r) => r.out.summary.results[i]?.status === "refused"));
 const unusable = replays.reduce((n, r) => n + (r.out.summary.refusalsByReason["INPUTS_UNUSABLE"] ?? 0), 0);
 if (unusable > 0) flag(`${unusable} stored input set(s) could not be decided by their own engine (INPUTS_UNUSABLE)`);
-if (unreplayed.length && process.argv.includes("--require-replay-all")) flag(`${unreplayed.length} row(s) were replayed by no supplied engine and --require-replay-all is set`);
+if (unreplayed.length) flag(`${unreplayed.length} row(s) were replayed by no supplied engine: a missing engine blocks certification`);
 json.unreplayed = unreplayed.map((r) => ({ row: rowHandle(`${r.session_id}#${r.snapshot_id}`), engineVersion: r.engine_version, feasibilityVersion: r.feasibility_version }));
 const versions = Object.keys(frozen.counts.byEngineVersion);
 const covered = new Set(replays.map((r) => r.out.engineVersion));
@@ -485,17 +523,25 @@ if (previousRoot) {
   if (selfCheck.length) flag(`${selfCheck.length} row(s): the exported facts do not reproduce the stored decision under its own engine`);
   for (const u of unexportable) { say(`  ✗ facts not exportable: ${rowHandle(u.rowKey)}`); flag("a stored row's facts could not be exported"); }
 
-  say(`  compared ${cmp.comparable.length}; not comparable ${cmp.notComparable.length}; failed ${cmp.failed.length}; changed ${cmp.changes.length}; highlights ${cmp.highlights.length}${cmp.vacuous ? " — VACUOUS: nothing lined up" : ""}`);
+  // More usable time under the same deadline and verdict is no regression, but a person still reads it.
+  const moreUsable = (c: (typeof cmp.changes)[number]) => !c.highlight && c.usableMinutes !== null && c.usableMinutes.to > c.usableMinutes.from;
+  const increases = cmp.changes.filter(moreUsable);
+  say(`  compared ${cmp.comparable.length}; not comparable ${cmp.notComparable.length}; failed ${cmp.failed.length}; changed ${cmp.changes.length}; highlights ${cmp.highlights.length}; usable-time increases ${increases.length}${cmp.vacuous ? " — VACUOUS: nothing lined up" : ""}`);
   if (cmp.vacuous) flag("the cross-version comparison compared nothing");
   const incompatible = new Set([["previous", prev] as const, ["candidate", cand] as const].flatMap(([role, run]) => run.rows.filter((r) => r.error === INCOMPATIBLE).map((r) => `${role}|${r.rowKey}`)));
   const failure = (f: (typeof cmp.failed)[number]) => (incompatible.has(`${f.engine}|${f.rowKey}`) ? INCOMPATIBLE : f.error);
   for (const f of cmp.failed) { say(`  ✗ ${f.engine} engine could not decide ${rowHandle(f.rowKey)}: ${failure(f)}`); flag("an engine could not decide a row"); }
 
-  // What a review is OF: both decisions in full, both engines and the stored row. Any of them moving makes it another outcome.
+  // What a review is OF: the stored row, how each engine replayed it, and both decisions in full under both engines.
+  // Any of them moving makes it another result, and a review of the old one does not carry over.
+  const replayOf = (key: string) => replays.map(({ role, out }) => {
+    const r = out.summary.results.find((x) => `${x.sessionId}#${x.snapshotId}` === key)!;
+    return { role, engineVersion: out.engineVersion, status: r.status, refusal: r.refusal, mismatchedFields: r.mismatchedFields };
+  });
   const decided = (run: EngineRun) => new Map(run.rows.map((r) => [r.rowKey, r.decision]));
   const prevDecision = decided(prev), candDecision = decided(cand);
   const outcomes = new Map(cmp.changes.map((c) => [c.rowKey, sha256(stableJson({
-    previous: { ...cmp.previous, decision: prevDecision.get(c.rowKey) }, candidate: { ...cmp.candidate, decision: candDecision.get(c.rowKey) }, stored: storedByKey.get(c.rowKey),
+    previous: { ...cmp.previous, decision: prevDecision.get(c.rowKey) }, candidate: { ...cmp.candidate, decision: candDecision.get(c.rowKey) }, stored: storedByKey.get(c.rowKey), replay: replayOf(c.rowKey),
   }))]));
   const accepted = new Set<string>();
   const acceptances = { applied: 0, stale: 0, incomplete: 0 };
@@ -505,23 +551,22 @@ if (previousRoot) {
     try { list = JSON.parse(readFileSync(acceptFile, "utf8")); }
     catch { finish(2, "unreadable review file"); }
     if (!Array.isArray(list) || !list.every(isObject)) finish(2, "invalid review file");
-    const changeOf = new Map(cmp.changes.flatMap((c) => [[c.rowKey, c.rowKey], [rowHandle(c.rowKey), c.rowKey]]));
+    const changeOf = new Map(cmp.changes.map((c) => [rowHandle(c.rowKey), c.rowKey]));
     const reviewed = new Set<string>();
     for (const item of list) {
-      // Keyed by the row's handle as the report prints it (`row:…`) or its raw key; a reason shorter than 12 characters is not a review.
-      const named = String(item.rowKey ?? item.row);
-      const row = named.startsWith("row:") ? named : rowHandle(named);
+      // All three or it is not a review. `row` is the handle the report prints; under 12 characters is not a reason.
+      const { row, outcome, reason } = item;
+      if (typeof row !== "string" || !row.startsWith("row:") || typeof outcome !== "string" || typeof reason !== "string" || reason.trim().length < 12) { acceptances.incomplete += 1; continue; }
       if (reviewed.has(row)) finish(2, "the review file names one row twice");
       reviewed.add(row);
-      if (typeof item.reason !== "string" || item.reason.trim().length < 12 || typeof item.outcome !== "string") { acceptances.incomplete += 1; continue; }
-      const key = changeOf.get(named);
-      if (key === undefined || outcomes.get(key) !== item.outcome) { acceptances.stale += 1; continue; }
+      const key = changeOf.get(row);
+      if (key === undefined || outcomes.get(key) !== outcome) { acceptances.stale += 1; continue; }
       acceptances.applied += 1;
       accepted.add(key);
     }
     say(`  reviews: ${acceptances.applied} match a current outcome, ${acceptances.stale} stale, ${acceptances.incomplete} incomplete`);
     if (acceptances.stale) flag(`${acceptances.stale} review(s) match no current outcome: the result changed after it was reviewed`);
-    if (acceptances.incomplete) flag(`${acceptances.incomplete} review(s) lack an outcome or a reason of at least 12 characters`);
+    if (acceptances.incomplete) flag(`${acceptances.incomplete} review(s) lack a row, an outcome or a reason of at least 12 characters`);
   }
   const describe = (c: (typeof cmp.changes)[number]) => {
     const parts: string[] = [];
@@ -531,7 +576,23 @@ if (previousRoot) {
     if (c.usableMinutes) parts.push(`usable ${c.usableMinutes.from} → ${c.usableMinutes.to} min`);
     return parts.join("; ") || "no traveller-facing field moved";
   };
-  const stored = (key: string) => { const s = storedByKey.get(key)!; return `stored by ${s.engine_version}: ${Object.hasOwn(VERDICT_PERMISSIVENESS, s.verdict) || s.verdict === "stay_airside" ? s.verdict : "(unrecognized verdict)"}, return by ${instantMicros(String(s.hard_return_time)) === null ? "(not an instant)" : s.hard_return_time}, usable ${typeof s.usable_minutes === "number" ? s.usable_minutes : "(not a number)"} min`; };
+  const stored = (key: string) => { const s = storedByKey.get(key)!; return `stored by ${s.engine_version}: ${Object.hasOwn(VERDICT_PERMISSIVENESS, s.verdict) || s.verdict === "stay_airside" ? s.verdict : "(unrecognized verdict)"}, usable ${typeof s.usable_minutes === "number" ? s.usable_minutes : "(not a number)"} min`; };
+  // The exact times behind a change, for the audit report. Engine facts only from a synthetic cohort.
+  const times = (key: string) => {
+    const s = storedByKey.get(key)!;
+    const instant = (v: unknown) => (instantMicros(String(v)) === null ? null : String(v));
+    return {
+      row: rowHandle(key), decidedAt: s.computed_at, storedReturnBy: instant(s.hard_return_time),
+      previousReturnBy: instant(prevDecision.get(key)?.result.hardReturnTime), candidateReturnBy: instant(candDecision.get(key)?.result.hardReturnTime),
+      facts: synthetic ? factSummary(factsByKey.get(key)!) : null,
+    };
+  };
+  const sayTimes = (key: string) => {
+    const t = times(key);
+    sayRestricted(`      decided at ${t.decidedAt}; return by: stored ${t.storedReturnBy ?? "(not an instant)"}, previous ${t.previousReturnBy}, candidate ${t.candidateReturnBy}`);
+    if (t.facts) sayRestricted(`      facts: ${JSON.stringify(t.facts)}`);
+  };
+  restricted.decisions = cmp.changes.map((c) => times(c.rowKey));
   if (cmp.highlights.length) {
     say();
     say("  ⚠ READ FIRST — the candidate gives MORE time or MORE freedom than the previous engine, on the same facts:");
@@ -541,18 +602,31 @@ if (previousRoot) {
       say(`      outcome ${outcomes.get(c.rowKey)}`);
       say(`      ${stored(c.rowKey)}`);
       say(`      fields: ${c.fields.join(", ")}${c.rulesAdded.length ? ` | rules added: ${c.rulesAdded.join(", ")}` : ""}${c.rulesRemoved.length ? ` | rules removed: ${c.rulesRemoved.join(", ")}` : ""}${c.reasonCodesRemoved.length ? ` | refusal/reason codes removed: ${c.reasonCodesRemoved.join(", ")}` : ""}${c.reasonCodesAdded.length ? ` | reason codes added: ${c.reasonCodesAdded.join(", ")}` : ""}`);
-      if (synthetic) say(`      facts: ${JSON.stringify(factSummary(factsByKey.get(c.rowKey)!))}`);
+      sayTimes(c.rowKey);
     }
     const unreviewed = cmp.highlights.filter((c) => !accepted.has(c.rowKey));
     if (unreviewed.length) flag(`${unreviewed.length} later deadline(s) or newly permissive verdict(s) not reviewed`);
   }
-  const rest = cmp.changes.filter((c) => !c.highlight);
+  if (increases.length) {
+    say();
+    say("  MORE USABLE TIME — for human review. The deadline is no later and the verdict no more permissive, so these are not regressions:");
+    for (const c of increases) {
+      say(`  + ${rowHandle(c.rowKey)} ${describe(c)}${accepted.has(c.rowKey) ? "  [reviewed]" : "  [NOT REVIEWED]"}`);
+      say(`      outcome ${outcomes.get(c.rowKey)}`);
+      say(`      ${stored(c.rowKey)}; fields: ${c.fields.join(", ")}`);
+      sayTimes(c.rowKey);
+    }
+    const unreviewed = increases.filter((c) => !accepted.has(c.rowKey));
+    if (unreviewed.length) flag(`${unreviewed.length} usable-time increase(s) not reviewed`);
+  }
+  const rest = cmp.changes.filter((c) => !c.highlight && !moreUsable(c));
   if (rest.length) {
     say();
     say("  other changes (more conservative, or not traveller-facing):");
     for (const c of rest) {
       say(`  - ${rowHandle(c.rowKey)} ${describe(c)}; fields: ${c.fields.join(", ")}${c.rulesAdded.length ? ` | rules added: ${c.rulesAdded.join(", ")}` : ""}${c.rulesRemoved.length ? ` | rules removed: ${c.rulesRemoved.join(", ")}` : ""}${c.reasonCodesAdded.length ? ` | reason codes added: ${c.reasonCodesAdded.join(", ")}` : ""}${c.reasonCodesRemoved.length ? ` | reason codes removed: ${c.reasonCodesRemoved.join(", ")}` : ""}`);
       say(`      ${stored(c.rowKey)}`);
+      sayTimes(c.rowKey);
     }
   }
   if (cmp.notComparable.length) {
@@ -573,7 +647,9 @@ if (previousRoot) {
     failed: cmp.failed.map((f) => ({ row: rowHandle(f.rowKey), engine: f.engine, error: failure(f) })),
     selfCheck,
     acceptances,
-    changes: cmp.changes.map((c) => ({ row: rowHandle(c.rowKey), highlight: c.highlight, reviewed: accepted.has(c.rowKey), outcomeSha256: outcomes.get(c.rowKey), laterDeadlineMin: c.laterDeadlineMin, earlierDeadlineMin: c.earlierDeadlineMin, verdict: c.verdict, usableMinutes: c.usableMinutes, fields: c.fields, rulesAdded: c.rulesAdded, rulesRemoved: c.rulesRemoved, reasonCodesAdded: c.reasonCodesAdded, reasonCodesRemoved: c.reasonCodesRemoved, storedEngine: storedByKey.get(c.rowKey)!.engine_version, facts: synthetic ? factSummary(factsByKey.get(c.rowKey)!) : null })),
+    regressions: cmp.highlights.map((c) => ({ row: rowHandle(c.rowKey), outcomeSha256: outcomes.get(c.rowKey), reviewed: accepted.has(c.rowKey) })),
+    usableTimeIncreases: increases.map((c) => ({ row: rowHandle(c.rowKey), byMinutes: c.usableMinutes!.to - c.usableMinutes!.from, outcomeSha256: outcomes.get(c.rowKey), reviewed: accepted.has(c.rowKey) })),
+    changes: cmp.changes.map((c) => ({ row: rowHandle(c.rowKey), highlight: c.highlight, reviewed: accepted.has(c.rowKey), outcomeSha256: outcomes.get(c.rowKey), laterDeadlineMin: c.laterDeadlineMin, earlierDeadlineMin: c.earlierDeadlineMin, verdict: c.verdict, usableMinutes: c.usableMinutes, fields: c.fields, rulesAdded: c.rulesAdded, rulesRemoved: c.rulesRemoved, reasonCodesAdded: c.reasonCodesAdded, reasonCodesRemoved: c.reasonCodesRemoved, storedEngine: storedByKey.get(c.rowKey)!.engine_version })),
     clockReads: { previous: prev.rows.reduce((n, r) => n + r.clockReads, 0), candidate: cand.rows.reduce((n, r) => n + r.clockReads, 0) },
   };
 } else {
