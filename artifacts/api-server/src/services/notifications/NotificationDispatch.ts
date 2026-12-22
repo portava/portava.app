@@ -6,7 +6,7 @@ import { noticeAudienceAllowed } from "./noticeAudience.js";
 import { DispatchNotStarted, NotificationRouter } from "./NotificationRouter.js";
 import { rowToDto, type CreateNotificationInput, type NotificationRow } from "./NotificationService.js";
 import { RealtimeActivityService } from "./RealtimeActivityService.js";
-import { PushRetryQueue, type StartedDispatch } from "../../lib/pushRetryQueue.js";
+import { PushRetryQueue, REFUSED_AUDIENCE, REFUSED_PRIVACY, type StartedDispatch } from "../../lib/pushRetryQueue.js";
 
 const logger = rootLogger.child({ service: "NotificationDispatch" });
 type Context = Pick<CreateNotificationInput, "senderId" | "tripId" | "isLiveShare">;
@@ -25,7 +25,7 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
   let started = false;
   try {
     const router = new NotificationRouter(db);
-    await router.route(notice, async () => {
+    await router.route(notice, async (held) => {
       // Nothing has been started while these two are read: a failure here is "not started" for certain (N3).
       let allowed: boolean; let safe: Awaited<ReturnType<NotificationPrivacyGuard["sanitise"]>>;
       try {
@@ -40,11 +40,17 @@ export async function dispatchStoredNotice(db: SupabaseClient, notice: Notificat
       };
       // A worker told to stop makes no new claim: the row stays unstarted for the next worker.
       if (stopping()) return false;
-      const claimed = await askDispatchStart(() => db.rpc("notification_dispatch_start", args));
       if (!allowed || safe.blocked) {
-        await router.recordPushRefused(notice, !allowed ? "refused at dispatch: the recipient may no longer get it" : "refused at dispatch: blocked by the privacy guard");
+        // A known refusal (review of 7d0ab60e4, N16 and N21). First it is written on the claim, so that no worker can
+        // carry the claim out; if that cannot be written nothing is started and the notice waits as it was. Then the
+        // start call removes the handoff, whatever it answers or fails to answer, and the refusal is recorded.
+        const reason = !allowed ? REFUSED_AUDIENCE : REFUSED_PRIVACY;
+        if (held && !await new PushRetryQueue(db).refuseFirstDispatch(held, reason)) throw new DispatchNotStarted("a refusal could not be written on the claim");
+        try { await askDispatchStart(() => db.rpc("notification_dispatch_start", args)); } catch { logger.warn("A refused notice's handoff may still be waiting; a later pass refuses it again"); }
+        await router.recordPushRefused(notice, reason);
         return false;
       }
+      const claimed = await askDispatchStart(() => db.rpc("notification_dispatch_start", args));
       // Refused: somebody else started it, or the notice is dismissed, expired or already attempted. Whether this
       // dispatch's claim may end is the router's rule (route(): only with a push outcome or another live claim; N8).
       if (!claimed) return false;
@@ -117,7 +123,7 @@ export async function carryOutDispatch(db: SupabaseClient, notice: NotificationR
   // N4, rest: with no handoff row the two-minute check above has nothing to read. A dispatch that finished and removed
   // its handoff since the worker's look has recorded its outcome: read it once more, as late as possible.
   // Also a dispatch that ended in a queued retry: its row is live and not an early claim.
-  if (!handed && await new PushRetryQueue(db).answeredElsewhere(notice.id, claim.id, notice.userId, false)) { await new PushRetryQueue(db).endFirstDispatch(claim); return; }
+  if (!handed && await new PushRetryQueue(db).answeredElsewhere(notice.id, claim.id, notice.userId, "none")) { await new PushRetryQueue(db).endFirstDispatch(claim); return; }
   await new NotificationRouter(db).resumePush(notice, claim, handed ? context : null);
   if (handed) {
     const { error } = await db.from("notification_dispatch_pending").delete().eq("notification_id", notice.id).not("started_at", "is", null);

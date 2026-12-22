@@ -660,6 +660,20 @@ it can: repeated, never lost.
 - A dispatch that finds its claim "lost" leaves the push to a worker only
   while the claim's row still exists, or somebody else answers for the push.
   With the row gone and nobody else, it sends under a new claim.
+- Review of 7d0ab60e4, N15 and N9: among early claims only one with a lower
+  id counts as "another claim". Two holders that were both refused used to
+  count each other, and both removed their claim. The lowest never gives way
+  to another early claim, so one always stays; a row that is not an early
+  claim, or an outcome, counts as before.
+- N17: a dispatch whose claim is "lost" leaves the push alone whenever the
+  claim's row still exists, also when a worker has ended it (a check-in, a
+  dismissal, its age) and the attempt is not stored yet.
+- N16, N21: a dispatch that knows the push must not go out (the recipient
+  may no longer get it, or the privacy guard blocked it) first writes that on
+  its claim: failed, with the reason, and no alarm. Only then does it call
+  the start, which removes the handoff, and record the refusal. If the claim
+  cannot be written, nothing is started and the notice waits as it was. Such
+  a claim row now stays in the queue as a finished row; it used to be removed.
 - The start call cannot keep answering "no" for a handoff that stays: when it
   refuses because of an attempt, a dismissal or an expiry it deletes the
   handoff in the same call (migration 4362), so the next look finds none.

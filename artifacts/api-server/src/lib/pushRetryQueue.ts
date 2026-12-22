@@ -471,6 +471,9 @@ export function pushAttemptIsInterim(status: unknown, errorMessage: unknown): bo
   if (status === "pending") return true;
   return typeof errorMessage === "string" && (errorMessage.endsWith("; queued for retry") || errorMessage === "push_tokens_unreadable");
 }
+/** Written on the claim of a dispatch that knew the push must not go out (PushRetryQueue.refuseFirstDispatch). */
+export const REFUSED_AUDIENCE = "refused at dispatch: the recipient may no longer get it";
+export const REFUSED_PRIVACY = "refused at dispatch: blocked by the privacy guard";
 /** A claim removed because another early claim of the same notice is already waiting in the queue. */
 export const SPARE_CLAIM = "another claim of this notice is waiting";
 /** An early claim whose notice was never stored: its producer died first, and promised nobody anything. */
@@ -485,7 +488,7 @@ export function takePushClaim(row: object): StartedDispatch | null {
 export function holdPushClaim(row: object, claim: StartedDispatch): void { (row as Record<symbol, unknown>)[PUSH_CLAIM] = claim; }
 
 const DELIBERATE_ENDS: ReadonlySet<string> = new Set([
-  PUSH_NOT_WANTED_NOW, FIRST_DISPATCH_RECORDED,
+  PUSH_NOT_WANTED_NOW, FIRST_DISPATCH_RECORDED, REFUSED_AUDIENCE, REFUSED_PRIVACY,
   NOTICE_GONE, "recipient may no longer receive this notice", LEFT_CONVERSATION, "recipient has archived the conversation", MUTED_CONVERSATION,
   "withdrawal no longer current or allowed", CHECKED_IN_SINCE, ALL_CLEAR_SINCE, HELP_REQUEST_SINCE, GATE_REFUSES_NOW, EVENT_NO_LONGER_STANDS, BUDDY_ALERT_NOT_OPEN,
 ]);
@@ -1606,14 +1609,17 @@ export class PushRetryQueue {
    */
   /**
    * Whether somebody else answers for the push of this notice: it has a recorded outcome, or another live row of the
-   * queue (queued or in processing) besides `exceptRowId`. `early: false` leaves other EARLY claims out: those only
-   * wait, and a worker that holds one must not give way to them here (R3). Unreadable throws.
+   * queue (queued or in processing) besides `exceptRowId`. Which other EARLY claims count is the caller's choice:
+   *   "none"   none: those only wait, and a worker that holds one must not give way to them here (R3);
+   *   "lower"  only one with a lower id than `exceptRowId`. Early claims have an order, as in resumeEarlyClaim: two
+   *            holders that are both refused used to count each other and both delete (review of 7d0ab60e4, N15).
+   * A live row that is not an early claim always counts. Unreadable throws.
    */
-  async answeredElsewhere(noticeId: string, exceptRowId: string, userId: string, early = true): Promise<boolean> {
-    let rows = this.db.from("push_retry_queue").select("id").eq("user_id", userId).in("status", ["queued", "processing"]).neq("id", exceptRowId)
-      .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`);
-    if (!early) rows = rows.or("payload->>early.is.null,payload->>early.neq.true");
-    const other = await rows.limit(1);
+  async answeredElsewhere(noticeId: string, exceptRowId: string, userId: string, early: "none" | "lower"): Promise<boolean> {
+    const notEarly = "payload->>early.is.null,payload->>early.neq.true";
+    const other = await this.db.from("push_retry_queue").select("id").eq("user_id", userId).in("status", ["queued", "processing"]).neq("id", exceptRowId)
+      .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`)
+      .or(early === "lower" ? `${notEarly},id.lt.${exceptRowId}` : notEarly).limit(1);
     if (other.error || !Array.isArray(other.data)) throw new RetryCheckUnreadable("push retry: the other claims of a notice are unreadable");
     if (other.data.length > 0) return true;
     return await this.noticeOutcome(noticeId, exceptRowId, userId) !== null;
@@ -1622,23 +1628,39 @@ export class PushRetryQueue {
   /**
    * The one rule for a dispatch that did not send (review of 010a4601c: N8, N10, N11): it ends its claim only if
    * somebody else answers for the push. Otherwise the claim stays, and a worker looks at it. Unreadable: it stays.
+   * Of several early claims the one with the lowest id never gives way to another early claim, so one always stays.
    */
   async endUnsentDispatch(mine: StartedDispatch, noticeId: string, userId: string): Promise<boolean> {
     let elsewhere = false;
-    try { elsewhere = await this.answeredElsewhere(noticeId, mine.id, userId); } catch { /* kept */ }
-    if (!elsewhere) { logger.warn({ id: mine.id, notificationId: noticeId }, "push retry: a dispatch that sent nothing keeps its claim: the notice has no push outcome and no other claim"); return false; }
+    try { elsewhere = await this.answeredElsewhere(noticeId, mine.id, userId, "lower"); } catch { /* kept */ }
+    if (!elsewhere) { logger.warn({ id: mine.id, notificationId: noticeId }, "push retry: a dispatch that sent nothing keeps its claim: the notice has no push outcome and no claim before this one"); return false; }
     await this.endFirstDispatch(mine);
     return true;
   }
 
   /**
-   * A dispatch found its claim no longer its own ("lost"). True: a worker has the row, or somebody else answers for
+   * A dispatch found its claim no longer its own ("lost"). True: the row still exists, in whatever state (a worker has
+   * it, or has ended it: for a check-in, a dismissal, its age; review of 7d0ab60e4, N17), or somebody else answers for
    * the push. False: the row is gone and nobody does, so the dispatch must not assume that a worker sends. Unreadable throws.
    */
   async lostClaimIsHeld(mine: StartedDispatch, noticeId: string, userId: string): Promise<boolean> {
-    const row = await this.db.from("push_retry_queue").select("id").eq("id", mine.id).in("status", ["queued", "processing"]).limit(1);
+    const row = await this.db.from("push_retry_queue").select("id").eq("id", mine.id).limit(1);
     if (row.error || !Array.isArray(row.data)) throw new RetryCheckUnreadable("push retry: a lost claim is unreadable");
-    return row.data.length > 0 || await this.answeredElsewhere(noticeId, mine.id, userId);
+    return row.data.length > 0 || await this.answeredElsewhere(noticeId, mine.id, userId, "lower");
+  }
+
+  /**
+   * A dispatch that KNOWS the push must not go out (the recipient may no longer get it, or the privacy guard blocked
+   * the text) writes that on its claim, in one conditional write, before anything else (review of 7d0ab60e4, N16): a
+   * claim left in processing would be carried out by a worker, which does not make those checks again once the
+   * handoff is gone. False: not written (not held any more, or the write failed); the caller starts nothing.
+   */
+  async refuseFirstDispatch(mine: StartedDispatch, reason: string): Promise<boolean> {
+    try {
+      const { data, error } = await this.db.from("push_retry_queue").update({ status: "failed", last_error: reason, updated_at: new Date(_testNowFn ? Date.parse(getNow()) : Date.now()).toISOString() })
+        .eq("id", mine.id).eq("claim_nonce", mine.nonce).eq("status", "processing").select("id");
+      return !error && Array.isArray(data) && data.length > 0;
+    } catch { return false; }
   }
 
   private async noticeOutcome(noticeId: string, exceptRowId: string, userId: string): Promise<NoticeOutcome | null> {
@@ -1707,7 +1729,8 @@ export class PushRetryQueue {
 
   /** Removes a dispatch's own early claim when the notice has another live early claim; otherwise leaves it (one must stay). */
   async endSpareFirstDispatch(mine: StartedDispatch, noticeId: string, userId: string): Promise<void> {
-    const other = await this.db.from("push_retry_queue").select("id").eq("user_id", userId).in("status", ["queued", "processing"]).neq("id", mine.id)
+    // Only to a claim with a lower id (N9, N15): two refused passes used to remove each other's claim.
+    const other = await this.db.from("push_retry_queue").select("id").eq("user_id", userId).in("status", ["queued", "processing"]).lt("id", mine.id)
       .eq("payload->>early", "true").or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`).limit(1);
     if (other.error || !Array.isArray(other.data) || other.data.length === 0) return;
     await this.endFirstDispatch(mine);
