@@ -9,7 +9,7 @@
  * --trees holds <revision>/travel-buddy-standalone exports for the historical sets.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,8 +51,17 @@ function treeRoot(tree) {
   const root = resolve(values.trees, tree, 'travel-buddy-standalone');
   if (!existsSync(join(root, 'node_modules'))) throw new Error(`no export with dependencies at ${root}`);
   const copy = join(root, 'app/trip/__tests__/timing');
-  rmSync(copy, { recursive: true, force: true });
-  cpSync(HERE, copy, { recursive: true });
+  if (existsSync(copy)) {
+    // A historical export can also be a developer's worktree. Never replace its files.
+    for (const name of readdirSync(HERE)) {
+      const target = join(copy, name);
+      if (!existsSync(target) || !readFileSync(target).equals(readFileSync(join(HERE, name)))) {
+        throw new Error(`Timing files differ in ${copy}. Use a fresh export for this comparison.`);
+      }
+    }
+  } else {
+    cpSync(HERE, copy, { recursive: true, force: false, errorOnExist: true });
+  }
   return root;
 }
 const roots = new Map(chosen.flatMap(([, [, arms]]) => arms.map(arm => arm[1])).map(tree => [tree, null]));
