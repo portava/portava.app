@@ -22,7 +22,7 @@ jobs:
           set -euo pipefail
           raw=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}
           curl -fsSL "$raw/${GITHUB_SHA}/check.ts" -o check.ts
-          curl -fsSL "$raw/$RELEASE/artifacts/api-server/src/lib/media/objectRemoval.ts" -o objectRemoval.ts
+          curl -fsSL "$raw/${GITHUB_SHA}/objectRemoval.ts" -o objectRemoval.ts
           curl -fsSL "$raw/$RELEASE/artifacts/api-server/src/lib/media/purgePaths.ts" | grep '^export const keyInAddress' > purgePaths.ts
           test "$(wc -l < purgePaths.ts)" -eq 1
           echo '{"private":true,"type":"module"}' > package.json
@@ -39,4 +39,5 @@ jobs:
         run: |
           set -euo pipefail
           npx supabase status -o json 2>/dev/null > status.json
+          docker exec "$(docker ps -qf name=supabase_db)" psql -U postgres -v ON_ERROR_STOP=1 -qc "create policy own_folder on storage.objects for select to authenticated using ((storage.foldername(name))[1] = auth.uid()::text)"
           npx tsx check.ts
