@@ -29,6 +29,10 @@ export interface UserOverflowMenuProps {
   iconSize?: number;
 }
 
+/** With VoiceOver on iOS 26.5 a focus move lands about 0.8 s after it is requested, and
+ * cuts off anything already being spoken. */
+const SPEAK_AFTER_FOCUS_MS = 1200;
+
 /** Queued, so iOS finishes speaking the newly focused element first. */
 function announce(message: string) {
   try { AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true }); } catch { /* not available */ }
@@ -98,7 +102,7 @@ function UserMenuForTarget({
     focus.onDismiss();
     const message = result.current;
     result.current = null;
-    if (message) announce(message);
+    if (message) setTimeout(() => announce(message), SPEAK_AFTER_FOCUS_MS);
   }
   /** A confirmed change. Focus stays put if the traveler closed the sheet while waiting. */
   function finish(message: string, close: (open: boolean) => void) {
@@ -152,7 +156,7 @@ function UserMenuForTarget({
       removing.current = true;
       setBlockOpen(false);
       // This component is about to go. Speak after focus has reached another element.
-      setTimeout(() => announce(`${name} blocked`), ROW_HANDOFF_MS + 100);
+      setTimeout(() => announce(`${name} blocked`), ROW_HANDOFF_MS + SPEAK_AFTER_FOCUS_MS);
     }, () => onBlockSuccess?.(userId));
   }
 

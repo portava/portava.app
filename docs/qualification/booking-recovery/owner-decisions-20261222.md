@@ -134,7 +134,7 @@ Roam (`roam_trip_coordinators`, one row per trip with `expires_at`):
 
 - Today, a permission that has **expired** closes the job: the next worker gets `needs_review`, no request is made, and a permission given again does not bring the job back. The booker's new handover under the new permission gives a new operation. New test (passes today): "a permission that expired and is given again does not revive the earlier job".
 - That protection rests on the end time: the review's digest and the grant's `approved_until` both contain the permission's `expires_at` (4323), so a permission given again with another end time no longer matches the stored review.
-- Today, a permission whose row is **removed and put back with the same holder and the same end time** before any worker looked leaves nothing behind: the stored grant and the queued job are untouched and still match. New test (in the pending file): "a permission removed and restored exactly as it was does not revive the earlier job". I expect it to fail today; the hosted run will say. If it fails, the missing piece is the same as for Buddy: end the trip's grants when the permission row is removed or changed.
+- Today, a permission whose row is **removed and put back with the same holder and the same end time** before any worker looked leaves nothing behind: the stored grant and the queued job are untouched and still match. New test (in the pending file): "a permission removed and restored exactly as it was does not revive the earlier job". It fails in the hosted run: the old job made its request. The missing piece is the same as for Buddy: end the trip's grants when the permission row is removed or changed.
 - The 10-minute reconfirmation of an already approved Roam booking is separate and is kept: a new test (passes today) ends the permission under an approved booking, shows that nothing stored changes, and that a member's late withdrawal still holds the places for 600 seconds.
 
 ### C. Jobs queued at installation
@@ -150,7 +150,7 @@ The owner decided the four points the follow-up left open. These decide; they do
 
 | # | Decision | Database today | Missing |
 |---|---|---|---|
-| P | Fresh approval whenever the payable price, the currency or a material booking term changes, also when the meeting checkpoint does not move | Buddy: already so. Roam: no price or currency is stored | Roam: nothing today; see the two notes below |
+| P | Fresh approval whenever the payable price, the currency or a material booking term changes, also when the meeting checkpoint does not move. A co-host added or removed is such a term | Buddy: already so. Roam: no price or currency is stored; a change of co-hosts does not end an approval | Roam: end the approvals when the co-hosts change |
 | Q | A revoked coordinator permission is ended for good. Restoring it, even with the same expiry, needs fresh approval, on Buddy and on Roam | Buddy: the held operation executes after the switch goes back on. Roam: a permission restored with the same end time still matches the stored grant | Both: end the grants and held operations when the permission is revoked |
 | R | At installation, close the stale job and end its grant in one transaction. Fresh approval gives a new job that can execute. The booker is told | No such step, and no notice | The cutover step and the notice |
 | S | Paired recoveries: 15 minutes for unexecuted queued operations, from a stored enqueue time; no time is inferred for older rows; a partly executed recovery is reconciled before any expiry or release | No expiry, no enqueue time | In `paired-recovery-expiry-20261222.md` |
@@ -167,7 +167,9 @@ Roam. I found no price, currency, fee or amount column on `roam_occurrences`, `r
 
 - New test (meant to pass today): those five tables have no such column. It fails if one is added, as a reminder that a change to it must then end the approvals.
 - Writes to an outing after publication, from the owner's function text: the host's move (meeting place and meet-until; moves the checkpoint, so approvals end), cancel, start, waitlist on or off, admissions open or closed, and a co-host added or removed. Only the move changes the checkpoint.
-- **Open point for the owner:** is a co-host added or removed a material booking term? Today it does not end an approval.
+- **Decided by the owner (2026-12-22): a co-host added or removed is a material booking term.** Today it does not end an approval: the invitation is accepted in `roam_host_invites` (4248) and the removal is the host's `revoke_cohost` command (4234), and neither moves the checkpoint or touches the party's approvals.
+- **Missing:** both writes have to end the approvals of every review of that outing whose request was not sent, as the host's move does. Moving the checkpoint is the form that already exists; it also closes pending co-host invitations, which name a checkpoint. **Also decided by the owner (2026-12-22): a party that is already admitted confirms again**, as after a moved meeting, where the party goes to `reconfirm` with the outing's own reconfirmation time (`reconfirm_seconds`), not the 600 seconds of a late withdrawal. Today an admitted party stays `approved` when the hosts change.
+- New tests (in the pending file, fail by design): "a co-host who joins after the party approved ends that approval" and "a co-host the host removes after the party approved ends that approval". Each expects that the earlier job makes no request, that the booker cannot hand over on the earlier approval, and that everybody's new approval then gives one request. Two more for an admitted party: "a co-host who joins after the party was admitted makes the party confirm again" and the same for a removal. They expect the party in `reconfirm` with a limit no later than the outing's reconfirmation time. How the party then confirms (after a move it is everybody's approval of the new checkpoint and the booker's `accept_move`) is left to the migration and is not asserted.
 - **For Codex:** if a paid Roam outing is ever introduced, or a paired recovery carries the Buddy price next to a Roam request, the price has to enter the Roam review digest or move the checkpoint. The paired review (`trail_reviewed_job`, `trail_mixed_matches`) was not read for this.
 
 ### Q. Revocation ends the authorization for good
@@ -189,11 +191,47 @@ Two new files, both under `artifacts/api-server/src/test/db/`, and one helper. N
 | File | State today | Content |
 |---|---|---|
 | `bookingDecisions.db.test.ts` | meant to pass | 11 tests: what the decisions say to keep, decision 6, follow-up answers A, B (Roam) and C, and the price decision P |
-| `bookingDecisionsPending.db.test.ts` on branch `claude/rc-booking-decisions-pending` only | fails by design | 12 tests: the decided outcomes that need Codex's migration, including follow-up answer B |
+| `bookingDecisionsPending.db.test.ts` on branch `claude/rc-booking-decisions-pending` only | fails by design | 16 tests: the decided outcomes that need Codex's migration, including follow-up answer B and the co-host decision |
 | `bookingDecisionsWorld.ts` | helper | Ages a row, and builds the Buddy and Roam fixtures the two files share |
 
 The failing file is kept on its own branch so that this branch stays mergeable. Each of its tests first asserts its own setup and then one decided outcome, whose message starts with `DECISION n`. A hosted run in which only those messages fail is the "before" record. They are not evidence that anything is deployed.
 
+## Hosted results
+
+Both runs are GitHub Actions `CI` on a branch pushed without a pull request, so nothing was written to the shared test database. Each database job builds a throwaway PostgreSQL from the migrations.
+
+| Branch and commit | Run | Result |
+|---|---|---|
+| `claude/rc-booking-decisions` at `3840cac2b` | 51010693999 | All 11 jobs passed. The nine tests of `bookingDecisions.db.test.ts` passed in database job 4 of 4 (job 157487106766) |
+| `claude/rc-booking-decisions-pending` at `345aaf3b3` | 51010694237 | Failed, as intended, in database job 1 of 4 only (job 157486451408): 801 tests, 789 passed, 12 failed, none skipped. The 12 are the tests of `bookingDecisionsPending.db.test.ts`. The same nine passed in job 4 of 4 |
+
+Why each of the twelve failed, from the job log. Every one failed at its decided outcome, after its own setup assertions passed:
+
+| Test | Message |
+|---|---|
+| decision 4: a queued job older than 15 minutes requests nothing | `DECISION 4: a job enqueued more than 15 minutes ago made a request` |
+| decision 4: a retry does not restart the 15 minutes | the same message |
+| decision 2 follow-up: a Roam permission removed and restored exactly as it was | `DECISION 2: a permission that was removed and restored revived the job from before it` |
+| decision 2 follow-up: permission off releases the reservation at once | `DECISION 2: the permission is off, and the unused reservation still excludes the traveler (coordinator_reservation_active)` |
+| decision 2 follow-up: the caller dies inside execute, then the permission goes off | the same, "the caller died and the permission went off" |
+| decision 2 follow-up: the permission goes off while execute waits | the same, "the permission went off while execute waited" |
+| decision 2: an attestation lapsed more than ten minutes ago | `DECISION 2: ten minutes after the reservation became unexecutable it still excludes the traveler (coordinator_reservation_active)` |
+| decision 3: an operation held across an interruption | `DECISION 3: an operation held across an interruption executed with no fresh review` |
+| decision 3: an execute waiting across an interruption | `DECISION 3: an execute that waited through an interruption confirmed with no fresh review` |
+| decision 3: a fresh review after the interruption | `DECISION 3: after the interruption the fresh review could not be reserved` (`rab_one_owner_reservation`) |
+| decision 5: a second captured attempt | `DECISION 5: a second captured attempt was stored for one checkout` |
+| decision 5: two captures at once | `DECISION 5: two captures at once were both stored (["charged","charged"])` |
+
+The two tests for the price decision (P) and the four for the co-host decision were added after these runs. Their results are in the `CI` runs of the later commits and are not recorded here.
+
 ## What these results are not
 
 Every result here is from synthetic rows on a throwaway PostgreSQL database in GitHub Actions. Nothing here exercises a provisioned coordinator with real credentials, real push delivery, a payment provider or a phone. Those checks are listed in the README under "Still open" and none has been run.
+
+## Co-host change rehearsal
+
+Codex reproduced both cases from `5d6ff2adf` against the earlier standalone SQL proposal. Each old job submitted a request after the hosts changed. With the revised disposable fixture, accepting or removing a co-host invalidates the old checkpoint, the grant and the unsent approvals. The new tests reject a delayed consent for the prior checkpoint, require every party member to approve again and verify a single new request.
+
+Claude recorded the admitted-party decision in `9d4ffe67d`. The disposable test fixture now follows the meeting-move path for approved parties, using the earlier of the meeting cutoff and the outing’s reconfirmation deadline. Both admission cases from `2b3459c95` pass. The tests also require all members to approve the new checkpoint before the booker can complete acceptance. A second change invalidates partial approval and keeps the existing deadline.
+
+The isolated PostgreSQL 17 run passed 33 tests across Buddy, Roam and paired recovery. This verifies the rehearsal only. No hosted schema or existing booking has changed.

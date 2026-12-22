@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
 
 interface Props {
   visible: boolean;
@@ -13,11 +14,12 @@ interface Props {
 }
 
 export function BlockUserConfirmSheet({ visible, displayName, onConfirm, onCancel, onDismiss, loading, failed }: Props) {
+  const sheet = useSheetFocus();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} onDismiss={onDismiss}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} onShow={sheet.onShow} onDismiss={onDismiss}>
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
         <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Text accessibilityRole="header" style={styles.title}>Block {displayName}?</Text>
+          <Text ref={sheet.title} accessibilityRole="header" style={styles.title}>Block {displayName}?</Text>
           <Text style={styles.body}>
             They won't be able to find your profile, send you messages, or see your content. They won't be notified.
           </Text>

@@ -12,6 +12,15 @@ import { leftOut, overrides, overridesWith4383, REPAIR, WITHDRAWALS } from './tr
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../../..');
 
+test('local rehearsal accepts only an absolute passfile path and removes all connection overrides', () => {
+  const url = 'postgresql://postgres@127.0.0.1:54331/crosswalk';
+  for (const path of ['/tmp/example/.pgpass', './relative', '']) {
+    const env = { LOCAL_DB_URL: url, PGPASSFILE: path, PGPASSWORD: 'example', PGSERVICEFILE: '/tmp/example/service', PGHOSTADDR: '203.0.113.9' };
+    assert.equal(localDatabase(env).url, url);
+    assert.deepEqual(env, path.startsWith('/') ? { LOCAL_DB_URL: url, PGPASSFILE: path } : { LOCAL_DB_URL: url });
+  }
+});
+
 test('only a plain local address is accepted, and nothing in the environment can redirect it', () => {
   const good = 'postgresql://postgres@127.0.0.1:54331/crosswalk';
   const env = { LOCAL_DB_URL: good, PGHOSTADDR: '203.0.113.9', PGSERVICE: 'shared', PGOPTIONS: '-c x=y', PATH: '/bin' };

@@ -163,6 +163,11 @@ function rehearsal(change = "", age?: string, revoke = "") {
     INSERT INTO roam_trip_coordinators(trip,principal,expires_at) VALUES ('${trip}','${principal}','2030-01-01');
     INSERT INTO rab_source_contracts(kind,subject,principal,market,services,authority_reference)
       VALUES ('coordinator','${actor}','${principal}','Fixture City',ARRAY['walk'],'fixture');
+    INSERT INTO rab_source_contracts(kind,subject,principal,market,services,authority_reference)
+      VALUES ('central_payer','${actor}','${next.buddy}','Fixture City',ARRAY['walk'],'test payer');
+    INSERT INTO rab_payer_reservations(operation,booking_id,issuer,coordinator,payer,effect,review,reservation,approval,amount_minor,currency,valid_until)
+      SELECT id,booking_id,'${next.buddy}',issuer,payer,effect,review,reservation,approval,amount_minor,'USD',valid_until
+      FROM rab_owner_operations WHERE id='${next.rab}';
     INSERT INTO roam_delegations(link,principal,review,generation)
       VALUES ('${next.link}','${principal}',repeat('b',64),gen_random_uuid());
     ${change}
@@ -252,4 +257,33 @@ it("revoking either coordinator ends the pair permanently, unless a payment need
     const [, , paid] = rehearsal(`UPDATE rent_buddy_bookings SET payment_status='captured' WHERE id='${next.booking}';`, "1 minute", revoke);
     assert.deepEqual(paid, {reason:"reconciliation",lease:false,capped:false,buddy:"held",receipt:null,roam:"queued",original:"completed"});
   }
+});
+
+it("a paired permit cannot outlive the original deadline or a lost lease at either native write", {skip: !HAVE_DB}, () => {
+  const lease = `UPDATE trail_mixed_recoveries SET lease=gen_random_uuid(),due=clock_timestamp()+interval '30 seconds' WHERE id='${next.id}';`;
+  const begin = `UPDATE rab_owner_operations SET state='executing' WHERE id='${next.rab}';`;
+  const finish = `UPDATE rab_owner_operations SET state='confirmed',receipt='{"committed":true}' WHERE id='${next.rab}';`;
+  const reserve = `INSERT INTO roam_coord_operations(principal,operation,link,review,state)
+    VALUES ('${principal}','${next.roam}','${next.link}',repeat('b',64),'reserved');`;
+  const submit = `UPDATE roam_coord_operations SET state='submitted' WHERE operation='${next.roam}';`;
+  for (const [before, effect] of [["", begin], [begin, finish], ["", reserve], [reserve, submit]]) {
+    // Both writes work while the lease is current. Only the time/lease changes below.
+    assert.doesNotThrow(() => rehearsal("", "1 minute", lease + before + effect));
+    for (const stale of [
+      `UPDATE trail_mixed_recoveries SET lease=NULL WHERE id='${next.id}';`,
+      `UPDATE trail_mixed_recoveries SET due=now()-interval '1 second' WHERE id='${next.id}';`,
+      `ALTER TABLE trail_mixed_recoveries DISABLE TRIGGER trail_pair_clock;
+       UPDATE trail_mixed_recoveries SET enqueued_at=now()-interval '15 minutes' WHERE id='${next.id}';
+       ALTER TABLE trail_mixed_recoveries ENABLE TRIGGER trail_pair_clock;`,
+    ]) {
+      assert.throws(() => rehearsal("", "1 minute", lease + before + stale + effect), /ERROR:  paired_recovery_requires_review/);
+    }
+  }
+});
+
+it("a retry cannot move the enqueue time or reopen a stopped pair", {skip: !HAVE_DB}, () => {
+  assert.throws(() => rehearsal("", "1 minute",
+    `UPDATE trail_mixed_recoveries SET enqueued_at=clock_timestamp() WHERE id='${next.id}';`), /ERROR:  immutable_pair_enqueue_time/);
+  assert.throws(() => rehearsal("", undefined,
+    `UPDATE trail_mixed_recoveries SET stopped_for=NULL,due=now() WHERE id='${next.id}';`), /ERROR:  pair_requires_review/);
 });
