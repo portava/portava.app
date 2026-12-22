@@ -1602,7 +1602,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     }
   });
   const needsOperator = async (user: string) => { const { data, error } = await db.client.rpc('account_trail_payment_needs_operator', { p_user: user }); assert.equal(error, null); return data; };
-  const onOperatorsList = async (id: string) => (await db.query<Row>(`SELECT x FROM trail_fare_open_payments(NULL) x WHERE x->>'instruction'='${id}'`)).length === 1;
+  const onOperatorsList = async (id: string) => (await db.query<Row>(`SELECT x FROM trail_fare_open_payments((SELECT id FROM trail_fare_instructions WHERE id<'${id}' ORDER BY id DESC LIMIT 1)) x WHERE x->>'instruction'='${id}'`)).length === 1;
   const openCase = async (id: string) => (await db.query<Row>(`SELECT trail_fare_open_case('${id}') AS open`))[0].open as boolean;
   /** The money went back, as the processor reports it: a later report, with the whole amount. */
   const wentBack = (id: string, minor = 100, hours = 1) => unguarded(`INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${id}',now()+interval '${hours} hours',${minor},100,1,0,'succeeded')`);
@@ -1723,6 +1723,14 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await unguarded(`UPDATE trail_fare_credit_requests SET no_effect_event=NULL WHERE instruction='${id}'; INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${id}','refund',50,'EUR','${`${id}${id}`.replaceAll('-', '')}')`); await wentBack(id, 50);
     assert.deepEqual([await openCase(id), await needsOperator(user), await onOperatorsList(id)], [true, true, true], 'it went back twice'); await closeCases(user); assert.deepEqual([await needsOperator(user), await onOperatorsList(id)], [false, false], 'an operator closed it');
   });
+  it('a later credit of the carrier that waits for what an operator knows holds the payer until they said that it went back by hand', async () => {
+    const user = await stranger(), id = await fare(user, { seen: 'captured' }), stands = async (needs: boolean, when: string) => assert.deepEqual([await needsOperator(user), await onOperatorsList(id)], [needs, needs], when); await stands(false, 'nothing has to go back');
+    await unguarded(`UPDATE trail_fare_instructions SET held_credits=jsonb_build_object('synthetic',jsonb_build_object('amount_minor',30,'at',clock_timestamp())) WHERE id='${id}'`); await stands(true, 'the credit waits');
+    await closeCases(user); await stands(true, 'closing says nothing about the money'); const entry = await sentBack(id, 30); assert.equal(entry.owed, 0); await stands(false, 'it went back by hand');
+    await corrected(entry.entry); await stands(true, 'the entry was wrong');
+    await wentBack(id, 29); await stands(true, 'one unit is still owed');
+    await wentBack(id, 30, 2); await stands(false, 'the processor reports it');
+  });
   // In these nobody asked for a refund. Only the entry said that the money has to go back, so 4395 has to remember that it was wrong.
   const WRONG_ENTRIES = [['recorded', ['all']], ['closed, then recorded', ['close', 'all']], ['a part recorded, then closed', ['part', 'close']]] as const;
   for (const [told, steps] of WRONG_ENTRIES) it(`a corrected entry holds again without a refund that was asked for, where the other share cannot follow: ${told}`, async () => {
@@ -1740,7 +1748,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       await asked.query('BEGIN'); await asked.query(`SET LOCAL session_replication_role=replica; UPDATE trail_fare_instructions SET activity='{"is":"synthetic","departs":null}' WHERE id IN ('${taken}','${newer}'); UPDATE trail_fare_instructions SET capture_claimed_at=now()-interval '1 hour' WHERE id='${taken}';
         CREATE OR REPLACE FUNCTION public.trail_fare_over(instruction_id uuid) RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$ SELECT false $$`);
       await run({ taken,
-        needs: async (expected, when) => assert.deepEqual((await asked.query(`SELECT account_trail_payment_needs_operator('${user}') AS needs, EXISTS(SELECT FROM trail_fare_open_payments(NULL) x WHERE x->>'instruction'='${taken}') AS listed`)).rows, [{ needs: expected, listed: expected }], when),
+        needs: async (expected, when) => assert.deepEqual((await asked.query(`SELECT account_trail_payment_needs_operator('${user}') AS needs, EXISTS(SELECT FROM trail_fare_open_payments((SELECT id FROM trail_fare_instructions WHERE id<'${taken}' ORDER BY id DESC LIMIT 1)) x WHERE x->>'instruction'='${taken}') AS listed`)).rows, [{ needs: expected, listed: expected }], when),
         said: async call => (await asked.query(`SELECT ${call} AS said`)).rows[0].said,
         newerIsTaken: async () => { await asked.query(`UPDATE trail_fare_instructions SET claimed_at=now(),capture_claimed_at=now() WHERE id='${newer}'; INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${newer}',now(),0,100,1,0,'succeeded')`); },
         reports: async (refunded, hours) => { await asked.query(`INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${taken}',now()+interval '${hours} hours',${refunded},100,1,0,'succeeded')`); } });

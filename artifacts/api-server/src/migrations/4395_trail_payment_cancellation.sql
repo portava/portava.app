@@ -480,6 +480,20 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
   'return_corrections',CASE WHEN public.trail_fare_share($1)='taken' THEN (
     SELECT jsonb_agg(r.id ORDER BY r.id) FROM public.trail_fare_outside_returns r
     WHERE r.instruction=$1 AND r.corrected_at IS NOT NULL AND r.amount_minor>0 AND cardinality(r.credits)=0
+      -- A single held carrier credit already tracks this debt. A later processor
+      -- report for the whole credit settles it. Keep ambiguous returns in review.
+      AND NOT (
+        (SELECT count(*)=1 AND min(h.minor)=r.amount_minor FROM public.trail_fare_held($1) h)
+        AND NOT EXISTS (SELECT FROM public.trail_fare_credit_requests c WHERE c.instruction=$1)
+        AND EXISTS (SELECT FROM public.trail_fare_instructions g CROSS JOIN LATERAL jsonb_each(g.held_credits) x
+          WHERE g.id=$1 AND (x.value->>'at')::timestamptz<=r.recorded_at)
+        AND NOT EXISTS (SELECT FROM public.trail_fare_observations prev
+          WHERE prev.instruction=$1 AND prev.provider_time<=r.corrected_at AND prev.refunded>0)
+        AND NOT EXISTS (SELECT FROM public.trail_fare_outside_returns other WHERE other.instruction=$1 AND other.id<>r.id)
+        AND coalesce((SELECT o.provider_time>r.corrected_at AND o.refunded=r.amount_minor
+          FROM public.trail_fare_observations o WHERE o.instruction=$1
+          ORDER BY o.provider_time DESC,o.refunded DESC,o.captured DESC,o.state_rank DESC,o.capturable DESC,o.state DESC LIMIT 1),false)
+      )
   ) END,
   -- A processor-only return can also be reversed without a local request.
   -- Only a newer report with a lower total counts. Preserve the report identity
