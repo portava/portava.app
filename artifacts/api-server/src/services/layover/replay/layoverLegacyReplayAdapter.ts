@@ -49,7 +49,64 @@ export function legacyEngine(safety: Module, feasibility: Module, ledger: Module
   return Object.values(functions).every((f) => typeof f === "function") ? engine as LegacyEngine : null;
 }
 
-const sameInstant = (stored: unknown, ms: number): boolean => typeof stored === "string" && Date.parse(stored) === ms;
+/**
+ * An instant as microseconds since the epoch, so two `timestamptz` spellings
+ * that differ below a millisecond still order the way PostgreSQL orders them.
+ */
+export function instantMicros(text: string): number | null {
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}(?::?\d{2})?)$/.exec(text.trim());
+  if (!m) return null;
+  // Validate the written wall clock before applying its offset. Date.parse
+  // silently rolls an impossible date or 24:00 into the following day.
+  const wall = `${m[1]}T${m[2]}`;
+  const local = new Date(`${wall}Z`);
+  if (!Number.isFinite(local.getTime()) || local.toISOString().slice(0, 19) !== wall) return null;
+  let zone = m[4]!;
+  if (zone !== "Z" && /^[+-]\d{2}$/.test(zone)) zone += ":00";
+  const whole = Date.parse(`${m[1]}T${m[2]}${zone === "Z" ? "Z" : zone.replace(/^([+-]\d{2})(\d{2})$/, "$1:$2")}`);
+  if (!Number.isFinite(whole)) return null;
+  const micros = whole * 1000 + Number((m[3] ?? "").padEnd(6, "0"));
+  return Number.isSafeInteger(micros) ? micros : null;
+}
+
+// Released engines emit millisecond instants and atomic codes. Validate these
+// invariants before trusting historical comparators that truncate or join values.
+const validCodes = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every(x => typeof x === "string" && x.trim() !== "" && !x.includes("|"));
+
+export function invalidReplayFields(row: StoredComputationRow): string[] {
+  const fields: string[] = [];
+  for (const key of ["computed_at", "cutoff_at", "hard_return_time"] as const) {
+    const value = row[key];
+    const micros = typeof value === "string" ? instantMicros(value) : null;
+    if (micros === null || micros % 1000 !== 0) fields.push(key);
+  }
+  if (!validCodes(row.reason_codes)) fields.push("reason_codes");
+  const rules = row.rules_applied;
+  if (!validCodes(rules) || !rules.length || new Set(rules).size !== rules.length) fields.push("rules_applied");
+  return fields;
+}
+
+export function strictReplayResult(row: StoredComputationRow, result: ReplayResult): ReplayResult {
+  if (result.status !== "match") return result;
+  const fields = invalidReplayFields(row);
+  return fields.length ? { ...result, status: "mismatch", mismatchedFields: fields } : result;
+}
+
+export function strictNativeReplay(rows: readonly StoredComputationRow[], summary: ReplaySummary): ReplaySummary {
+  let changed = 0;
+  const results = summary.results.map((r, i) => {
+    const checked = strictReplayResult(rows[i]!, r);
+    if (checked !== r) changed++;
+    return checked;
+  });
+  if (!changed) return summary;
+  const mismatched = summary.mismatched + changed;
+  return { ...summary, results, matched: summary.matched - changed, mismatched, mismatchRate: mismatched / summary.replayed };
+}
+
+const sameInstant = (stored: unknown, ms: number): boolean =>
+  typeof stored === "string" && instantMicros(stored) === ms * 1000;
 
 /** Key-order-insensitive JSON equality, for a JSONB column against a fresh object. */
 function sameJson(a: unknown, b: unknown): boolean {
@@ -104,7 +161,8 @@ export function adaptedReplayOne(engine: LegacyEngine, row: StoredComputationRow
     total_buffer_min: row.total_buffer_min === replay.deadline.breakdown.totalBuffer,
     usable_minutes: row.usable_minutes === replay.envelope.usableMinutes,
     breakdown: sameJson(row.breakdown, replay.deadline.breakdown),
-    reason_codes: Array.isArray(row.reason_codes) && row.reason_codes.join("|") === replay.reasonCodes.join("|"),
+    reason_codes: validCodes(row.reason_codes) && row.reason_codes.length === replay.reasonCodes.length
+      && row.reason_codes.every((code, i) => code === replay.reasonCodes[i]),
   };
   let rulesAdded: string[] = [], rulesRemoved: string[] = [];
   if (row.rules_applied != null) {
@@ -113,6 +171,7 @@ export function adaptedReplayOne(engine: LegacyEngine, row: StoredComputationRow
     rulesRemoved = [...stored].filter((r) => !now.has(r)).sort();
     agrees["rules_applied"] = Array.isArray(row.rules_applied) && rulesAdded.length === 0 && rulesRemoved.length === 0;
   }
+  for (const field of invalidReplayFields(row)) agrees[field] = false;
   const mismatchedFields = Object.keys(agrees).filter((k) => !agrees[k]);
   return { ...base, status: mismatchedFields.length === 0 ? "match" : "mismatch", refusal: null, mismatchedFields, rulesAdded, rulesRemoved };
 }

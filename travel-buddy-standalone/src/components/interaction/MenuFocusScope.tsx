@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, type RefObject } from 'react';
 import { Platform, type View } from 'react-native';
+import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
+import { holdAnnouncements } from './menuAnnouncements.ts';
 import { moveAccessibilityFocusTo } from '../../platform/input-assistance/components/a11yFocus.ts';
 
 /** Time for a sheet removed together with its row to leave the screen. A removed
@@ -7,7 +9,7 @@ import { moveAccessibilityFocusTo } from '../../platform/input-assistance/compon
 export const ROW_HANDOFF_MS = 600;
 
 interface Row { opener: RefObject<View | null>; isOpen: () => boolean }
-interface Scope { register: (id: string, row: Row) => () => void; leave: (id: string) => void }
+interface Scope { using: (id: string) => void; register: (id: string, row: Row) => () => void; leave: (id: string) => void }
 const ScopeContext = createContext<Scope | null>(null);
 export const useMenuFocusScope = () => useContext(ScopeContext);
 
@@ -19,6 +21,7 @@ export function MenuFocusScope({ order, fallback, children }: {
   fallback: RefObject<unknown>;
   children: React.ReactNode;
 }) {
+  const onScreen = useIsOnScreen();
   const latest = useRef({ order, fallback });
   // Passive on purpose: a leaving row still has to find its place in the previous order.
   useEffect(() => { latest.current = { order, fallback }; });
@@ -27,7 +30,9 @@ export function MenuFocusScope({ order, fallback, children }: {
 
   const scope = useMemo<Scope>(() => {
     const rows = new Map<string, Row>();
+    let last: string | null = null;
     return {
+      using(id) { last = id; },
       register(id, row) {
         rows.set(id, row);
         return () => { if (rows.get(id) === row) rows.delete(id); };
@@ -39,14 +44,15 @@ export function MenuFocusScope({ order, fallback, children }: {
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => {
           timer.current = null;
-          // The traveler has already opened another menu, which owns focus.
-          if ([...rows.values()].some(row => row.isOpen())) return;
+          // The traveler has since used another menu, or another screen covers the list.
+          if (last !== id || !onScreen() || [...rows.values()].some(row => row.isOpen())) return;
           const target = nearest.map(next => rows.get(next)?.opener.current).find(Boolean) ?? latest.current.fallback.current;
+          holdAnnouncements();
           if (Platform.OS === 'web') (target as { focus?: () => void } | null)?.focus?.();
           else moveAccessibilityFocusTo(target);
         }, ROW_HANDOFF_MS);
       },
     };
-  }, []);
+  }, [onScreen]);
   return <ScopeContext.Provider value={scope}>{children}</ScopeContext.Provider>;
 }

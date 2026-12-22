@@ -44,8 +44,10 @@ it.each(sampleIndexes())('opens and refreshes with one readiness read each (samp
   expect(record.steps[0]!.renderMs).toBeGreaterThan(0);
 });
 
-const mode = process.env.TRIP_TIMING_COMPILER;
-(mode ? it : it.skip)('ran in the compiler mode the driver declared', async () => {
+// Ordinary Jest uses Expo's test preset without the React Compiler.
+const mode = process.env.TRIP_TIMING_COMPILER ?? 'off';
+it('runs in the expected compiler mode', async () => {
+  expect(['off', 'on', 'skip']).toContain(mode);
   readinessReplies();
   const compiled = await compiledFunctions(() => mountStep('open', <TripDetail />));
   expect(compiled.has('TripDetailScreen')).toBe(mode === 'on');

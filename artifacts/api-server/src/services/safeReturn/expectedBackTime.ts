@@ -10,6 +10,7 @@
  * is stored, cannot be read, or is not a zone the runtime knows, the time is written in UTC and
  * says so. The locale is fixed, so the text does not depend on the server's settings either.
  */
+import { logger } from "../../lib/logger.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const NO_TIMER_TIME = "a scheduled time";
@@ -31,7 +32,14 @@ export async function travellerTimeZone(db: SupabaseClient, userId: string | nul
   if (!userId) return null;
   try {
     const { data, error } = await db.from("notification_preferences").select("timezone").eq("user_id", userId).maybeSingle();
+    if (error) {
+      logger.warn({ code: error.code, fallback: "UTC" }, "Safe Return timezone lookup failed");
+      return null;
+    }
     const zone = (data as { timezone?: unknown } | null)?.timezone;
-    return !error && typeof zone === "string" && zone.trim() !== "" ? zone : null;
-  } catch { return null; }
+    return typeof zone === "string" && zone.trim() !== "" ? zone : null;
+  } catch (err) {
+    logger.warn({ reason: err instanceof Error ? err.name : "unknown", fallback: "UTC" }, "Safe Return timezone lookup rejected");
+    return null;
+  }
 }

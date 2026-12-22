@@ -68,3 +68,59 @@ A logical restore preserved all 1,072 receipts and matched all 15 populated tabl
 The first local harness omitted the planner's skip receipt for 4383. The verifier stopped as expected. A fresh clone used the planner's skip record and applied the 83 ordered files with matching checksums. The resulting 1,156 receipts include one skip. The verifier returned zero stops and one review for withheld SELECT on ranking_debug_samples. The trial fee flag stayed off. Migration 4395 added 121 catalog facts and changed three. Fresh full PostgreSQL 16 and 17 CI comparisons remain required.
 
 On another disposable clone, the preflight and rollback from `9648108fb` both refused to remove 4395 under 4403. The account deletion check still worked after refusal. Removing 4403 before 4395 and reinstalling in reverse order restored the check. Hosted deployment remains on hold.
+
+## Offline follow-up through 9b726f860
+
+The consolidated booking fixtures passed 38 tests including meeting changes, co-host reconfirmation and rollback. The strict Layover replay checks passed 124 tests across four suites. The API typecheck passed. Calendar values that JavaScript silently normalizes to a different day now fail validation. Neither suite certifies device behavior or a hosted cohort.
+
+The payment proposal is still isolated. Its initial full cancellation run passed 123 tests. The later 4403 guard required changes to the rollback setup. Two focused runs passed 10 and 12 tests after that correction, including checks overlapping the original run. The earlier broader run used the old rollback setup. A fresh full run on a single revision is still required.
+
+The provisional 4409 proposal was tested in isolation after 4407 and 4408. Rollback returned all 25,708 catalog entries to their original definitions, and reinstallation reproduced all 25,718 updated entries. The combined application tests passed 99 unit cases. The first database run exhausted the local lock table during cleanup. A dedicated PostgreSQL 17 instance with 512 locks per transaction completed all seven targeted cases after adding the referral attribution table to the reviewed cascade list. A declined unpaid booking loses its attribution on deletion while the separate referral approval survives. These results do not add 4407–4409 to the 83-file release plan.
+
+## Interrupted replay and payment retest
+
+At `98ecf9318`, all 127 local Layover tests passed. The new cases interrupt the offline runner during report writing and cleanup and check that a previous passing report cannot stand in for an interrupted run. This used synthetic data. Historical adapter acceptance and a real authorized cohort remain open.
+
+The older five-suite payment run completed with 91 passes, 14 failures and six cancellations. Twelve errors named the dependency from 4403 to 4395. All failed and cancelled case names appeared among the subsequent focused passes, including the cases blocked by setup. The focused results overlap the earlier run and cannot certify the combined suite. The new six-suite run uses payment candidate `a8f9ec57f` with the revised 4395 checksum verified against its local ledger.
+
+## Isolated integration checks on December 22
+
+The PostgreSQL 17 run on payment candidate `a8f9ec57f` applied 118 release files, 53 PR 827 files and all 83 pending files. Commission stayed off. The verifier requested review of the withheld SELECT permission on `public.ranking_debug_samples`. The revised 4395 added 121 catalog facts and changed three. Its rollback left 30 differences. The existing release records 89 additions and 23 differences for its earlier SQL.
+
+Restoring the local physical backup reproduced 25,499 catalog facts, 13 populated tables and 1,072 receipts exactly. This diagnostic omitted the full data fixture, pg_cron and vector. That matters because 82 SQL rollbacks ran and none refused, unlike the populated GitHub runs. The diagnostic cannot replace the populated rehearsal or establish recovery on portava-ci. Local PostgreSQL 16 lacked PostGIS for the full schema.
+
+The combined deletion and Story proposal `02b307374` passed all 19 native Story tests on each of PostgreSQL 16 and 17 using synthetic accounts. The five registry entries are applied in the isolated proposal. The deletion inventory was regenerated from the combined source. Migration 4410, device checks and publication of the mobile changes remain outside the release.
+
+The copied-itinerary payment case V6 failed during the full six-suite run and passed in isolation on the same revision. Its failure remains open until the cause is understood.
+
+## Populated follow-up and application checks
+
+The isolated PostgreSQL 17 replay on payment candidate `a8f9ec57f` accepted every fixture and applied 118 release files, 53 PR 827 files and the final 83 in plan order. All 83 checksums matched the candidate manifest. Only 4395 differed from the release SQL. Commission stayed off. The two review results matched the published PostgreSQL 17 fixture in [run 51029659543](https://github.com/portava/portava.app/actions/runs/51029659543). The service role lacks SELECT on ranking debug samples, and the fixture includes one viewer identifier.
+
+The pre-batch physical backup restored all 25,499 catalog facts, 35 populated tables and 1,072 receipts exactly. The additional populated table on GitHub is `cron.job`. Local PostgreSQL lacked pg_cron and vector. SQL rollback ran 78 scripts, handled one paired change and refused 4394, 4393, 4392 and 4386. It left 46 receipts and 1,872 catalog differences. Neither local database establishes hosted recovery.
+
+On a separate clone of that populated replay, candidate `79dba2943` applied 4407 through 4410 through the migration runner. All six Story verification checks and account deletion readiness passed before and after rolling back and reinstalling 4410. All 25,760 catalog entries matched after reinstallation. The Story composer passed 41 restart cases on each of PostgreSQL 16 and 17 against the local API. Physical device checks remain open. These four files remain outside the release batch.
+
+The release passed 132 Layover checks and 144 menu, focus and Buddy checks. A new test reproduced a premature announcement on both platforms when dismissal shortened the delay for a removed row. The longer delay now wins. Physical screen reader verification remains open.
+
+Profile analytics returned zero for a recent impression in a regression test. It now uses the existing creation timestamp, excludes other users and older rows, and still handles missing data. The release passed 67 profile and schema tests. The combined Story and deletion tree passed 149 including capability tests. No application writer for new impression events was identified.
+
+## Co-host notice and payment holds
+
+The [recovery rehearsal](../../artifacts/api-server/src/test/db/fixtures/bookingRoamExpiryRehearsal.sql) advances the checkpoint and starts a deadline for admitted parties after a co-host change. It writes no activity asking them to reconfirm. The [Roam inbox](../../travel-buddy-standalone/app/roam/activity.tsx) has a meeting update label but no co-host change label. The owner decision recorded in the local booking handoff at `d8add76e8` makes this a release blocker. A meeting update alone would misstate what changed.
+
+Before rollout, prove that each affected member can receive and act on the correct request before expiry. Cover additions, removals, repeated changes, late delivery and stale responses. A previous checkpoint must never approve a newer change. Separately, prove that the booker receives a notice when a job closes for review. Check the installed client and a previous client during mixed deployment.
+
+The local payment handoff at `24b6ea4f5` also requires a block on a second payment during an unresolved provider attempt, an auditable resolution of duplicate captures before releasing payouts or replacement holds, and a recorded cancellation cause for full refunds when changed terms are declined, including after the start. These are acceptance criteria. The isolated SQL rehearsal cannot certify provider or refund behavior.
+
+## Mobile timing check
+
+The rehearsal [mobile job](https://github.com/portava/portava.app/actions/runs/51034622941/job/157573994209) failed its zero-skip gate. The two timing suites now check compiler behavior even in ordinary Jest. All 11 tests passed in each of four local configurations (ordinary Jest, compiler off, compiler on, and the Trip Detail opt-out). This verifies the assertions only. Phone performance and a full mobile CI run remain open.
+
+## Rehearsal results for 53adc4736
+
+All four database jobs in [run 51034622941](https://github.com/portava/portava.app/actions/runs/51034622941) passed the baseline restore, chain replay and database suites. The mobile job failed on two skipped checks. The [API job](https://github.com/portava/portava.app/actions/runs/51034622941/job/157573994044) reported six failures covering Safe Return timezone error reporting, the Layover query inventory, the server and two client conversation boundaries, and the original time of a retried help request. This rehearsal cannot establish the state of the hosted database or certify another commit.
+
+The [PostgreSQL 16 payment run on 33281c0fd](https://github.com/portava/portava.app/actions/runs/51036491004) passed its before, after and mixed worker checks. The separate local six-suite run on the proposed 4395 revision still needs investigation of V6. It passed alone and failed in the full run.
+
+For release `b570db444`, local notification checks passed 241 unit tests and database cases K1 through K4. K4 exercised the two-minute cutoff and the history of 201 failed rows before an accepted push. These checks used synthetic recipients and a local sink. An interrupted worker can still retry a safety alert if the provider accepted it before the worker could write the outcome. This follows decision G.

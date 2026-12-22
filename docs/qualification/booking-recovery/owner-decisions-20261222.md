@@ -232,6 +232,21 @@ Every result here is from synthetic rows on a throwaway PostgreSQL database in G
 
 Codex reproduced both cases from `5d6ff2adf` against the earlier standalone SQL proposal. Each old job submitted a request after the hosts changed. With the revised disposable fixture, accepting or removing a co-host invalidates the old checkpoint, the grant and the unsent approvals. The new tests reject a delayed consent for the prior checkpoint, require every party member to approve again and verify a single new request.
 
-Claude recorded the admitted-party decision in `9d4ffe67d`. The disposable test fixture now follows the meeting-move path for approved parties, using the earlier of the meeting cutoff and the outing’s reconfirmation deadline. Both admission cases from `2b3459c95` pass. The tests also require all members to approve the new checkpoint before the booker can complete acceptance. A second change invalidates partial approval and keeps the existing deadline.
+Claude recorded the admitted-party decision in `9d4ffe67d`. The disposable test fixture now follows the meeting-move path for approved parties, using the earliest of the meeting cutoff, outing end and the outing’s reconfirmation deadline. Both admission cases from `2b3459c95` pass. The tests also require all members to approve the new checkpoint before the booker can complete acceptance. A second change invalidates partial approval and keeps the existing deadline.
 
 The isolated PostgreSQL 17 run passed 33 tests across Buddy, Roam and paired recovery. This verifies the rehearsal only. No hosted schema or existing booking has changed.
+
+### Standalone recovery rollback
+
+The proposal through `dc19696b5` is integrated in the isolated fixtures. Both sets of co-host tests use the same Roam trigger. A change uses one time for all affected parties, and the deadline cannot exceed the outing end. The proposed rollback checks the complete body of the co-host function and refuses an amended one even if the old comment remains.
+
+The 38 local PostgreSQL 17 checks cover the existing meeting-move rules, the co-host proposal, standalone Roam expiry, rollback and reinstallation. This count overlaps the earlier run. The rollback covers standalone Buddy and Roam only. Paired recovery and payment capture remain separate.
+
+## Recovery handoff for the next rehearsal
+
+Use these interpretations for the follow-up tests. They describe intended behavior and do not certify the installed database.
+
+- For an unchanged booking, the booker can hand over again using valid member approvals. A changed party, obligation or agreed term requires fresh approval from everyone affected. Adding or removing a co-host affects the entire party. A stored approval must still match the current checkpoint.
+- Switching off coordinator permission withdraws consent immediately. Restoring permission requires a new review. The ten-minute pause applies only to temporary unavailability while consent remains valid.
+- Expire queued jobs with no trustworthy original enqueue time when installing the rule. A retry must preserve the original time. A new recovery request starts a new window.
+- Apply the same fifteen-minute limit to standalone and paired Buddy and Roam recoveries. Exercise the exact deadline, retries and installation over existing jobs in both modes. Preserve reconciliation evidence for charges already in flight.

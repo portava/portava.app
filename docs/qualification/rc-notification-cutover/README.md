@@ -551,6 +551,43 @@ What this costs, and what stays open:
 - Steps 2 to 7 of K3 follow the reviewer's reproductions; only step 1 was run
   against the unrepaired code here.
 
+### Changed after the review of that repair (R1 to R6)
+
+Base: release `1807b8000`. Branch `claude/rc-notification-repairs-r4`. No
+migration.
+
+| # | What the review found | What changed | Tests |
+| --- | --- | --- | --- |
+| R1 (high) | A postponed alert whose retry was not stored: once a worker had turned the claim into the started claim and died, the next worker took the interim record for a result. No push, no loss recorded | The started-claim check uses the same rule as the early claim: an interim record is not an outcome | Database case K4, step 1 (two ways). It loses the alert on the unrepaired code |
+| R2 (medium) | After an outage an old claim and a live recovery dispatch both sent | A claim also gives way to an early claim at or below the stale-claim age, which is still its own dispatch's | K4, step 2. The round with the lower id proves it; the round with the higher id also sends once on the unrepaired code and shows only that the old claim is kept |
+| R3 (medium) | A claim deleted for a live one whose dispatch then stopped without a push: nothing sent, no alarm | Giving way to another early claim no longer removes the claim. It waits and is looked at again every two minutes, and is removed once an outcome is recorded | K4, step 3 |
+| R4 (low) | With the push switch unreadable, a delivered alert's spare claim was recorded as lost, with an alarm | That pass asks for a recorded outcome first and removes the spare claim | K4, step 4 |
+| R5 (low) | A spare claim could repeat an alert a retry had delivered, when the retry's worker died before updating the attempt | Another queue row of the notice that the provider accepted counts as an outcome: `sent`, `accepted_unconfirmed`, or `failed` with a text that starts "accepted_unconfirmed:". A plain `failed` row does not: it proves neither a delivery nor an alarm | K4, steps 5 and 6 |
+| R6 (test) | K3 step 3 stopped the server before reading its answer | The server is held, the answer read, then the process stopped | K3 |
+
+Two early claims that are both older than the stale-claim time still settle by
+the lowest id, so two workers cannot keep giving way to each other (K3, step 1).
+Only step 1 of K4 was run against the unrepaired code.
+
+### Changed after the review of the follow-up (A1, B1 to B3)
+
+| # | What the review found | What changed | Tests |
+| --- | --- | --- | --- |
+| A1 (medium, from the R2 repair) | While a fault left a younger claim behind at every recovery pass, the old claim waited for each of them and never reached its lifetime check: a lost alert got no alarm as long as the fault lasted | The one claim with the lowest id stops waiting once the lifetime has been over for two minutes, and ends with the alarm and the loss record. That record ends the spare claims without an alarm of their own | K4, step 7 |
+| B1 (low) | With the push switch unreadable, a spare claim was removed quietly for any recorded outcome, also one that proved nothing | Quietly only when the record shows the push was accepted, a loss already reported, or a decision not to send. Otherwise the alarm, as before the repair | K4, step 8 |
+| B2 (low, older) | The router recorded a lost alert first and raised the alarm afterwards, in four places. A process that died in between left a loss record that ended every claim, and no alarm | The alarm comes first; the claim is removed last. A recorded loss now proves that its alarm was raised | By reading; no test stops a process between the two statements |
+| B3 (low) | An accepted push stored as `failed` (no migration 4400, or rolled back past it) was not recognised | See R5 above; the pass that finishes left attempts uses the same test | K4, step 6 |
+
+Not changed, from the same review: A2 to A6, C1, B4 (a failed receipt read) and
+B10 (an ALL CLEAR whose preferences cannot be read once, listed above as known).
+
+During integration of `f141dcdfa` onto `8e6833bcd`, K4 step 2 gained 101
+older claims with higher IDs. The database filters out those claims before
+limiting results. The live dispatch retains priority at exactly two minutes
+because recovery only takes claims older than two minutes.
+
+K4 also checks legacy acceptance after 201 failed queue entries.
+
 ### Where the alarm is logged
 
 One log line containing `ALARM`, for a push in the categories `safety` or

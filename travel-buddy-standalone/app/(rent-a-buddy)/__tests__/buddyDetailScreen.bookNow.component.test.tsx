@@ -11,9 +11,10 @@
  */
 
 import React from 'react';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
+let mockInFront = true;
 // NOTE: intentional stub — expo-router is mocked so we can assert on router.push.
 // router.push uses jest.fn() inline so there is no hoisting issue.
 // useLocalSearchParams is overridden per-test via mockSearchParams.
@@ -21,7 +22,7 @@ let mockSearchParams: Record<string, string> = { id: 'buddy-77' };
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
   useLocalSearchParams: () => mockSearchParams,
-  useFocusEffect: (cb: () => unknown) => { require('react').useEffect(cb, []); },
+  useFocusEffect: (cb: () => unknown) => { require('react').useEffect(() => (mockInFront ? cb() : undefined), [cb, mockInFront]); },
   useRouter: () => ({ push: jest.fn() }),
 }));
 
@@ -118,7 +119,7 @@ jest.mock('../../../src/components/primitives', () => ({
 jest.mock('../../../src/components/ui', () => ({ Stamp: () => null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/interaction/UserOverflowMenu', () => ({
-  UserOverflowMenu: () => null,
+  UserOverflowMenu: (props: any) => { mockMenu(props); return null; },
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/location/MeetupAreaPreview', () => ({
@@ -132,10 +133,13 @@ jest.mock('../../../src/lib/awayDates', () => ({
 // NOTE: intentional stub — theme tokens are exhaustive; avoids native
 // font/shadow resolution that crashes jest-expo.
 
+const mockMenu = jest.fn();
 import BuddyProfileScreen from '../buddy/[id]';
 
 beforeEach(() => {
   routerPush.mockClear();
+  (router.replace as jest.Mock).mockClear();
+  mockInFront = true;
   mockSearchParams = { id: 'buddy-77' };
 });
 
@@ -183,5 +187,46 @@ describe('buddy/[id].tsx — PackageCard "Book This Package" button', () => {
         }),
       }),
     );
+  });
+});
+
+describe('buddy/[id].tsx — after a block', () => {
+  const blocked = () => act(async () => { mockMenu.mock.calls.at(-1)[0].onBlockSuccess(BUDDY.userId); });
+  const shown = async () => {
+    const ui = await render(<BuddyProfileScreen />);
+    await waitFor(() => ui.getByText('Book Now'));
+    return ui;
+  };
+
+  it('returns to the Buddy home while the profile is in front', async () => {
+    await shown();
+    await blocked();
+    expect(router.replace).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/(rent-a-buddy)/');
+  });
+
+  it('does not replace another screen when the block finishes after leaving', async () => {
+    const ui = await shown();
+    await ui.unmount();
+    await blocked();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('waits until the traveler returns when another screen covers the profile', async () => {
+    const ui = await shown();
+    mockInFront = false;
+    await ui.rerender(<BuddyProfileScreen />);
+    await blocked();
+    expect(router.replace).not.toHaveBeenCalled();
+    mockInFront = true;
+    await ui.rerender(<BuddyProfileScreen />);
+    expect(router.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it('names its icon buttons for screen readers', async () => {
+    const ui = await shown();
+    expect(ui.getByRole('button', { name: 'Back' })).toBeTruthy();
+    await fireEvent.press(ui.getByRole('button', { name: 'Save Buddy' }));
+    await waitFor(() => ui.getByRole('button', { name: 'Remove saved Buddy' }));
   });
 });
