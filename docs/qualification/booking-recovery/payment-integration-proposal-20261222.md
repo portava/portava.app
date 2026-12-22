@@ -231,6 +231,16 @@ in shard 1/4, Codex's capture tests in shard 2/4. Typecheck and static checks pa
 The independent review ran the same 11 tests on a local PostgreSQL 16.15: 11 of 11. The tests of the
 proposal alone and the corrected rule were added after those runs and have no PostgreSQL 16 result yet.
 
+Known fault, found by the capture owner and not corrected on this branch: two presses of checkout
+at once. The rule answers before the unique key does, so the second press gets the rule's error and
+the service answers "unavailable" where it answered "payment in progress" before. No double charge
+arises either way. The correction is to leave a row with the same key, or the same attempt number,
+to the unique constraints. The capture owner is replacing the body of `rab_one_open_attempt` on its
+own branch, with this correction and with room for one charge tied to an accepted higher price, and
+keeps the function's and the trigger's names. Further changes to the rule are the capture owner's.
+The rule also does not report bookings that already hold two open attempts when it is installed; a
+count before installing would.
+
 Before either capture rule is adopted, the existing payment suites have to run with it installed.
 The independent review ran some of them and found that the one-capture rehearsal, as it stands,
 stops an automatic refund that works today (a second payment taken after a cancellation), and that
