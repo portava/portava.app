@@ -41,7 +41,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (50 tests, all
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (51 tests, all
 expected to pass; no test in it is an expected failure). A second, small file is installed after
 Finance's own change: `bookingMaterialChangeFinanceLinkProposal.sql`, with its own rollback.
 
@@ -94,7 +94,9 @@ Rules, each tested:
 | A lower price alone, added to a request of the traveller's own | it does not take the request over. Left unanswered, the request restores the booking |
 | A window that ran out, and its cancellation is refused by another rule | the window stays open and is tried again. When the booking is then ended by anybody, the record is `expired` with a full basis |
 | A no-show reported while an imposed change is open or ran out | refused, and no report is stored |
-| The Buddy answers the traveller's own request with a price up to the one the traveller asked for | the request stays the traveller's. Left unanswered it restores the booking |
+| The Buddy answers the traveller's own request with a price up to the one the traveller asked for last | the request stays the traveller's. Left unanswered it restores the booking |
+| The Buddy goes above the traveller's price and comes back to it, with nothing else changed | the window is handed back to the traveller. Left unanswered it restores the booking |
+| A decline sent from a screen that was loaded before the window changed hands | refused; nothing is cancelled and nothing restored until the traveller has seen what the window has become |
 | A decline that another rule refuses | kept on the record. The window ends as declined with a full basis when the booking is cancelled, by the sweep or by anybody, before or after the deadline |
 | The date or time is moved by the older change route while a change is open | refused; the request there stays pending |
 | A request of the traveller's own has run out and the sweep has not come | the service can start |
@@ -218,8 +220,12 @@ Added with the price rules of decision 6:
 18. **A difference is not a refund.** `refund_scope` `difference` and `decrease_minor` describe agreed
     prices. After an increase that was not paid, a lower price may give nothing back, or still leave
     something to pay. Finance counts from the price that was paid for.
-19. **A decline needs no step.** A traveller who declines refuses the change whatever it has become.
-    Only an acceptance is tied to the terms that were seen.
+19. **A decline needs no step, with one exception.** A traveller who declines refuses the change
+    whatever it has become. Only an acceptance is tied to the terms that were seen. The exception is
+    a window that has changed hands between the traveller's own request and imposed terms. Declining
+    one's own request restores the booking; declining imposed terms cancels it. A decline from before
+    the window changed hands meant the other of the two, so it is refused (`terms_changed`) until it
+    names a step at or after the change of hands.
 20. **A no-show is not a start** and is not refused by the start rule.
 21. **Seven triggers on installed tables.** Five are on `rent_buddy_bookings`, one on
     `rent_buddy_booking_addons`, one on `rent_buddy_safety_events`. All but the cancel trigger can
@@ -282,6 +288,24 @@ Added with the price rules of decision 6:
     the older route can move the date of an agreed booking again, without a record here. Whether that
     route should go through these records is not decided.
 
+36. **What "other terms" is measured against.** `p_other_terms` says whether that step changes
+    anything but the price, against the terms as they stood before the step, not against the booking.
+    A step that repeats or only moves the price sends false. A caller who sends true for a repeat
+    records other terms that are not there, and somebody else's such step takes a traveller's request
+    over. The function cannot check this; the caller has to get it right.
+37. **Other terms added by somebody else are never handed back.** A window is handed back to the
+    traveller only when the price comes back to what the traveller asked for and no step of somebody
+    else changed other terms. The records have no way to say that other terms were withdrawn.
+38. **The length of an agreed booking can be changed by one party alone, by an installed route.** The
+    add-time route was there before this draft. This draft only refuses it while a change is open.
+    Whether added time should be a recorded change, answered by the other party, is not decided.
+39. **Taking the feature out of use leaves its refusals on.** With the recording of new changes
+    revoked, a price still cannot be written onto an agreed booking in place and a priced add-on is
+    still refused, and there is then no way to record a price at all (tested). Lifting the refusals
+    means dropping the price rule and the add-on rule, which reopens the hole they close: the agreed
+    price in these records could then differ from the booking again. That is a decision for whoever
+    takes it out of use, not a step this draft recommends.
+
 ## 4. Expected outcomes for the payment owners
 
 Synthetic figures: a booking of 40.00, paid. Not tested here; these are the outcomes the owner's
@@ -322,7 +346,7 @@ rule then falls back to the open change alone. The rollback of the records refus
 is installed. It drops everything, the start rule included, while no change is recorded. Once one is, it refuses and changes
 nothing: a decided record is what a refund is worked out from, and an open one holds a deadline. To
 take the feature out of use then, revoke EXECUTE on `rab_material_change_open` from the service role,
-and on nothing else. The answer function and the sweep have to stay in use until no change is open:
+and on nothing else. The refusals of this draft stay on after that (finding 39). The answer function and the sweep have to stay in use until no change is open:
 an open change that can neither be answered nor run out would hold its booking's start for good
 (tested). It restores no booking.
 It is its own transaction, so the refusal also stops everything when the file is fed to plain `psql`
@@ -330,7 +354,7 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 50 of 50 pass. The
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 51 of 51 pass. The
 suite installs the draft, rolls it back empty, installs it again, does the same with the Finance
 link (which refuses without Finance's function), and ends with the refused rollback. Concurrency: two declines at once; an acceptance served after the deadline beside the
 sweep; a decline and a payment completing together, in both orders; a decline and an ordinary
@@ -422,3 +446,14 @@ After the review of those corrections, six more:
 | A decline that another rule refused was stored nowhere, and could end for a person to look at | kept, and it ends as declined with a full basis |
 | A request of the traveller's own that had run out held the start until the sweep came | it holds nothing |
 | The sweep waited for bookings in deadline order and could deadlock with a job that locks them in another order | it never waits for a booking, and takes a limit |
+
+After the next review, one fault that changed what an answer does, and five smaller ones:
+
+| Fault | Now |
+| --- | --- |
+| The traveller asked for a higher price, the Buddy went above it, and the traveller, on a screen loaded before that, declined their own request. The decline was taken as a decline of imposed terms and cancelled the booking | a decline from before the window changed hands is refused |
+| The Buddy went above the traveller's price and came back to it; the window stayed imposed and silence cancelled the booking | the window is handed back |
+| The limit was the highest price the traveller ever asked for, not the last | the last |
+| A request of the traveller's own that had run out still held the date and the length until the sweep came | it holds nothing |
+| A kept decline was timed at the later cancellation, so the record could say the service might have begun | timed at the decline. The state and the price view show a kept decline |
+| The advice for taking the feature out of use did not say that the refusals stay | it says so, and it is tested |

@@ -8,6 +8,9 @@
 -- rab_material_change_answer executable and the sweep rab_material_change_expire_due running until
 -- no change is open. An open change that can neither be answered nor run out holds the start of its
 -- booking for good, and an imposed change that ran out would never give its full basis.
+-- The refusals stay on after that: a price cannot be written onto an agreed booking in place and a
+-- priced add-on is refused, and no price can be recorded any more. Lifting them means dropping the
+-- price rule and the add-on rule, which lets the booking's price differ from these records again.
 --
 -- It touches no booking, payment, refund, journal or report row, and it restores no booking that a
 -- declined or expired change cancelled. Pause the expiry sweep before running it. With it the rule
