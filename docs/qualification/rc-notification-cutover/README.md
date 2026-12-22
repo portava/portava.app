@@ -687,6 +687,17 @@ it can: repeated, never lost.
   own row vanished and nobody else answers, first reads whether the notice
   is gone, dismissed or expired and whether its alert still stands (a
   check-in, an all clear). If not, it sends nothing.
+- Hosted evidence, 2026-12-22. Run 51141244810 (c6862eb3f): database cases
+  K5, K7 and K8.1 to K8.9 pass. Run 51152858063 (check-only branch
+  `claude/rc-notification-k8-old-source-check`, the source of 77ef62280 with
+  these test files; never merged): K8.1 to K8.6 and K8.9 fail there for the
+  faults they name. K8.7 and the three K8.8 cases have NO failing run on
+  that source: they guard the send under a new claim after a lost claim,
+  which exists only from 7d0ab60e4 on. There K8.7 passes and K8.8 ends with
+  "never reached notice-state".
+- N29: when that send is stopped because the alert no longer stands, the
+  reason is recorded as a suppressed push attempt. For an erased notice the
+  record cannot be stored and only the log line remains.
 - RELEASE CONDITION (N15): a server with an older claim rule can still delete
   the claim that a server with this rule gave way to. Older API servers and
   workers must be stopped before a server with this rule dispatches (see

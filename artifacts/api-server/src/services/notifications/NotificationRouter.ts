@@ -455,7 +455,12 @@ export class NotificationRouter {
           let stopped: string | null;
           try { stopped = await firstDispatch.alertStopped(notification.id); }
           catch { claim.settled = true; throw new UnconfirmedPushRetry("The notice of a lost safety push claim could not be read"); }
-          if (stopped) { claim.settled = true; logger.warn({ notificationId: notification.id, stopped }, 'NotificationRouter: the early claim of a safety push is gone and its alert no longer stands; nothing is sent'); return; }
+          if (stopped) {
+            claim.settled = true;
+            logger.warn({ notificationId: notification.id, stopped }, 'NotificationRouter: the early claim of a safety push is gone and its alert no longer stands; nothing is sent');
+            await this.logAttempt(notification.id, userId, 'push', 'suppressed', stopped, { tokenCount: tokens.length }); // N29: the decision leaves a record
+            return;
+          }
           logger.warn({ notificationId: notification.id }, 'NotificationRouter: the early claim of a safety push is gone and nobody else has the push; this dispatch sends under a new claim');
           taken = true;
         }
