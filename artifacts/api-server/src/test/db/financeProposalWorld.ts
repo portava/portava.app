@@ -112,10 +112,10 @@ export async function financeProposalWorld(proposals: readonly string[]) {
     return b;
   };
   /**
-   * One more payment of this booking goes through. Checkout never leaves two attempts open, so the row is written here: a copy of the
-   * first one with these figures. `before` runs between the row and the confirmation.
+   * One more payment attempt for this booking. Checkout never leaves two open, so the row is written here: a copy of the first
+   * one with these figures. `pays`: the payer confirms it, and it goes through.
    */
-  async function again(b: Earned, { serviceMinor, tipMinor = 0, columns = {}, before }: { serviceMinor?: number; tipMinor?: number; columns?: Json; before?: (id: string) => Promise<void> } = {}, by = deps): Promise<{ id: string; ref: string }> {
+  async function attempt(b: Earned, { serviceMinor, tipMinor = 0, columns = {} }: { serviceMinor?: number; tipMinor?: number; columns?: Json } = {}, by = deps): Promise<{ id: string; ref: string; pays: () => Promise<void> }> {
     const read = await by.store.listPaymentsForBooking(b.booking); assert.ok(read.ok);
     const p = read.value[0]!, id = randomUUID(), n = read.value.length + 1, key = `rab-checkout:${b.booking}:late${n}`, service = serviceMinor ?? p.components.serviceMinor;
     const quote = await quoteBookingCharge({ serviceMinor: service, tipMinor, currency: p.amount.currency, buyerMarket: p.buyerMarket, sellerMarket: p.sellerMarket }, by.tax);
@@ -130,12 +130,14 @@ export async function financeProposalWorld(proposals: readonly string[]) {
       'intent_state','requires_payment_method','amount_captured_minor',0,'amount_refunded_minor',0,'platform_fee_collected_minor',0,'platform_fee_refunded_minor',0,'loss_adjustment_minor',0,'settlement',null,'last_snapshot',null,'payout_id',null,'disputes','{}'::jsonb,'capture_class',null,'capture_recorded_at',null,'capture_cleared_at',null,'created_at',clock_timestamp()) || $6::jsonb)).*
       FROM public.rent_buddy_booking_payments p WHERE p.id=$1`, [p.id, id, key, made.value.intentRef, n, JSON.stringify({
       amount_minor: total.amountMinor, service_minor: components.serviceMinor, tip_minor: components.tipMinor, tax_minor: components.taxMinor, commission_minor: platformFee.commissionMinor, platform_tax_minor: platformFee.taxMinor, ...columns })]).finally(() => w.db.query("RESET session_replication_role"));
-    await before?.(id);
-    assert.equal((await by.provider.confirmPaymentIntent({ idempotencyKey: `${key}:confirm`, intent: intentHandle(made.value), paymentMethodRef: "pm_card_visa", returnUrl: null })).status, "ok");
-    await deliver(by);
-    assert.deepEqual(await w.all("SELECT state, amount_captured_minor::int AS took FROM public.rent_buddy_booking_payments WHERE id=$1", [id]), [{ state: "succeeded", took: total.amountMinor }]);
-    return { id, ref: made.value.intentRef };
+    return { id, ref: made.value.intentRef, pays: async () => {
+      assert.equal((await by.provider.confirmPaymentIntent({ idempotencyKey: `${key}:confirm`, intent: intentHandle(made.value), paymentMethodRef: "pm_card_visa", returnUrl: null })).status, "ok");
+      await deliver(by);
+      assert.deepEqual(await w.all("SELECT state, amount_captured_minor::int AS took FROM public.rent_buddy_booking_payments WHERE id=$1", [id]), [{ state: "succeeded", took: total.amountMinor }]);
+    } };
   }
+  /** And it goes through. */
+  async function again(b: Earned, more: { tipMinor?: number } = {}, by = deps): Promise<{ id: string; ref: string }> { const { id, ref, pays } = await attempt(b, more, by); await pays(); return { id, ref }; }
   const refund = (b: Earned, paymentId: string, amountMinor = 4400, by = deps) => requestBookingRefund(by, { bookingId: b.booking, paymentId, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor, requestKey: `back-${amountMinor}` });
   const refunded = async (b: Earned, paymentId: string, amountMinor = 4400, by = deps) => { const r = await refund(b, paymentId, amountMinor, by); assert.ok(r.httpStatus < 300, JSON.stringify(r.body)); await deliver(by); };
   /** The payer disputes the payment. `closes`: Stripe closes the dispute, and says so. */
@@ -162,7 +164,7 @@ export async function financeProposalWorld(proposals: readonly string[]) {
   const payable = async (b: Earned) => Number(await w.one("SELECT coalesce(sum(e.amount_minor),0) FROM public.payment_ledger_entries e JOIN public.payment_accounts a ON a.id=e.account_id JOIN public.payment_parties p ON p.id=a.owner_id WHERE a.account_type='user_payable' AND p.profile_id=$1", [b.user]));
 
   return {
-    w, sim, bridge, deps, withChanges, fin, fin2, deliver, paid, completed, again, refund, refunded, disputed, planning, payoutOf, send, payoutRow, payable,
+    w, sim, bridge, deps, withChanges, fin, fin2, deliver, paid, completed, attempt, again, refund, refunded, disputed, planning, payoutOf, send, payoutRow, payable,
     /** What leaves for Stripe from here on goes through this. Null: straight to the simulator. */
     through: (t: StripeTransport | null) => { transport = t ?? sim.transport; },
     /** The last calls that the database turned down, to say with an assertion. */

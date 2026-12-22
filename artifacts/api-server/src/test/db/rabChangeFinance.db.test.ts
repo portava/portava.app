@@ -84,13 +84,18 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     const r = await w.one<Json>("SELECT public.rab_authorize_supplement($1,$2,$3,$4,$5,$6,'USD')", [b.booking, w.id.ana, change, o["obligation"] ?? randomUUID(), service, service * 11 / 10]);
     return r["refused"] ?? { id: r["charge"], serviceMinor: service };
   }
-  /** And pays it. `cleared` false: the money is taken without the last check. */
-  async function paysMore(b: Earned, change: string, cleared = true): Promise<string> {
+  /** The attempt for it, not paid yet. */
+  async function attempted(b: Earned, change: string) {
     const s = await authorized(b, change);
     assert.ok(typeof s === "object", String(s));
-    const { id } = await f.again(b, { serviceMinor: s.serviceMinor, columns: { supplementary_charge_id: s.id }, before: async (attempt) => {
-      if (cleared) { const c = await w.one<Json>("SELECT public.rab_clear_supplement_capture($1,$2)", [attempt, w.id.ana]); assert.equal(c["refused"], undefined, JSON.stringify(c)); }
-    } }, deps);
+    return f.attempt(b, { serviceMinor: s.serviceMinor, columns: { supplementary_charge_id: s.id } }, deps);
+  }
+  const cleared = (attempt: string) => w.one<Json>("SELECT public.rab_clear_supplement_capture($1,$2)", [attempt, w.id.ana]);
+  /** She pays it, after the last check. */
+  async function paysMore(b: Earned, change: string): Promise<string> {
+    const { id, pays } = await attempted(b, change), c = await cleared(id);
+    assert.equal(c["refused"], undefined, JSON.stringify(c));
+    await pays();
     return id;
   }
   const given = async (b: Earned) => { await w.db.query("UPDATE public.rent_buddy_bookings SET status='scheduled' WHERE id=$1 AND status='confirmed'", [b.booking]); await f.completed(b); };
@@ -237,6 +242,21 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.deepEqual([await charges(b), await owes(b), await f.payable(b)], [[{ class: "original", took: 4400, back: 1100 }, { class: "supplementary", took: 550, back: 0 }], [0, 0], 3150]);
   });
 
+  it("40 → 30 → 35, and the refund of the 10.00 fails at the bank while the 5.00 are being paid: Finance's new answer ends that attempt at once", async () => {
+    const b = await paid("bounced_meanwhile");
+    await opened(b, 3000);
+    await done(b);
+    const up = await accepted(b, 3500);
+    await done(b);
+    const { id } = await attempted(b, up), ended = () => w.one<boolean>("SELECT provider_cancel_owed FROM public.rent_buddy_booking_payments WHERE id=$1", [id]);
+    await workOut(b);
+    assert.deepEqual([await owes(b), await ended()], [[500, 0], false], "the same answer again leaves it alone");
+    sim.control.settleRefund(await w.one<string>("SELECT refund_ref FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1", [b.payment]), "failed");
+    await f.deliver(deps);
+    await workOut(b);
+    assert.deepEqual([await owes(b), await ended(), typeof (await cleared(id))["refused"]], [[500, 1100], true, "string"]);
+  });
+
   it("40 → 50, paid, → 45: the 5.00 go back on the charge that was paid last, and to the cent with its tax", async () => {
     const b = await paid("up_then_down"), up = await accepted(b, 5000);
     await done(b);
@@ -260,9 +280,10 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
   it("the money is taken without the last check: it waits for Finance like any second payment, and pays for nothing", async () => {
     const b = await paid("unauthorized"), change = await accepted(b, 5000);
     await done(b);
-    const s = await authorized(b, change); assert.ok(typeof s === "object");
     // Another price while the payer is at the bank: the attempt is to be ended, and goes through all the same.
-    const { id: extra } = await f.again(b, { serviceMinor: 1000, columns: { supplementary_charge_id: s.id }, before: async () => { await opened(b, 4500); } }, deps);
+    const { id: extra, pays } = await attempted(b, change);
+    await opened(b, 4500);
+    await pays();
     assert.deepEqual([(await charges(b)).map((c) => c["class"]), await w.one("SELECT public.rab_second_payment_waits($1)", [b.booking])], [["original", "unauthorized"], true]);
     assert.match(await workOut(b), /^held:/);
     assert.deepEqual([typeof (await owes(b)), await block(b)], ["string", "finance_answer_required"]);

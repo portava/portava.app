@@ -232,6 +232,8 @@ BEGIN
  INSERT INTO public.rab_finance_answers AS a(booking_id,change_id,obligation_id,refund_minor,held,counted,basis)
  VALUES(p_booking,change,obligation,p_refund_minor,p_held,ARRAY(SELECT p.id FROM public.rent_buddy_booking_payments p WHERE p.booking_id=p_booking AND p.amount_captured_minor>0 ORDER BY p.id),p_basis)
  ON CONFLICT (booking_id) DO UPDATE SET change_id=EXCLUDED.change_id,obligation_id=EXCLUDED.obligation_id,refund_minor=EXCLUDED.refund_minor,held=EXCLUDED.held,counted=EXCLUDED.counted,basis=EXCLUDED.basis,worked_out_at=clock_timestamp();
+ -- An attempt that was opened for an earlier answer may not be paid any more. The capture side (Chat 01) looks at once.
+ IF to_regprocedure('public.rab_supplement_recheck(uuid)') IS NOT NULL THEN EXECUTE 'SELECT public.rab_supplement_recheck($1)' USING p_booking; END IF;
  RETURN jsonb_build_object('obligation',obligation);
 END $$;
 
