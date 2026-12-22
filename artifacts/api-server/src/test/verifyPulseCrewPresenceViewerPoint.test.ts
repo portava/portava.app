@@ -126,8 +126,8 @@ function makeClient(o: Opts = {}) {
 }
 
 describe("the Pulse's friend-nearby signal is judged from the viewer's own position", () => {
-  // D42-6: no crew sharing level permits an exact point, so the crew map gives the Pulse nothing to measure to. Whether
-  // a distance hint may be offered is an open owner decision. Until then the source has to say why it is empty.
+  // D42-6: no crew sharing level permits an exact point, so the crew map gives the Pulse nothing to measure to. Owner
+  // decision of 2026-12-22: the "crewmate nearby" hint stays off. The source has to say why it is empty.
   it("a crewmate 300 m away who shares an area gives no distance, and the source says so instead of a bare zero", async () => {
     const sc = makeClient();
     const r = await readCrewPresenceForPulse(sc as any, TRIP, VIEWER, NOW);
