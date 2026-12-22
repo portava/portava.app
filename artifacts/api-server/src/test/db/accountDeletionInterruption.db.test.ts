@@ -1683,6 +1683,11 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       await wentBack(id, 0, 3); await closeCases(user); assert.equal(await needsOperator(user), true, `${told}: failed later`);
       await wentBack(id, 100, 4); assert.equal(await needsOperator(user), false, `${told}: all of it`);
     }
+    // Never answered, and an operator closed the case: a later 4395 ends the request with the case. 4403 lets go then, and this hold stays, because nothing says that the money arrived.
+    const silent = await stranger(), lost = await fare(silent, { seen: 'captured', credit: 'open' }), sql = (event: string) => unguarded(`UPDATE trail_fare_credit_requests SET no_effect_event=${event} WHERE instruction='${lost}'`);
+    assert.equal(await paymentOpen(silent), true, 'no answer yet'); await sql(`'closed:SYNTHETIC-45'`); await closeCases(silent);
+    assert.deepEqual([await openCase(lost), await paymentOpen(silent), await needsOperator(silent)], [false, false, true], 'closed without an answer');
+    await wentBack(lost, 50); assert.equal(await needsOperator(silent), false, 'settled in another way, as the processor reports it');
     // Refused, and granted once more under a new number. Nothing on record says that the second stands for the first, so both have to arrive.
     const user = await stranger(), id = await fare(user, { seen: 'captured', credit: 'no effect' }), next = randomUUID();
     await unguarded(`INSERT INTO trail_fare_credit_requests(instruction,credit,amount_minor,command_key,operation) VALUES('${id}','${next}',50,'${next}','re_${next}')`); assert.deepEqual([await needsOperator(user), await paymentOpen(user)], [true, true], 'under way');

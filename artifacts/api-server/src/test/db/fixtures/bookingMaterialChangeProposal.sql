@@ -93,6 +93,9 @@ CREATE TABLE public.rab_material_changes (
  -- declined, with this traveller as the one who decided, whenever and by whomever the booking ends.
  decline_pending_by uuid,
  decline_pending_at timestamptz,
+ -- The step at which the window last changed hands: from the traveller's own request to imposed
+ -- terms, or back. An answer means something else on each side of it (see the answer function).
+ effect_changed_at_step integer CHECK (effect_changed_at_step>=2),
  CHECK ((outcome='open')=(decided_at IS NULL)),
  CHECK ((outcome='open')=(delivery IS NULL)),
  CHECK ((outcome='open')=(refund_scope IS NULL)),
@@ -146,7 +149,9 @@ BEGIN
  IF NEW.id<>OLD.id OR NEW.booking_id<>OLD.booking_id OR NEW.original_minor<>OLD.original_minor OR NEW.currency<>OLD.currency
     OR NEW.opened_at<>OLD.opened_at OR NEW.starts_at IS DISTINCT FROM OLD.starts_at THEN RAISE EXCEPTION 'material_change_record_fixed'; END IF;
  IF NEW.deadline IS NULL OR NEW.deadline>OLD.deadline THEN RAISE EXCEPTION 'reconfirmation_deadline_fixed'; END IF;
- IF OLD.initiator<>'traveller' AND NEW.initiator='traveller' THEN RAISE EXCEPTION 'material_change_record_fixed'; END IF;
+ -- Imposed terms never become the traveller's request, unless the window began as one and is handed back.
+ IF OLD.initiator<>'traveller' AND NEW.initiator='traveller' AND NOT EXISTS (SELECT FROM public.rab_material_change_steps s
+     WHERE s.change_id=OLD.id AND s.step_no=1 AND s.initiator='traveller') THEN RAISE EXCEPTION 'material_change_record_fixed'; END IF;
  RETURN NEW;
 END $fixed$;
 REVOKE ALL ON FUNCTION public.rab_material_change_fixed() FROM PUBLIC,anon,authenticated,service_role;
@@ -171,6 +176,7 @@ CREATE FUNCTION public.rab_material_change_state(p_change uuid) RETURNS jsonb
    'refund_reason',c.refund_reason,'booking_status',c.booking_status_after,'delivery',c.delivery,
    'steps',(SELECT count(*) FROM public.rab_material_change_steps s WHERE s.change_id=c.id))
    ||CASE WHEN c.outcome='open' AND c.cancellation_refused IS NOT NULL THEN jsonb_build_object('cancellation_refused',c.cancellation_refused) ELSE '{}'::jsonb END
+   ||CASE WHEN c.outcome='open' AND c.decline_pending_at IS NOT NULL THEN jsonb_build_object('decline_pending',true) ELSE '{}'::jsonb END
  FROM public.rab_material_changes c WHERE c.id=p_change
 $state$;
 REVOKE ALL ON FUNCTION public.rab_material_change_state(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -208,8 +214,9 @@ BEGIN
      (SELECT s.effective_start FROM public.rab_material_change_steps s WHERE s.change_id=c.id ORDER BY s.step_no DESC LIMIT 1)) WHERE id=c.id;
   RETURN public.rab_material_change_state(c.id);
  END IF;
- -- An expiry took effect when the window ran out, however much later it is found.
- at_time:=CASE WHEN p_how='expired' THEN least(t,c.deadline) ELSE t END;
+ -- An expiry took effect when the window ran out, however much later it is found, and a decline that
+ -- was kept when the traveller made it.
+ at_time:=CASE WHEN p_how='expired' THEN least(t,c.deadline) ELSE coalesce(c.decline_pending_at,t) END;
  -- The record and the cancellation stand or fall together, in a block of their own. Another installed
  -- rule can refuse the cancellation (a reported delay that is still waiting, for one). Then neither is
  -- written, the window stays open with the refusal noted, and the caller goes on: one booking must not
@@ -268,7 +275,7 @@ BEGIN
    cause=CASE WHEN ran_out THEN 'reconfirmation_expired' ELSE 'material_change_declined' END,
    refund_scope='full',refund_reason=CASE c.initiator WHEN 'buddy' THEN 'provider_cancelled' ELSE 'service_unavailable' END,
    booking_status_after=NEW.status::text,
-   delivery=public.rab_material_change_delivery(OLD.status::text,CASE WHEN ran_out THEN c.deadline ELSE coalesce(NEW.cancelled_at,t) END,
+   delivery=public.rab_material_change_delivery(OLD.status::text,CASE WHEN ran_out THEN c.deadline WHEN pending THEN c.decline_pending_at ELSE coalesce(NEW.cancelled_at,t) END,
      (SELECT s.effective_start FROM public.rab_material_change_steps s WHERE s.change_id=c.id ORDER BY s.step_no DESC LIMIT 1)) WHERE id=c.id;
  RETURN NULL;
 END $cancel$;
@@ -377,7 +384,9 @@ CREATE TRIGGER zz_rab_material_change_price_gate BEFORE UPDATE ON public.rent_bu
 CREATE FUNCTION public.rab_material_change_terms_gate() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $terms$
 BEGIN
- IF EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=NEW.id AND m.outcome='open')
+ -- A request of the traveller's own that has run out holds nothing, as for the start.
+ IF EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=NEW.id AND m.outcome='open'
+   AND NOT (m.initiator='traveller' AND m.deadline<=clock_timestamp()))
  THEN RAISE EXCEPTION 'booking_terms_change_blocked' USING DETAIL='reconfirmation_open',HINT='rab_material_change_open'; END IF;
  RETURN NEW;
 END $terms$;
@@ -411,6 +420,10 @@ CREATE TRIGGER zz_rab_material_change_addon_gate BEFORE INSERT ON public.rent_bu
 -- Records a change of terms. p_window_seconds is the reconfirmation length the caller's policy gives; it
 -- only matters for the change that opens a window. p_agreed_by is the Buddy's user who agreed: required
 -- for a change the traveller asked for and for a lower price from the platform, ignored otherwise.
+-- p_other_terms says whether THIS step changes anything but the price, against the terms as they
+-- stood before the step, not against the booking. A step that only repeats or moves the price sends
+-- false. A caller who sends true for a repeat records other terms that are not there: the window then
+-- cannot end at once on a lower price, and somebody else's such step takes a traveller's request over.
 -- p_starts_at is the start of an ordinary booking, which stores no instant of its own; it has to lie
 -- within what the booking's local date and time can be anywhere, and is ignored where the booking
 -- has its own instant.
@@ -418,7 +431,7 @@ CREATE FUNCTION public.rab_material_change_open(p_booking uuid,p_initiator text,
   p_window_seconds integer,p_reference text,p_key text,p_agreed_by uuid DEFAULT NULL,p_starts_at timestamptz DEFAULT NULL) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $open$
 DECLARE b public.rent_buddy_bookings; c public.rab_material_changes; t timestamptz; known uuid; n integer; base bigint; agreed uuid;
-  starts timestamptz; earliest timestamptz; latest timestamptz;
+  starts timestamptz; earliest timestamptz; latest timestamptz; ask bigint; who text;
 BEGIN
  IF p_booking IS NULL OR p_initiator IS NULL OR p_initiator NOT IN ('buddy','platform','traveller') OR p_revised_minor IS NULL OR p_revised_minor<0
     OR p_other_terms IS NULL OR p_window_seconds IS NULL OR p_window_seconds<=0 OR p_reference IS NULL OR length(btrim(p_reference))=0
@@ -468,11 +481,21 @@ BEGIN
   IF starts IS NOT NULL AND t>=starts THEN RETURN jsonb_build_object('error','booking_not_changeable','status',b.status,'reason','start_reached'); END IF;
   SELECT count(*)+1 INTO n FROM public.rab_material_change_steps WHERE change_id=c.id;
   INSERT INTO public.rab_material_change_steps VALUES (c.id,n,p_initiator,p_revised_minor,p_other_terms,p_window_seconds,CASE WHEN b.rab_starts_at IS NULL THEN p_starts_at END,starts,p_reference,p_key,t,agreed);
-  UPDATE public.rab_material_changes SET revised_minor=p_revised_minor,deadline=least(deadline,starts),
-    -- A price counteroffer within the traveller's request does not transfer ownership of the change.
-    initiator=CASE WHEN c.initiator='traveller' AND p_initiator<>'traveller' AND (p_other_terms OR p_revised_minor>greatest(c.original_minor,
-        (SELECT coalesce(max(s.revised_minor),0) FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.initiator='traveller')))
-      THEN p_initiator ELSE c.initiator END WHERE id=c.id;
+  -- Whose window it is now. One that began with imposed terms stays imposed. One that began as the
+  -- traveller's request is imposed while a step of somebody else changed other terms, or while the
+  -- price stands above both the agreed price and the price the traveller asked for last: the Buddy
+  -- who answers 55 to a request for 60, or repeats the 60, imposes nothing, and one who went to 65 and
+  -- comes back to 60 hands the window back. Otherwise it is the traveller's, and silence restores.
+  who:=c.initiator;
+  IF EXISTS (SELECT FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.step_no=1 AND s.initiator='traveller') THEN
+   SELECT s.revised_minor INTO ask FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.initiator='traveller' ORDER BY s.step_no DESC LIMIT 1;
+   IF p_revised_minor>greatest(c.original_minor,ask)
+      OR EXISTS (SELECT FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.initiator<>'traveller' AND s.other_terms) THEN
+    IF c.initiator='traveller' AND p_initiator<>'traveller' THEN who:=p_initiator; END IF;
+   ELSE who:='traveller'; END IF;
+  END IF;
+  UPDATE public.rab_material_changes SET revised_minor=p_revised_minor,deadline=least(deadline,starts),initiator=who,
+    effect_changed_at_step=CASE WHEN (who='traveller')<>(c.initiator='traveller') THEN n ELSE effect_changed_at_step END WHERE id=c.id;
   -- The window as a whole. If no step changed anything but the price, and the price is now not above
   -- the one in force, nothing is left to answer: a lower price alone applies at once and never puts
   -- the booking at risk, and the price in force again is no change. The window ends here, so silence
@@ -518,6 +541,10 @@ BEGIN
  IF p_change IS NULL THEN RETURN '{"error":"change_required"}'; END IF;
  SELECT * INTO c FROM public.rab_material_changes WHERE id=p_change AND booking_id=p_booking FOR UPDATE;
  IF NOT FOUND THEN RETURN '{"error":"no_such_change"}'; END IF;
+ -- A decline can switch between restoring and cancelling. Require the exact displayed
+ -- step on every answer, including after a hand-back to the original traveller.
+ IF p_answer='decline' AND c.effect_changed_at_step IS NOT NULL AND p_step IS NULL
+ THEN RETURN public.rab_material_change_state(c.id)||'{"error":"terms_changed"}'; END IF;
  IF p_step IS NULL THEN RETURN '{"error":"seen_step_required"}'; END IF;
  IF p_step IS DISTINCT FROM (SELECT max(step_no) FROM public.rab_material_change_steps WHERE change_id=c.id)
  THEN RETURN public.rab_material_change_state(c.id)||'{"error":"terms_changed"}'; END IF;
@@ -525,7 +552,8 @@ BEGIN
  t:=clock_timestamp();
  IF t>=c.deadline THEN RETURN public.rab_material_change_close(c.id,'expired',NULL); END IF;
  -- A decline whose cancellation was refused stands. An acceptance sent after it changes nothing.
- IF p_answer='decline' OR c.decline_pending_at IS NOT NULL THEN RETURN public.rab_material_change_close(c.id,'declined',p_actor); END IF;
+ IF c.decline_pending_at IS NOT NULL THEN RETURN public.rab_material_change_close(c.id,'declined',p_actor); END IF;
+ IF p_answer='decline' THEN RETURN public.rab_material_change_close(c.id,'declined',p_actor); END IF;
  -- Terms cannot be accepted for a booking that has started or ended. The window stays and runs out.
  IF b.status::text NOT IN ('confirmed','scheduled') THEN RETURN jsonb_build_object('error','booking_not_changeable','status',b.status); END IF;
  UPDATE public.rab_material_changes SET outcome='accepted',decided_at=t,decided_by=p_actor,
@@ -619,13 +647,15 @@ GRANT SELECT ON public.rab_material_change_refund_basis TO service_role;
 --   price_change_id        the decision that set that price; empty while the first price stands
 --   proposed_minor ...     a price that waits for the traveller's answer, with its step and deadline
 --   superseded_prices      how many earlier price decisions it replaced
+--   proposed_decline_pending  the traveller declined the waiting proposal, and its cancellation is still owed
 -- Nothing here says what was paid. An agreed price is not a collected one.
 CREATE VIEW public.rab_material_change_price_state WITH (security_invoker=true) AS
  SELECT f.booking_id,f.original_minor AS original_agreed_minor,coalesce(la.revised_minor,f.original_minor) AS latest_accepted_minor,
    la.id AS price_change_id,op.id AS proposed_change_id,op.revised_minor AS proposed_minor,op.deadline AS proposed_deadline,
    CASE WHEN op.id IS NOT NULL THEN (SELECT count(*)::int FROM public.rab_material_change_steps s WHERE s.change_id=op.id) END AS proposed_step,
    (SELECT greatest(count(*)::int-1,0) FROM public.rab_material_changes m WHERE m.booking_id=f.booking_id AND m.outcome IN ('accepted','applied')
-      AND m.revised_minor<>m.original_minor) AS superseded_prices
+      AND m.revised_minor<>m.original_minor) AS superseded_prices,
+   CASE WHEN op.id IS NOT NULL THEN op.decline_pending_at IS NOT NULL END AS proposed_decline_pending
  FROM (SELECT DISTINCT ON (booking_id) booking_id,original_minor FROM public.rab_material_changes ORDER BY booking_id,seq) f
  LEFT JOIN LATERAL (SELECT m.id,m.revised_minor FROM public.rab_material_changes m WHERE m.booking_id=f.booking_id AND m.outcome IN ('accepted','applied')
     AND m.revised_minor<>m.original_minor ORDER BY m.seq DESC LIMIT 1) la ON true
