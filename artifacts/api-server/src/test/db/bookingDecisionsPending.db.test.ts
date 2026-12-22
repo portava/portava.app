@@ -22,9 +22,10 @@ import { randomUUID } from "node:crypto";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
-import { buddyWorld, type BuddyWorld } from "./bookingOwnerBuddyWorld.ts";
+import { AFTER_CONFIRM_WRITES, buddyWorld, type Appointment, type BuddyWorld } from "./bookingOwnerBuddyWorld.ts";
 import { age, attempts, coordinatorPermission } from "./bookingDecisionsWorld.ts";
 
+type Json = Record<string, any>;
 const MINUTE = 60;
 
 describe("owner decisions of 2026-12-22, Roam: not in the database yet", { skip: !HAVE_DB }, () => {
@@ -65,6 +66,26 @@ describe("owner decisions of 2026-12-22, Roam: not in the database yet", { skip:
     await expired(outside, await dispatch(outside));
   });
 
+  it("decision 2 follow-up: a permission removed and restored exactly as it was does not revive the earlier job", async () => {
+    const s = await r.stop();
+    // The trip's coordinator is taken away and put back with the same holder and the same end. Nobody looked in between.
+    const grant = await w.root.all<Json>("DELETE FROM public.roam_trip_coordinators WHERE trip=$1 RETURNING principal, expires_at::text AS until", [s.trip]);
+    assert.deepEqual(grant.map((g) => g.principal), [s.principal]);
+    await w.root.all("INSERT INTO public.roam_trip_coordinators(trip,principal,expires_at) VALUES ($1,$2,$3::timestamptz)", [s.trip, s.principal, grant[0]!.until]);
+    const outcomes: string[] = [];
+    for (let n = 0; n < 4; n++) { const v = await dispatch(s); if (v === "idle") break; outcomes.push(v); }
+    assert.equal(await s.request(), null, "DECISION 2: a permission that was removed and restored revived the job from before it");
+    assert.ok(!outcomes.includes("submitted"));
+    const d = await s.durable();
+    assert.deepEqual([d.parties, d.linkReceipt], [[], null]);
+    // Under the restored permission the booker hands over again: a new operation, one request.
+    const fresh = await s.enqueue();
+    assert.equal(fresh.state, "queued");
+    assert.notEqual(fresh.operation, s.operation, "DECISION 2: handing over again gave the earlier job back");
+    assert.equal(await dispatch(s), "submitted");
+    assert.equal((await s.durable()).requests.filter((q) => q.action === "request").length, 1);
+  });
+
   it("decision 4: a retry does not restart the 15 minutes", async () => {
     const s = await r.stop();
     await older(s, 10 * MINUTE);
@@ -97,12 +118,69 @@ describe("owner decisions of 2026-12-22, Buddy: not in the database yet", { skip
     return { a, op, done };
   }
   /** Nothing was confirmed for this appointment. */
-  async function unconfirmed(a: Awaited<ReturnType<typeof held>>["a"]) {
+  async function unconfirmed(a: Appointment) {
     const d = await a.durable();
     assert.deepEqual([d.confirmations, d.notices, d.events, d.charges, d.calendar], [[], 0, 0, 0, 0]);
     assert.notEqual(d.status, "scheduled");
     return d;
   }
+
+  /**
+   * What decision 2 asks once consent is withdrawn: the unused reservation is released at once. No coordinator call
+   * is made and no time passes; the traveler's own confirmation goes through and is the only one.
+   */
+  async function releasedAtOnce(a: Appointment, what: string) {
+    const own = await a.quote(r.service, a.traveler, "confirm", 0);
+    assert.equal(own.raised, undefined, `DECISION 2: ${what}, and the unused reservation still excludes the traveler (${own.raised})`);
+    const d = await a.durable();
+    assert.deepEqual([d.status, d.confirmations, d.operations.map((o) => [o.state, o.receipt]), d.charges, d.notices, d.events],
+      ["scheduled", [own.receipt], [["no_effect", null]], 0, 1, 1], `DECISION 2: ${what}, and the reservation was not released`);
+    return own;
+  }
+  /** The switch on a session of its own, so that a rule which makes it wait is reported, not waited for. */
+  async function permission(a: Appointment, enabled: boolean) {
+    const admin = await w.session("owner");
+    await admin.all("SET lock_timeout='5s'");
+    await admin.all("UPDATE public.rab_source_contracts SET enabled=$2 WHERE kind='coordinator' AND subject=$1", [a.traveler, enabled]);
+  }
+
+  it("decision 2 follow-up: switching the coordinator's permission off releases the unused reservation at once, and switching it on revives nothing", async () => {
+    const { a, op } = await held();
+    await coordinatorPermission(w, a, false);
+    assert.deepEqual(await a.execute(op), { raised: "source_not_authorized" });
+    const own = await releasedAtOnce(a, "the permission is off");
+    await coordinatorPermission(w, a, true);
+    assert.equal((await a.execute(op)).state, "no_effect");
+    assert.equal(await a.reserve(op), "no_effect");
+    assert.deepEqual((await a.durable()).confirmations, [own.receipt]);
+  });
+
+  it("decision 2 follow-up: the caller dies inside execute and the permission then goes off: nothing survives and the reservation is released", async () => {
+    const { a, op } = await held();
+    const x = await w.session(), seam = await w.hold(AFTER_CONFIRM_WRITES);
+    const execute = a.execute(op, x);
+    await w.waitingOnLock(x.pid);
+    await w.kill(x.pid);
+    await seam.release();
+    assert.match(String(((await execute) as Json).raised), /terminat|Connection/i);
+    assert.deepEqual((await unconfirmed(a)).operations.map((o) => o.state), ["held"], "nothing the dead caller wrote survives");
+    await coordinatorPermission(w, a, false);
+    assert.deepEqual(await a.execute(op), { raised: "source_not_authorized" });
+    await releasedAtOnce(a, "the caller died and the permission went off");
+  });
+
+  it("decision 2 follow-up: the permission goes off while execute waits: nothing is confirmed and the reservation is released", async () => {
+    const { a, op } = await held();
+    const x = await w.session(), proof = await a.proof(r.service);
+    const row = await w.hold("SELECT id FROM public.rent_buddy_bookings WHERE id=$1 FOR UPDATE", [a.booking]);
+    const execute = a.action(op, "execute", x, proof);
+    await w.waitingOnLock(x.pid);
+    await permission(a, false);
+    await row.release();
+    assert.deepEqual(await execute, { raised: "source_not_authorized" });
+    assert.deepEqual((await unconfirmed(a)).operations.map((o) => o.state).filter((state) => state === "confirmed"), []);
+    await releasedAtOnce(a, "the permission went off while execute waited");
+  });
 
   it("decision 2: a reservation whose attestation lapsed stops excluding the traveler after ten minutes", async () => {
     const { a, op } = await held(30);
@@ -145,15 +223,12 @@ describe("owner decisions of 2026-12-22, Buddy: not in the database yet", { skip
 
   it("decision 3: an execute already waiting when the permission goes off and comes back does not confirm", async () => {
     const { a, op } = await held();
-    const x = await w.session(), admin = await w.session("owner");
-    await admin.all("SET lock_timeout='5s'");
-    const proof = await a.proof(r.service);
+    const x = await w.session(), proof = await a.proof(r.service);
     const row = await w.hold("SELECT id FROM public.rent_buddy_bookings WHERE id=$1 FOR UPDATE", [a.booking]);
     // The route's first read has passed. The locked execute waits for the appointment.
     const execute = a.action(op, "execute", x, proof);
     await w.waitingOnLock(x.pid);
-    for (const enabled of [false, true])
-      await admin.all("UPDATE public.rab_source_contracts SET enabled=$2 WHERE kind='coordinator' AND subject=$1", [a.traveler, enabled]);
+    for (const enabled of [false, true]) await permission(a, enabled);
     await row.release();
     const late = await execute;
     assert.notEqual(late.state, "confirmed", "DECISION 3: an execute that waited through an interruption confirmed with no fresh review");
