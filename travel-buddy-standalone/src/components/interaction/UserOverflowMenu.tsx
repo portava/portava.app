@@ -84,7 +84,8 @@ function UserMenuForTarget({
   const [restrictOpen, setRestrictOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const anyOpen = menuOpen || blockOpen || muteOpen || restrictOpen || reportOpen;
-  const focus = useMenuFocusReturn(anyOpen);
+  const returnDelay = Platform.OS === 'android' ? 800 : 0;
+  const focus = useMenuFocusReturn(anyOpen, returnDelay);
   const name = displayName.trim() || 'This traveler';
   const result = useRef<string | null>(null);
   const isOpen = useRef(false);
@@ -114,9 +115,9 @@ function UserMenuForTarget({
   /** The sheet is off screen: return focus first, since moving it interrupts speech. */
   function settled() {
     closing.current = false;
-    holdAnnouncements();
+    holdAnnouncements(SPEAK_AFTER_FOCUS_MS + returnDelay);
     if (reopen.current) openMenu();
-    else focus.onDismiss();
+    else if (!returnDelay) focus.onDismiss();
     flushResult();
   }
   function flushResult() {

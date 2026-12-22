@@ -222,8 +222,11 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
   ];
   const expectReturned = async () => {
     expect(screen.queryByRole('header')).toBeNull();
-    // iOS must wait for UIKit, or the focus request is lost under the closing modal.
-    if (os === 'ios') expect(focus).not.toHaveBeenCalled();
+    // Neither platform should focus the opener under the closing dialog.
+    expect(focus).not.toHaveBeenCalled();
+    if (os === 'android') {
+      await act(async () => { jest.advanceTimersByTime(800); });
+    }
     await settle();
     await settle();
     expect(focus).toHaveBeenCalledTimes(1);
