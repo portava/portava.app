@@ -47,6 +47,10 @@
 --   * Prices follow on from each other. The price a change is measured from is the price in force: the
 --     last one applied or accepted here, and the booking's reviewed total before any. That total is
 --     the price of the service: no tip, no tax and no payer fee are in it or in the differences.
+--   * A coordinated booking (4218, 4232) is not given a price above the amount its payer attested, and
+--     a booking that is a stop of a Trail (4283) is given no other price at all. Both are refused when
+--     the change is recorded, and again at the acceptance. Whether the traveller's acceptance can
+--     stand for a new attestation, and what a Trail does with a changed price, are not decided.
 --   * A higher price is collected only after the traveller accepted it. This file records the
 --     acceptance and the additional amount, and collects nothing.
 --   * The agreed price is kept apart from its payment (owner, 2026-12-22). This file holds the agreed
@@ -458,9 +462,30 @@ CREATE TRIGGER zz_rab_material_change_addon_gate BEFORE INSERT ON public.rent_bu
  FOR EACH ROW WHEN (coalesce(NEW.price_usd,0)>0)
  EXECUTE FUNCTION public.rab_material_change_addon_gate();
 
+-- May this booking be given this price? Empty when it may, and for every booking without a standing
+-- operation of a coordinator. A coordinated booking's payer attested one amount (4232), held by that
+-- operation: a lower price stays within it, a higher one was not attested, and the payment owners
+-- refuse to collect it. Recorded and accepted all the same, it would leave the booking with an agreed
+-- price that cannot be paid, and it could not start. On a Trail (4283) the stop counts as funded only
+-- at the price of its plan, and a refund of a difference unfunds the whole Trail, so no other price
+-- is taken there, lower or higher.
+CREATE FUNCTION public.rab_material_change_reserved_refusal(p_booking uuid,p_price bigint) RETURNS text
+ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $reserved$
+DECLARE op public.rab_owner_operations;
+BEGIN
+ SELECT * INTO op FROM public.rab_owner_operations WHERE booking_id=p_booking AND state IN ('held','executing','confirmed')
+  ORDER BY generation DESC,quote DESC LIMIT 1;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ IF p_price<>op.amount_minor AND EXISTS (SELECT FROM public.trail_mixed_recoveries x WHERE x.rab=op.id) THEN RETURN 'trail_booking_price_changed'; END IF;
+ IF p_price>op.amount_minor THEN RETURN 'fresh_payer_approval_required'; END IF;
+ RETURN NULL;
+END $reserved$;
+REVOKE ALL ON FUNCTION public.rab_material_change_reserved_refusal(uuid,bigint) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Records a change of terms. p_window_seconds is the reconfirmation length the caller's policy gives; it
 -- only matters for the change that opens a window. p_agreed_by is the Buddy's user who agreed: required
--- for a change the traveller asked for and for a lower price from the platform, ignored otherwise.
+-- for a change the traveller asked for and for a lower price from the platform. On any other step of
+-- the platform it is checked and stored if it is named; on the Buddy's own step it is ignored.
 -- p_other_terms says whether THIS step changes anything but the price, against the terms as they
 -- stood before the step, not against the booking. A step that only repeats or moves the price sends
 -- false. A caller who sends true for a repeat records other terms that are not there: the window then
@@ -472,7 +497,7 @@ CREATE FUNCTION public.rab_material_change_open(p_booking uuid,p_initiator text,
   p_window_seconds integer,p_reference text,p_key text,p_agreed_by uuid DEFAULT NULL,p_starts_at timestamptz DEFAULT NULL) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $open$
 DECLARE b public.rent_buddy_bookings; c public.rab_material_changes; t timestamptz; known uuid; n integer; base bigint; agreed uuid;
-  starts timestamptz; earliest timestamptz; latest timestamptz; ask bigint; who text; buddys bigint;
+  starts timestamptz; earliest timestamptz; latest timestamptz; ask bigint; who text; buddys bigint; why text;
 BEGIN
  IF p_booking IS NULL OR p_initiator IS NULL OR p_initiator NOT IN ('buddy','platform','traveller') OR p_revised_minor IS NULL OR p_revised_minor<0
     OR p_other_terms IS NULL OR p_window_seconds IS NULL OR p_window_seconds<=0 OR p_reference IS NULL OR length(btrim(p_reference))=0
@@ -509,6 +534,12 @@ BEGIN
   IF p_agreed_by IS NULL OR NOT EXISTS (SELECT FROM public.rent_buddy_profiles bp WHERE bp.id=b.buddy_id AND bp.user_id=p_agreed_by)
   THEN RETURN '{"error":"buddy_agreement_required"}'; END IF;
   agreed:=p_agreed_by;
+ END IF;
+ -- A price this booking cannot be given is refused before anything is stored. The price in force
+ -- again is no new price: a step back to it, or one that changes other terms only, is taken.
+ IF p_revised_minor<>base THEN
+  why:=public.rab_material_change_reserved_refusal(p_booking,p_revised_minor);
+  IF why IS NOT NULL THEN RETURN jsonb_build_object('error',why); END IF;
  END IF;
  IF c.id IS NOT NULL THEN
   -- A further change in an open window. The deadline stays.
@@ -588,7 +619,7 @@ END $open$;
 -- hands between the traveller's own request and imposed terms, where a decline means something else.
 CREATE FUNCTION public.rab_material_change_answer(p_booking uuid,p_actor uuid,p_answer text,p_change uuid,p_seen_step integer DEFAULT NULL) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $answer$
-DECLARE b public.rent_buddy_bookings; c public.rab_material_changes; t timestamptz; steps integer;
+DECLARE b public.rent_buddy_bookings; c public.rab_material_changes; t timestamptz; steps integer; why text;
 BEGIN
  IF p_answer IS NULL OR p_answer NOT IN ('accept','decline') THEN RETURN '{"error":"invalid_answer"}'; END IF;
  SELECT * INTO b FROM public.rent_buddy_bookings WHERE id=p_booking FOR UPDATE;
@@ -614,6 +645,12 @@ BEGIN
  SELECT count(*) INTO steps FROM public.rab_material_change_steps WHERE change_id=c.id;
  IF p_seen_step IS NULL THEN RETURN '{"error":"seen_step_required"}'; END IF;
  IF p_seen_step<>steps THEN RETURN public.rab_material_change_state(c.id)||'{"error":"terms_changed"}'; END IF;
+ -- The booking may have become a coordinated one, or a Trail's stop, after the change was recorded.
+ -- The price is not accepted then. The window stays, and ends by a decline or by its deadline.
+ IF c.revised_minor<>c.original_minor THEN
+  why:=public.rab_material_change_reserved_refusal(p_booking,c.revised_minor);
+  IF why IS NOT NULL THEN RETURN public.rab_material_change_state(c.id)||jsonb_build_object('error',why); END IF;
+ END IF;
  UPDATE public.rab_material_changes SET outcome='accepted',decided_at=t,decided_by=p_actor,
    refund_scope=CASE WHEN c.revised_minor<c.original_minor THEN 'difference' ELSE 'none' END,
    refund_reason=CASE WHEN c.revised_minor<c.original_minor THEN 'price_decreased' END,booking_status_after=b.status::text,
@@ -657,7 +694,7 @@ GRANT EXECUTE ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boole
 -- key one refund. original_minor is the price in force before this change. Both differences are of
 -- the service price: no tip, no tax and no payer fee are in them. Scope "review" is for a person.
 -- seq rises with every record and orders a booking's decisions. decided_by is the traveller who
--- answered; agreed_by is the Buddy's user who agreed, where that was required. The prices are what
+-- answered; agreed_by is the Buddy's user who agreed, where that was required or named. The prices are what
 -- was agreed, absolute; whether an agreed higher price was paid is not known here.
 -- Added for the price history: price_role says, for a decision that changed the price, whether it is
 -- the one that set the price last (latest_price) or one that a later decision replaced (superseded,

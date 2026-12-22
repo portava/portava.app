@@ -41,7 +41,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (54 tests, all
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (55 tests, all
 expected to pass; no test in it is an expected failure). A second, small file is installed after
 Finance's own change: `bookingMaterialChangeFinanceLinkProposal.sql`, with its own rollback.
 
@@ -100,6 +100,8 @@ Rules, each tested:
 | The traveller cancels the ordinary way while a window is open that was imposed for a while and has been handed back | the traveller keeps the full refund (owner, 2026-12-22): outcome `declined`, basis `full`, cause `material_change_declined`. The record's initiator is `traveller`, and its reason names the party that had imposed, not the one that took the terms back |
 | The same, after that window has run out | the window had restored the booking, found by the sweep or not: `restored`, original policy |
 | A traveller's step in an imposed window, and the window is later handed back | that step is not the price the traveller asked for. The asked price is stored with the window and moves only with a traveller's step in a window that was theirs |
+| A price above the amount its payer attested, on a booking a coordinator confirmed | refused when it is recorded (`fresh_payer_approval_required`), and again at the acceptance. Nothing is stored, the price in force stays, the start is not blocked. A lower price and a change of other terms are taken |
+| Any other price, lower or higher, on a booking that is a stop of a Trail | refused when it is recorded (`trail_booking_price_changed`) |
 | The platform names the Buddy's agreement on a step that did not need it | checked and stored; the platform cannot go below that price alone afterwards |
 | The traveller's own step repeats a price that was imposed | the window stays imposed. Imposed terms are taken by an answer |
 | The platform sets a price below one the Buddy set or agreed to in the open window, without the Buddy | refused, also when it is above the price in force |
@@ -134,7 +136,7 @@ no tax and no payer fee are in them. `change_id` is one row per change and can k
 The view also gives, for each decided change: `seq` (rises with every record and orders a booking's
 decisions), `kind` (`cancelled`, `price_reduced`, `price_increased`, empty where no price changed and
 nothing was cancelled, and for a record that waits for a person), `decided_by` (the traveller who
-answered), `agreed_by` (the Buddy's user who agreed, where that was required) and `delivery`
+answered), `agreed_by` (the Buddy's user who agreed, where that was required or named) and `delivery`
 (`not_started`, `started` or `unknown` at the decision, as far as the booking side can tell).
 
 The prices are what was agreed, and they are absolute. The booking side does not know whether an
@@ -328,6 +330,20 @@ Added with the price rules of decision 6:
     on its original terms and a cancellation follows its original policy. Whether it should last
     longer is not decided.
 
+42. **Coordinated bookings and Trail stops.** A booking a coordinator confirmed has a standing
+    operation with the amount its payer attested (4218, 4232). The payment owners refuse to collect
+    a price above it. Recorded and accepted all the same, such a price left the booking unable to
+    start. The draft now refuses it when it is recorded. Not decided: whether the traveller's
+    acceptance can stand for a new attestation by the payer. On a Trail (4283) a refund of a
+    difference leaves the whole Trail unfunded, and going back to the old price does not repair it;
+    the draft refuses every other price there until the Trail's owner decides what a changed price
+    means. Both refusals read installed tables only and need nothing from the payment drafts.
+43. **What the tests stand on.** Until this change every booking in the suite was confirmed through
+    the coordinator, so every one of them was attested at 40.00. With the refusal above, none of
+    their price increases would be taken. The suite's bookings are now confirmed by the traveller
+    themselves (`rab_quote_action`, `confirm`), which leaves no standing operation; one test uses
+    coordinated bookings and a Trail link on purpose.
+
 ## 4. Expected outcomes for the payment owners
 
 Synthetic figures: a booking of 40.00, paid. Not tested here; these are the outcomes the owner's
@@ -376,7 +392,7 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 54 of 54 pass. The
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 55 of 55 pass. The
 suite installs the draft, rolls it back empty, installs it again, does the same with the Finance
 link (which refuses without Finance's function), and ends with the refused rollback. Concurrency: two declines at once; an acceptance served after the deadline beside the
 sweep; a decline and a payment completing together, in both orders; a decline and an ordinary
@@ -503,3 +519,10 @@ After the owner's decision of 2026-12-22 that the traveller keeps the full refun
 | --- | --- |
 | The traveller's cancellation in a handed-back window was recorded as `needs_review` | `declined`, basis `full`, with the party that had imposed as the reason. The record's initiator is `traveller` |
 | `rab_material_change_cancellation_check` refused a screen from before the window last changed hands | it refuses a screen from before terms were first imposed (new column `imposed_from_step`), and a window that has ended. A hand-back alone changes nothing |
+
+After the payments review, two price rules:
+
+| Fault | Now |
+| --- | --- |
+| A coordinated booking attested and paid at 40 took an accepted increase to 45. The payment side refused the extra 5, and the service could not start | the increase is refused when it is recorded, and again at the acceptance for a booking that became coordinated meanwhile |
+| A price cut after payment on a booking that is a stop of a Trail was applied at once, and its refund unfunded the Trail | every other price is refused on a Trail's stop |
