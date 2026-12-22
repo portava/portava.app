@@ -475,6 +475,40 @@ describe("Finance decides about a booking that was paid twice", { skip: !HAVE_DB
     assert.deepEqual([await standing(b, b.payment), await planning(1, late.id), await balance(b)], [["reopened"], [TWICE], 800], "nothing is kept back from their other bookings");
   });
 
+  for (const order of ["both are sent at the same moment", "the second payment goes first", "the second payment left without an answer from Stripe"]) it(`the dispute is won while the second payment is planned and not sent, and what came back is planned as well; ${order}: only one of the two leaves`, async () => {
+    const { b, settle } = await paidOutThenLost("both_open");
+    await settle();
+    const { dispute, closes } = await disputed(b.payment);
+    await closes("lost", 1);
+    const late = await again(b), others: Earned[] = [];
+    assert.deepEqual(await said(late.id, b.payment), [200, "duplicate_replacement"]);
+    // Two other bookings pay the debt first: 36.00 leave for them, and nothing is owed any more.
+    for (let i = 0; i < 2; i++) others.push(await f.completed(await f.another(b)));
+    await w.db.query("UPDATE public.rent_buddy_bookings SET completed_at=completed_at-interval '1 month', dispute_window_expires_at=dispute_window_expires_at-interval '1 month' WHERE id=ANY($1)", [others.map((o) => o.booking)]);
+    assert.deepEqual(await planning(3, ...others.map((o) => o.payment)), [null, null]);
+    const early = (await payoutOf(others[0]!.payment))!;
+    assert.deepEqual([await send(early), (await payoutRow(early))["amount"]], ["requested", NET]);
+    await arrives(early);
+    assert.deepEqual([await planning(1, late.id), await balance(b)], [[null], 0]);
+    const second = (await payoutOf(late.id))!, came = 800; // the fee that Portava had given back for the loss, and gives up
+    if (order.includes("without an answer")) {
+      f.through(async (r) => { if (r.method === "POST" && r.path === "/v1/payouts") throw new Error("socket hang up (stub)"); return sim.transport(r); });
+      await send(second);
+      f.through(null);
+      assert.equal((await payoutRow(second))["failure_code"], "no_answer_recorded");
+    }
+    await closes("won", 2);
+    assert.equal((await settleDispute(deps, supabaseDisputeFinance(f.bridge.client), { paymentId: b.payment, disputeRef: dispute, operatorUserId: fin, reason: WHY, acceptFeeLossMinor: 800 })).httpStatus, 200);
+    await planning(4); // a month without a payout of this Buddy
+    const credit = await w.all<Json>("SELECT id, amount_minor::int AS amount FROM public.rent_buddy_monthly_payouts WHERE recipient_ref=$1 AND state='planned' AND booking_payment_ids='{}'", [b.recipient]);
+    if (order.includes("without an answer")) return assert.deepEqual([credit, await waits(b)], [[], true], "it may have arrived, so nothing else leaves");
+    assert.deepEqual([credit.map((c) => c["amount"]), await waits(b)], [[NET + came], true]);
+    const ids = [second, credit[0]!["id"] as string];
+    const sent = order.includes("same moment") ? await Promise.all(ids.map((id) => send(id))) : [await send(ids[0]!), await send(ids[1]!)];
+    assert.deepEqual([sent[1], (await payoutRow(second))["payout_ref"], await payoutOf(late.id), asked(b)], ["requested", null, null, 3], `36.00 for each of the three bookings, and ${came} of the fee: ${JSON.stringify(sent)} ${f.trouble()}`);
+    assert.deepEqual([await planning(1, late.id), await balance(b)], [[TWICE], 0]);
+  });
+
   it("Finance wrote that loss off: the second payment is refused as a replacement, because the Buddy would be paid for the booking twice", async () => {
     const { b, settle } = await paidOutThenLost("written_off");
     await settle();

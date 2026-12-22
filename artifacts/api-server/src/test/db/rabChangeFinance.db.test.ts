@@ -354,6 +354,16 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.deepEqual([await f.planning(2, [late.id], deps), (await f.payoutRow((await f.payoutOf(late.id))!))["amount"]], [[null], NET]);
   });
 
+  it("the same, and the second one is for another amount: it cannot take the place, and is refunded as the refusal says", async () => {
+    const b = await paid("other_amount"), late = await f.again(b, { tipMinor: 500 }, deps);
+    await f.refunded(b, b.payment, 4400, deps);
+    assert.deepEqual([await said(b.payment), await said(late.id, b.payment), await said(late.id)], [[409, "replacement_required"], [409, "not_the_same_terms"], [409, "money_not_back"]]);
+    await f.refunded(b, late.id, 4900, deps);
+    assert.deepEqual([await said(late.id), await w.one("SELECT public.rab_second_payment_waits($1)", [b.booking])], [[200, "duplicate_returned"], false]);
+    await given(b);
+    assert.deepEqual([await f.payable(b), await f.payoutOf(b.payment), await f.payoutOf(late.id)], [0, null, null], "nothing pays for the booking, and nothing is paid out");
+  });
+
   it("a further charge that Ana agreed to is no second payment: it is not one too many, and it takes nobody's place", async () => {
     const b = await paid("agreed_extra"), change = await accepted(b, 5000);
     await done(b);
