@@ -6,11 +6,13 @@ import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 export const SPEAK_AFTER_FOCUS_MS = 1200;
 
 let waiting: { message: string; viewer: string | undefined }[] = [];
+let holdUntil = 0;
 let hold: ReturnType<typeof setTimeout> | null = null;
 
 /** Shared by every menu: the next one opened is as able to interrupt a result as the last. */
 function flush() {
   hold = null;
+  holdUntil = 0;
   const { viewer } = currentDiscoveryScope();
   const ready = waiting.filter(item => item.viewer === viewer);
   waiting = [];
@@ -22,18 +24,23 @@ function flush() {
 
 /** Focus is about to move. Hold every result until it has landed. */
 export function holdAnnouncements(ms = SPEAK_AFTER_FOCUS_MS) {
-  if (hold) clearTimeout(hold);
+  // A row handoff can outlast the dismissal that follows it.
+  const until = Date.now() + ms;
+  if (hold !== null && until <= holdUntil) return;
+  if (hold !== null) clearTimeout(hold);
+  holdUntil = until;
   hold = setTimeout(flush, ms);
 }
 
 /** Say `message` now, or as soon as focus has settled. Another account never hears it. */
 export function announceResult(message: string, viewer: string | undefined) {
   waiting.push({ message, viewer });
-  if (!hold) flush();
+  if (hold === null) flush();
 }
 
 export function _resetMenuAnnouncementsForTests() {
-  if (hold) clearTimeout(hold);
+  if (hold !== null) clearTimeout(hold);
   hold = null;
+  holdUntil = 0;
   waiting = [];
 }

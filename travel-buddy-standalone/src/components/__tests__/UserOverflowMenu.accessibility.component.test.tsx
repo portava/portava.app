@@ -4,9 +4,9 @@ import { AccessibilityInfo, Platform } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { moveAccessibilityFocusTo } from '../../platform/input-assistance/components/a11yFocus.ts';
 import { UserOverflowMenu } from '../interaction/UserOverflowMenu.tsx';
-import { _resetMenuAnnouncementsForTests } from '../interaction/menuAnnouncements.ts';
+import { announceResult, holdAnnouncements, _resetMenuAnnouncementsForTests } from '../interaction/menuAnnouncements.ts';
 import { CrewMemberCard } from '../../features/trips/crew/CrewMemberCard.tsx';
-import { setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../../services/discoveryViewerScope.ts';
+import { currentDiscoveryScope, setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../../services/discoveryViewerScope.ts';
 
 const mockModal = jest.fn();
 type MockShown = { shown: boolean; props: any };
@@ -330,6 +330,18 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
 
   const later = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
   const spoken = () => announce.mock.calls.map(([message]) => message);
+  it('keeps the longer row handoff delay when cleanup requests a shorter delay', async () => {
+    announce.mockClear();
+    holdAnnouncements(1800);
+    announceResult('Mai blocked', currentDiscoveryScope().viewer);
+    await later(100);
+    holdAnnouncements(1200);
+    await later(1699);
+    expect(spoken()).toEqual([]);
+    await later(1);
+    expect(spoken()).toEqual(['Mai blocked']);
+  });
+
   const slowMute = () => {
     let finish!: (result: { ok: boolean }) => void;
     mockMute.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
