@@ -186,4 +186,69 @@ describe("Proposed standalone Roam expiry in an isolated clone", { skip: !HAVE_D
     await hosts.remove(s.outsider);
     await approvedAgain(s, job.operation, "the host removed a co-host after the party approved");
   });
+
+  const party = async (s: Stop) => (await w.root.all<Json>(`SELECT state, (extract(epoch FROM deadline)*1000)::float8 AS until
+    FROM public.roam_parties WHERE outing_id=$1 AND request_id=$2`, [s.outing, s.link]))[0]!;
+  /** What the owner decided for a party already admitted when the hosts change: it confirms again, within the outing's own reconfirmation time. */
+  async function reconfirming(s: Stop, what: string) {
+    const now = await party(s);
+    assert.equal(now.state, "reconfirm", `DECISION CO-HOST: ${what}, and the admitted party was not asked to confirm again (it is ${now.state})`);
+    const seconds = await w.root.one<number>("SELECT reconfirm_seconds FROM public.roam_occurrences WHERE id=$1", [s.outing]);
+    assert.ok(now.until > Date.now(), "the party has time left to confirm");
+    assert.ok(now.until <= Date.now() + seconds * 1000 + 1000, `the party has the outing's ${seconds} seconds to answer, not longer`);
+    const checkpoint = await cohosts(s).checkpoint();
+    const accept = () => s.command(s.booker, { action: "accept_move", checkpoint, requestId: s.link });
+    for (const who of s.people) {
+      assert.notEqual((await accept()).outcome, "approved", "every member must approve the new hosts first");
+      assert.equal((await s.action(who, "consent", { checkpoint })).myConsent, true);
+    }
+    assert.equal((await party(s)).state, "reconfirm");
+    assert.equal((await accept()).outcome, "approved");
+    assert.equal((await party(s)).state, "approved");
+  }
+
+  it("a second co-host change keeps the original reconfirmation deadline and invalidates partial consent", async () => {
+    const s = await r.stop(), hosts = cohosts(s);
+    assert.equal(await dispatch(s), "submitted");
+    assert.equal((await s.approve()).outcome, "approved");
+    await hosts.add(s.outsider);
+    const first = await party(s);
+    assert.equal(first.state, "reconfirm");
+    const checkpoint = await hosts.checkpoint();
+    assert.equal((await s.action(s.booker, "consent", { checkpoint })).myConsent, true);
+    await hosts.remove(s.outsider);
+    assert.deepEqual(await party(s), first);
+    const current = await hosts.checkpoint();
+    assert.ok(current > checkpoint);
+    for (const who of s.people.filter(who => who !== s.booker)) {
+      assert.equal((await s.action(who, "consent", { checkpoint: current })).myConsent, true);
+    }
+    const accept = () => s.command(s.booker, { action: "accept_move", checkpoint: current, requestId: s.link });
+    assert.notEqual((await accept()).outcome, "approved");
+    assert.equal((await s.action(s.booker, "consent", { checkpoint: current })).myConsent, true);
+    assert.equal((await accept()).outcome, "approved");
+  });
+
+  it("co-host decision: a co-host who joins after the party was admitted makes the party confirm again", async () => {
+    const s = await r.stop();
+    assert.equal(await dispatch(s), "submitted");
+    assert.equal((await s.approve()).outcome, "approved");
+    assert.equal((await party(s)).state, "approved");
+    await cohosts(s).add(s.outsider);
+    await reconfirming(s, "a co-host joined after the party was admitted");
+  });
+
+  it("co-host decision: a co-host the host removes after the party was admitted makes the party confirm again", async () => {
+    const s = await r.stop({ enqueue: false }), hosts = cohosts(s);
+    await hosts.add(s.outsider);
+    // The party approves the outing with its co-host, is handed over and is admitted.
+    for (const who of s.people) assert.equal((await s.action(who, "consent", { checkpoint: await hosts.checkpoint() })).myConsent, true);
+    assert.equal((await s.enqueue()).state, "queued");
+    assert.equal(await dispatch(s), "submitted");
+    const admitted = await s.hostAction("approve", { bookerId: s.booker, requestId: s.link, party: s.people.length, checkpoint: await hosts.checkpoint() });
+    assert.equal(admitted.outcome, "approved", JSON.stringify(admitted));
+    assert.equal((await party(s)).state, "approved");
+    await hosts.remove(s.outsider);
+    await reconfirming(s, "the host removed a co-host after the party was admitted");
+  });
 });
