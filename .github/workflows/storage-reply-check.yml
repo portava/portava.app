@@ -1,0 +1,42 @@
+name: Storage reply check (disposable)
+# Starts the published storage server on this runner, with invented files, and
+# records how it answers. It uses no secret and reaches no project.
+on:
+  push:
+    branches: ['claude/sandbox-storage-reply']
+permissions:
+  contents: read
+jobs:
+  replies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        storage: ['cli-default', 'v1.112.28']
+    steps:
+      - name: Fetch this check and the two files under test
+        env:
+          RELEASE: d046142d621b13eacd97958b208a3e89b6b83d87
+        run: |
+          set -euo pipefail
+          raw=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}
+          curl -fsSL "$raw/${GITHUB_SHA}/check.ts" -o check.ts
+          curl -fsSL "$raw/$RELEASE/artifacts/api-server/src/lib/media/objectRemoval.ts" -o objectRemoval.ts
+          curl -fsSL "$raw/$RELEASE/artifacts/api-server/src/lib/media/purgePaths.ts" | grep '^export const keyInAddress' > purgePaths.ts
+          test "$(wc -l < purgePaths.ts)" -eq 1
+          echo '{"private":true,"type":"module"}' > package.json
+          npm install --no-audit --no-fund @supabase/supabase-js@2.108.2 tsx supabase
+      - name: Start the storage server
+        run: |
+          set -euo pipefail
+          npx supabase --version
+          npx supabase init --force < /dev/null
+          if [ '${{ matrix.storage }}' != cli-default ]; then mkdir -p supabase/.temp; printf '%s' '${{ matrix.storage }}' > supabase/.temp/storage-version; fi
+          npx supabase start -x gotrue,realtime,imgproxy,studio,mailpit,edge-runtime,logflare,vector,supavisor,postgres-meta > start.log 2>&1 || { grep -viE 'key|secret|token' start.log | tail -40; exit 1; }
+          docker ps --format '{{.Image}} {{.Status}}'
+      - name: Ask it
+        run: |
+          set -euo pipefail
+          npx supabase status -o json 2>/dev/null > status.json
+          npx tsx check.ts
