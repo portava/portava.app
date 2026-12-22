@@ -9,10 +9,12 @@
  * once the processor has said so, what was taken if money was, and `reconciling` otherwise.
  * Listed are payments whose capture was started, whose permission ended, or whose trip, review or
  * terms have ended. So are payments that were taken (`taken`) and cannot stay as they are: somebody else's share
- * of the fare cannot follow (`others_unpaid`), somebody who shares it asked to withdraw (`others_withdrawing`), or a
- * new fare for the same activity waits until this money went back (`blocks_new_fare`). Those cannot be cancelled. They
- * leave the list when the other share is paid, when the money was refunded in full, which takes the carrier's credit,
- * or when an operator closes the case. Not because time passed. Closing moves no money and allows no charge.
+ * of the fare cannot follow (`others_unpaid`), somebody who shares it asked to withdraw (`others_withdrawing`), a
+ * new fare for the same activity waits until this money went back (`blocks_new_fare`), the processor refused a refund
+ * for good (`refund_refused`), or one has no answer after an hour (`refund_unanswered`; the sweep goes on sending it).
+ * Those cannot be cancelled. They leave the list when the other share is paid, when the money was refunded in full, which
+ * takes the carrier's credit, or when an operator closes the case. Not because time passed. Closing moves no money and
+ * allows no charge, and anything else that has to be settled later puts the payment back on the list.
  * A share whose payer asked to withdraw while somebody else was charged is listed too (`withdrawal_paused`).
  * Cancelling it lets the withdrawal go through. Until then the other payment's case cannot be closed. The carrier is not asked for this list:
  * whether its terms still stand goes by its last answer, and `carrier_answered_at` says when that was. Guarded by the shared `requireAdmin`. Every list read and every request, refused

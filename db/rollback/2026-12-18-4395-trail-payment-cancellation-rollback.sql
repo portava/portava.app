@@ -9,7 +9,9 @@
 -- and a shared fare can be held and charged again although another payer's part of it has ended, went
 -- back, is not settled yet or was never held. A new fare for an activity can be charged again while an
 -- earlier payment for it has no outcome or was not refunded: the same activity can be paid twice. A share
--- can be withdrawn again although somebody else's share of the same fare is being taken or was taken.
+-- can be withdrawn again although somebody else's share of the same fare is being taken or was taken. A withdrawal of a
+-- payment that was taken is confirmed again, although no money goes back. A refund that never reached the processor is
+-- not sent again by itself, and one that was refused at once is not noted.
 --
 -- Stop the payment workers first. Refused, as the preflight does, while one of these has no outcome on
 -- record: a payment whose permission ended, because nothing would release its hold once the list is
@@ -17,23 +19,26 @@
 -- more. Let the sweep finish, or cancel each one as an operator, and read it back. Refused as well
 -- while a withdrawal is paused, and while a payment that was taken still has to be settled: once the
 -- operators' list is gone nobody would see either. Cancel the first, and refund or close the second.
+-- And while a refund was asked for and has no answer, however recently: nothing would send it again. Let the
+-- sweep finish. If the processor never answers, settle it there and close the case as an operator, which a
+-- payment can be an hour after the refund was asked for.
 --
 -- The columns are kept on purpose: they say who asked to cancel what, what the carrier last confirmed,
--- what each payment is for, what its payer was told and which cases were closed, and 4395 reads them
--- again if it returns.
+-- what each payment is for, what its payer was told, which cases were closed and when each refund was
+-- asked for, and 4395 reads them again if it returns.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-LOCK TABLE public.trail_fare_instructions IN ACCESS EXCLUSIVE MODE NOWAIT;
+LOCK TABLE public.trail_fare_instructions, public.trail_fare_credit_requests IN ACCESS EXCLUSIVE MODE NOWAIT;
 
 DO $guard$
-DECLARE held bigint; taking bigint; paused bigint; open_cases bigint; item record;
+DECLARE held bigint; taking bigint; paused bigint; open_cases bigint; unanswered bigint; item record;
 BEGIN
   IF to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL THEN
     RAISE EXCEPTION '4395 rollback: 4403 is installed and still needs trail_fare_settled(uuid)'
       USING HINT = 'Roll back 4403 first.';
   END IF;
   FOR item IN SELECT * FROM (VALUES
-    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '7a1b1bd5cd6845b7b6f508e841a262e2ac6a3f3af241b8cf4ab3673b5847f41a'),
+    ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '475a0e4915e197f0d9eb4162cd6af265470795250099a99f7d7322f2feeb2d9f'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
@@ -57,6 +62,12 @@ BEGIN
   IF open_cases > 0 THEN
     RAISE EXCEPTION '4395 rollback: Unresolved Trail fare cases: % payment(s) were taken and wait to be settled', open_cases
       USING HINT = 'Refund each one in full, or close its case as an operator.';
+  END IF;
+  SELECT count(*) INTO unanswered FROM public.trail_fare_credit_requests c JOIN public.trail_fare_instructions g ON g.id = c.instruction
+   WHERE c.operation IS NULL AND c.no_effect_event IS NULL AND NOT coalesce(g.case_closed_for->'refunds_unanswered' ? c.credit,false);
+  IF unanswered > 0 THEN
+    RAISE EXCEPTION '4395 rollback: Unanswered Trail fare refunds: % refund(s) were asked for and may never have been sent', unanswered
+      USING HINT = 'Let the sweep send each one and read it back, or close its case as an operator.';
   END IF;
   SELECT count(*) INTO held FROM public.trail_fare_instructions g
    WHERE g.claimed_at IS NOT NULL AND g.withdrawn_at IS NOT NULL AND NOT public.trail_fare_settled(g.id);
@@ -136,12 +147,16 @@ BEGIN
  RETURN result;
 END; $$;
 
+DROP FUNCTION public.trail_fare_due_credits(integer);
+DROP FUNCTION public.trail_fare_credit_refused(uuid,text,text);
 DROP FUNCTION public.trail_fare_operator_close(uuid,uuid,text);
 DROP FUNCTION public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_withdrawal_paused(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_open_case(uuid);
+DROP FUNCTION public.trail_fare_to_settle(uuid);
 DROP FUNCTION public.trail_fare_others_withdrawing(uuid);
 DROP FUNCTION public.trail_fare_others_charged(uuid);
+DROP FUNCTION public.trail_fare_carrier_said(uuid,jsonb);
 DROP FUNCTION public.trail_fare_end_permission(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_due_releases(integer,uuid);
 DROP FUNCTION public.trail_fare_open_payments(uuid);

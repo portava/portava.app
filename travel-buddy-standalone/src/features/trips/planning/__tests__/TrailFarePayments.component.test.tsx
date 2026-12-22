@@ -191,6 +191,13 @@ describe('a payment that was started and has no outcome yet', () => {
     await fireEvent.press(await screen.findByRole('button', { name: WITHDRAW }));
     expect(await screen.findByText('The fare decision was refused. Review the current details.')).toBeTruthy();
   });
+
+  it.each([['already_charged', 'This payment was already charged, so it cannot be withdrawn. Only a refund can return the money.'], ['something newer', 'The fare decision was refused. Review the current details.']])('a refusal (%s) says why where that is known', async (reason, text) => {
+    await open(held);
+    call.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: 'conflict', reason }) } as never).mockResolvedValueOnce(ok(held) as never);
+    await fireEvent.press(await screen.findByRole('button', { name: WITHDRAW }));
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
 });
 
 describe('a held payment that cannot be taken', () => {
@@ -288,10 +295,14 @@ describe('a held payment that cannot be taken', () => {
     expect(call.mock.calls.map((c) => c[1]).find((o: any) => o?.method === 'POST')).toMatchObject({ body: { action: 'keep', instruction: row.id } });
   });
 
-  it('a payment that was taken has no withdrawal button', async () => {
-    await open(captured);
-    expect(await screen.findByText(/^Collected USD/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Withdraw/ })).toBeNull();
+  it('a payment that was taken has no withdrawal button, also while the processor cannot be read', async () => {
+    const { captured: _, refunded: __, ...unread } = captured;
+    for (const row of [captured, { ...unread, state: 'reconciling', last_verified: { at: '2026-12-22T10:00:00Z', captured: 1200, refunded: 0 } }]) {
+      await open(row);
+      expect(await screen.findByText(/Collected USD/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /^Withdraw/ })).toBeNull();
+      await screen.unmount();
+    }
   });
 
   it.each([['released', ' Test transit has released it.'], ['share_unsettled', ' ' + GO_ON]])('a hold that is not offered because of %s says so', async (hold_blocked, why) => {

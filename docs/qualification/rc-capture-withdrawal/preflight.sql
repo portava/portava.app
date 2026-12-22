@@ -31,7 +31,7 @@ BEGIN
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)', true, false, '1e7885b0fadceb9a20196c286fd9ecc998336a978d8dd65d1891619239973dfe'),
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', true, false,
-      CASE WHEN later THEN '7a1b1bd5cd6845b7b6f508e841a262e2ac6a3f3af241b8cf4ab3673b5847f41a' ELSE 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910' END),
+      CASE WHEN later THEN '475a0e4915e197f0d9eb4162cd6af265470795250099a99f7d7322f2feeb2d9f' ELSE 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910' END),
     ('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)', true, true, '3d39bff6fe0bad9a5d49085a5193b01a2f9939692e521a23be1010ace83c879b'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true,
       CASE WHEN later THEN 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30' ELSE '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695' END)
@@ -78,7 +78,7 @@ SELECT pid, state, now() - xact_start AS open_for FROM pg_stat_activity
  AND pid IN (SELECT pid FROM pg_locks WHERE relation IN ('public.trail_fare_instructions'::regclass, 'public.trail_fare_observations'::regclass));
 
 DO $$
-DECLARE open_claims bigint; unreleased bigint; standing bigint; paused bigint; cases bigint;
+DECLARE open_claims bigint; unreleased bigint; standing bigint; paused bigint; cases bigint; unanswered bigint;
 BEGIN
  SELECT count(*) INTO open_claims FROM public.trail_fare_instructions g JOIN public.trail_fare_intent_links l ON l.instruction = g.id
   WHERE g.claimed_at IS NOT NULL AND NOT EXISTS (SELECT FROM public.trail_fare_observations o
@@ -106,6 +106,10 @@ BEGIN
   -- What an operator has to settle: cancel the first, refund or close the second.
   SELECT count(*) INTO cases FROM public.trail_fare_instructions g WHERE public.trail_fare_open_case(g.id);
   IF cases > 0 THEN RAISE EXCEPTION 'Not ready: % payment(s) were taken and wait to be settled', cases; END IF;
+  -- Nothing would send these again. Let the sweep finish, or close the case once it is settled at the processor.
+  SELECT count(*) INTO unanswered FROM public.trail_fare_credit_requests c JOIN public.trail_fare_instructions g ON g.id = c.instruction
+   WHERE c.operation IS NULL AND c.no_effect_event IS NULL AND NOT coalesce(to_jsonb(g)#>'{case_closed_for,refunds_unanswered}' ? c.credit,false);
+  IF unanswered > 0 THEN RAISE EXCEPTION 'Not ready: % refund(s) were asked for and may never have been sent', unanswered; END IF;
   -- 4403 asks trail_fare_settled(uuid) before an account is deleted, and 4395's rollback drops it.
   IF to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL THEN
    RAISE EXCEPTION 'Not ready: 4403 is installed and has to be rolled back before 4395';

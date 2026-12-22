@@ -121,14 +121,29 @@ class Worker {
   async stop(): Promise<void> { this.child.kill("SIGKILL"); await this.exited; }
 }
 
+// A long suite can outlive the first departure. Keep one origin per trip
+// so later days and reschedules stay relative to the same point in time.
+export function tripTimeOrigin(now: () => number) {
+  const origins = new Map<string, number>();
+  return (trip: string) => {
+    const existing = origins.get(trip);
+    if (existing !== undefined) return existing;
+    const origin = now();
+    origins.set(trip, origin);
+    return origin;
+  };
+}
+
 export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; payoutsOff?: boolean } = {}) {
   const name = `paid_change_${process.pid}_${randomUUID().slice(0, 8)}`;
   const urlFor = (db: string) => LOCAL_DB_URL.replace(/\/[^/?]*(\?.*)?$/, `/${db}$1`);
   const template = new URL(LOCAL_DB_URL).pathname.slice(1);
-  const admin = (sql: string) => { useDatabase(urlFor("postgres")); try { exec(sql); } finally { useDatabase(urlFor(name)); } };
+  const admin = (sql: string, timeoutMs = 60_000) => { useDatabase(urlFor("postgres")); try { exec(sql, { timeoutMs }); } finally { useDatabase(urlFor(name)); } };
   // A template cannot be copied while another suite is connected to it. Those connections are short.
   for (let n = 0; ; n++) {
-    try { admin(`CREATE DATABASE ${name} TEMPLATE ${template}`); break; }
+    // Copying a full template on a busy disk can outlast an ordinary query.
+    // Match the booking fixtures without extending timeouts for test SQL.
+    try { admin(`CREATE DATABASE ${name} TEMPLATE ${template}`, 180_000); break; }
     catch (e) { if (n === 100 || !/being accessed by other users/.test(String(e))) throw e; await new Promise((r) => setTimeout(r, 100)); }
   }
   const db = new pg.Client({ connectionString: urlFor(name) });
@@ -171,8 +186,8 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   const place = async (title: string) => one<string>(
     "INSERT INTO public.places(name,normalized_name,city) VALUES($1,lower($1),'Lisbon') RETURNING id", [title]);
   const home = await place("Synthetic lodging");
-  const t0 = Number(await one<string>("SELECT floor(extract(epoch FROM statement_timestamp()))::bigint"));
   const clock = () => Math.floor(Date.now() / 1000);
+  const originFor = tripTimeOrigin(clock);
 
   // ── the outside world ────────────────────────────────────────────────────
   const processor: FakePaymentProvider = opts.processor ?? createFakePaymentProvider();
@@ -182,6 +197,8 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   /** The reply to the next `method` is lost: the worker is killed before the operation, or after it took effect. */
   let stalled: { method: string; arrived: () => void; released: Promise<Release> } | null = null;
   let distorted: ((method: string, real: any) => any) | null = null;
+  /** The processor answers this instead of doing it. `distort` changes what it says about something it did. */
+  let refused: { method: string; answer: any } | null = null;
   let lost: { method: string; when: "before" | "after" } | null = null;
   const desk = { bookings: new Map<string, Json>(), credits: new Map<string, Json>(), cancellations: new Map<string, Json>() };
   const keyOf = (ref: Json) => JSON.stringify([ref.trip, ref.request, ref.quote, ref.line, ref.receipt]);
@@ -200,7 +217,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
     let how: Release = "answer";
     if (wait) { stalled = null; wait.arrived(); how = await wait.released; }
     if (interrupt?.when === "before" || how === "never sent") { child.kill("SIGKILL"); return null; }
-    const real = await (processor as any)[method](...args), result = distorted ? distorted(method, real) : real;
+    const real = refused?.method === method ? refused.answer : await (processor as any)[method](...args), result = distorted ? distorted(method, real) : real;
     if (MONEY.has(method)) operations.push({ method, key: args[0].idempotencyKey, intent: args[0].intent?.intentRef ?? result.value?.intentRef ?? null, outcome: result.status === "ok" ? `ok:${result.value.state}` : `${result.status}:${result.reason ?? ""}` });
     if (interrupt || how === "reply lost") { child.kill("SIGKILL"); return null; }
     return result;
@@ -212,6 +229,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   /** One day: its own trail, places, route and device session. `offer` replaces whatever is current on it. */
   async function day(title: string, opts: { currency: string; hour: number; budget: number; crew: readonly Person[]; trip?: string }) {
     const trip = opts.trip ?? shared;
+    const t0 = originFor(trip);
     if (!trips.includes(trip)) trips.push(trip);
     const stopPlaces = [await place(`${title} activity`), await place(`${title} viewpoint`)];
     const trail = await one<string>(
@@ -535,7 +553,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   async function choice(b: Booking, who: Person, instruction?: string) {
     const r = await b.read(who), desked = desk.bookings.get(keyOf(b.locator));
     return { payer: who, approval: { payment: r.payment_approved, attendance: r.attendance_approved, amount: Number(r.my_amount), currency: r.currency, generation: r.generation },
-      limit: { budget: r.my_facts?.budget_minor, reserve: r.my_facts?.reserve_minor }, quoted: { line: b.locator.line, price: b.price, start: b.start - t0, occurrence: b.service.occurrence, passengers: b.crew },
+      limit: { budget: r.my_facts?.budget_minor, reserve: r.my_facts?.reserve_minor }, quoted: { line: b.locator.line, price: b.price, start: b.start - originFor(b.locator.trip), occurrence: b.service.occurrence, passengers: b.crew },
       receipt: desked ? { booking: desked.booking, receipt: desked.receipt, billing: { ...desked.billing, shares: Object.fromEntries(Object.entries(desked.billing.shares).map(([k, v]) => [person(k), v])) } } : null,
       processor: instruction ? await standing(instruction) : null };
   }
@@ -586,6 +604,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   return { id, trip: shared, newTrip, session, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, buddyBooking, buddyBooks, authorize, hold, buy, buyShared, refund, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
     /** What a worker is told by the processor, when that is not what the processor did. `null` ends it. */
     distort: (f: typeof distorted) => { distorted = f; },
+    refuse: (r: typeof refused) => { refused = r; },
     /**
      * The next `method` leaves the worker but reaches the processor only after `release()`. `arrived` says it has left.
      * `release` may also end the worker: before the request reached the processor, or after it took effect. `cancel`

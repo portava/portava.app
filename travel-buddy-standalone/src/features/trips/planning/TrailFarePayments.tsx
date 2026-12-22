@@ -68,6 +68,8 @@ export function TripFareFollowup({tripId,open=false}:{tripId:string;open?:boolea
   return <TrailFarePayments key={viewer+'/'+tripId} base={'/api/trips/'+encodeURIComponent(tripId)+'/plan/whole-trails'} recoveryOnly open={open}/>;
 }
 
+/** Money that was charged is refunded, never withdrawn. The last verified answer counts while the processor cannot be read. */
+const canWithdraw=(row:z.infer<typeof instruction>)=>!row.withdrawn && !row.withdrawal_paused && !row.capture_pending && !(row.captured ?? row.last_verified?.captured) && row.state!=='canceled';
 export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false}:{base:string;head?:Head;names?:ReadonlyMap<string,string>;recoveryOnly?:boolean;open?:boolean}) {
   const [data,setData] = useState<Result|null>(null);
   const [message,setMessage] = useState('');
@@ -92,7 +94,11 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
       if(change) {
         try {
           const saved=await fetchOwnedApi(base+'/'+change.request+'/fare-payments',{owner,method:'POST',body:change.body});
-          if(!saved.ok) {refused=true;notice='The fare decision was refused. Review the current details.';}
+          if(!saved.ok) {
+            refused=true;
+            const said=z.object({reason:z.literal('already_charged')}).safeParse(await Promise.resolve().then(()=>saved.json()).catch(()=>null));
+            notice=said.success ? 'This payment was already charged, so it cannot be withdrawn. Only a refund can return the money.' : 'The fare decision was refused. Review the current details.';
+          }
         } catch {notice='The reply was interrupted. Check the recorded status below.';}
       }
       if(!owner.isCurrent()) return;
@@ -186,8 +192,8 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
       </>}
       {row.withdrawal_paused && row.can_keep && <Button label={'Keep my payment '+row.id.slice(-6)} onPress={()=>void update({
         request:row.request,body:{action:'keep',instruction:row.id}})}/>}
-      {!row.withdrawn && !row.withdrawal_paused && !row.capture_pending && !unsent.includes(row.state) && !row.captured && row.state!=='canceled' && <Text>{endsForGood('Withdrawing')}</Text>}
-      {!row.withdrawn && !row.withdrawal_paused && !row.capture_pending && !row.captured && row.state!=='canceled' && <Button label={'Withdraw fare permission '+row.id.slice(-6)} onPress={()=>void update({
+      {canWithdraw(row) && !unsent.includes(row.state) && <Text>{endsForGood('Withdrawing')}</Text>}
+      {canWithdraw(row) && <Button label={'Withdraw fare permission '+row.id.slice(-6)} onPress={()=>void update({
         request:row.request,body:{action:'withdraw',instruction:row.id}})}/>}
     </View>)}
     {!head && data?.next && <Button label="Older fare decisions" onPress={()=>void update(undefined,data.next)}/>}

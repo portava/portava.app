@@ -136,7 +136,27 @@ no money. It is listed with `linked: false` until then.
 **An operator can close the case of a payment that was taken** (`POST /admin/trail-payments/:instruction/close`, K42),
 under a case reference: it was settled in a way that is not on record here, or it can stay. That refunds nothing,
 releases nothing and allows no charge. A new fare that waits for the payment goes on waiting, and a further one opens the
-case again. It is refused while somebody who shares the fare is still waiting to withdraw.
+case again. So does anything else that has to be settled later: what was closed is on record (K48). It is refused while
+somebody who shares the fare is still waiting to withdraw.
+
+Administrators have both requests in the app, under **Trail payments** (`/admin/trail-payments`). The screen says why each
+payment is listed and calls it cancelled only when the processor said so.
+
+**A payment that was taken is not withdrawn.** The fare's own withdrawal answers 409 with `reason: "already_charged"`,
+because only a refund returns the money (K46). Before, it confirmed the withdrawal and no money came back. The review's own answers
+take back the approval as before, and say nothing about a refund.
+
+**A refund that got no answer is sent again.** The worker can stop after the refund is on record and before the processor
+heard of it. The sweep sends it again under the same key, so it stays one refund (K47): first after 30 seconds, then at
+growing intervals of up to an hour, and not while the bank disputes the charge (K48).
+
+| The processor | What is on record | Who hears |
+| --- | --- | --- |
+| Does not answer, or can't do it now | The refund stays open, and is sent again | Operators after an hour, `refund_unanswered` |
+| Refuses it for good (`illegal_state`, `amount_exceeds_refundable` and the like) | The refusal. The money no longer counts as on its way back, so the others who share the fare can go on | The payer at once, `refund_rejected`. Operators, `refund_refused` |
+
+A processor forgets a key after some time, and then the same request could be a second refund. The permitted local
+processor never does. Before a real one is used, a refund has to be looked up there before it is sent again.
 
 **A withdrawal waits while somebody else is charged for the same fare** (the owner's decision of 2026-12-22, K41). It is
 paused when another payer's share is being taken, or was taken and did not go back in full. All four withdrawals and the
@@ -319,9 +339,10 @@ Not by the booking reference. Until 2026-12-19 it was, and two bookings of one a
 | Another share ended while theirs is held | "A shared Trail fare can't go ahead" | Yes |
 | The time to pay a shared fare passed while theirs is held | "The time to pay a shared Trail fare is over" | Yes |
 | An operator ended their payment, or a paused withdrawal went through later | "Your Trail payment was cancelled" | Yes |
+| Their share could not be charged yet when it was put on hold, and now it can (K49) | "You can pay your Trail fare now" | Yes |
 
 Each is sent once for each payment, by the sweep, up to 30 days after the time to pay. None names the other person or
-says that money was refunded. Waiting is not a notice: the screens say it.
+says that money was refunded. Waiting is not a notice: the screens say it. The end of waiting is one.
 
 ### Scope
 
@@ -400,7 +421,7 @@ the processor's file, not from what a worker says.
 | A payer who leaves while others wait, or after all are held | K32: by a withdrawal, and by losing their place |
 | A hold that runs out | K33: noticed by the sweep without a webhook, by the reading before a charge, and by the time to pay. One that can't be read stops the charge |
 | One charge fails after another succeeded | K34: told once, on the operators' list, through a partial refund and until a full one |
-| An earlier payment for the same activity | K35: cancelled, on another trip, on a trip that was deleted, two claims at once on two trips, rides with times that overlap and that do not. Another activity never waits |
+| An earlier payment for the same activity | K35: cancelled, on another trip, on a trip that was deleted, two claims at once on two trips, rides with times that overlap and that do not, and a ride that one person paid for alone and that another is then asked for, both ways round. Another activity never waits |
 | Both rules together | K36: one of three has an earlier payment, so nobody is charged until it went back in full |
 | Leaving, and a whole withdrawal with two payments | K13, K14 |
 | A payment whose creation was never answered | K6: created again under the same key, then cancelled |
@@ -418,6 +439,11 @@ the processor's file, not from what a worker says.
 | The review when somebody else let a fare go | K29: the fares are named, an approval is taken while another fare is left, and refused with its own reason when none is |
 | The carrier confirms other terms, releases the booking, or does not answer | K30: no button that the claim would refuse, for each of the six. An operator can end the hold, and no longer once the carrier is back at the old terms. One payer's own end time says nothing about another payer's hold |
 | How old the carrier's last answer is | K38: on the operators' list. Reading the list or an answer that did not come changes nothing, the same answer again makes it new |
+| A withdrawal of a payment that was taken | K46, and F4, F8, F17, F21, F32, S1 and K17 expect the refusal at that door |
+| A refund that was lost before or after the processor heard of it, refused, or asked for during a dispute | K47, K48: counted at the processor, with two sweeps at once |
+| The end of waiting is told once, and only to whoever waited | K49: for the other's hold, and for an earlier payment that came back |
+| The carrier's answer to a hold and to a charge | K50 |
+| 4395 stays while a refund may never have been sent | K51, with the preflight |
 | The test harness itself | K21: a message to a worker that was just killed is reported as a lost worker, and nothing else is |
 | Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |
@@ -440,7 +466,9 @@ payment. `TripLifecycleCard.component.test.tsx` covers a trip that ends while a 
 `tripPayments.component.test.tsx` the screen that the notice opens.
 
 Deliberate faults, 108 in 4395, 46 in the server code, five in the screens and one in the test harness,
-were each caught by at least one of these tests.
+were each caught by at least one of these tests. That was before K46 to K51. For what these cover, and the
+rules next to it, another 40 were tried in 4395 and six in the server code: 43 were caught, and three change
+nothing that can be observed, because another check always comes first or gives the same answer.
 
 ## Run it
 

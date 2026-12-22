@@ -51,7 +51,7 @@ function world(rpc: Record<string, (args: any) => Answer> = {}) {
     profiles: [ADMIN, ANA, BEN].map((id) => ({ id, role: id === ADMIN ? "admin" : "user", account_status: "active", expo_push_token: `ExponentPushToken[${id.slice(-1)}]` })),
     trips: [{ id: TRIP, owner_id: ANA, title: "Lisbon" }],
     feature_flags: [{ flag: "push_notifications_enabled", enabled: true }],
-  }, { rpc: { notification_insert_unless_duplicate: ({ p_row }) => { notices.push(p_row); return ok({ outcome: "created", row: { id: uid(900 + notices.length), ...p_row } }); }, trail_fare_payer_told: () => ok(null), trail_fare_due_reads: () => ok([]), trail_fare_untold_news: () => ok([]), ...rpc } });
+  }, { rpc: { notification_insert_unless_duplicate: ({ p_row }) => { notices.push(p_row); return ok({ outcome: "created", row: { id: uid(900 + notices.length), ...p_row } }); }, trail_fare_payer_told: () => ok(null), trail_fare_due_reads: () => ok([]), trail_fare_due_credits: () => ok([]), trail_fare_untold_news: () => ok([]), ...rpc } });
   _setTestClient(db as any, true);
   return { db: db as any, asked: () => db.writes.filter((w) => w.op === "rpc").map((w) => [w.table, w.rows]) };
 }
@@ -209,7 +209,7 @@ describe("over HTTP", () => {
 
   const LISTED = { instruction: PAYMENT, trip: TRIP, request: OLD, payer: BEN, provider: "synthetic-desk", amount: 1200, currency: "USD", linked: true, over: false, capture_started_at: "2026-12-18T10:00:00Z", permission_ended_at: null,
     cancel_requested_at: null, operator_canceled_at: null, operator_case: null, release_tries: 0, release_tried_at: null, last_verified: null, carrier_answered_at: "2026-12-19T13:00:00Z", taken: false, others_unpaid: false, blocks_new_fare: false, share_waiting: true, earlier_payment: null,
-    withdrawal_paused: false, withdrawal_requested_at: null, others_withdrawing: false, case_closed_at: null, case_closed_ref: null };
+    withdrawal_paused: false, withdrawal_requested_at: null, others_withdrawing: false, case_closed_at: null, case_closed_ref: null, refund_refused: false, refund_unanswered: false };
   const cancel = `/admin/trail-payments/${PAYMENT}/cancel`, close = `/admin/trail-payments/${PAYMENT}/close`;
 
   it("only an administrator reads the open payments or asks to cancel one; for anybody else no function is called", async () => {
@@ -265,6 +265,9 @@ describe("the background release", () => {
     assert.deepEqual(some.asked()[0], ["trail_fare_due_releases", { most: 20, only_instruction: null }]);
     const now = getTrailFareReleaseStatus();
     assert.deepEqual([now.consecutiveFailures, now.waiting, now.waitingSince], [0, 7, "2026-12-18T09:00:00Z"]);
+    assert.deepEqual(some.asked().find(([f]) => f === "trail_fare_due_credits"), ["trail_fare_due_credits", { most: 20 }], "refunds without an answer are sent again in the same run");
+    world({ trail_fare_due_releases: () => ok([]), trail_fare_unreleased: () => ok({ waiting: 0, since: null }), trail_fare_due_credits: () => FAILED });
+    assert.deepEqual([await runTrailFareReleaseTick(owners), getTrailFareReleaseStatus().consecutiveFailures], [null, 1], "a list of refunds that cannot be read is not taken for an empty one");
   });
 
   it("afterwards tells everybody who was missed, each about their own trip, and a failure there is not a failed release", async () => {
@@ -296,6 +299,7 @@ describe("the background release", () => {
       ["others_unpaid", "A shared Trail fare was not fully paid", /^You paid your share for Lisbon.*Your money has not been fully refunded\. Our support team has this on its list\.$/],
       ["hold_ended", "Your Trail hold has ended", /ended before it was charged\. You were not charged\./],
       ["share_ended", "A shared Trail fare can't go ahead", /yours won't be charged\. The hold may still be there\./],
+      ["ready", "You can pay your Trail fare now", /is on hold, and nothing stands in the way.*You won't be charged until you confirm it in your payments\.$/],
       ["time_over", "The time to pay a shared Trail fare is over", /yours won't be charged\. The hold may still be there\./],
       ["released", "Your Trail payment was cancelled", /was cancelled\. You were not charged for it\./]] as const) {
       const { done, stored, pushed, marked: told } = await run(say(news));

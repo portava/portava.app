@@ -12,7 +12,7 @@
  * not be stored, the process stopped in between, or the place ended in some other way.
  *
  * The sweep also tells payers what became of a shared fare without their doing (tellFareNews): they paid
- * and somebody else's share cannot follow, or their hold will not be charged.
+ * and somebody else's share cannot follow, their hold will not be charged, or it can be now and could not before.
  */
 import type { Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -97,6 +97,7 @@ const NEWS: Record<FareNews["news"], (trip: string) => { title: string; body: st
   hold_ended: (trip) => ({ title: "Your Trail hold has ended", body: `The hold for your fare on ${trip} ended before it was charged. You were not charged. Booking this now takes new fares.` }),
   share_ended: (trip) => ({ title: "A shared Trail fare can't go ahead", body: `Somebody else's share of a fare for ${trip} has ended, so yours won't be charged. The hold may still be there. You can release it in your payments.` }),
   released: (trip) => ({ title: "Your Trail payment was cancelled", body: `Your payment for ${trip} was cancelled. You were not charged for it. Paying for this now takes new fares.` }),
+  ready: (trip) => ({ title: "You can pay your Trail fare now", body: `Your share of a fare for ${trip} is on hold, and nothing stands in the way of paying it any more. You won't be charged until you confirm it in your payments.` }),
   time_over: (trip) => ({ title: "The time to pay a shared Trail fare is over", body: `Not everybody's share for ${trip} was paid in time, so yours won't be charged. The hold may still be there. You can release it in your payments.` }),
 };
 /** For the sweep. Each thing once for each payment: it is marked after the notice is stored, and a notice that is there already is not stored again. */
