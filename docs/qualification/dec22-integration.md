@@ -44,3 +44,11 @@ At `fe5d3851a`, the shared schema extractor resolves the four previously opaque 
 A PostgreSQL 17 run passed 181 tests with zero skips across booking decisions, refund reconciliation, dispute reconciliation and the single payout path. This included the price and currency tests from `fc8d4335f` and both rollout orders for the PR 827 payout path. The processor was simulated.
 
 The focus and timing suites passed 110 component tests in the ordinary renderer. Both compiler checks passed separately with compiler mode enabled. The API and mobile typechecks and all 13 census freshness checks passed. The timing runner now rejects an existing export with differing files. Neither real-device accessibility nor production latency was measured.
+
+## Interrupted deletions and alert recovery
+
+The release through `26a0c7908` includes the changes from `028639461`, `04bbd3b09`, `5b64193dd` and `c3ea92331`. The first database attempt was invalid because local deletion workers lacked the fixture passfile setting and competing tests held the shared test database. After forwarding the existing setting only to local erasure workers and serializing the suites, 641 PostgreSQL tests passed with zero skips across interrupted deletion, account recovery, alert cutover, postcard lifecycle and capture upload.
+
+The alert worker now follows the delivery history past a full page of interim attempts. The K3 test puts 51 pending records before a delivered result. Concurrent early claims keep one worker responsible. An accepted push can still be delivered twice if the worker dies before recording acceptance. A producer interrupted before storing its notice still needs caller recovery.
+
+The changed API suites passed 341 tests, with the remaining offline media SQL test passing separately under PGlite. After the pagination change the two notification suites passed 91 tests. Three mobile suites passed 121 tests. Both typechecks passed. The 153 schema, capability and deletion receipt tests passed separately on the release and the PR 827 rehearsal. These checks use synthetic data. Hosted storage behavior, real devices, the historical Layover cohort and live database convergence remain unverified.
