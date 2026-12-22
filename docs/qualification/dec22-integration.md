@@ -124,3 +124,11 @@ All four database jobs in [run 51034622941](https://github.com/portava/portava.a
 The [PostgreSQL 16 payment run on 33281c0fd](https://github.com/portava/portava.app/actions/runs/51036491004) passed its before, after and mixed worker checks. The separate local six-suite run on the proposed 4395 revision still needs investigation of V6. It passed alone and failed in the full run.
 
 For release `b570db444`, local notification checks passed 241 unit tests and database cases K1 through K4. K4 exercised the two-minute cutoff and the history of 201 failed rows before an accepted push. These checks used synthetic recipients and a local sink. An interrupted worker can still retry a safety alert if the provider accepted it before the worker could write the outcome. This follows decision G.
+
+## Booking attempts on the rehearsal branch
+
+The [booking attempt suite](../../artifacts/api-server/src/test/db/bookingCaptureOutcomeProposal.db.test.ts) integrates the synthetic cases from `0c978402a` with a case for a missing reference while provider cancellation is owed. The first clone demonstrates how a second attempt can be charged before the original provider confirms. The second clone combines the proposed opening rule with the existing capture rehearsal and exercises rollback. The third uses the opening rule alone. A passing reproduction on the first clone documents the outstanding problem in the earlier design.
+
+The [proposed trigger](../../artifacts/api-server/src/test/db/fixtures/bookingCaptureOutcomeProposal.sql) runs on insert only. Updates must still record money already captured, including legacy duplicates. These fixtures do not enable a hosted payment rule. Provider reconciliation, operator resolution, release ordering and a verified restore remain outstanding.
+
+The [CI inventory request for b570db444](https://github.com/portava/portava.app/actions/runs/51046318618/job/157618215670) again returned HTTP 403 naming `backups_read`. The migration job reported a release hold and no pending file applied. Do not treat a successful disposable replay as proof of a hosted restore.
