@@ -663,11 +663,11 @@ if (previousRoot) {
       const bad = r.error !== null || !d ? ["decision error"] : [
         ...(r.reproducedStoredHash ? [] : ["input hash"]),
         ...(d.result.verdict !== stored.verdict ? ["verdict"] : []),
-        ...(Date.parse(d.result.hardReturnTime) !== Date.parse(stored.hard_return_time) ? ["hard return"] : []),
+        ...(instantMicros(d.result.hardReturnTime) !== instantMicros(stored.hard_return_time) ? ["hard return"] : []),
         ...(d.result.usableMinutes !== stored.usable_minutes ? ["usable minutes"] : []),
         ...(d.result.totalBufferMin !== stored.total_buffer_min ? ["total buffer"] : []),
-        ...(stored.rules_applied && d.rulesApplied.join("|") !== [...stored.rules_applied].join("|") ? ["rules"] : []),
-        ...(d.reasonCodes.join("|") !== (stored.reason_codes ?? []).join("|") ? ["reason codes"] : []),
+        ...(JSON.stringify(d.rulesApplied) !== JSON.stringify(stored.rules_applied) ? ["rules"] : []),
+        ...(JSON.stringify(d.reasonCodes) !== JSON.stringify(stored.reason_codes) ? ["reason codes"] : []),
       ];
       if (bad.length) selfCheck.push(`${rowHandle(r.rowKey)} (${run.engineVersion}): ${bad.join(", ")}`);
     }

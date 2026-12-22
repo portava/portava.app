@@ -47,7 +47,7 @@ import * as currentFeasibility from "../services/airport/LayoverFeasibility.js";
 import * as currentLedger from "../services/airport/layoverLedger.js";
 import * as currentSafety from "../services/airport/LayoverSafetyEngine.js";
 import { REPLAY_COMPARED_COLUMNS, replayStoredComputations } from "../services/airport/layoverReplay.js";
-import { adaptedReplay, legacyEngine } from "../services/layover/replay/layoverLegacyReplayAdapter.js";
+import { adaptedReplay, legacyEngine, strictNativeReplay } from "../services/layover/replay/layoverLegacyReplayAdapter.js";
 import { engineSource, sourcesOnDisk } from "../services/layover/replay/layoverEngineSource.js";
 import { HISTORICAL_ENGINES, ruleSetsOf, treatmentOf } from "../services/layover/replay/layoverHistoricalEngines.js";
 import { certifiedComputationRowFor } from "../services/layover/LayoverDecisionStore.js";
@@ -173,6 +173,14 @@ describe("collectStoredCohort — the whole cohort or a refusal, never a partial
     assert.ok(instantMicros("2026-10-01 02:20:00.000001+00")! > instantMicros("2026-10-01T02:20:00Z")!);
     assert.equal(instantMicros("2026-10-01T10:20:00+08:00"), instantMicros("2026-10-01T02:20:00.000000Z"));
     assert.equal(instantMicros("yesterday"), null);
+  });
+  it("rejects normalized calendar overflow while accepting a real leap day across an offset", () => {
+    for (const text of ["2026-02-29T00:00:00Z", "2026-04-31T01:00:00+03:00", "2026-02-28T24:00:00Z"]) {
+      assert.equal(instantMicros(text), null, text);
+    }
+    const leap = instantMicros("2024-02-29 23:59:59.000001-02");
+    assert.ok(leap !== null);
+    assert.equal(leap, instantMicros("2024-03-01T01:59:59.000001Z"));
   });
   it("an empty scope, a fully filtered scope and an empty session filter are refused, not passed", async () => {
     refusedWith(await collect(store({ rows: [] }).db), "empty_cohort");
@@ -1056,7 +1064,7 @@ export const replayStoredComputations = (rows: any[]) => {
 
   describe("the compatibility adapter and the engine register", () => {
     const adapter = legacyEngine(currentSafety, currentFeasibility, currentLedger)!;
-    const both = (rows: readonly unknown[]) => [adaptedReplay(adapter, rows as never), replayStoredComputations(rows as never)] as const;
+    const both = (rows: readonly unknown[]) => [adaptedReplay(adapter, rows as never), strictNativeReplay(rows as never, replayStoredComputations(rows as never))] as const;
 
     it("agrees with native replay on every synthetic decision", () => {
       const [adapted, native] = both([...ROWS, ...DST]);
@@ -1085,11 +1093,48 @@ export const replayStoredComputations = (rows: any[]) => {
       incomplete.push({ ...r, engine_version: V1[0] }, { ...r, feasibility_version: V1[1] }, { ...r, rules_applied: null }, { ...r, reason_codes: null }, { ...r, snapshot_id: null });
       const [adapted, native] = both(incomplete);
       assert.deepEqual(adapted, native);
-      assert.equal(adapted.matched, 2, "only the two columns a row may lack: snapshot_id and rules_applied");
+      assert.equal(adapted.matched, 1, "only snapshot_id is optional for direct replay");
       const inputsOf = structuredClone(r);
       adaptedReplay(adapter, [r] as never);
       assert.deepEqual(r, inputsOf, "the stored row is not written to");
     });
+
+    function rejectColumn(row: CohortRow, field: string) {
+      assert.ok(verifyFrozenCohort(frozenOf([row])).some(p => p.includes(field)), field);
+      for (const summary of both([row])) {
+        assert.equal(summary.matched, 0);
+        assert.equal(summary.mismatched, 1);
+        assert.equal(summary.mismatchRate, 1);
+        assert.ok(summary.results[0]!.mismatchedFields.includes(field));
+      }
+      assert.equal(replayCohort([row], null).summary.matched, 0);
+    }
+
+    it("requires complete, unique rule evidence even when the version matches", () => {
+      const r = two[0]!;
+      for (const rules_applied of [null, [], [" "], [1], [...r.rules_applied!, r.rules_applied![0]]]) {
+        rejectColumn({ ...r, rules_applied } as CohortRow, "rules_applied");
+      }
+    });
+
+    it("rejects collapsed reason codes and malformed elements", () => {
+      const r = ROWS.find(x => x.reason_codes!.length > 1)!;
+      for (const reason_codes of [[r.reason_codes!.join("|")], [null], [""]]) {
+        rejectColumn({ ...r, reason_codes } as CohortRow, "reason_codes");
+      }
+      for (const summary of both([{ ...r, reason_codes: [...r.reason_codes!].reverse() }])) assert.equal(summary.matched, 0);
+    });
+
+    for (const field of ["computed_at", "cutoff_at", "hard_return_time"] as const) {
+      it("compares " + field + " to the microsecond while accepting equivalent offsets", () => {
+        const r = two[0]!;
+        const prefix = new Date(r[field]!).toISOString().slice(0, -1);
+        rejectColumn({ ...r, [field]: prefix + "001Z" }, field);
+        const valid = { ...r, [field]: prefix + "000+00:00" };
+        assert.deepEqual(verifyFrozenCohort(frozenOf([valid])), []);
+        for (const summary of both([valid])) assert.equal(summary.matched, 1);
+      });
+    }
 
     it("does not adapt a tree that lacks a part", () => {
       assert.equal(legacyEngine(currentSafety, currentFeasibility, null), null);
