@@ -24,12 +24,13 @@
 -- run it again.
 BEGIN;
 SET LOCAL lock_timeout='10s';
-LOCK TABLE public.rab_material_changes,public.rab_material_change_steps IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.rab_material_changes,public.rab_material_change_steps,public.rab_material_change_no_show_notes IN ACCESS EXCLUSIVE MODE;
 DO $guard$
 BEGIN
  IF to_regclass('public.rab_material_change_payment_state') IS NOT NULL THEN RAISE EXCEPTION 'material_change_rollback_refused'
    USING DETAIL='The Finance link is installed. Roll it back first.'; END IF;
  IF EXISTS (SELECT FROM public.rab_material_changes) OR EXISTS (SELECT FROM public.rab_material_change_steps)
+    OR EXISTS (SELECT FROM public.rab_material_change_no_show_notes)
  THEN RAISE EXCEPTION 'material_change_rollback_refused'
    USING DETAIL='Recorded changes exist. They are the basis of refunds and of cancellation causes.'; END IF;
 END $guard$;
@@ -48,7 +49,8 @@ DROP FUNCTION public.rab_material_change_start_gate();
 DROP FUNCTION public.rab_material_change_start_block(uuid);
 DROP TRIGGER zz_rab_material_change_on_cancel ON public.rent_buddy_bookings;
 DROP FUNCTION public.rab_material_change_on_cancel();
-DROP FUNCTION public.rab_material_change_cancellation_check(uuid,uuid,integer);
+DROP FUNCTION public.rab_material_change_cancellation_check(uuid,uuid,integer,boolean);
+DROP FUNCTION public.rab_material_change_kept_basis(uuid,timestamptz);
 DROP FUNCTION public.rab_material_change_reserved_refusal(uuid,bigint);
 DROP VIEW public.rab_material_change_price_state;
 DROP VIEW public.rab_material_change_refund_basis;
@@ -59,6 +61,7 @@ DROP FUNCTION public.rab_material_change_price_in_force(uuid);
 DROP FUNCTION public.rab_material_change_close(uuid,text,uuid);
 DROP FUNCTION public.rab_material_change_state(uuid);
 DROP FUNCTION public.rab_material_change_delivery(text,timestamptz,timestamptz);
+DROP TABLE public.rab_material_change_no_show_notes;
 DROP TABLE public.rab_material_change_steps;
 DROP TABLE public.rab_material_changes;
 DROP FUNCTION public.rab_material_change_fixed();

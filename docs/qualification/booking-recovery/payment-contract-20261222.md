@@ -17,3 +17,13 @@ The proposed worker pages through attempts that must end and checks the current 
 Confirmation compares the open payment with the current in-app mode, service amount and currency. It uses the latest accepted revision when available. A submitted or captured payment stays in reconciliation. An obsolete open intent must be cancelled before the payer gets a definitive refusal. If the provider cannot confirm cancellation, the response says the earlier payment is still being checked.
 
 The proposed database guard also covers rebookings whose price is held only in the booking total. A price or mode change marks old attempts for cancellation, including those waiting on bank approval. The proposed rollback refuses while these attempts can still be collected. A payment with an earlier payout cannot serve as a replacement basis. These database protections and the cleanup adapter still need hosted verification. A booking read alone cannot serialize a concurrent booking change with capture.
+
+## Cancellation after an imposed change
+
+The booking proposal through a59ca8d9e preserves the full refund basis when a Buddy or the platform imposes terms on a traveler’s request and then withdraws them. The protection lasts until service starts or the traveler accepts later terms. A new cancellation record points to the original decision. Expiry at the exact start counts as service not yet begun.
+
+A price-only step can supply a missing start time. Once the start is known, a reschedule requires a change to other terms. Each step keeps its effective start. The reply deadline may move earlier but cannot move later. A change to the booking’s local date or time invalidates prior start evidence for the old schedule.
+
+When the local schedule leaves the start uncertain, the proposal returns `review_required` before cancellation unless the screen has already explained the review. A person must decide the outcome before money moves. The app must avoid promising a refund in this case. A no-show during that interval creates a separate service-only record for review. The public report does not contain the private review note.
+
+The booking and rollback fixtures in `src/test/db/fixtures` are for disposable CI databases. The combined policy tests cover refusal of stale answers, shortened deadlines, the refund basis, private notes, and rollback with existing decisions. Confirm the route, traveler screens and Finance decision together before enabling this behavior.
