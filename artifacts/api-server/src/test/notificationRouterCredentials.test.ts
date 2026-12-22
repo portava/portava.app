@@ -1685,7 +1685,7 @@ describe("NotificationRouter — review of fce629af8: calls, a wait that is too 
     for (const upgradeResult of ["lost", "unknown"] as const) {
       claimsAtRequest.length = 0;
       const waiting = await routed(SAFE, okFetch, { upgradeResult });
-      assert.equal(waiting.upgradedClaims.length, 1);
+      assert.equal(waiting.upgradedClaims.length, upgradeResult === "unknown" ? 3 : 1); // review of 2026-12-22, N3: a write with no answer is made again (three in all) before the alert is left to the worker
       assert.deepEqual(claimsAtRequest, [], "do not send without confirmed ownership");
       assert.deepEqual(waiting.endedClaims, [], "leave the claim for the recovery worker");
       assert.deepEqual(waiting.retryQueueInserts, [], "do not start a competing retry");

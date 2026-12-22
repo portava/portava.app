@@ -28,6 +28,7 @@
  *       lose-reply   let the request finish, then fail as a dropped reply
  *       die-before   say { at: point } and SIGKILL before the request
  *       die-after    let the request finish, say { at: point } and SIGKILL
+ *       fail500      answer the request with HTTP 500 without sending it; the process goes on
  *   { release: point }
  * Points: guarded-store, plain-store, claim, retire, preferences, receipt, push, started, upgraded, turned, claim-end,
  * pending-read, retry-claim, receipts (the provider's receipts endpoint; "receipt" is the inbox's dismissal).
@@ -68,7 +69,7 @@ interface Config {
   /** The entry's clock, so that a retry queued a moment ago is due. */
   now?: string;
 }
-type Mode = "hold" | "lose-reply" | "die-before" | "die-after";
+type Mode = "hold" | "lose-reply" | "die-before" | "die-after" | "fail500";
 
 const cfg = JSON.parse(process.argv[2] ?? "null") as Config;
 function localOrigin(value: string): boolean {
@@ -98,6 +99,8 @@ async function steered(point: string | null, send: () => Promise<Response>): Pro
     await released;
     return send();
   }
+  // The database refuses this one request (HTTP 500); the process goes on.
+  if (mode === "fail500") { await say({ at: point }); return new Response(JSON.stringify({ code: "XX000", message: "synthetic failure", details: null, hint: null }), { status: 500, headers: { "content-type": "application/json" } }); }
   if (mode === "die-before") {
     await say({ at: point });
     process.kill(process.pid, "SIGKILL");
@@ -127,6 +130,9 @@ function pointOf(method: string, path: string, body: string, search = ""): strin
   // The early claim becomes the started claim proper, just before the provider is asked (claim first, review repair 1).
   if (method === "PATCH" && path === "/push_retry_queue" && body.includes('"asked":true') && body.includes('"firstDispatch":true') && !body.includes('"status"')) return "upgraded";
   if (method === "DELETE" && path === "/push_retry_queue") return "claim-end";
+  // The retry of a postponed push stored as a row of its own, and the read of the device registry (review of 2026-12-22, N2).
+  if (method === "POST" && path === "/push_retry_queue") return "deferred-store";
+  if (method === "GET" && path === "/notification_devices") return "devices";
   if (method === "GET" && path === "/notification_preferences") return "preferences";
   if (method === "PATCH" && path === "/notifications" && body.includes("dismissed_at")) return "receipt";
   return null;

@@ -406,3 +406,19 @@ describe("repair 8: a drain is not empty while an alarm for a lost safety push i
     assert.equal((await drain([older as WorkerBacklog])).ended, "emptied");
   });
 });
+
+describe("review of 2026-12-22, N2: an interim push record is told apart from an outcome", () => {
+  it("pending and the three postponed-push records are interim; every final record is an outcome", async () => {
+    const { pushAttemptIsInterim, EARLY_CLAIM_RECHECK_SECONDS, UPGRADE_CLAIM_TRIES } = await import("../lib/pushRetryQueue.js");
+    const { CATEGORY_FLAG_UNREADABLE } = await import("../services/notifications/NotificationRouter.js");
+    assert.equal(pushAttemptIsInterim("pending", "transient failure \u2014 retry requested"), true);
+    assert.equal(pushAttemptIsInterim("suppressed", `${CATEGORY_FLAG_UNREADABLE}; queued for retry`), true);
+    assert.equal(pushAttemptIsInterim("suppressed", "push switch unreadable; queued for retry"), true);
+    assert.equal(pushAttemptIsInterim("failed", "push_tokens_unreadable"), true);
+    for (const [status, reason] of [["sent", null], ["failed", "HTTP 403"], ["failed", "queued too long ago to be worth sending"], ["suppressed", "push_disabled"], ["accepted_unconfirmed", null], ["failed", null]] as const) {
+      assert.equal(pushAttemptIsInterim(status, reason), false, `${status} ${reason}`);
+    }
+    // The wait for a notice that is not there yet is the stale-claim time; the renewal is tried more than once.
+    assert.deepEqual([EARLY_CLAIM_RECHECK_SECONDS, UPGRADE_CLAIM_TRIES >= 2], [120, true]);
+  });
+});

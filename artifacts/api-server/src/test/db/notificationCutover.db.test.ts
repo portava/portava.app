@@ -65,7 +65,7 @@ const SECRET = randomBytes(24).toString("hex");
 // safety-alert one, which no preference or quiet hour can change.
 const EVENT = "trip.report_confirmed_review";
 
-type Mode = "hold" | "lose-reply" | "die-before" | "die-after";
+type Mode = "hold" | "lose-reply" | "die-before" | "die-after" | "fail500";
 interface Worker {
   label: string;
   url: string;
@@ -1382,14 +1382,124 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual(claimRows(c.contact.id).map((r) => r.status), ["sent"]);
     t.diagnostic("a second worker killed between the provider's acceptance and the record: the contact's device is sent the alert twice (owner decision G)");
 
-    // 3. Killed between the claim and the notice: no notice exists, so there is nothing to send, and the claim is removed, not left for ever.
+    // 3. Killed between the claim and the notice: no notice exists, so there is nothing to send. The claim waits while the
+    // alert could still be useful (a slow store may yet finish: case K3, step 7) and is removed once that time is over.
     const never = person("k2_no_notice");
     await dies("first-k2_no_notice", "started", "die-after", "trusted-circle", { travellerId: traveller.id, contactId: never.id, sessionId: randomUUID() });
     assert.deepEqual([stored(never.id), claimRows(never.id).map((r) => [r.status, r.early])], [0, [["processing", "true"]]]);
     await everyone(Date.now() + 121_000);
-    assert.equal(received(never), 0);
-    assert.deepEqual([claimRows(never.id), stored(never.id), attempts(never.id)], [[], 0, []], "the claim is removed; no notice, no attempt and no alarm record this alert");
+    assert.deepEqual([received(never), claimRows(never.id).map((r) => [r.status, r.early, r.attempt_count])], [0, [["queued", "true", 1]]], "kept, with no attempt counted");
+    await everyone(Date.now() + 31 * 60_000);
+    assert.deepEqual([received(never), claimRows(never.id), stored(never.id), attempts(never.id)], [0, [], 0, []], "past the alert's lifetime the claim is removed; no notice, no attempt and no alarm record this alert");
     t.diagnostic("a server killed between the claim and the notice: the alert exists nowhere afterwards; only the producer's caller, which got no answer, can know");
+  });
+
+  // Review of 2026-12-22 (N1 to N5, N7): the cases repair 1 was written for, with TWO claims for one notice and with the writes around the claim failing.
+  it("K3 two claims for one alert do not remove each other; a postponed alert whose retry was not stored, a lost renewal reply, a spare claim after delivery and a slow store all end with the alert delivered once", async (t) => {
+    const claims = (id: string) => rows<{ status: string; early: string | null; asked: string | null }>(
+      `SELECT status, payload->>'early' AS early, payload->>'asked' AS asked FROM public.push_retry_queue WHERE user_id='${id}' ORDER BY created_at`);
+    const attempts = (id: string) => rows<{ status: string; error_message: string | null; lost: string | null }>(
+      `SELECT status, error_message, metadata->>'operationalFailure' AS lost FROM public.notification_delivery_attempts WHERE user_id='${id}' AND channel='push' ORDER BY created_at`);
+    const got = (c: { tokens: string[] }) => sunk().filter((r) => c.tokens.includes(r.to)).length;
+    const state = (c: { id: string; tokens: string[] }) => JSON.stringify({ notices: stored(c.id), pushes: got(c), claims: claims(c.id), attempts: attempts(c.id) });
+    const pass = (ms: number, ws = [G1, G2]) => Promise.all(ws.map((w) => control(w, "retry", { now: new Date(ms).toISOString() })));
+    const circle = (contact: string) => (w: Worker) => control(w, "trusted-circle", { travellerId: seedUser("k3_traveller"), contactId: contact, sessionId: randomUUID() });
+    const safe = (user: string) => ({ ...notice(user), category: "safe_return", eventType: "safe_return.missed", sourceType: "safe_return_session", priority: "urgent" });
+    const victim = async (label: string, arms: Array<[string, Mode]>, last: string, run: (w: Worker) => Promise<unknown>) => {
+      const v = await startWorker(`k3-${label}`);
+      for (const [point, mode] of arms) v.arm(point, mode);
+      void run(v).catch(() => {});
+      await v.reached(last); await v.exited;
+    };
+
+    // 1. N1. The reply to the first claim is lost, so the dispatch stores a second one; the server dies before the provider is asked.
+    // Both claims go stale together and two workers look at them at once. Before the repair each gave way to the other: 8 of 8 lost.
+    for (let k = 0; k < 3; k++) {
+      const c = person("k3_two");
+      await victim("two", [["started", "lose-reply"], ["upgraded", "die-before"]], "upgraded", circle(c.id));
+      assert.deepEqual([stored(c.id), got(c), claims(c.id).map((r) => [r.status, r.early])], [1, 0, [["processing", "true"], ["processing", "true"]]], state(c));
+      await pass(Date.now() + 125_000);
+      assert.equal(got(c), 1, `delivered once: ${state(c)}`);
+      await pass(Date.now() + 300_000);
+      assert.deepEqual([got(c), claims(c.id), attempts(c.id).map((a) => a.status)], [1, [], ["sent"]], state(c));
+    }
+
+    // 2. N1, one stop only. /send and the same server's recovery pass each hold a claim; the recovery pass has started the handoff; the server dies.
+    for (let k = 0; k < 3; k++) {
+      const c = person("k3_send");
+      const v = await startWorker("k3-send");
+      v.arm("claim", "hold");
+      void send(v, safe(c.id)).catch(() => {});
+      await v.reached("claim");
+      v.arm("claim", "die-after");
+      void control(v, "recover").catch(() => {});
+      await v.exited;
+      assert.equal(claims(c.id).filter((r) => r.early === "true").length, 2, state(c));
+      await pass(Date.now() + 125_000);
+      await control(G1, "recover");
+      await pass(Date.now() + 300_000);
+      assert.deepEqual([got(c), claims(c.id)], [1, []], `delivered once: ${state(c)}`);
+    }
+
+    // 3. N1 through the Need Help route: the notice's store reply is lost, the route reads it back and routes it under a second claim; the server dies.
+    {
+      const host = person("k3_host"), asker = seedUser("k3_asker"), trip = randomUUID();
+      exec(`INSERT INTO public.trips(id, owner_id, title, destination_city) VALUES ('${trip}', '${host.id}', 'Synthetic trip', 'Lisbon');
+            INSERT INTO public.trip_members(trip_id, user_id, role, status) VALUES ('${trip}', '${asker}', 'member', 'accepted');`);
+      const v = await startWorker("k3-need-help");
+      v.arm("guarded-store", "lose-reply"); v.arm("upgraded", "die-before");
+      const answer = await fetch(`${v.url}/api/circle/contexts/trip/${trip}/need-help`, { method: "POST", headers: { authorization: `Bearer ${signIn(asker, "phone")}`, "content-type": "application/json" }, body: "{}" });
+      assert.equal(answer.status, 200, "the person who asked is told their host is being alerted");
+      await v.reached("upgraded"); await v.exited;
+      assert.deepEqual([stored(host.id), got(host)], [1, 0], state(host));
+      await pass(Date.now() + 125_000);
+      await pass(Date.now() + 300_000);
+      assert.deepEqual([got(host), claims(host.id)], [1, []], `the host is alerted, once: ${state(host)}`);
+    }
+
+    // 4. N2. The device registry cannot be read, so the push is postponed: its interim record is written, and the retry is not stored.
+    const refused = person("k3_refused"); // 4a. the retry write is refused; nobody dies
+    G2.arm("devices", "fail500"); G2.arm("deferred-store", "fail500");
+    await circle(refused.id)(G2); await G2.reached("deferred-store");
+    const killed = person("k3_killed"); // 4b. the server dies between the record and the retry
+    await victim("killed", [["devices", "fail500"], ["deferred-store", "die-before"]], "deferred-store", circle(killed.id));
+    for (const c of [refused, killed]) assert.deepEqual([got(c), claims(c.id).map((r) => r.early), attempts(c.id).map((a) => a.error_message)], [0, ["true"], ["push_tokens_unreadable"]], state(c));
+    await pass(Date.now() + 125_000);
+    await pass(Date.now() + 300_000);
+    for (const c of [refused, killed]) {
+      assert.deepEqual([got(c), claims(c.id)], [1, []], `the claim that was left carries the alert out: ${state(c)}`);
+      assert.deepEqual(attempts(c.id).map((a) => a.status), ["failed", "sent"], "the interim record stays as written; the delivery has its own");
+    }
+
+    // 5. N3. One lost reply to the write that turns the claim into the started claim: the server repeats the write and sends at once, not two minutes later.
+    const renewed = person("k3_renewal");
+    G1.arm("upgraded", "lose-reply");
+    await circle(renewed.id)(G1); await G1.reached("upgraded");
+    await until("the alert to be delivered by the server itself", () => got(renewed) === 1 && attempts(renewed.id).length === 1 && claims(renewed.id).length === 0);
+    assert.deepEqual(sunk().filter((r) => renewed.tokens.includes(r.to)).map((r) => r.worker), [G1.label], "no retry pass was run");
+
+    // 6. N5. A spare claim (its reply was lost) of an alert that WAS delivered, first looked at after the alert's lifetime: no failure record, no second send.
+    const spare = person("k3_spare");
+    G2.arm("started", "lose-reply");
+    await circle(spare.id)(G2);
+    await until("the alert to be delivered", () => got(spare) === 1 && attempts(spare.id).length === 1);
+    assert.deepEqual(claims(spare.id).map((r) => r.early), ["true"], "the spare claim nobody holds");
+    await pass(Date.now() + 31 * 60_000);
+    assert.deepEqual([got(spare), claims(spare.id), attempts(spare.id)], [1, [], [{ status: "sent", error_message: null, lost: null }]], `the delivered alert is not recorded as lost: ${state(spare)}`);
+
+    // 7. N4. The store of the notice outlasts the stale-claim time. The worker keeps the claim, and sends once the notice is there.
+    const slow = person("k3_slow");
+    G2.arm("guarded-store", "hold");
+    const storing = circle(slow.id)(G2);
+    await G2.reached("guarded-store");
+    const T = Date.now();
+    await pass(T + 121_000, [G1]);
+    assert.deepEqual([stored(slow.id), claims(slow.id).map((r) => [r.status, r.early])], [0, [["queued", "true"]]], "no notice yet: the claim waits, it is not removed");
+    G2.release("guarded-store"); await storing;
+    assert.deepEqual([stored(slow.id), got(slow)], [1, 0], "the server found its claim taken and leaves the push to the worker");
+    await pass(T + 242_000, [G1]);
+    assert.deepEqual([got(slow), claims(slow.id), attempts(slow.id).map((a) => a.status)], [1, [], ["sent"]], state(slow));
+    t.diagnostic("a notice stored after its claim went stale is pushed by the worker at its next look, up to two minutes later");
   });
 
   it("T1 the provider is told what is left of the lifetime: thirty minutes for a new Safe Return alert, and at a retry ten minutes on what is left of the same thirty", async () => {

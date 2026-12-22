@@ -502,8 +502,8 @@ Limits that remain after these repairs:
 - The receipt and owed-alarm reads have no index of their own. None was added
   because that needs a migration number.
 - A server killed between the early claim and the notice leaves nothing: the
-  claim is removed two minutes later, and only the producer's caller, which got
-  no answer, can know (K2, step 3).
+  claim is removed once the alert's lifetime is over (see N4 below), and only
+  the producer's caller, which got no answer, can know (K2, step 3).
 - A second worker killed between the provider's acceptance and the record sends
   a safety alert a second time (K2, step 2c; decision G accepts it).
 - `ttl` is advice to the provider. Whether a phone drops an expired push is a
@@ -523,6 +523,33 @@ pass's own read of due rows; `notificationWorkerOnly.test.ts` and database
 case B2 expect `alarmsOwed` in `left`; the suite's sink answers the
 receipts endpoint, and a test process without a stand-in never asks the
 provider for receipts.
+
+### Changed after the review of 2026-12-22 (N1 to N7, claim first)
+
+Base: release `907bc8da0`. Branch `claude/rc-notification-repairs-r3`. No
+migration. All of it is in how a worker treats an early claim it finds
+(`PushRetryQueue.resumeEarlyClaim`) and in the write that renews the claim.
+
+| # | What the review found | What changed | Tests |
+| --- | --- | --- | --- |
+| N1 (high) | Two early claims for one notice each gave way to the other. Both were removed, nothing was sent and no alarm was raised. One stopped server is enough: a lost reply to the first claim, `/send` together with the recovery pass, or the Need Help route's read-back each leave two | A claim gives way only to a row that is not an early claim (a retry or a started claim), or to the one early claim with the lowest id. Exactly one of two carries the alert out | Database case K3, steps 1 to 3. Step 1 loses the alert on the unrepaired code |
+| N2 (medium) | The record written when a push is postponed (a failed read) was taken for an outcome. If the retry was then not stored, the last claim was thrown away | Only a final record ends the claim. `pending`, "…; queued for retry" and `push_tokens_unreadable` are interim (`pushAttemptIsInterim`). The delivery then has a record of its own beside the interim one | K3, step 4 (retry refused; server killed); unit |
+| N3 (medium) | One lost reply to the renewal left a healthy server waiting two minutes for the worker | The renewal is made up to three times. It changes the row only while this dispatch holds it, so repeating it is safe | K3, step 5; `notificationRouterCredentials.test.ts` now expects three writes when none is answered |
+| N4 (low) | A notice stored more than two minutes after its claim was never pushed: the worker had deleted the claim, and the server took "claim gone" for "a worker has it" | A claim whose notice is not there waits in the queue, with no attempt counted, and is looked at every two minutes until the alert's lifetime is over; then it is removed. The server's "a worker has it" is now true | K3, step 7; K2, step 3 |
+| N5 (low) | The lifetime was checked before the outcome, so a delivered alert whose spare claim was found late was recorded as lost | The outcome is asked first | K3, step 6 |
+| N6 (low) | The reconciliation report (4387, 4400) cannot see early claims | Not changed here: it needs a migration, which is Codex's | None |
+| N7 (low) | No test covered two claims | K3 | |
+
+What this costs, and what stays open:
+
+- A claim whose notice was never stored now holds a drain open until the
+  alert's lifetime ends (15 or 30 minutes), not two minutes.
+- After N2 a postponed alert can have two attempt rows: the interim one as it
+  was written, and the delivery.
+- The Need Help read-back still stores a second claim instead of carrying the
+  first; with N1 repaired the spare one is removed without a send.
+- Steps 2 to 7 of K3 follow the reviewer's reproductions; only step 1 was run
+  against the unrepaired code here.
 
 ### Where the alarm is logged
 
