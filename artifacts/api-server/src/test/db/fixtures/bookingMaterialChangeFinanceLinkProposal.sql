@@ -1,0 +1,68 @@
+-- PROPOSAL for review. Not a migration: no number, not in the migration directory, loaded only into a
+-- disposable bookingOwnerWorld by bookingMaterialChangePolicy.db.test.ts.
+--
+-- The link from the agreed prices (bookingMaterialChangeProposal.sql) to what Finance says about their
+-- payment. It is installed after Finance's own change, because it reads Finance's answer:
+--   public.rab_finance_obligation(p_booking uuid) RETURNS jsonb, or null when there is no answer, with
+--   change         the booking-side decision that set the price last (rab_material_changes.id)
+--   service_minor  what is still to pay of the service price; 0 when nothing is
+--   refund_minor   what goes back
+--   held           a reason, when Finance cannot answer yet
+-- It stores nothing and works out no amount. Finance owns what is outstanding; taking the money is the
+-- capture owner's. This file only repeats Finance's answer next to the agreed price, and refuses the
+-- start of a service while that answer leaves a payment open (owner, 2026-12-22).
+--
+-- The payment status of a price decision, derived:
+--   superseded  a later decision set another price
+--   cancelled   the booking is cancelled, by whomever: nothing more is asked for it
+--   pending     Finance: something is outstanding
+--   refund_due  Finance: nothing is outstanding and money goes back
+--   settled     Finance: nothing is outstanding and nothing goes back
+--   unknown     Finance has no answer, holds it, or answered for another decision than the last one
+DO $requires$
+BEGIN
+ IF to_regclass('public.rab_material_changes') IS NULL OR to_regprocedure('public.rab_material_change_start_block(uuid)') IS NULL
+    OR to_regprocedure('public.rab_finance_obligation(uuid)') IS NULL THEN
+  RAISE EXCEPTION 'material_change_finance_link_requires' USING DETAIL='Install the agreed-price records and Finance''s rab_finance_obligation(uuid) first.';
+ END IF;
+END $requires$;
+
+CREATE VIEW public.rab_material_change_payment_state WITH (security_invoker=true) AS
+ SELECT c.id AS change_id,c.seq,c.booking_id,c.revised_minor,
+   CASE WHEN nx.id IS NOT NULL THEN 'superseded'
+        WHEN b.status::text LIKE 'cancelled%' THEN 'cancelled'
+        WHEN f.answer IS NULL OR f.answer->>'held' IS NOT NULL OR (f.answer->>'change')::uuid IS DISTINCT FROM c.id THEN 'unknown'
+        WHEN coalesce((f.answer->>'service_minor')::bigint,0)>0 THEN 'pending'
+        WHEN coalesce((f.answer->>'refund_minor')::bigint,0)>0 THEN 'refund_due' ELSE 'settled' END AS payment_status,
+   -- Finance's own figures and reference, repeated as they came, for the decision that set the price last.
+   CASE WHEN nx.id IS NULL AND (f.answer->>'change')::uuid=c.id THEN (f.answer->>'service_minor')::bigint END AS finance_outstanding_minor,
+   CASE WHEN nx.id IS NULL AND (f.answer->>'change')::uuid=c.id THEN (f.answer->>'refund_minor')::bigint END AS finance_refund_minor,
+   CASE WHEN nx.id IS NULL THEN f.answer->>'obligation' END AS finance_obligation,
+   CASE WHEN nx.id IS NULL THEN f.answer->>'held' END AS finance_held
+ FROM public.rab_material_changes c
+ JOIN public.rent_buddy_bookings b ON b.id=c.booking_id
+ LEFT JOIN LATERAL (SELECT m.id FROM public.rab_material_changes m WHERE m.booking_id=c.booking_id AND m.outcome IN ('accepted','applied')
+    AND m.revised_minor<>m.original_minor AND m.seq>c.seq ORDER BY m.seq LIMIT 1) nx ON true
+ LEFT JOIN LATERAL (SELECT public.rab_finance_obligation(c.booking_id) AS answer WHERE nx.id IS NULL) f ON true
+ WHERE c.outcome IN ('accepted','applied') AND c.revised_minor<>c.original_minor;
+REVOKE ALL ON public.rab_material_change_payment_state FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT ON public.rab_material_change_payment_state TO service_role;
+
+-- Why a service cannot start, or empty. As before: a change waits for its answer. Added: the traveller
+-- accepted a higher price, and Finance's answer for the last price decision says that something is
+-- outstanding (payment_unresolved), or there is no usable answer (finance_answer_required). Finance
+-- is asked only for a booking with an accepted higher price; without one no further payment can
+-- follow from these records, and a booking with no record is never asked about.
+CREATE OR REPLACE FUNCTION public.rab_material_change_start_block(p_booking uuid) RETURNS text
+ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $block$
+DECLARE last uuid; f jsonb;
+BEGIN
+ IF EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome='open') THEN RETURN 'reconfirmation_open'; END IF;
+ IF NOT EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome='accepted' AND m.revised_minor>m.original_minor) THEN RETURN NULL; END IF;
+ SELECT m.id INTO last FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome IN ('accepted','applied')
+   AND m.revised_minor<>m.original_minor ORDER BY m.seq DESC LIMIT 1;
+ f:=public.rab_finance_obligation(p_booking);
+ IF f IS NULL OR f->>'held' IS NOT NULL OR (f->>'change')::uuid IS DISTINCT FROM last OR f->>'service_minor' IS NULL THEN RETURN 'finance_answer_required'; END IF;
+ IF (f->>'service_minor')::bigint>0 THEN RETURN 'payment_unresolved'; END IF;
+ RETURN NULL;
+END $block$;

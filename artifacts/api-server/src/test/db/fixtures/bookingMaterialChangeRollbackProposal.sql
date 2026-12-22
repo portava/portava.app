@@ -7,16 +7,21 @@
 --
 -- It touches no booking, payment, refund, journal or report row, and it restores no booking that a
 -- declined or expired change cancelled. Pause the expiry sweep before running it. With it the rule
--- that a service cannot start while an answer or a payment is open goes too.
+-- that a service cannot start while a change is open goes too.
+--
+-- Order: roll back bookingMaterialChangeFinanceLinkProposal.sql first where it is installed. This
+-- file refuses while that link's view exists.
 --
 -- It is its own transaction, so a refusal stops everything also when the file is fed to plain psql.
 -- It waits at most ten seconds for its locks. A lock timeout or a deadlock means nothing was changed:
 -- run it again.
 BEGIN;
 SET LOCAL lock_timeout='10s';
-LOCK TABLE public.rab_material_changes,public.rab_material_change_steps,public.rab_material_change_payments IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.rab_material_changes,public.rab_material_change_steps IN ACCESS EXCLUSIVE MODE;
 DO $guard$
 BEGIN
+ IF to_regclass('public.rab_material_change_payment_state') IS NOT NULL THEN RAISE EXCEPTION 'material_change_rollback_refused'
+   USING DETAIL='The Finance link is installed. Roll it back first.'; END IF;
  IF EXISTS (SELECT FROM public.rab_material_changes) OR EXISTS (SELECT FROM public.rab_material_change_steps)
  THEN RAISE EXCEPTION 'material_change_rollback_refused'
    USING DETAIL='Recorded changes exist. They are the basis of refunds and of cancellation causes.'; END IF;
@@ -28,18 +33,12 @@ DROP TRIGGER zz_rab_material_change_on_cancel ON public.rent_buddy_bookings;
 DROP FUNCTION public.rab_material_change_on_cancel();
 DROP VIEW public.rab_material_change_price_state;
 DROP VIEW public.rab_material_change_refund_basis;
-DROP FUNCTION public.rab_material_change_payment(uuid,text,text,text,text);
 DROP FUNCTION public.rab_material_change_expire_due();
 DROP FUNCTION public.rab_material_change_answer(uuid,uuid,text,integer);
 DROP FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz);
 DROP FUNCTION public.rab_material_change_close(uuid,text,uuid);
-DROP FUNCTION public.rab_material_change_price_decided(uuid,timestamptz);
-DROP FUNCTION public.rab_material_change_supersede(uuid,uuid,timestamptz);
-DROP FUNCTION public.rab_material_change_measured_from(uuid);
 DROP FUNCTION public.rab_material_change_state(uuid);
-DROP FUNCTION public.rab_material_change_payment_status(uuid);
 DROP FUNCTION public.rab_material_change_delivery(text,timestamptz,timestamptz);
-DROP TABLE public.rab_material_change_payments;
 DROP TABLE public.rab_material_change_steps;
 DROP TABLE public.rab_material_changes;
 DROP FUNCTION public.rab_material_change_fixed();
