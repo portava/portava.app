@@ -645,6 +645,12 @@ export interface PaymentIntentSnapshot {
    * intent by the counters that only grow (refunded, captured) before time.
    */
   readonly updatedAt: string;
+  /**
+   * ISO 8601: when the provider took the money, by its own clock. The same in every later reading of the intent, unlike
+   * `updatedAt`. Absent when nothing was taken, and when the provider does not say it: the time of a charge that was only
+   * authorised, or of a bank debit that is paid days later, is not the time at which its money was taken.
+   */
+  readonly capturedAt?: string;
 }
 
 /**

@@ -198,7 +198,7 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
           emit("payment_intent.requires_action", account, publicIntent(pi));
           return ok(publicIntent(pi));
         }
-        const ch: Obj = { id: next("ch"), object: "charge", payment_intent: pi["id"], amount_refunded: 0, application_fee: null };
+        const ch: Obj = { id: next("ch"), object: "charge", created: now(), payment_method_details: { type: "card" }, payment_intent: pi["id"], amount_refunded: 0, application_fee: null };
         charges.set(String(ch["id"]), ch);
         pi["latest_charge"] = ch["id"];
         if (pi["capture_method"] === "manual") {

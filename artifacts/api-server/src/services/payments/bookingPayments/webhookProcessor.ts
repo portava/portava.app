@@ -312,7 +312,7 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
     platformFeeRefundedMinor: snap.platformFeeRefundedMinor,
     settlement: snap.settlement ?? payment.settlement,
   };
-  const change = planChange(payment, evidence.value, evidence.value, next, occurredAt);
+  const change = planChange(payment, evidence.value, evidence.value, next, occurredAt, snap.capturedAt);
 
   let state = stateFromIntent(snap);
   if (payment.state === "disputed" || payment.state === "reversed") state = payment.state; // a dispute outranks the money status

@@ -421,6 +421,11 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     if (!intentRef || !STRIPE_INTENT_STATES.includes(state) || amount === null || !currency || !parts) return null;
     const charge = isObj(pi["latest_charge"]) ? pi["latest_charge"] : null;
     const awaitingPayer = state === "requires_payment_method" || state === "requires_confirmation" || state === "requires_action";
+    // Stripe states no time of capture. A card reports at once whether it was charged, so a charge that captured by itself was
+    // taken when it was made. A manual capture comes later, and other methods, such as bank debits, may report days later.
+    const takenAtOnce = charge && (int(pi["amount_received"]) ?? 0) > 0 && pi["capture_method"] !== "manual" &&
+      isObj(charge["payment_method_details"]) && charge["payment_method_details"]["type"] === "card";
+    const capturedAt = takenAtOnce ? isoFromUnix(charge["created"]) : null;
     return {
       intentRef,
       chargeModel: "direct",
@@ -440,6 +445,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       clientSecret: awaitingPayer ? str(pi["client_secret"]) : null,
       livemode: pi["livemode"] === true,
       updatedAt,
+      ...(capturedAt && { capturedAt }),
     };
   };
 

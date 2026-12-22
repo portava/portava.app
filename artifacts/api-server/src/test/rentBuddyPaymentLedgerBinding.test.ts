@@ -60,6 +60,16 @@ const payment = (o: Partial<BookingPaymentRecord> = {}) => ({
 const zero = { capturedMinor: 0, refundedMinor: 0, feeCollectedMinor: 0, feeRefundedMinor: 0 };
 
 describe("LB — the planner's postings as 3822 payloads", () => {
+  it("LB0 the first capture is booked at the provider's own time for it; whatever comes with it or after it, at the time of the report", () => {
+    const HEARD = "2026-08-10T12:00:00.000Z", TAKEN = "2026-08-10T11:50:00.000Z";
+    const taken = { ...zero, capturedMinor: 5400, feeCollectedMinor: 800 }, back = { ...taken, refundedMinor: 1000 };
+    const times = (...[prev, next, capturedAt]: [typeof zero, typeof zero, string?]) => planPaymentPostings(payment(), prev, next, HEARD, capturedAt).map((p) => [p.kind, p.occurredAt]);
+    assert.deepEqual(times(zero, taken, TAKEN), [["capture", TAKEN]]);
+    assert.deepEqual(times(zero, taken), [["capture", HEARD]], "a provider that does not say it");
+    assert.deepEqual(times(zero, back, TAKEN), [["capture", TAKEN], ["refund", HEARD]], "both heard of at once");
+    assert.deepEqual(times(taken, back, TAKEN), [["refund", HEARD]]);
+    assert.deepEqual(times({ ...zero, capturedMinor: 5000, feeCollectedMinor: 800 }, taken, TAKEN), [["capture", HEARD]], "more of it taken later is not timed as the first");
+  });
   it("LB1 a capture: credits positive, original = Σ credits, owners by 3821's rule, the buddy's payable is the beneficiary", async () => {
     const { sc, calls } = recorder();
     const port = paymentLedgerAdapterWith(sc, lookups("acct:payable")); // the buddy already has a payable account

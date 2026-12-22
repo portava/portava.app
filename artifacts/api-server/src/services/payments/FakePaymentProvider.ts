@@ -320,6 +320,8 @@ interface IntentRecord {
   settlement: SettlementDetails | null;
   clientSecret: string;
   updatedAt: string;
+  /** Null until it is captured, and for a manual capture, of which Stripe does not say when it was. */
+  capturedAt: string | null;
 }
 
 interface RecipientRecord {
@@ -488,6 +490,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       clientSecret: r.state === "succeeded" || r.state === "canceled" ? null : r.clientSecret,
       livemode: false,
       updatedAt: r.updatedAt,
+      ...(r.capturedAt && { capturedAt: r.capturedAt }),
     });
   const recipientSnapshot = (r: RecipientRecord): RecipientSnapshot =>
     Object.freeze({
@@ -662,6 +665,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
     r.platformFeeCollectedMinor = feeMinor;
     r.state = "succeeded";
     r.updatedAt = tick();
+    if (r.capture === "automatic") r.capturedAt = r.updatedAt;
     if (r.reference.kind === "trail_fare") fareCaptures.set(r.intentRef, {
       kind: "capture", operation: nextRef("ch"), amount: {currency, amountMinor:captureMinor}, occurredAt:r.updatedAt,
     });
@@ -779,6 +783,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
           settlement: null,
           clientSecret: `${intentRef}_secret`,
           updatedAt: tick(),
+          capturedAt: null,
         };
         intents.set(intentRef, r);
         emitIntent("created", r);

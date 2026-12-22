@@ -41,10 +41,11 @@ const counters = (c: ChargeCounters, evidence: DisputeEvidence, lossAdjustmentMi
 /**
  * Taking `payment` from what it holds, with the disputes in `before`, to `next` and `after`. The order is the journal's:
  * money that comes in first, then a loss, which may take what is payable below zero (3822), then what Portava bears.
+ * `capturedAt`: when the provider took the money, if it says so. Everything else is timed by `occurredAt`.
  */
-export function planChange(payment: BookingPaymentRecord, before: DisputeEvidence, after: DisputeEvidence, next: ChargeCounters, occurredAt: string): { readonly lossAdjustmentMinor: number; readonly postings: readonly LedgerPosting[] } {
+export function planChange(payment: BookingPaymentRecord, before: DisputeEvidence, after: DisputeEvidence, next: ChargeCounters, occurredAt: string, capturedAt?: string): { readonly lossAdjustmentMinor: number; readonly postings: readonly LedgerPosting[] } {
   const currency = payment.amount.currency, { adjustmentMinor } = lossShareOf(payment, next, after);
-  const moved = planPaymentPostings(payment, counters(payment, before, payment.lossAdjustmentMinor ?? 0), counters(next, after, adjustmentMinor), occurredAt);
+  const moved = planPaymentPostings(payment, counters(payment, before, payment.lossAdjustmentMinor ?? 0), counters(next, after, adjustmentMinor), occurredAt, capturedAt);
   const fee = planProviderFeePosting(payment, providerFeeMinor(payment.settlement, currency), providerFeeMinor(next.settlement, currency), occurredAt);
   // Keyed by the dispute and timed by the provider's own report of the loss, so it is the same posting however often it is
   // planned. A dispute that was closed before may have been booked and taken back: its loss now is another booking.

@@ -180,7 +180,7 @@ export async function settleDispute(deps: PaymentSliceDeps, finance: DisputeFina
       platformFeeRefundedMinor: intent.platformFeeRefundedMinor, settlement: intent.settlement ?? payment.settlement,
     };
     const next = together ? counted : payment, carried = together ? paymentRow({ ...counted, intentState: intent.state, lastSnapshot: intent }) : {};
-    const change = planChange(payment, disputes, after, next, checkedAt);
+    const change = planChange(payment, disputes, after, next, checkedAt, intent.capturedAt);
     const changes = entry?.accepted?.state === "lost" && (said.state === "won" || said.amountMinor !== entry.accepted.amountMinor);
     // What went back for nothing now, without what an earlier decision had given up already.
     const tooMuch = (evidence: DisputeEvidence): number => Math.max(0, next.platformFeeRefundedMinor - lossShareOf(payment, next, evidence).feeTargetMinor);
