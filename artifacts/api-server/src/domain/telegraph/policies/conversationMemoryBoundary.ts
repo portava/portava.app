@@ -959,6 +959,7 @@ export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; re
   { file: "src/features/telegraph/media/useCompactPlaybackSource.ts", carries: "reports a thread's messages to compactPlaybackStore.ts, which keeps ONLY id, senderId, deleted, msgType, mediaType and mediaUrl per message (reportMessageSource projects before storing) — never body, translation or caption; the host reads them to decide whether the docked video may keep playing (census-telegraph §90)." },
   { file: "src/hooks/useRecentPlaces.ts", carries: "a module-level useSyncExternalStore cache of Place[] from GET /api/me/recent-places (publishCache at useRecentPlaces.ts:44 is its only writer), plus loading, saveRecent(place, usedFor) which POSTs a Place, and reload — places only, no message content. It imports services/messagingOwnerRequest.ts only for the owner-scoped bearer token." },
   { file: "src/platform/input-assistance/hooks/useInputAccountEpoch.ts", carries: "useSyncExternalStore over services/discoveryViewerScope.ts: returns currentDiscoveryScope().epoch — a single number that changes on account switch; no content of any kind." }, { file: "src/components/DailyBriefCard.tsx", carries: "useSyncExternalStore over services/discoveryViewerScope.ts: returns currentDiscoveryScope().viewer — the signed-in user id, used only as the remount key. The brief itself stays in the card's local state, the trip chat screen hands the card a trip id, and nothing of the thread enters it." },
+  { file: "src/components/interaction/UserOverflowMenu.tsx", carries: "The external store snapshot is the current viewer ID. A viewer change remounts the menu. The subscription does not supply messages, media or text for a memory." },
 ];
 
 // ── Wave 5 (2026-10-17): T366's last stated hole — module-level state and device storage ──
@@ -1079,6 +1080,7 @@ export const REVIEWED_CLIENT_MODULE_STATE: readonly ReviewedClientModuleState[] 
   { file: "src/services/discovery.ts", writers: ["getDiscoveryPlaces"], carries: "_CLIENT_CACHE: (destination, category, radius, page, intent) → the Discovery places page and its viewer scope — places, no conversation content." },
   // wave 5 correction: src/services/memoryResurfacingControls.ts un-reviewed — its readers were history readers only through the GET /memories/X false positive (REVIEWED_PREDICATE_READS, foot of file).
   { file: "src/services/savedPostsCache.ts", writers: ["setSaved"], carries: "_store: user id → post id → saved (boolean) — whether a post is bookmarked; no content." },
+  { file: "src/components/interaction/menuAnnouncements.ts", writers: ["announceResult", "holdAnnouncements"], carries: "An in-memory queue pairs viewer IDs with screen reader feedback about menu actions, including the display name or fixed report text. A timer holds speech during focus changes. Delivery filters by current viewer and empties the queue. No thread body, attachment or memory write." },
 ];
 
 /** A client module whose history-reading unit writes device storage (or hands data to one that does), reviewed. */
