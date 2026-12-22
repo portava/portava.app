@@ -1981,7 +1981,7 @@
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
         "docs/architecture/telegraph-phase0-inventory.md": "32a6e9045adda40798ab93b38bea666aadeaa302",
         "travel-buddy-standalone/app/messages/[id].tsx": "7d6b97a573849295cb9b68c18dc2bfcfb16e99a4",
-        "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "53551f8acad29995541f3b9a9cb421210a1cd6ff",
+        "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "6923a7a9c8c08c04d1a89696bbc6a13769eda332",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
         "artifacts/api-server/src/routes/notifications.ts": "d41490fe8900ecb8bf2a4bf3585237300153be77",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "a41f59a729ace5f9c1327e8e884753b1179ab896",
