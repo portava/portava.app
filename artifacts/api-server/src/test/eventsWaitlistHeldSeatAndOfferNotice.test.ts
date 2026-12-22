@@ -73,6 +73,8 @@ interface WorldOpts {
   claimLoses?: boolean;
   failOn?: (c: FakeReadContext) => any;
   failWritesOn?: (t: string) => any;
+  /** What the read of the holder's offer just before the push finds (D33-10); by default the offer that was just made. */
+  offerAtPush?: "gone" | "replaced" | "unreadable";
 }
 
 interface WriteRec { table: string; kind: string; payload: any; filters: Array<[string, string, unknown]> }
@@ -140,6 +142,19 @@ function world(o: WorldOpts = {}): { spec: FakeClientSpec; client: any; writes: 
     for (const op of ["eq", "in", "is"]) {
       const orig = b[op];
       b[op] = (col: string, val: unknown) => { if (rec) rec.filters.push([op, col, val]); return orig(col, val); };
+    }
+    if (table === "event_waitlist") {
+      // The double does not apply updates to its rows. The read of the holder's offer just before the push
+      // (select("offer_expires_at") … maybeSingle) answers with the offer the claim wrote for that person.
+      const ms = b.maybeSingle; const eq = b.eq; let who: unknown = null;
+      b.eq = (col: string, val: unknown) => { if (!rec && col === "user_id") who = val; return eq(col, val); };
+      b.maybeSingle = () => {
+        if (rec || cols !== "offer_expires_at") return ms();
+        if (o.offerAtPush === "unreadable") return Promise.resolve({ data: null, error: ERR, count: null });
+        const made = [...writes].reverse().find((w) => w.table === "event_waitlist" && w.kind === "update" && w.payload?.offer_expires_at && w.filters.some(([op, c, v]) => op === "eq" && c === "user_id" && v === who));
+        const offer = o.offerAtPush === "gone" ? null : o.offerAtPush === "replaced" ? "2031-01-01T00:00:00.000Z" : made?.payload.offer_expires_at ?? null;
+        return Promise.resolve({ data: { offer_expires_at: offer }, error: null, count: null });
+      };
     }
     return b;
   };
@@ -326,6 +341,14 @@ describe("wave 5 follow-up B — a held seat and a told offer", () => {
     const w = world({ w1Token: W1_TOKEN, w1Devices: [W1_TOKEN], failOn: (c) => (c.table === "notification_devices" ? ERR : null) }); const r = await cancel();
     assert.equal(r.status, 200, r.text);
     assert.deepEqual([pushes.length, offeredTo(w.writes), inAppRows(w.writes).filter((x) => x.user_id === W1).length], [0, [W1], 1]);
+  });
+  it("ON4f the offer is read just before the push: declined or withdrawn meanwhile, replaced by another offer, or unreadable → no push; the in-app row stands (D33-10)", async () => {
+    for (const offerAtPush of ["gone", "replaced", "unreadable"] as const) {
+      pushes.length = 0;
+      const w = world({ w1Token: W1_TOKEN, offerAtPush }); const r = await cancel();
+      assert.equal(r.status, 200, r.text);
+      assert.deepEqual([pushes.length, offeredTo(w.writes), inAppRows(w.writes).filter((x) => x.user_id === W1).length], [0, [W1], 1], offerAtPush);
+    }
   });
   it("ON5 POST /leave promotes → the in-app row tells W1 there too (every route promoter shares it)", async () => {
     const w = world({ w1Token: null }); const r = await req("t-viewer", "POST", `/events/${EVENT}/leave`, {});

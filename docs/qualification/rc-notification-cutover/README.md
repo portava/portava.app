@@ -758,6 +758,11 @@ it can: repeated, never lost.
     (`notificationDispatchRefusal.test.ts`): N17 rest (left conversation,
     audience), N28, N29, N33 at its four sites. "Muted" applies to ordinary
     conversation notices only and is not reached by a safety push.
+- D33-10 (47-item check): the offer push reads the holder's waitlist row
+  just before it is sent. No push when the offer is gone, has run out, is
+  not the one the caller made (another expiry time), or cannot be read; the
+  in-app notice and the event screen still tell them. A change after that
+  read and before the provider answers is not seen.
 - RELEASE CONDITION (N15): a server with an older claim rule can still delete
   the claim that a server with this rule gave way to. Older API servers and
   workers must be stopped before a server with this rule dispatches (see
