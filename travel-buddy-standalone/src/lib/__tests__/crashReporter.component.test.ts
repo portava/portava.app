@@ -234,3 +234,16 @@ it('a missing API address or Sentry client disables only that destination', () =
   expect(mockCapture).toHaveBeenCalledTimes(1);
   expect(write).toHaveBeenCalledTimes(2);
 });
+
+it.each(['main.jsbundle', 'index.android.bundle'])('a release crash in %s keeps its file and position in Sentry', async bundle => {
+  production();
+  const {bodies, client} = installedClient(new Scope());
+  const error = new TypeError('PRIVATE_NOTE');
+  error.stack = `TypeError: PRIVATE_NOTE\n    at screen (/var/PRIVATE_USER/${bundle}:42:13)`;
+  reportCrash(error, '', {userId:id});
+  expect(await client.flush(3000)).toBe(true);
+  const event = JSON.parse(bodies[0]!.trim().split('\n').pop()!);
+  expect(event.exception.values[0].stacktrace.frames)
+    .toEqual([expect.objectContaining({filename:bundle, lineno:42, colno:13})]);
+  expect(bodies[0]).not.toContain('PRIVATE_');
+});
