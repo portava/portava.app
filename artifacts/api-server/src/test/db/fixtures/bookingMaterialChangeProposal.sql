@@ -5,10 +5,12 @@
 -- Buddy booking. It records a material change, who is answerable for it, the price before and after,
 -- one deadline that later changes never move, the traveller's answer or the expiry, and the cause when
 -- the booking is cancelled because of it. It stands on its own and changes no installed function or
--- table. It adds three triggers to rent_buddy_bookings. One only writes this file's own records when
--- the traveller cancels. One refuses the start of a service while a change still waits for its
--- answer; it refuses nothing for a booking without an open change. One refuses a price written onto
--- an agreed booking in place, past these records, as the older change-request route does.
+-- table. It adds four triggers to rent_buddy_bookings and one to rent_buddy_booking_addons. One only
+-- writes this file's own records when a booking is cancelled. One refuses the start of a service
+-- while a change still waits for its answer; it refuses nothing for a booking without an open change.
+-- One refuses a no-show report in that state. One refuses a price written onto an agreed booking in
+-- place, past these records, as the older change-request route does, and the one on the add-ons
+-- refuses a priced add-on on such a booking before it is stored.
 --
 -- What it is not: it writes no payment, refund, journal or report row and calls no provider. The
 -- payment owners read public.rab_material_change_refund_basis and decide the money. It does not change
@@ -290,14 +292,19 @@ CREATE TRIGGER zz_rab_material_change_start_gate BEFORE UPDATE OF status ON publ
  FOR EACH ROW WHEN (OLD.status IN ('confirmed','scheduled') AND NEW.status::text IN ('in_progress','completed','completed_pending_traveler_confirmation'))
  EXECUTE FUNCTION public.rab_material_change_start_gate();
 
--- The agreed price in force, in minor units: the last one applied or accepted here, and the reviewed
--- total before any. Empty for a booking without a reviewed total. It is the price a first payment has
--- to be compared with: a lower price agreed before payment is in these records and not on the booking.
--- It says nothing about what was paid.
+-- The agreed price in force, in minor units: the last one applied or accepted here, and before any
+-- the booking's own total. Empty for a booking without a reviewed total. It is the price a first
+-- payment has to be compared with: a lower price agreed before payment is in these records and not on
+-- the booking. It says nothing about what was paid.
+-- The booking's own total, and not its reviewed total: until the Buddy has accepted a request its
+-- price can still move (the older change route, an add-on), and only total_usd moves with it. What
+-- was agreed, and what checkout charges, is the total at acceptance; from then on the rule below
+-- fixes it. On the quote path the two figures are the same.
 CREATE FUNCTION public.rab_material_change_price_in_force(p_booking uuid) RETURNS bigint
  LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $force$
  SELECT coalesce((SELECT m.revised_minor FROM public.rab_material_changes m
-    WHERE m.booking_id=b.id AND m.outcome IN ('applied','accepted') ORDER BY m.seq DESC LIMIT 1),b.reviewed_total_minor)
+    WHERE m.booking_id=b.id AND m.outcome IN ('applied','accepted') ORDER BY m.seq DESC LIMIT 1),
+   CASE WHEN b.reviewed_total_minor IS NOT NULL THEN round(b.total_usd*100)::bigint END)
  FROM public.rent_buddy_bookings b WHERE b.id=p_booking
 $force$;
 
@@ -320,6 +327,26 @@ CREATE TRIGGER zz_rab_material_change_price_gate BEFORE UPDATE ON public.rent_bu
  FOR EACH ROW WHEN (OLD.reviewed_total_minor IS NOT NULL AND OLD.status IN ('confirmed','scheduled','in_progress')
   AND (NEW.total_usd IS DISTINCT FROM OLD.total_usd OR NEW.reviewed_total_minor IS DISTINCT FROM OLD.reviewed_total_minor))
  EXECUTE FUNCTION public.rab_material_change_price_gate();
+
+-- The add-on route stores the add-on first and raises the total in a second write. With the rule
+-- above the second write is refused, and the add-on would stay attached, in no total and never
+-- charged. So a priced add-on is refused here, before it is stored, on the same bookings. An add-on
+-- without a price changes no total and is not touched.
+CREATE FUNCTION public.rab_material_change_addon_gate() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $addon$
+BEGIN
+ IF EXISTS (SELECT FROM public.rent_buddy_bookings b WHERE b.id=NEW.booking_id AND b.reviewed_total_minor IS NOT NULL
+     AND b.status IN ('confirmed','scheduled','in_progress'))
+ THEN RAISE EXCEPTION 'booking_price_change_unrecorded'
+  USING DETAIL='An add-on with a price raises the price of an agreed booking. That needs a recorded change of terms.',
+        HINT='rab_material_change_open';
+ END IF;
+ RETURN NEW;
+END $addon$;
+REVOKE ALL ON FUNCTION public.rab_material_change_addon_gate() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER zz_rab_material_change_addon_gate BEFORE INSERT ON public.rent_buddy_booking_addons
+ FOR EACH ROW WHEN (coalesce(NEW.price_usd,0)>0)
+ EXECUTE FUNCTION public.rab_material_change_addon_gate();
 
 -- Records a change of terms. p_window_seconds is the reconfirmation length the caller's policy gives; it
 -- only matters for the change that opens a window. p_agreed_by is the Buddy's user who agreed: required

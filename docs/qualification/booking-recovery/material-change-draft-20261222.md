@@ -41,7 +41,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (44 tests, all
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (45 tests, all
 expected to pass; no test in it is an expected failure). A second, small file is installed after
 Finance's own change: `bookingMaterialChangeFinanceLinkProposal.sql`, with its own rollback.
 
@@ -66,7 +66,8 @@ Revised after Finance read the first version (section 8).
 | trigger `zz_rab_material_change_start_gate` on `rent_buddy_bookings` | refuses the start of a service while a change waits for its answer and, once the Finance link is installed, while Finance reports a payment as outstanding. A booking without a record is never refused. The second object the draft adds to an installed table |
 | `rab_material_change_start_block` | says why a service cannot start, or nothing |
 | trigger `zz_rab_material_change_price_gate` on `rent_buddy_bookings` | refuses a change of `total_usd` or `reviewed_total_minor` written in place onto a confirmed, scheduled or begun booking that has a reviewed total (`booking_price_change_unrecorded`). A booking from the quote path is fixed by the installed rule already; this covers the one that is not. A booking not yet agreed, and one without a reviewed total, are not touched |
-| `rab_material_change_price_in_force` | the agreed price in force for a booking: the last one applied or accepted here, and the reviewed total before any. What a first payment has to be compared with. Says nothing about what was paid |
+| `rab_material_change_price_in_force` | the agreed price in force for a booking: the last one applied or accepted here, and before any the booking's own total (`total_usd`, in minor units) where it has a reviewed total. Not the reviewed total itself: until the Buddy accepts, the price can still move, and only the booking's total moves with it. What a first payment has to be compared with. Says nothing about what was paid |
+| trigger `zz_rab_material_change_addon_gate` on `rent_buddy_booking_addons` | refuses a priced add-on on the bookings the price rule covers, before it is stored (`booking_price_change_unrecorded`). An add-on without a price is not touched |
 | `rab_material_change_refund_basis` | what the payment owners read, one row per decided change: outcome, cause, who was answerable, `full` / `difference` / `original_policy` / `none`, the price agreed before and the two differences from it, who answered and who agreed. Added: `price_role` (`latest_price` or `superseded`, for a decision that changed the price), `replaced_by`, the price first agreed, the caller's reference, and `price_set_by`: who made the step that set the window's final price. `agreed_by` is the Buddy's user who agreed to that price, at that step or a later one at the same price. The differences are of agreed prices: an agreed higher price may not have been paid |
 | `rab_material_change_price_state` | one row per booking: the price first agreed, the price agreed last and the decision that set it, a proposed price with its step and deadline, and how many price decisions were superseded. Nothing in it says what was paid |
 | Finance link: `rab_material_change_payment_state` | for each price decision a payment status derived from Finance's answer: `superseded`, `cancelled`, `pending`, `refund_due`, `settled`, or `unknown` when Finance has no answer, holds it, or answered for another decision. Finance's figure is repeated as it came |
@@ -214,18 +215,22 @@ Added with the price rules of decision 6:
 19. **A decline needs no step.** A traveller who declines refuses the change whatever it has become.
     Only an acceptance is tied to the terms that were seen.
 20. **A no-show is not a start** and is not refused by the start rule.
-21. **Four triggers on an installed table.** All are on `rent_buddy_bookings`. The start rule, the
-    price rule and the no-show rule can refuse an installed action.
+21. **Five triggers on installed tables.** Four are on `rent_buddy_bookings`, one on
+    `rent_buddy_booking_addons`. The start rule, the price rule, the no-show rule and the add-on rule
+    can refuse an installed action.
 22. **Two stand-ins for Finance.** This suite and the capture owner's each bring a test stand-in for
     `rab_finance_obligation`. When the drafts are combined, one should remain.
 
 23. **Add-ons are refused with it.** The add-on route also raises `total_usd` in place. On an agreed
-    booking with a reviewed total and no quote version the price rule refuses that too: it is a higher
-    price with no record, so nothing more would be asked for. Whether add-ons on such a booking should
-    become a recorded change is not decided.
-24. **Whether such a booking exists outside tests is not established.** The tests make one by hand.
-    The booking route can store a reviewed total; whether it ever does so without a quote version was
-    not traced.
+    booking with a reviewed total the price rule refuses that too: it is a higher price with no
+    record, so nothing more would be asked for. The route stores the add-on before it raises the
+    total, so the add-on would have stayed attached, in no total. A priced add-on is therefore refused
+    before it is stored. That also holds for a booking from the quote path, where the add-on was
+    stored until now although its total could never be raised. Whether add-ons on an agreed booking
+    should become a recorded change is not decided. The route still answers its general failure.
+24. **Such bookings exist.** The independent review traced it: the app sends a reviewed total with
+    every request and the quote terms only when a start time is set, and the start time is optional.
+    The tests here still make one by hand.
 25. **A refusal reaches the person as a general failure.** No route is changed by this draft. A start
     refused by the start rule and a price refused by the price rule arrive as a database error, and
     the routes answer with their general failure. The route has to answer with the reason: the start
@@ -303,7 +308,7 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 44 of 44 pass. The
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 45 of 45 pass. The
 suite installs the draft, rolls it back empty, installs it again, does the same with the Finance
 link (which refuses without Finance's function), and ends with the refused rollback. Concurrency: two declines at once; an acceptance served after the deadline beside the
 sweep; a decline and a payment completing together, in both orders; a decline and an ordinary
@@ -377,3 +382,10 @@ After the independent code review of the combined drafts, six corrections:
 | A lower price, or the old price, set in a window with nothing but a price left the window open, and silence cancelled the booking | the window ends at once |
 | After a lower price the service could start while an earlier further payment could still be captured | the Finance link also asks the capture rule |
 | The rollback said to revoke all functions to take the feature out of use, which left open changes stuck | only the recording of new changes is revoked |
+
+After the review of the price rule, two more:
+
+| Fault | Now |
+| --- | --- |
+| The price in force before any change was the reviewed total. A price that moved before the Buddy accepted moved only the booking's own total, so a later change was measured from the wrong price: a higher price could be applied as a reduction without asking the traveller | the booking's own total at agreement is the price in force; the price rule fixes it from then on |
+| The price rule refused the add-on route's second write and left the add-on attached, in no total | a priced add-on is refused before it is stored |
