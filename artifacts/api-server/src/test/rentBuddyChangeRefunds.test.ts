@@ -14,6 +14,7 @@ import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
 import { createFakeTaxProvider } from "../services/payments/TaxProvider.js";
 import type { AdjustmentInstruction, DeliveryDecision } from "../services/payments/bookingPayments/changeAccounting.js";
 import { bookingMoney, readChanges } from "../services/payments/bookingPayments/changeRecords.js";
+import type { ObligationAnswer } from "../services/payments/bookingPayments/changeObligation.js";
 import { settleBookingChanges, settleChangedBookings } from "../services/payments/bookingPayments/changeRefunds.js";
 import { stopCancelledBooking } from "../services/payments/bookingPayments/cancelledBookingStop.js";
 import { confirmBookingPayment, startBookingCheckout } from "../services/payments/bookingPayments/checkout.js";
@@ -776,6 +777,25 @@ describe("money that went back for something else", () => {
     assert.deepEqual([await why(), await money(), sent], ["charge_disputed", [4400, 1100, 0, 550, 0], []], "the second one is owed");
   });
 
+  it("two refunds of lower prices failed and were closed, and one of them was returned by hand: that money makes up for the one that Finance names, and the other one keeps the Buddy's money back", async () => {
+    for (const older of [true, false]) {
+      world(); const p = await paid(4000, 0);
+      if (older) { await goodwill(p, 550); later(10 * 60_000); }
+      agree(4000, 3000); agree(3000, 2500); await settle(); await deliver();
+      const own = [...store.refunds.values()].filter((r) => r.reason === "price_reduced");
+      assert.deepEqual(own.map((r) => r.amountMinor), [1100, 550]);
+      for (const r of own) { await bounce(r); close(r, 0); }
+      assert.equal((await fake.refundPayment({ idempotencyKey: "by-hand", intent: intentHandle(first() as never), amountMinor: 1100, reason: "support_decision", refundPlatformFee: true, reverseTransfer: false })).status, "ok");
+      await deliver(); completed();
+      changes.covers.push({ id: "said-1", changeId: "c1", paymentId: p.id, covers: true });
+      assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] }, older ? "what support returned before that was for something else" : "5.50 are missing");
+      if (!older) continue;
+      // Finance can still say that the older refund was meant for it.
+      changes.covers.push({ id: "said-2", changeId: "c2", paymentId: p.id, covers: true });
+      assert.equal((await plan()).planned.length, 1);
+    }
+  });
+
   it("money that had made up for a refund that Finance closed does not pay the next lower price as well", async () => {
     const p = await paid(4000, 0);
     agree(4000, 3000); await settle(); await deliver();
@@ -1075,6 +1095,22 @@ it("what a changed booking owes cannot be worked out right before its payout is 
   assert.deepEqual([await send(), store.payouts.get(payout!.id)!.state, first().payoutId], ["change_not_worked_out", "planned", payout!.id]);
   down = false;
   assert.equal(await send(), "requested");
+});
+
+it("the tax provider will never answer for a changed booking: its charge is settled and is paid, and the plan does not wait for that answer", async () => {
+  await paid(4000, 0);
+  agree(4000, 3000); await settle(); await deliver(); await settle();
+  completed();
+  const answers: ObligationAnswer[] = [], tax = deps.tax;
+  deps = { ...deps, obligations: { basis: async () => ({ ok: true, value: {} }), record: async (_id, _basis, answer) => { answers.push(answer); return { ok: true }; } } };
+  assert.deepEqual(await plan(), { planned: [2700], waits: [] });
+  const [payout] = [...store.payouts.values()], send = async () => ((await executePlannedPayouts(deps, [payout!.id])).body["results"] as Line[])[0]!.result;
+  const without = (retriable: boolean) => ({ ...tax, computeTax: async () => ({ status: "unavailable", provider: "fake", reason: "tax_not_configured", detail: "no answer (injected)", retriable }) as never });
+  deps = { ...deps, tax: without(true) };
+  assert.deepEqual([await send(), store.payouts.get(payout!.id)!.state], ["change_not_worked_out", "planned"], "this one passes");
+  deps = { ...deps, tax: without(false) };
+  assert.equal(await send(), "requested");
+  assert.deepEqual(answers.at(-1), { payable: [first().id], held: "tax_not_answered" }, "nothing more is charged, and Finance sees why");
 });
 
 it("nobody can work out what a changed booking owes: that booking waits, and the Buddy is paid for the others", async () => {

@@ -294,12 +294,13 @@ describe("what does not add up is held", () => {
     ], ["instruction_changed", "revision_conflict", "price_chain_broken", "charge_terms_differ", "instruction_invalid", "instruction_invalid", "instruction_invalid", "instruction_invalid", "revision_conflict"]);
   });
 
-  it("a tax rule that changed since the charge is held, and one that cannot be asked now is asked again", async () => {
+  it("a tax rule that changed since the charge is held, and one that cannot be asked now is asked again. An answer that will never come is for a person", async () => {
     const c = [await charge(4000)], a = [change(4000, 3000)];
     const now = createFakeTaxProvider({ env: LOCAL, markets: { US: { rateBps: 1200, remittedBy: "platform" } } }), seller = createFakeTaxProvider({ env: LOCAL, markets: { US: { rateBps: 1000, remittedBy: "seller" } } }), none = createFakeTaxProvider({ env: LOCAL, markets: {} });
-    const got = [await plan(c, a, [], now), await plan(c, a, [], seller), await plan(c, a, [], none)];
-    assert.deepEqual(got.map(why), ["tax_rules_changed", "tax_rules_changed", "tax_unavailable"]);
-    assert.deepEqual(got.map((r) => !r.ok && waitsByItself(r.reason)), [false, false, true]);
+    const down: typeof none = { ...none, computeTax: async () => ({ status: "unavailable", provider: "fake", reason: "tax_provider_unreachable", detail: "down (injected)", retriable: true }) as never };
+    const got = [await plan(c, a, [], now), await plan(c, a, [], seller), await plan(c, a, [], none), await plan(c, a, [], down)];
+    assert.deepEqual(got.map(why), ["tax_rules_changed", "tax_rules_changed", "tax_not_answered", "tax_unavailable"]);
+    assert.deepEqual(got.map((r) => !r.ok && waitsByItself(r.reason)), [false, false, false, true]);
     // Where the seller remits it, Portava's fee has no tax in it that would tell.
     const abroad = createFakeTaxProvider({ env: LOCAL, markets: { GB: { rateBps: 1900, remittedBy: "seller" } } });
     assert.equal(why(await plan([await charge(4000, { market: "GB" })], a, [], abroad)), "tax_rules_changed");

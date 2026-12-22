@@ -308,7 +308,9 @@ export function changesHold(p: Pick<BookingPaymentRecord, "id">, view: ChangeVie
   const own = refundsOf(view, c.id), last = lastAttempts(own), short = cuts.reduce((n, x) => n + x.refundMinor, 0) - c.amountRefundedMinor - lostOn(c, view);
   // Money returned by hand made up for what it had covered when Finance closed that refund, and does for what nobody has explained since.
   const closed = cuts.reduce((n, x) => { const mine = ownRefund(x, c, last); return n + (mine?.notRepeatedBy && lastWord(x, view) !== true ? x.refundMinor - (mine.givenUpByHandMinor ?? 0) : 0); }, 0);
-  return short > 0 || closed > refundPosition(c, own).unexplainedMinor ? "change_money_kept" : null;
+  // Nobody says which money Finance meant, so a change that it named may have had all that was returned by hand.
+  const named = view.recorded.reduce((n, a) => n + (a.paymentId === c.id && paidByOther(a, view) ? a.refundMinor : 0), 0);
+  return short > 0 || closed > Math.max(0, refundPosition(c, own).unexplainedMinor - named) ? "change_money_kept" : null;
 }
 
 /** The charges of a changed booking that nothing about its changes keeps back. A payout of any other one is refused by the database too. */

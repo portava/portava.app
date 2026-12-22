@@ -241,6 +241,8 @@ BEGIN
  PERFORM FROM public.rent_buddy_bookings WHERE id=c.booking_id FOR UPDATE;
  -- A refund that is being asked for just now is there for all of what follows, or waits and finds this word (rab_price_refund_guard).
  PERFORM FROM public.rent_buddy_booking_payments WHERE id=p_payment FOR UPDATE;
+ -- And one that was refused is not opened again meanwhile. Whoever does that holds its row, and waits here or is waited for.
+ PERFORM FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id=p_payment ORDER BY f.id FOR UPDATE;
  IF c.outcome NOT IN ('accepted','applied') OR c.revised_minor>=c.original_minor THEN RETURN '{"refused":"nothing_to_decide"}'; END IF;
  SELECT * INTO v FROM public.rab_refund_covers WHERE change_id=c.id AND payment_id=p_payment ORDER BY seq DESC LIMIT 1;
  IF FOUND AND v.covers=p_covers THEN RETURN jsonb_build_object('decisionId',v.id,'replayed',true); END IF;
@@ -345,19 +347,24 @@ CREATE TRIGGER rab_change_payout_guard BEFORE UPDATE OF failure_code ON public.r
 
 -- ── The refund of a lower price ──────────────────────────────────────────────
 -- 3931's list and one more reason. Such a refund exists only for an adjustment on record, under its key and for its amount,
--- and not once Finance has said that other money paid it.
+-- and not once Finance has said that other money paid it. That is asked when one is made, when its terms change, and when one that
+-- was refused is opened again. What the provider answers about a refund is never turned down here, whatever was said meanwhile:
+-- its money has moved, or it has not. An update takes no lock on the payment. It holds the refund already, and
+-- rab_close_failed_refund (4393) takes the payment first.
 ALTER TABLE public.rent_buddy_payment_refunds DROP CONSTRAINT rent_buddy_payment_refunds_reason_check,
  ADD CONSTRAINT rent_buddy_payment_refunds_reason_check CHECK (reason IN ('provider_cancelled','service_unavailable','safety_issue_upheld','cancelled_before_service','support_decision','duplicate','price_reduced'));
 CREATE FUNCTION public.rab_price_refund_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 BEGIN
- IF TG_OP='INSERT' THEN PERFORM FROM public.rent_buddy_booking_payments p WHERE p.id=NEW.booking_payment_id FOR KEY SHARE; END IF;
+ IF TG_OP='INSERT' THEN PERFORM FROM public.rent_buddy_booking_payments p WHERE p.id=NEW.booking_payment_id FOR KEY SHARE;
+ ELSIF (NEW.reason,NEW.idempotency_key,NEW.booking_payment_id)=(OLD.reason,OLD.idempotency_key,OLD.booking_payment_id)
+   AND (NEW.refund_ref IS NOT NULL OR NEW.amount_minor IS NOT DISTINCT FROM OLD.amount_minor AND NOT (OLD.state='refused' AND NEW.state='requested')) THEN RETURN NEW; END IF;
  IF NOT EXISTS(SELECT FROM public.rab_change_adjustments a WHERE a.payment_id=NEW.booking_payment_id AND a.reason='price_reduced' AND a.covered_by IS NULL AND a.refund_minor=NEW.amount_minor AND a.currency=NEW.currency
    AND a.request=regexp_replace(NEW.idempotency_key,':again:[0-9]{1,6}$','')
    AND NOT coalesce((SELECT v.covers FROM public.rab_refund_covers v WHERE v.change_id=a.change_id AND v.payment_id=a.payment_id ORDER BY v.seq DESC LIMIT 1),false)) THEN RAISE EXCEPTION 'change_not_recorded'; END IF;
  RETURN NEW;
 END $$;
-CREATE TRIGGER rab_price_refund_guard BEFORE INSERT OR UPDATE OF reason,amount_minor,idempotency_key,booking_payment_id ON public.rent_buddy_payment_refunds
+CREATE TRIGGER rab_price_refund_guard BEFORE INSERT OR UPDATE OF reason,amount_minor,idempotency_key,booking_payment_id,state ON public.rent_buddy_payment_refunds
  FOR EACH ROW WHEN (NEW.reason='price_reduced') EXECUTE FUNCTION public.rab_price_refund_guard();
 
 REVOKE ALL ON FUNCTION public.rab_change_payout_guard(),public.rab_booking_changed(uuid),public.rab_decide_other_refund(uuid,uuid,uuid,boolean,text),public.rab_change_adjustment_check(),public.rab_delivered_pay_check(),public.rab_record_change_adjustments(uuid,jsonb,jsonb),public.rab_decide_delivery(uuid,uuid,bigint,text,text,boolean,text),

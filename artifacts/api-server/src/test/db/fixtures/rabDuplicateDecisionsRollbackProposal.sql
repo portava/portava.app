@@ -45,7 +45,7 @@ BEGIN
 END $with$;
 DROP TRIGGER rab_second_payment_payout_guard ON public.rent_buddy_monthly_payouts;
 DROP TRIGGER zz_rab_second_payment_replacement_guard ON public.rent_buddy_bookings;
-DROP FUNCTION public.rab_own_booking(uuid,uuid),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_debt_is_repaid(uuid),public.rab_paid_for_the_same(public.rent_buddy_booking_payments),public.rab_money_left(public.rent_buddy_booking_payments),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard(),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),public.rab_replacement_refused(uuid),
+DROP FUNCTION public.rab_own_booking(uuid,uuid),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_debt_is_repaid(uuid),public.rab_paid_for_the_same(public.rent_buddy_booking_payments),public.rab_payment_was_for(public.rent_buddy_booking_payments),public.rab_money_left(public.rent_buddy_booking_payments),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard(),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),public.rab_replacement_refused(uuid),
  public.rab_second_payment_waits(uuid),public.rab_payment_slot(public.rent_buddy_booking_payments),public.rab_finance_duplicate_decision(uuid),public.rab_duplicate_standing(uuid),
  public.rab_duplicate_returned(uuid),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_refund_waits(public.rent_buddy_booking_payments);
 -- 4393's record again, with the five kinds it had.

@@ -90,6 +90,8 @@ export type HeldReason =
   /** These two pass by themselves. For all others a person has to look. */
   | "payment_open"
   | "tax_unavailable"
+  /** The tax provider will not answer this question, however often it is asked: no such market, or an amount it does not take. */
+  | "tax_not_answered"
   | "instruction_changed"
   | "instruction_invalid"
   | "revision_conflict"
@@ -371,7 +373,7 @@ async function taxesOf(tax: TaxProvider, charge: ChargeForChange, amounts: reado
   let remitter = "none";
   const ask = async (productKind: "service" | "tip", amountMinor: number): Promise<Checked<number>> => {
     const r = await tax.computeTax({ sellerMarket: charge.sellerMarket, buyerMarket: charge.buyerMarket, productKind, amountMinor, currency: charge.amount.currency });
-    if (r.status !== "ok") return held("tax_unavailable", `the tax on ${charge.id} could not be worked out`);
+    if (r.status !== "ok") return held(r.retriable ? "tax_unavailable" : "tax_not_answered", `the tax on ${charge.id} could not be worked out (${r.reason})`);
     if (r.value.taxMinor > 0) {
       if (remitter !== "none" && remitter !== r.value.remittedBy) return held("charge_terms_differ", `the tax on ${charge.id} has two remitters`);
       remitter = r.value.remittedBy;
