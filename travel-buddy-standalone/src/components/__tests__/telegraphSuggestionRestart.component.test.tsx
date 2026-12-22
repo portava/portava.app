@@ -10,7 +10,7 @@ import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { TelegraphSuggestionTray, clearTelegraphSuggestionsCache } from '../TelegraphSuggestionTray.tsx';
-import { scopedTelegraphCacheKey, telegraphCacheKey } from '../../services/telegraphSuggestionCache.ts';
+import { scopedTelegraphCacheKey, sweepTelegraphCache, telegraphCacheKey } from '../../services/telegraphSuggestionCache.ts';
 import { _setTestAccountScopedStorageFlag } from '../../config/accountScopedStorageFlag.ts';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import {
@@ -253,6 +253,77 @@ describe('a hung reread', () => {
   });
 });
 
+describe('a recheck while the traveler’s own action is being sent', () => {
+  const poll = 'Start Poll';
+  const uncertain = /Couldn’t confirm the poll/;
+  /** Tap at 59s, hold the write, then let the 60s recheck answer with `allowed`. */
+  async function actThenRecheck(cards: object[], label: string, allowed: object[], props = {}) {
+    fetchMock().mockResolvedValueOnce(reply(cards));
+    const view = await mount(tray(props));
+    await tick(59_000);
+    const write = defer<Response>();
+    fetchMock().mockReturnValueOnce(write.promise).mockResolvedValueOnce(reply(allowed));
+    await fireEvent.press(view.getByText(label));
+    await tick(1_000);
+    expect(posts()).toHaveLength(1);
+    expect(fetchMock()).toHaveBeenCalledTimes(3);
+    return { view, write };
+  }
+  const lunch = row({ id: secondId, title: 'Lunch', action_type: 'view_place' });
+
+  it('keeps the other card and still warns when the write fails', async () => {
+    const { view, write } = await actThenRecheck([row(), lunch], poll, [lunch]);
+    expect(view.getByText('Lunch')).toBeTruthy();
+    await act(async () => write.reject(new Error('Network request failed')));
+    expect(view.getByText('Lunch')).toBeTruthy();
+    expect(view.queryByText('Private dinner')).toBeNull();
+    expect(view.getByText(uncertain)).toBeTruthy();
+  });
+
+  it('delivers the meetup prefill for a card the server already marked used', async () => {
+    const onCreateMeetup = jest.fn();
+    const { write } = await actThenRecheck(
+      [row({ action_type: 'create_meetup' })], 'Create Meetup', [], { onCreateMeetup });
+    const prefill = { threadId, title: 'Dinner', location: 'Here', suggestedTime: null, tripId: null };
+    await act(async () => write.resolve({ ok: true, status: 200,
+      json: async () => ({ ok: true, userId: 'alice', threadId, suggestionId: id, prefill }) } as Response));
+    expect(onCreateMeetup).toHaveBeenCalledWith(prefill);
+  });
+
+  it('withdraws every card but keeps the warning when permission really goes', async () => {
+    const { view, write } = await actThenRecheck([row(), lunch], poll, []);
+    expect(view.queryByText('Lunch')).toBeNull();
+    expect(view.queryByText('Private dinner')).toBeNull();
+    expect(view.getByText(uncertain)).toBeTruthy();
+    await act(async () => write.reject(new Error('late')));
+    expect(view.queryByText('Private dinner')).toBeNull();
+    fetchMock().mockResolvedValue(reply([]));
+    await view.rerender(tray({ messageId }));
+    await tick();
+    expect(view.toJSON()).toBeNull();
+  });
+
+  it('does not carry the warning to the next account', async () => {
+    const { view } = await actThenRecheck([row(), lunch], poll, []);
+    fetchMock().mockResolvedValue(reply([], 'bob'));
+    await act(async () => signIn('bob', 'second'));
+    await tick();
+    expect(view.toJSON()).toBeNull();
+  });
+
+  it('still withdraws a card whose picker is open but whose write was never sent', async () => {
+    const choice = defer<string>();
+    fetchMock().mockResolvedValueOnce(reply([row({ action_type: 'add_to_plan' }), lunch]));
+    const view = await mount(tray({ onAddToPlan: () => choice.promise }));
+    await fireEvent.press(view.getByText('Add to Plan'));
+    fetchMock().mockResolvedValue(reply([lunch]));
+    await tick(60_000);
+    expect(view.toJSON()).toBeNull();
+    await act(async () => choice.resolve(tripId));
+    expect(posts()).toHaveLength(0);
+  });
+});
+
 describe('entries whose thread is never opened again', () => {
   const plaintext = () => JSON.stringify({ savedAt: Date.now(), suggestions: [row()] });
   const ids = (savedAt: number) => JSON.stringify({ version: 2, ids: [id], savedAt });
@@ -264,6 +335,17 @@ describe('entries whose thread is never opened again', () => {
     const view = await mount();
     expect(await AsyncStorage.getAllKeys()).toEqual(['unrelated']);
     expect(view.toJSON()).toBeNull();
+  });
+
+  // The form a session-level caller needs at launch or sign-out, with no tray.
+  it('erases only unowned plaintext when called without an account or open thread', async () => {
+    _setTestAccountScopedStorageFlag(true);
+    const scopedKey = scopedTelegraphCacheKey(otherThread, 'bob');
+    await AsyncStorage.multiSet([
+      [telegraphCacheKey(threadId), plaintext()], [telegraphCacheKey(otherThread), plaintext()], [scopedKey, ids(Date.now())],
+    ]);
+    await sweepTelegraphCache(AsyncStorage, '', null, () => false);
+    expect(await AsyncStorage.getAllKeys()).toEqual([scopedKey]);
   });
 
   it('keeps only the current account’s unexpired ID-only entries', async () => {
