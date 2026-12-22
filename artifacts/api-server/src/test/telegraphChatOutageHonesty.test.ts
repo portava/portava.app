@@ -675,3 +675,88 @@ describe("one suggestion becomes at most one poll (D43-1)", () => {
     assert.equal(new Set(db._store.messages!.map((m) => m.id)).size, 2);
   });
 });
+
+describe("one suggestion becomes at most one plan item (D43-1)", () => {
+  const ADD = `${SUGGESTIONS}/${SUG}/add-to-plan`;
+  const add = (tripId = TRIP) => call(harness.base, "POST", ADD, A, { tripId, title: "Tapas near the hotel" });
+  /** A direct conversation, so the traveler may choose either of two trips. */
+  function twoTrips() {
+    const state = store({ trip_plan_items: [] });
+    Object.assign(state.message_threads![0], { thread_type: "direct", trip_id: null });
+    state.telegraph_chat_suggestions![0].trip_id = null;
+    state.trips!.push({ id: GONE, created_by: A, title: "Elsewhere" });
+    state.trip_members!.push({ trip_id: GONE, user_id: A, role: "owner", status: "accepted" });
+    return state;
+  }
+  /** The shared fake has no unique index. `lose` hides the item from the read made before the insert, as a real race does. */
+  function indexed(state: Record<string, any[]>, lose = false): FakeClient {
+    const db = use(state), from = db.from.bind(db);
+    let hidden = lose;
+    db.from = ((table: string) => {
+      const q: any = from(table);
+      if (table !== "trip_plan_items") return q;
+      const insert = q.insert, select = q.select;
+      q.insert = (row: any) => {
+        if (!db._store.trip_plan_items!.some((i) => i.source_id === row.source_id && !i.removed_at)) return insert.call(q, row);
+        const refused: any = { select: () => refused, single: async () => ({ data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } }) };
+        return refused;
+      };
+      q.select = (...args: any[]) => {
+        if (!hidden) return select.apply(q, args);
+        hidden = false;
+        const none: any = { eq: () => none, is: () => none, limit: async () => ({ data: [], error: null }) };
+        return none;
+      };
+      return q;
+    }) as typeof db.from;
+    return db;
+  }
+  const items = (db: FakeClient) => db._store.trip_plan_items!;
+  const again = (db: FakeClient) => { db._store.telegraph_chat_suggestions![0].status = "shown"; };
+
+  it("a repeat after a lost reply returns the first item, also when the card could not be retired", async () => {
+    for (const status of ["acted", "shown"]) {
+      const db = indexed(store({ trip_plan_items: [] }));
+      const first = await add();
+      db._store.telegraph_chat_suggestions![0].status = status;
+      const second = await add();
+      assert.deepEqual([first.status, second.status, second.body.planItem.id, second.body.suggestionRetired], [200, 200, first.body.planItem.id, true], status);
+      assert.equal(items(db).length, 1);
+    }
+  });
+
+  it("a card already in one trip is refused for another", async () => {
+    const db = indexed(twoTrips());
+    assert.equal((await add()).status, 200);
+    again(db);
+    const other = await add(GONE);
+    assert.deepEqual([other.status, other.body.error, other.body.planItem], [409, "conflict", undefined]);
+    assert.deepEqual(items(db).map((i) => i.trip_id), [TRIP]);
+  });
+
+  it("two devices that both saw an unused card end with one item", async () => {
+    for (const trip of [TRIP, GONE]) {
+      const state = twoTrips();
+      state.trip_plan_items!.push({ id: "77777777-7777-4777-8777-777777777777", trip_id: TRIP, creator_id: A, title: "Tapas", source_type: "telegraph", source_id: SUG, removed_at: null });
+      const db = indexed(state, true), r = await add(trip);
+      assert.equal(r.status, trip === TRIP ? 200 : 409, JSON.stringify(r.body));
+      assert.equal(items(db).length, 1);
+    }
+  });
+
+  it("a removed item, or another person's, does not use up the card", async () => {
+    for (const change of [{ removed_at: new Date().toISOString() }, { creator_id: GONE, source_id: GONE }]) {
+      const state = twoTrips();
+      state.trip_plan_items!.push({ id: "77777777-7777-4777-8777-777777777777", trip_id: TRIP, creator_id: A, title: "Tapas", source_type: "telegraph", source_id: SUG, removed_at: null, ...change });
+      const db = indexed(state);
+      assert.equal((await add(GONE)).status, 200);
+      assert.equal(items(db).length, 2);
+    }
+  });
+
+  it("plans that cannot be read add nothing", async () => {
+    const db = use(twoTrips(), { errors: { trip_plan_items: { ...down("trip_plan_items"), ops: ["select"] } } });
+    assert.equal((await add()).status, 503);
+    assert.equal(db._observed.inserts.length, 0);
+  });
+});

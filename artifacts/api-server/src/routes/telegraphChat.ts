@@ -460,6 +460,7 @@ router.post(
       return;
     }
     if (!suggestion) {
+      if (await answerWithPlannedCard(client, res, suggestionId, threadId, user.id, tripId)) return; // the first reply was lost, or another device was first
       sendError(res, "not_found", "Suggestion not found");
       return;
     }
@@ -471,6 +472,7 @@ router.post(
       return;
     }
 
+    if (await answerWithPlannedCard(client, res, suggestionId, threadId, user.id, tripId)) return;
     const itemTitle = title ?? (suggestion as any).title ?? "Telegraph suggestion";
 
     // Trip Kernel path (§4.1 ADD_PLAN, capability crew). The thread-member and
@@ -502,7 +504,11 @@ router.post(
           location_is_private: true,
         },
       });
-      if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+      if (!r.ok) {
+        if (CARD_TAKEN.test(r.detail ?? "") && await answerWithPlannedCard(client, res, suggestionId, threadId, user.id, tripId)) return;
+        sendKernelRejection(res, r, req.log);
+        return;
+      }
       setTripVersionHeader(res, r.version);
       kernelPlanItem = { id: r.result.id, title: r.result.title };
     }
@@ -526,6 +532,7 @@ router.post(
       .single();
 
     if (planErr) {
+      if (planErr.code === "23505" && await answerWithPlannedCard(client, res, suggestionId, threadId, user.id, tripId)) return;
       sendError(res, "db_error", "Failed to add to plan", { exposeDetail: true });
       return;
     }
@@ -808,4 +815,34 @@ async function suggestionIsRetired(client: any, suggestionId: string, userId: st
   const { data, error } = await client.from("telegraph_chat_suggestions").select("status").eq("id", suggestionId).eq("user_id", userId).maybeSingle();
   if (!error && data && data.status !== "shown") return true;
   return markSuggestionActed(client, suggestionId, userId);
+}
+
+/** The two unique indexes a repeated card can meet: one per trip (2420), one across trips (proposed, D43-1). */
+const CARD_TAKEN = /trip_plan_items_(source_uniq|telegraph_card_once)/;
+
+/**
+ * Answer for a card this traveler already turned into a plan item (D43-1): the same item for the same trip, a
+ * refusal for another trip. False, with nothing sent, when the card has no active plan item.
+ */
+async function answerWithPlannedCard(
+  client: any, res: import("express").Response, suggestionId: string, threadId: string, userId: string, tripId: string,
+): Promise<boolean> {
+  const { data, error } = await client.from("trip_plan_items").select("id, title, trip_id")
+    .eq("source_type", "telegraph").eq("source_id", suggestionId).eq("creator_id", userId).is("removed_at", null).limit(2);
+  const card = error || !data?.length ? null : await client.from("telegraph_chat_suggestions").select("id")
+    .eq("id", suggestionId).eq("user_id", userId).eq("thread_id", threadId).maybeSingle();
+  if (error || card?.error) {
+    chatLogger.error({ err: error ?? card.error, suggestionId, threadId }, "planned suggestion could not be read back");
+    sendError(res, "degraded_unavailable", "We could not check your plans right now. Please try again shortly.");
+    return true;
+  }
+  if (!card?.data) return false;
+  const item = data.find((row: { trip_id: string }) => row.trip_id === tripId);
+  if (!item) {
+    sendError(res, "conflict", "You already added this suggestion to another trip.");
+    return true;
+  }
+  const suggestionRetired = await suggestionIsRetired(client, suggestionId, userId);
+  res.status(200).json({ ok: true, userId, threadId, suggestionId, tripId, planItem: { id: item.id, title: item.title }, suggestionRetired, replayed: true });
+  return true;
 }
