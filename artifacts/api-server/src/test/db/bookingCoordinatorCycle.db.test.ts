@@ -288,6 +288,49 @@ describe("PROPOSED: approvals belong to one coordinator cycle", { skip: !HAVE_DB
     for (const who of other.people) assert.equal((await notices(who))[0]!.dismissed_at, null);
   });
 
+  /** The proposed treatment of a deleted account, in its order: the approval first, then the record of it. Not a ruling. */
+  async function erase(who: string) {
+    await w.root.all("BEGIN");
+    await w.root.all("UPDATE public.roam_trip_links SET consented=array_remove(consented,$1::uuid) WHERE $1::uuid=ANY(consented)", [who]);
+    await w.root.all("DELETE FROM public.roam_approvals_shown WHERE person=$1", [who]);
+    await w.root.all("UPDATE public.roam_approvals_shown SET coordinator=NULL WHERE coordinator=$1", [who]);
+    await w.root.all("UPDATE public.roam_approval_cycles SET ended_members=array_remove(ended_members,$1::uuid) WHERE $1::uuid=ANY(ended_members)", [who]);
+    await w.root.all("COMMIT");
+  }
+  const traces = (who: string) => w.root.one<number>(`SELECT (SELECT count(*) FROM public.roam_approvals_shown a WHERE to_jsonb(a)::text LIKE '%'||$1||'%')::int
+    +(SELECT count(*) FROM public.roam_approval_cycles c WHERE to_jsonb(c)::text LIKE '%'||$1||'%')::int
+    +(SELECT count(*) FROM public.roam_trip_links WHERE $1::uuid=ANY(consented))::int`, [who]);
+
+  it("deleted accounts leave no id behind, revive no approval, and cost nobody else theirs", async () => {
+    // One member's approval has ended, and the other has approved the new coordinator.
+    const changed = await r.stop({ enqueue: false }), old = (await read(changed, changed.guest)).approvalCycle;
+    await replace(changed, changed.outsider);
+    assert.equal((await approve(changed, changed.booker)).myConsent, true);
+    const cycle = (await read(changed, changed.booker)).approvalCycle;
+    assert.equal(await traces(changed.guest), 2, "ended_members, and the row of the approval that ended");
+    await erase(changed.guest);
+    assert.equal(await traces(changed.guest), 0);
+    for (const late of [old, undefined])
+      assert.deepEqual(await changed.action(changed.guest, "consent", { checkpoint: 1, cycle: late }), { error: "coordinator_changed" });
+    assert.deepEqual([await consented(changed), (await read(changed, changed.booker)).approvalCycle], [[changed.booker], cycle]);
+
+    // A member whose approval stands.
+    const standing = await r.stop({ enqueue: false, grantSeconds: 2 });
+    assert.equal(await traces(standing.guest), 2);
+    await erase(standing.guest);
+    assert.deepEqual([await traces(standing.guest), await consented(standing)], [0, [standing.booker]]);
+    assert.equal((await read(standing, standing.booker)).myConsent, true);
+
+    // The coordinator, after the permission ran out by itself: what was approved for them counts for nobody who appears later.
+    await w.root.all("SELECT pg_sleep(2.1)");
+    assert.equal(await traces(standing.principal), 1);
+    await erase(standing.principal);
+    assert.deepEqual([await traces(standing.principal), await consented(standing)], [0, [standing.booker]]);
+    await extend(standing);
+    assert.deepEqual(await consented(standing), []);
+    assert.deepEqual(await standing.enqueue(), { error: "party_review_required" });
+  });
+
   it("a notice goes away with the review it is about", async () => {
     const s = await r.stop({ enqueue: false, extra: 1 });
     await replace(s, s.outsider);

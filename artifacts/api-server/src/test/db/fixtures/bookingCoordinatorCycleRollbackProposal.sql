@@ -4,7 +4,8 @@
 -- Run it BEFORE bookingRecoveryRollbackProposal.sql, which does not know this layer.
 -- It gives no approval back: whatever a coordinator change ended stays ended, and notices stay in the
 -- members' lists. The record of earlier cycles goes, so an approval sent before a change counts again
--- if it arrives after this rollback. Drain the API first.
+-- if it arrives after this rollback. Drain the API and the
+-- workers first, and stop trip edits: dropping the triggers locks their tables against every reader.
 BEGIN;
 SET LOCAL lock_timeout='10s';
 LOCK TABLE public.roam_trip_coordinators, public.roam_trip_links IN SHARE ROW EXCLUSIVE MODE;
@@ -36,7 +37,7 @@ BEGIN
   (6,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
    $a$ 'consentCount',cardinality(l.consented),$a$,
    $b$ 'approvalCycle',public.roam_approval_token(l),
- 'approvalEndedAt',(SELECT c.changed_at FROM public.roam_approval_cycles c WHERE c.link=l.id AND l.receipt IS NULL AND actor=ANY(c.ended) AND NOT actor=ANY(l.consented)),
+ 'approvalEndedAt',(SELECT c.changed_at FROM public.roam_approval_cycles c WHERE c.link=l.id AND l.receipt IS NULL AND actor=ANY(c.ended_members) AND NOT actor=ANY(l.consented)),
  'coordinator',public.roam_review_coordinator(l),
  'consentCount',cardinality(l.consented),$b$),
   (7,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
