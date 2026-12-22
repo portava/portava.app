@@ -3793,6 +3793,7 @@
       "review20261222Notices": "The first push now checks available preferences and remaining lifetime before dispatch. Urgent and administrative exceptions remain. Cutover tests exercise claim recovery, provider receipts and retries. The standalone Roam expiry proposal runs only in a cloned test database. No booking owner or production migration was changed. Live delivery and paired recovery are unverified.",
       "review20261222ExpectedBack": "Safe Return formats the existing end time in the stored notification preference zone, falling back to labelled UTC. This read changes display, without changing the timer or its audience.",
       "review20261222Outage": "The push cutover test now exercises a three-day worker outage and older unmatched attempts. The Buddy release SQL and its tests run in a temporary database clone. They do not change the hosted booking coordinator, permission rules or deployment plan.",
+      "review20261222BookingTerms": "The booking tests now verify that quoted Buddy terms stay fixed, changed amount or currency cannot authorize a charge, and Roam stores no payable terms. No migration or application behavior changed.",
       "files": [
         "artifacts/api-server/src/test/db/fixtures/bookingBuddyReleaseRehearsal.sql",
         "artifacts/api-server/src/test/db/bookingBuddyReleaseRehearsal.db.test.ts",
@@ -4653,7 +4654,7 @@
         "artifacts/api-server/src/test/db/bookingRoamExpiryRehearsal.db.test.ts": "8a05cd1bcdea0dfe190d7876e194671b7550353f",
         "artifacts/api-server/src/test/db/fixtures/bookingCaptureRehearsal.sql": "995a6f023ca75c6590facac5844b0ac894da14b7",
         "artifacts/api-server/src/test/db/bookingDecisionsWorld.ts": "cf26268797642e1c1f4e8bae2faae2b744d4227d",
-        "artifacts/api-server/src/test/db/bookingDecisions.db.test.ts": "7558a15acd94d11831b9f9e6307ece4716e55d65",
+        "artifacts/api-server/src/test/db/bookingDecisions.db.test.ts": "e6ccbff617b3baf95bde55921555795aafd27b3a",
         "artifacts/api-server/src/test/db/bookingCaptureRehearsal.db.test.ts": "53a5e18d9ad5192b08a0d784f97a340cd57ad47b",
         "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "29bcd38dc35563c195bb5d576b567d453a71e166",
         "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "c19963ee63bb8c34a2b24d8c520a4f25a0559148",
