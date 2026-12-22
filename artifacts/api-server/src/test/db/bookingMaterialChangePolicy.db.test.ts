@@ -535,7 +535,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.booking(a)).status, "cancelled_by_traveler");
   });
 
-  it("an acceptance sent in time but served after the deadline, with the sweep running beside it, ends as one expiry", async () => {
+  it("an acceptance sent in time but served after the deadline ends as one expiry, and the sweep beside it does not wait for the booking", async () => {
     const { a, op, traveller } = await c.confirmed();
     assert.equal((await c.change(a, "buddy", a.terms.amount + 1000, `up-${op}`)).state, "open");
     const x = await w.session(), y = await w.session();
@@ -543,12 +543,13 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     const accept = c.answer(a, traveller, "accept", x);
     await w.waitingOnLock(x.pid);
     await c.leaves(a, 0);
-    const swept = c.sweep(y);
-    await w.waitingTogether(x.pid, y.pid);
+    // The sweep never waits for a booking that somebody holds. It leaves it for the next pass and comes back at once.
+    assert.equal(await c.sweep(y), 0);
+    assert.equal((await c.record(a)).outcome, "open");
     await row.release();
-    const [answered, count] = [await accept, await swept];
+    const answered = await accept;
     assert.equal(answered.state, "expired", JSON.stringify(answered));
-    assert.ok(count === 0 || count === 1, String(count));
+    assert.equal(await c.sweep(y), 0);
     assert.deepEqual((await c.basis(a)).map((b) => [b.outcome, b.cause, b.scope]), [["expired", "reconfirmation_expired", "full"]]);
     assert.equal((await c.booking(a)).status, "cancelled_by_traveler");
   });
@@ -899,12 +900,13 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     // The service cannot start either. The installed delay rule answers first; without it this draft's start rule would.
     await assert.rejects(c.starts(held.a), /rescue_review_required/);
     assert.equal(await c.blocked(held.a), "reconfirmation_open");
-    // The delay case ends without ending the booking: the next pass cancels it, as run out when it was due.
+    // The delay case ends without ending the booking: the next pass cancels it, as run out when it was due. The decline above
+    // came after the deadline and was too late, so this is an expiry.
     await c.delayWaits(held.a, false);
     assert.equal(await c.sweep(), 1);
     const done = await c.record(held.a);
-    assert.deepEqual([done.outcome, done.scope, done.cause, done.after, done.refused, (await c.booking(held.a)).status],
-      ["expired", "full", "reconfirmation_expired", "cancelled_by_traveler", "rescue_review_required", "cancelled_by_traveler"]);
+    assert.deepEqual([done.outcome, done.scope, done.cause, done.after, done.by, done.refused, (await c.booking(held.a)).status],
+      ["expired", "full", "reconfirmation_expired", "cancelled_by_traveler", null, "rescue_review_required", "cancelled_by_traveler"]);
     // Or the delay case ends the booking itself. The window had run out before, so the basis is full whoever ended it.
     await c.delayWaits(ended.a, false);
     await w.root.all("UPDATE public.rent_buddy_bookings SET status='cancelled',cancelled_at=now() WHERE id=$1", [ended.a.booking]);
@@ -921,23 +923,113 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.deepEqual([(await c.record(early.a)).outcome, (await c.record(early.a)).scope], ["needs_review", "review"]);
   });
 
+  it("a decline that another rule refuses is kept: the window ends as declined with a full basis, however the booking ends", async () => {
+    // The traveller declines well before the deadline, while a reported delay waits.
+    const swept = await c.confirmed(), ended = await c.confirmed(), again = await c.confirmed();
+    for (const k of [swept, ended, again]) {
+      assert.equal((await c.change(k.a, "buddy", 5000, `up-${k.op}`)).state, "open");
+      await c.delayWaits(k.a);
+      const refused = await c.answer(k.a, k.traveller, "decline");
+      assert.deepEqual([refused.state, refused.error], ["open", "cancellation_refused"]);
+    }
+    // Nothing more can be done to such a window: no further terms, and no acceptance after the decline.
+    assert.equal((await c.change(swept.a, "buddy", 5500, `more-${swept.op}`)).error, "cancellation_refused");
+    assert.deepEqual([(await c.answer(swept.a, swept.traveller, "accept")).error, (await c.record(swept.a)).outcome], ["cancellation_refused", "open"]);
+    // The sweep tries a kept decline on every pass, deadline or not. While the delay waits, nothing closes.
+    assert.equal(await c.sweep(), 0);
+    // The delay case ends without ending the booking: the next pass cancels it, as the traveller's decline.
+    await c.delayWaits(swept.a, false);
+    assert.equal(await c.sweep(), 1);
+    const one = await c.record(swept.a);
+    assert.deepEqual([one.outcome, one.scope, one.cause, one.after, one.by], ["declined", "full", "material_change_declined", "cancelled_by_traveler", swept.traveller]);
+    // Or the delay case ends the booking itself, before the deadline. It is still the traveller's decline, with a full basis.
+    await c.delayWaits(ended.a, false);
+    await w.root.all("UPDATE public.rent_buddy_bookings SET status='cancelled',cancelled_at=now() WHERE id=$1", [ended.a.booking]);
+    const two = await c.record(ended.a);
+    assert.deepEqual([two.outcome, two.scope, two.cause, two.after, two.by], ["declined", "full", "material_change_declined", "cancelled", ended.traveller]);
+    // Or the traveller sends the decline again once the delay case is over.
+    await c.delayWaits(again.a, false);
+    const three = await c.answer(again.a, again.traveller, "decline");
+    assert.deepEqual([three.state, three.refund_scope, (await c.booking(again.a)).status], ["declined", "full", "cancelled_by_traveler"]);
+    assert.equal(await c.sweep(), 0);
+  });
+
+  it("the sweep closes at most as many windows as it is told to in one pass, and the rest on the next", async () => {
+    const ks = [await c.confirmed(), await c.confirmed(), await c.confirmed()];
+    for (const k of ks) { assert.equal((await c.change(k.a, "buddy", 5000, `up-${k.op}`)).state, "open"); await c.leaves(k.a, 0); }
+    const pass = (limit: number) => r.call<number>(r.service, "SELECT public.rab_material_change_expire_due($1) v", [limit]);
+    assert.deepEqual([await pass(2), await pass(2), await pass(2)], [2, 1, 0]);
+    for (const k of ks) assert.equal((await c.record(k.a)).outcome, "expired");
+  });
+
+  it("a Buddy's answer to the traveller's own request, up to the price the traveller asked for, imposes nothing", async () => {
+    // 40 agreed. The traveller asks for something worth 60; the Buddy makes it 55, then repeats the 60.
+    const { a, op } = await c.paidForty();
+    assert.equal((await c.change(a, "traveller", 6000, `ask-${op}`, { other: false })).state, "open");
+    const less = await c.change(a, "buddy", 5500, `less-${op}`, { other: false });
+    const same = await c.change(a, "buddy", 6000, `same-${op}`, { other: false });
+    assert.deepEqual([less.state, less.initiator, same.state, same.initiator], ["open", "traveller", "open", "traveller"]);
+    // Left unanswered, the request restores the booking. Nothing is cancelled.
+    await c.leaves(a, 0);
+    assert.equal(await c.sweep(), 1);
+    assert.deepEqual([(await c.record(a)).outcome, (await c.record(a)).scope, (await c.booking(a)).status, (await c.figures(a)).force], ["restored", "original_policy", "scheduled", 4000]);
+    // More than the traveller asked for is imposed, and so are other terms.
+    const over = await c.paidForty();
+    assert.equal((await c.change(over.a, "traveller", 6000, `ask-${over.op}`, { other: false })).state, "open");
+    assert.equal((await c.change(over.a, "buddy", 6500, `over-${over.op}`, { other: false })).initiator, "buddy");
+    const terms = await c.paidForty();
+    assert.equal((await c.change(terms.a, "traveller", 6000, `ask-${terms.op}`, { other: false })).state, "open");
+    assert.equal((await c.change(terms.a, "buddy", 5500, `terms-${terms.op}`, { other: true })).initiator, "buddy");
+    // The traveller asked for less, with other terms. A price between that and the agreed one puts nothing at risk either.
+    const cheaper = await c.paidForty();
+    assert.equal((await c.change(cheaper.a, "traveller", 3000, `ask-${cheaper.op}`)).state, "open");
+    assert.equal((await c.change(cheaper.a, "buddy", 3500, `counter-${cheaper.op}`, { other: false })).initiator, "traveller");
+  });
+
+  it("while a change is open the date, time, length and service of the booking do not move by another way", async () => {
+    const move = (a: Appointment, set: string) => w.root.all(`UPDATE public.rent_buddy_bookings SET ${set},updated_at=now() WHERE id=$1`, [a.booking]);
+    const { a, op, traveller } = await c.confirmed();
+    await c.unquoted(a);
+    for (const who of ["buddy", "traveller"] as const) {
+      const k = who === "buddy" ? { a, op } : await (async () => { const n = await c.confirmed(); await c.unquoted(n.a); return n; })();
+      assert.equal((await c.change(k.a, who, 5000, `up-${who}-${k.op}`)).state, "open");
+      // As the older change route writes them: one field at a time.
+      for (const set of ["booking_date=current_date", "start_time='00:00'", "duration_h=coalesce(duration_h,1)+1", "package_id=gen_random_uuid()", "rab_starts_at=clock_timestamp()"])
+        await assert.rejects(move(k.a, set), /booking_terms_change_blocked/, set);
+      // Anything else on the booking is not looked at.
+      await move(k.a, "no_show_grace_expires_at=NULL");
+    }
+    // Once the window is answered the booking is as free as before.
+    assert.equal((await c.answer(a, traveller, "accept")).state, "accepted");
+    await move(a, "duration_h=coalesce(duration_h,1)+1");
+  });
+
   it("a no-show cannot be reported while an imposed change is open or has run out, so an expiry keeps its full basis", async () => {
     const report = (a: Appointment) => w.root.all("UPDATE public.rent_buddy_bookings SET status='no_show_pending',updated_at=now() WHERE id=$1 AND status IN ('confirmed','scheduled')", [a.booking]);
-    const { a, op } = await c.confirmed();
+    // The routes store their report first, against the other party, and move the booking second.
+    const stored = (a: Appointment, by: string, against: string) => w.root.all(`INSERT INTO public.rent_buddy_safety_events(booking_id,actor_user_id,target_user_id,event_type,event_status,metadata)
+      VALUES ($1,$2,$3,'no_show','open','{}')`, [a.booking, by, against]);
+    const reports = (a: Appointment) => w.root.one<number>("SELECT count(*)::int FROM public.rent_buddy_safety_events WHERE booking_id=$1 AND event_type='no_show'", [a.booking]);
+    const { a, op, traveller } = await c.confirmed();
     assert.equal((await c.change(a, "buddy", 5000, `up-${op}`)).state, "open");
     await assert.rejects(report(a), /booking_no_show_blocked/);
+    // The report itself is refused before it is stored, however often it is tried: none is left against the traveller.
+    for (let i = 0; i < 3; i++) await assert.rejects(stored(a, a.providers[0]!, traveller), /booking_no_show_blocked/);
+    assert.equal(await reports(a), 0);
     // The window runs out, and the report comes before the sweep does.
     await c.leaves(a, 0);
+    await assert.rejects(stored(a, a.providers[0]!, traveller), /booking_no_show_blocked/);
     await assert.rejects(report(a), /booking_no_show_blocked/);
-    assert.equal((await c.booking(a)).status, "scheduled");
+    assert.deepEqual([(await c.booking(a)).status, await reports(a)], ["scheduled", 0]);
     assert.equal(await c.sweep(), 1);
     assert.deepEqual([(await c.record(a)).outcome, (await c.record(a)).scope, (await c.booking(a)).status], ["expired", "full", "cancelled_by_traveler"]);
     // A request of the traveller's own does not stop a report, and a booking with no change is not looked at.
     const own = await c.confirmed(), plain = await c.confirmed();
     assert.equal((await c.change(own.a, "traveller", 4000, `own-${own.op}`)).state, "open");
-    await report(own.a);
-    await report(plain.a);
-    assert.deepEqual([(await c.booking(own.a)).status, (await c.booking(plain.a)).status], ["no_show_pending", "no_show_pending"]);
+    for (const k of [own, plain]) { await stored(k.a, k.a.providers[0]!, k.traveller); await report(k.a); }
+    assert.deepEqual([(await c.booking(own.a)).status, (await c.booking(plain.a)).status, await reports(own.a), await reports(plain.a)], ["no_show_pending", "no_show_pending", 1, 1]);
+    // Once the booking has been cancelled by the expiry, a report about it is no longer this draft's to refuse.
+    await stored(a, a.providers[0]!, traveller);
   });
 
   it("a lower price, or the old price, set in a window that held nothing but a price ends the window at once", async () => {
@@ -1035,6 +1127,25 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     for (const role of ["anon", "authenticated"])
       assert.equal(await w.root.one<boolean>(`SELECT has_function_privilege($1,'public.rab_material_change_start_block(uuid)','EXECUTE')
         OR has_table_privilege($1,'public.rab_material_change_payment_state','SELECT') OR has_table_privilege($1,'public.rab_material_change_price_state','SELECT')`, [role]), false);
+  });
+
+  it("a request of the traveller's own that has run out does not hold the start until the sweep comes", async () => {
+    const { a, op } = await c.paidForty();
+    assert.equal((await c.change(a, "traveller", 6000, `ask-${op}`, { other: false })).state, "open");
+    assert.equal(await c.blocked(a), "reconfirmation_open");
+    await assert.rejects(c.starts(a), /booking_start_blocked/);
+    // It ran out. The original booking stands, so the service starts; the sweep only writes that down afterwards.
+    await c.leaves(a, 0);
+    assert.equal(await c.blocked(a), null);
+    await c.starts(a);
+    assert.equal(await c.sweep(), 1);
+    assert.deepEqual([(await c.record(a)).outcome, (await c.record(a)).scope, (await c.record(a)).after, (await c.booking(a)).status], ["restored", "original_policy", "in_progress", "in_progress"]);
+    // An imposed change that has run out still holds the start: that booking is to be cancelled.
+    const imposed = await c.paidForty();
+    assert.equal((await c.change(imposed.a, "buddy", 5000, `up-${imposed.op}`)).state, "open");
+    await c.leaves(imposed.a, 0);
+    await assert.rejects(c.starts(imposed.a), /booking_start_blocked/);
+    assert.equal(await c.sweep(), 1);
   });
 
   it("a service cannot start while a change waits for its answer, or Finance reports a payment as outstanding", async () => {
