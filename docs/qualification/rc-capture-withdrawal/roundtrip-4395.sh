@@ -2,7 +2,8 @@
 # roundtrip-4395.sh <server url> <evidence dir> <template: 4385 installed, 4395 not>
 # Install 4395, refuse a repeat, roll back, refuse a repeat, and compare the whole schema with the
 # template's. Then the order with 4385: neither comes off under the other, and 4395 does not go on
-# without it. Leaves cancel_after (has both) for the suites. Throwaway servers only: it creates
+# without it. Last, with 4403 on top, which calls a function of 4395: neither 4395 nor the preflight goes
+# ahead under it, and 4403, 4395 and 4385 come off in that order and go on again. Leaves cancel_after (has both) for the suites. Throwaway servers only: it creates
 # databases and refuses a server that already has them.
 set -euo pipefail
 PG=${1:?server url}; OUT=${2:?evidence directory}; TEMPLATE=${3:?template}
@@ -11,6 +12,8 @@ FENCE=$ROOT/artifacts/api-server/src/migrations/4385_trail_capture_withdrawal_fe
 INSTALL=$ROOT/artifacts/api-server/src/migrations/4395_trail_payment_cancellation.sql
 FENCE_OFF=$ROOT/db/rollback/2026-12-18-4385-trail-capture-withdrawal-fence-rollback.sql
 ROLLBACK=$ROOT/db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql
+OPEN_ENDS=$ROOT/artifacts/api-server/src/migrations/4403_account_deletion_open_ends.sql
+OPEN_ENDS_OFF=$ROOT/db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql
 PREFLIGHT=$ROOT/docs/qualification/rc-capture-withdrawal/preflight.sql
 case "$PG" in postgresql://postgres@127.0.0.1:*) ;; *) echo "roundtrip: only a local throwaway server" >&2; exit 2 ;; esac
 mkdir -p "$OUT"
@@ -36,9 +39,14 @@ accepted cancel_roundtrip "$ROLLBACK" "roll back 4395"
 refused  cancel_roundtrip "$ROLLBACK" "roll back 4395 again" "unexpected installed definition"
 dump "$TEMPLATE" "$OUT/schema-before.sql"; dump cancel_roundtrip "$OUT/schema-rolled-back.sql"
 diff "$OUT/schema-before.sql" "$OUT/schema-rolled-back.sql" > "$OUT/left-by-rollback-4395.diff" || true
-# Everything the rollback leaves: the thirteen kept columns and their nine comments.
+# Everything the rollback leaves: the twenty-three kept columns and their fifteen comments.
 left=$(grep -E '^[<>]' "$OUT/left-by-rollback-4395.diff" | grep -vE '^> *$|^> --' || true)
-expected=$(printf '%s\n' ">     cancel_requested_at timestamp with time zone," \
+expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statement_timestamp()," \
+  ">     tried_at timestamp with time zone," \
+  ">     tries integer DEFAULT 0 NOT NULL," \
+  "> COMMENT ON COLUMN public.trail_fare_credit_requests.asked_at IS 'When this refund was asked for. Requests from before 4395 carry the time at which it was installed.';" \
+  "> COMMENT ON COLUMN public.trail_fare_credit_requests.tried_at IS 'When the sweep last sent this refund again because it had no answer.';" \
+  ">     cancel_requested_at timestamp with time zone," \
   ">     operator_canceled_at timestamp with time zone," \
   ">     operator_canceled_by uuid," \
   ">     operator_case text," \
@@ -51,17 +59,28 @@ expected=$(printf '%s\n' ">     cancel_requested_at timestamp with time zone," \
   ">     activity jsonb," \
   ">     hold_read_at timestamp with time zone," \
   ">     news_told text," \
+  ">     withdrawal_requested_at timestamp with time zone," \
+  ">     withdrawal_taken_back_at timestamp with time zone," \
+  ">     case_closed_at timestamp with time zone," \
+  ">     case_closed_by uuid," \
+  ">     case_closed_ref text," \
+  ">     case_closed_for jsonb," \
+  ">     waited_at timestamp with time zone," \
   "> COMMENT ON COLUMN public.trail_fare_instructions.cancel_requested_at IS 'When the payer or an operator first asked to cancel a payment already sent to the processor. A request, never an outcome.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.operator_case IS 'The operator''s opaque case reference. Never a name, a message or card details.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.payer_told_at IS 'When the notice was stored that this payment goes on although the trip, or the payer''s place on it, has ended.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.carrier_terms IS 'What the carrier last confirmed for this fare, as [issuer, booking, receipt, settlement], whichever payer asked. Empty when it confirmed another price or other terms than the review has. Null: not asked yet.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.carrier_until IS 'Until when this payer could pay by that answer. Only from their own review: the same fare can end earlier for another payer.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.carrier_said_at IS 'When the carrier last answered about this fare, whichever payer asked, to the minute. Null: not since the permission was given.';" \
-  "> COMMENT ON COLUMN public.trail_fare_instructions.activity IS 'What this pays for, kept because the review can be deleted with its trip: a digest of issuer and occurrence, and for a ride also when it may leave. Null: it could not be worked out.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.activity IS 'What this pays for, kept because the review can be deleted with its trip: a digest of issuer and occurrence, the trip, plan, trail and line, and for a ride also when it may leave and who rides. Null: it could not be worked out.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.hold_read_at IS 'When this payment was last taken to be read at the processor while it waits.';" \
-  "> COMMENT ON COLUMN public.trail_fare_instructions.news_told IS 'The last thing about this payment that its payer was told although they did nothing (trail_fare_news).';")
+  "> COMMENT ON COLUMN public.trail_fare_instructions.news_told IS 'The last thing about this payment that its payer was told although they did nothing (trail_fare_news).';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.withdrawal_requested_at IS 'When the payer first asked to withdraw while somebody else''s share of the fare was being taken or had been taken. A request, never an outcome.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.case_closed_at IS 'When an operator last closed the case of this payment, which had been taken. Closing moves no money and allows no charge.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.case_closed_for IS 'What had to be settled when an operator last closed the case (trail_fare_to_settle). Anything beyond it is a case again.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.waited_at IS 'When this share was put on hold while it could not be charged yet. Null: nothing stood in its way then.';")
 if [ "$left" != "$expected" ]; then echo "::error::the rollback leaves something else behind"; cat "$OUT/left-by-rollback-4395.diff"; exit 1; fi
-echo "same      the whole schema after a rollback, except the thirteen kept columns" | tee -a "$LOG"
+echo "same      the whole schema after a rollback, except the twenty-three kept columns" | tee -a "$LOG"
 rm "$OUT/schema-before.sql" "$OUT/schema-rolled-back.sql"
 # The order, in full: 4395 off, 4385 off; then 4395 refuses to go on first.
 accepted cancel_roundtrip "$FENCE_OFF" "roll back 4385 after 4395"
@@ -69,3 +88,22 @@ refused  cancel_roundtrip "$INSTALL" "install 4395 without 4385" "PRECONDITION F
 accepted cancel_roundtrip "$FENCE" "install 4385 again"
 accepted cancel_roundtrip "$INSTALL" "install 4395 again after both rollbacks"
 says cancel_roundtrip '4385 and 4395 are installed: 4395 has to be rolled back first'
+# 4403 names trail_fare_settled only inside a function body, so PostgreSQL would let it go.
+asks() { [ "$(sql "$1" -At -c "SELECT public.account_trail_payment_open('00000000-0000-4000-8000-000000000001')")" = f ] || { echo "::error::4403 gets no answer $2"; exit 1; }; echo "ok        4403 gets its answer $2" | tee -a "$LOG"; }
+for file in "$ROOT"/artifacts/api-server/src/migrations/*.sql; do
+  name=$(basename "$file")
+  if [[ "$name" > 4396 && "$name" < 4403 ]]; then accepted cancel_roundtrip "$file" "install ${name%%_*}"; fi
+done
+accepted cancel_roundtrip "$OPEN_ENDS" "install 4403"
+refused  cancel_roundtrip "$PREFLIGHT" "preflight while 4403 is installed" "Not ready: 4403 is installed"
+refused  cancel_roundtrip "$ROLLBACK" "roll back 4395 while 4403 is installed" "4403 is installed"
+asks cancel_roundtrip "after the refusal"
+accepted cancel_roundtrip "$OPEN_ENDS_OFF" "roll back 4403"
+says cancel_roundtrip 'ready'
+accepted cancel_roundtrip "$ROLLBACK" "roll back 4395 after 4403"
+accepted cancel_roundtrip "$FENCE_OFF" "roll back 4385 after both"
+accepted cancel_roundtrip "$FENCE" "install 4385 once more"
+refused  cancel_roundtrip "$OPEN_ENDS" "install 4403 without 4395" "trail_fare_settled"
+accepted cancel_roundtrip "$INSTALL" "install 4395 once more"
+accepted cancel_roundtrip "$OPEN_ENDS" "install 4403 once more"
+asks cancel_roundtrip "after all three went on again"

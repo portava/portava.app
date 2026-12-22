@@ -26,6 +26,14 @@ local copies with the revised pair. Check for the 4403 dependency before
 rolling back 4395. Rehearse removing 4403 first under its own drain rules,
 then restoring it after 4395. Repeat on the combined candidate before rollout.
 
+The combined rehearsal also includes 4411. Stop deletion workers and undo 4411 before 4403, then undo 4395. Restore 4395, 4403 and 4411 in that order. Earlier isolated results do not qualify this combination.
+
+## Isolated rollback check for the proposed revision
+
+On 22 December, a disposable PostgreSQL 17 rehearsal of 4395 at SHA-256 `514afd683e13ca7041ee4af65d1ac0a956be46a7225eb79273e43c607371ce77` reproduced all 25,709 catalog entries after rollback and reapplication.
+
+Compared with rolling back the previous 4395 on the same starting schema, the proposed rollback retained five additional columns on `trail_fare_instructions` for case closure and withdrawal history. Their names are `case_closed_at`, `case_closed_by`, `case_closed_ref`, `withdrawal_requested_at` and `withdrawal_taken_back_at`. The column order, two new column comments and the description of `activity` also differed. Operators should expect these differences after an SQL rollback. The rehearsal did not verify restoration of hosted data or outstanding processor operations.
+
 ## Installation order
 
 4395 extends 4385. It installs after it and comes off before it; the database
@@ -122,7 +130,7 @@ That is what step 3 finds.
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `9b66ba376a3ba13ac4d9711c4f6c950880f501306214c692d6bac87c9bff8d8d` for 4395. The preflight
+   `514afd683e13ca7041ee4af65d1ac0a956be46a7225eb79273e43c607371ce77` for 4395. The preflight
    does not read these rows. Without 4395's, go back to step 5. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
      the applier, which now refuses it (`the withdrawal fence is already installed`). With

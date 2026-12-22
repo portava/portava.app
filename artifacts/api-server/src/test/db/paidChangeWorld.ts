@@ -18,6 +18,7 @@
  * Synthetic people and integer minor units throughout. A fixture amount is not
  * a policy: the one refund exists because the desk states it.
  */
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { fork, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -196,6 +197,8 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   /** The reply to the next `method` is lost: the worker is killed before the operation, or after it took effect. */
   let stalled: { method: string; arrived: () => void; released: Promise<Release> } | null = null;
   let distorted: ((method: string, real: any) => any) | null = null;
+  /** The processor answers this instead of doing it. `distort` changes what it says about something it did. */
+  let refused: { method: string; answer: any } | null = null;
   let lost: { method: string; when: "before" | "after" } | null = null;
   const desk = { bookings: new Map<string, Json>(), credits: new Map<string, Json>(), cancellations: new Map<string, Json>() };
   const keyOf = (ref: Json) => JSON.stringify([ref.trip, ref.request, ref.quote, ref.line, ref.receipt]);
@@ -214,7 +217,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
     let how: Release = "answer";
     if (wait) { stalled = null; wait.arrived(); how = await wait.released; }
     if (interrupt?.when === "before" || how === "never sent") { child.kill("SIGKILL"); return null; }
-    const real = await (processor as any)[method](...args), result = distorted ? distorted(method, real) : real;
+    const real = refused?.method === method ? refused.answer : await (processor as any)[method](...args), result = distorted ? distorted(method, real) : real;
     if (MONEY.has(method)) operations.push({ method, key: args[0].idempotencyKey, intent: args[0].intent?.intentRef ?? result.value?.intentRef ?? null, outcome: result.status === "ok" ? `ok:${result.value.state}` : `${result.status}:${result.reason ?? ""}` });
     if (interrupt || how === "reply lost") { child.kill("SIGKILL"); return null; }
     return result;
@@ -601,6 +604,7 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
   return { id, trip: shared, newTrip, session, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, buddyBooking, buddyBooks, authorize, hold, buy, buyShared, refund, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
     /** What a worker is told by the processor, when that is not what the processor did. `null` ends it. */
     distort: (f: typeof distorted) => { distorted = f; },
+    refuse: (r: typeof refused) => { refused = r; },
     /**
      * The next `method` leaves the worker but reaches the processor only after `release()`. `arrived` says it has left.
      * `release` may also end the worker: before the request reached the processor, or after it took effect. `cancel`
@@ -628,3 +632,24 @@ export async function paidChangeWorld(opts: { processor?: FakePaymentProvider; p
     } };
 }
 export type World = Awaited<ReturnType<typeof paidChangeWorld>>;
+
+// The shared template includes 4403. Payment-only templates stop earlier.
+// Exercise the real dependency guard before testing 4395's own rollback rules.
+export async function removeDeletionDependency(w: World, preflight: string, rollback: string) {
+  if (!await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_open(uuid)') IS NOT NULL")) return false;
+  const probe = "SELECT public.account_trail_payment_open('00000000-0000-4000-8000-000000000001')";
+  const before = await w.one<boolean>(probe);
+  for (const script of [preflight, rollback]) {
+    try { await assert.rejects(w.db.query(script), /4403 is installed/); }
+    finally { await w.db.query("ROLLBACK"); }
+    assert.equal(await w.one<boolean>(probe), before);
+  }
+  // In the combined rehearsal 4411 adds a second hold to the 4403 trigger.
+  if (await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NOT NULL")) {
+    await w.db.query(readFileSync(new URL("../../../../../db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql", import.meta.url), "utf8"));
+    assert.equal(await w.one<boolean>("SELECT to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NULL"), true);
+    assert.equal(await w.one<boolean>(probe), before);
+  }
+  await w.db.query(readFileSync(new URL("../../../../../db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql", import.meta.url), "utf8"));
+  return true;
+}

@@ -3,7 +3,7 @@ import { readTrailFundingSnapshot, type TrailFareOwners, reservePartyFunding, tr
 import { expandRecurrences, RecurrenceHorizonError } from '../../domain/trips/invariants/TripRecurrence.js';
 import { rowToRule } from '../../domain/trips/services/TripRoutineContext.js';
 import { isDeepStrictEqual } from 'node:util';
-import { decideFare, fareDecision, fareHistoryCursor, fareHistoryPage, personalFareExposure, readFareReview, releaseWithdrawnHolds, startedFarePayment } from '../../services/payments/trailFareAuthority.js';
+import { decideFare, fareDecision, fareHistoryCursor, fareHistoryPage, personalFareExposure, readFareReview, releaseWithdrawnHolds, startedFarePayment, type WithdrawalRefusal } from '../../services/payments/trailFareAuthority.js';
 import { projectPersonalTrailReview } from '../../domain/trips/projections/TripCompassTrailReview.js';
 import { isCompassEnabled } from '../../compass/flags.js';
 import { Router, type Request, type Response } from 'express';
@@ -76,13 +76,19 @@ async function read(fn: string, args: Record<string, unknown>) {
   if (error) throw new Error('Trips storage unavailable');
   return data;
 }
-// 4385: the claimed capture may still land, so this withdrawal cannot be confirmed yet.
-const captureStarted = (res: Response) => sendError(res, 'conflict', 'This payment is already being taken. Refresh it to see the outcome.', { reason: 'capture_started' });
+const notWithdrawn: Record<WithdrawalRefusal, string> = {
+  // 4385: the claimed capture may still land, so this withdrawal cannot be confirmed yet.
+  capture_started: 'This payment is already being taken. Refresh it to see the outcome.',
+  // 4395: somebody else's share of the fare is being taken or was taken. The request is on record and an operator settles it.
+  withdrawal_paused: 'Somebody else\'s payment for this fare was already started or taken. Your withdrawal is on hold until our support team has settled it. Your share is not charged meanwhile.',
+  already_charged: 'This payment was already charged, so it can\'t be withdrawn. Only a refund can return the money.',
+};
+const withdrawalRefused = (res: Response, reason: WithdrawalRefusal) => sendError(res, 'conflict', notWithdrawn[reason], { reason });
 async function reply(res: Response, pending: ReturnType<typeof read>) {
   res.set('Cache-Control', 'private, no-store');
   const result = await pending;
   if (!result || result.error === 'forbidden') return sendError(res, 'forbidden', 'This itinerary is unavailable');
-  if (result.error === 'capture_started') return captureStarted(res);
+  if (result.error === 'capture_started' || result.error === 'withdrawal_paused') return withdrawalRefused(res, result.error);
   // 4395: these fares had a payment that was withdrawn or cancelled. It cannot be started again, so approving it would lead nowhere.
   if (result.error === 'payment_ended') return sendError(res, 'conflict', 'Your payment for these fares has ended and cannot be started again. It takes new fares to pay for this review.', { reason: 'payment_ended' });
   // The same through somebody else's payment, whose fares this payer shares.
@@ -206,7 +212,7 @@ function fareRoute(write:boolean) {
       if(!command.success) return sendError(res,'invalid_payload');
       const decision=await decideFare(scope,command.data,owners);
       if(!decision) return sendError(res,'conflict','Refresh the fare review.');
-      if('error' in decision) return captureStarted(res);
+      if('error' in decision && decision.error) return withdrawalRefused(res,decision.error);
       return res.json(decision);
     }
     const view=await readFareReview(scope,owners);

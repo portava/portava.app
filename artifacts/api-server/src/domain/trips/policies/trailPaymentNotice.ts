@@ -12,7 +12,7 @@
  * not be stored, the process stopped in between, or the place ended in some other way.
  *
  * The sweep also tells payers what became of a shared fare without their doing (tellFareNews): they paid
- * and somebody else's share cannot follow, or their hold will not be charged.
+ * and somebody else's share cannot follow, their hold will not be charged, or it can be now and could not before.
  */
 import type { Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -93,9 +93,11 @@ export async function tellMissedPayers(db: SupabaseClient): Promise<void> {
 const NEWS_EVENT = "trip.shared_payment";
 /** Who else it was is never said. Nothing is called refunded or released here: the payment's own page says what is. */
 const NEWS: Record<FareNews["news"], (trip: string) => { title: string; body: string }> = {
-  others_unpaid: (trip) => ({ title: "A shared Trail fare was not fully paid", body: `You paid your share for ${trip}, but somebody else's share can't be paid any more. Your money has not been refunded. Our support team has this on its list.` }),
+  others_unpaid: (trip) => ({ title: "A shared Trail fare was not fully paid", body: `You paid your share for ${trip}, but somebody else's share can't be paid any more. Your money has not been fully refunded. Our support team has this on its list.` }),
   hold_ended: (trip) => ({ title: "Your Trail hold has ended", body: `The hold for your fare on ${trip} ended before it was charged. You were not charged. Booking this now takes new fares.` }),
   share_ended: (trip) => ({ title: "A shared Trail fare can't go ahead", body: `Somebody else's share of a fare for ${trip} has ended, so yours won't be charged. The hold may still be there. You can release it in your payments.` }),
+  released: (trip) => ({ title: "Your Trail payment was cancelled", body: `Your payment for ${trip} was cancelled. You were not charged for it. Paying for this now takes new fares.` }),
+  ready: (trip) => ({ title: "You can pay your Trail fare now", body: `Your share of a fare for ${trip} is on hold, and nothing stands in the way of paying it any more. You won't be charged until you confirm it in your payments.` }),
   time_over: (trip) => ({ title: "The time to pay a shared Trail fare is over", body: `Not everybody's share for ${trip} was paid in time, so yours won't be charged. The hold may still be there. You can release it in your payments.` }),
 };
 /** For the sweep. Each thing once for each payment: it is marked after the notice is stored, and a notice that is there already is not stored again. */
