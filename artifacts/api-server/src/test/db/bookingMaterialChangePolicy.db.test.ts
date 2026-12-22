@@ -1167,13 +1167,83 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     }
   });
 
+  const attachExtras = (s: Session, booking: string, traveler: string, ids: string[]) =>
+    r.call<Json>(s, "SELECT public.rab_attach_booking_addons($1,$2,$3::uuid[]) v", [booking, traveler, ids]) as Promise<Json>;
+  async function extrasFixture() {
+    const { a, traveller } = await c.confirmed();
+    await c.unquoted(a, ",status='requested',payment_status='not_required',rab_settlement_terms=NULL");
+    const id = await w.root.one<string>(`INSERT INTO public.rent_buddy_addons(buddy_id,title,price_usd)
+      SELECT buddy_id,'fixture extra',15.25 FROM public.rent_buddy_bookings WHERE id=$1 RETURNING id`, [a.booking]);
+    const snapshot = () => w.root.one(`SELECT jsonb_build_array(total_usd,addons_total_usd,
+      (SELECT count(*) FROM public.rent_buddy_booking_addons WHERE booking_id=b.id))
+      FROM public.rent_buddy_bookings b WHERE b.id=$1`, [a.booking]);
+    return { a, traveller, id, snapshot };
+  }
+
+  it("serializes concurrent add-on retries and returns the committed price once", async () => {
+    const { a, traveller, id, snapshot } = await extrasFixture();
+    const x = await w.session(), y = await w.session();
+    const row = await w.hold("SELECT id FROM public.rent_buddy_bookings WHERE id=$1 FOR UPDATE", [a.booking]);
+    const first = attachExtras(x, a.booking, traveller, [id, id]);
+    const retry = attachExtras(y, a.booking, traveller, [id]);
+    try { await w.waitingTogether(x.pid, y.pid); } finally { await row.release(); }
+    const results = await Promise.all([first, retry]);
+    const applied = results.find(v => v.addonsAdded === 1);
+    assert.equal(applied?.newTotal, 55.25, JSON.stringify(results));
+    assert.equal(applied?.depositUsd + applied?.cashBalanceDue, 55.25);
+    assert.equal(results.find(v => v.alreadyAttached)?.totalUsd, 55.25);
+    assert.deepEqual(await snapshot(), [55.25, 15.25, 1]);
+  });
+
+  it("preserves saved extras across 4412 rollback, reinstall and replay", async () => {
+    const { a, traveller, id, snapshot } = await extrasFixture();
+    const install = readFileSync(new URL("../../migrations/4412_rab_attach_booking_addons.sql", import.meta.url), "utf8");
+    const rollback = readFileSync(new URL("../../../../../db/rollback/2026-12-22-4412-rab-attach-booking-addons-rollback.sql", import.meta.url), "utf8");
+    assert.equal((await attachExtras(r.service, a.booking, traveller, [id])).newTotal, 55.25);
+    await w.root.all(rollback);
+    try {
+      assert.equal(await w.root.one("SELECT to_regprocedure('public.rab_attach_booking_addons(uuid,uuid,uuid[])') IS NULL"), true);
+      assert.deepEqual(await snapshot(), [55.25, 15.25, 1]);
+    } finally { await w.root.all(install); }
+    assert.equal((await attachExtras(r.service, a.booking, traveller, [id])).alreadyAttached, true);
+    assert.deepEqual(await snapshot(), [55.25, 15.25, 1]);
+  });
+
+  it("observes acceptance committed while the add-on request waits for the booking", async () => {
+    const { a, traveller, id, snapshot } = await extrasFixture();
+    const x = await w.session(), owner = await w.session("owner");
+    await owner.all("BEGIN");
+    await owner.all("UPDATE public.rent_buddy_bookings SET status='scheduled' WHERE id=$1", [a.booking]);
+    const pending = attachExtras(x, a.booking, traveller, [id]);
+    try { await w.waitingOnLock(x.pid); } finally { await owner.all("COMMIT"); }
+    assert.match(String((await pending).raised), /booking_price_change_unrecorded/);
+    assert.deepEqual(await snapshot(), [40, 0, 0]);
+  });
+
+  it("rolls back the entire add-on selection on invalid input or a suppressed total write", async () => {
+    const { a, traveller, id, snapshot } = await extrasFixture();
+    const other = await extrasFixture();
+    assert.match(String((await attachExtras(r.service, a.booking, other.traveller, [id])).raised), /booking_addons_changed/);
+    assert.match(String((await attachExtras(r.service, a.booking, traveller, [id, other.id])).raised), /booking_addons_invalid/);
+    assert.deepEqual(await snapshot(), [40, 0, 0]);
+    await w.root.all(`CREATE FUNCTION public.test_skip_extras() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+      CREATE TRIGGER test_skip_extras BEFORE UPDATE OF addons_total_usd ON public.rent_buddy_bookings
+      FOR EACH ROW EXECUTE FUNCTION public.test_skip_extras()`);
+    try {
+      assert.match(String((await attachExtras(r.service, a.booking, traveller, [id])).raised), /booking_addons_changed/);
+      assert.deepEqual(await snapshot(), [40, 0, 0]);
+    } finally {
+      await w.root.all("DROP TRIGGER test_skip_extras ON public.rent_buddy_bookings; DROP FUNCTION public.test_skip_extras()");
+    }
+  });
+
   it("a priced add-on is refused on an agreed booking before it is stored, so none stays attached that is in no total", async () => {
     const attach = (a: Appointment, price: number) => w.root.all(
       "INSERT INTO public.rent_buddy_booking_addons(booking_id,title,price_usd) VALUES ($1,'fixture add-on',$2)", [a.booking, price]);
     const attached = (a: Appointment) => w.root.one<number>("SELECT count(*)::int FROM public.rent_buddy_booking_addons WHERE booking_id=$1", [a.booking]);
     const { a } = await c.paidForty();
     await c.unquoted(a);
-    // The route stores the add-on and then raises the total. Sent twice, it is refused twice and nothing is left behind.
+    // Simulate a legacy client that stores the add-on before raising the total. Sent twice, it is refused twice and nothing is left behind.
     for (let i = 0; i < 2; i++) await assert.rejects(attach(a, 15), /booking_price_change_unrecorded/);
     assert.deepEqual([await attached(a), (await c.figures(a)).total], [0, 40]);
     // An add-on without a price changes no total.

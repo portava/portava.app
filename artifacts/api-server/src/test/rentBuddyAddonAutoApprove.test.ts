@@ -116,3 +116,61 @@ describe("rent_buddy_addons auto-approve moderation model", () => {
     assert.equal(captured.payload?.requires_admin_approval, false);
   });
 });
+
+describe("atomic add-on checkout", () => {
+  const id = "721b44cc-3b85-4249-b319-d80cb790d6e8";
+  async function attach(reply: unknown) {
+    const { default: router } = await import("../routes/rentABuddyMarketplace.js");
+    const { _setTestServiceClient } = await import("../lib/supabase.js");
+    const calls: unknown[] = [], events: any[] = [];
+    const client = {
+      ...makeClient(BUDDY_USER_ID, {}),
+      from(table: string) {
+        if (table === "feature_flags") return trackingBuilder({ enabled: true });
+        if (table === "profiles") return trackingBuilder({ id: BUDDY_USER_ID, account_status: "active" });
+        if (table === "rent_buddy_bookings") {
+          const b = trackingBuilder({ traveler_id: BUDDY_USER_ID, status: "requested" });
+          delete b.update;
+          return b;
+        }
+        if (table === "rent_buddy_marketplace_analytics_events")
+          return { insert: async (event: unknown) => { events.push(event); return { error: null }; } };
+        throw Error("Unexpected separate write or read " + table);
+      },
+      async rpc(name: string, args: unknown) { calls.push([name, args]); return reply; },
+    };
+    _setTestClient(client as any, true);
+    _setTestServiceClient(client as any);
+    try {
+      const response = await new Promise<{ status: number; body: any }>((resolve, reject) => {
+        let status = 200;
+        const req = { method: "POST", url: "/rent-a-buddy/bookings/booking/addons",
+          headers: { authorization: "Bearer synthetic" }, body: { addonIds: [id, id], priceUsd: 0 } };
+        const res = { status(n: number) { status = n; return this; }, json(body: unknown) { resolve({ status, body }); } };
+        router(req as any, res as any, err => reject(err ?? Error("unmatched route")));
+      });
+      assert.deepEqual(calls, [["rab_attach_booking_addons", { p_booking: "booking", p_traveler: BUDDY_USER_ID, p_addons: [id] }]]);
+      return { ...response, events };
+    } finally {
+      _setTestClient(null as any, false);
+      _setTestServiceClient(null);
+    }
+  }
+  it("returns only committed prices and emits once for new items", async () => {
+    const data = { ok: true, newTotal: 55.25, addonsAdded: 1, depositUsd: 0, cashBalanceDue: 55.25 };
+    const result = await attach({ data: { ...data, addedUsd: 15.25 } });
+    assert.deepEqual(result.body, data);
+    assert.deepEqual(result.events.map(e => e.amount_usd), [15.25]);
+    const replay = { ok: true, alreadyAttached: true, totalUsd: 55.25, depositUsd: 0, cashBalanceUsd: 55.25 };
+    assert.deepEqual(await attach({ data: replay }), { status: 200, body: replay, events: [] });
+  });
+  for (const [message, expected] of [["booking_addons_changed", 409], ["booking_price_change_unrecorded", 409],
+    ["booking_addons_invalid", 400], ["unexpected_failure", 500]] as const) {
+    it(`returns ${expected} without analytics for ${message}`, async () => {
+      const result = await attach({ error: { code: "P0001", message, details: "private" } });
+      assert.equal(result.status, expected);
+      assert.deepEqual(result.events, []);
+      assert.doesNotMatch(JSON.stringify(result.body), /private|unexpected_failure/);
+    });
+  }
+});

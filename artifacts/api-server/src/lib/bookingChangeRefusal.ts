@@ -1,4 +1,4 @@
-type BookingWrite = "start" | "event" | "reported" | "checkin" | "terms" | "addons" | "totals";
+type BookingWrite = "start" | "event" | "reported" | "checkin" | "terms" | "addons";
 
 // A trigger can refuse a later write after the previous request committed.
 // Tell the caller what was saved without exposing the database error or hint.
@@ -27,7 +27,6 @@ export function bookingChangeRefusal(
     return { error, message: "Resolve the pending booking change before changing these terms." };
   }
   if (error === "booking_price_change_unrecorded") {
-    if (write === "totals") return { error, addonsRecorded: true, message: "The add-ons were saved but the price was not updated. Contact support before adding them again." };
     if (write === "terms" || write === "addons") return { error, message: "Request a change to the agreed price before continuing." };
   }
   return null;

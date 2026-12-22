@@ -632,12 +632,11 @@ describe("booking change refusals", () => {
     assert.equal(result?.reportRecorded, undefined);
   });
 
-  it("distinguishes blocked terms, price and partially written add-ons", () => {
+  it("distinguishes blocked terms, price and rejected add-ons", () => {
     const price = { ...start, message: "booking_price_change_unrecorded" };
     assert.match(bookingChangeRefusal({ ...start, message: "booking_terms_change_blocked" }, "terms")!.message, /pending/);
     assert.match(bookingChangeRefusal(price, "terms")!.message, /price/);
-    assert.equal(bookingChangeRefusal(price, "addons")?.addonsRecorded, undefined);
-    assert.equal(bookingChangeRefusal(price, "totals")?.addonsRecorded, true);
+    assert.deepEqual(bookingChangeRefusal(price, "addons"), bookingChangeRefusal(price, "terms"));
   });
 
   it("leaves unrelated, wrong-stage and non-trigger failures alone", () => {
