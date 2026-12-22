@@ -66,7 +66,7 @@ const SECRET = randomBytes(24).toString("hex");
 // safety-alert one, which no preference or quiet hour can change.
 const EVENT = "trip.report_confirmed_review";
 
-type Mode = "hold" | "lose-reply" | "die-before" | "die-after" | "fail500";
+type Mode = "hold" | "lose-reply" | "die-before" | "die-after" | "fail500" | "fail500-all" | "off";
 interface Worker {
   label: string;
   url: string;
@@ -1690,7 +1690,106 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       assert.deepEqual([ran.ok, ran.alarms.length, got(c), live(c.id)], [true, alarms, 0, []], `${kind}: ${JSON.stringify(ran)} ${state(c)}`);
       if (alarms) assert.equal(attempts(c.id).filter((a) => a.lost === "true").length, 1, `${kind}: the loss is recorded: ${state(c)}`);
     }
+    // A6. A started claim can outlive a successful dispatch. During an
+    // outage of the push switch, recorded delivery still settles the claim.
+    {
+      const c = person("k4_started");
+      await victim("started", [["guarded-store", "die-after"]], "guarded-store", (w) => send(w, safe(c.id)));
+      exec(`UPDATE public.push_retry_queue SET status='queued', created_at=created_at-interval '31 minutes',
+        payload = (payload - 'early' - 'eventAt') || '{"asked":true,"firstDispatch":true}'::jsonb WHERE user_id='${c.id}';
+        INSERT INTO public.notification_delivery_attempts(notification_id,user_id,channel,status,metadata)
+        SELECT id,user_id,'push','sent','{}'::jsonb FROM public.notifications WHERE user_id='${c.id}'`);
+      assert.equal(live(c.id).length, 1);
+      const ran = await overduePass();
+      assert.deepEqual([ran.ok, ran.alarms.length, got(c), live(c.id)], [true, 0, 0, []], state(c));
+      assert.deepEqual(attempts(c.id).map(a => a.status), ["sent"]);
+    }
     t.diagnostic("after R2 and R3 a claim that gives way to another early claim waits two minutes at a time; it is removed when an outcome is recorded");
+  });
+
+  // Review of 2026-12-22 of the follow-up: the older faults B4, B10 and A3, and A1 with the fault itself.
+  it("K5 a failed read no longer loses an alarm or a push: a receipt whose notice cannot be read waits for the next pass; an ALL CLEAR whose preferences cannot be read is retried; a refused dispatch is not sent by a claim left behind; a start call that keeps failing still ends in the alarm", async () => {
+    const claims = (id: string) => rows<{ status: string; early: string | null }>(`SELECT status, payload->>'early' AS early FROM public.push_retry_queue WHERE user_id='${id}' ORDER BY created_at`);
+    const attempts = (id: string) => rows<{ status: string; error_message: string | null; lost: string | null }>(
+      `SELECT status, error_message, metadata->>'operationalFailure' AS lost FROM public.notification_delivery_attempts WHERE user_id='${id}' AND channel='push' ORDER BY created_at`);
+    const got = (c: { tokens: string[] }) => sunk().filter((r) => c.tokens.includes(r.to)).length;
+    const state = (c: { id: string; tokens: string[] }) => JSON.stringify({ notices: stored(c.id), pushes: got(c), claims: claims(c.id), attempts: attempts(c.id) });
+    const live = (id: string) => claims(id).filter((r) => r.status === "queued" || r.status === "processing");
+    const pass = (ms: number, ws = [G1]) => Promise.all(ws.map((w) => control(w, "retry", { now: new Date(ms).toISOString() })));
+    const safe = (user: string) => ({ ...notice(user), category: "safe_return", eventType: "safe_return.missed", sourceType: "safe_return_session", priority: "urgent" });
+    const victim = async (label: string, arms: Array<[string, Mode]>, last: string, run: (w: Worker) => Promise<unknown>) => {
+      const v = await startWorker(`k5-${label}`);
+      for (const [point, mode] of arms) v.arm(point, mode);
+      void run(v).catch(() => {});
+      await v.reached(last); await v.exited;
+    };
+    const receipts = async (w: Worker, now: string) => (await (await fetch(`${w.url}/__control/receipts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ now }) })).json()) as
+      { ok: boolean; result: { attempts: number; marked: number; failed: number; waiting: number } | null; alarms: string[] };
+
+    // 1. B4. The provider's receipt says a safety push reached no device, and the notice's class cannot be read on that pass.
+    // The attempt used to become failed with no alarm, and no later pass looked at it again.
+    {
+      const later = new Date(Date.now() + 20 * 60_000).toISOString();
+      for (let i = 0; i < 50 && ((await receipts(G1, later)).result?.marked ?? 0) > 0; i++);
+      const c = person("k5_receipt");
+      await control(G1, "trusted-circle", { travellerId: person("k5_traveller").id, contactId: c.id, sessionId: randomUUID() });
+      await until("the alert to be delivered", () => got(c) === 1 && attempts(c.id)[0]?.status === "sent");
+      sinkReceipts.set(sunk().filter((r) => c.tokens.includes(r.to))[0]!.attempt, { status: "error" as const, details: { error: "DeviceNotRegistered" } });
+      G1.arm("notice-class", "fail500");
+      const first = await receipts(G1, later);
+      assert.deepEqual([first.result?.failed, first.alarms.length, attempts(c.id).map((a) => [a.status, a.lost])], [0, 0, [["sent", null]]], `left for a later pass: ${JSON.stringify(first)} ${state(c)}`);
+      const second = await receipts(G1, later);
+      assert.deepEqual([second.result?.failed, second.alarms.length, attempts(c.id).map((a) => [a.status, a.lost])], [1, 1, [["failed", "true"]]], `the next pass records the loss with its alarm: ${JSON.stringify(second)} ${state(c)}`);
+    }
+
+    // 2. B10. An ALL CLEAR ("they are safe": safety class, not urgent) whose preferences cannot be read at its dispatch. It used
+    // to end there, failed, with no retry. It waits in the queue; the worker reads the preferences again and sends it.
+    {
+      const c = person("k5_all_clear");
+      G1.arm("preferences", "fail500");
+      assert.equal((await send(G1, { ...notice(c.id), category: "safe_return", eventType: "safe_return.cleared", sourceType: "safe_return_session", priority: "normal" })).status, 201);
+      await until("the push to be postponed", () => attempts(c.id).length === 1 && live(c.id).length === 1);
+      assert.deepEqual([got(c), attempts(c.id)[0]!.error_message], [0, "preferences_unreadable; queued for retry"], `nothing is sent while consent is unknown: ${state(c)}`);
+      const T = Date.now();
+      // Still unreadable at the retry: it waits, and is neither sent nor ended.
+      G1.arm("preferences", "fail500-all");
+      await pass(T + 130_000);
+      G1.arm("preferences", "off");
+      assert.deepEqual([got(c), live(c.id).length], [0, 1], `still waiting while the preferences stay unreadable: ${state(c)}`);
+      await pass(T + 400_000);
+      assert.deepEqual([got(c), live(c.id)], [1, []], `sent once the preferences can be read: ${state(c)}`);
+    }
+
+    // 3. A3. A server dies after storing an alert; before the recovery pass the recipient blocks the sender. The recovery
+    // dispatch refuses it. The claim the dead server left used to send it up to two minutes later.
+    {
+      const c = person("k5_refused"); const sender = person("k5_sender");
+      await victim("refused", [["guarded-store", "die-after"]], "guarded-store", (w) => send(w, { ...safe(c.id), actorId: sender.id }));
+      assert.equal(live(c.id).length, 1, state(c));
+      exec(`INSERT INTO public.blocks(blocker_id, blocked_id) VALUES ('${c.id}', '${sender.id}');`);
+      await control(G1, "recover");
+      const T = Date.now();
+      await pass(T + 125_000); await pass(T + 250_000);
+      assert.deepEqual([got(c), live(c.id), attempts(c.id).map((a) => a.status)], [0, [], ["suppressed"]], `the refusal is recorded and nothing is sent: ${state(c)}`);
+    }
+
+    // 4. A1 with the fault itself: the start call fails at every recovery pass, each pass leaves another claim, and the alert
+    // goes past its lifetime. The oldest claim ends with the loss record; nothing is sent.
+    {
+      const c = person("k5_start_fails");
+      await victim("start-fails", [["guarded-store", "die-after"]], "guarded-store", (w) => send(w, safe(c.id)));
+      G1.arm("claim", "fail500-all");
+      for (let n = 0; n < 3; n++) await control(G1, "recover").catch(() => {});
+      assert.ok(live(c.id).length >= 2, `each failed pass leaves a claim behind: ${state(c)}`);
+      exec(`UPDATE public.notifications SET created_at=created_at-interval '40 minutes' WHERE user_id='${c.id}';
+        -- Give the old claim the largest id. Fresh claims must never postpone
+        -- reporting an expired alert just because their random ids sort first.
+        UPDATE public.push_retry_queue SET id='ffffffff-ffff-4fff-bfff-ffffffffffff', updated_at=now()-interval '40 minutes', created_at=now()-interval '40 minutes', payload=payload-'eventAt' WHERE user_id='${c.id}' AND id=(SELECT min(id::text)::uuid FROM public.push_retry_queue WHERE user_id='${c.id}')`);
+      await control(G1, "recover").catch(() => {});
+      await pass(Date.now());
+      G1.arm("claim", "off");
+      assert.deepEqual([got(c), attempts(c.id).filter((a) => a.lost === "true").length], [0, 1], `the loss is recorded while the fault lasts: ${state(c)}`);
+    }
   });
 
   it("T1 the provider is told what is left of the lifetime: thirty minutes for a new Safe Return alert, and at a retry ten minutes on what is left of the same thirty", async () => {

@@ -69,7 +69,7 @@ interface Config {
   /** The entry's clock, so that a retry queued a moment ago is due. */
   now?: string;
 }
-type Mode = "hold" | "lose-reply" | "die-before" | "die-after" | "fail500";
+type Mode = "hold" | "lose-reply" | "die-before" | "die-after" | "fail500" | "fail500-all" | "off";
 
 const cfg = JSON.parse(process.argv[2] ?? "null") as Config;
 function localOrigin(value: string): boolean {
@@ -84,7 +84,7 @@ const say = (message: object) => new Promise<void>((done) => process.send!(messa
 const armed = new Map<string, Mode>();
 const held = new Map<string, () => void>();
 process.on("message", (message: { arm?: string; mode?: Mode; release?: string }) => {
-  if (message.arm && message.mode) armed.set(message.arm, message.mode);
+  if (message.arm && message.mode) { if (message.mode === "off") armed.delete(message.arm); else armed.set(message.arm, message.mode); }
   if (message.release) { held.get(message.release)?.(); held.delete(message.release); }
 });
 
@@ -92,7 +92,8 @@ process.on("message", (message: { arm?: string; mode?: Mode; release?: string })
 async function steered(point: string | null, send: () => Promise<Response>): Promise<Response> {
   const mode = point ? armed.get(point) : undefined;
   if (!point || !mode) return send();
-  armed.delete(point);
+  // "fail500-all" stays armed (every such request is refused, as in a lasting fault) until the point is armed "off".
+  if (mode !== "fail500-all") armed.delete(point);
   if (mode === "hold") {
     const released = new Promise<void>((resolve) => held.set(point, resolve));
     await say({ at: point });
@@ -100,7 +101,7 @@ async function steered(point: string | null, send: () => Promise<Response>): Pro
     return send();
   }
   // The database refuses this one request (HTTP 500); the process goes on.
-  if (mode === "fail500") { await say({ at: point }); return new Response(JSON.stringify({ code: "XX000", message: "synthetic failure", details: null, hint: null }), { status: 500, headers: { "content-type": "application/json" } }); }
+  if (mode === "fail500" || mode === "fail500-all") { await say({ at: point }); return new Response(JSON.stringify({ code: "XX000", message: "synthetic failure", details: null, hint: null }), { status: 500, headers: { "content-type": "application/json" } }); }
   if (mode === "die-before") {
     await say({ at: point });
     process.kill(process.pid, "SIGKILL");
@@ -135,6 +136,8 @@ function pointOf(method: string, path: string, body: string, search = ""): strin
   if (method === "GET" && path === "/notification_devices") return "devices";
   if (method === "GET" && path === "/notification_preferences") return "preferences";
   if (method === "PATCH" && path === "/notifications" && body.includes("dismissed_at")) return "receipt";
+  // The receipt reader's look at the class of the notices whose pushes reached no device (review of 2026-12-22, B4).
+  if (method === "GET" && path === "/notifications" && decodeURIComponent(search).includes("select=id,category,event_type")) return "notice-class";
   return null;
 }
 

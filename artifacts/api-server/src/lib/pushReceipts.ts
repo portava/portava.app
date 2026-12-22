@@ -106,9 +106,11 @@ export async function readDueReceipts(
   // The class of each notice, for the alarm of a lost safety alert. Unreadable: no alarm is raised blind; the attempt is still corrected.
   const noticeIds = [...new Set(attempts.map((a) => a.notification_id).filter((id): id is string => typeof id === "string"))];
   const safety = new Set<string>();
+  let classUnknown = false;
   if (noticeIds.length > 0) {
     const notices = await db.from("notifications").select("id, category, event_type").in("id", noticeIds);
-    if (notices.error || !Array.isArray(notices.data)) logger.warn({ err: notices.error }, "push receipts: could not read the notices of the attempts; a lost safety alert among them raises no alarm on this pass");
+    // Review of 2026-12-22, B4: such an attempt used to be marked failed without its alarm, and no later pass saw it again.
+    if (notices.error || !Array.isArray(notices.data)) { classUnknown = true; logger.warn({ err: notices.error }, "push receipts: could not read the notices of the attempts; an attempt that reached no device is left for a later pass, which can tell whether it owes an alarm"); }
     else for (const n of notices.data as Array<{ id: string; category?: string | null; event_type?: string | null }>) {
       if (retryClassFor({ category: n.category, eventType: n.event_type }) === "safety") safety.add(n.id);
     }
@@ -134,6 +136,7 @@ export async function readDueReceipts(
     if (missing > 0 && ok === 0 && failedCount > 0 && age < RECEIPT_GIVE_UP_MS) { result.waiting += 1; continue; } // the missing one may still say ok
 
     const nobody = ok === 0 && failedCount > 0;
+    if (nobody && classUnknown && attempt.notification_id !== null) { result.waiting += 1; continue; }
     const lostSafety = nobody && attempt.notification_id !== null && safety.has(attempt.notification_id);
     const codes = Object.entries(errors).map(([code, n]) => `${code} \u00d7 ${n}`).join(", ");
     const metadata = {

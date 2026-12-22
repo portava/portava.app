@@ -134,6 +134,29 @@ describe("NotificationRouter — unreadable preferences must not read as consent
     assert.equal(push[0].error_message, "preferences_unreadable");
   });
 
+  // Review of 2026-12-22, B10.
+  it("queues a safety-class push that is not urgent (ALL CLEAR) for a retry: not sent, not ended as failed", async () => {
+    const inserted: Record<string, any[]> = {};
+    let devicesRead = 0;
+    const db = makeFailClosedClient({
+      rows: { feature_flags: [{ flag: "push_notifications_enabled", enabled: true }] },
+      inserted,
+      failOn: (ctx: FakeReadContext) => {
+        if (ctx.table === "notification_devices") devicesRead += 1;
+        return ctx.table === "notification_preferences" ? DB_DOWN : null;
+      },
+    });
+
+    await new NotificationRouter(db).route(notif({ category: "safe_return", eventType: "safe_return.cleared", priority: "normal" }));
+
+    assert.equal(expoCalls, 0, "no push may be dispatched while consent is unknown");
+    assert.equal(devicesRead, 0, "push tokens must not even be looked up");
+    const push = attempts(inserted, "push");
+    assert.deepEqual(push.map((a) => [a.status, a.error_message]), [["failed", "preferences_unreadable; queued for retry"]]);
+    // The dispatch's own claim and the retry are both inserts in this stand-in; the retry is the one that waits.
+    assert.ok((inserted["push_retry_queue"] ?? []).some((r) => r.payload?.early !== true), "the retry worker reads the preferences again before it sends anything");
+  });
+
   it("still delivers an URGENT notification — an outage must not silently drop a safety alert", async () => {
     const inserted: Record<string, any[]> = {};
     const db = makeFailClosedClient({

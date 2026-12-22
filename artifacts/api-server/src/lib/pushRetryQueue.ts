@@ -1199,7 +1199,7 @@ export class PushRetryQueue {
         // Review of 2026-12-22, R4: a spare early claim of an alert that WAS delivered is removed, not recorded as a lost alert.
         // Quietly only when the record shows the push was accepted, a loss already reported, or a decision not to send. Any
         // other record, none, or an unreadable one ends with the alarm: a repeated alarm is the safe side.
-        const known = marks.early === true && noticeId ? await this.noticeOutcome(noticeId, id).catch(() => null) : null;
+        const known = (marks.early === true || marks.firstDispatch === true) && noticeId ? await this.noticeOutcome(noticeId, id, userId).catch(() => null) : null;
         if (known && known !== "other") { await this.endFirstDispatch({ id, nonce: claim }); return; }
         await end("failed", prevAttemptCount, gone ?? SWITCH_UNREADABLE_TOO_LONG);
         return;
@@ -1518,26 +1518,31 @@ export class PushRetryQueue {
     // other dispatch may still stop without a push; it is removed once an outcome is recorded.
     // Filter before limiting. A live dispatcher can be behind an entire page of
     // older, higher-id early claims that have no priority over this worker.
-    const youngFrom = new Date(Date.parse(getNow()) - STALE_PROCESSING_THRESHOLD_MS).toISOString();
-    const others = await this.db.from("push_retry_queue").select("id, early:payload->>early")
-      .in("status", ["queued", "processing"]).neq("id", item.id)
-      .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`)
-      .or(`payload->>early.is.null,payload->>early.neq.true,id.lt.${item.id},created_at.gte.${youngFrom}`)
-      .order("payload->>early", { nullsFirst: true }).order("id").limit(1);
+    const nowMs = Date.parse(getNow());
+    const since = lifetimeStart(storedEventTime(item.payload) ?? (typeof stored.created_at === "string" ? noticeEventTime(stored.created_at, (stored as { metadata?: unknown }).metadata) : stored.created_at), item.created_at);
+    const useful = (at: number): boolean => stillUseful(item.payload, since, new Date(at).toISOString(), true, stored.event_type);
+    const expired = !useful(nowMs - STALE_PROCESSING_THRESHOLD_MS);
+    const youngFrom = new Date(nowMs - STALE_PROCESSING_THRESHOLD_MS).toISOString();
+    const contenders = this.db.from("push_retry_queue").select("id, early:payload->>early").eq("user_id", item.user_id)
+      .in("status", ["queued", "processing"])
+      .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`);
+    // A new random id can sort before every existing id. Once even the grace
+    // period has elapsed, elect the oldest outstanding claim (including ours)
+    // to report the loss. A started dispatch still takes precedence.
+    const others = expired
+      ? await contenders.order("payload->>early", { nullsFirst: true }).order("created_at").order("id").limit(1)
+      : await contenders.neq("id", item.id)
+          .or(`payload->>early.is.null,payload->>early.neq.true,id.lt.${item.id},created_at.gte.${youngFrom}`)
+          .order("payload->>early", { nullsFirst: true }).order("id").limit(1);
     if (others.error || !Array.isArray(others.data)) throw new RetryCheckUnreadable("push retry: the other claims of a notice are unreadable");
     const rival = others.data[0] as { id: string; early: string | null } | undefined;
     if (rival && rival.early !== "true") { await drop(OTHER_DISPATCH_HAS_IT); return; }
     // A dispatch can record delivery and remove its claim while we read.
-    if (await this.noticeOutcome(noticeId, item.id) !== null) { await drop(OTHER_DISPATCH_HAS_IT); return; }
-    const nowMs = Date.parse(getNow());
-    const since = lifetimeStart(storedEventTime(item.payload) ?? (typeof stored.created_at === "string" ? noticeEventTime(stored.created_at, (stored as { metadata?: unknown }).metadata) : stored.created_at), item.created_at);
-    const useful = (at: number): boolean => stillUseful(item.payload, since, new Date(at).toISOString(), true, stored.event_type);
-    // Review of the R2 repair (A1): while a fault keeps leaving younger claims behind, waiting for them never ended, and a
-    // lost alert got no alarm. The ONE claim with the lowest id stops waiting once the lifetime has been over for the
-    // stale-claim time (a live dispatch at the boundary has ended by then), and ends with the alarm. Its loss record then
-    // ends the spare claims without an alarm of their own.
-    const lowest = !rival || rival.id > item.id;
-    if (lowest && !useful(nowMs - STALE_PROCESSING_THRESHOLD_MS)) { await h.tooOld(); return; }
+    if (await this.noticeOutcome(noticeId, item.id, item.user_id) !== null) { await drop(OTHER_DISPATCH_HAS_IT); return; }
+    if (expired) {
+      if (!rival) throw new RetryCheckUnreadable("push retry: the expired claim is no longer visible");
+      if (rival.id === item.id) { await h.tooOld(); return; }
+    }
     if (rival) { await h.putBack(EARLY_CLAIM_RECHECK_SECONDS, 0, EARLY_CLAIM); return; }
     if (!useful(nowMs)) { await h.tooOld(); return; }
     const checked = await h.deliberateStop();
@@ -1561,11 +1566,11 @@ export class PushRetryQueue {
    * wins (accepted, reported, decided, other). Throws RetryCheckUnreadable when it cannot be read.
    * Interim attempts can fill a whole page: the entire history is read before the answer is null.
    */
-  private async noticeOutcome(noticeId: string, exceptRowId: string): Promise<NoticeOutcome | null> {
+  private async noticeOutcome(noticeId: string, exceptRowId: string, userId: string): Promise<NoticeOutcome | null> {
     // A page of ordinary failures cannot rule out an earlier acceptance.
     let cursor: string | undefined;
     for (;;) {
-      let query = this.db.from("push_retry_queue").select("id, status, last_error")
+      let query = this.db.from("push_retry_queue").select("id, status, last_error").eq("user_id", userId)
         .in("status", ["sent", "failed", ACCEPTED_UNCONFIRMED]).neq("id", exceptRowId)
         .or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`).order("id").limit(50);
       if (cursor) query = query.gt("id", cursor);
@@ -1608,9 +1613,20 @@ export class PushRetryQueue {
       const stored = (Array.isArray(data) ? data[0] as { payload?: Record<string, unknown> } | undefined : undefined)?.payload;
       if (error || !stored || stored.alarmOwed !== true) return false;
       const { alarmOwed: _owed, ...rest } = stored;
-      const cleared = await this.db.from("push_retry_queue").update({ payload: rest })
-        .eq("id", queueId).eq("status", "failed").eq("payload->>alarmOwed", "true").select("id");
-      return !cleared.error && Array.isArray(cleared.data) && cleared.data.length > 0;
+      try {
+        const cleared = await this.db.from("push_retry_queue").update({ payload: rest })
+          .eq("id", queueId).eq("status", "failed").eq("payload->>alarmOwed", "true").select("id");
+        if (!cleared.error && Array.isArray(cleared.data)) return cleared.data.length > 0;
+      } catch {
+        // A thrown transport error can also follow a successful commit.
+      }
+      // The write may have committed. Defer only if the next pass can still
+      // see the mark. An ambiguous outcome may repeat an alarm.
+      try {
+        const again = await this.db.from("push_retry_queue").select("payload").eq("id", queueId).eq("status", "failed");
+        const now = (Array.isArray(again.data) ? again.data[0] as { payload?: Record<string, unknown> } | undefined : undefined)?.payload;
+        return !!again.error || now?.alarmOwed !== true;
+      } catch { return true; }
     } catch { return false; }
   }
 

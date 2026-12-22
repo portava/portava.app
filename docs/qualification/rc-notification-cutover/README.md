@@ -573,13 +573,25 @@ Only step 1 of K4 was run against the unrepaired code.
 
 | # | What the review found | What changed | Tests |
 | --- | --- | --- | --- |
-| A1 (medium, from the R2 repair) | While a fault left a younger claim behind at every recovery pass, the old claim waited for each of them and never reached its lifetime check: a lost alert got no alarm as long as the fault lasted | The one claim with the lowest id stops waiting once the lifetime has been over for two minutes, and ends with the alarm and the loss record. That record ends the spare claims without an alarm of their own | K4, step 7 |
+| A1 | Repeated recovery faults kept adding claims, so an expired alert could wait forever for a lower random ID. | After expiry plus the grace period, the oldest early claim reports the loss. Its ID breaks ties. A started dispatch or retry keeps priority. | K4 and K5 |
 | B1 (low) | With the push switch unreadable, a spare claim was removed quietly for any recorded outcome, also one that proved nothing | Quietly only when the record shows the push was accepted, a loss already reported, or a decision not to send. Otherwise the alarm, as before the repair | K4, step 8 |
 | B2 (low, older) | The router recorded a lost alert first and raised the alarm afterwards, in four places. A process that died in between left a loss record that ended every claim, and no alarm | The alarm comes first; the claim is removed last. A recorded loss now proves that its alarm was raised | By reading; no test stops a process between the two statements |
 | B3 (low) | An accepted push stored as `failed` (no migration 4400, or rolled back past it) was not recognised | See R5 above; the pass that finishes left attempts uses the same test | K4, step 6 |
 
-Not changed, from the same review: A2 to A6, C1, B4 (a failed receipt read) and
-B10 (an ALL CLEAR whose preferences cannot be read once, listed above as known).
+### Follow-up on failed notification reads
+
+The rehearsal combines the changes from `03df4b3de` with the release's paginated history checks.
+
+| Finding | Recovery behavior | Coverage |
+| --- | --- | --- |
+| B4 | If no device received a push and its class is unreadable, leave it for the next receipt pass. | K5 |
+| B10 | Retry a safety push after unreadable preferences. Check preferences again before sending. | K5 |
+| A3 | Record a refusal at dispatch so a leftover claim cannot send behind it. | K5 |
+| A4 and C1 | Filter claims by recipient and notice before limiting results. Keep reading past failed attempts to find earlier acceptance. | K4 |
+| A6 | When the push switch cannot be read, a delivered alert settles a spare started claim. | K4 |
+| B8 | Read the alarm mark after a lost write reply, including a thrown connection error. If the result stays uncertain, an alarm may repeat. | Push retry queue tests |
+
+Two risks remain. Recovery can begin after the worker checked other claims and send a second alert (A2). Persistent failures before dispatch can leave many claims for one notice (A5).
 
 During integration of `f141dcdfa` onto `8e6833bcd`, K4 step 2 gained 101
 older claims with higher IDs. The database filters out those claims before
@@ -623,15 +635,8 @@ No alarm is logged, and these are known:
 - a deliberate end: dismissed, expired, blocked, left or archived the
   conversation, a withdrawn notice. With no address to send to, these are
   read first, so such a row ends at once and not after an hour with an alarm;
-- a recipient with no device at the first dispatch (`suppressed`, "no push
-  tokens") and a push the switch really holds off;
-- a first dispatch refused because preferences could not be read (`failed`,
-  `preferences_unreadable`): not retried, not changed in this branch;
-- a first dispatch, an ALL CLEAR included, refused because the attention
-  gate could not read its category flag. It is recorded as `suppressed` with
-  the reason `safety_block:<category>` (for example `safety_block:safe_return`),
-  not as `failed`, so it reads like a switch that is on. Not retried, not
-  changed in this branch;
+- an ordinary push with no device at first dispatch, or a push explicitly disabled by a switch. A safety push with no device raises an alarm.
+- an ordinary push refused when preferences or the category flag cannot be read. A safety push, including ALL CLEAR, waits for retry in these cases.
 - a notice that could not be stored at all. The need-help route logs that as
   an error of its own ("need-help host alert FAILED"); other producers log in
   their own words;
