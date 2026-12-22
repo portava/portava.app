@@ -313,7 +313,7 @@ describe('reviewed deletion receipts', () => {
       respond(200, {...receipt, marks});
       expect((await run()).data.clean).toBe(clean);
       respond(200, {ok:true,completed:true,alreadyCompleted:true,deletionRequestId,generation,marks});
-      expect(await api.reconcileDeletionRequest(deletionRequestId,generation,reason,session())).toEqual({ok:true,data:{completed:true,clean}});
+      expect(await api.reconcileDeletionRequest(deletionRequestId,generation,reason,session())).toEqual({ok:true,data:{completed:true,clean,marks}});
     }
   });
 
