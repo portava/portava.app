@@ -23,7 +23,8 @@ try { ({ url } = localDatabase()); } catch (e) { console.error(`::error::refusin
 const psql = (sql, flags = []) => { const r = spawnSync('psql', ['-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...flags, url, '-f', '-'], { input: sql, encoding: 'utf8', maxBuffer: 1 << 30 }); if (r.status !== 0) throw new Error(r.stderr.split('\n').filter((l) => /ERROR|DETAIL|HINT/.test(l)).join(' | ').replace(/psql:<stdin>:/g, 'line ')); return r.stdout; };
 const facts = (text) => new Map(text.split('\n').filter(Boolean).map((l) => { const [kind, key, def] = l.split('\t'); return [`${kind}\t${key}`, def]; }));
 const catalog = () => facts(psql(readFileSync(join(HERE, 'catalog.sql'), 'utf8'), ['-v', 'full=true']));
-const pending = JSON.parse(readFileSync(join(OUT, 'result.json'), 'utf8')).stages[2].pending;
+const run = JSON.parse(readFileSync(join(OUT, 'result.json'), 'utf8'));
+const pending = run.stages[2].pending;
 const before = facts(readFileSync(join(OUT, 'catalog-2-pr827.tsv'), 'utf8'));
 const dir = resolve(HERE, '../../../db/rollback');
 const scripts = readdirSync(dir).filter((f) => f.endsWith('-rollback.sql'));
@@ -98,7 +99,7 @@ for (const step of steps.filter(s => /^(4388|4389|4390)_roam_/.test(s.file))) {
 }
 const at = process.argv.indexOf('--recorded');
 if (at > 0) {
-  const { server } = JSON.parse(readFileSync(join(OUT, 'result.json'), 'utf8'));
+  const { server } = run;
   const was = join(resolve(process.argv[at + 1]), evidenceFile('rollback.csv', server));
   if (!existsSync(was)) fail('evidence/rollback.csv is not recorded');
   else if (readFileSync(was, 'utf8') !== csv) { const old = new Set(readFileSync(was, 'utf8').split('\n')); fail(`evidence/rollback.csv disagrees: ${csv.split('\n').filter((l) => l && !old.has(l)).slice(0, 5).join(' // ')}`); }
@@ -131,3 +132,8 @@ console.log(`rollback rehearsal: ${report.ran} ran, ${report.refused} refused, $
 // Refusals are results. No script running at all means the rehearsal tested nothing.
 if (!report.ran) fail('no rollback file ran');
 for (const s of steps) if (s.rollback && !s.paired && s.outcome !== 'ran') console.log(`refused\t${s.file}\t${s.outcome}`);
+// Compare after writing the report so a mismatch preserves the restore evidence.
+if (at > 0) {
+  const { verifyReleasePlan } = await import('./verify-release-plan.mjs');
+  verifyReleasePlan(run, report);
+}
