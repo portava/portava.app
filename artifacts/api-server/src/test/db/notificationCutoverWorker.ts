@@ -29,6 +29,8 @@
  *       die-before   say { at: point } and SIGKILL before the request
  *       die-after    let the request finish, say { at: point } and SIGKILL
  *       fail500      answer the request with HTTP 500 without sending it; the process goes on
+ *       lose-then-fail500   lose-reply for this request, then fail500 for the next one of the kind
+ *   { arm: "__stop", mode: "hold" }   tells a retry pass started with { stoppable: true } to stop (as SIGTERM tells the worker-only entry)
  *   { release: point }
  * Points: guarded-store, plain-store, claim, retire, preferences, receipt, push, started, upgraded, turned, claim-end,
  * pending-read, retry-claim, receipts (the provider's receipts endpoint; "receipt" is the inbox's dismissal).
@@ -69,7 +71,7 @@ interface Config {
   /** The entry's clock, so that a retry queued a moment ago is due. */
   now?: string;
 }
-type Mode = "hold" | "lose-reply" | "die-before" | "die-after" | "fail500" | "fail500-all" | "off";
+type Mode = "hold" | "lose-reply" | "die-before" | "die-after" | "fail500" | "fail500-all" | "lose-then-fail500" | "off";
 
 const cfg = JSON.parse(process.argv[2] ?? "null") as Config;
 function localOrigin(value: string): boolean {
@@ -83,7 +85,9 @@ const say = (message: object) => new Promise<void>((done) => process.send!(messa
 
 const armed = new Map<string, Mode>();
 const held = new Map<string, () => void>();
+let stopAsked = false;
 process.on("message", (message: { arm?: string; mode?: Mode; release?: string }) => {
+  if (message.arm === "__stop") { stopAsked = true; return; }
   if (message.arm && message.mode) { if (message.mode === "off") armed.delete(message.arm); else armed.set(message.arm, message.mode); }
   if (message.release) { held.get(message.release)?.(); held.delete(message.release); }
 });
@@ -94,6 +98,8 @@ async function steered(point: string | null, send: () => Promise<Response>): Pro
   if (!point || !mode) return send();
   // "fail500-all" stays armed (every such request is refused, as in a lasting fault) until the point is armed "off".
   if (mode !== "fail500-all") armed.delete(point);
+  // The stored call whose reply is lost is followed by a refused one (review of 40bc4882e, N7).
+  if (mode === "lose-then-fail500") armed.set(point, "fail500");
   if (mode === "hold") {
     const released = new Promise<void>((resolve) => held.set(point, resolve));
     await say({ at: point });
@@ -121,6 +127,9 @@ function pointOf(method: string, path: string, body: string, search = ""): strin
   // The two reads and writes a pass makes before it sends: the recovery pass's page of waiting rows, the retry pass's claim.
   if (method === "GET" && path === "/notification_dispatch_pending" && search.includes("notice")) return "pending-read";
   if (method === "PATCH" && path === "/push_retry_queue" && search.includes("next_retry_at") && body.includes('"status":"processing"')) return "retry-claim";
+  // A worker that carries out a dead dispatch: its claim renewed (after it looked at the other claims), then its one read of the handoff.
+  if (method === "GET" && path === "/notification_dispatch_pending" && search.includes("sender_id")) return "handoff-read";
+  if (method === "PATCH" && path === "/push_retry_queue" && /^\{"updated_at":"[^"]+"\}$/.test(body) && search.includes("claim_nonce")) return "renewed";
   if (method === "POST" && path === "/rpc/notification_insert_unless_duplicate") return "guarded-store";
   if (method === "POST" && path === "/notifications") return "plain-store";
   if (method === "POST" && path === "/rpc/notification_dispatch_start") return "claim";
@@ -222,7 +231,9 @@ app.post("/__control/retry", async (req, res) => {
   const at = typeof req.body?.now === "string" ? req.body.now : null;
   const old = cfg.retry === "main";
   (old ? _setMainTestNow : _setTestNow)(at ? () => at : null);
-  try { await (old ? new MainPushRetryQueue(client) : new PushRetryQueue(client)).processQueue(); res.json({ ok: true }); }
+  // { stoppable: true }: the pass asks, as the worker-only loop does, whether it was told to stop ({ arm: "__stop" }).
+  const stoppable = req.body?.stoppable === true;
+  try { await (old ? new MainPushRetryQueue(client) : new PushRetryQueue(client, stoppable ? () => stopAsked : undefined)).processQueue(); res.json({ ok: true }); }
   catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
   finally { (old ? _setMainTestNow : _setTestNow)(null); }
 });
