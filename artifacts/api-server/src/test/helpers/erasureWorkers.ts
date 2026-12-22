@@ -17,8 +17,12 @@ export function erasureWorkers(databaseUrl: string, providerUrl: string) {
   /** With `logs`, the worker logs everything it can, and the lines land there. */
   async function start(logs?: string[]): Promise<Worker> {
     const name = `w${++started}`;
+    // The isolated PostgreSQL harness may use a passfile. Keep the child on
+    // the same local fixture without forwarding the rest of the environment.
+    const passfile = ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(databaseUrl).hostname)
+      ? process.env.PGPASSFILE : undefined;
     const child = fork(fileURLToPath(new URL('./erasureWorker.ts', import.meta.url)), [databaseUrl, providerUrl, name],
-      { stdio: ['ignore', logs ? 'pipe' : 'inherit', 'inherit', 'ipc'], env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, NODE_ENV: 'test', LOG_LEVEL: logs ? 'trace' : 'silent' } });
+      { stdio: ['ignore', logs ? 'pipe' : 'inherit', 'inherit', 'ipc'], env: { PGPASSFILE: passfile, PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, NODE_ENV: 'test', LOG_LEVEL: logs ? 'trace' : 'silent' } });
     child.stdout?.on('data', chunk => logs!.push(String(chunk)));
     children.add(child);
     const ended = new Promise<string>(done => child.once('exit', (code, signal) => { children.delete(child); done(signal ?? String(code)); }));
