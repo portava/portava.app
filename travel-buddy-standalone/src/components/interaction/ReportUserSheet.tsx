@@ -17,11 +17,11 @@ interface Props {
 const REASONS = Object.entries(REPORT_REASON_LABELS) as [ReportReason, string][];
 
 export function ReportUserSheet({ visible, onDismiss, ...form }: Props) {
-  // iOS reports dismissal only to a mounted Modal, so keep it here. The Modal drops
-  // the form once closed, and with it the reason and any private draft.
+  // iOS reports dismissal only to a mounted Modal, so keep it here. Drop the form as
+  // soon as it closes, even if the native dismissal animation is still running.
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={form.onCancel} onDismiss={onDismiss}>
-      <ReportForm {...form} />
+      {visible ? <ReportForm {...form} /> : null}
     </Modal>
   );
 }
