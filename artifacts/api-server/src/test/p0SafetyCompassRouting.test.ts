@@ -108,11 +108,18 @@ describe("T254: every P0 safety event, through the real NotificationRouter + Com
   it("the circle alert now routes EXACTLY as safe_return.missed in every setting and switch position", () => {
     const norm = (eventType: string) => decisions
       .filter((d) => d.key.split("|")[3] === eventType)
-      .map((d) => JSON.stringify({ key: d.key.replace(/\|[^|]+\|(urgent)#\d+$/, "|$1"), sent: d.sent, attempts: d.attempts })
+      // `ttl` is left out of the comparison: it is the rest of each type's own lifetime (15 minutes for Need Help, 30 for a missed check-in; review repair 2) and is checked below.
+      .map((d) => JSON.stringify({ key: d.key.replace(/\|[^|]+\|(urgent)#\d+$/, "|$1"), sent: (d.sent as Array<Record<string, unknown>>).map(({ ttl: _ttl, ...message }) => message), attempts: d.attempts })
         .replaceAll(eventType, "EVT").replace(/"notificationId":"n-\d+"/g, '"notificationId":"N"'));
     const circle = norm(CIRCLE_ALERT);
     assert.equal(circle.length, 8, "4 settings x 2 switch positions");
     assert.deepEqual(circle, norm("safe_return.missed"));
+    // Each carries an expiry for the provider, inside its own lifetime and never zero at a first dispatch.
+    const ttls = (eventType: string) => decisions.filter((d) => d.key.split("|")[3] === eventType).flatMap((d) => (d.sent as Array<{ ttl?: unknown }>).map((m) => m.ttl));
+    for (const [eventType, limit] of [[CIRCLE_ALERT, 15 * 60], ["safe_return.missed", 30 * 60]] as const) {
+      assert.ok(ttls(eventType).length > 0, eventType);
+      for (const ttl of ttls(eventType)) assert.ok(typeof ttl === "number" && Number.isInteger(ttl) && ttl > 0 && ttl <= limit, `${eventType} ttl ${String(ttl)}`);
+    }
   });
 
   it("ordinary circle activity is unchanged: still held in quiet hours (at urgent, by the Compass gate's quiet_hours_active)", () => {

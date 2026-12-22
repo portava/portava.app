@@ -29,7 +29,8 @@
  *       die-before   say { at: point } and SIGKILL before the request
  *       die-after    let the request finish, say { at: point } and SIGKILL
  *   { release: point }
- * Points: guarded-store, plain-store, claim, retire, preferences, receipt, push.
+ * Points: guarded-store, plain-store, claim, retire, preferences, receipt, push, started, upgraded, turned, claim-end,
+ * pending-read, retry-claim, receipts (the provider's receipts endpoint; "receipt" is the inbox's dismissal).
  */
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -38,6 +39,7 @@ import { createClient } from "@supabase/supabase-js";
 import { withV2SchemaCapability } from "../../lib/capability/v2SchemaCapability.ts";
 import { _setTestClient } from "../../lib/http.ts";
 import { _setTestFetch } from "../../lib/push.ts";
+import { _setTestReceiptsFetch, readDueReceipts } from "../../lib/pushReceipts.ts";
 import { PushRetryQueue, _setTestNow, _setTestRetryAlarm, _setTestSendPush } from "../../lib/pushRetryQueue.ts";
 import { startNotificationWorkerOnly } from "../../lib/notificationWorkerOnly.ts";
 import { runNotificationWorker } from "../../scripts/runNotificationWorker.ts";
@@ -122,6 +124,8 @@ function pointOf(method: string, path: string, body: string, search = ""): strin
   // A safety push's first dispatch: its started claim stored, turned into the retry, removed.
   if (method === "POST" && path === "/push_retry_queue" && body.includes('"firstDispatch":true')) return "started";
   if (method === "PATCH" && path === "/push_retry_queue" && body.includes('"delivery_attempt_id"')) return "turned";
+  // The early claim becomes the started claim proper, just before the provider is asked (claim first, review repair 1).
+  if (method === "PATCH" && path === "/push_retry_queue" && body.includes('"asked":true') && body.includes('"firstDispatch":true') && !body.includes('"status"')) return "upgraded";
   if (method === "DELETE" && path === "/push_retry_queue") return "claim-end";
   if (method === "GET" && path === "/notification_preferences") return "preferences";
   if (method === "PATCH" && path === "/notifications" && body.includes("dismissed_at")) return "receipt";
@@ -163,6 +167,11 @@ _setTestFetch(((_expo: unknown, init?: RequestInit) => steered("push", () => fet
   method: "POST", redirect: "error",
   headers: { "content-type": "application/json", "x-worker": cfg.label },
   body: init?.body as string,
+}))) as typeof fetch);
+
+// So is its receipts endpoint (review repair 7): nothing in this process can reach the provider.
+_setTestReceiptsFetch(((_expo: unknown, init?: RequestInit) => steered("receipts", () => fetch(`${cfg.sink}/receipts`, {
+  method: "POST", redirect: "error", headers: { "content-type": "application/json", "x-worker": cfg.label }, body: init?.body as string,
 }))) as typeof fetch);
 
 if (cfg.entry) {
@@ -214,6 +223,12 @@ app.post("/__control/retry-pass", async (req, res) => {
   try { await (new PushRetryQueue(client) as unknown as Record<string, () => Promise<void>>)[name]!(); res.json({ ok: true, alarms }); }
   catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
   finally { _setTestRetryAlarm(null); _setTestSendPush(null); }
+});
+// The provider's delayed receipts, read as the retry worker's housekeeping reads them, at a given time. The alarms it raised are returned.
+app.post("/__control/receipts", async (req, res) => {
+  const alarms: string[] = [];
+  try { res.json({ ok: true, result: await readDueReceipts(client, Date.parse(String(req.body?.now)), (_fields, message) => { alarms.push(message); }), alarms }); }
+  catch (err) { res.status(500).json({ ok: false, error: String(err) }); }
 });
 // The real Safe Return producer: it stores the alert and hands it straight to the router, with no
 // audience check, as it does in production. The session is synthetic and exists only in this request.

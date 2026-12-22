@@ -7,9 +7,10 @@ import { join, resolve } from 'node:path';
 import { LIST, exitCode, judge } from './suite-results.mjs';
 const opt = (n, otherwise) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? otherwise : process.argv[i + 1]; };
 const root = resolve(opt('in'));
+const candidate = process.env.CROSSWALK_CANDIDATE === 'yes';
 const problems = [], known = [], unfinished = [];
 const load = (tree, arm) => {
-  const v = judge(join(root, 'suites', tree, arm), tree, arm, opt('known', LIST));
+  const v = judge(join(root, 'suites', tree, arm), tree, arm, candidate ? null : opt('known', LIST));
   problems.push(...v.problems.map((p) => `${tree}/${arm}: ${p}`));
   known.push(...v.known.map((k) => `${tree}/${arm}: ${k}`));
   unfinished.push(...v.unfinished.map((u) => `${tree}/${arm}: ${u}`));
@@ -19,11 +20,11 @@ const report = {}; const rows = [['suites', 'mixed order', 'file', 'test', 'cont
 for (const [tree, control] of [['release', 'release'], ['pr827', 'pr827']]) {
   const base = load(tree, control);
   report[tree] = { control: base.tally };
-  for (const arm of ['shared-ci', 'pr827-first', 'shared-ci+cdef']) {
+  for (const arm of candidate ? ['shared-ci', 'pr827-first'] : ['shared-ci', 'pr827-first', 'shared-ci+cdef']) {
     const mixed = load(tree, arm);
     // Decision D1 withholds four privileges from the server role. This order is shared-ci with the
     // four given back, and nothing else changed, so a test that passes only here needs one of them.
-    if (tree === 'release' && arm === 'shared-ci') {
+    if (!candidate && tree === 'release' && arm === 'shared-ci') {
       const granted = load(tree, 'shared-ci-4383');
       const needs = [...granted.results].filter(([k, t]) => t.status === 'pass' && mixed.results.get(k)?.status === 'fail');
       for (const [, t] of needs) problems.push(`release depends on a privilege that decision D1 withholds: ${t.file} > ${t.name}`);

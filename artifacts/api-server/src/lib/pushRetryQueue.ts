@@ -23,10 +23,12 @@ import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isCurrentWithdrawalRetry, WITHDRAWAL_PUSH } from "./eventOfferPushAudience.js";
 import { isFlagEnabled, readFlagState } from "./featureFlags.js";
 import {
-  ALL_CLEAR_SINCE, CHECKED_IN_SINCE, EVENT_NO_LONGER_STANDS, GATE_REFUSES_NOW, HELP_REQUEST_SINCE, LEFT_CONVERSATION, MUTED_CONVERSATION,
+  ALL_CLEAR_SINCE, BUDDY_ALERT_NOT_OPEN, CHECKED_IN_SINCE, EVENT_NO_LONGER_STANDS, GATE_REFUSES_NOW, HELP_REQUEST_SINCE, LEFT_CONVERSATION, MUTED_CONVERSATION,
   RetryCheckUnreadable, alertNoLongerTrue, conversationNoLongerWantsIt, eventNoLongerStands, gateRefusesNow, currentPushAddresses, leftTheConversation, safeReturnTextNow, type RetryNotice,
 } from "./pushRetrySafety.js";
 import { noticeAudienceAllowed } from "../services/notifications/noticeAudience.js";
+import { noticeEventTime } from "./noticeEventTime.js";
+import { readDueReceipts } from "./pushReceipts.js";
 
 // ── Test seams ─────────────────────────────────────────────────────────────────
 // Allows unit tests to replace sendPushNotification with a mock (e.g. one that
@@ -120,6 +122,26 @@ const MAX_ATTEMPTS = 3;
  * so it will be picked up again on the next tick.
  */
 const STALE_PROCESSING_THRESHOLD_MS = 2 * 60 * 1_000; // 2 minutes
+
+/** Review repair 6: the most rows one pass claims, and the most rows one process holds claimed over all its passes. */
+export const CLAIM_PER_PASS = 50;
+/** Review repair 6: how many claimed rows a pass works on at the same time. */
+export const HANDLE_AT_ONCE = 10;
+/** A claimed row whose turn comes later than this before its claim goes stale is given back unsent. A send may take 20 seconds (PUSH_REQUEST_TIMEOUT_MS) and the checks before it a few more. */
+const CLAIM_TURN_MARGIN_MS = 45_000;
+let claimPerPass: number = CLAIM_PER_PASS;
+let handleAtOnce: number = HANDLE_AT_ONCE;
+/** @internal Only call from tests. Pass null to restore the limits. */
+export function _setTestClaimLimits(v: { perPass?: number; atOnce?: number } | null): void { claimPerPass = v?.perPass ?? CLAIM_PER_PASS; handleAtOnce = v?.atOnce ?? HANDLE_AT_ONCE; }
+
+/** How often one process reads delayed receipts and looks for attempts left pending. */
+const HOUSEKEEPING_EVERY_MS = 60_000;
+let housekeepingEveryMs: number = HOUSEKEEPING_EVERY_MS;
+/** @internal Only call from tests: 0 runs the housekeeping on every pass. Pass null to restore the pace. */
+export function _setTestHousekeepingEveryMs(ms: number | null): void { housekeepingEveryMs = ms ?? HOUSEKEEPING_EVERY_MS; }
+/** A pending attempt is left to its own worker for this long. Older unfinished attempts remain eligible. */
+const LEFT_ATTEMPT_GRACE_MS = 2 * 60_000;
+const LEFT_ATTEMPTS_PER_PASS = 50;
 
 /**
  * Owner decision D (2026-12-18). The longest wait a provider may ask for with Retry-After. A
@@ -301,10 +323,32 @@ function stillUseful(payload: PushPayload | undefined, since: unknown, now: stri
  * The first dispatch and its recovery pass ask this before they send (decision E applies to
  * them too): is a notice of this kind, made at `createdAt`, past its lifetime at `nowMs`?
  */
-export function noticePushExpired(notice: { eventType: string; category?: string | null; createdAt: string }, nowMs: number): boolean {
+export function noticePushExpired(notice: { eventType: string; category?: string | null; createdAt: string; metadata?: unknown }, nowMs: number): boolean {
   const payload = { title: "", body: "", data: { category: notice.category ?? undefined } } as PushPayload;
-  return !stillUseful(payload, notice.createdAt, new Date(nowMs).toISOString(), true, notice.eventType);
+  return !stillUseful(payload, noticeEventTime(notice.createdAt, notice.metadata), new Date(nowMs).toISOString(), true, notice.eventType);
 }
+
+/**
+ * Review of 2026-12-19, repair 2: what is left of a push's useful time, in whole seconds, for
+ * the provider's `ttl` (lib/push.ts). Until this existed no push carried an expiry: a call that
+ * may ring for 45 seconds, or an SOS that is useful for 30 minutes, was kept by the provider for
+ * weeks and shown whenever the phone came back. Counted from the same start as the lifetime
+ * itself, at the first dispatch and again at every retry, so a retry never extends it. A start
+ * that cannot be read gives the whole lifetime, as `stillUseful` treats it.
+ */
+export function pushTtlSeconds(payload: PushPayload | undefined, since: unknown, nowMs: number, backed = true, noticeKind?: unknown): number {
+  const life = pushLifetimeMs(payload, backed, noticeKind);
+  const from = typeof since === "string" ? Date.parse(since) : NaN;
+  const left = Number.isFinite(from) ? Math.min(life, from + life - nowMs) : life;
+  return Math.max(0, Math.floor(left / 1_000));
+}
+/** The same for a notice at its first dispatch. */
+export function noticePushTtlSeconds(notice: { eventType: string; category?: string | null; createdAt: string; metadata?: unknown }, nowMs: number): number {
+  const payload = { title: "", body: "", data: { category: notice.category ?? undefined } } as PushPayload;
+  return pushTtlSeconds(payload, noticeEventTime(notice.createdAt, notice.metadata), nowMs, true, notice.eventType);
+}
+/** The time a first dispatch stores as `eventAt`: the notice's original event (lib/noticeEventTime.ts). */
+export function noticeEventAt(notice: { createdAt: string; metadata?: unknown }): string { return noticeEventTime(notice.createdAt, notice.metadata); }
 
 /**
  * The first dispatch checks the recipient's account, blocks and trip membership.
@@ -371,6 +415,15 @@ async function pushStillWanted(
   const forCategory = categories.categoryPrefs.find((c) => c.category === category);
   return service.filterChannels(["push"], prefs, forCategory, priority as NotificationPriority, category).length > 0;
 }
+/**
+ * Review of 2026-12-19, repair 5: the same question at the FIRST send of a push that does not go
+ * through the router (lib/pushWithRetry.ts). Until now only its retry asked; the first send went
+ * out to a person with push switched off or in their quiet time. Throws RetryCheckUnreadable
+ * when the preferences cannot be read and the push is not exempt.
+ */
+export function pushWantedNow(db: SupabaseClient, userId: string, payload: PushPayload | undefined, about?: { category?: string | null; priority?: string | null } | null): Promise<boolean> {
+  return (_testPushStillWantedFn ?? pushStillWanted)(db, userId, payload, about);
+}
 let _testGateFn: typeof gateRefusesNow | null = null;
 /** @internal Only call from tests. */
 export function _setTestRetryGate(fn: typeof gateRefusesNow | null): void { _testGateFn = fn; }
@@ -401,7 +454,7 @@ export function holdPushClaim(row: object, claim: StartedDispatch): void { (row 
 const DELIBERATE_ENDS: ReadonlySet<string> = new Set([
   PUSH_NOT_WANTED_NOW, FIRST_DISPATCH_RECORDED,
   NOTICE_GONE, "recipient may no longer receive this notice", LEFT_CONVERSATION, "recipient has archived the conversation", MUTED_CONVERSATION,
-  "withdrawal no longer current or allowed", CHECKED_IN_SINCE, ALL_CLEAR_SINCE, HELP_REQUEST_SINCE, GATE_REFUSES_NOW, EVENT_NO_LONGER_STANDS,
+  "withdrawal no longer current or allowed", CHECKED_IN_SINCE, ALL_CLEAR_SINCE, HELP_REQUEST_SINCE, GATE_REFUSES_NOW, EVENT_NO_LONGER_STANDS, BUDDY_ALERT_NOT_OPEN,
 ]);
 
 /** The notice behind a retry, or null when it is gone. Throws when it cannot be read, so nothing is sent blind. */
@@ -819,16 +872,36 @@ export class PushRetryQueue {
     // Recover rows stranded by a previous crash/restart before claiming new ones
     await this.recoverStaleProcessing();
 
+    // Delayed provider receipts and attempts a dead worker left pending: at most once a minute for each process.
+    await this.housekeeping();
+
     if (this.stopping()) return;
     const now = getNow();
 
+    // Review of 2026-12-19, repair 6. A pass used to claim EVERY due row in one update and work
+    // on all of them at once. After an outage of the push service that is thousands of rows:
+    // their reads blocked each other, every row failed its claim renewal together, all of them
+    // waited two minutes for stale recovery, and the same happened again (2,000 rows, 40 safety
+    // alerts among them: nothing sent in 100 seconds). Now a pass takes at most CLAIM_PER_PASS
+    // rows, safety rows first and then the oldest, works on HANDLE_AT_ONCE at a time, and a
+    // process that still has that many in hand from earlier passes claims nothing more.
+    const room = claimPerPass - PushRetryQueue.inHand;
+    if (room <= 0) {
+      logger.warn({ inHand: PushRetryQueue.inHand }, "push retry: earlier passes of this process are still working on their rows — nothing more is claimed on this pass");
+      return;
+    }
+    const due = await this.dueRows(now, room);
+    if (due === null || due.length === 0) return;
+
     const claim = randomUUID();
-    // Claim all due items atomically
+    // Claimed by id. The status and the time are asked again in the same statement, so a row
+    // another worker took since the read is simply not in the answer.
     const { data: items, error: fetchErr } = await this.db
       .from("push_retry_queue")
       .update({ status: "processing", updated_at: now, claim_nonce: claim })
       .eq("status", "queued")
       .lte("next_retry_at", now)
+      .in("id", due)
       .select();
 
     if (fetchErr) {
@@ -840,7 +913,107 @@ export class PushRetryQueue {
 
     logger.info({ count: items.length }, "push retry: processing items");
 
-    await Promise.allSettled(items.map((item: any) => this.processItem(item, claim)));
+    // Safety first, then the oldest: the order they were read in.
+    const place = new Map(due.map((id, i) => [id, i]));
+    const ordered = [...items].sort((a: any, b: any) => (place.get(a.id) ?? due.length) - (place.get(b.id) ?? due.length));
+    const claimedAt = Date.now();
+    PushRetryQueue.inHand += ordered.length;
+    let next = 0;
+    const work = async (): Promise<void> => {
+      while (next < ordered.length) {
+        const item = ordered[next++];
+        try {
+          // A row that waited for its turn until its claim is nearly stale goes back, due at once:
+          // stale recovery would hand it to another worker while this one began to send it.
+          if (Date.now() - claimedAt > STALE_PROCESSING_THRESHOLD_MS - CLAIM_TURN_MARGIN_MS) await this.giveBack(item.id, claim);
+          else await this.processItem(item, claim);
+        } catch (err) { logger.warn({ err, id: item?.id }, "push retry: a row could not be worked on"); }
+        finally { PushRetryQueue.inHand -= 1; }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(handleAtOnce, ordered.length) }, work));
+  }
+
+  /** Rows this process has claimed and not finished, over all its passes. */
+  private static inHand = 0;
+  private static lastHousekeepingMs = 0;
+
+  /**
+   * The ids of at most `room` due rows, safety rows first (oldest first), then the oldest of all.
+   * Two reads: the class filter and the order are in the queries, as in endOverdueSafetyRows, so
+   * an answer cut at the limit cannot be filled with ordinary rows ahead of a safety row. Null
+   * when a read fails: nothing is claimed on this pass.
+   */
+  private async dueRows(now: string, room: number): Promise<string[] | null> {
+    const due = () => this.db.from("push_retry_queue").select("id").eq("status", "queued").lte("next_retry_at", now);
+    const safety = await due().or(SAFETY_ROWS).order("created_at", { ascending: true }).limit(room);
+    if (safety.error || !Array.isArray(safety.data)) { logger.warn({ err: safety.error }, "push retry: could not read the due safety rows; nothing is claimed on this pass"); return null; }
+    const ids = (safety.data as Array<{ id?: unknown }>).map((r) => r.id).filter((id): id is string => typeof id === "string");
+    if (ids.length >= room) return ids.slice(0, room);
+    const oldest = await due().order("created_at", { ascending: true }).limit(room);
+    if (oldest.error || !Array.isArray(oldest.data)) { logger.warn({ err: oldest.error }, "push retry: could not read the due rows; only the safety rows are claimed on this pass"); return ids; }
+    for (const row of oldest.data as Array<{ id?: unknown }>) {
+      if (ids.length >= room) break;
+      if (typeof row.id === "string" && !ids.includes(row.id)) ids.push(row.id);
+    }
+    return ids;
+  }
+
+  /** A claimed row this pass will not get to in time goes back as it was: queued, due now, no attempt counted. */
+  private async giveBack(id: string, claim: string): Promise<void> {
+    const at = getNow();
+    const { error } = await this.db.from("push_retry_queue").update({ status: "queued", next_retry_at: at, updated_at: at })
+      .eq("id", id).eq("status", "processing").eq("claim_nonce", claim);
+    if (error) logger.warn({ err: error, id }, "push retry: could not give a row back; stale recovery will");
+  }
+
+  /**
+   * What a pass does beside sending, at most once a minute for each process: read the provider's
+   * delayed receipts (lib/pushReceipts.ts) and finish delivery attempts a dead worker left
+   * pending. Neither sends a push. A failure of either is logged and costs the pass nothing.
+   */
+  private async housekeeping(): Promise<void> {
+    const at = Date.now();
+    if (at - PushRetryQueue.lastHousekeepingMs < housekeepingEveryMs) return;
+    PushRetryQueue.lastHousekeepingMs = at;
+    try { await this.finishLeftAttempts(); } catch (err) { logger.warn({ err }, "push retry: could not look for attempts left pending"); }
+    try { await readDueReceipts(this.db, _testNowFn ? Date.parse(getNow()) : Date.now(), _testAlarmFn ?? undefined); } catch (err) { logger.warn({ err }, "push retry: could not read provider receipts"); }
+  }
+
+  /**
+   * Review of 2026-12-19 (low): the queue row is ended first and its delivery attempt second.
+   * A worker that died between the two, or whose second write failed, left the attempt
+   * `pending` for good beside a row that says sent or failed, and operators counted it as open.
+   * Here a pending push attempt older than the grace time whose queue row has a final status
+   * gets that status. The ticket evidence of that send died with the worker and is not made up:
+   * the attempt says `finishedLater`. An attempt whose row is still live, or is gone, is left.
+   */
+  private async finishLeftAttempts(): Promise<number> {
+    const nowMs = _testNowFn ? Date.parse(getNow()) : Date.now();
+    // Filter the relationship before limiting the page. Old pending attempts
+    // with no final retry row must not permanently occupy all fifty slots.
+    const before = new Date(nowMs - LEFT_ATTEMPT_GRACE_MS).toISOString();
+    const ended = await this.db.from("push_retry_queue")
+      .select("delivery_attempt_id, status, attempt_count, last_error, updated_at, notification_delivery_attempts!inner(id)")
+      .in("status", ["sent", "failed", ACCEPTED_UNCONFIRMED]).lt("updated_at", before)
+      .eq("notification_delivery_attempts.channel", "push").eq("notification_delivery_attempts.status", "pending")
+      .lt("notification_delivery_attempts.created_at", before)
+      .order("updated_at", { ascending: true }).order("id", { ascending: true }).limit(LEFT_ATTEMPTS_PER_PASS);
+    if (ended.error || !Array.isArray(ended.data)) return 0;
+    let finished = 0;
+    for (const row of ended.data as Array<{ delivery_attempt_id: string; status: string; attempt_count: number; last_error: string | null; updated_at: string }>) {
+      // The worker that ended the row may still be writing the attempt itself.
+      if (nowMs - Date.parse(row.updated_at) < LEFT_ATTEMPT_GRACE_MS) continue;
+      // 4400's fallback: the queue could not hold the status, the attempt can.
+      const status = row.status === "failed" && row.last_error === NO_STATUS_YET ? ACCEPTED_UNCONFIRMED : row.status;
+      const { data, error } = await this.db.from("notification_delivery_attempts")
+        .update({ status, error_message: row.last_error, metadata: { retryAttempts: row.attempt_count, finishedLater: true } })
+        .eq("id", row.delivery_attempt_id).eq("status", "pending").select("id");
+      if (error) { logger.warn({ err: error, deliveryAttemptId: row.delivery_attempt_id }, "push retry: could not finish an attempt left pending"); continue; }
+      if (Array.isArray(data) && data.length > 0) finished += 1;
+    }
+    if (finished > 0) logger.warn({ finished }, "push retry: finished delivery attempts that were left pending beside an ended queue row");
+    return finished;
   }
 
   /**
@@ -1055,7 +1228,7 @@ export class PushRetryQueue {
       }
       // Timed from the original event: the time the first dispatch stored, else the notice's own
       // created_at on the database's clock, else (no notice) when the retry was queued.
-      const since = lifetimeStart(storedEventTime(payload) ?? notice?.created_at, item.created_at);
+      const since = lifetimeStart(storedEventTime(payload) ?? (typeof notice?.created_at === "string" ? noticeEventTime(notice.created_at, notice.metadata) : notice?.created_at), item.created_at);
       const noticeKind = notice?.event_type;
       // A call found queued (a row from before calls stopped being queued) is ended, never sent again.
       if (isSingleAttempt(payload, noticeKind)) { await end("failed", prevAttemptCount, SINGLE_ATTEMPT); return; }
@@ -1099,6 +1272,8 @@ export class PushRetryQueue {
       const doSend = _testSendPushFn ?? sendPushNotification;
       const sendPayload: Record<string, unknown> = { ...payload, ...(textNow ?? {}) };
       for (const key of MARK_KEYS) delete sendPayload[key];
+      // Repair 2: the provider keeps the push only for what is left of its useful time now, not for what was left at the first dispatch.
+      sendPayload.ttl = pushTtlSeconds(payload, since, nowMs(), backed, noticeKind);
       providerAsked = true;
       const result = await doSend(sendable, sendPayload as unknown as PushPayload);
 
@@ -1281,7 +1456,7 @@ export class PushRetryQueue {
     if (full.error) throw new RetryCheckUnreadable("push retry: the notice of an early claim is unreadable");
     if (!full.data) { await drop(NOTICE_NEVER_STORED); return; }
     const stored = full.data as { created_at?: unknown; event_type?: unknown };
-    if (!stillUseful(item.payload, lifetimeStart(storedEventTime(item.payload) ?? stored.created_at, item.created_at), getNow(), true, stored.event_type)) { await h.tooOld(); return; }
+    if (!stillUseful(item.payload, lifetimeStart(storedEventTime(item.payload) ?? (typeof stored.created_at === "string" ? noticeEventTime(stored.created_at, (stored as { metadata?: unknown }).metadata) : stored.created_at), item.created_at), getNow(), true, stored.event_type)) { await h.tooOld(); return; }
     const recorded = await this.db.from("notification_delivery_attempts").select("id").eq("notification_id", noticeId).eq("channel", "push").limit(1);
     if (recorded.error || !Array.isArray(recorded.data)) throw new RetryCheckUnreadable("push retry: the delivery attempts of an early claim are unreadable");
     const others = await this.db.from("push_retry_queue").select("id").in("status", ["queued", "processing"]).neq("id", item.id)

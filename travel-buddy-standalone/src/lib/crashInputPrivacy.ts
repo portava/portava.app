@@ -13,7 +13,8 @@ function stack(value: unknown) {
             const frame = object(value);
             const file = typeof frame.filename === 'string' ? frame.filename.split(/[?#]/)[0]!.split('/').pop() : undefined;
             // User-selected image/video names are never diagnostic code filenames.
-            const codeFile = file && /^(?:index|main|app|[a-zA-Z0-9_-]+)(?:\.[a-zA-Z0-9_-]+)*\.(?:js|ts|tsx|bundle)$/.test(file) ? file : undefined;
+            // main.jsbundle is the iOS release bundle; Android's ends in .bundle.
+            const codeFile = file && (file === 'main.jsbundle' || /^(?:index|main|app|[a-zA-Z0-9_-]+)(?:\.[a-zA-Z0-9_-]+)*\.(?:js|ts|tsx|bundle)$/.test(file)) ? file : undefined;
             return { filename: codeFile, function: identifier(frame.function), lineno: finite(frame.lineno), colno: finite(frame.colno), in_app: typeof frame.in_app === 'boolean' ? frame.in_app : undefined };
         }) : [] };
 }

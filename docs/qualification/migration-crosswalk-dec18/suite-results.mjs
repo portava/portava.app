@@ -43,7 +43,8 @@ export function judge(dir, tree, order, list = LIST) {
   if (!expected.length || new Set(expected).size !== expected.length) problems.push('the list of suite files is missing, empty or repeats a file');
   const ran = new Set([...results.values()].filter((t) => t.kind !== 'suite').map((t) => t.file));
   for (const f of expected) if (!ran.has(f)) problems.push(`no result from ${f}`);
-  const listed = knownFailures(list).filter((k) => k.tree === tree && k.order === order);
+  // Candidate runs permit no expected failures or TODOs.
+  const listed = list === null ? [] : knownFailures(list).filter((k) => k.tree === tree && k.order === order);
   for (const [key, t] of results) {
     tally[t.status] = (tally[t.status] ?? 0) + 1;
     if (!expected.includes(t.file) || !t.name) problems.push(`a result nobody expected: ${key.replace('\t', ' > ')}`);

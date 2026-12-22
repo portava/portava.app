@@ -42,7 +42,7 @@ export interface StatItem { n: number | string; label: string; onPress?: () => v
 interface Props {
   profile: AnyProfile;
   isOwner: boolean;
-  onMenuPress?: () => void;
+  onMenuPress?: () => void; /** The menu button, so a dismissed menu can return focus to it. */ menuButtonRef?: React.Ref<View>;
   onAvatarPress?: () => void;
   /** Owner: change profile photo */
   onChangeCover?: () => void;
@@ -314,7 +314,7 @@ export function PassportStatsRow({ profile, isOwner, overrideStats, onStatPress,
 
 export function PassportIdentityCard({
   profile, isOwner,
-  onMenuPress, onAvatarPress, onChangeCover, coverUploading,
+  onMenuPress, menuButtonRef, onAvatarPress, onChangeCover, coverUploading,
   hasHighlights, allHighlightsViewed, onHighlightRingPress, onNewHighlightPress,
   trustScore, trustLabel, onTrustInfo,
   isFollowing, followLoading, onFollowPress, onMessagePress,
@@ -378,9 +378,9 @@ export function PassportIdentityCard({
           {/* ── ⋯ menu — top-right, always visible ── */}
           {onMenuPress ? (
             <Pressable
-              style={s.menuBtn}
+              ref={menuButtonRef} style={s.menuBtn}
               onPress={onMenuPress}
-              hitSlop={10}
+              hitSlop={10} accessibilityRole="button"
               accessibilityLabel={isOwner ? 'Passport menu' : 'More options'}
             >
               <MoreHorizontal size={20} color={INK} strokeWidth={2} />

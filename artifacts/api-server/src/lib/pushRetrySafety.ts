@@ -132,6 +132,15 @@ export async function alertNoLongerTrue(db: SupabaseClient, notice: RetryNotice)
       return ["safe", "cancelled"].includes(String((data as { status?: unknown } | null)?.status)) ? CHECKED_IN_SINCE : null;
     } catch { return null; }
   }
+  if (notice.event_type === BUDDY_ALERT_EVENT) {
+    // Review of 2026-12-19 (low): one administrator takes the alert while another's push waits for
+    // a retry. Ended only on a status that was read and is not `open`; anything unreadable sends.
+    try {
+      const { data, error } = await db.from("rent_buddy_safety_events").select("event_status").eq("id", notice.source_id).maybeSingle();
+      const status = (data as { event_status?: unknown } | null)?.event_status;
+      return !error && typeof status === "string" && status !== "open" ? BUDDY_ALERT_NOT_OPEN : null;
+    } catch { return null; }
+  }
   if (notice.source_type !== THREAD_SAFETY_SOURCE) return null;
   const allClear = notice.event_type === THREAD_ALL_CLEAR_EVENT;
   if (!allClear && notice.event_type !== THREAD_HELP_REQUEST_EVENT) return null;
@@ -204,6 +213,9 @@ async function absentPartnersChoice(db: SupabaseClient, notice: RetryNotice) {
 
 export const GATE_QUIET_NOW = "the recipient has turned this push off, or it is their quiet time, at the time of the retry";
 export const GATE_SENDER_BLOCKED = "recipient may no longer receive this notice";
+/** The Buddy safety alert to administrators (services/notifications/buddySafetyAlertNotifier.ts); its notice's source id is the safety event's id. */
+const BUDDY_ALERT_EVENT = "rent_buddy.safety_alert_open";
+export const BUDDY_ALERT_NOT_OPEN = "the Buddy safety alert is no longer open";
 export const GATE_REFUSES_NOW = "the safety gate of the first dispatch refuses this push at the time of the retry";
 
 /**
@@ -229,7 +241,7 @@ export async function gateRefusesNow(
   }, { readOnly: true });
   if (decision.outcome === "sent") return null;
   const why = String(decision.suppressionReason ?? "");
-  if (why.includes("_unknown:")) throw new RetryCheckUnreadable(`push retry: the gate could not read its state (${why.split(":")[0]})`);
+  if (why.includes("_unknown:") || decision.stateUnknown) throw new RetryCheckUnreadable(`push retry: the gate could not read its state (${why.split(":")[0]})`);
   if (decision.outcome === "suppressed_blocked_sender") return GATE_SENDER_BLOCKED;
   if (decision.outcome === "suppressed_safety_filter") return GATE_REFUSES_NOW;
   return GATE_QUIET_NOW;

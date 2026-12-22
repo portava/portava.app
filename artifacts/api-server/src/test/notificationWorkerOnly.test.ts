@@ -21,7 +21,7 @@ import { recoverNotificationDispatches } from "../services/notifications/Notific
 import { workerSchemaRefusal } from "../scripts/runNotificationWorker.js";
 
 const DB = {} as never;
-const EMPTY = { unstarted: 0, retries: 0, retriesAsked: 0, startedUnconfirmed: 0 };
+const EMPTY = { unstarted: 0, retries: 0, retriesAsked: 0, startedUnconfirmed: 0, alarmsOwed: 0 }; // alarmsOwed: review repair 8 of 2026-12-19
 const tick = (ms = 15) => new Promise<void>((r) => setTimeout(r, ms));
 function gate() { let open!: () => void; const wait = new Promise<void>((r) => { open = r; }); return { wait, open }; }
 
@@ -257,9 +257,10 @@ describe("worker-only mode", () => {
       };
       return chain;
     } }) as never;
-    assert.deepEqual(await notificationBacklog(db({ notification_dispatch_pending: 2, push_retry_queue: 3 })), { unstarted: 2, retries: 3, retriesAsked: 3, startedUnconfirmed: 2 });
+    assert.deepEqual(await notificationBacklog(db({ notification_dispatch_pending: 2, push_retry_queue: 3 })), { unstarted: 2, retries: 3, retriesAsked: 3, startedUnconfirmed: 2, alarmsOwed: 3 }); // this double counts by table, so the owed alarms read the queue's 3
     assert.deepEqual(calls, ["notification_dispatch_pending.started_at is null", "push_retry_queue.status in queued|processing",
-      "push_retry_queue.status = processing", "push_retry_queue.payload->>asked = true", "notification_dispatch_pending.started_at not is null"]);
+      "push_retry_queue.status = processing", "push_retry_queue.payload->>asked = true", "notification_dispatch_pending.started_at not is null",
+      "push_retry_queue.status = failed", "push_retry_queue.payload->>alarmOwed = true"]); // the owed alarms of ended rows (review repair 8)
     assert.equal(await notificationBacklog(db({ notification_dispatch_pending: 0, push_retry_queue: null })), null);
   });
 
@@ -386,7 +387,7 @@ describe("the worker-only entry as a process", () => {
     stopped.child.kill("SIGTERM");
     assert.equal(await stopped.exited, 3, stopped.all());
     assert.deepEqual(stopped.ended(), { state: "ended", pass: "drained", emptied: false, signal: "SIGTERM",
-      left: { unstarted: 0, retries: 2, retriesAsked: 1, startedUnconfirmed: 0 }, exitCode: 3 });
+      left: { unstarted: 0, retries: 2, retriesAsked: 1, startedUnconfirmed: 0, alarmsOwed: 0 }, exitCode: 3 });
 
     assert.equal(await two.exited, 2, two.all());
     assert.deepEqual(two.ended(), { state: "ended", pass: "drained", emptied: true, left: { ...EMPTY, startedUnconfirmed: 1 }, startedUnconfirmed: 1, exitCode: 2 });

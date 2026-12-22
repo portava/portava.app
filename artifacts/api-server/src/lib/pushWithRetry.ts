@@ -11,7 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "./logger.js";
 import { addressIsGone, sendPushNotification, type PushPayload, type PushResult } from "./push.js";
-import { PushRetryQueue } from "./pushRetryQueue.js";
+import { PushRetryQueue, pushIsBacked, pushTtlSeconds, pushWantedNow } from "./pushRetryQueue.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isFlagEnabled } from "./featureFlags.js";
 
@@ -27,6 +27,9 @@ export function _setTestClearDeadTokens(
 ): void {
   _testClearDeadTokensFn = fn;
 }
+
+/** Recipients whose preferences are read at the same time before a first send. */
+const PREFERENCE_READS_AT_ONCE = 10;
 
 export interface PushRecipient {
   notificationId?: string;
@@ -70,8 +73,32 @@ export async function sendPushWithRetry(
 
   if (list.length === 0) return { sent: 0, errors: [] };
 
+  // Review of 2026-12-19, repair 5. Each recipient's own push switch, category mute and quiet
+  // hours are asked before the FIRST send, with the check the retry already made
+  // (pushWantedNow): until now a person with push off still got the first send of every push
+  // that does not go through the router. The exemption is the router's: priority `urgent` or
+  // category `admin` in `about` goes out whatever the preferences say. Preferences that cannot
+  // be read are not consent: that recipient is left out, and the log says so. With no db client
+  // nothing can be asked and the push goes out as before.
+  if (db !== null) {
+    let declined = 0, unreadable = 0;
+    for (let i = 0; i < list.length; i += PREFERENCE_READS_AT_ONCE) {
+      await Promise.all(list.slice(i, i + PREFERENCE_READS_AT_ONCE).map(async (r) => {
+        try { if (await pushWantedNow(db, r.userId, payload, about)) return; declined += 1; }
+        catch { unreadable += 1; }
+        r.tokens = [];
+      }));
+    }
+    if (declined > 0) logger.info({ declined }, "push: not sent to recipients who have this push off, its category muted, or their quiet time now");
+    if (unreadable > 0) logger.warn({ unreadable }, "push: preferences unreadable — not sent to those recipients rather than assuming consent");
+    for (let i = list.length - 1; i >= 0; i--) if (list[i]!.tokens.length === 0) list.splice(i, 1);
+    if (list.length === 0) return { sent: 0, errors: [] };
+  }
+
   const allTokens = [...new Set(list.flatMap((r) => r.tokens))];
-  const result = await sendPushNotification(allTokens, payload);
+  // Repair 2: the provider keeps the push only for its useful time (owner decision E), counted from now: this is its event.
+  const ttl = payload.ttl ?? pushTtlSeconds(payload, undefined, Date.now(), list.some((r) => pushIsBacked(r.notificationId ?? null, payload)), about.eventType ?? undefined);
+  const result = await sendPushNotification(allTokens, { ...payload, ttl });
   // Owner decision F: a push sent this way has no attempt row, so the log line is its only record.
   if (result.unconfirmed) logger.warn({ users: list.length, ticketsMissing: result.ticketsMissing }, "push: MONITOR — the provider answered with success and no ticket; accepted_unconfirmed, not sent again");
 

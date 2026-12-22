@@ -54,6 +54,8 @@ The old code is the release before this branch (`03b549b62`). Each "before" was 
 | Two dispute reports contradict each other | Held for ever | Held until Finance settles it from Stripe's closing answer |
 | The answer to a payout is lost | An administrator types in how it ended | Any administrator can settle it after 23 hours. The outcome is read from Stripe |
 | An older server or PR 827's server is running too | It can send the same payout again | The database refuses its claim. A server from before release's worker writes nothing first, so it still has to be stopped |
+| Stripe sends a dispute with an unreadable status, amount or currency | The event could be discarded and the charge paid out | Preserve the usable fields and hold the full charge until Finance checks the final Stripe result. If only the payment reference is missing, retrieve it from the charge. |
+| The event names a different account from the one on the payment | The server accepted the event | Refuse the event, leave the payment unchanged and report `event_not_processed`. |
 
 ## Results
 
@@ -87,17 +89,25 @@ node --import tsx/esm --test src/test/db/rabRefundReconciliation.db.test.ts
 
 1. Stop every older payout worker and API process, and let what they started finish.
 2. Apply 4386, 4392, 4393 and 4394, in that order. The code needs all of them, and 4394 switches payouts off.
-3. Compare the books as [finance-disputes](../../../artifacts/api-server/src/scripts/finance-disputes.md) describes, before the new servers start.
-4. The database owner adds the Finance operators. The list starts empty.
-5. Start the new servers. Run the [owner report](../../../artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql) and settle what it lists.
-6. Compare each Stripe account, settle everything in `rab_payout_findings()`, and only then call `rab_enable_payouts`.
+3. If a PR 827 server used this database, keep the old and new workers stopped. Check outstanding refunds against the provider before restarting. A previous worker may have submitted a request without saving the reply. A new worker can retry it. Use [reconcile-refund](../../../artifacts/api-server/src/scripts/reconcile-refund.md) to record confirmed outcomes and leave uncertain cases for Finance.
+
+   ```sql
+   SELECT id, booking_payment_id, idempotency_key, created_at
+   FROM public.rent_buddy_payment_refunds
+   WHERE state = 'requested' AND refund_ref IS NULL;
+   ```
+
+4. Compare the books as [finance-disputes](../../../artifacts/api-server/src/scripts/finance-disputes.md) describes, before the new servers start.
+5. The database owner adds the Finance operators. The list starts empty.
+6. Start the new servers. Run the [owner report](../../../artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql) and settle what it lists.
+7. Compare each Stripe account, settle everything in `rab_payout_findings()`, and only then call `rab_enable_payouts`.
 
 ## Rollback
 
 Put the older code back first, then run the scripts in `db/rollback/` for 4394, 4393 and 4392, in that order. Each one gives back exactly the schema that was there before: this was compared function by function, with grants, constraints and triggers. Each refuses once it would lose a decision:
 
 - 4394 once a payout was settled or payouts were ever enabled, or while a payout may have been sent.
-- 4393 once Finance decided anything, or a loss was shared.
+- 4393 while 4394 is installed, after a Finance decision or a shared loss, or while an unreadable dispute is held.
 - 4392 once Finance settled a refund.
 
 ## Known limits
@@ -134,6 +144,21 @@ Disputes:
 - A settlement that contradicts nothing records no decision. An older event that contradicts it later holds the dispute again, and the command has to be run once more.
 - Finance cannot overrule Stripe's record of a dispute.
 
+A later readable event alone cannot clear the hold on an unreadable Buddy dispute. If Stripe closes it with an unknown status, `settle-dispute` refuses to close the case until the server supports that status. An unreadable Trail dispute remains in `event_not_processed` without an automatic hold. Check failed deliveries in Stripe as well. The server can reject an event before recording it when both references are absent or the charge cannot be read.
+
+### Events marked ignored
+
+The server finishes these events without retrying them. Check the following records when reconciling payments.
+
+| Event | Follow-up |
+| --- | --- |
+| Platform charge, refund, dispute or payout, or charge without an intent | Buddy charges use the connected account and a payment intent. Check the originating system. |
+| Unmatched charge, refund or payout | No local record awaits the event. Check `event_matched_nothing` for unmatched payouts and disputes. |
+| Unknown refund status | The refund stays open and blocks payout. Check `refund_outcome_unknown` after one hour or `refund_no_final_report` after a week for an accepted refund. Charge totals determine the amount booked. |
+| Unknown payout status | The charges remain assigned. Do not resend. Check `event_matched_nothing` immediately and `payout_no_final_report` after one week. |
+| Unreadable account | The last known state remains in effect. Stripe enforces account eligibility at payout. |
+| Fee refund without a charge reference | The next charge event refreshes the fee. Check `refund_fee_not_returned` and `loss_fee_not_returned` until then. |
+
 ## For the owner to decide
 
 Each of these works one way now, chosen so that money stays put when in doubt.
@@ -154,14 +179,12 @@ Each of these works one way now, chosen so that money stays put when in doubt.
 
 Decided since, and in release through `claude/buddy-payment-outcome-r2`: a refund request, and a cancellation by anybody, ends every payment attempt that is still open at Stripe, and stays pending until Stripe confirms it. A payment that was taken after all goes to the refund rules. That code and this branch end payments through the same `endBookingAttempts`. What the rules refuse stays in the report as `cancelled_booking_paid`.
 
-## For Codex
+## Recovery and verification
 
-- **New database suites**, not in `REQUIRED_DB_SUITES` yet: `rabDisputeReconciliation`, `rabDisputedPayouts`, `rabFailedRefunds`, `rabLossFindings`, `rabLossShare`, `rabRefundByHand`, `rabRefundReconciliation`, `rabReplacementFinance`, `rabSinglePayoutPath`. Changed ones: `buddyReviewedRefund`, `paidDayViews`, `rabAppointmentBridge`, `rabLostDisputeReconciliation`, `rabPaymentDisputeEvidence`, `rabPaymentDisputeRecovery`, `rabPayoutReceipts`, `rabRefundPayoutClaims`, `stampNonRepeatableOnce`.
-- **Census acknowledgement.** `check:census-freshness` is red for `census-discovery.md`, `census-telegraph.md`, `census-trips.md` and `census-trust.md` until Codex accepts these files.
-- **Red on release itself.** `rentBuddyBookingChat` (4405) expects the chat to be filed away at the end of a session. Since 4406 that happens 15 minutes later, so the case "the safety exit files the chat away for both" fails. This branch does not touch either.
-- **`resolve-payout` is replaced.** The route answers 410 and the command points to `reconcile-payout`. Pages that still describe it: `claude-dec18-integration.md`, `codex-completion-roadmap.md`, `migration-crosswalk-dec18/README.md`, `rc-capture-withdrawal/DRAIN.md`, and the migration-crosswalk workflow.
-- **4386's rollback** can be run while 4393 and 4394 are still there. It then removes functions that both use. It needs the refusal that 4393's rollback has now. The file is release's and its digest is in the crosswalk evidence, so it was left alone.
-- **`rab_check_replacement_finance`** (4204) is replaced by 4392: it now counts a failed payment attempt that may still be open at Stripe.
+- After recovering 4344, reapply the `$lost$` block from 4393 as directed by the 4344 rollback header. It preserves holds for unreadable disputes. The `rabPaymentDisputeRecovery` suite rehearses this step.
+- Rollback of 4386 refuses while 4394 or 4393 is installed. Remove dependent migrations in reverse order after checking the conditions above.
+- The local database runner and CI registry require all nine additional Finance suites. The [shared-ci replay](https://github.com/portava/portava.app/actions/runs/50948325391/job/157281235056) at `f756bed59` passed their 599 tests and 97 Trail cancellation tests. These predate the revised shared payment rules. Use `reconcile-payout` for provider verification. The retired `resolve-payout` route returns HTTP 410.
+- 4392 replaces 4204's `rab_check_replacement_finance` to count failed attempts that may still be open at Stripe.
 
 ## Still to check
 

@@ -11,7 +11,7 @@
  *   - Notifications never include exact GPS coordinates.
  *   - Only approximate area (city/district) is shared.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { expectedBackTime, travellerTimeZone } from "./expectedBackTime.js";
 import { logger as rootLogger } from "../../lib/logger";
 import { NotificationService } from "../notifications/NotificationService.js";
 import { NotificationRouter } from "../notifications/NotificationRouter.js";
@@ -264,9 +264,9 @@ export async function notifyTrustedCircle(
   ]);
   const placeFor = await placeReader(db, session, false); if (await checkedInSince(db, session)) return CHECKED_IN;
 
-  const missedTime = session.timerEndAt
-    ? new Date(session.timerEndAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : "a scheduled time";
+  // Repair 3 (review of 2026-12-19): the traveller's own time zone, named in the text; UTC, named, when none is known.
+  // Before: the server's zone with no name (22:30 in Da Nang read "03:30 PM" from a server in UTC).
+  const missedTime = expectedBackTime(session.timerEndAt, await travellerTimeZone(db, session.userId));
   const locationPhrase = planTitle ? `around ${planTitle} in ${area}` : area;
 
   const inAppContacts = contacts.filter(
@@ -356,9 +356,9 @@ export async function notifyHost(
     const ok = await createAndRoute(db, hostId, "safe_return.trusted_circle_alert", {
       travelerName: userName,
       area: placeFor(hostId, area),
-      missedTime: session.timerEndAt
-        ? new Date(session.timerEndAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-        : "a scheduled time",
+      // The traveller's own time zone, named (expectedBackTime.ts).
+      missedTime: expectedBackTime(session.timerEndAt, await travellerTimeZone(db, session.userId)),
+      // (line kept)
     }, session.id);
 
     if (ok) {
@@ -423,9 +423,9 @@ export async function notifyTripCrew(
     ]);
     const memberIds = onTrip.map((m) => m.user_id as string); const placeFor = groupUnread ? () => "an unknown area" : await placeReader(db, session, true); if (await checkedInSince(db, session)) return CHECKED_IN;
 
-    const missedTime = session.timerEndAt
-      ? new Date(session.timerEndAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      : "a scheduled time";
+    // The traveller's own time zone, named (expectedBackTime.ts).
+    const missedTime = expectedBackTime(session.timerEndAt, await travellerTimeZone(db, session.userId));
+    // (line kept)
 
     const results = await Promise.all(
       memberIds.map((id) =>
@@ -541,7 +541,7 @@ export async function safeReturnAlertWithoutPlace(db: SupabaseClient, sessionId:
   const rendered = renderTemplate("safe_return.trusted_circle_alert", {
     travelerName: travellerId ? await fetchDisplayName(db, travellerId) : "A traveler",
     area: "an unknown area",
-    missedTime: timerEndAt ? new Date(timerEndAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "a scheduled time",
+    missedTime: expectedBackTime(timerEndAt, await travellerTimeZone(db, travellerId)),
   });
   // The template is registered in this repository; without it the queued text is all there is, and it names the place.
   if (!rendered) throw new Error("safe_return.trusted_circle_alert template missing");

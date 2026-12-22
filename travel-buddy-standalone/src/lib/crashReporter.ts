@@ -25,6 +25,10 @@ export interface CrashReport {
   userId: string | undefined;
 }
 
+// A destination that raises a crash of its own while being written to must not
+// start another report: that repeats without limit, network request included.
+let reporting = false;
+
 /**
  * Report a React render error captured by an ErrorBoundary.
  *
@@ -40,6 +44,16 @@ export function reportCrash(
   componentStack: string,
   context: CrashContext = {},
 ): void {
+  if (reporting) return;
+  reporting = true;
+  try {
+    sendReport(error, componentStack, context);
+  } finally {
+    reporting = false;
+  }
+}
+
+function sendReport(error: Error, componentStack: string, context: CrashContext): void {
   const diagnostic = diagnosticError(error);
   const report: CrashReport = {
     timestamp: new Date().toISOString(),

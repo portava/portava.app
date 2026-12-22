@@ -49,7 +49,9 @@ let comparable: Decision[] = [];
 const TICKET = { pushTicketAccepted: true, pushTicketIds: ["r", "r"] };
 before(async () => {
   decisions = await runRouterMatrix(NotificationRouter as any, _setTestFetch, ON_MAIN);
-  comparable = decisions.map((d) => ({ ...d, attempts: (d.attempts as any[]).map((a) => {
+  // The provider expiry (`ttl`, review repair 2 of 2026-12-19) is on every message now and main's golden predates it:
+  // it is removed from the sent messages for the comparison and checked on its own below. Nothing else is removed.
+  comparable = decisions.map((d) => ({ ...d, sent: (d.sent as any[]).map(({ ttl: _ttl, ...message }) => message), attempts: (d.attempts as any[]).map((a) => {
     if (!a.metadata) return a;
     const { pushTicketAccepted: _a, pushTicketIds: _i, ...metadata } = a.metadata;
     return { ...a, metadata };
@@ -89,6 +91,16 @@ describe("LAY-4a regression review: the shared router routes every unrelated typ
       if (sent) accepted++;
     }
     assert.ok(accepted > 1000, `accepted ${accepted}`);
+  });
+
+  it("every sent message carries the provider expiry: whole seconds inside the type's own lifetime (a call 45 s, nothing over 30 minutes)", () => {
+    let messages = 0;
+    for (const d of decisions) for (const m of d.sent as Array<{ ttl?: unknown }>) {
+      const limit = d.key.split("|")[3] === "call.incoming" ? 45 : 30 * 60;
+      assert.ok(typeof m.ttl === "number" && Number.isInteger(m.ttl) && m.ttl >= 0 && m.ttl <= limit, `${d.key}: ttl ${String(m.ttl)}`);
+      messages++;
+    }
+    assert.ok(messages > 1000, `messages ${messages}`);
   });
 
   it("the rollout switch changes nothing for any non-layover type, even with a capable device registered", () => {

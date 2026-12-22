@@ -41,6 +41,11 @@ export const EVENT_WAITLIST_SCHEMA = [
   "ALTER TABLE ONLY public.feature_flags ADD CONSTRAINT feature_flags_pkey PRIMARY KEY (flag);",
   table("blocks"),
   table("notifications"),
+  // A push outside the router now asks the recipient's own push switch and quiet hours before its first send
+  // (notification review of 2026-12-19, repair 5). Unreadable preferences are not consent, so the double has the
+  // two tables that read asks, empty: everybody has the defaults. Columns as in 0062_notifications_schema.sql.
+  "CREATE TABLE public.notification_preferences (user_id uuid PRIMARY KEY, push_enabled boolean NOT NULL DEFAULT true, email_enabled boolean NOT NULL DEFAULT false, in_app_enabled boolean NOT NULL DEFAULT true, digests_enabled boolean NOT NULL DEFAULT false, safety_override boolean NOT NULL DEFAULT true, quiet_hours_enabled boolean NOT NULL DEFAULT false, quiet_start text NOT NULL DEFAULT '22:00', quiet_end text NOT NULL DEFAULT '08:00', timezone text);",
+  "CREATE TABLE public.notification_category_preferences (user_id uuid NOT NULL, category text NOT NULL, in_app_enabled boolean NOT NULL DEFAULT true, push_enabled boolean NOT NULL DEFAULT true, PRIMARY KEY (user_id, category));",
   "GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;",
 ].join("\n");
 

@@ -1,5 +1,5 @@
 import "../../artifacts/api-server/src/lib/ciSupabaseGuard.mjs";
-import { backupSummary } from "./ci-backup-summary.mjs";
+import { backupSummary, inventoryFailure } from "./ci-backup-summary.mjs";
 
 const ref = process.env.CI_SUPABASE_PROJECT_REF;
 const token = process.env.SUPABASE_PROJECT_TOKEN;
@@ -14,10 +14,16 @@ try {
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) {
-    console.error("Backup inventory unavailable (HTTP " + res.status + "). Restore unverified.");
+    const detail = res.status === 403 ? await res.json().catch(() => null) : null;
+    console.error(inventoryFailure(res.status, detail));
     process.exitCode = 1;
   } else {
-    console.log(backupSummary(await res.json()));
+    const payload = await res.json();
+    console.log(backupSummary(payload));
+    if (!payload.backups.some(b => b?.status === "COMPLETED")) {
+      console.error("Inventory accessible but no completed backup listed. Confirm an isolated recovery point with Admin.");
+      process.exitCode = 1;
+    }
   }
 } catch {
   console.error("Backup inventory unavailable or invalid. Restore unverified.");

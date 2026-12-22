@@ -13,7 +13,7 @@ import { ArrowLeft, MoreVertical } from 'lucide-react-native';
 import { getPublicShowcase, type ShowcaseStamp } from '../../src/services/stampShowcase';
 import { blockUser } from '../../src/services/blocks';
 import { openDirectThread } from '../../src/services/messaging';
-import { submitReport, type ReportReason } from '../../src/services/reports';
+import { submitReport, type ReportReason } from '../../src/services/reports'; import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { useSession } from '../../src/context/SessionContext';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { useFollow } from '../../src/hooks/useFollow';
@@ -117,14 +117,14 @@ function PassportDocumentScreenInner() {
   const [messageStarting, setMessageStarting] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [reportPickerOpen, setReportPickerOpen] = useState(false);
-  const afterMenuDismiss = React.useRef<(() => void) | null>(null);
+  const afterMenuDismiss = React.useRef<(() => void) | null>(null); const mounted = React.useRef(false); React.useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []); // A block can clear the profile and retire menuOwner, so leaving follows the mounted screen.
   const menuOwner = React.useMemo(() => ({ active: false }), [profile?.id, viewerUserId, isAuthed]);
   React.useLayoutEffect(() => {
     menuOwner.active = true;
     setMoreMenuOpen(false);
     setReportPickerOpen(false);
     return () => { menuOwner.active = false; afterMenuDismiss.current = null; };
-  }, [menuOwner]);
+  }, [menuOwner]); const menuFocus = useMenuFocusReturn(moreMenuOpen); const dismissMenu = () => { menuFocus.request(); setMoreMenuOpen(false); setReportPickerOpen(false); };
   const presentAfterMenu = (next: () => void) => {
     if (!menuOwner.active || afterMenuDismiss.current) return;
     if (Platform.OS === 'ios') afterMenuDismiss.current = next;
@@ -237,9 +237,9 @@ function PassportDocumentScreenInner() {
           onPress: async () => {
             if (confirmed || !menuOwner.active) return;
             confirmed = true;
-            const res = await blockUser(profile.id);
+            const res = await blockUser(profile.id).catch(() => ({ ok: false, error: undefined }));
             if (res.ok) {
-              router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any);
+              if (mounted.current) router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any);
             } else {
               Alert.alert('Error', res.error ?? 'Could not block user');
             }
@@ -251,7 +251,7 @@ function PassportDocumentScreenInner() {
 
   async function doReport(reason: ReportReason) {
     if (!profile) return;
-    const res = await submitReport({ targetUserId: profile.id, reason });
+    const res = await submitReport({ targetUserId: profile.id, reason }).catch(() => ({ ok: false, error: undefined }));
     if (!menuOwner.active) return;
     if (res.ok) Alert.alert('Report submitted', 'Thank you for helping keep the community safe.');
     else Alert.alert('Could not submit report', res.error ?? 'Please try again.');
@@ -428,7 +428,7 @@ function PassportDocumentScreenInner() {
           {truncateDisplayName(resolveDisplayName(profile))}
         </Text>
         {isAuthed && !isOwner ? (
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: moreMenuOpen }} style={vs.moreBtn} onPress={handleMorePress} hitSlop={8} accessibilityLabel="More options">
+          <Pressable ref={menuFocus.opener} accessibilityRole="button" accessibilityState={{ expanded: moreMenuOpen }} style={vs.moreBtn} onPress={handleMorePress} hitSlop={8} accessibilityLabel="More options">
             <MoreVertical size={20} color={PP.ink} />
           </Pressable>
         ) : (
@@ -446,16 +446,16 @@ function PassportDocumentScreenInner() {
         visible={moreMenuOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => { setMoreMenuOpen(false); setReportPickerOpen(false); }}
+        onRequestClose={dismissMenu}
         onDismiss={() => {
           const next = afterMenuDismiss.current;
           afterMenuDismiss.current = null;
-          next?.();
+          menuFocus.onDismiss(); next?.();
         }}
       >
-        <View style={vs.menuOverlay} accessibilityViewIsModal>
+        <View testID="passport-actions-content" style={vs.menuOverlay} accessibilityViewIsModal onAccessibilityEscape={dismissMenu}>
           <Pressable style={StyleSheet.absoluteFill} accessible={false}
-            onPress={() => { setMoreMenuOpen(false); setReportPickerOpen(false); }} />
+            onPress={dismissMenu} />
           <View style={vs.menuCard}>
             {reportPickerOpen ? (
               (['spam', 'harassment', 'fake_account', 'other'] as ReportReason[]).map((reason, i) => (
@@ -485,7 +485,7 @@ function PassportDocumentScreenInner() {
               </>
             )}
             <Pressable accessibilityRole="button" style={[vs.menuItem, vs.menuItemBorder]}
-              onPress={() => { setMoreMenuOpen(false); setReportPickerOpen(false); }}>
+              onPress={dismissMenu}>
               <Text style={vs.menuItemText}>Cancel</Text>
             </Pressable>
           </View>

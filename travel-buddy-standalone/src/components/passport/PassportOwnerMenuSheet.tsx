@@ -10,7 +10,7 @@
  * Items with live routes navigate on press.
  * Items without live routes are rendered with muted style + "Soon" badge.
  */
-import React from 'react';
+import React, { type RefObject } from 'react';
 import {
   View, Text, Pressable, Modal, ScrollView, StyleSheet, Alert,
 } from 'react-native';
@@ -23,7 +23,7 @@ import {
   ChevronRight, X, MoreHorizontal, Edit2, Compass, PlusCircle,
   BarChart2, Archive,
 } from 'lucide-react-native';
-import { closeThenNavigate, closeThenRun } from '../../lib/deferredNavigate.ts';
+import { closeThenNavigate, closeThenRun } from '../../lib/deferredNavigate.ts'; import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
 import { space, radius, avatar } from '../../theme/tokens.ts';
 
@@ -31,7 +31,7 @@ import { space, radius, avatar } from '../../theme/tokens.ts';
 
 export interface PassportOwnerMenuSheetProps {
   visible: boolean;
-  onClose: () => void;
+  onClose: () => void; /** Receives screen reader focus when the menu closes without an action. */ returnFocusRef?: RefObject<View | null>;
   username: string | null;
   /** Navigate to /profile/edit */
   onEditProfile: () => void;
@@ -539,17 +539,17 @@ const mr = StyleSheet.create({
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function PassportOwnerMenuSheet(props: PassportOwnerMenuSheetProps) {
-  const { visible, onClose } = props;
-
+  const { visible, onClose, returnFocusRef } = props; const focus = useMenuFocusReturn(visible); // Menu items call onClose themselves; their destination takes focus.
+  const dismiss = () => { focus.request(returnFocusRef); onClose(); };
   return (
     <Modal
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={dismiss} onDismiss={focus.onDismiss}
     >
-      <View style={s.root}>
-      <Pressable style={s.overlay} onPress={onClose} />
+      <View testID="owner-menu-root" style={s.root} accessibilityViewIsModal onAccessibilityEscape={dismiss}>
+      <Pressable testID="owner-menu-backdrop" accessible={false} style={s.overlay} onPress={dismiss} />
       <View style={s.sheet}>
         {/* Handle + title row */}
         <View style={s.topBar}>
@@ -557,7 +557,7 @@ export function PassportOwnerMenuSheet(props: PassportOwnerMenuSheetProps) {
         </View>
         <View style={s.titleRow}>
           <Text style={s.title}>My Passport</Text>
-          <Pressable style={s.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close menu">
+          <Pressable style={s.closeBtn} onPress={dismiss} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close menu">
             <X size={18} color={PP.inkMuted} strokeWidth={2} />
           </Pressable>
         </View>

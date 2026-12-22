@@ -35,7 +35,7 @@ start() {
     echo "::error::the server on port $2 did not start: $(tail -n 5 "$1.log" | tr '\n' ' ')"; return 1
   }
 }
-# A file that never ends would take every file behind it along. The slowest one needs about eight minutes.
+# A file that never ends would take every file behind it along.
 # The limit comes from outside, because --test-timeout fails the test and leaves its process running.
 file_limit=20m
 
@@ -48,6 +48,14 @@ psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c 'DROP EVENT TRIGGER crosswalk_d
 # The suites are written for up.sh, which records no receipts. The replay's own receipts
 # would fail a suite that checks it left none behind, even on a clean release.
 psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c "DELETE FROM public.schema_migration_ledger WHERE notes LIKE 'disposable %replay%' OR notes LIKE 'ORDER_OVERRIDES.json skip%'"
+if [[ ${CROSSWALK_CANDIDATE:-no} == yes ]]; then
+  case "$arm" in
+    release|pr827) ;;
+    shared-ci|pr827-first)
+      psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -f "$here/candidate-state.sql" ;;
+    *) echo "::error::Not an approved migration history: $arm" >&2; exit 1 ;;
+  esac
+fi
 if [[ $arm == *+* ]]; then
   letters=${arm#*+}
   for ((i = 0; i < ${#letters}; i++)); do psql -X -q -v ON_ERROR_STOP=1 -1 "$LOCAL_DB_URL" -f "$here"/proposals/"${letters:i:1}"-*.sql; done
@@ -95,7 +103,11 @@ for ((s = 0; s < shards; s++)); do
         -c 'ALTER DATABASE portava_local SET search_path = "$user", public, extensions'
       # Keep collecting other files, but propagate the exit and missing output.
       local code=0 to="$out/${1%.db.test.ts}"
-      timeout -k 30 "$file_limit" node --import tsx/esm --test --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$to.jsonl" "src/test/db/$1" || code=$?
+      # The 25 generated K17 schedules exceeded 20 minutes on all three
+      # release histories in run 50968911565. Keep every schedule and the job cap.
+      local limit="$file_limit"
+      if [[ "$1" == trailPaymentCancellation.db.test.ts ]]; then limit=45m; fi
+      timeout -k 30 "$limit" node --import tsx/esm --test --test-reporter="$here/suite-reporter.mjs" --test-reporter-destination="$to.jsonl" "src/test/db/$1" || code=$?
       echo "$code" > "$to.exit"
       [[ "$code" == 0 && -s "$to.jsonl" ]] || status=1
     }

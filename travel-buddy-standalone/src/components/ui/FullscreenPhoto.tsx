@@ -6,6 +6,7 @@ import { avatar } from '../../theme/tokens.ts';
 import { DisplayMediaImage } from './DisplayMediaImage.tsx';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
+import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 
 export interface FullscreenPhotoProps {
   uri: string;
@@ -31,6 +32,12 @@ function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensit
   const [open, setOpen] = useState(fullscreenOnly);
   const close = () => { setOpen(false); if (fullscreenOnly) onClose?.(); };
   const activity = useMediaSurfaceActivity(close);
+  // iOS reports dismissal only to a mounted Modal. Mount it on first opening
+  // and keep the shell afterwards; the photo itself still leaves at once.
+  const [presented, setPresented] = useState(fullscreenOnly);
+  const showing = open && activity.active;
+  const focus = useMenuFocusReturn(showing);
+  const dismiss = () => { focus.request(); close(); };
   const images = [...new Set(photos?.length ? photos : [uri])].filter(Boolean);
   const [index, setIndex] = useState(Math.max(0, images.indexOf(uri)));
   const dimensions = useWindowDimensions();
@@ -76,13 +83,13 @@ function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensit
     },
   });
   return <View style={style}>
-    {!fullscreenOnly && <Pressable accessibilityRole="button" accessibilityLabel="View photo full screen" onPress={(event) => { event.stopPropagation?.(); if (activity.isCurrent()) setOpen(true); }} style={StyleSheet.absoluteFill}>
+    {!fullscreenOnly && <Pressable ref={focus.opener} accessibilityRole="button" accessibilityLabel="View photo full screen" onPress={(event) => { event.stopPropagation?.(); if (activity.isCurrent()) { setPresented(true); setOpen(true); } }} style={StyleSheet.absoluteFill}>
       {children}
       <View style={s.expand} pointerEvents="none"><Maximize2 size={22} color="#fff" /></View>
     </Pressable>}
-    {open && activity.active ? <Modal visible animationType="fade" presentationStyle="fullScreen" supportedOrientations={['portrait', 'landscape']} onRequestClose={close}>
-      <SafeAreaView style={s.root} accessibilityViewIsModal>
-        <View style={s.toolbar}><Text style={s.text}>{images.length > 1 ? `${index + 1} of ${images.length}` : 'Photo'}</Text><Pressable style={s.button} accessibilityRole="button" accessibilityLabel="Close full-screen photo" onPress={close}><X color="#fff" size={26} /></Pressable></View>
+    {presented ? <Modal visible={showing} animationType="fade" presentationStyle="fullScreen" supportedOrientations={['portrait', 'landscape']} onRequestClose={dismiss} onDismiss={focus.onDismiss}>
+      {showing ? <SafeAreaView testID="fullscreen-photo-root" style={s.root} accessibilityViewIsModal onAccessibilityEscape={dismiss}>
+        <View style={s.toolbar}><Text style={s.text}>{images.length > 1 ? `${index + 1} of ${images.length}` : 'Photo'}</Text><Pressable style={s.button} accessibilityRole="button" accessibilityLabel="Close full-screen photo" onPress={dismiss}><X color="#fff" size={26} /></Pressable></View>
         <View testID="fullscreen-photo-canvas" style={s.canvas} onLayout={event => setSize(event.nativeEvent.layout)} {...responder.panHandlers}>
           <Animated.View testID="fullscreen-photo-transform" style={[StyleSheet.absoluteFill, { transform: [{ translateX: animated.x }, { translateY: animated.y }, { scale: animated.scale }] }]}>
             <DisplayMediaImage uri={activeUri} width={size.width} height={size.height} resizeMode="contain" style={StyleSheet.absoluteFill} filterId={filterId} filterIntensity={filterIntensity} />
@@ -118,7 +125,7 @@ function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensit
           <Pressable style={s.button} accessibilityRole="button" accessibilityLabel="Zoom in" onPress={() => update(latest.current.scale + 0.5, 0, 0)}><Plus color="#fff" /></Pressable>
           {images.length > 1 ? <Pressable style={s.button} disabled={index >= images.length - 1} accessibilityState={{ disabled: index >= images.length - 1 }} accessibilityRole="button" accessibilityLabel="Next photo" onPress={() => setIndex(value => Math.min(images.length - 1, value + 1))}><ChevronRight color={index >= images.length - 1 ? '#666' : '#fff'} /></Pressable> : null}
         </View>
-      </SafeAreaView>
+      </SafeAreaView> : null}
     </Modal> : null}
   </View>;
 }

@@ -75,7 +75,7 @@ The following counts include 4390. The hosted runs listed below identify their o
 Both branches' database suites are meant to run on the clean orders, on `shared-ci` and on `pr827-first`. What has run so far:
 
 - **PR 827's suites.** The 11 files that only PR 827 has. All 26 tests pass on PR 827 alone, and 24 pass on `shared-ci` and on `pr827-first`. I ran them on local PostgreSQL 17.11, through 4390. [GitHub Actions ran them](https://github.com/portava/portava.app/actions/runs/50277212864) before D1 was decided.
-- **Release's suites.** No hosted job has completed on any order, the clean release included. The [last hosted run](#what-stopped-the-next-hosted-run) reported 241 of the 257 files on a clean release and on `shared-ci+cdef`, 177 on `shared-ci` and on `pr827-first`, and 113 on the control. I then ran the missing files for the clean release and for `shared-ci` locally, so those two have a result for every file. An [earlier job](#the-hosted-job-that-was-cut-off) got through 228 files on `pr827-first`.
+- **Historical release suites.** At this checkpoint all hosted orders were incomplete. Later GitHub runs include the [shared-ci replay](https://github.com/portava/portava.app/actions/runs/50948325391) and the [candidate matrix](https://github.com/portava/portava.app/actions/runs/50968911565). The [last hosted run](#what-stopped-the-next-hosted-run) reported 241 of the 257 files on a clean release and on `shared-ci+cdef`, 177 on `shared-ci` and on `pr827-first`, and 113 on the control. I then ran the missing files for the clean release and for `shared-ci` locally, so those two have a result for every file. An [earlier job](#the-hosted-job-that-was-cut-off) got through 228 files on `pr827-first`.
 - **The 24 suite files PR 827 changed that both trees have.** Release's versions of seven of them now cover both histories. PR 827's versions have not run on a mixed database.
 
 ### PR 827 tests that fail on a mixed database
@@ -353,7 +353,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | **N1, high** | PR 827's webhook worker marks Trail fare payments, refunds and disputes as handled without recording them. Release then skips them as duplicates. | Use release's `webhookProcessor.ts` as the base. Never run PR 827's worker where Trail fares exist. |
 | F26 | Each server marks a possibly sent payout differently and counts a different 23 hours. | Decided: only release's worker sends, with its own 23 hours. Migration 4394 in the December 21 candidate, closes PR 827's claim and marks what it may have sent. |
 | N2 | PR 827 sends a refund while its row still says `requested`, and does not put the request key on the provider's refund. Release reads `requested` as never sent and cannot find the first refund, so it may send it again once the provider has forgotten the key. | Reconcile every such refund that has no provider reference before release's code runs. |
-| N3 | An unreadable loss needs a durable Finance hold. | The adapter now reads both appeal statuses and retries incomplete losses. Hold the payment for Finance, and decide how 4344 stores a loss with no amount. Its evidence requires one, and it refuses PR 827's hold as written. |
+| N3 | An unreadable loss needs a durable Finance hold. | 4393 holds the whole charge without inventing a loss amount. Check the [recovery procedure](../rab-finance-reconciliation/README.md#recovery-and-verification) and verify the hold on each mixed history. |
 | F30 | The two sides reverse held commission on a refund by different rules. | Keep release's exact-fee step. Decide which rule applies to held commission. |
 | N7 | 4383 undoes four of PR 827's access limits wherever it runs after them. | Settled by D1: the planner leaves 4383 out. Use proposal A only on a database where 4383 has already run. |
 | F01 | 4054 closes a fifth table, `ranking_debug_samples`, that the release server still reads and writes directly. | [Carry over PR 827's admin page, sample writer and purge](#decision-d1-the-four-server-permissions). Giving the access back with proposal B needs its own decision. |
@@ -363,7 +363,7 @@ All 53 PR 827 files are already recorded on shared CI, so their effects there ha
 | N6 | Release's database refuses a host's active bookings when their hours overlap, set-up time included. A booking with no start time counts as at least 24 hours. PR 827's database has no such rule; its server compares hours only when a host accepts. | Decision D6. |
 | N16 | The earlier release tests assumed a single history for media grants, sequences and Trail policies. | The reconciled checks now use the replay history. Twelve tests in six suites [still need it](#release-tests-that-fail-on-a-mixed-database). |
 | N20 | With 4387 applied, PR 827's server and the one on `main` cannot store any notice, safety alerts included, or retry a push. | Run only the merged server on such a database, with release's way of storing notices and PR 827's consent checks added to it. Stop the old retry workers first. |
-| N21 | 4082 fixes a payout's amount once its 23 hours start. Release corrects the amount just before it sends. On a database with both, a payout whose amount has changed is never sent. | Settle such a payout from the provider's records, then plan it again. 4394 does this. It is not merged, and [one case has no test yet](#d3-the-trial-fee-rule-stays-off). |
+| N21 | 4082 fixes a payout's amount once its 23 hours start. Release corrects the amount just before it sends. On a database with both, a payout whose amount has changed is never sent. | Settle such a payout from the provider's records, then plan it again. 4394 is in the release and pending on portava-ci. Review [the remaining case](#d3-the-trial-fee-rule-stays-off). |
 | F21 | Release accepts mentions that PR 827's trigger then refuses, so they vanish without notice. | Keep PR 827's tagging rule and its error mapping in `routes/tags.ts`. |
 | F22 | Merging both caption features as written would draw links on the wrong characters and expose a withheld handle. | Redact first, then shift the saved ranges by the same amount. |
 
@@ -430,7 +430,7 @@ Then [compare-command.mjs](compare-command.mjs) compared the result with the `me
 
 I ran the new rehearsal on PostgreSQL 16.15 with 17 small files that stand in for the real ones, and it passed every step. It has not been run with the full history. That comes with the final evidence.
 
-These runs still end with an error, and only for one reason: the committed target check ends at 4390, so it does not recognise 4391, 4395, 4396 and the three functions they change. It has to be recorded again after the last migration.
+The earlier verifier stopped at 4390. The updated verifier checks the [83-file plan](dec21-plan.csv). Regenerate and verify the plan after the pending 4395 revision.
 
 Do not start `beta-db.yml` with `RESET-BETA` from a merged tree while the hold is in place. It empties beta, and the planner then refuses to fill it again.
 
@@ -460,10 +460,10 @@ F34 is about two other PR 827 switches, `creator_booking_rate_publication` and `
 
 These answers come from Finance migration 4394, which needs 4392 and 4393. The December 21 candidate includes all three. Mixed-order verification remains open. [The release payout check](payout-release-check.sql) exercises the API role with the older claim grant present. Both first and repeat claims must fail, the release switch must remain off and an earlier receipt must still be accepted. Its own tests apply 4082 before and after it, without PR 827's other 52 files. They show that PR 827's claim is refused in both orders and that release can correct the amount of a new payout.
 
-Still to do, without a decision:
+Follow-up checks before rollout
 
-1. Replay 4392 to 4394 on every mixed order. Verify the two migration orders in the single payout suite (`rabSinglePayoutPath.db.test.ts`). The cases check an actual 4082 claim and a backfilled clock, both waiting periods, one recorded decision and an unchanged dispatch time on replay.
-2. Make release keep a dispute that it cannot read in full (N3). Both appeal states are recognized. An unreadable loss is retried if the connected account cannot supply matching details. The owner already lets Finance settle unclear dispute reports by hand, so the payment should wait for Finance.
+1. The [shared-ci run](https://github.com/portava/portava.app/actions/runs/50948325391/job/157281235056) passed all 95 tests in `rabSinglePayoutPath.db.test.ts`, including both migration orders. Repeat for the final candidate. The cases check an actual 4082 claim and a backfilled clock, both waiting periods, one recorded decision and an unchanged dispatch time on replay.
+2. Verify the 4393 unreadable dispute hold (N3) and its recovery after 4344 reversal on each supported history. Include contradictory updates, later readable events and final settlement.
 3. Verify the December 21 account check and retry cases on the combined database (F27). Release's `payouts.ts` already checks the Finance hold when it plans and again before it sends, so F28 closes with release's worker. Proposal E stays optional.
 4. Before release's refund worker first runs on a database that PR 827's server used, list every refund that is still `requested` without a `refund_ref`, and compare each with the provider (N2). 4392 can settle one once somebody has found it.
 

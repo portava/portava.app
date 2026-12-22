@@ -280,7 +280,7 @@ Each suite copies the migrated database, works in the copy and drops it. The int
 | Local result | — | 62 passed, 0 failed, 0 skipped, on consecutive runs, on the chain at `3c7c91d75` |
 | Owner, route or worker behaviour | — | Unchanged |
 
-The local database was PostgreSQL 17 without `pg_cron`, so one unrelated monitoring migration was left out of the local replay. CI builds the full chain and is the reference run. Until a hosted shard has run these files, the result is a local one.
+The local database was PostgreSQL 17 without `pg_cron`, so one unrelated monitoring migration was left out of the local replay. CI builds the full chain and is the reference run. The [GitHub shared-ci replay](https://github.com/portava/portava.app/actions/runs/50948325391/job/157281235056) at `f756bed59` recorded 62 passing tests across the four bookingOwner files (25 Roam, 20 Buddy, 12 release and 5 legacy grants). Hosted target verification remains open.
 
 ## Rollback
 

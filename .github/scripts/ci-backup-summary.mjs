@@ -19,3 +19,20 @@ export function backupSummary(payload) {
     "Inventory only. Restore unverified. No permission to apply migrations.",
   ].join("\n");
 }
+
+// Emit only fixed diagnostics. A provider message can include account or project details.
+export function inventoryFailure(status, payload) {
+  const prefix = "Backup inventory unavailable (HTTP " + status + "). Restore unverified. ";
+  if (status === 401) return prefix + "Authentication failed. Admin must check the CI token's validity.";
+  if (status === 403) {
+    const reason = typeof payload?.message === "string" ? payload.message : "";
+    const detail = /\bbackups_read\b/i.test(reason)
+      ? "Provider response names backups_read."
+      : /\bdatabase:read\b/i.test(reason)
+        ? "Provider response names the database:read OAuth scope."
+        : "Provider did not identify a specific missing scope.";
+    return prefix + detail + " Check the issuer's project role and Backups read access (backups_read) on the scoped CI token.";
+  }
+  if (status === 429) return prefix + "Rate limited. Retry after the provider cooldown.";
+  return prefix + "Check the Management API status and target configuration.";
+}

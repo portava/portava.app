@@ -116,7 +116,7 @@ export interface NotificationDecision {
   priorityLevel:     number;
   strippedPayload:   NotificationPayload;
   /** The Attention Engine's decision, for a world change; null for every other class. */
-  attention:         AttentionDecision | null;
+  attention:         AttentionDecision | null; /** Set when the decision rests on a switch that could not be read, not on its position. */ stateUnknown?: "category_block";
 }
 
 // ── Attention Engine adapter (Sensing §15) ────────────────────────────────────
@@ -254,8 +254,8 @@ const PRIVATE_LOCATION_KEYS = [
  * - Street addresses: e.g. "123 Main Street"
  */
 const COORDINATE_REGEX  = /\b-?\d{1,3}\.\d{4,}\b/g;
-const ADDRESS_REGEX     =
-  /\b\d+\s+[\w\s]{2,30}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Way|Place|Pl|Court|Ct)\b/gi;
+const ADDRESS_REGEX     = // notification review of 2026-12-19: the street word must be a WORD of its own, after one to six name words. Before, any run of letters ending in "st", "ct", "dr"... counted, so "3 days on the coast" and "10 days in August" were replaced in a push.
+  /\b\d+\s+(?:[\p{L}\p{N}'’.-]+\s+){1,6}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Way|Place|Pl|Court|Ct)\b/giu;
 
 /**
  * Redact GPS coordinates and street addresses from a text string.
@@ -452,7 +452,7 @@ async function loadUserNotifPrefs(
 async function isCategoryBlocked(
   db:       SupabaseClient | null,
   category: string,
-): Promise<boolean> {
+): Promise<boolean | "unknown"> {
   if (!db || !category) return false;
   try {
     const flagKey = `COMPASS_${category.toUpperCase().replace(/[\s-]/g, "_")}_SAFETY_BLOCK`;
@@ -461,10 +461,10 @@ async function isCategoryBlocked(
       .select("enabled")
       .eq("flag", flagKey)
       .maybeSingle();
-    if (error) return true; // kill switch in an unknown position — treat as thrown
+    if (error) return "unknown"; // kill switch in an unknown position — treat as thrown (truthy), and say that it was not read
     return Boolean((data as any)?.enabled);
   } catch {
-    return true;
+    return "unknown";
   }
 }
 
@@ -759,10 +759,10 @@ export async function evaluateNotification(
   if (payload.category) {
     const blocked = await isCategoryBlocked(db, payload.category);
     if (blocked) {
-      return decide(
+      const d = decide(
         "suppressed_safety_filter",
         `safety_block:${payload.category}`,
-      );
+      ); return blocked === "unknown" ? { ...d, stateUnknown: "category_block" } : d; // the reason text is pinned; the field tells "could not be read" from "switched on" (the router and the retry gate do not drop a safety notice for one failed read)
     }
   }
 

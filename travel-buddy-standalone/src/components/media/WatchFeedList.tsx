@@ -17,7 +17,7 @@ import React, {
   useCallback,
   useRef,
   useState,
-  useEffect,
+  useEffect, useLayoutEffect,
   useMemo,
 } from 'react';
 import {
@@ -42,7 +42,7 @@ import { WatchVideoCell, type WatchVideoCellHandle } from './WatchVideoCell.tsx'
 import { WatchItemOverlay } from './WatchItemOverlay.tsx';
 import { StampItBurst, type StampItBurstHandle } from './StampItBurst.tsx';
 import { RouteItPlaceSheet } from './RouteItPlaceSheet.tsx';
-import { WatchRadialMenu } from './WatchRadialMenu.tsx';
+import { WatchRadialMenu } from './WatchRadialMenu.tsx'; import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { useWatchPlayback } from '../../hooks/useWatchPlayback.ts'; import { useMediaSurfaceDecisions } from '../../features/media/hooks/useMediaSurfaceDecisions.ts'; import { mediaEvents } from '../../lib/mediaEvents.ts';
 import { useWatchStamp } from '../../hooks/useWatchStamp.ts';
 import type { MediaFeedItem } from '../../types/media.ts';
@@ -168,8 +168,8 @@ const CellWrapper = React.memo(function CellWrapper({
   }, [showSwipeHint, isActive, swipeHintOpacity]);
 
   // ── Radial menu state ────────────────────────────────────────────────────
-  const [showRadialMenu, setShowRadialMenu] = useState(false);
-  const { open: openPlanPicker } = usePlanPicker();
+  const [showRadialMenu, setShowRadialMenu] = useState(false); const { opener: videoControl, request: requestMenuFocus, onDismiss: returnMenuFocus } = useMenuFocusReturn(showRadialMenu);
+  const { open: openPlanPicker } = usePlanPicker(); useLayoutEffect(() => { if (!showRadialMenu) returnMenuFocus(); }, [showRadialMenu, returnMenuFocus]); // A plain overlay: UIKit never reports its dismissal.
 
   // Reset user-pause and scrub when the cell becomes active/inactive.
   useEffect(() => {
@@ -239,10 +239,10 @@ const CellWrapper = React.memo(function CellWrapper({
     router.push(query ? { pathname: '/search', params: { q: query } } : '/search');
   }, [item.place]);
 
-  const handleRadialDismiss = useCallback(() => {
-    setShowRadialMenu(false);
+  const handleRadialDismiss = useCallback((returnFocus: boolean) => {
+    if (returnFocus) requestMenuFocus(); setShowRadialMenu(false);
     restoreAfterHold();
-  }, [restoreAfterHold]);
+  }, [requestMenuFocus, restoreAfterHold]);
 
   // ── Main gesture (full-screen layer) ──────────────────────────────────────
 
@@ -389,7 +389,7 @@ const CellWrapper = React.memo(function CellWrapper({
 
       {/* Full-screen gesture layer (tap / double-tap / long press / swipe right) */}
       <GestureDetector gesture={composed}>
-        <View style={StyleSheet.absoluteFill}
+        <View ref={videoControl} style={StyleSheet.absoluteFill}
           accessible={isActive && !showRadialMenu}
           accessibilityRole="button"
           accessibilityLabel={userPaused ? 'Play video' : 'Pause video'}

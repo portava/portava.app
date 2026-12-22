@@ -29,7 +29,7 @@ import { color, space, radius, type as t, avatar, icon, aspect, dot} from '../th
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import type { StoryVisibility } from '../services/stories.ts';
 import { listMyTrips, type TripRow } from '../services/trips.ts';
-import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { confirmStoryPublication, createStory, uploadStoryMedia, type CreateStoryInput, type Story } from '../services/stories.ts';
 import {
   fetchStoryRetentionPolicy,
@@ -58,17 +58,35 @@ export function StoryComposer(props: Props) {
   const scope = usePrivateSurfaceKey();
   return props.visible ? <StoryDraft key={JSON.stringify([scope, props.defaultTripId])} {...props} /> : null;
 }
+type StoryJournal = NonNullable<ReturnType<typeof storyForeground>>;
+
+/** A token refresh that fails offline retires the request handle, not the login.
+ * Take a new handle for the next attempt, only for the same account and login.
+ * Work already in flight keeps the handle it started with. */
+function storyAccess(trip: string | null) {
+  const open = (owner: MessagingOwnerRequest) => ({ owner, journal: storyForeground(owner, trip) });
+  const first = captureMessagingOwnerRequest();
+  let held = first && open(first);
+  return () => {
+    if (held && !held.owner.isCurrent()) {
+      const next = captureMessagingOwnerRequest();
+      if (next?.isCurrent() && next.ownerId === held.owner.ownerId && next.sessionId === held.owner.sessionId) held = open(next);
+    }
+    return held;
+  };
+}
+
 function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }: Props) {
   const stamp = useRecordingStampDraft();
-  const [owner] = useState(() => captureMessagingOwnerRequest());
+  const [access] = useState(() => storyAccess(defaultTripId ?? null));
   const mounted = useRef(false);
   React.useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const [journal] = useState(() => owner && storyForeground(owner, defaultTripId ?? null));
   const [pending, setPending] = useState<StoryCheck | null>(null);
   const [restore, setRestore] = useState<'reading' | 'failed' | 'saved' | 'editor'>('reading');
   const [notice, setNotice] = useState('');
   const [retryStamp, setRetryStamp] = useState(false);
   const readProgress = React.useCallback(async () => {
+    const journal = access()?.journal;
     if (!journal) { setRestore('failed'); return; }
     setRestore('reading');
     try {
@@ -81,7 +99,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
     } catch {
       if (mounted.current) setRestore('failed');
     }
-  }, [journal]);
+  }, [access]);
   useEffect(() => { void readProgress(); }, [readProgress]);
   const insets = useSafeAreaInsets();
   const [mediaUri, setMediaUri] = useState<string | null>(null);
@@ -138,7 +156,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
   const mediaComposer = useMediaComposer('story');
 
   function handleMediaResult(asset: import('expo-image-picker').ImagePickerAsset) {
-    if (locked || !mounted.current || !owner?.isCurrent()) return;
+    if (locked || !mounted.current || !access()?.owner.isCurrent()) return;
     stamp.select(asset);
     setMediaUri(asset.uri);
     setMediaType(asset.mimeType ?? (asset.type === 'video' ? 'video/mp4' : 'image/jpeg'));
@@ -152,6 +170,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
 
   async function chooseCrew() {
     const request = ++tripRead.current;
+    const owner = access()?.owner;
     if (!owner?.isCurrent()) { setTrips('failed'); return; }
     const current = () => request === tripRead.current && mounted.current && owner.isCurrent();
     setTrips('loading');
@@ -163,8 +182,12 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
     }
   }
 
-  async function finishCheck(item: StoryCheck) {
-    if (!journal || !mounted.current || !journal.owner.isCurrent()) return;
+  /** The attempt lost its access, but the same login is still here to try again. */
+  const interrupted = (owner: MessagingOwnerRequest) =>
+    mounted.current && !owner.isCurrent() && !!access()?.owner.isCurrent();
+
+  async function finishCheck(item: StoryCheck, journal: StoryJournal) {
+    if (!mounted.current || !journal.owner.isCurrent()) return;
     await journal.clear(item);
     if (!mounted.current || !journal.owner.isCurrent()) return;
     handleReset();
@@ -175,7 +198,10 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
   // Reopening never uploads or creates a Story. Only an explicit second action
   // can finish a missing stamp, and only after checking the same live Story.
   async function recover(forget = false) {
-    if (!pending || !journal || !owner || postLockRef.current || !mounted.current) return;
+    const held = access();
+    if (!pending || !held?.journal || postLockRef.current || !mounted.current) return;
+    const { owner, journal } = held;
+    if (!owner.isCurrent()) { setNotice('Couldn’t finish the check. Try again later.'); return; }
     const release = journal.claim();
     if (!release) { setNotice('Another check is in progress. Try again shortly.'); return; }
     postLockRef.current = true;
@@ -216,12 +242,13 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           await retryUploadedStoryStamp(owner, item.input.mediaUrl, story.id, item.seal);
         }
       }
-      await finishCheck(item);
+      await finishCheck(item, journal);
     } catch {
       if (current()) setNotice('Couldn’t finish the check. Try again later.');
     } finally {
       release();
       postLockRef.current = false;
+      if (interrupted(owner)) setNotice('Couldn’t finish the check. Try again later.');
       if (mounted.current) setPosting(false);
     }
   }
@@ -229,7 +256,9 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
   async function handlePost() {
     if (postLockRef.current || !mounted.current || visibilityOpen) return;
     if (visibility === 'trip_crew' && !tripId) { Alert.alert('Choose a trip before sharing.'); return; }
-    if (!owner?.isCurrent()) { Alert.alert('Please sign in again and reopen your story.'); return; }
+    const held = access();
+    if (!held?.owner.isCurrent()) { Alert.alert('Please sign in again and reopen your story.'); return; }
+    const { owner, journal } = held;
     const current = () => mounted.current && owner.isCurrent();
     if (!journal || restore !== 'editor') return;
     if (!mediaUri) { Alert.alert('Pick media first'); return; }
@@ -261,7 +290,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         }
         if (!(await stamp.finish({ recording, type: 'story', id: story.id }))) return;
       }
-      await finishCheck(item);
+      await finishCheck(item, journal);
     };
     postLockRef.current = true;
     setPosting(true);
@@ -273,8 +302,10 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         return;
       }
       if (pending) {
+        // The live recording lost its access. The saved check can still finish the stamp.
+        if (pending.wantsStamp && !recording) { await readProgress(); return; }
         if (stamp.pending && pending.stage === 'stamp' && stamp.pending.id === pending.storyId) {
-          if (await stamp.finish(stamp.pending)) await finishCheck(pending);
+          if (await stamp.finish(stamp.pending)) await finishCheck(pending, journal);
           return;
         }
         setUploadProgress('Checking your published stories…');
@@ -346,6 +377,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       release();
       postLockRef.current = false;
       if (mounted.current) { setPosting(false); setUploadProgress(null); }
+      if (interrupted(session)) Alert.alert('Couldn’t finish sharing', 'Check your connection and try again.');
     }
   }
 
@@ -571,7 +603,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
                         {trips.map(trip => (
                           <Pressable key={trip.id} accessibilityRole="button" style={s.visOption}
                             onPress={() => {
-                              if (!owner?.isCurrent()) return;
+                              if (!access()?.owner.isCurrent()) return;
                               setCrewTrip({ id: trip.id, title: trip.title, startDate: trip.startDate });
                               setVisibility('trip_crew');
                               closeVisibility();
