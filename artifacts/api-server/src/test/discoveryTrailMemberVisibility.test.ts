@@ -19,11 +19,7 @@
  *          Trail does not resolve (age, trust, verified). Otherwise its HOST
  *          only, the posts' author exception. Friends, invitees and co-hosts
  *          are NOT resolved, as followers and trip members are not for posts.
- *   ROUTE  served to its owner; and to an ACCEPTED member of its trip
- *          (lib/http.ts requireTripMember, the rule migration 2334's RLS and
- *          GET /route-plans/:id both apply) when the plan is active or
- *          completed. Never to anyone else; a draft or cancelled plan only to
- *          its owner. Membership is resolved fail-closed.
+ *   ROUTE  only the owner can share or see a route inside a Trail.
  *
  * And the numbers a viewer is shown count only what that viewer is served:
  * GET …/:id's `memberCount` and §12 word, and GET …/trending's boolean.
@@ -300,7 +296,7 @@ describe("E — an EVENT member is served per the product's public-read rule, el
   });
 });
 
-describe("R — a ROUTE member is served to its owner, and to its trip's accepted crew when active or completed", () => {
+describe("R — a route inside a Trail is private to its owner regardless of trip membership", () => {
   it("R1. every status × with and without a trip × owner, stranger, anonymous, crew, pending, invited, removed, trip owner", async () => {
     const viewers: Array<[string, string | null]> = [
       ["owner", OWNER], ["stranger", STRANGER], ["anonymous", null], ["accepted crew", CREW],
@@ -312,36 +308,35 @@ describe("R — a ROUTE member is served to its owner, and to its trip's accepte
       for (const tripId of [null, TRIP]) {
         const db = makeDb({ route_plans: [route({ status, trip_id: tripId })], ...CREW_ROWS() });
         for (const [who, viewer] of viewers) {
-          const crew = viewer === CREW || viewer === TRIP_OWNER;
-          const expected = viewer === OWNER || (tripId !== null && crew && (status === "active" || status === "completed"));
+          const expected = viewer === OWNER;
           const got = (await servedTo(db, [member("m-r", { source_type: "route", source_id: ROUTE, contributor_id: OWNER })], viewer)).length === 1;
           if (got !== expected) wrong.push(`${status}/${tripId ? "trip" : "no trip"} → ${who}: ${got ? "served" : "withheld"}`);
         }
       }
     }
-    assert.deepEqual(wrong, [], "the Trail disagreed with requireTripMember's crew");
+    assert.deepEqual(wrong, [], "only a route owner should see their route");
   });
 
-  it("R2. an unreadable trip_members withholds the trip route from every viewer but its owner, and is named", async () => {
+  it("R2. an unreadable trip_members does not affect route privacy", async () => {
     const m = [member("m-r", { source_type: "route", source_id: ROUTE, contributor_id: OWNER })];
     const db = makeDb({ route_plans: [route({ trip_id: TRIP })], ...CREW_ROWS() }, ["trip_members"]);
     const unread = new Set<string>();
     assert.deepEqual(await servedTo(db, m, CREW, unread), []);
-    assert.deepEqual([...unread], ["trip_members"]);
+    assert.deepEqual([...unread], []);
     const ownerUnread = new Set<string>();
     assert.deepEqual(await servedTo(db, m, OWNER, ownerUnread), ["m-r"]);
     assert.deepEqual([...ownerUnread], [], "the owner's own route needs no membership read");
   });
 
-  it("R3. an unreadable trips (the owner fallback) withholds the route from the trip owner, and is named", async () => {
+  it("R3. an unreadable trips (the owner fallback) cannot confer Trail access", async () => {
     const m = [member("m-r", { source_type: "route", source_id: ROUTE, contributor_id: OWNER })];
     const db = makeDb({ route_plans: [route({ trip_id: TRIP })], ...CREW_ROWS() }, ["trips"]);
     const unread = new Set<string>();
     assert.deepEqual(await servedTo(db, m, TRIP_OWNER, unread), []);
-    assert.deepEqual([...unread], ["trips"]);
+    assert.deepEqual([...unread], []);
   });
 
-  it("bounds membership reads and withholds just the incomplete batch without legacy-owner fallback", async () => {
+  it("keeps large batches private without reading membership, even under a response cap", async () => {
     const routes = Array.from({ length: 66 }, (_, i) => route({ id: `route-${i}`, trip_id: `trip-${i}` }));
     const links = routes.map(r => member(r.id, { source_type: "route", source_id: r.id, contributor_id: OWNER }));
     const seed = {
@@ -350,15 +345,15 @@ describe("R — a ROUTE member is served to its owner, and to its trip's accepte
       trip_members: routes.map(r => ({ trip_id: r.trip_id, user_id: CREW, role: "member", status: "accepted" })),
     };
     const complete = makeDb(seed);
-    assert.equal((await servedTo(complete, links, CREW)).length, links.length);
-    assert.equal(complete._reads.filter(table => table === "trip_members").length, 2);
+    assert.deepEqual(await servedTo(complete, links, CREW), []);
+    assert.ok(!complete._reads.includes("trip_members"));
 
     const capped = makeDb(seed, [], { trip_members: 32 });
     const unread = new Set<string>();
     const visible = await servedTo(capped, links, CREW, unread);
-    assert.deepEqual(visible, routes.slice(64).map(row => row.id));
-    assert.deepEqual([...unread], ["trip_members"]);
-    assert.ok(!capped._reads.includes("trips"));
+    assert.deepEqual(visible, []);
+    assert.deepEqual([...unread], []);
+    assert.ok(!capped._reads.includes("trips") && !capped._reads.includes("trip_members"));
   });
 
   it("R4. no membership is read for a route no one but its owner could be served", async () => {
@@ -396,7 +391,7 @@ describe("X — attach and suggest: an actor may attach their OWN non-public con
     const ids = async (as: string) => (await call("GET", `/v1/discovery/trails/${T}/modules`, as)).body.modules
       .flatMap((m: any) => m.items.map((i: any) => i.sourceId));
     assert.deepEqual(await ids(OWNER), [ROUTE]);
-    assert.deepEqual(await ids(CREW), [], "a draft is not the crew's until it is accepted");
+    assert.deepEqual(await ids(CREW), [], "crew status grants no Trail access");
     assert.deepEqual(await ids(STRANGER), []);
   });
 
@@ -437,7 +432,7 @@ describe("V — revocation both ways, with no cache between reads", () => {
     const b = await call("GET", `/v1/discovery/trails/${T}/modules`, CREW);
     assert.equal(a.status, 200);
     assert.equal(a.text, b.text);
-    assert.deepEqual(a.body.modules[0].items.map((i: any) => i.id), ["m-e", "m-r"]);
+    assert.deepEqual(a.body.modules[0].items.map((i: any) => i.id), ["m-e"]);
 
     _setTestClient(makeDb(seed(), ["trip_members", "event_roles"]), true);
     const failed = await call("GET", `/v1/discovery/trails/${T}/modules`, CREW);
