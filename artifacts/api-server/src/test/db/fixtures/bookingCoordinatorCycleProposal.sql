@@ -19,7 +19,7 @@ CREATE TABLE public.roam_approval_cycles(
  link uuid PRIMARY KEY REFERENCES public.roam_trip_links ON DELETE CASCADE,
  cycle uuid NOT NULL,
  -- Members whose approval ended and who have not approved again.
- ended uuid[] NOT NULL,
+ ended_members uuid[] NOT NULL,
  changed_at timestamptz NOT NULL);
 -- The coordinator a member was shown when they approved, NULL for none. Only the row of
 -- somebody whose approval stands on an unsent review means anything.
@@ -45,7 +45,7 @@ BEGIN
   roster_revision=gen_random_uuid() WHERE id=l.id;
  INSERT INTO public.roam_approval_cycles AS c VALUES(l.id,gen_random_uuid(),gone,t)
  ON CONFLICT(link) DO UPDATE SET cycle=CASE WHEN only_people IS NULL THEN excluded.cycle ELSE c.cycle END,changed_at=excluded.changed_at,
-  ended=ARRAY(SELECT DISTINCT unnest(c.ended||excluded.ended));
+  ended_members=ARRAY(SELECT DISTINCT unnest(c.ended_members||excluded.ended_members));
  -- A review its members can no longer open gets no notice, nor does a trip that is being deleted.
  IF NOT public.roam_trip_scope(l) THEN RETURN; END IF;
  SELECT * INTO s FROM public.trip_plan_items WHERE id=l.stop_id;
@@ -63,7 +63,7 @@ END $end$;
 
 CREATE FUNCTION public.roam_approval_given(target uuid,person uuid) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $given$
- UPDATE public.roam_approval_cycles SET ended=array_remove(ended,person) WHERE link=target AND person=ANY(ended);
+ UPDATE public.roam_approval_cycles SET ended_members=array_remove(ended_members,person) WHERE link=target AND person=ANY(ended_members);
  UPDATE public.notifications SET dismissed_at=clock_timestamp() WHERE id IN (SELECT n.id FROM public.notifications n
   WHERE n.user_id=person AND n.event_type='roam.approval_ended' AND n.metadata->>'reviewId'=target::text AND n.dismissed_at IS NULL
   FOR NO KEY UPDATE SKIP LOCKED);
@@ -222,7 +222,7 @@ BEGIN
   (6,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
    $a$ 'consentCount',cardinality(l.consented),$a$,
    $b$ 'approvalCycle',public.roam_approval_token(l),
- 'approvalEndedAt',(SELECT c.changed_at FROM public.roam_approval_cycles c WHERE c.link=l.id AND l.receipt IS NULL AND actor=ANY(c.ended) AND NOT actor=ANY(l.consented)),
+ 'approvalEndedAt',(SELECT c.changed_at FROM public.roam_approval_cycles c WHERE c.link=l.id AND l.receipt IS NULL AND actor=ANY(c.ended_members) AND NOT actor=ANY(l.consented)),
  'coordinator',public.roam_review_coordinator(l),
  'consentCount',cardinality(l.consented),$b$),
   (7,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,

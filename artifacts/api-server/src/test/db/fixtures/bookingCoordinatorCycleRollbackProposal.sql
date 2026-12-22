@@ -37,7 +37,7 @@ BEGIN
   (6,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
    $a$ 'consentCount',cardinality(l.consented),$a$,
    $b$ 'approvalCycle',public.roam_approval_token(l),
- 'approvalEndedAt',(SELECT c.changed_at FROM public.roam_approval_cycles c WHERE c.link=l.id AND l.receipt IS NULL AND actor=ANY(c.ended) AND NOT actor=ANY(l.consented)),
+ 'approvalEndedAt',(SELECT c.changed_at FROM public.roam_approval_cycles c WHERE c.link=l.id AND l.receipt IS NULL AND actor=ANY(c.ended_members) AND NOT actor=ANY(l.consented)),
  'coordinator',public.roam_review_coordinator(l),
  'consentCount',cardinality(l.consented),$b$),
   (7,'public.roam_trip_action(uuid,uuid,text,jsonb)',true,
