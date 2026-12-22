@@ -392,18 +392,14 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.md }}
         >
           <MenuFocusScope order={availableNow.map(b => b.id)} fallback={savedRow}>{availableNow.map(b => (
-            <Pressable
+            <BuddyCard
               key={b.id}
-              style={{ width: 140 }}
-              onPress={() => router.push(`/(rent-a-buddy)/buddy/${b.id}` as any)}
-            >
-              <BuddyCard
-                buddy={b}
-                compact
-                availableNow
-                onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
-              />
-            </Pressable>
+              width={140}
+              buddy={b}
+              compact
+              availableNow
+              onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
+            />
           ))}</MenuFocusScope>
         </ScrollView>
       ) : suggestedCityBuddies.length > 0 && suggestedCity ? (
@@ -423,18 +419,14 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
             contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.md }}
           >
             <MenuFocusScope order={suggestedCityBuddies.map(b => b.id)} fallback={savedRow}>{suggestedCityBuddies.map(b => (
-              <Pressable
+              <BuddyCard
                 key={b.id}
-                style={{ width: 140 }}
-                onPress={() => router.push(`/(rent-a-buddy)/buddy/${b.id}` as any)}
-              >
-                <BuddyCard
-                  buddy={b}
-                  compact
-                  availableNow
-                  onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
-                />
-              </Pressable>
+                width={140}
+                buddy={b}
+                compact
+                availableNow
+                onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
+              />
             ))}</MenuFocusScope>
           </ScrollView>
           <Pressable
