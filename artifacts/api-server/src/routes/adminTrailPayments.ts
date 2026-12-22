@@ -2,47 +2,47 @@
  * Operators: Trail payments that have no outcome, or that somebody has to settle (4395).
  *
  *   GET  /admin/trail-payments?after=<instruction>        fifty at a time, oldest identifiers first
+ *   GET  /admin/trail-payments/find?word=<payment or case> any payment, also one that has left the list
  *   POST /admin/trail-payments/:instruction/cancel        { case }  ask the processor to cancel one
- *   POST /admin/trail-payments/:instruction/close         { case, seen }  close the case of one that was taken. `seen` is from the list
- *   POST /admin/trail-payments/:instruction/returns       { case, entry, amount_minor }  record money sent back by hand, or 0: nothing was
+ *   POST /admin/trail-payments/:instruction/close         { case, seen, by_hand_minor }  close the case of one that was taken. `seen` is from the list
+ *   POST /admin/trail-payments/:instruction/returns       { case, entry, amount_minor, credit?, already_sent? }  record money sent back by hand, or 0: nothing was
+ *   POST /admin/trail-payments/:instruction/replaced      { case, entry, credit, same_as }  one refund is the same money as another one
  *   GET  /admin/trail-payments/returns?before=<entry>     every such entry, fifty at a time, the newest first
  *   POST /admin/trail-payments/returns/:entry/correct     { case }  say that an entry was wrong
  *
  * The carrier is not involved. An operator can ask and cannot decide: the answer is `canceled` only
  * once the processor has said so, what was taken if money was, and `reconciling` otherwise.
  * Listed are payments whose capture was started, whose permission ended, or whose trip, review or
- * terms have ended. So are payments that were taken (`taken`) and cannot stay as they are: somebody else's share
- * of the fare cannot follow (`others_unpaid`), somebody who shares it asked to withdraw (`others_withdrawing`), a
- * new fare for the same activity waits until this money went back (`blocks_new_fare`), the processor refused a refund
- * for good (`refund_refused`), one has no answer after an hour (`refund_unanswered`; the sweep goes on sending it until the case is closed),
- * the processor accepted one and did not say how it ended (`refund_accepted`), or it took one up after the case was closed (`refund_after_close`).
- * A credit of the carrier that comes after a case was closed or money was recorded waits (`credit_held`) until the operator
- * recorded how much went back by hand, or that nothing did. If a part did, the rest has to go back by hand too (`credit_short`).
- * Those cannot be cancelled. They leave the list when the other share is paid, when the money was refunded in full, which
- * takes the carrier's credit, or when an operator closes the case. Not because time passed. Closing moves no money and
+ * terms have ended. So are payments that were taken (`taken`) and cannot stay as they are, or of which money still has to go
+ * back. trail_fare_to_settle and trail_fare_operator_row in 4395 explain every reason and every amount.
+ * Those cannot be cancelled. They leave the list when the money went back, when what stood in the way is over,
+ * or when an operator closes the case and nothing is owed. Not because time passed. Closing moves no money and
  * allows no charge, and anything else that has to be settled later puts the payment back on the list. It is refused while a refund
- * that was asked for within the hour, or sent again just now, has no outcome (`refund_waiting`), because it may be on its way. So is
- * closing what looks different by now, and closing again under another case: the answer names the first one.
- * Closing says nothing about the money: while some still has to go back (`return_owed`), the payment stays on the list. What an
- * operator sent back outside the processor is recorded, counts as returned, and is not refunded again. The caller chooses `entry`,
- * so that the same request sent twice counts once.
+ * that was asked for within the hour, or sent again just now, has no outcome (`refund_waiting`), and while the payer's bank has not decided a dispute
+ * (`dispute_open`), because the same money may go back that way. So is closing what looks different by now, and closing again under another case: the answer
+ * names the first one. Whoever closes says how much they send back by hand (`by_hand_minor`). That is owed, and the payment is listed, until it is recorded.
+ * What an operator sent back outside the processor is recorded, counts as returned, and is not refunded again. A credit of the carrier that comes after
+ * that, or after a case was closed, waits until an operator said what it is: new money that the payer can take, money sent by hand for it, or the
+ * same money as another refund. The caller chooses `entry`, so that the same request sent twice counts once.
  * A share whose payer asked to withdraw while somebody else was charged is listed too (`withdrawal_paused`).
  * Cancelling it lets the withdrawal go through. Until then the other payment's case cannot be closed. The carrier is not asked for this list:
  * whether its terms still stand goes by its last answer, and `carrier_answered_at` says when that was. Guarded by the shared `requireAdmin`. Every list read and every request, refused
  * ones too, goes to the admin access log before it is answered or carried out. The payment itself
  * keeps who asked first.
  */
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import { sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { accessReason, logAdminAccess } from "../lib/adminAudit.js";
-import { closeFareCase, correctReturn, openFarePayments, operatorCancel, operatorCancelFare, operatorClose, operatorReturn, recordReturn, returnedByHand } from "../services/payments/trailFareAuthority.js";
+import { closeFareCase, correctReturn, findFarePayments, openFarePayments, operatorCancel, operatorCancelFare, operatorClose, operatorReplaced, operatorReturn, recordReplaced, recordReturn, returnedByHand } from "../services/payments/trailFareAuthority.js";
 
 const router = Router();
 const id = z.string().uuid();
+/** A refusal that is a question: if the money has left already, the same entry can be sent again with `already_sent`. */
+const askFirst = (res: Response, message: string) => sendError(res, "conflict", message, { reason: "already_sent" });
 
 router.get("/admin/trail-payments", asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res);
@@ -51,6 +51,16 @@ router.get("/admin/trail-payments", asyncHandler(async (req, res) => {
   if (!after.success) return sendError(res, "invalid_payload");
   await logAdminAccess(getServiceClient(), admin.userId, "trip", "list", "view", `trail payments${accessReason(req) ? `: ${accessReason(req)}` : ""}`);
   res.set("Cache-Control", "private, no-store").json(await openFarePayments(after.data ?? null));
+}));
+
+/** Also one that has left the list, so that money which was sent for it can still be recorded. */
+router.get("/admin/trail-payments/find", asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const word = z.string().trim().min(4).max(128).safeParse(req.query.word);
+  if (!word.success) return sendError(res, "invalid_payload");
+  await logAdminAccess(getServiceClient(), admin.userId, "trip", "list", "view", `looked for a trail payment${accessReason(req) ? `: ${accessReason(req)}` : ""}`);
+  res.set("Cache-Control", "private, no-store").json(await findFarePayments(word.data));
 }));
 
 router.post("/admin/trail-payments/:instruction/cancel", asyncHandler(async (req, res) => {
@@ -71,12 +81,15 @@ router.post("/admin/trail-payments/:instruction/close", asyncHandler(async (req,
   if (!admin) return;
   const instruction = id.safeParse(req.params.instruction), input = operatorClose.safeParse(req.body);
   if (!instruction.success || !input.success) return sendError(res, "invalid_payload");
-  await logAdminAccess(getServiceClient(), admin.userId, "trip", `trail-payment:${instruction.data}`, "expand", `asked to close, case ${input.data.case}`);
+  await logAdminAccess(getServiceClient(), admin.userId, "trip", `trail-payment:${instruction.data}`, "expand", `asked to close, case ${input.data.case}, ${input.data.by_hand_minor} by hand`);
   const result = await closeFareCase(admin.userId, instruction.data, input.data);
   res.set("Cache-Control", "private, no-store");
   if ("closed" in result) return res.json(result);
   if (result.error === "not_found") return sendError(res, "not_found");
   if (result.error === "refund_waiting") return sendError(res, "conflict", "A refund for this payment was asked for less than an hour ago, or sent again a few minutes ago, and has no outcome yet. Do not send the money back yourself. Try again later, at the latest in an hour.");
+  if (result.error === "dispute_open") return sendError(res, "conflict", "The payer's bank has not decided a dispute about this payment, so it may take the money back itself. Nothing was closed. Do not send any money before it has decided.");
+  if (result.error === "too_much") return sendError(res, "conflict", "This is more than can still go back by hand. What the processor has accepted can still go back by itself: have the processor send its result again first. Nothing was closed.");
+  if (result.error === "other_case") return sendError(res, "conflict", `Case ${result.case} said that it sends this money back, and that is not on record yet. Nothing was closed. Find out what was done, and record it or close under that case.`);
   if (result.error === "changed") return sendError(res, "conflict", "This payment changed since the list was read. Nothing was closed. Look at it again first.");
   if (result.error === "already_closed") return sendError(res, "conflict", `Somebody closed this case already, as ${result.case}. Do not send any money before you know what was done under that case.`);
   sendError(res, "conflict", "This payment has no case to close, or somebody who shares the fare is still waiting to withdraw. Settle that first.");
@@ -97,15 +110,41 @@ router.post("/admin/trail-payments/:instruction/returns", asyncHandler(async (re
   if (!admin) return;
   const instruction = id.safeParse(req.params.instruction), input = operatorReturn.safeParse(req.body);
   if (!instruction.success || !input.success) return sendError(res, "invalid_payload");
-  await logAdminAccess(getServiceClient(), admin.userId, "trip", `trail-payment:${instruction.data}`, "expand", input.data.amount_minor ? `recorded ${input.data.amount_minor} as returned by hand, case ${input.data.case}` : `said that nothing was returned by hand, case ${input.data.case}`);
+  await logAdminAccess(getServiceClient(), admin.userId, "trip", `trail-payment:${instruction.data}`, "expand", input.data.amount_minor ? `recorded ${input.data.amount_minor} as returned by hand${input.data.already_sent ? ", sent already" : ""}, case ${input.data.case}` : `said that nothing was returned by hand, case ${input.data.case}`);
   const result = await recordReturn(admin.userId, instruction.data, input.data);
   res.set("Cache-Control", "private, no-store");
   if ("entry" in result) return res.json(result);
   if (result.error === "not_found") return sendError(res, "not_found");
-  if (result.error === "refund_waiting") return sendError(res, "conflict", "A refund for this payment has no outcome yet, so the same money can still go back by itself. Nothing was recorded. Wait for it, or close the case first.");
-  if (result.error === "too_much") return sendError(res, "conflict", "This is more than was charged and has not gone back yet. Nothing was recorded.");
+  if (result.error === "sent_for_it") return sendError(res, "conflict", "Money is on record as sent by hand for this credit, or for one that it stands for. Nothing was recorded. Send and record only what is missing, or say that it is the same money.");
+  if (result.error === "dispute_open" && !input.data.amount_minor) return sendError(res, "conflict", "The payer's bank has not decided a dispute about this payment, so it may take the money back itself. Nothing was recorded, and the payer cannot take this credit yet.");
+  if (result.error === "refund_waiting" && !input.data.amount_minor) return sendError(res, "conflict", "The processor has a refund whose case was closed, and this credit may be the same money. Nothing was recorded. Have the processor send its result again first.");
+  if (result.error === "refund_waiting" && input.data.already_sent) return sendError(res, "conflict", "The processor has not answered a refund for this payment, so it is sent again by itself. Close the case first, at the earliest an hour after the refund was asked for. Then record the money that has left.");
+  // The app asks after these whether the money has left already.
+  if (result.error === "refund_waiting") return askFirst(res, "A refund for this payment has no outcome yet, so the same money can still go back by itself. Nothing was recorded. If the processor accepted it, have the processor send its result again. If it never did, close the case first.");
+  if (result.error === "dispute_open") return askFirst(res, "The payer's bank has not decided a dispute about this payment, so it may take the same money back itself. Nothing was recorded.");
+  if (result.error === "other_case") return askFirst(res, `Case ${result.case} already stands for this money. Nothing was recorded. Find out what was done under that case first.`);
+  if (result.error === "too_much") return input.data.already_sent
+    ? sendError(res, "conflict", "This is more than was charged. Nothing was recorded.") : askFirst(res, "This is more than was charged and has not gone back yet. Nothing was recorded.");
+  if (result.error === "which_credit") return sendError(res, "conflict", "More than one credit waits for this answer. Say which one it is about. Nothing was recorded.");
   if (result.error === "conflict") return sendError(res, "conflict", "No credit of the carrier waits for this answer. Nothing was recorded.");
   sendError(res, "conflict", "This case already has another amount on record for this payment, or the entry was corrected. Correct the old entry, or use another case reference.");
+}));
+
+/** One refund or credit is the same money as another one, so it does not have to go back as well. */
+router.post("/admin/trail-payments/:instruction/replaced", asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const instruction = id.safeParse(req.params.instruction), input = operatorReplaced.safeParse(req.body);
+  if (!instruction.success || !input.success) return sendError(res, "invalid_payload");
+  await logAdminAccess(getServiceClient(), admin.userId, "trip", `trail-payment:${instruction.data}`, "expand", `said that one refund stands for another, case ${input.data.case}`);
+  const result = await recordReplaced(admin.userId, instruction.data, input.data);
+  res.set("Cache-Control", "private, no-store");
+  if ("entry" in result) return res.json(result);
+  if (result.error === "not_found") return sendError(res, "not_found");
+  if (result.error === "refund_waiting") return sendError(res, "conflict", "This refund has no outcome yet, so nobody can say that another one stands for it. Nothing was recorded. Wait for it first.");
+  if (result.error === "other_entry") return sendError(res, "conflict", "This was recorded before and then corrected. Nothing was recorded. Load the list again and repeat it.");
+  if (result.error === "sent_for_it") return sendError(res, "conflict", "Money was sent by hand for the first one, and the payer could still take the other. Nothing was recorded. Say it the other way round: the other one is the same money as this one.");
+  sendError(res, "conflict", input.data.same_as === null ? "The money on record as sent by hand does not cover this credit as well. Nothing was recorded." : "The other refund is smaller, or it already stands for others. Nothing was recorded. If this is the same money as one of those, name that one.");
 }));
 
 router.post("/admin/trail-payments/returns/:entry/correct", asyncHandler(async (req, res) => {

@@ -20,8 +20,8 @@ BEGIN
   END IF;
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', true, '6c604d9815e3d2c6f7ebf60b5cf71da3edbff79fca9ccc0bc5e1fdd40777c9df'),
-    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', true, '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844'),
-    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, '01d52722e01f278b704f76d50ce373e827ff05e36d5c1bdab471d96a7e31ec24')
+    ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, '01d52722e01f278b704f76d50ce373e827ff05e36d5c1bdab471d96a7e31ec24'),
+    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', true, '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844')
   ) AS v(owner, definer, body) LOOP
     IF NOT EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure(item.owner) AND prosecdef = item.definer
         AND encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') = item.body) THEN
@@ -32,10 +32,10 @@ BEGIN
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)', true, false, '1e7885b0fadceb9a20196c286fd9ecc998336a978d8dd65d1891619239973dfe'),
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', true, false,
-      CASE WHEN later THEN '475a0e4915e197f0d9eb4162cd6af265470795250099a99f7d7322f2feeb2d9f' ELSE 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910' END),
+      CASE WHEN later THEN '906b94b411889bbf4e834bb08e25a0f9063c6539f8b8a5fbf0b2a780c94390fa' ELSE 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910' END),
     ('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)', true, true, '3d39bff6fe0bad9a5d49085a5193b01a2f9939692e521a23be1010ace83c879b'),
     ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', true, true,
-      CASE WHEN later THEN 'ba10f6305e01b627ea85cfb7516e09626f8330b50c8f9eaa9fd598670ed8fcad' ELSE '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844' END),
+      CASE WHEN later THEN '48c1ef14d93d177049e708254be650e3322728ee4854396c87a438d7deafd817' ELSE '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844' END),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true,
       CASE WHEN later THEN 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30' ELSE '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695' END)
   ) AS v(owner, definer, service, body) LOOP
@@ -81,7 +81,7 @@ SELECT pid, state, now() - xact_start AS open_for FROM pg_stat_activity
  AND pid IN (SELECT pid FROM pg_locks WHERE relation IN ('public.trail_fare_instructions'::regclass, 'public.trail_fare_observations'::regclass));
 
 DO $$
-DECLARE open_claims bigint; unreleased bigint; standing bigint; paused bigint; cases bigint; unanswered bigint;
+DECLARE open_claims bigint; unreleased bigint; standing bigint; paused bigint; cases bigint; unanswered bigint; owing bigint; item record;
 BEGIN
  SELECT count(*) INTO open_claims FROM public.trail_fare_instructions g JOIN public.trail_fare_intent_links l ON l.instruction = g.id
   WHERE g.claimed_at IS NOT NULL AND NOT EXISTS (SELECT FROM public.trail_fare_observations o
@@ -112,8 +112,14 @@ BEGIN
   -- Nothing would send these again. Let the sweep finish, or close the case, which ends them, and then settle it at the processor.
   SELECT count(*) INTO unanswered FROM public.trail_fare_credit_requests c WHERE c.operation IS NULL AND c.no_effect_event IS NULL;
   IF unanswered > 0 THEN RAISE EXCEPTION 'Not ready: % refund(s) were asked for and may never have been sent', unanswered; END IF;
-  -- 4403 asks trail_fare_settled(uuid) before an account is deleted, and 4395's rollback drops it.
-  -- Check this independently in case 4403 was removed out of order.
+  -- Also when their case was closed. The operators' list has them, and without 4395 there is no such list.
+  SELECT count(*) INTO owing FROM public.trail_fare_instructions g WHERE public.trail_fare_settled(g.id) AND public.trail_fare_return_owed(g.id) > 0;
+  FOR item IN SELECT g.id, public.trail_fare_return_owed(g.id) AS minor FROM public.trail_fare_instructions g WHERE public.trail_fare_settled(g.id) AND public.trail_fare_return_owed(g.id) > 0 ORDER BY g.id LOOP
+   RAISE NOTICE 'payment %: % still has to go back', item.id, item.minor;
+  END LOOP;
+  IF owing > 0 THEN RAISE EXCEPTION 'Not ready: money of % payment(s) still has to go back', owing; END IF;
+  -- 4411 and 4403 ask functions of 4395 before an account is deleted, and 4395's rollback drops them.
+  -- 4411 is asked for by itself, in case 4403 was removed out of order.
   IF to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NOT NULL THEN
     RAISE EXCEPTION 'Not ready: 4411 is installed and still needs trail_fare_open_case(uuid)'
       USING HINT = 'Roll back 4411 before 4403 and 4395.';

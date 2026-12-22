@@ -165,14 +165,16 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   open: (after: string | null = null) => fares.openFarePayments(after),
   operator: (who: string, instruction: string, reference: string) => fares.operatorCancelFare(who, instruction, reference, owners),
   /** Closes what is on the list now, unless `seen` says what the operator had before them. */
-  closeCase: async (who: string, instruction: string, reference: string, seen?: string) => {
+  closeCase: async (who: string, instruction: string, reference: string, seen?: string, byHand = 0) => {
     let after: string | null = null, row: any = null;
     if (!seen) do { const page = await fares.openFarePayments(after); row = page.payments.find((x) => x.instruction === instruction); after = page.next; } while (!row && after);
-    return fares.closeFareCase(who, instruction, { case: reference, seen: seen ?? row?.seen ?? "0".repeat(64) });
+    return fares.closeFareCase(who, instruction, { case: reference, seen: seen ?? row?.seen ?? "0".repeat(64), by_hand_minor: byHand });
   },
   byHand: (who: string, instruction: string, said: Parameters<typeof fares.recordReturn>[2]) => fares.recordReturn(who, instruction, said),
   correct: (who: string, entry: string, reference: string) => fares.correctReturn(who, entry, reference),
   returns: (before: string | null) => fares.returnedByHand(before),
+  find: (word: string) => fares.findFarePayments(word),
+  replaced: (who: string, instruction: string, said: Parameters<typeof fares.recordReplaced>[2]) => fares.recordReplaced(who, instruction, said),
   pendingPayers: async (trip: string) => (await fares.pendingFarePayers(trip, "00000000-0000-4000-8000-000000000000"))!.payers.map((p) => p.payer),
   /** What the trip routes do once a trip has ended, and what the header tells the person acting. */
   tripEnded: async (trip: string, actor: string, repeated?: boolean) => {

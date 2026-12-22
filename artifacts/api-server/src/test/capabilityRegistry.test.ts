@@ -176,7 +176,7 @@ describe("v2 migration checks on the service client", () => {
       'identity_redaction_requests?select=phase','account_deletion_files_unconfirmed?select=path','account_deletion_receipt_checks?select=deletion_request_id']],
     ['4391', ['rpc/roam_my_withdrawals']],
     ['4395', ['rpc/trail_fare_credit_refused','rpc/trail_fare_due_credits','rpc/trail_fare_late_credit','rpc/trail_claim_fare_capture','rpc/trail_claim_funded_fare','rpc/trail_fare_due_releases','rpc/trail_fare_open_payments',
-      'rpc/trail_fare_operator_cancel','rpc/trail_fare_operator_close','rpc/trail_fare_operator_correct','rpc/trail_fare_operator_return','rpc/trail_fare_operator_returns','rpc/trail_fare_return_owed','rpc/trail_fare_payer_told','rpc/trail_fare_pending_payers','rpc/trail_fare_unreleased']],
+      'rpc/trail_fare_operator_cancel','rpc/trail_fare_operator_close','rpc/trail_fare_operator_correct','rpc/trail_fare_operator_find','rpc/trail_fare_operator_replaced','rpc/trail_fare_operator_return','rpc/trail_fare_operator_returns','rpc/trail_fare_return_owed','rpc/trail_fare_payer_told','rpc/trail_fare_pending_payers','rpc/trail_fare_unreleased']],
     ['4405', ['rpc/rab_open_booking_chat']],
     ['4406', ['rpc/rab_claim_ending_notices','rab_ending_notices?id=eq.x','rab_internal_holds?select=booking_id']],
     ['4410', ['rpc/publish_story','rpc/cancel_story_publication','story_publication_receipts?select=id']],

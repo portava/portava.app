@@ -1819,9 +1819,11 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       const user = await stranger(), id = await fare(user, { seen: 'captured', credit: 'open', shared }); // A later 4395 keeps the time, and closes such a case after an hour.
       await unguarded(`DO $$ BEGIN IF EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='trail_fare_credit_requests'::regclass AND attname='asked_at') THEN UPDATE trail_fare_credit_requests SET asked_at=now()-interval '2 hours' WHERE instruction='${id}'; END IF; END $$`);
       assert.equal(await paymentOpen(user), true, 'accepted'); await closeCases(user);
-      assert.deepEqual([await openCase(id), await paymentOpen(user), await needsOperator(user)], [false, true, false], 'closed, and nobody knows yet whether the money went back');
+      assert.deepEqual([await openCase(id), await paymentOpen(user), await needsOperator(user), await onOperatorsList(id)],
+        [false, true, true, true], 'closing the case leaves the overdue refund on the list and the deletion hold in place');
       await unguarded(`INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${id}','refund',50,'EUR','${`${id}${id}`.replaceAll('-', '')}')`); await wentBack(id, 50); await closeCases(user);
-      assert.deepEqual([await paymentOpen(user), await needsOperator(user)], [false, false], 'the event came');
+      assert.deepEqual([await paymentOpen(user), await needsOperator(user), await onOperatorsList(id)],
+        [false, false, false], 'the confirmed refund clears both holds and the operator listing');
     }
   });
   it('4411 can be undone and installed again without letting go of anybody it held', async () => {

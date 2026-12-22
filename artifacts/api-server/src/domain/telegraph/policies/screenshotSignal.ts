@@ -272,7 +272,9 @@ export function claimsCaptureProtection(text: string): boolean {
  * new one is red, a stale one is red.
  */
 export const REVIEWED_CLAIM_SHAPED_COPY: readonly { readonly text: string; readonly why: string }[] = [
-  { text: "Record any money already returned before closing the case. Closing alone does not record a return or prevent a late refund.", why: "An operator records a monetary return. The warning describes a later refund and makes no claim about screen capture." },
+  { text: "The carrier credited money after the case was closed, or after somebody recorded money that was sent by hand. The payer cannot take it until you say below what it is", why: "Operator instructions about a carrier credit that needs reconciliation. The text concerns money, not device recording." },
+  { text: "The payer's bank has not decided a dispute about this payment, so it may take the money back itself. Nothing was recorded, and the payer cannot take this credit yet.", why: "Explains why an unresolved bank dispute blocks the credit. Recording refers to the payment ledger." },
+  { text: "This refund has no outcome yet, so nobody can say that another one stands for it. Nothing was recorded. Wait for it first.", why: "This describes an unresolved refund and a missing ledger entry. It makes no claim about copying or screenshots." },
   { text: "Unable to verify this record. Check your access and reload.", why: "Trust administration could not verify a database record. The advice concerns read access." },
   { text: "Unable to verify the complete trust record. Check access and try again.", why: "The admin detail view withholds an incomplete trust record and suggests a fresh read." },
   { text: "Unable to confirm the decision. Reload the record to check its current status.", why: "A trust action has an uncertain outcome. The administrator should fetch the current decision before retrying." },

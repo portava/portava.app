@@ -130,7 +130,7 @@ That is what step 3 finds.
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `651a0d0dff399539abf5055d4ddc661439d7ff32ee89fa11fa78cdb1890c39a3` for this proposed 4395. The preflight
+   `60ba92229a0e245fba9ae5843f505c6598466577489b77eded52f02cd33d9bc6` for this proposed 4395. The preflight
    does not read these rows. Without 4395's, go back to step 5. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
      the applier, which now refuses it (`the withdrawal fence is already installed`). With
@@ -170,21 +170,26 @@ sweep does it for what came after.
    `POST /admin/trail-payments`). One without a `processor_intent` was never answered by the
    processor: the sweep repeats its creation under the same key and then cancels it. If the processor
    refuses that for good, only the processor's own word ends it, through its webhook.
-3. Stop every API process, run the preflight once more, and run
-   `db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql`. It refuses for the same three
-   reasons and takes its lock at once or fails at once. The one difference: it ends a standing
-   permission itself, and then refuses because that payment has no outcome yet.
-4. Start new processes. They open, hold and capture nothing while 4395 is missing. Withdrawals, the
-   payment history, releases through the carrier, refunds and webhooks work as they did with 4385 alone.
-   A payer's request to cancel, the operator's list and the sweep do not.
+3. Reconcile every open case, unconfirmed refund and outstanding credit before removing the operator list.
+   Include closed cases, money promised by hand and credits offered to a payer who has yet to collect.
+   Closing a case alone does not settle the balance. If a bank decision or refund is pending, verify
+   the provider outcome before making any further payment. Keep the worker and operator tools available
+   while draining. If the preflight refuses, leave 4395 in place.
+4. When the preflight reports ready, stop every API process and worker. Repeat the preflight and
+   run `db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql` only if it still passes.
+   The rollback checks the database again under lock. Investigate any refusal before retrying.
+5. Keep new charges and account deletion disabled. The previous implementation lacks the shared
+   fare and replacement safeguards. Do not resume an older worker just because it can charge.
+   The current API requires a verified 4395 receipt for the operator list and late-credit RPC.
+   Check the provider for delayed outcomes during the outage and reconcile those events after reinstall.
 
-**It takes two protections away.** With 4395 gone nothing stops a shared fare from being charged before everybody's share
-is on hold, nor a second charge for the same activity. New processes refuse every charge without 4395. A process from
-between 4385 and 4395 does not, so start none.
-
-It restores 4385's two definitions and their grants exactly, and keeps thirteen columns that say who
-asked to cancel what, which payer was told what, what each payment is for and what the carrier last confirmed. Hold migration apply runs for as long as it has to last: the planner offers
-4395 again.
+Keep the ledger and payment data together on recovery. The rollback restores the prior function
+definitions and grants but retains 26 columns, the `trail_fare_outside_returns` records, and,
+where required, `trail_fare_late_credit` and the `refuse_refund_after_operator` trigger with its function.
+Preserve instructions, credit requests, observations, disputes, movements, postings and their references.
+Use a consistent database restore. A partial copy of cancellation flags cannot reconstruct this history.
+Hold migration runs until ready to reinstall 4395. A previous draft of the returns table is incompatible.
+Use a fresh disposable rehearsal for that case and keep any database with real records intact for review.
 
 ## Rolling back 4385
 

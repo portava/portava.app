@@ -953,7 +953,7 @@ const historicalChecks: Record<string, { lines: number[]; hash: string; successo
   },
   "4385_trail_capture_withdrawal_fence.sql": {
     lines: [165], hash: "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b",
-    successor: "4395_trail_payment_cancellation.sql", successorHash: "651a0d0dff399539abf5055d4ddc661439d7ff32ee89fa11fa78cdb1890c39a3",
+    successor: "4395_trail_payment_cancellation.sql", successorHash: "60ba92229a0e245fba9ae5843f505c6598466577489b77eded52f02cd33d9bc6",
   },
 };
 
@@ -994,13 +994,13 @@ const privateHelpers = [
   ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", [
     "public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)",
   ]],
-  ["4395_trail_payment_cancellation.sql", "651a0d0dff399539abf5055d4ddc661439d7ff32ee89fa11fa78cdb1890c39a3", [
-    "public.trail_fare_over(uuid)",
+  ["4395_trail_payment_cancellation.sql", "60ba92229a0e245fba9ae5843f505c6598466577489b77eded52f02cd33d9bc6", [
     "public.trail_fare_payment_ended(uuid)",
     "public.trail_fare_share_ended(uuid,uuid,integer)",
-    "public.trail_fare_share_unsettled(uuid,uuid,integer)",
     "public.trail_fare_returned(uuid,boolean)",
+    "public.trail_fare_share_unsettled(uuid,uuid,integer)",
     "public.trail_fare_terms_changed(uuid)",
+    "public.trail_fare_over(uuid)",
     "public.trail_fare_end_withdrawn()",
     "public.trail_fare_activity(uuid,integer,uuid)",
     "public.trail_fare_earlier(uuid,uuid,jsonb)",
@@ -1009,19 +1009,27 @@ const privateHelpers = [
     "public.trail_fare_others_unpaid(uuid)",
     "public.trail_fare_blocks_new(uuid)",
     "public.trail_fare_news(uuid)",
-    "public.trail_fare_held(uuid)",
-    "public.trail_fare_credit_gap(uuid)",
-    "public.trail_fare_refund_underway(uuid)",
-    "public.trail_fare_case_seen(uuid)",
-    "public.trail_fare_returned_outside(uuid)",
-    "public.trail_fare_open_case(uuid)",
-    "public.trail_fare_carrier_said(uuid,jsonb)",
-    "public.trail_fare_to_settle(uuid)",
-    "public.trail_fare_others_charged(uuid)",
-    "public.trail_fare_others_withdrawing(uuid)",
     "public.trail_fare_paused(uuid)",
     "public.trail_fare_plain(text)",
     "public.trail_fare_same_activity(jsonb,jsonb,boolean)",
+    "public.trail_fare_others_charged(uuid)",
+    "public.trail_fare_others_withdrawing(uuid)",
+    "public.trail_fare_open_case(uuid)",
+    "public.trail_fare_returned_outside(uuid)",
+    "public.trail_fare_report(uuid)",
+    "public.trail_fare_bank(uuid)",
+    "public.trail_fare_gone(uuid)",
+    "public.trail_fare_promised(uuid)",
+    "public.trail_fare_credits(uuid)",
+    "public.trail_fare_money(uuid)",
+    "public.trail_fare_refunds(uuid)",
+    "public.trail_fare_left(uuid)",
+    "public.trail_fare_sent_for(uuid,text)",
+    "public.trail_fare_operator_row(uuid)",
+    "public.trail_fare_refund_underway(uuid)",
+    "public.trail_fare_case_seen(uuid)",
+    "public.trail_fare_carrier_said(uuid,jsonb)",
+    "public.trail_fare_to_settle(uuid)",
   ]],
 ] as const;
 
@@ -1204,7 +1212,7 @@ END $post$;`);
       // 4395 extends two of the four definitions 4385 pinned. Require exactly
       // the extended ones, and keep the other two, every grant and the column.
       return block.text
-        .replace("e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910", "475a0e4915e197f0d9eb4162cd6af265470795250099a99f7d7322f2feeb2d9f")
+        .replace("e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910", "906b94b411889bbf4e834bb08e25a0f9063c6539f8b8a5fbf0b2a780c94390fa")
         .replace("33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695", "a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30");
     case "3979":
       if (block.firstLine === 62) return block.text
