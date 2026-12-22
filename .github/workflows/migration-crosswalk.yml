@@ -67,6 +67,7 @@ jobs:
             db/rollback
             docs/qualification/migration-crosswalk-dec18
             docs/qualification/ci-ledger-dec18.md
+            docs/qualification/rab-finance-reconciliation
             docs/qualification/rc-capture-withdrawal
             docs/qualification/rc-notification-cutover
             artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql
