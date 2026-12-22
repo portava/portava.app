@@ -65,7 +65,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   finance_obligation_invalid: "The amount still to pay is being checked. Please contact support. No charge was made.",
   supplementary_charge_changed: "The amount to pay changed. Please contact support. No charge was made.",
   trail_booking_price_changed: "The price of a booking on a Trail can't be paid after a change yet. Please contact support. No charge was made.",
-  fresh_payer_approval_required: "The payer must approve these payment terms before collection.",
+  fresh_payer_approval_required: "This payment is not covered by what was approved for this booking. Please contact support.",
   no_open_payment: "There is no payment waiting to be confirmed for this price change.",
 };
 const refused = (why: string): SliceOutcome =>

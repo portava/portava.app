@@ -88,7 +88,17 @@ describe("PROPOSED: turning chat history protection on opens the chats of travel
     assert.equal(scalar(`SELECT left_at IS NULL AND trip_access_ended_at IS NULL AND trip_return_from_at IS NOT NULL
       AND visible_from_at=trip_return_from_at AND joined_at=trip_return_from_at AND role::text='member' AND notification_level='muted'
       FROM public.message_thread_members WHERE ${t.chat}`), "t");
-    assert.equal(asUser(t.guest, `SELECT count(*) FROM public.messages WHERE id='${t.message}'`).at(-1), "0", "what was written while they were away stays private");
+    // App users do not read messages directly. Exercise the 4329 policy
+    // predicate as the traveler using the actual message and return times.
+    const sent = scalar(`SELECT created_at::text FROM public.messages WHERE id='${t.message}'`);
+    const since = scalar(`SELECT visible_from_at::text FROM public.message_thread_members WHERE ${t.chat}`);
+    assert.ok(sent && since);
+    const visible = (at: string) => asUser(t.guest,
+      `SELECT authz.trip_chat_return_visible('${t.thread}','${at}'::timestamptz)::text`).at(-1);
+    assert.equal(visible(sent), "false", "what was written while they were away stays private");
+    assert.equal(visible(since), "true", "messages at the return boundary are visible");
+    assert.throws(() => asUser(t.guest, `SELECT count(*) FROM public.messages WHERE id='${t.message}'`),
+      /permission denied for table messages/);
     const opened = seat(t);
     protect(true);
     protect(false);

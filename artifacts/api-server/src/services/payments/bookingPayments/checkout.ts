@@ -305,7 +305,7 @@ async function openCheckout(deps: PaymentSliceDeps, req: StartCheckoutRequest): 
     const ins = await deps.store.insertPayment(record);
     if (!ins.ok) {
       if (ins.detail === "fresh_payer_approval_required") {
-        return refusal(409, ins.detail, "The payer must approve these payment terms before collection.");
+        return refusal(409, ins.detail, "This payment is not covered by what was approved for this booking. Please contact support.");
       }
       const now = CHECKOUT_REFUSALS[ins.detail];
       if (now) return refusal(409, ins.detail, now);
