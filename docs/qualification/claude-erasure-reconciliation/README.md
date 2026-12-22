@@ -191,6 +191,7 @@ While testing this, one older gap was found and closed: an answer with neither r
 - An attempt that stops at `confirm_file_names` was claimed, so recovery is closed, as with every stop after the claim. By then the files that were found are gone, and their media records with them. The rows that name any other file are still there.
 - The worker is `2026-12-22.1`. It refuses every deletion on a database without 4411.
 - 4411 and the proposal 4409 on `claude/rc-erasure-declined-bookings-r2` replace different functions, and either can come first. The two branches meet in two source files, which merge by themselves, and in tests, fixtures and this page, where both lines are needed.
+- It covers the files that the lists named. A story or post made while the deletion runs, after its list was read, loses its row and leaves its file, without a mark. See point 5 under [Not closed](#not-closed-and-needed-before-deletion-is-on).
 - A mark that an older worker left without a name stays without one.
 - `DeletionExecutor` keeps no receipt. A file in doubt always stops it.
 
@@ -394,7 +395,7 @@ The third review named the first six, and the seventh is left from answering it.
 2. **Files that no row names.** A cover or photo that was replaced, an upload that was never attached, an album that was never sent, a photo in a withdrawn message that only the evidence of a report still names. Listing the person's own folders before the identity goes would find them.
 3. **Content that stays while the receipt is clean.** Trip notes, event reviews, a trip with its private notes, reports the person filed with their photo, `locate_friends_positions`, `map_telemetry_events`. `check:deletion-coverage` counts 312 tables without a ruling (D6), of the 507 in the old dump. The schema has about 270 more now. That backlog has to be worked off first, and so have the ids in [leftoverIds.ts](../../../artifacts/api-server/src/lib/deletion/leftoverIds.ts).
 4. **An open report against the person does not hold the deletion.** It is in the report. Decision 5. The number counts reports about the account. An older report about one of their posts names only the post, so it is not counted.
-5. **A message written between the messages step and the removal of the identity stays.** From reading the code, `requireUser` still serves an account that is being deleted.
+5. **A message written between the messages step and the removal of the identity stays.** From reading the code, `requireUser` still serves an account that is being deleted. For the same reason a story or post made after the lists of files were read loses its row, and its file stays. Refusing every write of a claimed account would close both.
 6. **`media_generation_jobs` and its private bucket have no deletion step.**
 7. **36 columns are listed, not cleared.** In [accountFileColumns.ts](../../../artifacts/api-server/src/test/helpers/accountFileColumns.ts) they carry the reason "nothing was seen to put a file in, but not every writer was read". Read every writer of each. Collect the column if one of them can store a file's name.
 
