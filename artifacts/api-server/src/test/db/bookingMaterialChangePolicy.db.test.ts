@@ -886,11 +886,21 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     // A booking that is not agreed yet, and one without a reviewed total, are left as they are.
     const early = await c.confirmed();
     await c.unquoted(early.a, ",status='requested'");
-    await routeWrite(early.a, "total_usd+1");
+    await routeWrite(early.a, "30");
     const legacy = await c.confirmed();
     await c.unquoted(legacy.a, ",reviewed_total_minor=NULL");
     await routeWrite(legacy.a, "total_usd+1");
-    assert.deepEqual([(await c.figures(early.a)).total, (await c.figures(legacy.a)).total, (await c.figures(legacy.a)).force], [before.total + 1, before.total + 1, null]);
+    assert.deepEqual([(await c.figures(early.a)).total, (await c.figures(legacy.a)).total, (await c.figures(legacy.a)).force], [30, before.total + 1, null]);
+    // The price moved to 30 before the Buddy accepted, and only the booking's total moved with it. Once agreed, 30 is the
+    // price in force, not the 40 that was reviewed: 35 is a higher price for the traveller to answer, and 25 gives 5 back.
+    await c.unquoted(early.a, ",status='scheduled'");
+    assert.deepEqual(await c.figures(early.a), { total: 30, reviewed: 4000, force: 3000 });
+    const dearer = await c.change(early.a, "buddy", 3500, `dearer-${early.a.booking}`, { other: false });
+    assert.deepEqual([dearer.state, dearer.original_minor], ["open", 3000]);
+    const cheaper = await c.change(early.a, "buddy", 2500, `cheaper-${early.a.booking}`, { other: false });
+    assert.equal(cheaper.state, "applied", JSON.stringify(cheaper));
+    assert.deepEqual((await c.basis(early.a)).map((b) => [b.kind, b.original, b.revised, b.decrease]), [["price_reduced", 3000, 2500, 500]]);
+    assert.equal((await c.figures(early.a)).force, 2500);
     assert.equal((await c.change(legacy.a, "buddy", 3000, `legacy-${legacy.a.booking}`, { other: false })).error, "reviewed_total_required");
     for (const role of ["anon", "authenticated"])
       assert.equal(await w.root.one<boolean>("SELECT has_function_privilege($1,'public.rab_material_change_price_in_force(uuid)','EXECUTE')", [role]), false);
@@ -1045,6 +1055,30 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     } finally {
       await w.root.all("GRANT EXECUTE ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz) TO service_role");
     }
+  });
+
+  it("a priced add-on is refused on an agreed booking before it is stored, so none stays attached that is in no total", async () => {
+    const attach = (a: Appointment, price: number) => w.root.all(
+      "INSERT INTO public.rent_buddy_booking_addons(booking_id,title,price_usd) VALUES ($1,'fixture add-on',$2)", [a.booking, price]);
+    const attached = (a: Appointment) => w.root.one<number>("SELECT count(*)::int FROM public.rent_buddy_booking_addons WHERE booking_id=$1", [a.booking]);
+    const { a } = await c.paidForty();
+    await c.unquoted(a);
+    // The route stores the add-on and then raises the total. Sent twice, it is refused twice and nothing is left behind.
+    for (let i = 0; i < 2; i++) await assert.rejects(attach(a, 15), /booking_price_change_unrecorded/);
+    assert.deepEqual([await attached(a), (await c.figures(a)).total], [0, 40]);
+    // An add-on without a price changes no total.
+    await attach(a, 0);
+    assert.equal(await attached(a), 1);
+    // A booking from the quote path could never have its total raised. There the add-on used to be stored all the same.
+    const quoted = await c.paidForty();
+    await assert.rejects(attach(quoted.a, 15), /booking_price_change_unrecorded/);
+    // Before the Buddy has accepted, an add-on is part of what will be agreed: it is stored, and its price counts.
+    const early = await c.confirmed();
+    await c.unquoted(early.a, ",status='requested'");
+    await attach(early.a, 15);
+    await w.root.all("UPDATE public.rent_buddy_bookings SET total_usd=total_usd+15 WHERE id=$1", [early.a.booking]);
+    await c.unquoted(early.a, ",status='scheduled'");
+    assert.deepEqual([await attached(early.a), await c.figures(early.a)], [1, { total: 55, reviewed: 4000, force: 5500 }]);
   });
 
   it("a traveller cannot lower a price alone, also not one that is still to be paid, and only the service reads the prices", async () => {
