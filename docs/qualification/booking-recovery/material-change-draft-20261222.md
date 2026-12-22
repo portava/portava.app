@@ -369,8 +369,12 @@ Added with the price rules of decision 6:
     ordinary booking has the span above. The no-show routes' own check of the real start is a
     condition for installing this: inside the span the rule here lets a report through.
     For Finance: the record written in the span has delivery `unknown` and waits for Finance's
-    decision on what was delivered, as its contract says for `unknown`. Whether Finance's function
-    takes that record is to be agreed with Finance before either side is installed.
+    decision on what was delivered, as its contract says for `unknown`. Finance confirmed on
+    2026-12-22 that its decision function takes that record, also with the answer "nothing", and
+    then refunds in full; it ran its own suite against this draft. It sends nothing before a person
+    has decided, so the route's text for `review_required` must not promise a full refund.
+    Finance reads `refund_reason` as the imposing party on every declined, expired and
+    needs_review record; the table requires it there.
     The record written at such a cancellation has no steps and no price change (both prices are the
     price in force); its initiator is the party that had imposed. Finance reads it as any other
     `declined` record with a full basis. The cancel route still decides whether a traveller can
