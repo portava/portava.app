@@ -96,6 +96,12 @@ CREATE TABLE public.rab_material_changes (
  -- The step at which the window last changed hands: from the traveller's own request to imposed
  -- terms, or back. An answer means something else on each side of it (see the answer function).
  effect_changed_at_step integer CHECK (effect_changed_at_step>=2),
+ -- The price the traveller asked for last while the window was their own request. Set by the first
+ -- step if it is the traveller's, and after that only by a traveller's step in a window that was the
+ -- traveller's before that step. Empty for a window that began with imposed terms.
+ traveller_ask_minor bigint CHECK (traveller_ask_minor>=0),
+ -- The party whose imposed terms were taken back when the window was last handed back to the traveller.
+ handed_back_from text CHECK (handed_back_from IN ('buddy','platform')),
  CHECK ((outcome='open')=(decided_at IS NULL)),
  CHECK ((outcome='open')=(delivery IS NULL)),
  CHECK ((outcome='open')=(refund_scope IS NULL)),
@@ -127,7 +133,9 @@ CREATE TABLE public.rab_material_change_steps (
  reference text NOT NULL CHECK (length(btrim(reference)) BETWEEN 1 AND 500),
  idempotency_key text NOT NULL UNIQUE CHECK (length(idempotency_key) BETWEEN 1 AND 200),
  recorded_at timestamptz NOT NULL,
- -- The Buddy's user who agreed to a change the traveller asked for. Empty for an imposed change.
+ -- The Buddy's user who agreed to this step: always for a change the traveller asked for, and for a
+ -- step of the platform whenever an agreement was named, also where none was needed. Empty for the
+ -- Buddy's own step.
  agreed_by uuid,
  CHECK (initiator<>'traveller' OR agreed_by IS NOT NULL),
  CHECK (initiator<>'buddy' OR agreed_by IS NULL),
@@ -254,6 +262,8 @@ REVOKE ALL ON FUNCTION public.rab_material_change_close(uuid,text,uuid) FROM PUB
 -- declined, so the basis is full whoever ends the booking. Before the deadline, and without a decline,
 -- such a cancellation is not decided by the owner; the window stays and ends as needs_review. It
 -- writes this file's records only and never changes the booking or refuses the cancellation.
+-- What it cannot know is what the traveller's screen showed. rab_material_change_cancellation_check
+-- (below) is for the cancellation route to ask first.
 CREATE FUNCTION public.rab_material_change_on_cancel() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $cancel$
 DECLARE c public.rab_material_changes; t timestamptz:=clock_timestamp(); ran_out boolean; pending boolean;
@@ -262,6 +272,18 @@ BEGIN
  IF NOT FOUND THEN RETURN NULL; END IF;
  pending:=c.decline_pending_at IS NOT NULL;
  IF NEW.status<>'cancelled_by_traveler' AND (c.initiator='traveller' OR (t<c.deadline AND NOT pending)) THEN RETURN NULL; END IF;
+ IF c.initiator='traveller' AND c.handed_back_from IS NOT NULL AND t<c.deadline THEN
+  -- The window was imposed for a while and has been handed back. While it was imposed, a cancellation
+  -- counted as declining, with a full basis; now it would count as the traveller's own, on the
+  -- original policy. This trigger cannot know which of the two the traveller saw, and cannot refuse.
+  -- So it decides neither: the record goes to a person, with the party that had imposed as the reason
+  -- (not the one that took the terms back, which can be another). Once the window has run out it has
+  -- restored the booking, whether the sweep has found it or not, and the cancellation is an ordinary one.
+  UPDATE public.rab_material_changes SET outcome='needs_review',decided_at=t,decided_by=NEW.traveler_id,cause='material_change_declined',
+    refund_scope='review',refund_reason=CASE c.handed_back_from WHEN 'buddy' THEN 'provider_cancelled' ELSE 'service_unavailable' END,
+    booking_status_after=NEW.status::text,delivery=public.rab_material_change_delivery(OLD.status::text,coalesce(NEW.cancelled_at,t),c.starts_at) WHERE id=c.id;
+  RETURN NULL;
+ END IF;
  IF c.initiator='traveller' THEN
   UPDATE public.rab_material_changes SET outcome='restored',decided_at=t,decided_by=NEW.traveler_id,refund_scope='original_policy',
     booking_status_after=NEW.status::text,delivery=public.rab_material_change_delivery(OLD.status::text,coalesce(NEW.cancelled_at,t),
@@ -283,6 +305,22 @@ REVOKE ALL ON FUNCTION public.rab_material_change_on_cancel() FROM PUBLIC,anon,a
 CREATE TRIGGER zz_rab_material_change_on_cancel AFTER UPDATE OF status ON public.rent_buddy_bookings
  FOR EACH ROW WHEN (NEW.status IN ('cancelled','cancelled_by_buddy','cancelled_by_traveler') AND OLD.status IN ('confirmed','scheduled'))
  EXECUTE FUNCTION public.rab_material_change_on_cancel();
+
+-- For the cancellation route, before it cancels: does a cancellation still mean what the traveller's
+-- screen said it means? The route passes the change and the step the screen showed (nothing, if it
+-- showed no change). Empty: yes. terms_changed: the window has changed hands since that step, or it
+-- has ended without cancelling the booking, so the traveller has to look again. It reads only, and it
+-- is not one transaction with the cancellation: a step can still land between the two. The cancel
+-- trigger above keeps the record honest for that case; it cannot keep the booking.
+CREATE FUNCTION public.rab_material_change_cancellation_check(p_booking uuid,p_change uuid,p_seen_step integer) RETURNS text
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $check$
+ SELECT CASE WHEN p_change IS NULL THEN NULL
+   WHEN m.id IS NULL THEN 'no_such_change'
+   WHEN m.outcome='open' AND (m.effect_changed_at_step IS NULL OR coalesce(p_seen_step,0)>=m.effect_changed_at_step) THEN NULL
+   WHEN m.outcome IN ('declined','expired') THEN NULL
+   ELSE 'terms_changed' END
+ FROM (SELECT 1) one LEFT JOIN public.rab_material_changes m ON m.id=p_change AND m.booking_id=p_booking
+$check$;
 
 -- A no-show cannot be reported while an imposed change waits for its answer or has run out and is not
 -- cancelled yet. The deadline is capped by the start, so before it nobody can have failed to appear,
@@ -431,7 +469,7 @@ CREATE FUNCTION public.rab_material_change_open(p_booking uuid,p_initiator text,
   p_window_seconds integer,p_reference text,p_key text,p_agreed_by uuid DEFAULT NULL,p_starts_at timestamptz DEFAULT NULL) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $open$
 DECLARE b public.rent_buddy_bookings; c public.rab_material_changes; t timestamptz; known uuid; n integer; base bigint; agreed uuid;
-  starts timestamptz; earliest timestamptz; latest timestamptz; ask bigint; who text;
+  starts timestamptz; earliest timestamptz; latest timestamptz; ask bigint; who text; buddys bigint;
 BEGIN
  IF p_booking IS NULL OR p_initiator IS NULL OR p_initiator NOT IN ('buddy','platform','traveller') OR p_revised_minor IS NULL OR p_revised_minor<0
     OR p_other_terms IS NULL OR p_window_seconds IS NULL OR p_window_seconds<=0 OR p_reference IS NULL OR length(btrim(p_reference))=0
@@ -463,7 +501,15 @@ BEGIN
  IF b.reviewed_total_minor IS NULL THEN RETURN '{"error":"reviewed_total_required"}'; END IF;
  -- The price in force: the last one applied or accepted here, and the booking total before any.
  base:=public.rab_material_change_price_in_force(p_booking);
- IF p_initiator='traveller' OR (p_initiator='platform' AND p_revised_minor<base) THEN
+ -- In an open window the Buddy may have set or agreed to a price of its own. The platform cannot go
+ -- below that alone either: the Buddy agreed to 60 for more hours, not to 45.
+ IF c.id IS NOT NULL THEN
+  SELECT s.revised_minor INTO buddys FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND (s.initiator='buddy' OR s.agreed_by IS NOT NULL)
+   ORDER BY s.step_no DESC LIMIT 1;
+ END IF;
+ -- An agreement that is named is checked and stored, also where the step did not need one: the price
+ -- of that step is then one the Buddy agreed to, and the platform cannot go below it alone later.
+ IF p_initiator='traveller' OR (p_initiator='platform' AND (p_agreed_by IS NOT NULL OR p_revised_minor<greatest(base,coalesce(buddys,0)))) THEN
   IF p_agreed_by IS NULL OR NOT EXISTS (SELECT FROM public.rent_buddy_profiles bp WHERE bp.id=b.buddy_id AND bp.user_id=p_agreed_by)
   THEN RETURN '{"error":"buddy_agreement_required"}'; END IF;
   agreed:=p_agreed_by;
@@ -486,15 +532,21 @@ BEGIN
   -- price stands above both the agreed price and the price the traveller asked for last: the Buddy
   -- who answers 55 to a request for 60, or repeats the 60, imposes nothing, and one who went to 65 and
   -- comes back to 60 hands the window back. Otherwise it is the traveller's, and silence restores.
+  -- Only somebody else's step hands a window back, and the price the traveller asked for is the last
+  -- one from while the window was theirs: a traveller who repeats an imposed 65 has not asked for it,
+  -- also not once the window has been handed back. Imposed terms are taken by an answer, not by a
+  -- step. The asked price is stored with the window and moves only with a traveller's step in a
+  -- window that was the traveller's before that step.
   who:=c.initiator;
-  IF EXISTS (SELECT FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.step_no=1 AND s.initiator='traveller') THEN
-   SELECT s.revised_minor INTO ask FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.initiator='traveller' ORDER BY s.step_no DESC LIMIT 1;
+  ask:=CASE WHEN p_initiator='traveller' AND c.initiator='traveller' THEN p_revised_minor ELSE c.traveller_ask_minor END;
+  IF ask IS NOT NULL THEN
    IF p_revised_minor>greatest(c.original_minor,ask)
       OR EXISTS (SELECT FROM public.rab_material_change_steps s WHERE s.change_id=c.id AND s.initiator<>'traveller' AND s.other_terms) THEN
     IF c.initiator='traveller' AND p_initiator<>'traveller' THEN who:=p_initiator; END IF;
-   ELSE who:='traveller'; END IF;
+   ELSIF p_initiator<>'traveller' THEN who:='traveller'; END IF;
   END IF;
-  UPDATE public.rab_material_changes SET revised_minor=p_revised_minor,deadline=least(deadline,starts),initiator=who,
+  UPDATE public.rab_material_changes SET revised_minor=p_revised_minor,deadline=least(deadline,starts),initiator=who,traveller_ask_minor=ask,
+    handed_back_from=CASE WHEN who='traveller' AND c.initiator<>'traveller' THEN c.initiator ELSE handed_back_from END,
     effect_changed_at_step=CASE WHEN (who='traveller')<>(c.initiator='traveller') THEN n ELSE effect_changed_at_step END WHERE id=c.id;
   -- The window as a whole. If no step changed anything but the price, and the price is now not above
   -- the one in force, nothing is left to answer: a lower price alone applies at once and never puts
@@ -521,9 +573,10 @@ BEGIN
  ELSE
   -- A change to answer needs time to answer it in. At or after the start none is left.
   IF starts IS NOT NULL AND t>=starts THEN RETURN jsonb_build_object('error','booking_not_changeable','status',b.status,'reason','start_reached'); END IF;
-  INSERT INTO public.rab_material_changes(booking_id,initiator,original_minor,revised_minor,currency,opened_at,starts_at,deadline)
+  INSERT INTO public.rab_material_changes(booking_id,initiator,original_minor,revised_minor,currency,opened_at,starts_at,deadline,traveller_ask_minor)
    VALUES (p_booking,p_initiator,base,p_revised_minor,'USD',t,starts,
-     least(t+make_interval(secs=>p_window_seconds),coalesce(starts,'infinity'))) RETURNING * INTO c;
+     least(t+make_interval(secs=>p_window_seconds),coalesce(starts,'infinity')),
+     CASE WHEN p_initiator='traveller' THEN p_revised_minor END) RETURNING * INTO c;
  END IF;
  INSERT INTO public.rab_material_change_steps VALUES (c.id,1,p_initiator,p_revised_minor,p_other_terms,p_window_seconds,CASE WHEN b.rab_starts_at IS NULL THEN p_starts_at END,starts,p_reference,p_key,t,agreed);
  RETURN public.rab_material_change_state(c.id);
@@ -590,10 +643,12 @@ END $due$;
 
 REVOKE ALL ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz),
   public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due(integer),
-  public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid) FROM PUBLIC,anon,authenticated,service_role;
+  public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid),
+  public.rab_material_change_cancellation_check(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boolean,integer,text,text,uuid,timestamptz),
   public.rab_material_change_answer(uuid,uuid,text,uuid,integer),public.rab_material_change_expire_due(integer),
-  public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid) TO service_role;
+  public.rab_material_change_start_block(uuid),public.rab_material_change_price_in_force(uuid),
+  public.rab_material_change_cancellation_check(uuid,uuid,integer) TO service_role;
 
 -- What the payment owners read. Facts only: no amount to refund is worked out here beyond the two
 -- price differences, and nothing says whether money was taken. One row per change, so change_id can

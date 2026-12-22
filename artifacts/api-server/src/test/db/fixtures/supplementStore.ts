@@ -63,6 +63,13 @@ export function supabaseSupplements(sc: any): SupplementPort {
         return Array.isArray(data) && data.length === 1 ? writeOk : writeFail("write failed");
       } catch { return writeFail("write threw"); }
     },
+    toEnd: async (after) => {
+      try {
+        const { data, error } = await sc.rpc("rab_attempts_to_end", { p_after: after });
+        if (error || !Array.isArray(data)) return readFail("attempts to end read failed");
+        return readOk(data.map((r: { payment_id: string; booking_id: string; owed: boolean }) => ({ paymentId: r.payment_id, bookingId: r.booking_id, owed: r.owed === true })));
+      } catch { return readFail("attempts to end read threw"); }
+    },
     clear: (paymentId, actorUserId) =>
       ask("rab_clear_supplement_capture", { p_payment: paymentId, p_actor: actorUserId }, (r) => r["cleared"] === paymentId && paymentId.length > 0 ? { cleared: paymentId } : null),
   };

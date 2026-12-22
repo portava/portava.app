@@ -1,6 +1,7 @@
 -- Rollback of bookingSupplementaryCaptureProposal.sql. For review; not registered.
 -- It refuses once this file has recorded something that nothing else holds: an authorized further charge, a replacement, or a
--- second capture that it named when it landed. Which of two captures came first cannot be worked out again afterwards.
+-- second capture that it named when it landed, or a first payment that landed after its price was replaced. It also waits for
+-- an attempt that was cleared and can still be taken. Which of two captures came first cannot be worked out again afterwards.
 -- Payments from before the installation were named from what is stored, so naming them again gives the same answer.
 BEGIN;
 SET LOCAL lock_timeout='5s';
@@ -8,8 +9,10 @@ LOCK TABLE public.rent_buddy_booking_payments,public.rab_supplementary_charges,p
 DO $check$
 BEGIN
  IF EXISTS (SELECT FROM public.rab_supplementary_charges) OR EXISTS (SELECT FROM public.rab_payment_replacements)
-   OR EXISTS (SELECT FROM public.rent_buddy_booking_payments WHERE capture_class<>'original' AND capture_recorded_at IS NOT NULL) THEN RAISE EXCEPTION 'capture_records_in_use'
-  USING HINT='To stop new further charges, revoke EXECUTE on rab_authorize_supplement and rab_clear_supplement_capture from service_role.'; END IF;
+   OR EXISTS (SELECT FROM public.rent_buddy_booking_payments WHERE capture_class<>'original' AND capture_recorded_at IS NOT NULL)
+   OR EXISTS (SELECT FROM public.rab_payment_classes WHERE revision_superseded_at_capture)
+   OR EXISTS (SELECT FROM public.rent_buddy_booking_payments p WHERE p.capture_cleared_at IS NOT NULL AND public.rab_attempt_may_still_be_taken(p)) THEN RAISE EXCEPTION 'capture_records_in_use'
+  USING HINT='To stop new further charges, revoke EXECUTE on rab_authorize_supplement, rab_clear_supplement_capture and rab_clear_first_capture from service_role.'; END IF;
 END $check$;
 DROP VIEW public.rab_payment_classes;
 DROP TRIGGER rab_revision_ends_attempts ON public.rab_material_changes;
@@ -46,7 +49,7 @@ BEGIN
  RETURN NEW;
 END $open$;
 DROP FUNCTION public.rab_record_replacement(uuid),public.rab_clear_supplement_capture(uuid,uuid),
- public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_supplement_due(uuid,uuid,uuid),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),public.rab_counted_payment(uuid),public.rab_replacement_stands(uuid),public.rab_clear_first_capture(uuid,uuid),public.rab_check_repriced_charge(),public.rab_decided_price(uuid),public.rab_replacement_undone(uuid),public.rab_payment_payout_refusal(uuid),public.rab_payout_capture_guard(),public.rab_payment_returned(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts();
+ public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_supplement_due(uuid,uuid,uuid),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),public.rab_counted_payment(uuid),public.rab_replacement_stands(uuid),public.rab_reserved_price_refusal(uuid,bigint,text),public.rab_attempts_to_end(uuid,integer),public.rab_supplement_recheck(uuid),public.rab_clear_first_capture(uuid,uuid),public.rab_check_repriced_charge(),public.rab_decided_price(uuid),public.rab_replacement_undone(uuid),public.rab_payment_payout_refusal(uuid),public.rab_payout_capture_guard(),public.rab_payment_returned(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts();
 DROP INDEX public.rbbp_one_original,public.rbbp_one_supplementary;
 ALTER TABLE public.rent_buddy_booking_payments DROP CONSTRAINT rbbp_supplement_class,DROP CONSTRAINT rbbp_capture_class,
  DROP CONSTRAINT rbbp_supplement_of_booking,DROP COLUMN capture_recorded_at,DROP COLUMN capture_cleared_at,DROP COLUMN capture_class,DROP COLUMN supplementary_charge_id;

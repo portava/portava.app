@@ -459,28 +459,85 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.notEqual(await stores(same, { service_minor: 3900, amount_minor: 4500 }), "accepted");
   });
 
+  const sweep = () => worker.call("buddy", "endSuperseded", []);
+  /** Fixture only: the coordinator's operation and the payer's reservation of 40.00, as 4232 leaves them; on a Trail also its link. */
+  const reserveFor = async (b: Buddy, state = "confirmed", onTrail = false) => {
+    const op = b.booking;
+    await w.db.query("BEGIN"); await w.db.query("SET LOCAL session_replication_role=replica");
+    await w.db.query("DELETE FROM public.rab_owner_operations WHERE id=$1", [op]);
+    await w.db.query(`INSERT INTO public.rab_owner_operations(id,issuer,payer,booking_id,effect,review,quote,generation,buddy,amount_minor,reservation,approval,valid_until,state)
+      SELECT $1,gen_random_uuid(),traveler_id,id,'e','r',1,1,buddy_id,4000,'res','app',now()+interval '1 day',$3 FROM public.rent_buddy_bookings WHERE id=$2`, [op, b.booking, state]);
+    await w.db.query(`INSERT INTO public.rab_payer_reservations(operation,booking_id,issuer,coordinator,payer,effect,review,reservation,approval,amount_minor,currency,valid_until)
+      SELECT $1,id,gen_random_uuid(),gen_random_uuid(),traveler_id,'e','r','res','app',4000,'USD',now()+interval '1 day' FROM public.rent_buddy_bookings WHERE id=$2 ON CONFLICT DO NOTHING`, [op, b.booking]);
+    if (onTrail) await w.db.query(`INSERT INTO public.trail_mixed_recoveries(id,trip,request,version,generation,stop,organizer,principal,rab,roam) SELECT $1,g(),g(),g(),1,g(),g(),g(),$1,g()`.replaceAll("g()", "gen_random_uuid()"), [op]);
+    await w.db.query("COMMIT");
+  };
+
   it("P9f a booking with a payer's reservation: after a change the agreed price is what may be charged, to that payer only", async () => {
     const b = await c.booked(worker, "p9f", false);
     assert.equal((await b.checkout(worker, 4400)).httpStatus, 201);
     await c.accepted(b, 3000);
     await worker.call("buddy", "confirm", [{ ...b.as, paymentMethodRef: "fake_pm_card", returnUrl: null }]);
     assert.equal((await lastAttempt(b))["state"], "canceled");
-    const op = randomUUID(), reserve = async (state: string) => {
-      await w.db.query("BEGIN"); await w.db.query("SET LOCAL session_replication_role=replica");
-      await w.db.query("DELETE FROM public.rab_owner_operations WHERE id=$1", [op]);
-      await w.db.query(`INSERT INTO public.rab_owner_operations(id,issuer,payer,booking_id,effect,review,quote,generation,buddy,amount_minor,reservation,approval,valid_until,state)
-        SELECT $1,gen_random_uuid(),traveler_id,id,'e','r',1,1,buddy_id,4000,'res','app',now()+interval '1 day',$3 FROM public.rent_buddy_bookings WHERE id=$2`, [op, b.booking, state]);
-      await w.db.query(`INSERT INTO public.rab_payer_reservations(operation,booking_id,issuer,coordinator,payer,effect,review,reservation,approval,amount_minor,currency,valid_until)
-        SELECT $1,id,gen_random_uuid(),gen_random_uuid(),traveler_id,'e','r','res','app',4000,'USD',now()+interval '1 day' FROM public.rent_buddy_bookings WHERE id=$2 ON CONFLICT DO NOTHING`, [op, b.booking]);
-      await w.db.query("COMMIT");
-    };
+    const reserve = (state: string) => reserveFor(b, state);
     const at = (minor: number, extra = 0) => stores(b, { service_minor: minor, amount_minor: minor + extra, tax_minor: extra, platform_tax_minor: 0 });
     await reserve("held");
     assert.equal(await at(3000), "fresh_payer_approval_required", "not confirmed yet");
     await reserve("confirmed");
     assert.equal(await at(4000), "price_revision_superseded");
     assert.equal(await at(3000, 300), "fresh_payer_approval_required", "more than the service, as before");
+    // Somebody else's reservation is not this traveller's approval.
+    const payer = (sql: string) => w.db.query(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rab_payer_reservations r SET payer=${sql} FROM public.rent_buddy_bookings b WHERE b.id=r.booking_id AND b.id='${b.booking}'; COMMIT`);
+    await payer("gen_random_uuid()");
+    assert.equal(await at(3000), "fresh_payer_approval_required", "another payer");
+    await payer("b.traveler_id");
     assert.equal(await at(3000), "accepted");
+    // More than the payer's reservation says: the traveller accepted it, and nobody attested it.
+    const up = await c.booked(worker, "p9fu", false);
+    assert.equal((await up.checkout(worker, 4400)).httpStatus, 201);
+    await c.accepted(up, 5000);
+    await sweep();
+    await reserveFor(up);
+    assert.equal(await stores(up, { service_minor: 5000, amount_minor: 5000, tax_minor: 0, platform_tax_minor: 0 }), "fresh_payer_approval_required");
+    const said = await up.checkout(worker, 5500);
+    assert.deepEqual([said.httpStatus, said.body.error], [409, "fresh_payer_approval_required"], JSON.stringify(said.body));
+    // On a Trail another price is not taken, a lower one either. At the price of the plan it is.
+    const t = await c.booked(worker, "p9ft", false);
+    assert.equal((await t.checkout(worker, 4400)).httpStatus, 201);
+    const down = await c.accepted(t, 3000);
+    await sweep();
+    await reserveFor(t, "confirmed", true);
+    const trail = await t.checkout(worker, 3300);
+    assert.deepEqual([trail.httpStatus, trail.body.error], [409, "trail_booking_price_changed"], JSON.stringify(trail.body));
+    assert.equal(await w.one("SELECT public.rab_reserved_price_refusal($1,4000,'USD')", [t.booking]), null);
+    assert.ok(down);
+  });
+
+  it("P9h a reservation of 40, paid at 30, then 35 is agreed: the 5 can be paid, and nothing above the 40 or on a Trail", async () => {
+    const b = await c.booked(worker, "p9h", false);
+    await c.accepted(b, 3000);
+    assert.equal((await b.checkout(worker, 3300)).httpStatus, 201);
+    assert.equal((await b.confirm(worker)).httpStatus, 200);
+    await w.deliver(worker);
+    await reserveFor(b);
+    const up = await c.accepted(b, 3500);
+    await c.pay(worker, b, up, 500);
+    assert.deepEqual(await c.taken(b), [3300, 550]);
+    const high = await c.accepted(b, 4500);
+    await c.finance(b, high, 1000);
+    assert.equal((await c.start(worker, b, high, 1000))["body"].error, "fresh_payer_approval_required");
+    await reserveFor(b, "held");
+    const low = await c.accepted(b, 4000);
+    await c.finance(b, low, 500);
+    assert.equal((await c.start(worker, b, low, 500))["body"].error, "fresh_payer_approval_required", "the operation does not stand");
+    await reserveFor(b);
+    assert.equal((await c.start(worker, b, low, 500))["httpStatus"], 201);
+    const t = await c.booked(worker, "p9ht"), less = await c.accepted(t, 3000);
+    assert.ok(less);
+    const again = await c.accepted(t, 3500);
+    await reserveFor(t, "confirmed", true);
+    await c.finance(t, again, 500);
+    assert.equal((await c.start(worker, t, again, 500))["body"].error, "trail_booking_price_changed");
   });
 
   it("a suppressed clearance write stops both first and supplementary confirmations", async () => {
@@ -552,6 +609,9 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.equal(await c.cardForm(y, 1), "ok");
     await w.deliver(worker);
     assert.deepEqual(await clear(y), { refused: "booking_already_captured" });
+    // A price that changes after the money was taken: the answer still does not say that nothing was charged.
+    await c.accepted(x, 3500);
+    assert.deepEqual(await clear(x), { refused: "booking_already_captured" });
     // The payer's bank asks: only then is there a secret, and the payment goes on with it.
     const z = await c.booked(worker, "p9gz", false);
     assert.equal((await z.checkout(worker, 4400)).httpStatus, 201);
@@ -893,6 +953,73 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     }
   });
 
+
+  it("P18e the payer leaves while the bank is asking and comes back: the same check goes on, for an extra charge and for a first payment", async () => {
+    const press = (x: Buddy, up?: string) => worker.call("buddy", up ? "confirmSupplement" : "confirm", [{ ...x.as, changeId: up, paymentMethodRef: "fake_pm_card", returnUrl: null, requestKey: randomUUID() }]);
+    const { b, up } = await opened("p18e"), f = await c.booked(worker, "p18ef", false);
+    assert.equal((await f.checkout(worker, 4400)).httpStatus, 201);
+    for (const [x, change, total] of [[b, up, 1100], [f, undefined, 4400]] as const) {
+      w.processor.control.script.requireActionOnNextConfirm();
+      const first = await press(x, change);
+      assert.equal(first.httpStatus, 202, JSON.stringify(first.body));
+      const again = change ? await c.start(worker, x, change, 1000) : await x.checkout(worker, 4400);
+      assert.equal(again["body"].clientSecret, null, "not before the last check");
+      const back = await press(x, change);
+      assert.deepEqual([back.httpStatus, back.body.clientSecret, back.body.nextAction], [202, first.body.clientSecret, "payer_authentication"], JSON.stringify(back.body));
+      w.processor.control.completePayerAction((await lastAttempt(x))["intent"], "authenticated");
+      await w.deliver(worker);
+      assert.equal((await c.classes(x)).at(-1)!["captured"], total);
+    }
+    // Refused by the last check, there is no secret for the bank check either.
+    const z = await opened("p18ez");
+    w.processor.control.script.requireActionOnNextConfirm();
+    assert.equal((await press(z.b, z.up)).httpStatus, 202);
+    await c.accepted(z.b, 5500);
+    const late = await press(z.b, z.up);
+    assert.deepEqual([late.httpStatus, late.body.clientSecret], [409, undefined]);
+  });
+
+  it("P18f nobody comes back: the sweep ends what may no longer be paid, and leaves what may", async () => {
+    // Back to what was paid: the service can start without the traveller asking for anything.
+    const a = await opened("p18fa"), down = await c.propose(a.b, 4000, false), begin = () => c.raised("UPDATE public.rent_buddy_bookings SET status='in_progress' WHERE id=$1", [a.b.booking]);
+    await c.finance(a.b, down, 0);
+    assert.equal(await begin(), "booking_start_blocked");
+    // A refund becomes owed while the payer is at their bank. No price was decided.
+    const r = await opened("p18fr");
+    w.processor.control.script.requireActionOnNextConfirm();
+    assert.equal((await c.confirm(worker, r.b, r.up))["httpStatus"], 202);
+    await w.deliver(worker);
+    await w.db.query("UPDATE public.test_finance_obligations SET refund_minor=500 WHERE booking_id=$1", [r.b.booking]);
+    const good = await opened("p18fg"), waits = await opened("p18fw"), held = await opened("p18fh");
+    await c.propose(waits.b, 5500);
+    await w.db.query("UPDATE public.test_finance_obligations SET refund_minor=500 WHERE booking_id=$1", [held.b.booking]);
+    // Somebody works on this booking: the sweep does not wait for it.
+    await w.db.query("BEGIN"); await w.db.query("SELECT 1 FROM public.rent_buddy_bookings WHERE id=$1 FOR UPDATE", [held.b.booking]);
+    await sweep();
+    await w.db.query("COMMIT");
+    const states = async () => Promise.all([a, r, good, waits, held].map(async (x) => (await lastAttempt(x.b))["state"]));
+    assert.deepEqual(await states(), ["canceled", "canceled", "awaiting_payment", "awaiting_payment", "awaiting_payment"]);
+    assert.equal(await begin(), "accepted");
+    await sweep();
+    assert.deepEqual(await states(), ["canceled", "canceled", "awaiting_payment", "awaiting_payment", "canceled"]);
+    assert.deepEqual(await c.taken(r.b), [4400, 0]);
+    assert.equal((await c.confirm(worker, good.b, good.up))["httpStatus"], 200, "what may be paid is still payable");
+    // Finance can say it at once, in its own transaction. A capture after that is not one we allowed.
+    const n = await opened("p18fn");
+    w.processor.control.script.requireActionOnNextConfirm();
+    await c.confirm(worker, n.b, n.up); await w.deliver(worker);
+    await w.db.query("UPDATE public.test_finance_obligations SET refund_minor=500 WHERE booking_id=$1", [n.b.booking]);
+    assert.equal(await c.asService("SELECT public.rab_supplement_recheck($1)", [n.b.booking]), "accepted");
+    w.processor.control.completePayerAction((await lastAttempt(n.b))["intent"], "authenticated");
+    await w.deliver(worker);
+    assert.deepEqual((await c.classes(n.b)).at(-1), { class: "unauthorized", captured: 1100 });
+    // The first payment of a price that was replaced is ended as well.
+    const p = await c.booked(worker, "p18fp", false);
+    await p.checkout(worker, 4400); await c.accepted(p, 3000);
+    await sweep();
+    assert.equal((await lastAttempt(p))["state"], "canceled");
+  });
+
   it("P18c a service does not start while a payment for a price that was replaced can still be taken", async () => {
     const { b } = await opened("p18s"), begin = () => c.raised("UPDATE public.rent_buddy_bookings SET status='in_progress' WHERE id=$1", [b.booking]);
     const down = await c.propose(b, 4000, false);
@@ -988,6 +1115,43 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.deepEqual(await replace(failed.extra), { refused: "replaced_payment_not_returned" });
   });
 
+  it("P15g the first payment's refund fails at the bank and Finance closes it: gone when the money was given back another way, and only then", async () => {
+    const finance = await w.one<string>("SELECT id FROM public.profiles WHERE role='admin' LIMIT 1").catch(() => null) ?? randomUUID();
+    await w.db.query("INSERT INTO auth.users(id,email) VALUES($1::uuid,$1::text||'@local.test') ON CONFLICT DO NOTHING", [finance]);
+    await w.db.query("INSERT INTO public.rab_finance_operators(user_id,granted_by) VALUES($1,'synthetic test') ON CONFLICT DO NOTHING", [finance]);
+    const failed = async (name: string) => {
+      const t = await twice(name);
+      await giveBack(t.b, t.first);
+      const [r] = await w.all<Json>("SELECT id, refund_ref AS ref FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1", [t.first]);
+      w.processor.control.failRefund(r!["ref"]);
+      await w.deliver(worker);
+      await c.decide(t.extra, "replacement", t.first);
+      assert.deepEqual(await replace(t.extra), { refused: "replaced_payment_not_returned" }, "failed");
+      return { ...t, close: (owed: number, outside: number) => w.one<Json>("SELECT public.rab_close_failed_refund($1,$2,$3,$4,'synthetic: closed by Finance')", [finance, r!["id"], owed, outside]) };
+    };
+    // By bank transfer, all of it.
+    const paid = await failed("p15ga"), said = await paid.close(4400, 4400);
+    assert.equal(said["replayed"], false, JSON.stringify(said));
+    assert.deepEqual(await replace(paid.extra), { payment: paid.extra, replaces: paid.first });
+    assert.doesNotMatch(await payoutOf(paid.extra), HELD);
+    assert.match(await payoutOf(paid.first), HELD);
+    // Given up, but the traveller got only a part of it, or nothing: the first payment's money is still here.
+    for (const [name, outside] of [["p15gb", 4300], ["p15gc", 0]] as const) {
+      const part = await failed(name);
+      assert.equal((await part.close(4400, outside))["replayed"], false);
+      assert.deepEqual(await replace(part.extra), { refused: "replaced_payment_not_returned" }, name);
+    }
+    // By hand at the provider: its total alone could still be the failed one, until Finance has closed that.
+    const hand = await failed("p15gd"), at = (await c.attempts(hand.b)).find((x) => x["id"] === hand.first)!;
+    const back = await w.processor.refundPayment({ idempotencyKey: randomUUID(), intent: { intentRef: at["intent"], chargeModel: at["model"], recipientRef: at["recipient"] }, amountMinor: "full", reason: "support_decision", refundPlatformFee: true, reverseTransfer: false } as never) as Json;
+    assert.equal(back["status"], "ok", JSON.stringify(back));
+    await w.deliver(worker);
+    assert.deepEqual(await replace(hand.extra), { refused: "replaced_payment_not_returned" });
+    const closed = await hand.close(0, 0);
+    assert.equal(closed["replayed"], false, JSON.stringify(closed));
+    assert.deepEqual(await replace(hand.extra), { payment: hand.extra, replaces: hand.first });
+  });
+
   it("P15f a payout planned before the hold is not sent, and one that has left can still be recorded", async () => {
     const { b, first, extra } = await twice("p15p");
     await giveBack(b, first);
@@ -1080,6 +1244,16 @@ describe("the installation meets payments from before, and can be taken back", {
     assert.deepEqual(await rows(), money);
     await w.db.query(fixture("bookingSupplementaryCaptureProposal"));
     assert.deepEqual(await found(), named);
+    // What only this part knows is not thrown away: an attempt that was cleared and may land, and a first payment that was late.
+    const goes = async () => { const said = await c.raised(fixture("bookingSupplementaryCaptureRollbackProposal")); await w.db.query("ROLLBACK"); return said; };
+    const late = await c.booked(worker, "h1late", false);
+    assert.equal((await late.checkout(worker, 4400)).httpStatus, 201);
+    const held = w.stall("confirmPaymentIntent"), answer = late.confirm(worker);
+    await held.arrived;
+    assert.equal(await goes(), "capture_records_in_use", "cleared, and under way");
+    await c.accepted(late, 3000);
+    held.release(); await answer; await w.deliver(worker);
+    assert.equal(await goes(), "capture_records_in_use", "late");
     // The attempt that was open all along is still paid as the booking's first payment.
     assert.equal((await unpaid.confirm(worker)).httpStatus, 200);
     await w.deliver(worker);

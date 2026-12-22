@@ -69,6 +69,7 @@ const CHECKOUT_REFUSALS: Readonly<Record<string, string>> = {
   earlier_payment_outcome_required: "An earlier payment for this booking is still being checked. Please try again in a moment.",
   booking_not_payable: "This booking can no longer accept a payment confirmation.",
   no_open_payment: "There is no payment waiting to be confirmed for this booking.",
+  trail_booking_price_changed: "The price of a booking on a Trail can't be paid after a change yet. Please contact support. No charge was made.",
   price_revision_superseded: "The price of this booking changed. Please review the new total. No charge was made.",
 };
 
@@ -467,7 +468,7 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
     }
     if (cleared.value.cleared !== open.id) return READ_FAILED();
   }
-  return confirmAttempt(deps, open, req, () => deps.store.setBookingPaymentStatus(open.bookingId, "failed", loaded.booking.paymentStatus));
+  return confirmAttempt(deps, open, req, () => deps.store.setBookingPaymentStatus(open.bookingId, "failed", loaded.booking.paymentStatus), !!deps.clearFirstCapture);
 }
 
 /** Ask the provider to confirm this attempt, and answer the payer. `declined` says so on the booking, where that is due. */
@@ -476,6 +477,8 @@ export async function confirmAttempt(
   open: BookingPaymentRecord,
   req: Pick<ConfirmRequest, "paymentMethodRef" | "returnUrl" | "requestKey">,
   declined: () => Promise<{ readonly ok: boolean }>,
+  /** The last check was passed, and only here does the payer get the secret: also that of a bank check they had left. */
+  cleared = false,
 ): Promise<SliceOutcome> {
   if (!open.intentRef) return READ_FAILED();
   const r = await deps.provider.confirmPaymentIntent({
@@ -509,6 +512,13 @@ export async function confirmAttempt(
   // Refused, and an earlier press may have gone through with its answer lost: only the intent says that nothing was charged.
   const intent = await deps.provider.getPaymentIntent(intentHandle({ intentRef: open.intentRef, chargeModel: open.chargeModel, recipientRef: open.recipientRef }));
   if (intent.status !== "ok" || intent.value.amountCapturedMinor > 0 || !UNPAID_INTENT.includes(intent.value.state)) return awaitingReconciliation(open.id);
+  // The payer left while their bank was asking, and came back: that check goes on. A new one cannot be started beside it.
+  if (cleared && intent.value.state === "requires_action") {
+    const w = await deps.store.updatePaymentIfUnchanged(open.id, open, { intentState: "requires_action", state: "awaiting_payment", updatedAt: now });
+    if (!w.ok) return READ_FAILED();
+    return outcome(202, { paymentId: open.id, state: "awaiting_payment", nextAction: "payer_authentication", clientSecret: intent.value.clientSecret,
+      message: "Your bank still has to confirm this payment." });
+  }
   return r.status === "unavailable"
     ? refusal(503, "payments_unavailable", "Payments are not available right now. No charge was made.", { reason: r.reason })
     : refusal(422, "payment_failed", "The payment could not be confirmed. No charge was made.", { reason: r.reason });

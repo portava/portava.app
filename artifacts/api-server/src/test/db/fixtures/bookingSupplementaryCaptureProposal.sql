@@ -92,19 +92,21 @@ GRANT SELECT ON public.rab_payment_replacements TO service_role;
 CREATE UNIQUE INDEX rbbp_one_original ON public.rent_buddy_booking_payments(booking_id) WHERE capture_class='original';
 CREATE UNIQUE INDEX rbbp_one_supplementary ON public.rent_buddy_booking_payments(supplementary_charge_id) WHERE capture_class='supplementary';
 
--- Did all of this payment go back? By refunds, on the provider's own total; or by a dispute the payer won at their bank
--- (`reversed`), alone or with refunds. More than all of it is all of it. A refund made by hand at the provider is on no
--- record here: it counts, unless a refund recorded here did not succeed, because the total could then still include that one.
+-- Did all of this payment go back? By refunds, on the provider's own total; by what Finance recorded as paid outside the
+-- provider when it gave a failed refund up (4393); or by a dispute the payer won at their bank (`reversed`), alone or with
+-- those. More than all of it is all of it. A refund made by hand at the provider is on no record here: it counts, unless a
+-- refund recorded here did not succeed and Finance has not closed it, because the total could then still include that one.
 -- A loss that later evidence contradicts, or another dispute that is still open, is not a return.
 CREATE FUNCTION public.rab_payment_returned(p_payment uuid) RETURNS boolean
  LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $returned$
- SELECT coalesce((SELECT o.amount_captured_minor>0 AND (r.back=o.amount_refunded_minor OR r.back<o.amount_refunded_minor AND r.undone=0) AND CASE o.state
-    WHEN 'refunded' THEN o.amount_refunded_minor>=o.amount_captured_minor
-    WHEN 'reversed' THEN public.rab_dispute_lost(o.disputes) AND NOT public.rab_dispute_unsettled(o.disputes) AND o.amount_refunded_minor+l.lost>=o.amount_captured_minor
+ SELECT coalesce((SELECT o.amount_captured_minor>0 AND (r.back=o.amount_refunded_minor OR r.back<o.amount_refunded_minor AND r.undone=0) AND CASE
+    WHEN o.state IN ('succeeded','partially_refunded','refunded') THEN o.amount_refunded_minor+r.outside>=o.amount_captured_minor
+    WHEN o.state='reversed' THEN public.rab_dispute_lost(o.disputes) AND NOT public.rab_dispute_unsettled(o.disputes) AND o.amount_refunded_minor+r.outside+l.lost>=o.amount_captured_minor
     ELSE false END
   FROM public.rent_buddy_booking_payments o
   CROSS JOIN LATERAL (SELECT coalesce(sum(coalesce(f.amount_minor,o.amount_captured_minor)) FILTER (WHERE f.state='succeeded'),0) AS back,
-    count(*) FILTER (WHERE f.state<>'succeeded') AS undone FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id=o.id) r
+    count(*) FILTER (WHERE f.state<>'succeeded' AND f.not_repeated_by IS NULL) AS undone,coalesce(sum(f.paid_outside_minor),0) AS outside
+   FROM public.rab_refund_attempts(o.id) f) r
   CROSS JOIN LATERAL (SELECT coalesce(sum((x.value->'accepted'->>'amountMinor')::bigint),0) AS lost FROM jsonb_each(o.disputes) x
     WHERE x.value->'accepted'->>'state'='lost' AND x.value->'accepted'->>'currency'=o.currency) l
   WHERE o.id=p_payment),false) $returned$;
@@ -148,12 +150,29 @@ CREATE FUNCTION public.rab_counted_payment(p_booking uuid) RETURNS uuid
   UNION ALL SELECT r.payment_id,t.n+1 FROM t JOIN public.rab_payment_replacements r ON r.replaces_id=t.id WHERE NOT public.rab_replacement_undone(t.id))
  SELECT id FROM t ORDER BY n DESC LIMIT 1 $counted$;
 
+-- May a coordinated booking (4232) be charged at this agreed price? Null when it may, and for every other booking. Its payer
+-- attested one amount. A lower price stays within it. A higher one was accepted by the same person, but not attested: whether
+-- that is enough is the owner's to decide, and until then it is refused. On a Trail the stop counts as paid only at the price
+-- of its plan (4305), so another price is not taken there at all.
+CREATE FUNCTION public.rab_reserved_price_refusal(p_booking uuid,p_price bigint,p_currency text) RETURNS text
+ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $reserved$
+DECLARE op public.rab_owner_operations;
+BEGIN
+ SELECT * INTO op FROM public.rab_owner_operations WHERE booking_id=p_booking AND state IN ('held','executing','confirmed') ORDER BY generation DESC,quote DESC LIMIT 1;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ IF op.state<>'confirmed' OR NOT EXISTS (SELECT FROM public.rab_payer_reservations r JOIN public.rent_buddy_bookings b ON b.id=p_booking AND b.traveler_id=r.payer
+   WHERE r.operation=op.id AND r.booking_id=b.id AND r.payer=op.payer AND r.amount_minor=op.amount_minor
+     AND r.currency=p_currency AND r.amount_minor>=p_price) THEN RETURN 'fresh_payer_approval_required'; END IF;
+ IF p_price<>op.amount_minor AND EXISTS (SELECT FROM public.trail_mixed_recoveries t WHERE t.rab=op.id) THEN RETURN 'trail_booking_price_changed'; END IF;
+ RETURN NULL;
+END $reserved$;
+
 -- Why this revision cannot be charged now, or null. The caller holds the booking's row lock. `p_payment` is the attempt
 -- that asks, if there is one. p_charge: the authorization that has to cover it, or null to ask before there is one.
 CREATE FUNCTION public.rab_supplement_problem(p_booking uuid,p_change uuid,p_payment uuid,p_charge uuid) RETURNS text
  LANGUAGE plpgsql STABLE SET search_path=pg_catalog,public AS $problem$
 DECLARE b public.rent_buddy_bookings; c public.rab_material_changes; o public.rent_buddy_booking_payments; f jsonb;
- s public.rab_supplementary_charges; op public.rab_owner_operations;
+ s public.rab_supplementary_charges; why text;
 BEGIN
  SELECT * INTO b FROM public.rent_buddy_bookings WHERE id=p_booking;
  SELECT * INTO c FROM public.rab_material_changes WHERE id=p_change AND booking_id=p_booking;
@@ -186,11 +205,8 @@ BEGIN
  SELECT * INTO o FROM public.rent_buddy_booking_payments WHERE id=public.rab_counted_payment(p_booking);
  -- It may have gone back in full, after a lower price: what is to be paid now is Finance's to say.
  IF o.id IS NULL OR o.state NOT IN ('succeeded','partially_refunded','refunded') OR o.amount_captured_minor<>o.amount_minor THEN RETURN 'original_payment_not_settled'; END IF;
- -- A coordinated booking (4232): its operation still stands, and it attested this traveller and the original amount. The
- -- traveller's own authorization is the approval of what comes on top.
- SELECT * INTO op FROM public.rab_owner_operations WHERE booking_id=p_booking AND state IN ('held','executing','confirmed') ORDER BY generation DESC,quote DESC LIMIT 1;
- IF op.id IS NOT NULL AND (op.state<>'confirmed' OR NOT EXISTS (SELECT FROM public.rab_payer_reservations r WHERE r.operation=op.id
-   AND r.payer=b.traveler_id AND r.amount_minor=o.amount_minor AND r.currency=o.currency)) THEN RETURN 'fresh_payer_approval_required'; END IF;
+ why:=public.rab_reserved_price_refusal(p_booking,c.revised_minor,o.currency);
+ IF why IS NOT NULL THEN RETURN why; END IF;
  IF EXISTS (SELECT FROM public.rent_buddy_booking_payments p WHERE p.booking_id=p_booking AND p.id IS DISTINCT FROM p_payment
    AND public.rab_attempt_may_still_be_taken(p)) THEN RETURN 'earlier_payment_outcome_required'; END IF;
  -- Finance's answer. It has to be about this revision, and to know every capture there is.
@@ -240,6 +256,38 @@ BEGIN
  f:=public.rab_finance_obligation(p_booking);
  RETURN jsonb_build_object('obligation',f->>'obligation','service_minor',(f->>'service_minor')::bigint,'currency',f->>'currency','charge',s.id,'total_minor',s.total_minor,'open_payment',mine);
 END $due$;
+
+-- Asks for every open attempt of a booking whether it may still be paid, and marks it to be ended when not. For Finance as
+-- well, in the transaction in which a refund becomes owed or an obligation changes: no price decision tells us of those.
+CREATE FUNCTION public.rab_supplement_recheck(p_booking uuid) RETURNS void
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $recheck$
+DECLARE x record;
+BEGIN
+ FOR x IN SELECT s.change_id,b.traveler_id FROM public.rent_buddy_booking_payments p JOIN public.rab_supplementary_charges s ON s.id=p.supplementary_charge_id
+   JOIN public.rent_buddy_bookings b ON b.id=p.booking_id
+   WHERE p.booking_id=p_booking AND NOT p.provider_cancel_owed AND public.rab_attempt_may_still_be_taken(p)
+ LOOP PERFORM public.rab_supplement_due(p_booking,x.traveler_id,x.change_id); END LOOP;
+END $recheck$;
+
+-- For the sweep: the next few attempts that are extra charges or are to be ended, by their id, and whether each is to be
+-- ended now. A booking that somebody else holds is looked at the next time.
+CREATE FUNCTION public.rab_attempts_to_end(p_after uuid DEFAULT NULL,p_limit integer DEFAULT 20) RETURNS TABLE(payment_id uuid,booking_id uuid,owed boolean)
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $sweep$
+DECLARE x record;
+BEGIN
+ FOR x IN SELECT p.id,p.booking_id AS booking,p.provider_cancel_owed AS marked FROM public.rent_buddy_booking_payments p
+   WHERE (p_after IS NULL OR p.id>p_after) AND (p.supplementary_charge_id IS NOT NULL OR p.provider_cancel_owed) AND public.rab_attempt_may_still_be_taken(p)
+   ORDER BY p.id LIMIT least(greatest(p_limit,1),100)
+ LOOP
+  IF NOT x.marked THEN
+   PERFORM FROM public.rent_buddy_bookings b WHERE b.id=x.booking FOR UPDATE SKIP LOCKED;
+   IF FOUND THEN PERFORM public.rab_supplement_recheck(x.booking); END IF;
+  END IF;
+  payment_id:=x.id; booking_id:=x.booking;
+  SELECT p.provider_cancel_owed INTO owed FROM public.rent_buddy_booking_payments p WHERE p.id=x.id;
+  RETURN NEXT;
+ END LOOP;
+END $sweep$;
 
 -- The traveller authorizes exactly this: the obligation, its amount, and the total with tax that was shown. Sent again, it
 -- answers with the same authorization. Figures that are not Finance's are refused. Another total (the tax changed) is a new
@@ -295,10 +343,11 @@ BEGIN
  SELECT * INTO b FROM public.rent_buddy_bookings WHERE id=at_booking FOR UPDATE;
  SELECT * INTO p FROM public.rent_buddy_booking_payments WHERE id=p_payment FOR UPDATE;
  IF p.id IS NULL OR p.supplementary_charge_id IS NOT NULL OR b.traveler_id IS DISTINCT FROM p_actor THEN RETURN jsonb_build_object('refused','no_open_payment'); END IF;
- price:=public.rab_material_change_price_in_force(b.id);
- IF price IS NOT NULL AND p.service_minor IS DISTINCT FROM price THEN RETURN jsonb_build_object('refused','price_revision_superseded'); END IF;
  IF p.capture_class IS NOT NULL OR EXISTS (SELECT FROM public.rent_buddy_booking_payments x WHERE x.booking_id=b.id AND x.id<>p.id
    AND public.rab_payment_was_captured(x.amount_captured_minor,x.state)) THEN RETURN jsonb_build_object('refused','booking_already_captured'); END IF;
+ -- After that: this answer says that no charge was made.
+ price:=public.rab_material_change_price_in_force(b.id);
+ IF price IS NOT NULL AND p.service_minor IS DISTINCT FROM price THEN RETURN jsonb_build_object('refused','price_revision_superseded'); END IF;
  IF b.rab_settlement_hold OR NOT (b.status::text IN ('confirmed','scheduled') OR b.status::text='in_progress' AND b.rab_handoff_started_at IS NOT NULL)
  THEN RETURN jsonb_build_object('refused','booking_not_payable'); END IF;
  IF p.state<>'awaiting_payment' OR p.intent_ref IS NULL OR p.provider_cancel_owed THEN RETURN jsonb_build_object('refused','no_open_payment'); END IF;
@@ -475,7 +524,7 @@ CREATE FUNCTION public.rab_decided_price(p_booking uuid) RETURNS bigint
 -- they ask, with the agreed price in its place. The rest of the accepted terms, the tip included, still has to match.
 CREATE FUNCTION public.rab_check_repriced_charge() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $repriced$
-DECLARE b public.rent_buddy_bookings; op public.rab_owner_operations; price bigint;
+DECLARE b public.rent_buddy_bookings; price bigint; why text;
 BEGIN
  SELECT * INTO STRICT b FROM public.rent_buddy_bookings WHERE id=NEW.booking_id FOR UPDATE;
  price:=public.rab_decided_price(b.id);
@@ -496,10 +545,11 @@ BEGIN
    WHERE a.booking_id=b.id AND a.settlement_terms=b.rab_settlement_terms AND NEW.currency=a.currency
    AND NEW.tip_minor=(a.settlement_terms->>'tipMinor')::bigint)
  THEN RAISE EXCEPTION 'fresh_payer_approval_required'; END IF;
- -- As rab_check_coordinated_charge (4232). The payer who reserved is the traveller who agreed to the change.
- SELECT * INTO op FROM public.rab_owner_operations WHERE booking_id=b.id AND state IN ('held','executing','confirmed') ORDER BY generation DESC,quote DESC LIMIT 1;
- IF FOUND AND (op.state<>'confirmed' OR b.status NOT IN ('scheduled','confirmed') OR NEW.amount_minor<>NEW.service_minor OR NOT EXISTS (
-   SELECT FROM public.rab_payer_reservations r WHERE r.operation=op.id AND r.booking_id=b.id AND r.amount_minor=op.amount_minor AND r.currency=NEW.currency AND r.payer=b.traveler_id AND op.payer=r.payer))
+ -- As rab_check_coordinated_charge (4232).
+ why:=public.rab_reserved_price_refusal(b.id,price,NEW.currency);
+ IF why IS NOT NULL THEN RAISE EXCEPTION '%',why; END IF;
+ IF (b.status NOT IN ('scheduled','confirmed') OR NEW.amount_minor<>NEW.service_minor)
+   AND EXISTS (SELECT FROM public.rab_owner_operations WHERE booking_id=b.id AND state IN ('held','executing','confirmed'))
  THEN RAISE EXCEPTION 'fresh_payer_approval_required'; END IF;
  RETURN NEW;
 END $repriced$;
@@ -524,7 +574,8 @@ CREATE TRIGGER rab_designated_payment BEFORE INSERT ON public.rent_buddy_booking
 CREATE VIEW public.rab_payment_classes WITH (security_invoker=true) AS
  SELECT p.id AS payment_id,p.booking_id,p.attempt_no,p.capture_class,p.capture_recorded_at,
   s.id AS supplementary_charge_id,s.change_id,s.obligation_id,s.original_payment_id,s.authorized_at,p.capture_cleared_at,
-  -- A first payment names no change: it is late when another price had been decided by then.
+  -- By the time we recorded the capture, which can be a little after the provider took it: we have no time of its own to
+  -- compare. A first payment names no change: it is late when another price had been decided by then.
   CASE WHEN s.id IS NULL THEN coalesce((SELECT m.revised_minor<>p.service_minor FROM public.rab_material_changes m WHERE m.booking_id=p.booking_id
     AND m.outcome IN ('accepted','applied') AND m.decided_at<=p.capture_recorded_at ORDER BY m.seq DESC LIMIT 1),false)
   ELSE EXISTS (SELECT FROM public.rab_material_changes m JOIN public.rab_material_changes own ON own.id=s.change_id WHERE m.booking_id=p.booking_id
@@ -542,8 +593,8 @@ GRANT SELECT ON public.rab_payment_classes TO service_role;
 REVOKE ALL ON FUNCTION public.rab_payment_was_captured(bigint,text),public.rab_counted_payment(uuid),public.rab_payment_returned(uuid),public.rab_replacement_stands(uuid),public.rab_replacement_undone(uuid),public.rab_payment_payout_refusal(uuid),public.rab_payout_capture_guard(),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),
  public.rab_supplement_due(uuid,uuid,uuid),public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_clear_supplement_capture(uuid,uuid),
  public.rab_record_replacement(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts(),public.rab_clearance_guard(),public.rab_supplement_fixed(),
- public.rab_one_open_attempt(),public.rab_decided_price(uuid),public.rab_check_repriced_charge(),public.rab_clear_first_capture(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+ public.rab_one_open_attempt(),public.rab_reserved_price_refusal(uuid,bigint,text),public.rab_supplement_recheck(uuid),public.rab_attempts_to_end(uuid,integer),public.rab_decided_price(uuid),public.rab_check_repriced_charge(),public.rab_clear_first_capture(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.rab_counted_payment(uuid),public.rab_payment_payout_refusal(uuid),public.rab_supplement_due(uuid,uuid,uuid),
  public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_clear_supplement_capture(uuid,uuid),public.rab_record_replacement(uuid),
- public.rab_decided_price(uuid),public.rab_clear_first_capture(uuid,uuid) TO service_role;
+ public.rab_decided_price(uuid),public.rab_clear_first_capture(uuid,uuid),public.rab_supplement_recheck(uuid),public.rab_attempts_to_end(uuid,integer) TO service_role;
 COMMIT;

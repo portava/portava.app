@@ -39,6 +39,8 @@ export interface SupplementPort {
   insert(rec: BookingPaymentRecord, charge: string): Promise<Write>;
   /** The last check before the provider may take the money. */
   clear(paymentId: string, actorUserId: string): Promise<Answer<{ readonly cleared: string }>>;
+  /** The next attempts after this one that are extra charges or are to be ended. Asked again, each may be marked now. */
+  toEnd(after: string | null): Promise<Read<readonly { readonly paymentId: string; readonly bookingId: string; readonly owed: boolean }[]>>;
 }
 
 const MESSAGES: Readonly<Record<string, string>> = {
@@ -59,6 +61,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   finance_obligation_stale: "The amount still to pay is being worked out again. Please try again in a moment.",
   finance_obligation_invalid: "The amount still to pay is being checked. Please contact support. No charge was made.",
   supplementary_charge_changed: "The amount to pay changed. Please contact support. No charge was made.",
+  trail_booking_price_changed: "The price of a booking on a Trail can't be paid after a change yet. Please contact support. No charge was made.",
   fresh_payer_approval_required: "The payer must approve these payment terms before collection.",
   no_open_payment: "There is no payment waiting to be confirmed for this price change.",
 };
@@ -225,5 +228,28 @@ export async function confirmSupplementaryPayment(deps: PaymentSliceDeps, port: 
   if (!cleared.ok) return READ_FAILED();
   if ("refused" in cleared.value) return refused(cleared.value.refused);
   if (cleared.value.cleared !== open.id) return READ_FAILED();
-  return confirmAttempt(deps, open, req, async () => ({ ok: true }));
+  return confirmAttempt(deps, open, req, async () => ({ ok: true }), true);
+}
+
+/**
+ * End at the provider what may no longer be paid, without waiting for the traveller to come back: an extra charge after a later
+ * price, a refund that became owed, or Finance's new answer, and any attempt whose end is owed. Until then it could be paid,
+ * and it holds the start of the service up. For the sweeper; one that does not end is left for the next time. Returns how many
+ * bookings are clear now.
+ */
+export async function endSupersededAttempts(deps: PaymentSliceDeps, port: SupplementPort, until = Date.now() + 60_000): Promise<number> {
+  const seen = new Set<string>();
+  let ended = 0;
+  for (let after: string | null = null; ;) {
+    const page = await port.toEnd(after);
+    if (!page.ok || page.value.length === 0) return ended;
+    for (const row of page.value) {
+      after = row.paymentId;
+      if (!row.owed || seen.has(row.bookingId)) continue;
+      if (Date.now() >= until) return ended;
+      seen.add(row.bookingId);
+      const all = await deps.store.listPaymentsForBooking(row.bookingId);
+      if (all.ok && (await settleOwedCancels(deps, all.value)) === null) ended++;
+    }
+  }
 }

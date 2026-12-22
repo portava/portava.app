@@ -3643,7 +3643,7 @@ describe("supplementary payment receipts", () => {
     const unused = async (): Promise<never> => { throw new Error("resume must neither insert nor clear"); };
     const resumed = await startSupplementaryCheckout(w.deps, {
       due: async () => ({ ok: true, value: due }), authorize: async () => ({ ok: true, value: due }),
-      insert: unused, clear: unused,
+      insert: unused, clear: unused, toEnd: unused,
     }, req);
     assert.equal(resumed.httpStatus, 201);
     assert.equal(resumed.body["paymentId"], payment.id);
@@ -3672,7 +3672,7 @@ describe("supplementary payment receipts", () => {
       return base.confirmPaymentIntent(input);
     } } };
     const confirm = (cleared: string, over: Partial<typeof due> = {}) => confirmSupplementaryPayment(deps, {
-      due: async () => ({ ok: true, value: { ...due, ...over } }), authorize: unused, insert: unused,
+      due: async () => ({ ok: true, value: { ...due, ...over } }), authorize: unused, insert: unused, toEnd: unused,
       clear: async id => {
         assert.equal(id, payment.id);
         return { ok: true, value: { cleared } };
