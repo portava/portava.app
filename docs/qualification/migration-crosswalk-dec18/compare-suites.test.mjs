@@ -101,3 +101,31 @@ test('the reporter keeps a file exit even when the individual tests passed', () 
     assert.equal(rows.find(row => row.status === 'fail')?.exitCode, 7);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('candidate requires all six approved runs, unchanged test names and no expected failures', t => {
+  const root = mkdtempSync(join(tmpdir(), 'candidate-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const known = join(root, 'known.csv');
+  writeFileSync(known, 'suites,order,file,test,finding,error\npr827,shared-ci,' + file + ',case,N6,overlap\n');
+  const run = () => spawnSync(process.execPath, [script('compare-suites.mjs'), '--in', root, '--known', known], {
+    env: { ...process.env, CROSSWALK_CANDIDATE: 'yes' }, encoding: 'utf8',
+  }).status;
+  const result = (tree, arm, name, status) => {
+    const dir = join(root, 'suites', tree, arm);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'expected-files.txt'), file + '\n');
+    writeFileSync(join(dir, 'cases.jsonl'), [{ file, name: 'baseline', status: 'pass' },
+      { file, name, status, error: 'overlap' }].map(row => JSON.stringify(row)).join('\n') + '\n');
+    writeFileSync(join(dir, 'cases.exit'), status === 'fail' ? '1' : '0');
+  };
+  for (const tree of ['release', 'pr827']) for (const arm of [tree, 'shared-ci', 'pr827-first']) {
+    if (tree !== 'pr827' || arm !== 'shared-ci') result(tree, arm, 'case', 'pass');
+  }
+  assert.equal(run(), 1);
+  for (const status of ['fail', 'todo', 'skip', 'pass']) {
+    result('pr827', 'shared-ci', 'case', status);
+    assert.equal(run(), status === 'pass' ? 0 : 1);
+  }
+  result('pr827', 'shared-ci', 'renamed', 'pass');
+  assert.equal(run(), 1);
+});

@@ -87,17 +87,25 @@ node --import tsx/esm --test src/test/db/rabRefundReconciliation.db.test.ts
 
 1. Stop every older payout worker and API process, and let what they started finish.
 2. Apply 4386, 4392, 4393 and 4394, in that order. The code needs all of them, and 4394 switches payouts off.
-3. Compare the books as [finance-disputes](../../../artifacts/api-server/src/scripts/finance-disputes.md) describes, before the new servers start.
-4. The database owner adds the Finance operators. The list starts empty.
-5. Start the new servers. Run the [owner report](../../../artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql) and settle what it lists.
-6. Compare each Stripe account, settle everything in `rab_payout_findings()`, and only then call `rab_enable_payouts`.
+3. If a PR 827 server used this database, keep the old and new workers stopped. Check outstanding refunds against the provider before restarting. A previous worker may have submitted a request without saving the reply. A new worker can retry it. Use [reconcile-refund](../../../artifacts/api-server/src/scripts/reconcile-refund.md) to record confirmed outcomes and leave uncertain cases for Finance.
+
+   ```sql
+   SELECT id, booking_payment_id, idempotency_key, created_at
+   FROM public.rent_buddy_payment_refunds
+   WHERE state = 'requested' AND refund_ref IS NULL;
+   ```
+
+4. Compare the books as [finance-disputes](../../../artifacts/api-server/src/scripts/finance-disputes.md) describes, before the new servers start.
+5. The database owner adds the Finance operators. The list starts empty.
+6. Start the new servers. Run the [owner report](../../../artifacts/api-server/sql/rab-dispute-payout-reconciliation.sql) and settle what it lists.
+7. Compare each Stripe account, settle everything in `rab_payout_findings()`, and only then call `rab_enable_payouts`.
 
 ## Rollback
 
 Put the older code back first, then run the scripts in `db/rollback/` for 4394, 4393 and 4392, in that order. Each one gives back exactly the schema that was there before: this was compared function by function, with grants, constraints and triggers. Each refuses once it would lose a decision:
 
 - 4394 once a payout was settled or payouts were ever enabled, or while a payout may have been sent.
-- 4393 once Finance decided anything, or a loss was shared.
+- 4393 while 4394 is installed, after a Finance decision or a shared loss, or while an unreadable dispute is held.
 - 4392 once Finance settled a refund.
 
 ## Known limits

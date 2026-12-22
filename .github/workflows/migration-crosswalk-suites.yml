@@ -2,9 +2,15 @@
 # order as the control, then both mixed orders. No secrets, no shared database.
 # Evidence and method: docs/qualification/migration-crosswalk-dec18/README.md
 name: Migration crosswalk suites
+run-name: ${{ inputs.candidate && 'Approved migration histories' || 'Historical migration experiments' }}
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'Test the approved histories with current fixtures. Leave off to reproduce the full historical experiment.'
+        type: boolean
+        default: false
   push:
     branches: ['claude/rc-migration-crosswalk']
     paths:
@@ -18,6 +24,7 @@ concurrency:
   group: migration-crosswalk-suites-${{ github.sha }}
 
 env:
+  CROSSWALK_CANDIDATE: ${{ inputs.candidate && 'yes' || 'no' }}
   PR827_SHA: 6417cb3cceb2af4a8c5bdc19c330153d2cf5c524
   CROSSWALK: docs/qualification/migration-crosswalk-dec18
 
@@ -31,20 +38,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { tree: release, arm: release }
-          - { tree: release, arm: shared-ci }
-          - { tree: release, arm: pr827-first }
-          # shared-ci again, with 4383 run anyway: the four privileges of decision D1 are back. A test
-          # that passes here and fails on shared-ci needs one of them.
-          - { tree: release, arm: shared-ci-4383 }
-          - { tree: pr827, arm: pr827 }
-          - { tree: pr827, arm: shared-ci }
-          - { tree: pr827, arm: pr827-first }
-          # The same databases with the open reconciliation proposals applied. Proposal A is not one
-          # of them: since decision D1 no order runs 4383, so A has nothing to repair.
-          - { tree: release, arm: shared-ci+cdef }
-          - { tree: pr827, arm: shared-ci+cdef }
+        # Both modes run all suites on the clean controls and both mixed histories.
+        # Historical mode also reproduces rejected grants and draft payout triggers.
+        include: >-
+          ${{ fromJSON(inputs.candidate &&
+          '[{"tree":"release","arm":"release"},{"tree":"release","arm":"shared-ci"},{"tree":"release","arm":"pr827-first"},{"tree":"pr827","arm":"pr827"},{"tree":"pr827","arm":"shared-ci"},{"tree":"pr827","arm":"pr827-first"}]' ||
+          '[{"tree":"release","arm":"release"},{"tree":"release","arm":"shared-ci"},{"tree":"release","arm":"pr827-first"},{"tree":"pr827","arm":"pr827"},{"tree":"pr827","arm":"shared-ci"},{"tree":"pr827","arm":"pr827-first"},{"tree":"release","arm":"shared-ci-4383"},{"tree":"release","arm":"shared-ci+cdef"},{"tree":"pr827","arm":"shared-ci+cdef"}]') }}
     env:
       OUT: ${{ github.workspace }}/crosswalk-out
     steps:
@@ -81,6 +80,13 @@ jobs:
           pnpm install --frozen-lockfile
           wait $apt
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+      - name: Prepare the four mixed-history fixtures in the disposable checkout
+        if: ${{ inputs.candidate && matrix.tree == 'pr827' && matrix.arm != 'pr827' }}
+        run: |
+          set -euo pipefail
+          test "$(git -C pr827 rev-parse HEAD)" = "$PR827_SHA"
+          git -C pr827 apply --check "$GITHUB_WORKSPACE/$CROSSWALK/mixed-fixtures.patch"
+          git -C pr827 apply "$GITHUB_WORKSPACE/$CROSSWALK/mixed-fixtures.patch"
       - name: Run the suites
         shell: bash
         run: bash "$CROSSWALK/run-suites.sh" "${{ matrix.arm }}" "${{ matrix.tree }}" 4

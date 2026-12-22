@@ -48,6 +48,14 @@ psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c 'DROP EVENT TRIGGER crosswalk_d
 # The suites are written for up.sh, which records no receipts. The replay's own receipts
 # would fail a suite that checks it left none behind, even on a clean release.
 psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -c "DELETE FROM public.schema_migration_ledger WHERE notes LIKE 'disposable %replay%' OR notes LIKE 'ORDER_OVERRIDES.json skip%'"
+if [[ ${CROSSWALK_CANDIDATE:-no} == yes ]]; then
+  case "$arm" in
+    release|pr827) ;;
+    shared-ci|pr827-first)
+      psql -X -q -v ON_ERROR_STOP=1 "$LOCAL_DB_URL" -f "$here/candidate-state.sql" ;;
+    *) echo "::error::Not an approved migration history: $arm" >&2; exit 1 ;;
+  esac
+fi
 if [[ $arm == *+* ]]; then
   letters=${arm#*+}
   for ((i = 0; i < ${#letters}; i++)); do psql -X -q -v ON_ERROR_STOP=1 -1 "$LOCAL_DB_URL" -f "$here"/proposals/"${letters:i:1}"-*.sql; done

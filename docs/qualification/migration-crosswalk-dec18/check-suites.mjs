@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 import { LIST, exitCode, judge } from './suite-results.mjs';
 const opt = (n, otherwise) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? otherwise : process.argv[i + 1]; };
 const [dir, tree, order] = [resolve(opt('dir')), opt('tree'), opt('order')];
-const verdict = judge(dir, tree, order, opt('known', LIST));
+const verdict = judge(dir, tree, order, process.env.CROSSWALK_CANDIDATE === 'yes' ? null : opt('known', LIST));
 const { expected, problems, known, unfinished, tally } = verdict;
 // The release branch names the suites that may never go missing. Hold this run to the same list.
 if (tree === 'release') for (const m of new Set(readFileSync(resolve(opt('required')), 'utf8').match(/src\/test\/db\/[\w.]+\.db\.test\.ts/g) ?? [])) if (!expected.includes(m.split('/').at(-1))) problems.push(`required suite is missing: ${m}`);
