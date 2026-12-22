@@ -134,7 +134,7 @@ Roam (`roam_trip_coordinators`, one row per trip with `expires_at`):
 
 - Today, a permission that has **expired** closes the job: the next worker gets `needs_review`, no request is made, and a permission given again does not bring the job back. The booker's new handover under the new permission gives a new operation. New test (passes today): "a permission that expired and is given again does not revive the earlier job".
 - That protection rests on the end time: the review's digest and the grant's `approved_until` both contain the permission's `expires_at` (4323), so a permission given again with another end time no longer matches the stored review.
-- Today, a permission whose row is **removed and put back with the same holder and the same end time** before any worker looked leaves nothing behind: the stored grant and the queued job are untouched and still match. New test (in the pending file): "a permission removed and restored exactly as it was does not revive the earlier job". I expect it to fail today; the hosted run will say. If it fails, the missing piece is the same as for Buddy: end the trip's grants when the permission row is removed or changed.
+- Today, a permission whose row is **removed and put back with the same holder and the same end time** before any worker looked leaves nothing behind: the stored grant and the queued job are untouched and still match. New test (in the pending file): "a permission removed and restored exactly as it was does not revive the earlier job". It fails in the hosted run: the old job made its request. The missing piece is the same as for Buddy: end the trip's grants when the permission row is removed or changed.
 - The 10-minute reconfirmation of an already approved Roam booking is separate and is kept: a new test (passes today) ends the permission under an approved booking, shows that nothing stored changes, and that a member's late withdrawal still holds the places for 600 seconds.
 
 ### C. Jobs queued at installation
@@ -193,6 +193,34 @@ Two new files, both under `artifacts/api-server/src/test/db/`, and one helper. N
 | `bookingDecisionsWorld.ts` | helper | Ages a row, and builds the Buddy and Roam fixtures the two files share |
 
 The failing file is kept on its own branch so that this branch stays mergeable. Each of its tests first asserts its own setup and then one decided outcome, whose message starts with `DECISION n`. A hosted run in which only those messages fail is the "before" record. They are not evidence that anything is deployed.
+
+## Hosted results
+
+Both runs are GitHub Actions `CI` on a branch pushed without a pull request, so nothing was written to the shared test database. Each database job builds a throwaway PostgreSQL from the migrations.
+
+| Branch and commit | Run | Result |
+|---|---|---|
+| `claude/rc-booking-decisions` at `3840cac2b` | 51010693999 | All 11 jobs passed. The nine tests of `bookingDecisions.db.test.ts` passed in database job 4 of 4 (job 157487106766) |
+| `claude/rc-booking-decisions-pending` at `345aaf3b3` | 51010694237 | Failed, as intended, in database job 1 of 4 only (job 157486451408): 801 tests, 789 passed, 12 failed, none skipped. The 12 are the tests of `bookingDecisionsPending.db.test.ts`. The same nine passed in job 4 of 4 |
+
+Why each of the twelve failed, from the job log. Every one failed at its decided outcome, after its own setup assertions passed:
+
+| Test | Message |
+|---|---|
+| decision 4: a queued job older than 15 minutes requests nothing | `DECISION 4: a job enqueued more than 15 minutes ago made a request` |
+| decision 4: a retry does not restart the 15 minutes | the same message |
+| decision 2 follow-up: a Roam permission removed and restored exactly as it was | `DECISION 2: a permission that was removed and restored revived the job from before it` |
+| decision 2 follow-up: permission off releases the reservation at once | `DECISION 2: the permission is off, and the unused reservation still excludes the traveler (coordinator_reservation_active)` |
+| decision 2 follow-up: the caller dies inside execute, then the permission goes off | the same, "the caller died and the permission went off" |
+| decision 2 follow-up: the permission goes off while execute waits | the same, "the permission went off while execute waited" |
+| decision 2: an attestation lapsed more than ten minutes ago | `DECISION 2: ten minutes after the reservation became unexecutable it still excludes the traveler (coordinator_reservation_active)` |
+| decision 3: an operation held across an interruption | `DECISION 3: an operation held across an interruption executed with no fresh review` |
+| decision 3: an execute waiting across an interruption | `DECISION 3: an execute that waited through an interruption confirmed with no fresh review` |
+| decision 3: a fresh review after the interruption | `DECISION 3: after the interruption the fresh review could not be reserved` (`rab_one_owner_reservation`) |
+| decision 5: a second captured attempt | `DECISION 5: a second captured attempt was stored for one checkout` |
+| decision 5: two captures at once | `DECISION 5: two captures at once were both stored (["charged","charged"])` |
+
+The two tests for the price decision (P) were added after these runs. Their result is in the `CI` run of the commit that contains this paragraph and is not recorded here.
 
 ## What these results are not
 

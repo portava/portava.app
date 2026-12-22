@@ -138,3 +138,31 @@ CREATE TRIGGER trail_pair_revoke_roam AFTER DELETE OR UPDATE ON public.roam_trip
  FOR EACH ROW EXECUTE FUNCTION public.trail_pair_revoke();
 CREATE TRIGGER trail_pair_revoke_buddy AFTER DELETE OR UPDATE ON public.rab_source_contracts
  FOR EACH ROW EXECUTE FUNCTION public.trail_pair_revoke();
+
+-- Recheck at both native writes. An earlier permit cannot extend the lease
+-- while a booking waits on a calendar or provider. Fail rather than wait
+-- behind a concurrent revocation that already holds the pair lock.
+CREATE FUNCTION public.trail_pair_effect_clock() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $effect$
+DECLARE x public.trail_mixed_recoveries;
+BEGIN
+ IF TG_TABLE_NAME='rab_owner_operations' THEN
+   SELECT * INTO x FROM public.trail_mixed_recoveries WHERE rab=NEW.id FOR UPDATE NOWAIT;
+ ELSE
+   SELECT * INTO x FROM public.trail_mixed_recoveries WHERE roam=NEW.operation FOR UPDATE NOWAIT;
+ END IF;
+ IF NOT FOUND THEN RETURN NEW; END IF;
+ IF x.enqueued_at IS NULL OR x.stopped_for IS NOT NULL OR x.lease IS NULL
+    OR x.status<>'pending' OR x.due<=clock_timestamp()
+    OR x.enqueued_at+interval '15 minutes'<=clock_timestamp() THEN
+   RAISE EXCEPTION 'paired_recovery_requires_review';
+ END IF;
+ RETURN NEW;
+END $effect$;
+REVOKE ALL ON FUNCTION public.trail_pair_effect_clock() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER trail_pair_buddy_effect BEFORE UPDATE OF state ON public.rab_owner_operations
+ FOR EACH ROW WHEN (NEW.state IN ('executing','confirmed') AND NEW.state IS DISTINCT FROM OLD.state)
+ EXECUTE FUNCTION public.trail_pair_effect_clock();
+CREATE TRIGGER trail_pair_roam_effect BEFORE INSERT OR UPDATE OF state ON public.roam_coord_operations
+ FOR EACH ROW WHEN (NEW.state IN ('reserved','submitted'))
+ EXECUTE FUNCTION public.trail_pair_effect_clock();
