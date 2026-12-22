@@ -133,7 +133,8 @@ Buddy (`rab_source_contracts.enabled`):
 Roam (`roam_trip_coordinators`, one row per trip with `expires_at`):
 
 - Today, a permission that has **expired** closes the job: the next worker gets `needs_review`, no request is made, and a permission given again does not bring the job back. The booker's new handover under the new permission gives a new operation. New test (passes today): "a permission that expired and is given again does not revive the earlier job".
-- Today, a permission whose row is **removed and put back unchanged** before any worker looked leaves nothing behind: the stored grant and the queued job are untouched. New test (in the pending file): "a permission removed and restored exactly as it was does not revive the earlier job". I expect it to fail today; the hosted run will say. If it fails, the missing piece is the same as for Buddy: end the trip's grants when the permission row is removed or changed.
+- That protection rests on the end time: the review's digest and the grant's `approved_until` both contain the permission's `expires_at` (4323), so a permission given again with another end time no longer matches the stored review.
+- Today, a permission whose row is **removed and put back with the same holder and the same end time** before any worker looked leaves nothing behind: the stored grant and the queued job are untouched and still match. New test (in the pending file): "a permission removed and restored exactly as it was does not revive the earlier job". It fails in the hosted run: the old job made its request. The missing piece is the same as for Buddy: end the trip's grants when the permission row is removed or changed.
 - The 10-minute reconfirmation of an already approved Roam booking is separate and is kept: a new test (passes today) ends the permission under an approved booking, shows that nothing stored changes, and that a member's late withdrawal still holds the places for 600 seconds.
 
 ### C. Jobs queued at installation
@@ -143,17 +144,83 @@ Roam (`roam_trip_coordinators`, one row per trip with `expires_at`):
 - **Missing: the notice.** I found no notification written when a job closes as `needs_review` (4244, 4293, 4309 and the worker). Telling the booker needs a new record or a call into the notification system; which channel and wording is a product and Task 4 matter. No test is written for it, because there is nothing yet to read.
 - This step also satisfies decision 1 for every grant that has a queued job. A grant with no job (the booker delegated but nothing was enqueued) still needs the decision 1 statement.
 
+## Decisions on the findings, 2026-12-22
+
+The owner decided the four points the follow-up left open. These decide; they do not change what the database does today.
+
+| # | Decision | Database today | Missing |
+|---|---|---|---|
+| P | Fresh approval whenever the payable price, the currency or a material booking term changes, also when the meeting checkpoint does not move | Buddy: already so. Roam: no price or currency is stored | Roam: nothing today; see the two notes below |
+| Q | A revoked coordinator permission is ended for good. Restoring it, even with the same expiry, needs fresh approval, on Buddy and on Roam | Buddy: the held operation executes after the switch goes back on. Roam: a permission restored with the same end time still matches the stored grant | Both: end the grants and held operations when the permission is revoked |
+| R | At installation, close the stale job and end its grant in one transaction. Fresh approval gives a new job that can execute. The booker is told | No such step, and no notice | The cutover step and the notice |
+| S | Paired recoveries: 15 minutes for unexecuted queued operations, from a stored enqueue time; no time is inferred for older rows; a partly executed recovery is reconciled before any expiry or release | No expiry, no enqueue time | In `paired-recovery-expiry-20261222.md` |
+
+### P. Price, currency and terms
+
+Buddy. The coordinator's review is a digest of the offer's terms (`rab_owner_review`, 4218): amount, currency, start, length, market, service, package, party size, meeting place, terms digest, quote version and generation. `execute` compares the held operation's review with the current one and answers `fresh_payer_approval_required` on any difference. The terms of a quoted offer cannot be changed in place (`immutable_appointment_terms`, 4259); a new price is a new offer row with a new quote version, which retires the earlier one. The currency is the constant `USD` throughout this owner.
+
+- New test (meant to pass today): the price, place, time, length and party of a quoted offer are refused in place, the held approval then confirms the unchanged offer, and an approval that names another amount or another currency reserves nothing.
+- The earlier approval after a replacement offer is covered by the existing test "after the buddy releases and a replacement is offered, the earlier approval confirms nothing".
+- Still decision 2: when a new quote retires an offer that has a `held` operation, that operation stays `held` on the retired offer until it is fenced.
+
+Roam. I found no price, currency, fee or amount column on `roam_occurrences`, `roam_trip_links`, `roam_parties`, `roam_delegations` or `roam_core_jobs`, in any Roam migration. A Roam outing has nothing payable that could change.
+
+- New test (meant to pass today): those five tables have no such column. It fails if one is added, as a reminder that a change to it must then end the approvals.
+- Writes to an outing after publication, from the owner's function text: the host's move (meeting place and meet-until; moves the checkpoint, so approvals end), cancel, start, waitlist on or off, admissions open or closed, and a co-host added or removed. Only the move changes the checkpoint.
+- **Open point for the owner:** is a co-host added or removed a material booking term? Today it does not end an approval.
+- **For Codex:** if a paid Roam outing is ever introduced, or a paired recovery carries the Buddy price next to a Roam request, the price has to enter the Roam review digest or move the checkpoint. The paired review (`trail_reviewed_job`, `trail_mixed_matches`) was not read for this.
+
+### Q. Revocation ends the authorization for good
+
+- Buddy: unchanged from "B" above. One step at the switch, in the same transaction: every `held` operation of that coordinator for that traveler becomes `no_effect`. Because the operation is gone from the one-reservation index, the fresh review can reserve a new one. Five tests in the pending file cover it (released at once; after a dead caller; while `execute` waited; held across an off-and-on; `execute` waiting across an off-and-on).
+- Roam: the stored grant has to end when the trip's permission row is removed, replaced or shortened, not only stop matching because the end time differs. Suggested form: a trigger on `roam_trip_coordinators` that applies the `undelegate` statement to every link of that trip with a grant and no request sent. A grant whose request was sent keeps its receipt and its party; ending the permission must not withdraw an admitted party.
+- Test in the pending file: "a permission removed and restored exactly as it was does not revive the earlier job".
+
+### R. Jobs queued at installation
+
+- One transaction per job: reconcile first (a job that is `queued` only because a reply was lost is closed on its receipt), then set `needs_review` and end the grant. The test "the grant has to end with the job" shows why both are needed: with the job closed and the grant kept, approving again returns the closed operation and nothing is ever sent.
+- "Fresh approval must create a new executable job" is shown by the second half of that test: after the grant ends, the booker's new handover gives a new operation, and one request.
+- The notice still has nowhere to be written (no notification is produced when a job closes as `needs_review`). No test exists for it. Channel and wording belong with the notification work.
+
 ## Tests on this branch
 
 Two new files, both under `artifacts/api-server/src/test/db/`, and one helper. No existing file is changed.
 
 | File | State today | Content |
 |---|---|---|
-| `bookingDecisions.db.test.ts` | meant to pass | 9 tests: what the decisions say to keep, decision 6, and follow-up answers A, B (Roam) and C |
+| `bookingDecisions.db.test.ts` | meant to pass | 11 tests: what the decisions say to keep, decision 6, follow-up answers A, B (Roam) and C, and the price decision P |
 | `bookingDecisionsPending.db.test.ts` on branch `claude/rc-booking-decisions-pending` only | fails by design | 12 tests: the decided outcomes that need Codex's migration, including follow-up answer B |
 | `bookingDecisionsWorld.ts` | helper | Ages a row, and builds the Buddy and Roam fixtures the two files share |
 
 The failing file is kept on its own branch so that this branch stays mergeable. Each of its tests first asserts its own setup and then one decided outcome, whose message starts with `DECISION n`. A hosted run in which only those messages fail is the "before" record. They are not evidence that anything is deployed.
+
+## Hosted results
+
+Both runs are GitHub Actions `CI` on a branch pushed without a pull request, so nothing was written to the shared test database. Each database job builds a throwaway PostgreSQL from the migrations.
+
+| Branch and commit | Run | Result |
+|---|---|---|
+| `claude/rc-booking-decisions` at `3840cac2b` | 51010693999 | All 11 jobs passed. The nine tests of `bookingDecisions.db.test.ts` passed in database job 4 of 4 (job 157487106766) |
+| `claude/rc-booking-decisions-pending` at `345aaf3b3` | 51010694237 | Failed, as intended, in database job 1 of 4 only (job 157486451408): 801 tests, 789 passed, 12 failed, none skipped. The 12 are the tests of `bookingDecisionsPending.db.test.ts`. The same nine passed in job 4 of 4 |
+
+Why each of the twelve failed, from the job log. Every one failed at its decided outcome, after its own setup assertions passed:
+
+| Test | Message |
+|---|---|
+| decision 4: a queued job older than 15 minutes requests nothing | `DECISION 4: a job enqueued more than 15 minutes ago made a request` |
+| decision 4: a retry does not restart the 15 minutes | the same message |
+| decision 2 follow-up: a Roam permission removed and restored exactly as it was | `DECISION 2: a permission that was removed and restored revived the job from before it` |
+| decision 2 follow-up: permission off releases the reservation at once | `DECISION 2: the permission is off, and the unused reservation still excludes the traveler (coordinator_reservation_active)` |
+| decision 2 follow-up: the caller dies inside execute, then the permission goes off | the same, "the caller died and the permission went off" |
+| decision 2 follow-up: the permission goes off while execute waits | the same, "the permission went off while execute waited" |
+| decision 2: an attestation lapsed more than ten minutes ago | `DECISION 2: ten minutes after the reservation became unexecutable it still excludes the traveler (coordinator_reservation_active)` |
+| decision 3: an operation held across an interruption | `DECISION 3: an operation held across an interruption executed with no fresh review` |
+| decision 3: an execute waiting across an interruption | `DECISION 3: an execute that waited through an interruption confirmed with no fresh review` |
+| decision 3: a fresh review after the interruption | `DECISION 3: after the interruption the fresh review could not be reserved` (`rab_one_owner_reservation`) |
+| decision 5: a second captured attempt | `DECISION 5: a second captured attempt was stored for one checkout` |
+| decision 5: two captures at once | `DECISION 5: two captures at once were both stored (["charged","charged"])` |
+
+The two tests for the price decision (P) were added after these runs. Their result is in the `CI` run of the commit that contains this paragraph and is not recorded here.
 
 ## What these results are not
 
