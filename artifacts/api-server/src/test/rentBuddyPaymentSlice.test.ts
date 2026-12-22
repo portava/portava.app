@@ -3597,6 +3597,29 @@ describe("a booking is cancelled while its payment is on its way", () => {
 });
 
 describe("supplementary payment receipts", () => {
+  it("resuming a supplementary intent keeps the provider secret private until clearance", async () => {
+    const { startSupplementaryCheckout } = await import("../services/payments/bookingPayments/supplementaryCheckout.js");
+    const w = world();
+    seedBooking(w);
+    await onboardBuddy(w);
+    const req = { bookingId: BOOKING, actorUserId: TRAVELER, changeId: "revision", obligationId: "quote", expectedTotalMinor: 4400 };
+    const initial = await startBookingCheckout(w.deps, req);
+    assert.ok(initial.body["clientSecret"], "the fake provider must actually supply a secret");
+    const [payment] = w.store.payments.values();
+    assert.ok(payment);
+    const due = { obligation: req.obligationId, serviceMinor: 4000, currency: "USD", charge: "authorized", totalMinor: 4400, openPayment: payment.id };
+    const unused = async (): Promise<never> => { throw new Error("resume must neither insert nor clear"); };
+    const resumed = await startSupplementaryCheckout(w.deps, {
+      due: async () => ({ ok: true, value: due }), authorize: async () => ({ ok: true, value: due }),
+      insert: unused, clear: unused,
+    }, req);
+    assert.equal(resumed.httpStatus, 201);
+    assert.equal(resumed.body["paymentId"], payment.id);
+    assert.equal(resumed.body["clientSecret"], null);
+    assert.equal(resumed.body["nextAction"], "confirm_payment");
+    assert.equal(w.store.payments.size, 1);
+  });
+
   it("refuses clearance for a different payment before confirming with the provider", async () => {
     const { confirmSupplementaryPayment } = await import("../services/payments/bookingPayments/supplementaryCheckout.js");
     const w = world();

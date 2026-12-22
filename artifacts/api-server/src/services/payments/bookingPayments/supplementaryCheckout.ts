@@ -16,7 +16,7 @@ import {
 import type { BookingQuote } from "./bookingQuote.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import type { BookingForPayment, BookingPaymentRecord, Read, RecipientRecord, Write } from "./model.js";
-import { creationOf, endOpenAttempts } from "./openAttempts.js";
+import { creationOf, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
 
 export type Answer<T> = Read<T | { readonly refused: string }>;
 export interface SupplementDue {
@@ -80,24 +80,50 @@ export async function quoteSupplement(deps: PaymentSliceDeps, port: SupplementPo
   return isOutcomeOf(priced) ? priced : outcome(200, { obligationId: priced.due.obligation, quote: quoteBody(priced.quote) });
 }
 
+/**
+ * What is due now. An attempt that may no longer be paid is ended at the provider first, whoever asks: otherwise it would stay
+ * payable, and nothing else could be shown or opened beside it. What the provider does not end is the answer.
+ */
+async function askWhatIsDue(deps: PaymentSliceDeps, port: SupplementPort, req: SupplementRequest): Promise<SliceOutcome | SupplementDue> {
+  for (let turn = 1; ; turn++) {
+    const asked = await port.due(req.bookingId, req.actorUserId, req.changeId);
+    if (!asked.ok) return READ_FAILED();
+    if (!("refused" in asked.value)) return asked.value;
+    const all = await deps.store.listPaymentsForBooking(req.bookingId);
+    if (!all.ok) return READ_FAILED();
+    const owed = await settleOwedCancels(deps, all.value);
+    if (owed) return owed;
+    const ended = all.value.some((p) => p.providerCancelOwed || (p.state === "failed" && mayStillBeTaken(p)));
+    if (!ended || turn === 3) return refused(asked.value.refused);
+  }
+}
+
 interface Priced { readonly due: SupplementDue; readonly recipient: RecipientRecord; readonly quote: BookingQuote }
-const isOutcomeOf = (v: SliceOutcome | Priced): v is SliceOutcome => "httpStatus" in v;
+const isOutcomeOf = (v: SliceOutcome | Priced | SupplementDue): v is SliceOutcome => "httpStatus" in v;
 async function price(deps: PaymentSliceDeps, port: SupplementPort, req: SupplementRequest, booking: BookingForPayment): Promise<SliceOutcome | Priced> {
   if (booking.paymentMode !== "full_in_app") return NOT_PAYABLE();
-  const asked = await port.due(req.bookingId, req.actorUserId, req.changeId);
-  if (!asked.ok) return READ_FAILED();
-  if ("refused" in asked.value) return refused(asked.value.refused);
-  const due = asked.value, recipient = await readyRecipient(deps, booking);
+  const asked = await askWhatIsDue(deps, port, req);
+  if (isOutcomeOf(asked)) return asked;
+  const due = asked, recipient = await readyRecipient(deps, booking);
   if (!isRecipient(recipient)) return recipient;
   const quote = await buildQuote(deps, { ...booking, serviceMinor: due.serviceMinor, currency: due.currency, reviewedTipMinor: 0 }, recipient, 0);
   return isQuote(quote) ? { due, recipient, quote } : quote;
 }
 
 /**
+ * As below, without the provider's client secret: with it the payer's card form could take the money past the last check
+ * (`clear`). They pay through confirmSupplementaryPayment, and get the secret there when their bank asks for something.
+ */
+export async function startSupplementaryCheckout(...args: Parameters<typeof openSupplement>): Promise<SliceOutcome> {
+  const r = await openSupplement(...args);
+  return "clientSecret" in r.body ? { ...r, body: { ...r.body, clientSecret: null } } : r;
+}
+
+/**
  * The traveller authorizes the amount they were shown, and the payment for it is created or resumed. `obligationId` and
  * `expectedTotalMinor` are what they agreed to: other figures here or at Finance refuse it, and nothing is charged.
  */
-export async function startSupplementaryCheckout(deps: PaymentSliceDeps, port: SupplementPort, req: SupplementRequest & { readonly obligationId: string; readonly expectedTotalMinor: number }): Promise<SliceOutcome> {
+async function openSupplement(deps: PaymentSliceDeps, port: SupplementPort, req: SupplementRequest & { readonly obligationId: string; readonly expectedTotalMinor: number }): Promise<SliceOutcome> {
   if (!deps.paymentsOperational().operational) return UNAVAILABLE();
   const loaded = await loadForTraveller(deps, req.bookingId, req.actorUserId);
   if (isOutcome(loaded)) return loaded;
@@ -138,7 +164,7 @@ export async function startSupplementaryCheckout(deps: PaymentSliceDeps, port: S
       const intent = await deps.provider.getPaymentIntent({ intentRef: open.intentRef, chargeModel: open.chargeModel, recipientRef: open.recipientRef });
       if (intent.status === "ok" && intent.value.state === "canceled" && intent.value.amountCapturedMinor === 0) {
         const over = await deps.store.updatePaymentIfUnchanged(open.id, open, { state: "canceled", intentState: "canceled", updatedAt: stampAfter(open.updatedAt, deps.now()) });
-        return over.ok ? startSupplementaryCheckout(deps, port, req) : READ_FAILED();
+        return over.ok ? openSupplement(deps, port, req) : READ_FAILED();
       }
       return answerIntent(deps, open, intent, quote, undefined, look);
     }
@@ -183,18 +209,17 @@ export async function confirmSupplementaryPayment(deps: PaymentSliceDeps, port: 
   if (typeof req.paymentMethodRef !== "string" || req.paymentMethodRef.trim().length === 0) return refusal(400, "invalid_payload", "paymentMethodRef is required.");
   const loaded = await loadForTraveller(deps, req.bookingId, req.actorUserId);
   if (isOutcome(loaded)) return loaded;
-  const asked = await port.due(req.bookingId, req.actorUserId, req.changeId);
-  if (!asked.ok) return READ_FAILED();
-  const id = "refused" in asked.value ? null : asked.value.openPayment;
-  const open = loaded.payments.find((p) => p.id === id);
+  const asked = await askWhatIsDue(deps, port, req);
+  if (isOutcomeOf(asked)) return asked;
+  const open = loaded.payments.find((p) => p.id === asked.openPayment);
   if (!open) {
     // What may no longer be paid is ended now, and not only when somebody opens the next one.
     const owed = await settleOwedCancels(deps, loaded.payments);
-    return owed ?? refused("refused" in asked.value ? asked.value.refused : "no_open_payment");
+    return owed ?? refused("no_open_payment");
   }
-  if ("refused" in asked.value || asked.value.charge === null ||
-      asked.value.totalMinor !== open.amount.amountMinor || asked.value.serviceMinor !== open.components.serviceMinor ||
-      asked.value.currency !== open.amount.currency) return READ_FAILED();
+  if (asked.charge === null ||
+      asked.totalMinor !== open.amount.amountMinor || asked.serviceMinor !== open.components.serviceMinor ||
+      asked.currency !== open.amount.currency) return READ_FAILED();
   if (open.state === "processing") return awaitingReconciliation(open.id);
   const cleared = await port.clear(open.id, req.actorUserId);
   if (!cleared.ok) return READ_FAILED();

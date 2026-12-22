@@ -92,35 +92,60 @@ GRANT SELECT ON public.rab_payment_replacements TO service_role;
 CREATE UNIQUE INDEX rbbp_one_original ON public.rent_buddy_booking_payments(booking_id) WHERE capture_class='original';
 CREATE UNIQUE INDEX rbbp_one_supplementary ON public.rent_buddy_booking_payments(supplementary_charge_id) WHERE capture_class='supplementary';
 
--- Did all of this payment go back? By refunds, when the provider's total and the refunds recorded here agree on it; or by a
--- dispute the payer won at their bank (`reversed`), alone or with refunds before it. A loss that later evidence contradicts,
--- or another dispute that is still open, is not a return.
+-- Did all of this payment go back? By refunds, on the provider's own total; or by a dispute the payer won at their bank
+-- (`reversed`), alone or with refunds. More than all of it is all of it. A refund made by hand at the provider is on no
+-- record here: it counts, unless a refund recorded here did not succeed, because the total could then still include that one.
+-- A loss that later evidence contradicts, or another dispute that is still open, is not a return.
 CREATE FUNCTION public.rab_payment_returned(p_payment uuid) RETURNS boolean
  LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $returned$
- SELECT coalesce((SELECT o.amount_captured_minor>0 AND o.amount_refunded_minor=r.back AND CASE o.state
-    WHEN 'refunded' THEN r.back=o.amount_captured_minor
-    WHEN 'reversed' THEN public.rab_dispute_lost(o.disputes) AND NOT public.rab_dispute_unsettled(o.disputes) AND r.back+l.lost=o.amount_captured_minor
+ SELECT coalesce((SELECT o.amount_captured_minor>0 AND (r.back=o.amount_refunded_minor OR r.back<o.amount_refunded_minor AND r.undone=0) AND CASE o.state
+    WHEN 'refunded' THEN o.amount_refunded_minor>=o.amount_captured_minor
+    WHEN 'reversed' THEN public.rab_dispute_lost(o.disputes) AND NOT public.rab_dispute_unsettled(o.disputes) AND o.amount_refunded_minor+l.lost>=o.amount_captured_minor
     ELSE false END
   FROM public.rent_buddy_booking_payments o
-  CROSS JOIN LATERAL (SELECT coalesce(sum(coalesce(f.amount_minor,o.amount_captured_minor)),0) AS back FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id=o.id AND f.state='succeeded') r
+  CROSS JOIN LATERAL (SELECT coalesce(sum(coalesce(f.amount_minor,o.amount_captured_minor)) FILTER (WHERE f.state='succeeded'),0) AS back,
+    count(*) FILTER (WHERE f.state<>'succeeded') AS undone FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id=o.id) r
   CROSS JOIN LATERAL (SELECT coalesce(sum((x.value->'accepted'->>'amountMinor')::bigint),0) AS lost FROM jsonb_each(o.disputes) x
     WHERE x.value->'accepted'->>'state'='lost' AND x.value->'accepted'->>'currency'=o.currency) l
   WHERE o.id=p_payment),false) $returned$;
 
--- Does the replacement still hold? Finance's decision of today has to say the same, and the replaced payment has to be gone. When
--- a dispute is reopened Finance's old decision ends, and it does not come back by itself: Finance decides anew.
+-- Does the replacement still hold? Finance's decision of today has to say the same, and the replaced payment has to be gone,
+-- with every one that it had replaced before. When a dispute is reopened Finance's old decision ends, and it does not come
+-- back by itself: Finance decides anew.
 CREATE FUNCTION public.rab_replacement_stands(p_payment uuid) RETURNS boolean
  LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $stands$
- SELECT coalesce((SELECT public.rab_payment_returned(r.replaces_id) AND d.answer->>'outcome'='replacement' AND d.answer->>'decision' IS NOT NULL
+ WITH RECURSIVE before(id) AS (
+  SELECT replaces_id FROM public.rab_payment_replacements WHERE payment_id=p_payment
+  UNION SELECT r.replaces_id FROM before JOIN public.rab_payment_replacements r ON r.payment_id=before.id)
+ SELECT coalesce((SELECT NOT EXISTS (SELECT FROM before WHERE NOT public.rab_payment_returned(before.id)) AND d.answer->>'outcome'='replacement' AND d.answer->>'decision' IS NOT NULL
    AND (d.answer->>'replaces')::uuid=r.replaces_id
   FROM public.rab_payment_replacements r CROSS JOIN LATERAL (SELECT public.rab_finance_duplicate_decision(r.payment_id) AS answer) d WHERE r.payment_id=p_payment),false) $stands$;
 
--- The payment that pays for the booking itself: its original, or what Finance put in its place.
+-- Does a payment that was replaced count again? Its money is back with us, and Finance has decided `returned` for everything
+-- that had taken its place, and all of that is gone. The record of the replacement stays.
+CREATE FUNCTION public.rab_replacement_undone(p_replaced uuid) RETURNS boolean
+ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $undone$
+ WITH RECURSIVE later(id) AS (
+  SELECT payment_id FROM public.rab_payment_replacements WHERE replaces_id=p_replaced
+  UNION SELECT r.payment_id FROM later JOIN public.rab_payment_replacements r ON r.replaces_id=later.id)
+ SELECT EXISTS (SELECT FROM later) AND NOT public.rab_payment_returned(p_replaced)
+  AND NOT EXISTS (SELECT FROM later WHERE public.rab_finance_duplicate_decision(later.id)->>'outcome' IS DISTINCT FROM 'returned' OR NOT public.rab_payment_returned(later.id))
+  AND NOT EXISTS (SELECT FROM public.rent_buddy_booking_payments WHERE id=p_replaced AND capture_class='duplicate' AND NOT public.rab_replacement_stands(id)) $undone$;
+
+-- Why this captured payment cannot be put into a payout, or null. An integrity rule and not a decision to pay out: Finance's
+-- planner reads it to leave the payment out, and the guards below hold it.
+CREATE FUNCTION public.rab_payment_payout_refusal(p_payment uuid) RETURNS text
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $refusal$
+ SELECT CASE WHEN p.capture_class IN ('duplicate','unauthorized') AND NOT public.rab_replacement_stands(p.id) THEN 'duplicate_capture_unresolved'
+   WHEN EXISTS (SELECT FROM public.rab_payment_replacements WHERE replaces_id=p.id) AND NOT public.rab_replacement_undone(p.id) THEN 'payment_replaced' END
+ FROM public.rent_buddy_booking_payments p WHERE p.id=p_payment $refusal$;
+
+-- The payment that pays for the booking itself: its original, or the last one that Finance put in its place.
 CREATE FUNCTION public.rab_counted_payment(p_booking uuid) RETURNS uuid
  LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $counted$
  WITH RECURSIVE t(id,n) AS (
   SELECT id,0 FROM public.rent_buddy_booking_payments WHERE booking_id=p_booking AND capture_class='original'
-  UNION ALL SELECT r.payment_id,t.n+1 FROM t JOIN public.rab_payment_replacements r ON r.replaces_id=t.id)
+  UNION ALL SELECT r.payment_id,t.n+1 FROM t JOIN public.rab_payment_replacements r ON r.replaces_id=t.id WHERE NOT public.rab_replacement_undone(t.id))
  SELECT id FROM t ORDER BY n DESC LIMIT 1 $counted$;
 
 -- Why this revision cannot be charged now, or null. The caller holds the booking's row lock. `p_payment` is the attempt
@@ -146,12 +171,21 @@ BEGIN
  IF EXISTS (SELECT FROM public.rab_supplementary_charges x JOIN public.rent_buddy_booking_payments p ON p.supplementary_charge_id=x.id
    WHERE x.change_id=c.id AND p.capture_class='supplementary') THEN RETURN 'supplementary_charge_paid'; END IF;
  -- A second capture waits for Finance's decision, also when the provider says that all of it went back.
- IF EXISTS (SELECT FROM public.rent_buddy_booking_payments WHERE booking_id=p_booking AND id IS DISTINCT FROM p_payment
-   AND capture_class IN ('duplicate','unauthorized') AND public.rab_finance_duplicate_decision(id) IS NULL)
+ -- A replacement has to be on record and to hold, or to have been undone. In a chain the last one says it for all.
+ IF EXISTS (SELECT FROM public.rent_buddy_booking_payments x CROSS JOIN LATERAL (SELECT public.rab_finance_duplicate_decision(x.id)->>'outcome' AS outcome) d
+   WHERE x.booking_id=p_booking AND x.id IS DISTINCT FROM p_payment AND x.capture_class IN ('duplicate','unauthorized')
+   AND (d.outcome IS NULL OR d.outcome='replacement' AND NOT EXISTS (SELECT FROM public.rab_payment_replacements WHERE payment_id=x.id)))
   OR EXISTS (SELECT FROM public.rab_payment_replacements r JOIN public.rent_buddy_booking_payments x ON x.id=r.payment_id
-   WHERE x.booking_id=p_booking AND NOT public.rab_replacement_stands(r.payment_id)) THEN RETURN 'duplicate_capture_unresolved'; END IF;
+   WHERE x.booking_id=p_booking AND NOT EXISTS (SELECT FROM public.rab_payment_replacements n WHERE n.replaces_id=r.payment_id)
+   AND NOT public.rab_replacement_stands(r.payment_id)
+   AND NOT EXISTS (WITH RECURSIVE before(id) AS (SELECT r.replaces_id UNION SELECT q.replaces_id FROM before JOIN public.rab_payment_replacements q ON q.payment_id=before.id)
+     SELECT FROM before WHERE public.rab_replacement_undone(before.id))) THEN RETURN 'duplicate_capture_unresolved'; END IF;
+ -- What Finance decided to return has to have arrived as well.
+ IF EXISTS (SELECT FROM public.rent_buddy_booking_payments x WHERE x.booking_id=p_booking AND x.id IS DISTINCT FROM p_payment AND x.capture_class IN ('duplicate','unauthorized')
+   AND public.rab_finance_duplicate_decision(x.id)->>'outcome'='returned' AND NOT public.rab_payment_returned(x.id)) THEN RETURN 'refund_not_settled'; END IF;
  SELECT * INTO o FROM public.rent_buddy_booking_payments WHERE id=public.rab_counted_payment(p_booking);
- IF o.id IS NULL OR o.state NOT IN ('succeeded','partially_refunded') OR o.amount_captured_minor<>o.amount_minor THEN RETURN 'original_payment_not_settled'; END IF;
+ -- It may have gone back in full, after a lower price: what is to be paid now is Finance's to say.
+ IF o.id IS NULL OR o.state NOT IN ('succeeded','partially_refunded','refunded') OR o.amount_captured_minor<>o.amount_minor THEN RETURN 'original_payment_not_settled'; END IF;
  -- A coordinated booking (4232): its operation still stands, and it attested this traveller and the original amount. The
  -- traveller's own authorization is the approval of what comes on top.
  SELECT * INTO op FROM public.rab_owner_operations WHERE booking_id=p_booking AND state IN ('held','executing','confirmed') ORDER BY generation DESC,quote DESC LIMIT 1;
@@ -193,7 +227,11 @@ BEGIN
  SELECT p.id INTO mine FROM public.rent_buddy_booking_payments p JOIN public.rab_supplementary_charges x ON x.id=p.supplementary_charge_id
   WHERE x.change_id=p_change AND NOT p.provider_cancel_owed AND public.rab_attempt_may_still_be_taken(p) LIMIT 1;
  why:=public.rab_supplement_problem(p_booking,p_change,mine,NULL);
- IF why IS NOT NULL THEN RETURN jsonb_build_object('refused',why); END IF;
+ IF why IS NOT NULL THEN
+  -- Its open attempt must not be paid any more. Only while an answer is awaited does it stay, and wait too.
+  IF mine IS NOT NULL AND why NOT IN ('price_revision_under_review','finance_obligation_stale','earlier_payment_outcome_required') THEN PERFORM public.rab_end_supplement_attempt(mine); END IF;
+  RETURN jsonb_build_object('refused',why);
+ END IF;
  -- Does the newest authorization still say what holds now? Otherwise the traveller is asked again, once its attempt is over.
  IF s.id IS NOT NULL AND public.rab_supplement_problem(p_booking,p_change,mine,s.id) IS NOT NULL THEN
   IF mine IS NOT NULL THEN PERFORM public.rab_end_supplement_attempt(mine); RETURN jsonb_build_object('refused','earlier_payment_outcome_required'); END IF;
@@ -294,6 +332,9 @@ BEGIN
   IF OLD.capture_class IN ('supplementary','duplicate','unauthorized') AND (NEW.booking_id<>OLD.booking_id OR NEW.intent_ref IS DISTINCT FROM OLD.intent_ref
     OR NEW.amount_captured_minor<OLD.amount_captured_minor) THEN RAISE EXCEPTION 'capture_history_required'; END IF;
  END IF;
+ -- A clearance ends when the attempt is to be ended while the payer still has to act at their bank: nothing was under way.
+ -- One that the provider is already working on keeps it, and its outcome decides.
+ IF NEW.capture_class IS NULL AND NEW.provider_cancel_owed AND NEW.intent_state='requires_action' THEN NEW.capture_cleared_at:=NULL; END IF;
  IF NEW.capture_class IS NULL AND NEW.amount_captured_minor>0 THEN
   NEW.capture_recorded_at:=clock_timestamp();
   -- No lock on the booking: the writer holds this payment already, and everybody else takes the booking first. When two
@@ -315,14 +356,26 @@ BEGIN
  END IF;
  -- Whether it is paid out is Finance's to decide. Here: never a second capture without a recorded replacement, and never
  -- the payment that was replaced. The first payment has to be gone still: a refund can fail and a lost dispute be reopened.
- IF NEW.payout_id IS NOT NULL AND (TG_OP='INSERT' OR NEW.payout_id IS DISTINCT FROM OLD.payout_id) AND (
-   NEW.capture_class IN ('duplicate','unauthorized') AND NOT public.rab_replacement_stands(NEW.id)
-   OR EXISTS (SELECT FROM public.rab_payment_replacements WHERE replaces_id=NEW.id))
+ -- A payout that has left is a fact: recording which payments it paid (4394, rab_reconcile_payout) is never refused.
+ IF NEW.payout_id IS NOT NULL AND (TG_OP='INSERT' OR NEW.payout_id IS DISTINCT FROM OLD.payout_id)
+   AND (public.rab_payment_payout_refusal(NEW.id) IS NOT NULL OR TG_OP='INSERT' AND NEW.capture_class IN ('duplicate','unauthorized'))
+   AND NOT EXISTS (SELECT FROM public.rent_buddy_monthly_payouts WHERE id=NEW.payout_id AND state IN ('requested','pending','in_transit','paid'))
  THEN RAISE EXCEPTION 'duplicate_capture_reconciliation_required'; END IF;
  RETURN NEW;
 END $classify$;
 CREATE TRIGGER zz_rab_classify_capture BEFORE INSERT OR UPDATE OR DELETE ON public.rent_buddy_booking_payments
  FOR EACH ROW EXECUTE FUNCTION public.rab_classify_capture();
+
+-- A payout can have been planned before one of its payments was held. Asked again directly before it is sent.
+CREATE FUNCTION public.rab_payout_capture_guard() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $dispatch$
+BEGIN
+ IF EXISTS (SELECT FROM public.rent_buddy_booking_payments p WHERE (p.payout_id=NEW.id OR p.id=ANY(NEW.booking_payment_ids)) AND public.rab_payment_payout_refusal(p.id) IS NOT NULL)
+ THEN RAISE EXCEPTION 'duplicate_capture_reconciliation_required'; END IF;
+ RETURN NEW;
+END $dispatch$;
+CREATE TRIGGER rab_payout_capture_guard BEFORE UPDATE ON public.rent_buddy_monthly_payouts
+ FOR EACH ROW WHEN (NEW.failure_code='no_answer_recorded' AND OLD.failure_code IS DISTINCT FROM NEW.failure_code) EXECUTE FUNCTION public.rab_payout_capture_guard();
 
 -- Only rab_clear_supplement_capture clears an attempt. This one runs as the caller, so that it sees who writes.
 CREATE FUNCTION public.rab_clearance_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
@@ -376,6 +429,7 @@ BEGIN
    OR o.service_minor<>p.service_minor OR o.recipient_party_id<>p.recipient_party_id OR o.supplementary_charge_id IS DISTINCT FROM p.supplementary_charge_id
    OR NOT (o.capture_class IN ('original','supplementary') OR EXISTS (SELECT FROM public.rab_payment_replacements WHERE payment_id=o.id))
  THEN RETURN jsonb_build_object('refused','replacement_does_not_match'); END IF;
+ IF EXISTS (SELECT FROM public.rab_payment_replacements WHERE replaces_id=o.id) THEN RETURN jsonb_build_object('refused','replacement_already_recorded'); END IF;
  IF p.state<>'succeeded' OR p.amount_captured_minor<>p.amount_minor OR p.amount_refunded_minor<>0 THEN RETURN jsonb_build_object('refused','replacement_not_whole'); END IF;
  IF o.payout_id IS NOT NULL OR NOT public.rab_payment_returned(o.id) THEN RETURN jsonb_build_object('refused','replaced_payment_not_returned'); END IF;
  INSERT INTO public.rab_payment_replacements(payment_id,replaces_id,decision_id) VALUES (p.id,o.id,(d->>'decision')::uuid);
@@ -402,7 +456,7 @@ CREATE VIEW public.rab_payment_classes WITH (security_invoker=true) AS
   EXISTS (SELECT FROM public.rab_material_changes m JOIN public.rab_material_changes own ON own.id=s.change_id WHERE m.booking_id=p.booking_id
     AND m.seq>own.seq AND m.outcome IN ('accepted','applied') AND m.revised_minor<>m.original_minor AND m.decided_at<=p.capture_recorded_at) AS revision_superseded_at_capture,
   r.replaces_id,r.decision_id AS replacement_decision_id,(SELECT x.payment_id FROM public.rab_payment_replacements x WHERE x.replaces_id=p.id) AS replaced_by_id,
-  p.provider,p.intent_ref,p.intent_state,p.state,p.currency,p.service_minor,p.amount_minor,p.amount_captured_minor,p.amount_refunded_minor,p.payout_id,
+  p.provider,p.intent_ref,p.intent_state,p.state,p.currency,p.service_minor,p.amount_minor,p.amount_captured_minor,p.amount_refunded_minor,p.payout_id,public.rab_payment_payout_refusal(p.id) AS payout_refusal,
   (SELECT coalesce(jsonb_agg(jsonb_build_object('refund',f.id,'ref',f.refund_ref,'state',f.state,'minor',f.amount_minor) ORDER BY f.created_at,f.id),'[]')
    FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id=p.id) AS refunds
  FROM public.rent_buddy_booking_payments p LEFT JOIN public.rab_supplementary_charges s ON s.id=p.supplementary_charge_id
@@ -411,10 +465,10 @@ CREATE VIEW public.rab_payment_classes WITH (security_invoker=true) AS
 REVOKE ALL ON public.rab_payment_classes FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON public.rab_payment_classes TO service_role;
 
-REVOKE ALL ON FUNCTION public.rab_payment_was_captured(bigint,text),public.rab_counted_payment(uuid),public.rab_payment_returned(uuid),public.rab_replacement_stands(uuid),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),
+REVOKE ALL ON FUNCTION public.rab_payment_was_captured(bigint,text),public.rab_counted_payment(uuid),public.rab_payment_returned(uuid),public.rab_replacement_stands(uuid),public.rab_replacement_undone(uuid),public.rab_payment_payout_refusal(uuid),public.rab_payout_capture_guard(),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),
  public.rab_supplement_due(uuid,uuid,uuid),public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_clear_supplement_capture(uuid,uuid),
  public.rab_record_replacement(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts(),public.rab_clearance_guard(),public.rab_supplement_fixed(),
  public.rab_one_open_attempt() FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.rab_counted_payment(uuid),public.rab_supplement_due(uuid,uuid,uuid),
+GRANT EXECUTE ON FUNCTION public.rab_counted_payment(uuid),public.rab_payment_payout_refusal(uuid),public.rab_supplement_due(uuid,uuid,uuid),
  public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_clear_supplement_capture(uuid,uuid),public.rab_record_replacement(uuid) TO service_role;
 COMMIT;
