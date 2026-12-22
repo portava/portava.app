@@ -67,4 +67,10 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.record_verified_booking_commission(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.record_verified_booking_commission(jsonb) TO service_role;
+-- Clear only this receipt in the same transaction so a later replay can reinstall it.
+DO $$ BEGIN
+  IF to_regclass('public.schema_migration_ledger') IS NOT NULL THEN
+    DELETE FROM public.schema_migration_ledger WHERE filename='4407_retire_trial_commission_writer.sql';
+  END IF;
+END $$;
 COMMIT;

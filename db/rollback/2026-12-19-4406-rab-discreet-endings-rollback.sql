@@ -162,4 +162,10 @@ DROP FUNCTION IF EXISTS public.rab_show_followup();
 DROP FUNCTION IF EXISTS public.rab_case_is_visible(uuid);
 DROP TABLE IF EXISTS public.rab_ending_notices;
 DROP TABLE IF EXISTS public.rab_internal_holds;
+-- Clear only this receipt in the same transaction so a later replay can reinstall it.
+DO $$ BEGIN
+  IF to_regclass('public.schema_migration_ledger') IS NOT NULL THEN
+    DELETE FROM public.schema_migration_ledger WHERE filename='4406_rab_discreet_endings.sql';
+  END IF;
+END $$;
 COMMIT;

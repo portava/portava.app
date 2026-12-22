@@ -60,7 +60,10 @@ test("4408 requires a recorded view for both referral surfaces and preserves the
     await db.exec("UPDATE trails SET review_state='rejected'");
     assert.deepEqual(await ids(), both.slice(0,1));
     await db.exec("UPDATE rank_events SET first_visible_at=NULL");
+    await db.exec(`CREATE TABLE public.schema_migration_ledger(filename text PRIMARY KEY);
+      INSERT INTO public.schema_migration_ledger VALUES ('4408_referral_requires_observed_view.sql'), ('keep.sql');`);
     await db.exec(rollback);
+    assert.deepEqual((await db.query("SELECT filename FROM public.schema_migration_ledger")).rows, [{filename:"keep.sql"}]);
     assert.deepEqual(await ids(), both.slice(0,1));
     await db.exec(migration);
     assert.deepEqual(await ids(), []);

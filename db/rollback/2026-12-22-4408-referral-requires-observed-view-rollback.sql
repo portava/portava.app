@@ -40,4 +40,10 @@ WHERE a.revoked_at IS NULL AND a.approved_at<=statement_timestamp() AND a.expire
         AND EXISTS(SELECT FROM public.trails tr WHERE tr.id=a.trail_id AND tr.lifecycle_status='active' AND tr.review_state='approved')));
 REVOKE ALL ON public.discovery_qualified_referral_sources FROM PUBLIC,anon,authenticated,service_role;
 
+-- Clear only this receipt in the same transaction so a later replay can reinstall it.
+DO $$ BEGIN
+  IF to_regclass('public.schema_migration_ledger') IS NOT NULL THEN
+    DELETE FROM public.schema_migration_ledger WHERE filename='4408_referral_requires_observed_view.sql';
+  END IF;
+END $$;
 COMMIT;

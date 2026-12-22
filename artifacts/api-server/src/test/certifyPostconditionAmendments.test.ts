@@ -725,3 +725,20 @@ it("asks for the four server limits of owner decision D1 after every apply, and 
   assert.ok(asked > certify.indexOf("// ── STAGE 3") && asked < stage4, "asked in stage 3");
   assert.match(certify.slice(asked, stage4), /if \(!record\(STAGES\[2\] \+ " \(server limits\)", limits\)\) \{\s+return finish\(results, failedStage\);/);
 });
+
+describe("rehearsal rollback receipts", () => {
+  const dir = resolve(HERE, "../../../../db/rollback");
+  for (const number of ["4406", "4407", "4408", "4412"]) {
+    it(`removes only the ${number} receipt before committing the rollback`, () => {
+      const files = ORDER.filter(name => name.startsWith(number + "_"));
+      const scripts = readdirSync(dir).filter(name => name.includes(`-${number}-`) && name.endsWith("-rollback.sql"));
+      assert.equal(files.length, 1);
+      assert.equal(scripts.length, 1);
+      const text = readFileSync(join(dir, scripts[0]!), "utf8");
+      const deletes = text.match(/DELETE FROM public\.schema_migration_ledger[^;]*;/gi);
+      assert.deepEqual(deletes, [`DELETE FROM public.schema_migration_ledger WHERE filename='${files[0]}';`]);
+      const offset = text.indexOf(deletes![0]!);
+      assert.ok(text.indexOf("BEGIN;") >= 0 && text.indexOf("BEGIN;") < offset && offset < text.indexOf("COMMIT;"));
+    });
+  }
+});

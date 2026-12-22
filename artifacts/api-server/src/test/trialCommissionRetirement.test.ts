@@ -44,7 +44,10 @@ test("4407 retires only the unused 4079 writer after proving the trial is empty 
     const rollback = await readFile(new URL("../../../../db/rollback/2026-12-22-4407-retire-trial-commission-writer-rollback.sql", import.meta.url), "utf8");
     assert.ok(rollback.includes(writer.trim()));
     await db.exec("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;");
+    await db.exec(`CREATE TABLE public.schema_migration_ledger(filename text PRIMARY KEY);
+      INSERT INTO public.schema_migration_ledger VALUES ('4407_retire_trial_commission_writer.sql'), ('keep.sql');`);
     await db.exec(rollback);
+    assert.deepEqual((await db.query("SELECT filename FROM public.schema_migration_ledger")).rows, [{filename:"keep.sql"}]);
     assert.deepEqual(await exists(), [{present:true}]);
     const grants = await db.query("SELECT has_function_privilege('anon',oid,'EXECUTE') AS anon, has_function_privilege('authenticated',oid,'EXECUTE') AS signed, has_function_privilege('service_role',oid,'EXECUTE') AS service FROM pg_proc WHERE oid=to_regprocedure('public.record_verified_booking_commission(jsonb)')");
     assert.deepEqual(grants.rows, [{anon:false, signed:false, service:true}]);
