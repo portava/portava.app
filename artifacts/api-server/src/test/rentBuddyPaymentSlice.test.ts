@@ -2337,6 +2337,52 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     assert.equal([...w.store.payments.values()].filter((p) => p.payoutId === payoutId).length, 1);
   });
 
+  // The test above never gets to its third answer, because a worker asks once. In these the conflict is the first answer.
+  it("the provider had this payout's key for another request: it may have left, so it stays open, keeps its charges and is not asked for again", async () => {
+    const payoutId = await plannedPayout(), plan = structuredClone(w.store.payouts.get(payoutId)!);
+    const older = { idempotencyKey: plan.idempotencyKey, kind: "payout" as const, recipientRef: plan.recipientRef, amount: { amountMinor: plan.amountMinor - 1, currency: plan.currency }, reference: { kind: "rab_monthly_payout" as const, id: payoutId } };
+    assert.equal((await w.deps.provider.requestPayout(older)).status, "ok", "an older server had another amount");
+    const balances = w.fake.control.balances(), seen = answering((real) => real());
+    for (let run = 0; run < 2; run++) {
+      assert.deepEqual(await runOnce(payoutId), { payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" });
+      assert.deepEqual([w.store.payouts.get(payoutId)!.state, w.store.payouts.get(payoutId)!.failureCode, [...w.store.payments.values()].filter((p) => p.payoutId === payoutId).length], ["planned", "no_answer_recorded", 1]);
+      hoursPass(30);
+    }
+    assert.deepEqual([seen.requests, w.fake.control.balances()], [1, balances]);
+  });
+
+  it("the provider had this refund's key for another request: it may have been made, so it stays open and no other refund is recorded", async () => {
+    await finalisedPayment();
+    const { provider } = w.deps;
+    let asked = 0;
+    w.deps = { ...w.deps, provider: { ...provider, refundPayment: async (request) => {
+      if (++asked === 1) assert.equal((await provider.refundPayment({ ...request, amountMinor: 1099 })).status, "ok", "an older server had another amount");
+      return provider.refundPayment(request);
+    } } };
+    const first = await part();
+    assert.deepEqual([first.httpStatus, first.body["reason"], first.body["unresolved"], recorded()], [422, "idempotency_conflict", "refund_outcome_unknown", [["pending", false]]]);
+    pastLease(w);
+    const again = await part();
+    assert.deepEqual([again.httpStatus, again.body["unresolved"], recorded()], [422, "refund_outcome_unknown", [["pending", false]]]);
+  });
+
+  it("another total of the fee was asked for a moment ago: the provider's event about the refund is sent again until the fee is back", async () => {
+    seedBooking(w);
+    const paymentId = await paidBooking(w);
+    w.store.payments.set(paymentId, { ...w.store.payments.get(paymentId)!, refundAllocation: { taxCreditMinor: 280, commissionCreditMinor: 280 } });
+    const { provider } = w.deps;
+    let conflicts = 2;
+    w.deps = { ...w.deps, provider: { ...provider, returnPlatformFee: async (request) => conflicts-- > 0
+      ? { status: "failed" as const, provider: provider.id, reason: "idempotency_conflict" as const, retriable: false, detail: "scripted" } : provider.returnPlatformFee(request) } };
+    const r = await settleReviewedSegment(w.deps, { bookingId: BOOKING, adminUserId: ADMIN }, { state: "refund_due", refundDueMinor: 3080 });
+    assert.deepEqual([r?.httpStatus, r?.body["platformFeeReturn"]], [202, "pending"]);
+    const [event, ...more] = w.fake.control.webhooks.deliver().filter((d) => /refund/.test(String(d.rawBody)));
+    assert.ok(event);
+    assert.equal((await processPaymentWebhook(w.deps, event)).httpStatus, 503, "not done: the provider sends it again");
+    for (const d of [event, ...more]) assert.equal((await processPaymentWebhook(w.deps, d)).httpStatus, 200);
+    assert.equal(w.store.payments.get(paymentId)!.platformFeeRefundedMinor, 560);
+  });
+
   // ── Two plans at once ─────────────────────────────────────────────────────
   const POLICY = { minimumByCurrency: { USD: 100 } };
   /** A second charge of the same Buddy, paid like the first. */
