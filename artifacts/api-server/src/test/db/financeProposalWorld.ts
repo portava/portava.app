@@ -44,7 +44,8 @@ export const raised = async (p: Promise<unknown>): Promise<string> => p.then(() 
 
 export async function financeProposalWorld(proposals: readonly string[]) {
   const w = await paidChangeWorld({ payoutsOff: true });
-  for (const sql of proposals) await w.db.query(sql);
+  // One that does not install leaves an open connection behind, and the run would wait for it for ever.
+  try { for (const sql of proposals) await w.db.query(sql); } catch (e) { await w.db.query("ROLLBACK"); await w.close(); throw e; }
   await w.db.query("INSERT INTO public.feature_flags(flag,enabled) VALUES('rent_buddy_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
   const pool = new pg.Pool({ connectionString: currentDatabaseUrl(), max: 12 });
   const last = (r: pg.QueryResult | pg.QueryResult[]) => (Array.isArray(r) ? r.at(-1)! : r);
@@ -99,6 +100,13 @@ export async function financeProposalWorld(proposals: readonly string[]) {
     const recipient = String(onboarded.body["recipientRef"]);
     sim.control.verifyAccount(recipient);
     await deliver(by);
+    return booked({ user, recipient, buddy }, by);
+  }
+  /** One more confirmed booking of this Buddy, paid by Ana as well. */
+  async function another(b: Earned, by = deps): Promise<Earned> {
+    return booked({ user: b.user, recipient: b.recipient, buddy: await w.one<string>("SELECT buddy_id FROM public.rent_buddy_bookings WHERE id=$1", [b.booking]) }, by);
+  }
+  async function booked({ user, recipient, buddy }: { user: string; recipient: string; buddy: string }, by: PaymentSliceDeps): Promise<Earned> {
     const booking = await w.one<string>(`INSERT INTO public.rent_buddy_bookings(buddy_id,traveler_id,trip_id,city,country_code,category,booking_date,start_time,duration_h,total_usd,deposit_usd,status,payment_mode)
       VALUES($1,$2,$3,'Lisbon','US','synthetic-service',(now()+interval '2 days')::date,'10:00',2,40,40,'confirmed','full_in_app') RETURNING id`, [buddy, w.id.ana, w.trip]);
     const as = { bookingId: booking, actorUserId: w.id.ana };
@@ -166,7 +174,7 @@ export async function financeProposalWorld(proposals: readonly string[]) {
   const payable = async (b: Earned) => Number(await w.one("SELECT coalesce(sum(e.amount_minor),0) FROM public.payment_ledger_entries e JOIN public.payment_accounts a ON a.id=e.account_id JOIN public.payment_parties p ON p.id=a.owner_id WHERE a.account_type='user_payable' AND p.profile_id=$1", [b.user]));
 
   return {
-    w, sim, bridge, deps, withChanges, fin, fin2, deliver, paid, completed, attempt, again, refund, refunded, disputed, planning, payoutOf, send, payoutRow, payable, trouble,
+    w, sim, bridge, deps, withChanges, fin, fin2, deliver, paid, another, completed, attempt, again, refund, refunded, disputed, planning, payoutOf, send, payoutRow, payable, trouble,
     /** What leaves for Stripe from here on goes through this. Null: straight to the simulator. */
     through: (t: StripeTransport | null) => { transport = t ?? sim.transport; },
     /** After every test: each request to Stripe was well formed, and the database bridge knew every query. */

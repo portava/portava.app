@@ -17,7 +17,7 @@ BEGIN
   RAISE EXCEPTION 'second_payment_undecided' USING HINT='A booking that was paid twice waits for Finance.'; END IF;
 END $check$;
 
--- 4393's function, without the case that was put before the others.
+-- 4393's functions, without what was put into them.
 DO $rescue$
 DECLARE was text:=pg_get_functiondef('public.rab_rescue_finance_state(public.rent_buddy_bookings)'::regprocedure); ours text:='WHEN public.rab_second_payment_waits(b.id) THEN ''payment_review'' ';
 BEGIN
@@ -26,14 +26,20 @@ BEGIN
 END $rescue$;
 DO $write_off$
 DECLARE was text:=pg_get_functiondef('public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)'::regprocedure);
- ours text:=' IF public.rab_debt_is_repaid(p_payment) THEN RETURN jsonb_build_object(''refused'',''payment_replaced'')||before_; END IF;'||chr(10);
+ ours text:=' IF p_amount>short.short_minor-public.rab_debt_is_repaid(p_payment) THEN RETURN jsonb_build_object(''refused'',''payment_replaced'')||before_; END IF;'||chr(10);
 BEGIN
  IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 THEN RAISE EXCEPTION 'rab_write_off_debt is not the one of rabDuplicateDecisionsProposal'; END IF;
  EXECUTE replace(was,ours,'');
 END $write_off$;
+DO $position$
+DECLARE was text:=pg_get_functiondef('public.rab_charge_position(public.rent_buddy_booking_payments)'::regprocedure); ours text:=' OR public.rab_credit_waits(p)';
+BEGIN
+ IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 THEN RAISE EXCEPTION 'rab_charge_position is not the one of rabDuplicateDecisionsProposal'; END IF;
+ EXECUTE replace(was,ours,'');
+END $position$;
 DROP TRIGGER rab_second_payment_payout_guard ON public.rent_buddy_monthly_payouts;
 DROP TRIGGER zz_rab_second_payment_replacement_guard ON public.rent_buddy_bookings;
-DROP FUNCTION public.rab_debt_is_repaid(uuid),public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard(),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),public.rab_replacement_refused(uuid),
+DROP FUNCTION public.rab_debt_is_repaid(uuid),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard(),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),public.rab_replacement_refused(uuid),
  public.rab_second_payment_waits(uuid),public.rab_payment_slot(public.rent_buddy_booking_payments),public.rab_finance_duplicate_decision(uuid),public.rab_duplicate_standing(uuid),
  public.rab_duplicate_returned(uuid),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_refund_waits(public.rent_buddy_booking_payments);
 -- 4393's record again, with the five kinds it had.
