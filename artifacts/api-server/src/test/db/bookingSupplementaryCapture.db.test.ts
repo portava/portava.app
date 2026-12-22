@@ -1007,10 +1007,13 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     const up = await c.accepted(b, 5000);
     await c.finance(b, up, 1000);
     assert.equal((await c.start(worker, b, up, 1000))["httpStatus"], 201);
+    // Opening the supplementary attempt adds a row with no money captured.
+    const before = await c.taken(b);
+    assert.deepEqual(before, [4400, 0]);
     await c.finance(b, up, 0);
     assert.equal(await w.one("SELECT public.rab_material_change_start_block($1)", [b.booking]), "payment_unresolved");
     assert.equal(await c.raised("UPDATE public.rent_buddy_bookings SET status='in_progress' WHERE id=$1", [b.booking]), "booking_start_blocked");
-    assert.deepEqual(await c.taken(b), [4400]);
+    assert.deepEqual(await c.taken(b), before);
   });
 
   const payoutOf = (id: string) => c.asService(`UPDATE ${PAYMENTS} SET payout_id=gen_random_uuid() WHERE id=$1`, [id]);
