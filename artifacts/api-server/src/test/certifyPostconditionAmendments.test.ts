@@ -654,7 +654,8 @@ describe("the Trail payment checks after 4395", () => {
     const boundaryText = current.blocks.find(b => b.line === 419)!.text;
     for (const signature of helpers) assert.equal(boundaryText.split(signature).length - 1, 2, signature);
     assert.equal(before.reasserted.length, 1, "a database without 4395 keeps the reviewed helpers of the files it has");
-    assert.equal(before.blocks.find(b => b.line === 419)!.text.match(helpers), null);
+    const earlierText = before.blocks.find(b => b.line === 419)!.text;
+    for (const signature of helpers) assert.equal(earlierText.includes(signature), false, signature);
     assert.equal(plan([boundary], ORDER, edited(later)).reasserted.length, 0, "an unreviewed 4395 exempts nothing");
   });
 
