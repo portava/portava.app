@@ -6,8 +6,8 @@
  * it touches, BEFORE any money moves. An adjustment is the obligation. A refund that fails, or a server that stops, leaves
  * it standing, and whoever comes next carries it out under the same key (changeRefunds.ts).
  *
- * Nothing binds this port to a database yet: its tables need a migration that Codex numbers. Without it no booking has
- * changes, and everything that asks here behaves as it did before.
+ * changeStore.ts reads and writes it. No server is given that yet: its tables need a migration that Codex numbers. Without
+ * it no booking has changes, and everything that asks here behaves as it did before.
  */
 import { planCancellation, planPriceChanges, readInstructions, type Checked, supplementsOf, walkPrices, waitsByItself, priceRefundKey, type AdjustmentInstruction, type AdjustmentPart, type ChangeInput, type DeliveredPay, type DeliveryDecision, type HeldReason, type Outstanding, type SupplementLink } from "./changeAccounting.js";
 import type { PaymentSliceDeps } from "./deps.js";
@@ -99,9 +99,9 @@ export const adjustmentMade = (a: Pick<AdjustmentRecord, "request">, refunds: re
 /** Where the money of a changed booking stands. Every amount is in exactly one place. A charge that Finance settled is in none: its money is gone. */
 export interface BookingMoney {
   readonly capturedMinor: number;
-  /** Gone back, and booked. */
+  /** Gone back for good: booked, and the provider said that it succeeded. */
   readonly refundedMinor: number;
-  /** Asked of the provider and not booked yet. It must not be sent again. */
+  /** Asked of the provider, and not booked or not confirmed yet. It must not be sent again. */
   readonly refundOnItsWayMinor: number;
   /** Goes back for an agreed change, and no refund that stands has asked for it. */
   readonly refundOwedMinor: number;
@@ -129,9 +129,11 @@ export async function bookingMoney(deps: Pick<PaymentSliceDeps, "tax">, view: Ch
   let capturedMinor = 0, refundedMinor = 0, refundOnItsWayMinor = 0, refundOwedMinor = 0;
   for (const c of view.charges.filter((x) => !view.settled.includes(x.id))) {
     const standing = view.refunds.filter((r) => r.bookingPaymentId === c.id && (r.state === "requested" || r.state === "pending" || r.state === "succeeded"));
-    const asked = standing.some((r) => r.amountMinor === null) ? c.amountCapturedMinor : standing.reduce((n, r) => n + r.amountMinor!, 0), onItsWay = Math.max(0, asked - c.amountRefundedMinor);
-    capturedMinor += c.amountCapturedMinor; refundedMinor += c.amountRefundedMinor; refundOnItsWayMinor += onItsWay;
-    if (cancelled.value) refundOwedMinor += cancelled.value.disputed.includes(c.id) ? 0 : Math.max(0, c.amountCapturedMinor - c.amountRefundedMinor - onItsWay);
+    const sum = (list: readonly RefundRecord[]) => (list.some((r) => r.amountMinor === null) ? c.amountCapturedMinor : list.reduce((n, r) => n + r.amountMinor!, 0));
+    // Stripe counts a refund as refunded from the moment it is made. Until it has succeeded, the money is on its way all the same.
+    const gone = Math.max(c.amountRefundedMinor, sum(standing)), onItsWay = Math.min(gone, Math.max(gone - c.amountRefundedMinor, sum(standing.filter((r) => r.state !== "succeeded"))));
+    capturedMinor += c.amountCapturedMinor; refundedMinor += gone - onItsWay; refundOnItsWayMinor += onItsWay;
+    if (cancelled.value) refundOwedMinor += cancelled.value.disputed.includes(c.id) ? 0 : Math.max(0, c.amountCapturedMinor - gone);
     const parts = plan?.value?.parts.filter((p) => p.paymentId === c.id) ?? [];
     refundOwedMinor += parts.filter((p) => !standing.some((r) => attemptOf(r.idempotencyKey).request === priceRefundKey(c.id, p.changeId))).reduce((n, p) => n + p.refundMinor, 0);
   }

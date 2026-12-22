@@ -566,6 +566,20 @@ describe("where the money stands: taken, given back, on its way back, still to g
     assert.deepEqual([await money(), await chargeWaits()], [[4900, 0, 0, 1100, 500], "refund_not_settled"], "it failed at the bank after all");
   });
 
+  it("Stripe counts a refund as refunded from the moment it is made: until it has succeeded, the money is on its way and nothing is charged", async () => {
+    await paid();
+    agree(4000, 3000); agree(3000, 3500);
+    const { provider } = deps;
+    deps = { ...deps, provider: { ...provider, refundPayment: async (r) => { const got = await provider.refundPayment(r); return got.status === "ok" ? { ...got, value: { ...got.value, state: "pending" as const } } : got; } } };
+    await settle();
+    const [p] = [...store.payments.values()];
+    store.payments.set(p!.id, { ...p!, amountRefundedMinor: 1100 });
+    assert.deepEqual([await money(), await chargeWaits()], [[4900, 0, 1100, 0, 500], "refund_not_settled"]);
+    const [r] = [...store.refunds.values()];
+    store.refunds.set(r!.id, { ...r!, state: "succeeded" });
+    assert.deepEqual([await money(), await chargeWaits()], [[4900, 1100, 0, 0, 500], null]);
+  });
+
   it("a price that was agreed before the booking was paid is what it was paid at: nothing goes back, nothing is outstanding, and the next change counts from it", async () => {
     for (const to of [3000, 5000]) {
       world();

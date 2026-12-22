@@ -66,6 +66,8 @@ export interface AdjustmentInstruction {
 export interface SupplementLink {
   readonly paymentId: string;
   readonly changeId: string;
+  /** When the traveller agreed to this charge, by the clock that dates the changes. A payment's own date is another server's. */
+  readonly agreedAt?: string;
 }
 
 /** Finance's decision on what was delivered, with what it rests on. */
@@ -236,7 +238,7 @@ interface Followed extends PriceWalk {
 
 /** Go through the changes and the further charges in the order in which they came, from the first charge on. */
 function follow(first: ChargeForChange, startMinor: number, all: readonly AdjustmentInstruction[], extras: readonly ChargeForChange[], links: readonly SupplementLink[]): Followed {
-  const at = (c: ChargeForChange) => Date.parse(c.createdAt), supplements = new Map<string, AdjustmentInstruction | null>();
+  const at = (c: ChargeForChange) => Date.parse(links.find((l) => l.paymentId === c.id)?.agreedAt ?? c.createdAt), supplements = new Map<string, AdjustmentInstruction | null>();
   let priceMinor = startMinor, agreedMinor = startMinor, last: AdjustmentInstruction | null = null, broken: Held | null = null;
   const bands: Band[] = [{ charge: first, lowMinor: 0, topMinor: startMinor }], cuts: Cut[] = [];
 

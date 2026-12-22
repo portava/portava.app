@@ -127,10 +127,10 @@ const KEY_KEPT_MS = 23 * 3_600_000;
 
 /**
  * Why the database did not let this run write its mark (4394). Nothing was marked and nothing is sent: the owner has not
- * enabled payouts, an earlier payout of this Buddy is closed without proof, this server's clock runs behind, or the journal
- * owes this Buddy less than the payout.
+ * enabled payouts, an earlier payout of this Buddy is closed without proof, this server's clock runs behind, the journal
+ * owes this Buddy less than the payout, or one of its bookings was paid twice and Finance has not decided about it.
  */
-const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout"]);
+const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout", "second_payment_undecided", "duplicate_capture_reconciliation_required"]);
 
 /**
  * The refusals that the provider keeps under the key: it looked at the request and turned it down. rab_payout_api_guard

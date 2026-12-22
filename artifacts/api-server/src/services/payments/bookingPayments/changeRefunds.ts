@@ -15,6 +15,7 @@
 import { randomUUID } from "node:crypto";
 import { logger } from "../../../lib/logger.js";
 import { notYetRecorded, planCancellation, planPriceChanges, priceRefundKey, priceRefundRequest, type AdjustmentPart } from "./changeAccounting.js";
+import { workOutObligation } from "./changeObligation.js";
 import { adjustmentMade, readChanges, waitsByItself, type AdjustmentRecord, type ChangeView, type CompensationRecord } from "./changeRecords.js";
 import type { PaymentSliceDeps, SliceOutcome } from "./deps.js";
 import { requestBookingRefund } from "./refunds.js";
@@ -123,7 +124,11 @@ export async function settleChangedBookings(
       if (!done.has(bookingId)) {
         if (done.size >= BOOKINGS_A_SWEEP || Date.now() >= until) return done.size;
         done.add(bookingId);
-        try { const found = await settleBookingChanges(deps, bookingId); if (found.state === "held") await toFinance(bookingId, found); }
+        try {
+          const found = await settleBookingChanges(deps, bookingId);
+          if (deps.obligations) await workOutObligation(deps, bookingId);
+          if (found.state === "held") await toFinance(bookingId, found);
+        }
         catch (err) { logger.warn({ err, bookingId }, "the changes of a booking await the next try"); }
       }
       stoppedAt = bookingId;

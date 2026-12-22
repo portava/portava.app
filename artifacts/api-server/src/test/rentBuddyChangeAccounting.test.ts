@@ -225,6 +225,11 @@ describe("a further charge", () => {
     // Made after the price was lowered, 10 is more than was outstanding. Made before anybody agreed to 50, it was for nothing.
     assert.equal(why(await plan([c, { ...ten, createdAt: at(4) }], list(4500), links)), "unexplained_charge");
     assert.equal(why(await plan([c, { ...ten, createdAt: at(1) }], [up], links)), "unexplained_charge");
+    // The server that made it has a clock that is slow or fast. When the traveller agreed to it is dated like the changes are.
+    for (const createdAt of [at(1), at(4)]) {
+      const p = await plan([c, { ...ten, createdAt }], list(4500), [{ ...links[0]!, agreedAt: up.decidedAt }]);
+      assert.deepEqual(p.ok && p.value?.parts.map((x) => [x.paymentId, x.serviceMinor]), [["ten", 500]], createdAt);
+    }
   });
 
   it("the price was lowered before the increase was paid: 5 are owed up to that lower price, and only a charge tied to it is explained", async () => {

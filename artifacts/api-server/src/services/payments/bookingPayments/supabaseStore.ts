@@ -380,7 +380,7 @@ export function buddyRecipientReader(sc: any): Pick<BookingPaymentStore, "partyF
 }
 
 /** Refusals of the database that the caller answers by name. All but the first are 4394's, for a payout about to be sent. */
-const NAMED_REFUSALS: ReadonlySet<string | undefined> = new Set(["fresh_payer_approval_required", "payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout"]);
+const NAMED_REFUSALS: ReadonlySet<string | undefined> = new Set(["fresh_payer_approval_required", "payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout", "second_payment_undecided", "duplicate_capture_reconciliation_required"]);
 
 /** Build the store over a service-role client. */
 export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
