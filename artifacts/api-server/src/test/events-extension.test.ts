@@ -838,6 +838,42 @@ describe("POST /api/events/:id/close-rsvps and /reopen-rsvps", () => {
     assert.ok(body.ok);
   });
 
+  for (const [action, before] of [["close-rsvps", false], ["reopen-rsvps", true]] as const) {
+    for (const [what, answer, status] of [
+      ["a refused write", { data: null, error: { code: "55P03", message: "lock timeout" } }, 503],
+      ["an event removed during the write", { data: [], error: null }, 409],
+    ] as const) {
+      it(`${action} reports ${what} and records no activity`, async () => {
+        const event = makeEvent({ id: ID.ev1, state: "open", host_id: ID.host1, rsvp_closed: before });
+        const activity: any[] = [];
+        const client = makeFakeClient({
+          events: { rows: [event] },
+          event_roles: { rows: [{ event_id: ID.ev1, user_id: ID.host1, role: "host" }] },
+          event_activity_log: { rows: activity },
+        });
+        const from = client.from.bind(client);
+        client.from = (table: string) => {
+          const query = from(table);
+          if (table === "events") query.update = () => {
+            const refused: any = { eq: () => refused, select: () => refused, then: (ok: any, no: any) => Promise.resolve(answer).then(ok, no) };
+            return refused;
+          };
+          if (table === "event_activity_log") {
+            const insert = query.insert.bind(query);
+            query.insert = (row: any) => { activity.push(row); return insert(row); };
+          }
+          return query;
+        };
+        _setTestClient(client, true);
+        const reply = await req(port, "POST", `/api/events/${ID.ev1}/${action}`, {}, ID.host1);
+        assert.equal(reply.status, status, JSON.stringify(reply.body));
+        assert.notEqual(reply.body.ok, true);
+        assert.equal(event.rsvp_closed, before);
+        assert.deepEqual(activity, []);
+      });
+    }
+  }
+
   it("non-host gets 403 for close-rsvps", async () => {
     const { status } = await req(port, "POST", `/api/events/${ID.ev1}/close-rsvps`, {}, ID.user1);
     assert.equal(status, 403);

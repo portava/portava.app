@@ -121,7 +121,7 @@ shape, and each one is a reason section 5 chooses double-entry instead:
 1. **It records money as collected that was never collected.** The upsert set
    `in_app_amount_collected: Number(booking.deposit_usd ?? 0)`. For
    `payment_mode = 'full_in_app'`, `deposit_usd` **is** the whole total
-   (`routes/rentABuddy.ts:1594`). So a full-in-app booking booked its entire value as in-app
+   (`services/rentBuddy/PricingService.ts:214#depositUsd: total`). So a full-in-app booking booked its entire value as in-app
    collected at the moment of booking, while `pay-full` returns 503 and no money exists.
    **CLOSED, 2026-10-04 — in FIVE places, not one.** The writer was repaired first and the
    aggregates over the same table were not, so for a while the ledger row said 0 while every
@@ -589,7 +589,7 @@ this document may make. It is recorded here so it cannot be inherited as silence
 - **`payment_status` transitions.** The enum exists live; no reader, no writer (§1.2).
 - **Refund eligibility.** 501 (`routes/rentABuddy.ts:3220-3225`).
 - **Tax documents.** The earnings route says so to the user's face: *"Tax documents are not
-  available yet"* (`routes/rentABuddy.ts:8738`). `tax_withheld` in §5.2 is a reserved account type
+  available yet"* (`routes/rentABuddy.ts:8743#const taxNote =`). `tax_withheld` in §5.2 is a reserved account type
   with no writer.
 - **Cash-flow settlement of the cash half.** Deliberately out of ledger scope (§9.2).
 - **Any cash path for contributor rewards.** `intel_qiu_cash_pool` is a declared flag with a

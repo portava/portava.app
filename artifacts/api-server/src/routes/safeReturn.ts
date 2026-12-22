@@ -55,7 +55,7 @@ import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationSer
 import { deliverMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
 import {
   startShare,
-  stopShareSettled, sessionCarriesLiveShare, listSenderShares,
+  stopShareSettled, readCurrentGrant, sessionCarriesLiveShare, listSenderShares,
   getRecipientView,
 } from "../services/safeReturn/SafeReturnLiveShareService";
 import {
@@ -952,7 +952,7 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
       share.recipientContactId !== parsed.data.recipientContactId || share.recipientUserId !== reviewed)) {
     sendError(res, "degraded_unavailable", "Could not verify the location share."); return;
   }
-  const recipientNotice = await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: share.recipientUserId, expiresAt: share.expiresAt ?? null });
+  if (!await confirmStartedShare(db, req, res, share)) return; const recipientNotice = await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: share.recipientUserId, expiresAt: share.expiresAt ?? null });
   res.status(201).json({ recipientNotified: recipientNotice.notified, ...(recipientNotice.reason ? { recipientNoticeReason: recipientNotice.reason } : {}),
     ok: true,
     share: {
@@ -1347,3 +1347,22 @@ async function noticeLiveShareRecipient(
 import { planScopeAdmitsViewer } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor, withholdPrivatePlanItems } from "../services/safeReturn/safeReturnPlanItemAccess.js";
 import { prepareLayoverSafeReturn, bindLayoverSafeReturn, guardLayoverSafeReturnMutation } from "../services/airport/LayoverSafeReturnService.js";
+
+/**
+ * The session and the contact were read before the share was inserted, so either
+ * can have been closed or withdrawn since. Read the whole grant again before the
+ * traveller or the contact hears of it. A share that is no longer allowed, or
+ * cannot be confirmed, is stopped and nobody is notified.
+ */
+async function confirmStartedShare(db: any, req: any, res: any, share: { id: string; userId: string; sessionId: string }): Promise<boolean> {
+  const grant = await readCurrentGrant(db, share.id, share.userId);
+  if (!("error" in grant)) return true;
+  const stopped = await stopShareSettled(db, share.id, share.userId, share.sessionId);
+  req.log.warn({ shareId: share.id, reason: grant.error, stop: stopped.outcome }, "safe-return live-share start: grant not current after insert");
+  if (grant.error === "unavailable" || stopped.outcome === "unavailable") {
+    sendError(res, "degraded_unavailable", "We could not confirm that sharing started. Check your live shares before trying again.");
+  } else {
+    sendError(res, "conflict", "This session or contact changed, so sharing did not start.");
+  }
+  return false;
+}

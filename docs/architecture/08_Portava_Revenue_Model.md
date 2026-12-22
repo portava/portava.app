@@ -45,8 +45,9 @@ administrator explicitly enables it, and only after KYC, payments, safety contro
 and SOS flows are launch-ready" (`2210:3-6`). `0117_beta_feature_flags.sql:33` lists it TRUE but
 is an inert `ON CONFLICT DO NOTHING` no-op, and says so in its own comment.
 
-The gate is fail-closed: `checkRentBuddyEnabled` returns `!!data && !!data.enabled`, so a missing
-row, a null client and a failed read all deny (`routes/rentABuddy.ts:270-278`, guard at `:325`).
+The route checks the enabled flag (`routes/rentABuddy.ts:271#async function checkRentBuddyEnabled`).
+The guard denies access when the flag is missing or disabled
+(`routes/rentABuddy.ts:326#export async function requireRentBuddyEnabled`).
 
 > **What the flag's live value is, is not an in-tree fact.** Per
 > `.agents/memory/migration-applied-vs-committed.md` a migration file is not evidence of
@@ -227,28 +228,19 @@ whatever the two parties agree. That is the commercial posture, and it is worth 
 about: it keeps Portava out of price-fixing and out of the buddy's pricing autonomy, at the cost
 of any pricing floor that would protect the take rate.
 
-### 3.2 Deposit split, and the second engine
+### 3.2 In-app and cash amounts
 
-`payment_mode` is `full_in_app | deposit_plus_cash` (`0134:336`). The canonical route hard-codes
-the split:
+The booking route maps `deposit_plus_cash` to a zero in-app share and a prepaid booking to
+the full amount (`routes/rentABuddy.ts:2321#const { depositUsd, cashBalanceUsd } = splitBookingPayment(`).
+The shared calculation rounds the total to cents and assigns the whole amount to one side
+(`services/rentBuddy/PricingService.ts:208#export function splitBookingPayment(`).
+Marketplace pricing uses that same calculation for full and cash bookings
+(`services/rentBuddy/PricingService.ts:254#splitBookingPayment(input.totalUsd`,
+`services/rentBuddy/PricingService.ts:279#splitBookingPayment(input.totalUsd`).
 
-```
-depositUsd     = paymentMode === "deposit_plus_cash" ? round2(totalUsd * 0.3) : totalUsd
-cashBalanceUsd = totalUsd - depositUsd                          routes/rentABuddy.ts:1594-1595
-```
-
-The `0.3` is a literal. `rent_buddy_launch_controls.min_deposit_pct` exists, defaults to 30
-(`0134:1345`) and is **write-only** — an admin can set it (`routes/rentABuddy.ts:7532`, `:7564`)
-and nothing reads it. Meanwhile the marketplace booking paths (offer-accept, package-book) call a
-*different* engine, `calculateDeposit`, which applies risk rules
-(`routes/rentABuddyMarketplace.ts:1875`, `:1828`). **Two booking paths, two deposit policies.**
-Reconciling them is `09_Payment_Architecture.md`'s work; recorded here because the split
-determines how much of a booking is ever collectible in-app, and therefore how much of the take
-rate is enforceable rather than trust-based.
-
-Its sibling `full_payment_required` **is** read and enforced (`routes/rentABuddy.ts:1295`,
-`:1322`) — so a market can be forced fully in-app, which is the one lever that would make the
-commission collectible per booking.
+A city rule can require full in-app payment. The booking guard checks `require_full_in_app`
+(`routes/rentABuddy.ts:1707#if (r.require_full_in_app`) and returns the error code
+`full_payment_required` for an incompatible mode. The split itself does not establish collection.
 
 ### 3.3 No money moves
 

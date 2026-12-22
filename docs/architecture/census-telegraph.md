@@ -2972,12 +2972,11 @@ executed on the same database and verified to remove every 2810 object while
 leaving migration 2400's `visible_from_at` intact and all 36 message rows
 untouched.
 
-**It is applied to no database**, and it is declared as such in the drift
-ratchet rather than waiting to be noticed
-(`scripts/checkProductionDrift.ts:596` `telegraph_outbox`). Two reasons, both
-recorded there and in the file's own header: nothing drains the outbox, so
-turning it on would grow a table nobody empties; and the sequence is only
-meaningful after a per-conversation backfill an operator runs deliberately.
+The October 24 production snapshot lists `telegraph_outbox`
+(`artifacts/api-server/baseline/20261024_production_tables.txt:539#telegraph_outbox`).
+The drift checker records its removal from the exceptions
+(`scripts/checkProductionDrift.ts:581#telegraph_outbox`). Table presence alone cannot
+verify the backfill, the active flag or outbox delivery.
 
 The application side is `services/telegraphMessageKernel.ts`, built on exactly
 the pattern `groupChatHistoryBound.ts` established: with the flag OFF,

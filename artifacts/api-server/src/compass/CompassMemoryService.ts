@@ -24,7 +24,7 @@ import { providerModel } from "../lib/providerVersions.js";
  * delimiters at injection time (UGC-as-data rule).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getOpenAI } from "../lib/openai.js";
+import { getOpenAI } from "../lib/openai.js"; import { logger } from "../lib/logger.js";
 import { wrapUgc } from "./CompassStructuredContext.js";
 
 export const MEMORY_PROMPT_BUDGET_CHARS  = 1_200;
@@ -476,12 +476,12 @@ export async function compressConversationIfDue(
       .from("compass_conversation_messages")
       .select("role, content, created_at")
       .eq("conversation_id", conversationId)
-      .order("created_at", { ascending: true })
-      .limit(200);
-    const messages = (msgRows as any[]) ?? [];
-    if (messages.length - compressed < COMPRESSION_MIN_NEW_MESSAGES) return 0;
+      .order("created_at", { ascending: true }).order("id", { ascending: true })
+      .range(compressed, compressed + 199);
+    const fresh = (msgRows as any[]) ?? [];
+    if (fresh.length < COMPRESSION_MIN_NEW_MESSAGES) return 0;
 
-    const fresh = messages.slice(compressed);
+    let unsaved = 0; // a batch stays due until the model answered and every insight was saved
     const transcript = fresh
       .filter((m: any) => m.role === "user")
       .map((m: any) => `- ${String(m.content ?? "").slice(0, 300)}`)
@@ -507,9 +507,9 @@ export async function compressConversationIfDue(
           ],
         });
         const raw = (completion.choices[0]?.message?.content ?? "[]").trim();
-        const parsed = JSON.parse(raw);
+        let parsed: unknown; try { parsed = JSON.parse(raw); } catch { /* unusable answer: record cadence, add nothing */ }
         if (Array.isArray(parsed)) insights = parsed.slice(0, 3);
-      } catch { /* model unavailable — record cadence, add nothing */ }
+      } catch { unsaved++; /* no answer: these messages stay due */ }
     }
 
     let createdCount = 0;
@@ -526,13 +526,13 @@ export async function compressConversationIfDue(
           confidence: 0.7,
         });
         if (created) createdCount++;
-      } catch { /* per-insight non-fatal */ }
+      } catch { unsaved++; }
     }
 
-    await sc
-      .from("compass_conversations")
-      .update({ compressed_message_count: messages.length })
-      .eq("id", conversationId);
+    if (unsaved) { logger.warn({ conversationId, unsaved }, "compass compression: batch kept for retry"); return createdCount; }
+    // Conditional, so an older run cannot move the counter back over a newer one.
+    const { error: countErr } = await sc.from("compass_conversations").update({ compressed_message_count: compressed + fresh.length })
+      .eq("id", conversationId).eq("compressed_message_count", compressed); if (countErr) logger.warn({ err: countErr, conversationId }, "compass compression: progress not saved");
 
     return createdCount;
   } catch {
