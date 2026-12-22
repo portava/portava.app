@@ -625,6 +625,68 @@ Two passes at once still raise one alarm. If the mark cannot be taken off
 after the alarm, the alarm is raised again after two minutes, and so on until
 it can: repeated, never lost.
 
+#### Claims that pile up, and two pushes in one order (N3, N4)
+
+- N3: while no dispatch could start (the start call refused, or the audience
+  or text check unreadable), every recovery pass left one more claim for each
+  waiting alert: 1,210 after ten minutes with ten waiting, and they were read
+  before newer alerts. Two changes. A dispatch that could not start, for
+  certain, removes the claim it made when the notice already has another. A
+  start call with no answer at all is not "for certain" and keeps its claim.
+  And a worker that finds a claim giving way to another early claim removes
+  it when a lower one has already been put back by a worker (payload mark
+  `waited`); otherwise it puts it back with that mark. So one claim waits for
+  each alert, and it still ends the alert with its alarm if it grows too old.
+- N4: a worker read the other claims, found none, and then a recovery
+  dispatch started the handoff. The worker took the started handoff for a
+  dead dispatch's and sent as well. A handoff started less than two minutes
+  ago is now left alone: the claim is put back and looked at again.
+- An owed alarm also corrects a delivery record the first dispatch stored as
+  failed or suppressed with an interim text ("…; queued for retry"), not only
+  a pending one. A failed write is logged; a record that changed meanwhile is
+  left as it is and not logged.
+- Review of 40bc4882e, N7: "the start was refused" counts as "not started"
+  only when no call of that dispatch went unanswered, and not for errors of
+  the connection or a server going down (class 08, 40003, 57P01 to 57P03,
+  PGRST000 to PGRST009). A first call with no reply followed by a refusal is
+  unconfirmed, and the claim stays.
+- N8: a worker that carries out a stalled dispatch under that dispatch's
+  claim, and is refused at the start because the dispatch woke up, keeps the
+  claim. It is looked at again after the stale-claim time and then sends,
+  unless there is an outcome, a started claim, a deliberate stop, or the
+  alert is too old (then it ends with its alarm).
+- N4, rest: with no handoff row left, the worker reads the outcome once more
+  just before it sends.
+
+Limits: claims left by starts whose answer never came still add up, one for
+each such pass, until a worker looks at them (then all but one or two go).
+With N4 a dead dispatch's started handoff is resumed up to two minutes later
+than before.
+
+#### Waitlist offer pushes (47-item check, D33-2 to D33-8)
+
+- D33-2: the offer push ("A spot opened up!") and the withdrawal push used
+  only the profile's copy of the push address: the last phone to register,
+  and nothing once that phone was removed. Both now go to every device row of
+  the holder plus that copy. `pushOfferWithdrawals` returns the number of
+  messages, so two for a holder with two phones.
+- D33-4: the sweeper made offers with an in-app notice and no push. The push
+  is now one function (`lib/eventOfferPush.ts`), called by the routes and by
+  both sweeper paths after the claim.
+- D33-5: the offer push now carries its category, so the holder's "plans"
+  mute, push switch and quiet hours are honoured, as for the withdrawal push.
+- D33-6: an address is pushed only while it is registered to the holder and
+  to nobody else. If that cannot be read, no offer push is sent (logged); the
+  in-app notice stands.
+- Unreadable device registry: the offer push sends nothing (its owner check
+  reads the same table); the withdrawal push sends nothing either, and its
+  claim is spent (D33-7, unchanged). An unreadable profile alone still leaves
+  the registered phones for the offer push.
+- D33-3, D33-8: a retry of the offer push ends unless the event is open, full
+  or on waitlist and the recipient's offer still runs. An unreadable row
+  keeps the retry queued. Limit: an offer that was withdrawn and made again
+  lets the first offer's retry through (same text, a true offer).
+
 ### Where the alarm is logged
 
 One log line containing `ALARM`, for a push in the categories `safety` or

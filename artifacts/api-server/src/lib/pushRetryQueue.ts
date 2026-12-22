@@ -24,7 +24,7 @@ import { isCurrentWithdrawalRetry, WITHDRAWAL_PUSH } from "./eventOfferPushAudie
 import { isFlagEnabled, readFlagState } from "./featureFlags.js";
 import {
   ALL_CLEAR_SINCE, BUDDY_ALERT_NOT_OPEN, CHECKED_IN_SINCE, EVENT_NO_LONGER_STANDS, GATE_REFUSES_NOW, HELP_REQUEST_SINCE, LEFT_CONVERSATION, MUTED_CONVERSATION,
-  RetryCheckUnreadable, alertNoLongerTrue, conversationNoLongerWantsIt, eventNoLongerStands, gateRefusesNow, currentPushAddresses, leftTheConversation, safeReturnTextNow, type RetryNotice,
+  WAITLIST_OFFER_BODY, RetryCheckUnreadable, alertNoLongerTrue, conversationNoLongerWantsIt, eventNoLongerStands, gateRefusesNow, currentPushAddresses, leftTheConversation, safeReturnTextNow, type RetryNotice,
 } from "./pushRetrySafety.js";
 import { noticeAudienceAllowed } from "../services/notifications/noticeAudience.js";
 import { noticeEventTime } from "./noticeEventTime.js";
@@ -471,6 +471,8 @@ export function pushAttemptIsInterim(status: unknown, errorMessage: unknown): bo
   if (status === "pending") return true;
   return typeof errorMessage === "string" && (errorMessage.endsWith("; queued for retry") || errorMessage === "push_tokens_unreadable");
 }
+/** A claim removed because another early claim of the same notice is already waiting in the queue. */
+export const SPARE_CLAIM = "another claim of this notice is waiting";
 /** An early claim whose notice was never stored: its producer died first, and promised nobody anything. */
 export const NOTICE_NEVER_STORED = "the notice of this claim was never stored";
 const PUSH_CLAIM = Symbol.for("rumazi.notification.pushClaim");
@@ -516,6 +518,8 @@ export function acceptedAddresses(asked: readonly string[], result: { retryToken
 }
 
 interface RetryMarks {
+  /** An early claim a worker has put back: no dispatch holds it any more, and it waits for an outcome or its turn. */
+  waited?: boolean;
   /** The first dispatch asked the audience check. */
   audienceChecked?: boolean;
   /** Some earlier attempt may have been accepted (no reply, or 500/502/504). */
@@ -543,7 +547,7 @@ interface RetryMarks {
   /** Before the first provider attempt. The worker must reload the notice before sending. */
   early?: boolean;
 }
-const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong", "eventAt", "retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed", "firstDispatch", "early"] as const;
+const MARK_KEYS = ["audienceChecked", "outcomeUnknown", "lostReplies", "accepted", "asked", "waitTooLong", "eventAt", "retryClass", "eventKind", "noticeCategory", "noticePriority", "alarmOwed", "firstDispatch", "early", "waited"] as const;
 /** The safety rows of the queue: the stored class, or (rows stored before it existed) the categories retryClassFor() calls safety. */
 const SAFETY_ROWS = "payload->>retryClass.eq.safety,payload->data->>category.in.(safety,safe_return)";
 /** The end of a row whose useful time ran out. */
@@ -1273,7 +1277,7 @@ export class PushRetryQueue {
       }
 
       if (!noticeId) {
-        const over = await eventNoLongerStands(this.db, payload?.data as { type?: unknown; eventId?: unknown } | undefined);
+        const over = await eventNoLongerStands(this.db, payload?.data as { type?: unknown; eventId?: unknown } | undefined, item.user_id, Date.parse(getNow()));
         if (over) { await end("failed", prevAttemptCount, over); return; }
       }
       const notice = await getNotice();
@@ -1334,6 +1338,8 @@ export class PushRetryQueue {
       }
       const doSend = _testSendPushFn ?? sendPushNotification;
       const sendPayload: Record<string, unknown> = { ...payload, ...(textNow ?? {}) };
+      // Older queued offers promised another 24 hours regardless of the remaining time.
+      if (payload?.data?.type === "event_waitlist_offer") sendPayload.body = WAITLIST_OFFER_BODY;
       for (const key of MARK_KEYS) delete sendPayload[key];
       // Repair 2: the provider keeps the push only for what is left of its useful time now, not for what was left at the first dispatch.
       sendPayload.ttl = pushTtlSeconds(payload, since, nowMs(), backed, noticeKind);
@@ -1560,7 +1566,17 @@ export class PushRetryQueue {
       if (!rival) throw new RetryCheckUnreadable("push retry: the expired claim is no longer visible");
       if (rival.id === item.id) { await h.tooOld(); return; }
     }
-    if (rival) { await h.putBack(EARLY_CLAIM_RECHECK_SECONDS, 0, EARLY_CLAIM); return; }
+    if (rival) {
+      // Independent tests of 2026-12-22, N3: claims that give way used to be kept, every one of them, and a long fault
+      // left hundreds that were read before newer alerts. One waiting claim is enough: this one is removed when another
+      // early claim with a lower id has already been put back by a worker (`waited`: no dispatch holds it, so it stays
+      // until there is an outcome; the lowest of them never gives way by this rule). A claim that gives way to a
+      // dispatch that may still be running is kept, as before (R3), and is marked as one that waits.
+      const waiting = await this.db.from("push_retry_queue").select("id").eq("user_id", item.user_id).in("status", ["queued", "processing"])
+        .eq("payload->>early", "true").eq("payload->>waited", "true").lt("id", item.id).or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`).limit(1);
+      if (!waiting.error && Array.isArray(waiting.data) && waiting.data.length > 0) { await drop(SPARE_CLAIM); return; }
+      await h.putBack(EARLY_CLAIM_RECHECK_SECONDS, 0, EARLY_CLAIM, { payload: { ...(item.payload as Record<string, unknown>), waited: true } }); return;
+    }
     if (!useful(nowMs)) { await h.tooOld(); return; }
     const checked = await h.deliberateStop();
     if (checked.stop) { await h.end("failed", item.attempt_count, checked.stop); return; }
@@ -1573,7 +1589,7 @@ export class PushRetryQueue {
       import("../services/notifications/NotificationService.js"), import("../services/notifications/NotificationDispatch.js"),
     ]);
     logger.warn({ id: item.id, notificationId: noticeId }, "push retry: carrying out the dispatch of a safety notice whose process ended before it asked the provider");
-    await carryOutDispatch(this.db, rowToDto(full.data), mine, this.stopping);
+    await carryOutDispatch(this.db, rowToDto(full.data), mine, this.stopping, nowMs);
   }
 
   /**
@@ -1583,6 +1599,11 @@ export class PushRetryQueue {
    * wins (accepted, reported, decided, other). Throws RetryCheckUnreadable when it cannot be read.
    * Interim attempts can fill a whole page: the entire history is read before the answer is null.
    */
+  /** Whether the push of this notice has a recorded outcome, apart from the given queue row. Unreadable throws. */
+  async hasOutcome(noticeId: string, exceptRowId: string, userId: string): Promise<boolean> {
+    return await this.noticeOutcome(noticeId, exceptRowId, userId) !== null;
+  }
+
   private async noticeOutcome(noticeId: string, exceptRowId: string, userId: string): Promise<NoticeOutcome | null> {
     // A page of ordinary failures cannot rule out an earlier acceptance.
     let cursor: string | undefined;
@@ -1647,6 +1668,14 @@ export class PushRetryQueue {
     } catch { return false; }
   }
 
+  /** Removes a dispatch's own early claim when the notice has another live early claim; otherwise leaves it (one must stay). */
+  async endSpareFirstDispatch(mine: StartedDispatch, noticeId: string, userId: string): Promise<void> {
+    const other = await this.db.from("push_retry_queue").select("id").eq("user_id", userId).in("status", ["queued", "processing"]).neq("id", mine.id)
+      .eq("payload->>early", "true").or(`notification_id.eq.${noticeId},payload->data->>notificationId.eq.${noticeId}`).limit(1);
+    if (other.error || !Array.isArray(other.data) || other.data.length === 0) return;
+    await this.endFirstDispatch(mine);
+  }
+
   /** Takes an owed alarm for this pass: true when this pass is the one to raise it. The mark stays on the row. */
   private async takeOwedAlarm(queueId: string): Promise<boolean> {
     try {
@@ -1689,10 +1718,13 @@ export class PushRetryQueue {
           "push retry: ALARM — a safety push ended undelivered or with its outcome unknown; the worker that ended it did not report it, a later pass does",
         );
         if (row.delivery_attempt_id) {
-          const { error: attemptErr } = await this.db.from("notification_delivery_attempts")
-            .update({ status: "failed", error_message: row.last_error, metadata: { retryAttempts: row.attempt_count, ...(unknown ? { pushOutcome: "unknown" } : {}), ...LOST_ALERT_RECORD } })
-            .eq("id", row.delivery_attempt_id).eq("status", "pending");
-          if (attemptErr) logger.warn({ err: attemptErr, id: row.id }, "push retry: could not write the attempt of a safety push whose alarm was owed");
+          const final = { status: "failed", error_message: row.last_error, metadata: { retryAttempts: row.attempt_count, ...(unknown ? { pushOutcome: "unknown" } : {}), ...LOST_ALERT_RECORD } };
+          const { error: attemptErr } = await this.db.from("notification_delivery_attempts").update(final).eq("id", row.delivery_attempt_id).eq("status", "pending");
+          // The first dispatch may have stored the attempt as failed or suppressed with an interim text ("…; queued for
+          // retry"): that is no more an outcome than `pending` (pushAttemptIsInterim), and used to keep that text for good.
+          const interim = await this.db.from("notification_delivery_attempts").update(final).eq("id", row.delivery_attempt_id)
+            .in("status", ["failed", "suppressed"]).or('error_message.like."*; queued for retry",error_message.eq.push_tokens_unreadable');
+          if (attemptErr || interim.error) logger.warn({ err: attemptErr ?? interim.error, id: row.id }, "push retry: could not write the attempt of a safety push whose alarm was owed");
         }
         if (!await this.alarmReported(row.id)) logger.warn({ id: row.id }, "push retry: the owed mark of a reported alarm could not be taken off; the alarm is raised once more after two minutes");
       }

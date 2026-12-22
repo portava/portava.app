@@ -1780,7 +1780,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       await victim("start-fails", [["guarded-store", "die-after"]], "guarded-store", (w) => send(w, safe(c.id)));
       G1.arm("claim", "fail500-all");
       for (let n = 0; n < 3; n++) await control(G1, "recover").catch(() => {});
-      assert.ok(live(c.id).length >= 2, `each failed pass leaves a claim behind: ${state(c)}`);
+      assert.equal(live(c.id).length, 1, `a pass whose start call is refused leaves no further claim behind (N3): ${state(c)}`);
       exec(`UPDATE public.notifications SET created_at=created_at-interval '40 minutes' WHERE user_id='${c.id}';
         -- Give the old claim the largest id. Fresh claims must never postpone
         -- reporting an expired alert just because their random ids sort first.
@@ -1855,6 +1855,91 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       const [a, b] = await Promise.all([receipts(G1, later), receipts(G2, later)]);
       const third = await receipts(G1, later);
       assert.deepEqual([[...a.alarms, ...b.alarms, ...third.alarms].filter((m) => /a later pass does/.test(m)).length, attempt()], [1, [{ status: "failed", lost: "true", owed: null }]], `${mode}: reported once by a later pass`);
+    }
+  });
+
+  // Independent tests of 2026-12-22 (N3, N4).
+  it("K7 claims do not pile up while no dispatch can start, and a new alert is not held behind them; spare claims collapse to one; a handoff started moments ago is not taken for a dead one", async () => {
+    const claims = (id: string) => rows<{ status: string; early: string | null }>(`SELECT status, payload->>'early' AS early FROM public.push_retry_queue WHERE user_id='${id}' ORDER BY created_at`);
+    const live = (id: string) => claims(id).filter((r) => r.status === "queued" || r.status === "processing");
+    const got = (c: { tokens: string[] }) => sunk().filter((r) => c.tokens.includes(r.to)).length;
+    const state = (c: { id: string; tokens: string[] }) => JSON.stringify({ notices: stored(c.id), pushes: got(c), claims: claims(c.id) });
+    const pass = (ms: number, ws = [G1]) => Promise.all(ws.map((w) => control(w, "retry", { now: new Date(ms).toISOString() })));
+    const safe = (user: string) => ({ ...notice(user), category: "safe_return", eventType: "safe_return.missed", sourceType: "safe_return_session", priority: "urgent" });
+    const victim = async (label: string, arms: Array<[string, Mode]>, last: string, run: (w: Worker) => Promise<unknown>) => {
+      const v = await startWorker(`k7-${label}`);
+      for (const [point, mode] of arms) v.arm(point, mode);
+      void run(v).catch(() => {});
+      await v.reached(last); await v.exited;
+    };
+
+    // 1. N3. Four alerts wait while the start call is refused, through twelve recovery passes and retry passes over ten minutes.
+    {
+      const waiting = Array.from({ length: 4 }, () => person("k7_waiting"));
+      G1.arm("claim", "fail500-all");
+      try {
+        for (const c of waiting) await send(G1, safe(c.id)).catch(() => {});
+        const T = Date.now();
+        for (let n = 1; n <= 12; n++) { await control(G1, "recover").catch(() => {}); await pass(T + n * 50_000); }
+        for (const c of waiting) assert.deepEqual([got(c), live(c.id).length], [0, 1], `one claim for each waiting alert, not one for each pass: ${state(c)}`);
+        // A new alert that needs a retry is sent at its normal retry time.
+        const fresh = person("k7_new");
+        sinkRefusals = 1;
+        await control(G1, "trusted-circle", { travellerId: person("k7_traveller").id, contactId: fresh.id, sessionId: randomUUID() });
+        await until("the new alert's retry to be queued", () => live(fresh.id).some((r) => r.status === "queued"));
+        await pass(T + 12 * 50_000 + 6_000);
+        assert.equal(got(fresh), 1, `the new alert is not held behind the waiting ones: ${state(fresh)}`);
+      } finally { G1.arm("claim", "off"); }
+      await control(G1, "recover");
+      // The waiting claims were last touched on the passes' clock (ten minutes on): the next looks are later than that.
+      const after = Date.now() + 15 * 60_000;
+      await pass(after); await pass(after + 180_000);
+      for (const c of waiting) assert.deepEqual([got(c), live(c.id)], [1, []], `once the start call works each waiting alert is sent once: ${state(c)}`);
+    }
+
+    // 1b. A final row that owes its alarm, whose first dispatch stored the delivery record as failed with an interim text:
+    // the pass that reports the alarm corrects the record too (it used to change only a pending one).
+    {
+      const q = rows<{ id: string; attempt: string }>(`SELECT id, delivery_attempt_id AS attempt FROM public.push_retry_queue WHERE delivery_attempt_id IS NOT NULL AND status='sent' ORDER BY updated_at DESC LIMIT 1`)[0]!;
+      const before = rows<{ status: string; error_message: string | null; metadata: string }>(`SELECT status, error_message, metadata::text AS metadata FROM public.notification_delivery_attempts WHERE id='${q.attempt}'`)[0]!;
+      exec(`UPDATE public.notification_delivery_attempts SET status='failed', error_message='HTTP 503; queued for retry' WHERE id='${q.attempt}'`);
+      exec(`UPDATE public.push_retry_queue SET status='failed', last_error='k7 lost', payload = payload || '{"alarmOwed":true}'::jsonb, updated_at = now() - interval '3 minutes' WHERE id='${q.id}'`);
+      await pass(Date.now() + 1_000);
+      assert.deepEqual(rows(`SELECT a.status, a.error_message, q.payload->>'alarmOwed' AS owed FROM public.notification_delivery_attempts a JOIN public.push_retry_queue q ON q.delivery_attempt_id=a.id WHERE a.id='${q.attempt}'`),
+        [{ status: "failed", error_message: "k7 lost", owed: null }], "the interim record is replaced by the final one");
+      // Put back, so later cases read what really happened.
+      exec(`UPDATE public.push_retry_queue SET status='sent', last_error=NULL WHERE id='${q.id}'`);
+      exec(`UPDATE public.notification_delivery_attempts SET status='${before.status}', error_message=${before.error_message === null ? "NULL" : `'${before.error_message.replace(/'/g, "''")}'`}, metadata='${before.metadata.replace(/'/g, "''")}'::jsonb WHERE id='${q.attempt}'`);
+    }
+
+    // 2. N3. Claims that were left behind before this repair (or by starts whose answer never came): five for one notice,
+    // all looked at in one pass. One is kept, and the alert is sent once when its time comes.
+    {
+      const c = person("k7_spares");
+      await victim("spares", [["guarded-store", "die-after"]], "guarded-store", (w) => send(w, safe(c.id)));
+      exec(`INSERT INTO public.push_retry_queue SELECT (r).* FROM (SELECT jsonb_populate_record(q, jsonb_build_object('id', gen_random_uuid())) AS r FROM public.push_retry_queue q, generate_series(1,4) WHERE q.user_id='${c.id}') s`);
+      exec(`UPDATE public.push_retry_queue SET updated_at=updated_at - interval '125 seconds', created_at=created_at - interval '125 seconds' WHERE user_id='${c.id}'`);
+      assert.equal(live(c.id).length, 5);
+      G1.arm("claim", "fail500-all"); // nothing can start meanwhile, so nothing but the claims themselves decides
+      const T = Date.now();
+      try { await pass(T + 1_000); await pass(T + 126_000); await pass(T + 252_000); }
+      finally { G1.arm("claim", "off"); }
+      assert.deepEqual([got(c), live(c.id).length <= 2], [0, true], `the spare claims are removed; the one that tries and one that waits are left: ${state(c)}`);
+      await control(G1, "recover");
+      await pass(T + 15 * 60_000); await pass(T + 18 * 60_000);
+      assert.deepEqual([got(c), live(c.id)], [1, []], `sent once: ${state(c)}`);
+    }
+
+    // 3. N4. A worker has read the other claims and found none; then a recovery dispatch starts the handoff. The worker used
+    // to take the started handoff for a dead dispatch's and send as well.
+    {
+      const c = person("k7_order");
+      await victim("order", [["guarded-store", "die-after"]], "guarded-store", (w) => send(w, safe(c.id)));
+      exec(`UPDATE public.push_retry_queue SET updated_at=updated_at - interval '125 seconds', created_at=created_at - interval '125 seconds' WHERE user_id='${c.id}'`);
+      // The handoff is started now, by a dispatch that holds no claim of its own in this table (as after the worker's read).
+      exec(`UPDATE public.notification_dispatch_pending SET started_at = now(), claim_id = gen_random_uuid() WHERE recipient_id='${c.id}'`);
+      await pass(Date.now() + 1_000);
+      assert.deepEqual([got(c), live(c.id).length], [0, 1], `the claim waits; nothing is sent beside a dispatch that may be running: ${state(c)}`);
     }
   });
 

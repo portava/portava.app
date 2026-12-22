@@ -81,6 +81,9 @@ export function mapToCompassNotificationType(n: Pick<NotificationRow, 'category'
 }
 
 class UnconfirmedPushRetry extends Error {}
+/** Thrown by a dispatch's start check when nothing was started for certain (as opposed to a start whose answer never came). */
+export class DispatchNotStarted extends Error {}
+
 /** The claim a dispatch holds in the retry queue. `settled`: turned into the started claim or the retry, or lost to a worker; route() then leaves it alone. */
 interface PushClaim { started: StartedDispatch | null; settled: boolean }
 
@@ -98,8 +101,16 @@ export class NotificationRouter {
   async route(notification: NotificationRow, beforeDispatch?: () => Promise<boolean>, claimIn?: StartedDispatch, pushOnly = false): Promise<void> {
     const { userId } = notification;
     // The claim comes first (review of 2026-12-19): a safety notice that will be pushed holds a claimed row of the retry queue before anything is read. See PushRetryQueue.startEarlyClaim.
-    const claim: PushClaim = { started: claimIn ?? takePushClaim(notification) ?? await this.claimFirst(notification), settled: false };
-    await this.routeUnderClaim(notification, beforeDispatch, claim, pushOnly);
+    const given = claimIn ?? takePushClaim(notification);
+    const claim: PushClaim = { started: given ?? await this.claimFirst(notification), settled: false };
+    try { await this.routeUnderClaim(notification, beforeDispatch, claim, pushOnly); }
+    catch (err) {
+      // Independent tests of 2026-12-22, N3: a dispatch that could not start used to leave its claim behind at every
+      // recovery pass, twelve a minute for each waiting alert. The notice still waits in the handoff table, and ONE claim
+      // is enough to end it with its alarm if it grows too old: the claim made here is removed when the notice has another.
+      if (err instanceof DispatchNotStarted && !given && claim.started && !claim.settled) await new PushRetryQueue(this.db).endSpareFirstDispatch(claim.started, notification.id, userId).catch(() => {});
+      throw err;
+    }
     // Reached only when nothing threw: the push was decided against, or its outcome is recorded. A claim turned into the retry, or lost to a worker, is `settled` and stays.
     if (claim.started && !claim.settled) await new PushRetryQueue(this.db).endFirstDispatch(claim.started);
   }

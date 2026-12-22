@@ -69,7 +69,7 @@
 
 import { getServiceClient } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-import { eligibleWaitlisted, WAITLIST_PROMOTE_SCAN, notifyWaitlistOffer, claimWaitlistSeatForSweeper } from "../routes/events.js";
+import { eligibleWaitlisted, WAITLIST_PROMOTE_SCAN, notifyWaitlistOffer, claimWaitlistSeatForSweeper } from "../routes/events.js"; import { pushWaitlistOffer } from "./eventOfferPush.js";
 import { readFlagState } from "./capability/schemaCapability.js"; // wave 5 follow-up B2: the four-state reader the routes use for events_waitlist_enabled
 const logger = rootLogger.child({ service: "EventWaitlistSweeper" });
 
@@ -295,7 +295,7 @@ export async function runSweep(opts?: { client?: any }): Promise<SweepPassResult
         const promoted = Array.isArray(promotedRows) ? promotedRows.length : 0;
         out.promoted += promoted;
         if (promoted < freed - lock.settled && !pick.unavailable) out.stranded += freed - lock.settled - promoted;
-        logger.info({ eventId, promotedCount: promoted, freed }, "promoted next waitlisted users"); for (const r of (promotedRows as any[]) ?? []) await notifyWaitlistOffer(sc, eventId, String(r.user_id), offerExpiresAt); // wave 5 follow-up B2: each person promoted is TOLD (the in-app row, as the route promoter does); it never throws
+        logger.info({ eventId, promotedCount: promoted, freed }, "promoted next waitlisted users"); for (const r of (promotedRows as any[]) ?? []) { await notifyWaitlistOffer(sc, eventId, String(r.user_id), offerExpiresAt); await pushWaitlistOffer(sc, eventId, String(r.user_id)); }; // wave 5 follow-up B2: each person promoted is TOLD (the in-app row, as the route promoter does); it never throws
       } catch (evErr) {
         out.failed += 1;
         out.lastError = evErr instanceof Error ? evErr.message : String(evErr);
@@ -419,6 +419,6 @@ async function promoteUnderEventLock(sc: any, out: SweepPassResult, eventId: str
   out.promoted += claimed.length; out.contended += taken;
   if (unlocked.length === 0 && !pickUnavailable) out.stranded += freed - promoteIds.length;
   logger.info({ eventId, promotedCount: claimed.length, contended: taken, freed }, "promoted next waitlisted users under the event lock");
-  for (const userId of claimed) await notifyWaitlistOffer(sc, eventId, userId, offerExpiresAt);
+  for (const userId of claimed) { await notifyWaitlistOffer(sc, eventId, userId, offerExpiresAt); await pushWaitlistOffer(sc, eventId, userId); }
   return { unlocked, settled: claimed.length + taken };
 }

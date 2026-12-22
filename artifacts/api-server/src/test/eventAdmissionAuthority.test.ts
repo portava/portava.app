@@ -421,6 +421,31 @@ describe("a holder whose offer a capacity cut withdrew is pushed once (A20)", ()
     assert.ok(!sent[0]!.text.includes("Harbour walk"), "no event title in the push");
   });
 
+  it("W1b — every phone of the holder is pushed, also when the profile holds no address; a row registered to someone else is not (D33-2)", async () => {
+    const one = (fn: string) => (fn === "event_claim_offer_withdrawal_pushes" ? { data: [{ notification_id: "n1", holder: W1, outcome: "claimed" }], error: null } : null as any);
+    const sent = pushes();
+    const two = world({ max: 2, queue: [[W1, 1, null]] });
+    two.notification_devices = [{ user_id: W1, push_token: "ExponentPushToken[w1-old-phone]" }, { user_id: W1, push_token: "ExponentPushToken[w1]" },
+      // A third row of W1's for a phone that W2 has registered since: that address goes to neither.
+      { user_id: W1, push_token: "ExponentPushToken[sold]" }, { user_id: W2, push_token: "ExponentPushToken[sold]" }];
+    assert.equal(await pushOfferWithdrawals(install(two, { rpc: one }).client, EV), 2, "the count is of messages: one for each phone");
+    assert.deepEqual(sent.map((m) => m.to).sort(), ["ExponentPushToken[w1-old-phone]", "ExponentPushToken[w1]"].sort(), "both phones");
+    sent.length = 0;
+    const removed = world({ max: 2, queue: [[W1, 1, null]] });
+    (removed.profiles as Array<{ id: string; expo_push_token: string | null }>).find((p) => p.id === W1)!.expo_push_token = null;
+    removed.notification_devices = [{ user_id: W1, push_token: "ExponentPushToken[w1-old-phone]" }];
+    assert.equal(await pushOfferWithdrawals(install(removed, { rpc: one }).client, EV), 1);
+    assert.deepEqual(sent.map((m) => m.to), ["ExponentPushToken[w1-old-phone]"], "the remaining phone, with no profile address");
+  });
+
+  it("W1c — the device registry cannot be read: nothing is pushed and nothing throws (D33-7)", async () => {
+    const one = (fn: string) => (fn === "event_claim_offer_withdrawal_pushes" ? { data: [{ notification_id: "n1", holder: W1, outcome: "claimed" }], error: null } : null as any);
+    const sent = pushes();
+    const d = install(world({ max: 2, queue: [[W1, 1, null]] }), { rpc: one, overrides: { notification_devices: () => ({ data: null, error: { code: "57014" } }) } });
+    assert.equal(await pushOfferWithdrawals(d.client, EV), 0);
+    assert.deepEqual(sent, []);
+  });
+
   it("W2 — a claim that fails sends nothing, never throws, and warns; without the proposal (no function) it is silent", async () => {
     const sent = pushes();
     const warned: unknown[] = []; (logger as any).warn = (...a: unknown[]) => { warned.push(a); };

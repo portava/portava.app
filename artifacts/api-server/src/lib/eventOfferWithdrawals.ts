@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { eligibleWithdrawals, WITHDRAWAL_PUSH } from "./eventOfferPushAudience.js";
 import { logger } from "./logger.js";
 import { registeredTokenOwners } from "./pushRetryQueue.js";
+import { deviceAddressesOf } from "./pushRetrySafety.js";
 import { sendPushWithRetry } from "./pushWithRetry.js";
 
 type Claim = { notification_id: string; holder: string; outcome: string; queue_since: string };
@@ -14,12 +15,20 @@ async function deliver(db: SupabaseClient, eventId: string, claims: Claim[]) {
   if (profiles.error || !Array.isArray(profiles.data) || profiles.count !== profiles.data.length) {
     throw new Error("Incomplete withdrawal destinations");
   }
-  const rows = profiles.data.filter(p => byHolder.has(p.id) && p.expo_push_token);
+  // Every phone of a holder, not only the last one to register (47-item check, D33-2). An unreadable registry sends
+  // nothing, as an unreadable profile does: the owner check below needs the same table (D33-7).
+  const devices = await deviceAddressesOf(db, [...byHolder.keys()]);
+  if (!devices) throw new Error("Incomplete withdrawal destinations");
+  const rows = profiles.data.filter(p => byHolder.has(p.id))
+    .map(p => ({ id: p.id as string, tokens: [...new Set([...(devices?.get(p.id) ?? []), p.expo_push_token].filter((t): t is string => typeof t === "string" && t.length > 0))] }))
+    .filter(p => p.tokens.length);
   if (!rows.length) return 0;
-  const owners = await registeredTokenOwners(db, rows.map(p => p.expo_push_token));
+  const owners = await registeredTokenOwners(db, [...new Set(rows.flatMap(p => p.tokens))]);
   const eligible = await eligibleWithdrawals(db, eventId, new Map([...byHolder].map(([id, c]) => [id, c.queue_since])));
-  const recipients = rows.filter(p => eligible.has(p.id) && owners.get(p.expo_push_token) === p.id)
-    .map(p => ({ userId: p.id, tokens: [p.expo_push_token], notificationId: byHolder.get(p.id)!.notification_id }));
+  // Each address must still be registered to the holder.
+  const recipients = rows.filter(p => eligible.has(p.id))
+    .map(p => ({ userId: p.id, tokens: p.tokens.filter(t => owners.get(t) === p.id), notificationId: byHolder.get(p.id)!.notification_id }))
+    .filter(r => r.tokens.length);
   if (!recipients.length) return 0;
   const result = await sendPushWithRetry(db, recipients, {
     title: "Spot no longer available",

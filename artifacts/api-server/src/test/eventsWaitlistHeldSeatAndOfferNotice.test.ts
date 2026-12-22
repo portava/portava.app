@@ -59,6 +59,12 @@ interface WorldOpts {
   ev?: Record<string, any>;
   rsvps?: Record<string, any>[];
   waitlist?: Record<string, any>[];
+  /** W1's rows in notification_devices (none by default). */
+  w1Devices?: string[];
+  /** Further rows of notification_devices, for other people. */
+  otherDevices?: Array<{ user_id: string; push_token: string }>;
+  /** W1 has muted the "plans" category for push. */
+  w1MutesPlans?: boolean;
   /** W1's push token on profiles (absent by default). */
   w1Token?: string | null;
   /** The push-token read (profiles.select("expo_push_token")) resolves an error. */
@@ -99,6 +105,8 @@ function world(o: WorldOpts = {}): { spec: FakeClientSpec; client: any; writes: 
       event_roles: [], blocks: [], event_reports: [], event_attendee_states: [], identity_verifications: [],
       event_rsvps: o.rsvps ?? [{ event_id: EVENT, user_id: VIEWER, status: "going" }],
       event_waitlist: o.waitlist ?? [queueRow(W1, 1), queueRow(W2, 2)],
+      notification_devices: [...(o.w1Devices ?? []).map((push_token) => ({ user_id: W1, push_token })), ...(o.otherDevices ?? [])],
+      notification_category_preferences: o.w1MutesPlans ? [{ user_id: W1, category: "plans", push_enabled: false, in_app_enabled: true }] : [],
       profiles: people.map((id) => ({ id, handle: `h${id.slice(0, 4)}`, name: "N", date_of_birth: "1990-06-15", location_country: "US", verified: true,
         expo_push_token: id === W1 ? (o.w1Token ?? null) : null })),
     },
@@ -292,6 +300,32 @@ describe("wave 5 follow-up B — a held seat and a told offer", () => {
     assert.equal(pushes[0][0].to, W1_TOKEN); assert.equal(pushes[0][0].title, "A spot opened up!");
     assert.equal(pushes[0][0].data?.actionUrl, `/event/${EVENT}`, `the push does not open the event: ${JSON.stringify(pushes[0][0])}`);
     assert.equal(inAppRows(w.writes).length, 1);
+  });
+  it("ON4b the offer push goes to every phone of the holder, also when the profile's address was cleared (D33-2)", async () => {
+    const OLD = "ExponentPushToken[w1-old-phone]";
+    world({ w1Token: W1_TOKEN, w1Devices: [OLD, W1_TOKEN] }); let r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(pushes.flat().map((m: any) => m.to).sort(), [OLD, W1_TOKEN].sort(), "both phones, each once");
+    pushes.length = 0;
+    world({ w1Token: null, w1Devices: [OLD] }); r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(pushes.flat().map((m: any) => m.to), [OLD], "the phone that is still registered");
+  });
+  it("ON4c a holder who muted 'plans' for push gets no offer push, and still the in-app row (D33-5)", async () => {
+    const w = world({ w1Token: W1_TOKEN, w1MutesPlans: true }); const r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual([pushes.length, inAppRows(w.writes).filter((x) => x.user_id === W1).length], [0, 1]);
+  });
+  it("ON4d an address that is also registered to someone else is not pushed; the holder's own phone is (D33-6)", async () => {
+    const SOLD = "ExponentPushToken[phone-with-a-new-owner]";
+    world({ w1Token: W1_TOKEN, w1Devices: [SOLD, W1_TOKEN], otherDevices: [{ user_id: W2, push_token: SOLD }] }); const r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(pushes.flat().map((m: any) => m.to), [W1_TOKEN]);
+  });
+  it("ON4e the device registry cannot be read → no push (who owns an address is unknown), the offer and the in-app row stand", async () => {
+    const w = world({ w1Token: W1_TOKEN, w1Devices: [W1_TOKEN], failOn: (c) => (c.table === "notification_devices" ? ERR : null) }); const r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual([pushes.length, offeredTo(w.writes), inAppRows(w.writes).filter((x) => x.user_id === W1).length], [0, [W1], 1]);
   });
   it("ON5 POST /leave promotes → the in-app row tells W1 there too (every route promoter shares it)", async () => {
     const w = world({ w1Token: null }); const r = await req("t-viewer", "POST", `/events/${EVENT}/leave`, {});

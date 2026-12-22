@@ -6099,11 +6099,22 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
   it("E: a push about an event that was sent without a notice reads the event again before a retry", async () => {
     const { EVENT_NO_LONGER_STANDS } = await import("../lib/pushRetrySafety.js");
     const EVENT = "ee000000-0001-0001-0001-000000000001";
-    const outcome = async (type: string, state: string | null, error = false) => {
+    const { OFFER_NO_LONGER_STANDS } = await import("../lib/pushRetrySafety.js");
+    const HOUR = 3_600_000;
+    // `offer`: the recipient's waitlist row. Default: an offer that still runs. null: no row. "none": a row without an offer.
+    const outcome = async (type: string, state: string | null, error = false, offer: number | null | "none" = HOUR, offerError = false) => {
       const asked: unknown[] = [];
-      const run = life([], { data: { type, eventId: EVENT }, fake: { tables: { events: (q) => { asked.push(q.eq.id); return state ? { state } : null; } }, ...(error ? { tableErrors: { events: { message: "read timed out" } } } : {}) } });
+      const offerAsked: unknown[] = [];
+      const run = life([], { data: { type, eventId: EVENT }, marks: { body: "You have 24 hours to accept." }, fake: { tables: {
+        events: (q) => { asked.push(q.eq.id); return state ? { state } : null; },
+        event_waitlist: (q) => { offerAsked.push([q.eq.event_id, q.eq.user_id]); return offer === null ? null : { offer_expires_at: offer === "none" ? null : new Date(Date.parse(QUEUED_AT) + offer).toISOString() }; },
+      }, ...(error || offerError ? { tableErrors: { [error ? "events" : "event_waitlist"]: { message: "read timed out" } } } : {}) } });
+      (outcome as { offerAsked?: unknown[] }).offerAsked = offerAsked;
       withPreferences(run, { prefs: { push_enabled: true } });
       await run.run(30);
+      if (run.sends.length) assert.equal(run.sends[0].payload.body, type === "event_waitlist_offer"
+        ? "You're next on the waitlist. Open the event to check the deadline and accept."
+        : "You have 24 hours to accept.", "only the delayed offer loses its stale deadline");
       return [run.item.status, run.item.last_error ?? null, run.sends.length, run.item.attempt_count, asked[0] ?? null];
     };
     for (const type of ["event_updated", "review_prompt", "event_waitlist_offer"]) {
@@ -6115,6 +6126,23 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     assert.deepEqual(await outcome("event_cancelled", "open"), ["failed", EVENT_NO_LONGER_STANDS, 0, 1, EVENT], "the cancellation was taken back");
     assert.deepEqual((await outcome("event_updated", "open", true)).slice(0, 3), ["queued", "could not check the notice, its audience or the device registry; nothing sent", 0]);
     assert.deepEqual(await outcome("something_else", "cancelled"), ["sent", null, 1, 2, null], "only the event pushes ask");
+    // D33-3: the offer itself is read for "a spot opened up", for this recipient and event.
+    assert.deepEqual(await outcome("event_waitlist_offer", "open", false, null), ["failed", OFFER_NO_LONGER_STANDS, 0, 1, EVENT], "accepted or left: no row");
+    assert.deepEqual((outcome as { offerAsked?: unknown[] }).offerAsked, [[EVENT, USER_ID]]);
+    assert.deepEqual(await outcome("event_waitlist_offer", "open", false, "none"), ["failed", OFFER_NO_LONGER_STANDS, 0, 1, EVENT], "back on the waitlist without an offer");
+    assert.deepEqual(await outcome("event_waitlist_offer", "open", false, -HOUR), ["failed", OFFER_NO_LONGER_STANDS, 0, 1, EVENT], "run out");
+    assert.deepEqual((await outcome("event_waitlist_offer", "open", false, HOUR, true)).slice(0, 3), ["queued", "could not check the notice, its audience or the device registry; nothing sent", 0], "unreadable: kept");
+    await outcome("event_updated", "open");
+    assert.deepEqual((outcome as { offerAsked?: unknown[] }).offerAsked, [], "the other event pushes do not ask for an offer");
+    // D33-8: an offer can be accepted only while the event takes people.
+    for (const state of ["full", "waitlist"]) assert.deepEqual(await outcome("event_waitlist_offer", state), ["sent", null, 1, 2, EVENT], state);
+    for (const state of ["postponed", "completed", "draft"]) assert.deepEqual(await outcome("event_waitlist_offer", state), ["failed", EVENT_NO_LONGER_STANDS, 0, 1, EVENT], state);
+    assert.deepEqual(await outcome("event_updated", "postponed"), ["sent", null, 1, 2, EVENT], "the other event pushes are as before");
+    // D33-5: the offer push now names its category and event type; neither changes how long it lives.
+    const { pushLifetimeMs } = await import("../lib/pushRetryQueue.js");
+    const { OFFER_PUSH_ABOUT } = await import("../lib/eventOfferPush.js");
+    const offer = { title: "A spot opened up!", body: "x", data: { type: "event_waitlist_offer", eventId: EVENT } };
+    assert.equal(pushLifetimeMs({ ...offer, data: { ...offer.data, category: OFFER_PUSH_ABOUT.category } } as never, false, OFFER_PUSH_ABOUT.eventType), pushLifetimeMs(offer as never, false));
   });
 
   it("the safety class is decided in one place, from the band or the category, and the stored answer wins over the push's data", async () => {
@@ -6185,15 +6213,17 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
       });
       return run;
     };
-    const attempts = (run: ReturnType<typeof life>) => run.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => [c.patch.status, c.patch.error_message, c.filters.status]);
+    const attempts = (run: ReturnType<typeof life>) => run.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts" && c.filters.status === "pending").map((c) => [c.patch.status, c.patch.error_message, c.filters.status]);
     const found = left(120);
     await new PushRetryQueue(found.db as never).processQueue();
     assert.deepEqual([found.alarms.length, found.alarms[0]!.outcome, found.sends.length], [1, "undelivered", 0]);
     assert.match(found.alarmTexts[0]!, /ALARM .* a later pass does/);
     assert.deepEqual(attempts(found), [["failed", "push provider refused the request (HTTP 403)", "pending"]], "only an attempt that is still pending is written");
+    // And a second write for an attempt the first dispatch stored with an interim text (its filter is checked against PostgreSQL in K7).
+    assert.equal(found.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts" && c.filters.status !== "pending").length, 1);
     assert.equal((found.item.payload as { alarmOwed?: boolean }).alarmOwed, undefined);
     // The attempt reads as a lost safety alert, as the one a living worker writes does (decision J's record).
-    assert.deepEqual(found.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => (c.patch.metadata as { operationalFailure?: boolean }).operationalFailure), [true]);
+    assert.deepEqual(found.db.updateCalls.filter((c) => c.table === "notification_delivery_attempts").map((c) => (c.patch.metadata as { operationalFailure?: boolean }).operationalFailure), [true, true]); // the pending write and the interim one
     await new PushRetryQueue(found.db as never).processQueue();
     assert.equal(found.alarms.length, 1, "reported once");
 
