@@ -150,3 +150,65 @@ describe("PROPOSED: reviews that a missed withdrawal should have ended", { skip:
     assert.equal(await reconcile(), 1);
   });
 });
+
+it("the handover step writes only through the installed owner", () => {
+  const sql = fixture("roamFreshHandoverProposal").replace(/--.*$/gm, "");
+  assert.doesNotMatch(sql, /\b(UPDATE|DELETE|INSERT|TRUNCATE|ALTER|DROP|CREATE)\b/);
+  assert.match(sql, /roam_coordinate\(pending\.booker,pending\.id,'undelegate','\{\}'\)/);
+});
+
+describe("PROPOSED: every unsent handover from before the cutover is given again (D8-1, D13-1)", { skip: !HAVE_DB }, () => {
+  const STEP = fixture("roamFreshHandoverProposal");
+  let w: World, r: RoamWorld;
+  before(async () => { w = await bookingOwnerWorld("roam_handover"); r = await roamWorld(w); });
+  afterEach(async () => { await w?.sweep(); });
+  after(async () => { await w?.close(); });
+  const run = async (s: Stop) => (await r.worker(s)).run();
+  const step = async () => { await pause(w); try { await w.root.all(STEP); } finally { await pause(w, false); } };
+  const refused = async (why: RegExp) => { await assert.rejects(w.root.all(STEP), why); await w.root.all("ROLLBACK"); };
+
+  it("ends queued, claimed and jobless grants, keeps every approval, and leaves sent requests and reviews alone", async () => {
+    const sent = await r.stop(), admitted = await r.stop(), proposal = await r.stop({ enqueue: false });
+    const queued = await r.stop(), leased = await r.stop(), jobless = await r.stop();
+    assert.equal(await run(sent), "submitted");
+    assert.equal(await run(admitted), "submitted");
+    assert.equal((await admitted.approve()).outcome, "approved");
+    await r.killedAt(leased, "roam_core_claim", "after");
+    await w.root.all("DELETE FROM public.roam_core_jobs WHERE link=$1", [jobless.link]);
+    assert.equal((await jobless.durable()).delegations, 1);
+    const others = async () => [await sent.durable(), await admitted.durable(), await proposal.durable()];
+    const kept = await others();
+
+    await step();
+    assert.deepEqual(await others(), kept);
+    await leased.leaseDue();
+    for (const s of [queued, leased, jobless]) {
+      const d = await s.durable();
+      assert.deepEqual([d.delegations, d.requests, d.parties, d.linkReceipt], [0, [], [], null]);
+      assert.deepEqual([...d.consented].sort(), [...s.people].sort(), "every member's approval stands");
+      assert.equal(await run(s), s === jobless ? "idle" : "needs_review");
+      assert.equal(await s.request(), null);
+    }
+    const settled = await queued.durable();
+    await step();
+    assert.deepEqual(await queued.durable(), settled, "a second run changes nothing");
+
+    // The booker hands over again, and nobody else is asked.
+    const fresh = await queued.enqueue();
+    assert.equal(fresh.state, "queued");
+    assert.notEqual(fresh.operation, queued.operation);
+    assert.equal(await run(queued), "submitted");
+    assert.equal((await queued.request())?.outcome.outcome, "pending");
+  });
+
+  it("refuses while Roam runs and while somebody writes, and then changes nothing", async () => {
+    const s = await r.stop(), before = await s.durable();
+    await refused(/Pause the Roam owner/);
+    await pause(w);
+    try {
+      const busy = await w.hold("UPDATE public.roam_trip_links SET receipt=receipt WHERE id=$1", [s.link]);
+      try { await refused(/lock timeout/); } finally { await busy.release(); }
+    } finally { await pause(w, false); }
+    assert.deepEqual(await s.durable(), before);
+  });
+});

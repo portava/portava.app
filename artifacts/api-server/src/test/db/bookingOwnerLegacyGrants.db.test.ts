@@ -30,7 +30,7 @@ const REPORT = file("docs/qualification/booking-recovery/roam-pending-grants.sql
 describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld;
   const s = {} as Record<"submitted" | "pending" | "continuous" | "revived" | "revivedToFence" | "revisedThenRevived" | "withdrawn" | "proposal", Stop>;
-  let regranted: string;
+  let regranted: string, stepped: Stop; // `stepped` is revived like `revived`, for the proposed step
   let before4363: Json, receipt: Json;
 
   const paused = async (sql: string) => {
@@ -85,7 +85,7 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
 
     s.withdrawn = await r.stop();
     assert.equal((await s.withdrawn.action(s.withdrawn.guest, "revoke")).myConsent, false);
-    s.proposal = await r.stop({ enqueue: false });
+    s.proposal = await r.stop({ enqueue: false }); stepped = await r.stop(); assert.equal((await stepped.action(stepped.guest, "revoke")).myConsent, false); assert.equal((await stepped.action(stepped.guest, "consent", { checkpoint: 1 })).consentCount, 2);
     await paused(MIGRATION);
     await paused(HOLD_MIGRATION);
   });
@@ -173,5 +173,17 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
     assert.deepEqual((await y.durable()).jobs.find((j) => j.operation === regranted)!.state, "submitted");
     // Neither course touched the request made before the cutover.
     assert.deepEqual((await s.submitted.request())?.outcome, receipt);
+  });
+
+  // Last: the step ends every unsent grant in this database.
+  it("PROPOSED: with the fresh handover step after 4363, the revived grant sends nothing and every approval is kept (D8-1, D13-1)", async () => {
+    assert.equal((await stepped.durable()).delegations, 1, "4363 skipped it");
+    const made = await s.submitted.durable();
+    await paused(file("artifacts/api-server/src/test/db/fixtures/roamFreshHandoverProposal.sql"));
+    assert.equal(await (await r.worker(stepped)).run(), "needs_review");
+    assert.equal(await stepped.request(), null);
+    const row = await stored(stepped);
+    assert.deepEqual([row.approved, row.grants, row.receipt], [true, 0, null]);
+    assert.deepEqual(await s.submitted.durable(), made);
   });
 });
