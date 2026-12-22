@@ -234,7 +234,7 @@ export function GlobalPlacePicker({
     countryCode,
     type: cityMode ? 'city' : 'all',
   });
-  const { recents, saveRecent } = useRecentPlaces();
+  const { recents, saveRecent } = useRecentPlaces(visible);
   const { places: popularPlaces } = usePopularCities({
     lat: nearbyCoords?.lat,
     lng: nearbyCoords?.lng,

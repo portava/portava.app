@@ -247,6 +247,28 @@ describe('observed owner lifetimes', () => {
     expect(screen.queryByText('late-private-a')).toBeNull();
   });
 
+  test('closing a picker leaves its selected place write alive and reopening reads the current owner', async () => {
+    const view = await renderHook((enabled: boolean) => useRecentPlaces(enabled), { initialProps: false });
+    expect(calls).toHaveLength(0);
+    await view.rerender(true);
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    expect(calls.map(c => c.method)).toEqual(['GET']);
+    const pending = deferred<{ data: { session: Session | null } }>();
+    auth.getSession.mockReturnValueOnce(pending.promise);
+    let saving!: Promise<void>;
+    await act(async () => { saving = view.result.current.saveRecent(place()); });
+    await view.rerender(false);
+    await act(async () => { pending.resolve({ data: { session: currentSession } }); await saving; });
+    expect(writes()).toHaveLength(1);
+    await act(async () => emit('SIGNED_IN', session('owner-b')));
+    expect(view.result.current.recents).toEqual([]);
+    expect(calls).toHaveLength(2);
+    await view.rerender(true);
+    await waitFor(() => expect(calls.map(c => c.owner)).toEqual(['owner-a', 'owner-a', 'owner-b']));
+    await act(async () => { await view.result.current.reload(); });
+    expect(calls.map(c => c.method)).toEqual(['GET', 'POST', 'GET', 'GET']);
+  });
+
   test('control: valid A save uses A bearer and retains exact place and usedFor', async () => {
     const mounted = await ready();
     const selected = place();

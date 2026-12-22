@@ -79,7 +79,7 @@ if (isSupabaseConfigured) {
   } catch {}
 }
 
-export function useRecentPlaces() {
+export function useRecentPlaces(autoLoad = true) {
   const recents = useSyncExternalStore(subscribeCache, readCache, readCache);
   const [loading, setLoading] = useState(false);
   const mounted = useRef(false);
@@ -125,7 +125,16 @@ export function useRecentPlaces() {
 
   useEffect(() => {
     mounted.current = true;
-    let waitingForObservation = captureContext() === null;
+    // Dismissing a picker after selection must not cancel its pending save.
+    return () => {
+      mounted.current = false;
+      readGeneration.current += 1;
+      for (const cancel of pending.current) cancel();
+    };
+  }, []);
+
+  useEffect(() => {
+    let waitingForObservation = autoLoad && captureContext() === null;
     const changed = () => {
       if (lifetime.current?.isCurrent()) return;
       readGeneration.current += 1;
@@ -138,14 +147,9 @@ export function useRecentPlaces() {
       }
     };
     lifetimeListeners.add(changed);
-    void load();
-    return () => {
-      mounted.current = false;
-      readGeneration.current += 1;
-      lifetimeListeners.delete(changed);
-      for (const cancel of pending.current) cancel();
-    };
-  }, [load]);
+    if (autoLoad) void load();
+    return () => { lifetimeListeners.delete(changed); };
+  }, [autoLoad, load]);
 
   const saveRecent = useCallback(async (place: Place, usedFor?: string) => {
     if (!mounted.current) return;
