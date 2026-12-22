@@ -41,7 +41,7 @@ payment completion and refund retries are tested.
 ## 2. What the draft is
 
 `artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql`, with its rollback
-`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (37 tests, all
+`bookingMaterialChangeRollbackProposal.sql` and `bookingMaterialChangePolicy.db.test.ts` (38 tests, all
 expected to pass; no test in it is an expected failure). A second, small file is installed after
 Finance's own change: `bookingMaterialChangeFinanceLinkProposal.sql`, with its own rollback.
 
@@ -63,7 +63,7 @@ Revised after Finance read the first version (section 8).
 | trigger `zz_rab_material_change_on_cancel` on `rent_buddy_bookings` | ends the open window when the traveller cancels the ordinary way. It writes these records only; it never changes the booking or refuses the cancellation. The one object the draft adds to an installed table |
 | trigger `zz_rab_material_change_start_gate` on `rent_buddy_bookings` | refuses the start of a service while a change waits for its answer and, once the Finance link is installed, while Finance reports a payment as outstanding. A booking without a record is never refused. The second object the draft adds to an installed table |
 | `rab_material_change_start_block` | says why a service cannot start, or nothing |
-| `rab_material_change_refund_basis` | what the payment owners read, one row per decided change: outcome, cause, who was answerable, `full` / `difference` / `original_policy` / `none`, the price agreed before and the two differences from it, who answered and who agreed. Added: `price_role` (`latest_price` or `superseded`, for a decision that changed the price), `replaced_by`, the price first agreed, and the caller's reference. The differences are of agreed prices: an agreed higher price may not have been paid |
+| `rab_material_change_refund_basis` | what the payment owners read, one row per decided change: outcome, cause, who was answerable, `full` / `difference` / `original_policy` / `none`, the price agreed before and the two differences from it, who answered and who agreed. Added: `price_role` (`latest_price` or `superseded`, for a decision that changed the price), `replaced_by`, the price first agreed, the caller's reference, and `price_set_by`: who made the step that set the window's final price. `agreed_by` is the Buddy's user who agreed to that price, at that step or a later one at the same price. The differences are of agreed prices: an agreed higher price may not have been paid |
 | `rab_material_change_price_state` | one row per booking: the price first agreed, the price agreed last and the decision that set it, a proposed price with its step and deadline, and how many price decisions were superseded. Nothing in it says what was paid |
 | Finance link: `rab_material_change_payment_state` | for each price decision a payment status derived from Finance's answer: `superseded`, `cancelled`, `pending`, `refund_due`, `settled`, or `unknown` when Finance has no answer, holds it, or answered for another decision. Finance's figure is repeated as it came |
 
@@ -240,7 +240,7 @@ It is its own transaction, so the refusal also stops everything when the file is
 
 ## 6. Verification
 
-Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 37 of 37 pass. The
+Local PostgreSQL 17.11 with PostGIS, disposable cluster, one cloned database: 38 of 38 pass. The
 suite installs the draft, rolls it back empty, installs it again, does the same with the Finance
 link (which refuses without Finance's function), and ends with the refused rollback. Concurrency: two declines at once; an acceptance served after the deadline beside the
 sweep; a decline and a payment completing together, in both orders; a decline and an ordinary
@@ -293,3 +293,7 @@ Finance's answer as the one source. So the stored status, the report function an
 price were taken out again. What stays: the price history in the views, the step an acceptance
 names, the start rule, and a link that reads Finance's answer and stores nothing. The view
 `rab_material_change_refund_basis` has the meaning it had before, with columns added.
+
+After Finance read that version: a window the platform opened in which the Buddy then set a lower
+price showed the platform as answerable and no agreement of the Buddy, so the reduction looked
+unauthorised. The view now names who set the final price (`price_set_by`).

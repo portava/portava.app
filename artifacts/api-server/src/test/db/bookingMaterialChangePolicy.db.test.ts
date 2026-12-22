@@ -728,6 +728,30 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.deepEqual((await c.prices(a)).map((p) => [p.revised, p.role, p.kind, p.decrease]), [[4700, "superseded", "price_increased", 0], [4200, "latest_price", "price_reduced", 500]]);
   });
 
+  it("a window names who set its final price: a lower price the Buddy sets in a window the platform opened is the Buddy's", async () => {
+    const who = (a: Appointment) => w.root.all<Json>(`SELECT initiator,price_set_by AS by,agreed_by AS agreed,revised_minor::int AS revised,kind FROM public.rab_material_change_refund_basis
+      WHERE booking_id=$1 ORDER BY seq`, [a.booking]);
+    const { a, op, traveller } = await c.paidForty();
+    assert.equal((await c.change(a, "platform", 5000, `dearer-${op}`, { other: false })).state, "open");
+    assert.equal((await c.change(a, "buddy", 3500, `cheaper-${op}`, { other: false })).steps, 2);
+    assert.equal((await c.answer(a, traveller, "accept")).state, "accepted");
+    // The platform stays answerable for the window. The price is the Buddy's own, so nobody else had to agree to it.
+    assert.deepEqual(await who(a), [{ initiator: "platform", by: "buddy", agreed: null, revised: 3500, kind: "price_reduced" }]);
+    // The platform changes other terms at the Buddy's lower price: it needs the Buddy's agreement, and the price is still the Buddy's.
+    const next = await c.paidForty();
+    assert.equal((await c.change(next.a, "buddy", 3500, `cheaper-${next.op}`)).state, "open");
+    assert.equal((await c.change(next.a, "platform", 3500, `moved-${next.op}`)).error, "buddy_agreement_required");
+    assert.equal((await c.change(next.a, "platform", 3500, `moved-agreed-${next.op}`, { agreed: next.a.providers[0] })).steps, 2);
+    assert.equal((await c.answer(next.a, next.traveller, "accept")).state, "accepted");
+    assert.deepEqual(await who(next.a), [{ initiator: "buddy", by: "buddy", agreed: next.a.providers[0], revised: 3500, kind: "price_reduced" }]);
+    // The platform sets a lower price with the Buddy's agreement, and the Buddy then changes other terms: the agreement to the price stays shown.
+    const last = await c.paidForty();
+    assert.equal((await c.change(last.a, "platform", 3600, `cut-${last.op}`, { agreed: last.a.providers[0] })).state, "open");
+    assert.equal((await c.change(last.a, "buddy", 3600, `moved-${last.op}`)).steps, 2);
+    assert.equal((await c.answer(last.a, last.traveller, "accept")).state, "accepted");
+    assert.deepEqual(await who(last.a), [{ initiator: "platform", by: "platform", agreed: last.a.providers[0], revised: 3600, kind: "price_reduced" }]);
+  });
+
   it("a traveller cannot lower a price alone, also not one that is still to be paid, and only the service reads the prices", async () => {
     const { a, op, traveller } = await c.paidForty();
     await c.accepts(a, traveller, 5000, `fifty-${op}`);

@@ -390,6 +390,12 @@ GRANT EXECUTE ON FUNCTION public.rab_material_change_open(uuid,text,bigint,boole
 -- An accepted change of other terms at the same price is not a price decision and replaces none.
 -- booking_original_minor is the price first agreed; change_reference the caller's reference of the
 -- last step.
+-- A window can hold several steps by different parties. initiator says who is answerable for the
+-- window. price_set_by says who made the step that set its final price, and agreed_by is the Buddy's
+-- user who agreed to that price, at that step or a later one at the same price. So a price the Buddy
+-- set in a window that the platform opened is shown as the Buddy's.
+-- decrease_minor and increase_minor are differences of agreed prices. They are not amounts to refund
+-- or to charge: those are Finance's.
 CREATE VIEW public.rab_material_change_refund_basis WITH (security_invoker=true) AS
  SELECT c.id AS change_id,c.seq,c.booking_id,
    -- What the decision means for money. Empty where it changes no price and cancels nothing, and for
@@ -399,13 +405,18 @@ CREATE VIEW public.rab_material_change_refund_basis WITH (security_invoker=true)
    c.outcome,c.initiator,c.cause,c.refund_scope,c.refund_reason,c.currency,
    c.original_minor,c.revised_minor,greatest(c.original_minor-c.revised_minor,0) AS decrease_minor,
    greatest(c.revised_minor-c.original_minor,0) AS increase_minor,c.decided_at,c.decided_by,c.booking_status_after,c.delivery,
-   st.agreed_by,
+   ps.agreed_by,ps.price_set_by,
    CASE WHEN c.outcome IN ('accepted','applied') AND c.revised_minor<>c.original_minor THEN CASE WHEN nx.id IS NULL THEN 'latest_price' ELSE 'superseded' END END AS price_role,
    nx.id AS replaced_by,
    (SELECT f.original_minor FROM public.rab_material_changes f WHERE f.booking_id=c.booking_id ORDER BY f.seq LIMIT 1) AS booking_original_minor,
    st.reference AS change_reference
  FROM public.rab_material_changes c
- LEFT JOIN LATERAL (SELECT s.agreed_by,s.reference FROM public.rab_material_change_steps s WHERE s.change_id=c.id ORDER BY s.step_no DESC LIMIT 1) st ON true
+ LEFT JOIN LATERAL (SELECT s.reference FROM public.rab_material_change_steps s WHERE s.change_id=c.id ORDER BY s.step_no DESC LIMIT 1) st ON true
+ LEFT JOIN LATERAL (SELECT x.initiator AS price_set_by,
+     (SELECT s2.agreed_by FROM public.rab_material_change_steps s2 WHERE s2.change_id=c.id AND s2.step_no>=x.step_no AND s2.agreed_by IS NOT NULL
+       ORDER BY s2.step_no DESC LIMIT 1) AS agreed_by
+   FROM (SELECT s.step_no,s.initiator,s.revised_minor,lag(s.revised_minor) OVER (ORDER BY s.step_no) AS before FROM public.rab_material_change_steps s WHERE s.change_id=c.id) x
+   WHERE x.before IS DISTINCT FROM x.revised_minor ORDER BY x.step_no DESC LIMIT 1) ps ON true
  LEFT JOIN LATERAL (SELECT m.id FROM public.rab_material_changes m WHERE m.booking_id=c.booking_id AND m.outcome IN ('accepted','applied')
     AND m.revised_minor<>m.original_minor AND m.seq>c.seq ORDER BY m.seq LIMIT 1) nx ON c.outcome IN ('accepted','applied') AND c.revised_minor<>c.original_minor
  WHERE c.outcome<>'open';
