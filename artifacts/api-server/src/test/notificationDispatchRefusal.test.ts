@@ -18,7 +18,7 @@ type Row = Record<string, unknown>;
  * Reads answer empty unless the table is listed in `fail`; attempts are kept, and their writes can be made to fail or
  * to lose the reply; the claim can be deleted; every call is logged in order.
  */
-function fake(opts: { fail?: string[]; record?: "fails"; start?: "no-answer"; attempts?: Row[] } = {}) {
+function fake(opts: { fail?: string[]; record?: "fails"; start?: "no-answer"; attempts?: Row[]; rowsOf?: Record<string, Row[]> } = {}) {
   const log: string[] = [];
   const claim: Row & { gone?: boolean } = { id: CLAIM.id, claim_nonce: CLAIM.nonce, status: "processing", user_id: USER, notification_id: NOTICE, payload: { early: "true" } };
   const attempts: Row[] = [...(opts.attempts ?? [])];
@@ -32,7 +32,7 @@ function fake(opts: { fail?: string[]; record?: "fails"; start?: "no-answer"; at
         return { data: attempts.filter((a) => String(a.id) > after && eqs.every(([c, v]) => a[c] === v)), error: null };
       }
       if (table === "push_retry_queue" && verb === "delete") { claim.gone = true; return { data: [], error: null }; }
-      return { data: [], error: null, count: 0 };
+      return { data: opts.rowsOf?.[table] ?? [], error: null, count: 0 };
     };
     const chain: Record<string, unknown> = new Proxy({}, { get: (_t, key: string) => {
       if (key === "then") return (ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) => Promise.resolve(answer()).then(ok, no);
@@ -122,5 +122,24 @@ describe("an unreadable Ghost Mode setting at the first send (N26), through Noti
     const out = await new NotificationService(f.db).createDetailed(input, "send");
     assert.deepEqual([out.row, out.refusal], [null, "privacy_unreadable"], f.log.join(" | "));
     assert.equal(f.log.some((l) => l.startsWith("insert ") || l.startsWith("rpc ")), false, f.log.join(" | "));
+  });
+});
+
+describe("a worker's refusal while it carries out a started handoff (N23), through resumePush", () => {
+  // The database does not allow the value today (README, N34); the rule is pinned for when a readable setting can hide a sender.
+  const hidden = { rowsOf: { location_preferences: [{ location_mode: "ghost" }] } };
+
+  it("the refusal cannot be stored: thrown, and the claim stays for the next look", async () => {
+    const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+    const f = fake({ ...hidden, record: "fails" });
+    await assert.rejects(new NotificationRouter(f.db).resumePush(notice({}), CLAIM, { senderId: SENDER }));
+    assert.deepEqual([f.claim.gone ?? false, f.attempts.length], [false, 0], f.log.join(" | "));
+  });
+
+  it("the refusal is stored: the claim ends, and nothing is sent", async () => {
+    const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+    const f = fake(hidden);
+    await new NotificationRouter(f.db).resumePush(notice({}), CLAIM, { senderId: SENDER });
+    assert.deepEqual([f.claim.gone, f.attempts.map((a) => a.status)], [true, ["suppressed"]], f.log.join(" | "));
   });
 });

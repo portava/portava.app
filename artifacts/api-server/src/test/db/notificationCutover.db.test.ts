@@ -2126,8 +2126,13 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       exec(`DELETE FROM public.push_retry_queue WHERE user_id='${c.id}'`);
       if (fate === "dismissed") exec(`UPDATE public.notifications SET dismissed_at = now() WHERE user_id='${c.id}'`);
       if (fate === "erased") exec(`DELETE FROM public.notification_dispatch_pending WHERE recipient_id='${c.id}'; DELETE FROM public.notifications WHERE user_id='${c.id}'`);
+      // The producer's sign: its read of the notice's state, which is the question this case is about. A producer that
+      // never asks fails here by name.
+      producer.arm("notice-state", "hold");
       producer.release("upgraded");
       await answer;
+      await producer.reached("notice-state");
+      producer.release("notice-state");
       if (fate === "valid") {
         await until(`the push of ${c.id}`, () => got(c) === 1);
         await until(`the producer of ${c.id} to remove its handoff`, () => queued(c.id) === 0);
