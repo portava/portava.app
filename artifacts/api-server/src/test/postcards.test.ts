@@ -20,6 +20,7 @@ import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { adminPostcardWithdrawalReceipt } from './helpers/postcardWithdrawalFixture.js';
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import app from '../app.js';
 import { _setTestClient } from '../lib/http.js';
 import sharp from 'sharp';
@@ -107,7 +108,7 @@ let failNextMediaUpdate: { code: string; message: string } | null = null;
 
 const shellReceipts = new Map<string, { fingerprint: string; id: string }>();
 function resetDb() {
-  shellReceipts.clear();
+  shellReceipts.clear(); shellSql = SHELL_4338;
   posts = {
     [POST_ID]: {
       id: POST_ID, author_id: OWNER_ID, status: 'active', visibility: 'public',
@@ -283,7 +284,7 @@ function buildFakeClient(tokenToId: Record<string, string>) {
         if (prior && (prior.fingerprint !== p_fingerprint || !posts[prior.id])) return { data: null, error: { code: 'P4338' } };
         if (prior) return { data: { id: prior.id, replayed: true }, error: null };
         const id = globalThis.crypto.randomUUID();
-        posts[id] = { ...p_post, id };
+        posts[id] = { ...shellRow(p_post), id };
         shellReceipts.set(slot, { id, fingerprint: p_fingerprint });
         return { data: { id, replayed: false }, error: null };
       }
@@ -2386,5 +2387,46 @@ describe('DELETE /api/postcards/:id/media/:mediaId — 2098 moderation pin (409,
     assert.equal(allPostMedia.length, 1, 'the now-flagged row survives');
     assert.deepEqual(removed, []);
     assert.equal(posts[POST_ID].media_count, 1);
+  });
+});
+
+// The fake create_postcard_once stores ONLY the columns the SQL function's INSERT names, as the database does.
+// A fake that kept the whole payload hid D27-2: the route sent the draft fields and the function dropped them.
+const SHELL_4338 = readFileSync(new URL('../migrations/4338_postcard_shell_receipts.sql', import.meta.url), 'utf8');
+const SHELL_PROPOSED = readFileSync(new URL('./db/fixtures/postcardShellDraftProposal.sql', import.meta.url), 'utf8');
+let shellSql: string;
+function shellRow(post: any) {
+  const columns = /INSERT INTO public\.posts\(([^)]*)\)/.exec(shellSql)![1]!.split(',').map((c) => c.trim());
+  return { post_status: 'published', postcard_draft_state: null, postcard_publish_on_complete: false, ...Object.fromEntries(Object.entries(post).filter(([k]) => columns.includes(k))) };
+}
+
+describe('the keyed postcard shell and its draft fields (D27-2)', () => {
+  const create = async (key: string) => {
+    const made = await apiReq('POST', `/postcards/drafts/${key}`, { visibility: 'public', caption: 'Keyed' }, TOKEN_OWNER);
+    assert.equal(made.status, 201);
+    return posts[made.body.id];
+  };
+  it('4338 alone stores no draft: this is why the proposal is needed before the keyed route is used', async () => {
+    const row = await create('pu_4338_12345');
+    assert.deepEqual([row.visibility, row.post_status, row.postcard_draft_state, row.postcard_requested_visibility], ['private', 'published', null, undefined]);
+  });
+  it('with the proposal, every lifecycle field the route sends is stored', async () => {
+    shellSql = SHELL_PROPOSED;
+    const row = await create('pu_next_12345');
+    assert.deepEqual([row.visibility, row.post_status, row.postcard_draft_state, row.postcard_requested_visibility, row.postcard_publish_on_complete, row.postcard_draft_operation_id],
+      ['private', 'draft', 'draft', 'public', true, null]);
+  });
+  it('retains a deferred request through retry and rejects a change to automatic publication', async () => {
+    shellSql = SHELL_PROPOSED;
+    const path = '/postcards/drafts/pu_deferred_12345';
+    const input = { visibility: 'public', caption: 'Deferred', deferPublication: true };
+    const first = await apiReq('POST', path, input, TOKEN_OWNER);
+    assert.equal(first.status, 201);
+    const row = posts[first.body.id];
+    assert.deepEqual([row.visibility, row.postcard_requested_visibility, row.postcard_publish_on_complete], ['private', 'public', false]);
+    const retry = await apiReq('POST', path, input, TOKEN_OWNER);
+    assert.equal(retry.status, 201);
+    assert.deepEqual(retry.body, first.body);
+    assert.equal((await apiReq('POST', path, { ...input, deferPublication: false }, TOKEN_OWNER)).status, 409);
   });
 });

@@ -2355,6 +2355,7 @@
       "review20261219AdminStanding": "Compass now checks role and active account standing together through isAdmin on each admin request. Closed accounts and unreadable status are refused. This narrows admin access without changing how Compass reads, ranks or shares content."
     },
     {
+      "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
       "census": "census-media.md",
       "review20261218CardActions": "98591bbb5 GridTile now renders the stamp disc beside the media button. The same disc width, view count and poster loading conditions remain in force.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
@@ -3215,6 +3216,7 @@
       "review20261215pr832": "2026-12-15 PR #832 (Master v2): mediaFreshness/mediaTimeBands now take an explicit observedAt (null = unknown observation), skip null and future timestamps when aggregating freshness, and drop items with no observation time from the Earlier band; the client media type gains optional observedAt/publishedAt. This can only make 'fresh' rarer and never introduces 'live', so row 2 and MD6 (C) hold and MD58/MD71 (W) keep their stated gaps. NO ROW MOVES.",
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. MD281, MD284 and MD425. The new checkpoints resume confirmation for the same owner, session and scope and retain the sealed Story reference when eligible. They do not change multipart transfer, operating-system suspension or playback. Local remounts cannot establish native background continuation.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/test/postcards.test.ts": "26d4c90891d051980332b442d56363d66cad3004",
         "travel-buddy-standalone/src/components/media/__tests__/WatchRadialMenu.focus.component.test.tsx": "c06b9e0eb48b6dd3b37a0748b61886d20199fbd3",
         "travel-buddy-standalone/app/destinations/[city].tsx": "73be5429d20a0672c8e08ff4d57ba3b639562d91",
         "travel-buddy-standalone/src/services/media/__tests__/storyForeground.component.test.ts": "48ae77edf68a630c0df33dfb37c14f11d3151650",
@@ -3760,6 +3762,7 @@
       "review20261218ReplacementTests": "Three replacement suites and the notification cutover suite now run exclusively in mandatory PostgreSQL CI. Only test registration changed in package.json. Discovery behavior is unchanged.",
       "review20261218ErasureTests": "Two new isolated deletion suites cover worker interruption, simulated provider responses and read-only target checks. Neither changes Trips runtime behavior or establishes which operator can release an abandoned claim.",
       "review20261222CrewAndEvent": "The event manager erasure SQL and undo are disposable test fixtures. The suite checks existing event decisions only. No trip schema, trip command or deployed trigger is changed by those three files.",
+      "review20261222DraftProposal": "Isolated tests only. The SQL proposal and its undo, suspend and resume fixtures exercise keyed postcard draft visibility and receipt replay using an isolated trip. No trip access rule or deployed function changed.",
       "census": "census-trips.md",
       "review20261222MissedAlertRecovery": "ef6ab443b records outstanding alert groups on the active-to-missed transition in provisional migration 4413. Recovery re-reads the same missed timer and delegates to the existing audience-specific place and membership checks. No new trip read grant or coordinate disclosure. Grades remain historical pending GitHub database replay, recovery and device delivery proof.",
       "review20261222CrewAreas": "9bdf1534b limits the three existing crew grants to areas, strips legacy points and checks expiry on the map. Prior descriptions of active grants allowing pins are historical. The trip and map tests cover freshness and invalid expiry. No Telegraph messaging changes. Grades remain historical pending device and release verification.",
@@ -3849,6 +3852,11 @@
       "review20261222ReconfirmRollback": "Consolidated the proposed co-host rules in one trigger in a test fixture. The new meeting-move and recovery tests exercise expiry, repeated changes, concurrency, refusal of rollback over an amended function and reinstallation. These cover isolated tests only. Paired recovery and payment capture are separate.",
       "review20261222Crew": "Reviewed TR109, TR110, TR165 and TR383. The owner controls and tests cover saved visibility, refused stops, session replacement and removal of expired crew cards. They do not prove precise-location consent, trip-map pin expiry or trip closeout. Keep the historical grades and totals unchanged pending full remeasurement and native verification.",
       "files": [
+        "artifacts/api-server/src/test/db/fixtures/postcardShellDraftProposal.sql",
+        "artifacts/api-server/src/test/db/fixtures/postcardShellDraftResumeProposal.sql",
+        "artifacts/api-server/src/test/db/fixtures/postcardShellDraftRollbackProposal.sql",
+        "artifacts/api-server/src/test/db/fixtures/postcardShellDraftSuspendProposal.sql",
+        "artifacts/api-server/src/test/db/postcardShellDraft.db.test.ts",
         "artifacts/api-server/src/test/db/eventManagerErasure.db.test.ts",
         "artifacts/api-server/src/test/db/fixtures/eventManagerErasureProposal.sql",
         "artifacts/api-server/src/test/db/fixtures/eventManagerErasureRollbackProposal.sql",
@@ -4756,6 +4764,11 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/test/db/fixtures/postcardShellDraftProposal.sql": "1ca32b5abd24d7eb0ccda346075debab91f0cdce",
+        "artifacts/api-server/src/test/db/fixtures/postcardShellDraftResumeProposal.sql": "60af5261297e4a71ccbf828a0637b105e7f8d483",
+        "artifacts/api-server/src/test/db/fixtures/postcardShellDraftRollbackProposal.sql": "6fd8b7e4151218b36da5762dcb420059feaf72ce",
+        "artifacts/api-server/src/test/db/fixtures/postcardShellDraftSuspendProposal.sql": "fba3c6beaca8a7e49572d97f64d83a89dc10b0fb",
+        "artifacts/api-server/src/test/db/postcardShellDraft.db.test.ts": "6c5a61449c3ed93dd07262b7dd68382885fa1bd2",
         "artifacts/api-server/src/test/db/eventManagerErasure.db.test.ts": "ff03082ff8b6b30984a4250a0929e5eb24ded7f3",
         "artifacts/api-server/src/test/db/fixtures/eventManagerErasureProposal.sql": "294c9ad91fe7057047ecc0a595375d86f5ee2d82",
         "artifacts/api-server/src/test/db/fixtures/eventManagerErasureRollbackProposal.sql": "209eea40d317ebff85ecafc8ab4d4ffcb25d3879",
