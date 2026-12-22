@@ -64,9 +64,10 @@ async function choose(action: string) {
     await act(async () => { dismiss(); dismiss(); });
   }
 }
-// A confirmed block is announced after its row has gone. Let the last one finish.
-afterAll(() => new Promise(resolve => setTimeout(resolve, 800)));
+// A confirmed block is announced after its row has gone. Keep that timer inside its own test.
+afterEach(async () => { await cleanup(); jest.clearAllTimers(); jest.useRealTimers(); });
 beforeEach(() => {
+  jest.useFakeTimers();
   _resetDiscoveryViewerScopeForTests();
   setDiscoveryViewerFromSession('viewer');
   mockBlocked.clear();
