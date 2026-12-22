@@ -40,6 +40,7 @@ jest.mock('../../../src/platform/input-assistance/components/a11yFocus', () => (
   moveAccessibilityFocusTo: jest.fn(() => true),
 }));
 
+import { expectSeparateAction } from '../../../src/__fixtures__/accessibilityGroup.ts';
 import { moveAccessibilityFocusTo } from '../../../src/platform/input-assistance/components/a11yFocus';
 import Landing from '../index';
 import Marketplace from '../marketplace';
@@ -52,6 +53,11 @@ const none = { ok: true, data: { buddies: [], total: 0 } };
 const two = { ok: true, data: { buddies: [buddy('Ana'), buddy('Ben')], total: 2 } };
 const focus = jest.mocked(moveAccessibilityFocusTo);
 const later = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+/** Touchable boxes with nothing inside them. */
+const emptyControls = (node: any): number => !node || typeof node === 'string' ? 0
+  : (node.props.onClick && !(node.children ?? []).length ? 1 : 0)
+    + (node.children ?? []).reduce((sum: number, child: any) => sum + emptyControls(child), 0);
 
 /** A focus target's label, or the text written inside it. */
 const says = (node: any): string => {
@@ -74,6 +80,8 @@ it.each([
   await later(1500);
   const menus = () => screen.getAllByLabelText('More options');
   expect(menus()).toHaveLength(2);
+  // No card or wrapper may swallow the controls inside it.
+  for (const name of ['More options', 'Book', 'View Profile']) for (const control of screen.getAllByRole('button', { name })) expectSeparateAction(control);
   const hideFirst = async () => {
     focus.mockClear();
     await fireEvent.press(menus()[0]!);
@@ -84,5 +92,8 @@ it.each([
   };
   expect(await hideFirst()).toBe('More options');
   expect(menus()).toHaveLength(1);
+  // The hidden Buddy leaves nothing behind that still opens a profile.
+  expect(screen.queryByText('Ana')).toBeNull();
+  expect(emptyControls(screen.container)).toBe(0);
   expect(await hideFirst()).toContain(beside);
 });

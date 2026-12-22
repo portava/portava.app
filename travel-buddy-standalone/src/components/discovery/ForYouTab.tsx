@@ -137,7 +137,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const sourceLabel = useRef<Text>(null); const focusOrder = items.map(row => row.kind === 'compass' ? row.item.recommendationToken ?? row.item.id : row.place.id); const source = personalized.length ? 'compass' : baselineSource;
   const [selected, setDetail] = useState<ForYouItem | null>(null);
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);
-  const [explaining, setExplaining] = useState<ForYouItem | null>(null); const whyOpener = useRef<RefObject<View | null> | null>(null);
+  const [explaining, setExplaining] = useState<ForYouItem | null>(null); const [failure, setFailure] = useState<{ key: ForYouItem | string; message: string; viewer: unknown } | null>(null); const whyOpener = useRef<RefObject<View | null> | null>(null);
   const current = (row: ForYouItem | null) => row?.kind === 'compass' && !items.includes(row) ? null : row;
   const detail = current(selected)?.place ?? null;
   const shareItem = current(sharing);
@@ -248,7 +248,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   useEffect(() => {
     let previous = currentDiscoveryScope();
     return onDiscoveryScopeChange(() => {
-      const wasUnknown = previous.viewer === undefined; if (!wasUnknown && previous.viewer !== currentDiscoveryScope().viewer) { setDismissed(new Set()); setMore(new Set()); }
+      const wasUnknown = previous.viewer === undefined; if (!wasUnknown && previous.viewer !== currentDiscoveryScope().viewer) { setDismissed(new Set()); setMore(new Set()); setFailure(null); }
       previous = currentDiscoveryScope();
       // Concurrent requests on a cold screen establish the initial viewer once.
       if (wasUnknown && previous.viewer !== undefined) return;
@@ -434,8 +434,8 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     itemType={item.item.type}
                     category={item.item.category}
                     onWhyPress={(opener) => { whyOpener.current = opener; setExplaining(item); }}
-                    onDismiss={() => mark(item, 'dismiss')}
-                    onRestore={() => mark(item, 'restore')}
+                    onDismiss={() => { setFailure(last => last?.key === markKey(item) ? null : last); mark(item, 'dismiss'); }}
+                    onRestore={message => { setFailure({ key: markKey(item), message, viewer: renderedScope.viewer }); mark(item, 'restore'); }}
                     onTagShowMore={() => mark(item, 'more')}
                   />
                 </View>
@@ -476,12 +476,12 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     recommendationId={item.place.id}
                     itemType="place"
                     category={item.place.category ?? undefined}
-                    onDismiss={() => mark(item, 'dismiss')}
-                    onRestore={() => mark(item, 'restore')}
+                    onDismiss={() => { setFailure(last => last?.key === markKey(item) ? null : last); mark(item, 'dismiss'); }}
+                    onRestore={message => { setFailure({ key: markKey(item), message, viewer: renderedScope.viewer }); mark(item, 'restore'); }}
                     onTagShowMore={() => mark(item, 'more')}
                   />
                 )}
-              </View>
+              </View>{failure?.key === markKey(item) && failure.viewer === renderedScope.viewer ? <Text style={styles.noticeText}>{failure.message}</Text> : null}
             </VisibleRecommendation>
           );
         })}</MenuFocusScope>

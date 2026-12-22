@@ -26,6 +26,7 @@ import { useCompassFeedback } from '../../hooks/compass/useCompassFeedback.ts';
 import { postCompassAnalyticsEvent, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
 import { reportGem } from '../../services/hiddenGems.ts';
 import { reportContent } from '../../services/reports.ts';
+import { reportablePlaceId } from '../../lib/compassDestination.ts';
 import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
 import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
@@ -58,7 +59,8 @@ interface Props {
   /** Receives the More options button, for the Why sheet to return focus to. */
   onWhyPress?:      (opener: RefObject<View | null>) => void;
   onDismiss?:       () => void;
-  onRestore?:       () => void;
+  /** The change was refused: put the card back and show `message` on it. */
+  onRestore?:       (message: string) => void;
   onTagShowMore?:   () => void;
 }
 
@@ -187,9 +189,10 @@ export function CompassFeedbackMenu({
   }, [scope, recommendationId, focus.opener, focus.cancelReturn]);
   const available = () => !pending.current && session?.isCurrent() !== false && canAct?.() !== false;
 
-  const visibleActions = ACTIONS.filter(
-    (a) => a.key !== 'why' || onWhyPress !== undefined,
-  );
+  const reported = itemId ?? recommendationId;
+  const reportTarget = itemType === 'place' ? reportablePlaceId(reported) : reported;
+  const visibleActions = ACTIONS.filter((a) =>
+    a.key === 'why' ? onWhyPress !== undefined : a.key !== 'report' || reportTarget !== null);
 
   const handleAction = async (key: CompassFeedbackAction | 'why') => {
     if (!available()) return;
@@ -215,8 +218,8 @@ export function CompassFeedbackMenu({
         recommendationId, servedItemId, itemType, category, topic, targetUserId,
       });
       if (session?.isCurrent() === false) return;
-      if (key === 'report') {
-        const target = itemId ?? recommendationId;
+      if (key === 'report' && reportTarget !== null) {
+        const target = reportTarget;
         const detail = `Compass card report — section ${sectionName ?? 'unknown'}`;
         const confirmed = itemType === 'hidden_gem'
           ? (await reportGem(target, 'other', detail, session)).ok
@@ -228,13 +231,14 @@ export function CompassFeedbackMenu({
             }, session).then(result => result.ok && Boolean(result.data?.reportId));
         if (session?.isCurrent() === false) return;
         if (!confirmed) {
-          announceResult('Could not send the report. Try again.', viewer);
-          onRestore?.();
+          const unsent = 'Could not send the report. Try again.';
+          announceResult(unsent, viewer);
+          onRestore?.(unsent);
           return;
         }
       } else if (!ok) {
         announceResult(failed, viewer);
-        if (actionDef?.dismisses) onRestore?.();
+        if (actionDef?.dismisses) onRestore?.(failed);
         else setToastMsg(failed);
         return;
       }
@@ -246,7 +250,7 @@ export function CompassFeedbackMenu({
     } catch {
       if (session?.isCurrent() !== false) {
         announceResult(failed, viewer);
-        if (actionDef?.dismisses) onRestore?.();
+        if (actionDef?.dismisses) onRestore?.(failed);
       }
       return;
     } finally {

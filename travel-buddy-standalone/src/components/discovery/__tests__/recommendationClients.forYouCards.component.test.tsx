@@ -180,6 +180,34 @@ describe('hiding a place painted from the cache', () => {
     await view.unmount();
   });
 
+  it('shows why a card came back, on that card only, until it is hidden again', async () => {
+    const { view } = await mount();
+    await live();
+    await act(async () => mockMenus.get('noodles').onDismiss());
+    await act(async () => mockMenus.get('noodles').onRestore('Synthetic refusal'));
+    expect(screen.getAllByText('Synthetic refusal')).toHaveLength(1);
+    await act(async () => mockMenus.get('bakery').onDismiss());
+    expect(screen.getByText('Synthetic refusal')).toBeTruthy();
+    await act(async () => mockMenus.get('noodles').onDismiss());
+    expect(screen.queryByText('Synthetic refusal')).toBeNull();
+    await view.unmount();
+  });
+
+  it.each(['before', 'after'])('does not show a refusal that arrived %s an account change to the next account', async when => {
+    const { view } = await mount();
+    const menu = mockMenus.get('noodles');
+    await act(async () => menu.onDismiss());
+    const refuse = () => act(async () => menu.onRestore('Synthetic refusal'));
+    if (when === 'before') { await refuse(); expect(screen.getByText('Synthetic refusal')).toBeTruthy(); }
+    mockCached.mockReturnValue(null);
+    await act(async () => setDiscoveryViewerFromSession('traveler-b'));
+    await live();
+    if (when === 'after') await refuse();
+    expect(screen.getByText('card:noodles')).toBeTruthy();
+    expect(screen.queryByText('Synthetic refusal')).toBeNull();
+    await view.unmount();
+  });
+
   it('does not carry the hide into another account', async () => {
     const { view } = await mount();
     await act(async () => mockMenus.get('noodles').onDismiss());
