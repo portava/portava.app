@@ -273,20 +273,19 @@ payment is listed and calls it cancelled only when the processor said so.
 because only a refund returns the money (K46). Before, it confirmed the withdrawal and no money came back. The review's own answers
 take back the approval as before, and say nothing about a refund.
 
-**A refund that got no answer is sent again.** The worker can stop after the refund is on record and before the processor
-heard of it. The sweep sends it again under the same key, so it stays one refund (K47): first after 30 seconds, then at
-growing intervals of up to an hour, and not while the bank disputes the charge (K48).
+**An unanswered refund is looked up before a retry.** A worker can stop before the processor receives a request or after it accepts one. Both payer retries and the sweep look up the same payment and request key (K47). If the processor already has the refund, the worker links that operation and waits for its event. If the lookup is incomplete or inconsistent, the request stays pending. Only a complete negative result and a fresh ledger check allow another send under the original key.
+
+The sweep starts after 30 seconds and backs off to an hour. It pauses while the bank disputes the charge (K48).
 
 | The processor | What is on record | Who hears |
 | --- | --- | --- |
-| Does not answer, or can't do it now | The refund stays open, and is sent again until an operator closes the case | Operators after an hour, `refund_unanswered` |
+| Does not answer, or can't do it now | The refund stays open for lookup until resolved or closed by an operator | Operators after an hour, `refund_unanswered` |
 | Refuses it for good (`illegal_state`, `amount_exceeds_refundable` and the like) | The refusal. The money no longer counts as on its way back, so the others who share the fare can go on | The payer at once, `refund_rejected`. Operators, `refund_refused` |
 
 If the processor returned money meanwhile that nobody asked for here, somebody may have sent the refund there by themselves (K92). So the sweep reads the payment first, and then asks the processor whether it has a refund for this
 request. If it has, that is the refund. If it has none, the refund ends (`closed:not_made`), nothing is sent, and an operator says what that money was. If it cannot say, nothing is sent and the sweep asks again later.
 
-A processor forgets a key after some time, and then the same request could be a second refund. The permitted local
-processor never does. Before a real one is used, every refund has to be looked up there before it is sent again, not only in that case.
+The local processor retains request keys indefinitely. Real processors remain disabled. Before enabling one, verify that it can find earlier refunds even after its idempotency keys expire.
 
 **A withdrawal waits while somebody else is charged for the same fare** (rehearsal proposal of 2026-12-22, K41). It is
 paused when another payer's share is being taken, or was taken and did not go back in full. All four withdrawals and the

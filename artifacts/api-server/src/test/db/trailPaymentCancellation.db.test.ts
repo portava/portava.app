@@ -1389,7 +1389,7 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     // Somebody else learns nothing by asking about it.
     assert.equal(await other.call("decide", f.booking.scope("ana"), { action: "withdraw", instruction: f.ids.ben }), null);
   });
-  it("K47 a refund whose worker is gone before or after the processor heard of it is sent again under its key, and stays one refund", async () => {
+  it("K47 after worker loss, look up the request and send only if the processor never received it", async () => {
     const f = await fareOf({ shares: { ana: 600, ben: 600 } });
     await f.hold("ana", "ben"); assert.deepEqual([await f.act("ana", "capture"), await f.act("ben", "capture")], [{ state: "captured" }, { state: "captured" }]);
     for (const [who, when] of [["ben", "before"], ["ana", "after"]] as const) {
@@ -1410,7 +1410,9 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
       await Promise.all([other.call("tick"), worker.call("tick")]); await w.deliver(other);
       assert.equal((await w.standing(id))!.refunded, 600);
       assert.equal(await w.one("SELECT operation IS NOT NULL AND no_effect_event IS NULL FROM public.trail_fare_credit_requests WHERE instruction=$1", [id]), true);
-      const sent = await refundsSent(id); await triesAgain(id); await other.call("tick");
+      const sent = await refundsSent(id);
+      assert.equal(sent.length, 1, when + " worker loss must result in exactly one processor send");
+      await triesAgain(id); await other.call("tick");
       assert.deepEqual([(await refundsSent(id)).length, new Set(sent).size, await f.listed(who)], [sent.length, 1, null], "one with an answer is not sent again");
     }
   });
@@ -3009,13 +3011,13 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     // The other way round, with a report that falls after both.
     const g = await paidBy("ben"); await g.f.back("ben", 300); const [older] = await named(g.f, "ben"); await wentThrough(g.id, "late-844", 300, 1, 600); await reports(g.id, 300, 2); assert.deepEqual([await refundOf(g.f, older!), await refundOf(g.f, "late-844")], [["done", 0, null], ["undone", 300, null]]);
   });
-  it("a linked refund waits for the processor event on a second worker without another send", async () => {
+  it("a second worker reads a linked refund before and after the event without another send", async () => {
     const { f, id } = await paidBy("ben");
     assert.deepEqual(await asksBack(f, "ben", 500), { state: "partially_refunded" });
     const sent = await refundsSent(id);
     assert.equal(sent.length, 1);
     assert.ok(await w.one("SELECT operation FROM public.trail_fare_credit_requests WHERE instruction=$1", [id]));
-    assert.deepEqual(await asksFor(f, "ben", worker), { state: "refund_pending" });
+    assert.deepEqual(await asksFor(f, "ben", worker), { state: "partially_refunded" });
     assert.deepEqual(await refundsSent(id), sent);
     await w.deliver(other);
     assert.deepEqual(await asksFor(f, "ben", worker), { state: "partially_refunded" });

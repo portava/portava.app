@@ -63,7 +63,9 @@ interface World {
   recordDispute?:(args:Record<string,unknown>)=>unknown;
   /** The carrier's refund authorization for a booking line, if any. */
   refundCredit?:(ref:Locator,payer:string)=>unknown;
-  priorRefund?:{operation:string;state:string};
+  priorRefund?:{operation:string|null;state:string;unsure?:boolean};
+  searchRefund?:(key:string)=>unknown;
+  closeRefund?:boolean;
   /** Runs before every store read is answered. */
   onRead?:(fn:string,args:Record<string,unknown>)=>void;
   /** A one-shot barrier: the nth matching store, processor or carrier read waits for onPause before it is answered. */
@@ -154,9 +156,10 @@ function install(t:TestContext,w:World) {
         // A refund offer is read; a refund request reserves its credit.
         if(fn==='trail_fare_credit' && w.priorRefund) {
           return Response.json(args.p.mode==='read' ? {state:w.priorRefund.state} :
-            {reserved:true,operation:w.priorRefund.operation,rejected:false});
+            {reserved:true,operation:args.p.operation??w.priorRefund.operation,rejected:false,unsure:w.priorRefund.unsure});
         }
         if(fn==='trail_fare_credit') return Response.json(args.p.mode==='read' ? {state:'available'} : {reserved:true});
+        if(fn==='trail_fare_credit_refused') return Response.json(w.closeRefund??null);
         if(fn==='trail_record_fare_dispute') return Response.json(w.recordDispute?.(args) ?? null);
         return Response.json(null);
       }
@@ -212,6 +215,7 @@ function owners(w:World):TrailFareOwners {
     if(name==='id') return 'fake';
     if(name==='getPaymentIntent') return read;
     w.external.push('processor.'+String(name));
+    if(name==='findRefund' && w.searchRefund) return async ({requestKey}:{requestKey:string})=>w.searchRefund!(requestKey);
     return undefined;
   }}) as PaymentProvider;
   return {carriers:new Map([['museum',museum]]),payments};
@@ -878,6 +882,40 @@ it('refuses a refund and withdraws the refund offer while a charge is disputed o
   assert.ok(w.external.includes('processor.refundPayment'));
 });
 
+it('unanswered refund retries look up the original request and stop on uncertain or stale answers',async t=>{
+  const {w}=world();
+  install(t,w);
+  const row=rowOf(w,A,'paid-A'), b=row.binding;
+  w.refundCredit=(ref,payer)=>key(ref)===key(b.locator) && payer===A ? {locator:b.locator,issuer:'museum',booking:b.booking,
+    native_receipt:b.native_receipt,credit:'linked-A',payer:A,currency:'USD',amount_minor:60,state:'refund_authorized'} : null;
+  const scope={actor:A,target:w.job.trip,request_id:OTHER_REQUEST};
+  const token=(await fareHistory(A,w.job.trip,OTHER_REQUEST,owners(w))).find(r=>r.id===row.id)!.refund_offer?.token;
+  assert.ok(token);
+  for(const mode of ['found','missing','wrong key','wrong charge','incomplete','ambiguous','linked during search','no decision','closed','still owed']) {
+    w.priorRefund={operation:null,state:'pending',unsure:['no decision','closed','still owed'].includes(mode)};
+    w.closeRefund=mode==='closed'?true:mode==='still owed'?false:undefined;
+    w.searchRefund=requestKey=>{
+      const intent=structuredClone(w.intents.get(row.intent.intentRef)!);
+      if(mode==='wrong charge') intent.intentRef='different';
+      if(mode==='linked during search') w.priorRefund!.operation='other';
+      const refund={...row.intent,requestKey:mode==='wrong key'?'different':requestKey,refundRef:'original',
+        amount:{currency:'USD',amountMinor:60},state:'pending',livemode:false};
+      return {provider:'fake',status:'ok',value:{intent,complete:mode!=='incomplete',
+        seen:mode==='ambiguous'?[{requestKey}]:[],refund:['found','wrong key'].includes(mode)?refund:null}};
+    };
+    w.external.length=0;
+    w.writes.length=0;
+    let linked:unknown;
+    w.onRead=(fn,args)=>{if(fn==='trail_fare_credit') linked=(args.p as {operation?:string}).operation;};
+    const answer=await decideFare(scope,{action:'request_refund',instruction:row.id,token},owners(w));
+    assert.ok(w.external.includes('processor.findRefund'),mode);
+    assert.equal(w.external.includes('processor.refundPayment'),['missing','still owed'].includes(mode),mode);
+    assert.equal(linked,mode==='found'?'original':undefined,mode);
+    assert.equal(w.writes.includes('trail_fare_credit_refused'),w.priorRefund.unsure,mode);
+    assert.deepEqual(answer,{state:mode==='closed'?'refund_rejected':'refund_pending'},mode);
+  }
+});
+
 it('a linked refund is read on payer retry without sending the processor another instruction',async t=>{
   const {w}=world();
   install(t,w);
@@ -895,6 +933,18 @@ it('a linked refund is read on payer retry without sending the processor another
     assert.equal(w.external.includes('processor.refundPayment'),false,state);
     assert.deepEqual(answer,{state:expected},state);
     assert.equal(w.writes.filter(fn=>fn==='trail_fare_credit').length,2);
+  }
+  const intent=w.intents.get(row.intent.intentRef)!;
+  intent.amountRefundedMinor=60;
+  w.priorRefund={operation:'refund-1',state:'pending'};
+  for(const refundRef of ['different','refund-1']) {
+    w.searchRefund=requestKey=>({provider:'fake',status:'ok',value:{intent,complete:true,seen:[],
+      refund:{...row.intent,requestKey,refundRef,amount:{currency:'USD',amountMinor:60},state:'succeeded',livemode:false}}});
+    w.external.length=0;
+    const answer=await decideFare(scope,{action:'request_refund',instruction:row.id,token},owners(w));
+    assert.deepEqual(answer,{state:refundRef==='refund-1'?'refunded':'refund_pending'});
+    assert.ok(w.external.includes('processor.findRefund'));
+    assert.equal(w.external.includes('processor.refundPayment'),false);
   }
 });
 

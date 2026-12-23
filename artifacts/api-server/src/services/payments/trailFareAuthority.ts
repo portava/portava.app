@@ -1210,12 +1210,19 @@ async function settleFare(scope:FareScope,command:Extract<z.infer<typeof fareDec
   if(claim.operation) {
     const posted=await rpc('trail_fare_credit',{...scope,p:{...p,mode:'read'}});
     if(posted?.state==='confirmed') return {state:status.state};
-    // Once linked, the processor already has this operation. Its event may
-    // still be in transit. A payer retry can observe it but must not resend it.
-    return posted?.state==='rejected' ? {state:'refund_rejected'} : pending;
+    if(posted?.state==='rejected') return {state:'refund_rejected'};
+    if(posted?.state!=='pending') return pending;
+    // An exact processor confirmation can precede the ledger event. Never
+    // send or relink a request that already has an operation.
+    try {
+      const refund=await lookupFareRefund(row,provider,p.command_key,claim.operation);
+      if(refund?.refundRef===claim.operation && refund?.state==='succeeded' &&
+        matchesFareRefund(row,refund,approval.amount_minor)) return {state:status.state};
+    } catch { /* Keep waiting for the event. */ }
+    return pending;
   }
   try {
-    const sent=await sendRefund(scope,row,{credit:approval.credit,amount_minor:approval.amount_minor},provider,claim.unsure===true);
+    const sent=await sendRefund(scope,row,{credit:approval.credit,amount_minor:approval.amount_minor},provider,claim.operation===null,claim.unsure===true);
     return sent==='refused' ? {state:'refund_rejected'} : sent==='done' ? {state:(await paymentStatus(row,provider)).state} : pending;
   } catch {return pending;}
 }
@@ -1224,6 +1231,28 @@ const askedRefund=(row:History,asked:{credit:string;amount_minor:number})=>({ins
   native_receipt:row.binding.native_receipt,locator:row.binding.locator,currency:row.currency,...asked,command_key:creditKey(row.id,asked.credit)});
 /** What the processor answers when a refund can never have an effect. Anything else may still have one, or may be tried again. */
 const NO_REFUND:readonly string[]=['invalid_request','invalid_amount','invalid_currency','currency_mismatch','amount_exceeds_refundable','not_found','illegal_state'];
+function matchesFareRefund(row:History,refund:RefundSnapshot,minor:number) {
+  return row.intent && refund.intentRef===row.intent.intentRef && refund.recipientRef===row.intent.recipientRef &&
+    refund.amount.currency===row.currency && refund.amount.amountMinor===minor && refund.livemode===false;
+}
+// Only a complete negative answer returns null. Undefined means wait.
+async function lookupFareRefund(row:History,provider:PaymentProvider,command_key:string,refundRef:string|null,unfinished?:Unfinished):Promise<RefundSnapshot|null|undefined> {
+  if(!row.intent) return undefined;
+  const looked=await provider.findRefund?.({intent:row.intent,requestKey:command_key,refundRef});
+  if(!looked || looked.provider!==provider.id || looked.status!=='ok') {unfinished?.(looked?.status==='ok' || !looked ? 'the processor cannot look for this refund' : refusal(looked)); return undefined;}
+  const found=looked.value.intent;
+  if(found.reference.kind!=='trail_fare' || found.reference.id!==row.id ||
+    !isDeepStrictEqual(intentHandle(found),intentHandle(row.intent)) ||
+    found.amount.currency!==row.currency || found.amount.amountMinor!==row.amount) {
+    unfinished?.('the refund search did not identify this payment'); return undefined;
+  }
+  const refund=looked.value.refund;
+  if(refund && refund.requestKey!==command_key) {unfinished?.('the refund search did not identify this request'); return undefined;}
+  if(!refund) {
+    if(!looked.value.complete || looked.value.seen.some(seen=>seen.requestKey===command_key)) {unfinished?.('the processor did not say whether it has this refund'); return undefined;}
+  }
+  return refund;
+}
 /**
  * Sends a refund that is on record as asked for, under its own key, so that it is one refund however often it is sent.
  * 'refused': the processor said so for good, and that is on record (4395). Null: no outcome yet.
@@ -1231,26 +1260,28 @@ const NO_REFUND:readonly string[]=['invalid_request','invalid_amount','invalid_c
  * would return the money twice. So the processor is asked first whether it has a refund for this request. If it has none, the database says whether that money still has to be explained by an operator.
  * Then this one ends as well ('refused'). While the processor cannot say, nothing is sent.
  */
-async function sendRefund(scope:FareScope,row:History,asked:{credit:string;amount_minor:number},provider:PaymentProvider,unsure:boolean,unfinished?:Unfinished):Promise<'done'|'refused'|null> {
+async function sendRefund(scope:FareScope,row:History,asked:{credit:string;amount_minor:number},provider:PaymentProvider,retry:boolean,unsure:boolean,unfinished?:Unfinished):Promise<'done'|'refused'|null> {
   if(!row.intent) return null;
   const p=askedRefund(row,asked), {command_key}=p;
   let refund:RefundSnapshot|null=null;
-  if(unsure) {
-    const looked=await provider.findRefund?.({intent:row.intent,requestKey:command_key,refundRef:null});
-    if(!looked || looked.provider!==provider.id || looked.status!=='ok') {unfinished?.(looked?.status==='ok' || !looked ? 'the processor cannot look for this refund' : refusal(looked)); return null;}
-    const found=looked.value.intent;
-    if(found.reference.kind!=='trail_fare' || found.reference.id!==row.id ||
-      !isDeepStrictEqual(intentHandle(found),intentHandle(row.intent)) ||
-      found.amount.currency!==row.currency || found.amount.amountMinor!==row.amount) {
-      unfinished?.('the refund search did not identify this payment'); return null;
-    }
-    refund=looked.value.refund;
-    if(refund && refund.requestKey!==command_key) {unfinished?.('the refund search did not identify this request'); return null;}
+  // The reservation RPC omits operation on first use and returns null on
+  // unanswered retries. A lost reply can hide an accepted refund.
+  if(retry || unsure) {
+    const checked=await lookupFareRefund(row,provider,command_key,null,unfinished);
+    if(checked===undefined) return null;
+    refund=checked;
     if(!refund) {
-      if(!looked.value.complete || looked.value.seen.some(seen=>seen.requestKey===command_key)) {unfinished?.('the processor did not say whether it has this refund'); return null;}
-      const ended=await rpc('trail_fare_credit_refused',{instruction_id:row.id,command:command_key,reason:'not_made'});
-      if(ended===true) {unfinished?.('money went back at the processor, and an operator has to say what it was for'); return 'refused';}
-      if(ended!==false) {unfinished?.('the refund could not be checked again'); return null;}
+      if(!unsure) {
+        // A competing worker or dispute can change the claim during lookup.
+        const current=await rpc('trail_fare_credit',{...scope,p});
+        if(!current?.reserved || current.operation!==null || current.rejected || current.unsure) {
+          unfinished?.('the refund reservation changed during lookup'); return null;
+        }
+      } else {
+        const ended=await rpc('trail_fare_credit_refused',{instruction_id:row.id,command:command_key,reason:'not_made'});
+        if(ended===true) {unfinished?.('money went back at the processor, and an operator has to say what it was for'); return 'refused';}
+        if(ended!==false) {unfinished?.('the refund could not be checked again'); return null;}
+      }
     }
   }
   if(!refund) {
@@ -1264,8 +1295,7 @@ async function sendRefund(scope:FareScope,row:History,asked:{credit:string;amoun
     }
     refund=result.value;
   }
-  if(refund.intentRef!==row.intent.intentRef || refund.recipientRef!==row.intent.recipientRef ||
-    refund.amount.currency!==row.currency || refund.amount.amountMinor!==asked.amount_minor || refund.livemode) return null;
+  if(!matchesFareRefund(row,refund,asked.amount_minor)) return null;
   const linked=await rpc('trail_fare_credit',{...scope,p:{...p,operation:refund.refundRef}});
   return linked?.reserved && refund.state==='succeeded' ? 'done' : null;
 }
@@ -1291,7 +1321,7 @@ export async function resendDueRefunds(owners:TrailFareOwners|undefined,{most=20
         // The database looks again under its lock: the bank can have disputed the charge, or an operator closed the case, since this row was read.
         const asked={credit:due.credit,amount_minor:due.amount_minor}, claim=await rpc('trail_fare_credit',{...scope,p:askedRefund(row,asked)});
         if(!claim?.reserved || claim.rejected) return report('the refund may not be sent any more');
-        if(!claim.operation) await sendRefund(scope,row,asked,provider,claim.unsure===true,report);
+        if(!claim.operation) await sendRefund(scope,row,asked,provider,true,claim.unsure===true,report);
         await paymentStatus(row,provider);
       })());
     } catch(why) {report(why); /* It is sent again later. */}
