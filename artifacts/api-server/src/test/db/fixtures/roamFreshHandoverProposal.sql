@@ -8,7 +8,9 @@
 -- nothing, with or without a queued job, through the installed owner. Each member's approval is kept. Requests that were
 -- sent, their receipts, seats and retired reviews are not touched.
 --
--- Run it once, after 4343, 4363 and 4391, while Roam is still paused and the workers are drained. Nothing dates a grant:
+-- Order: 4343, 4363, 4369, 4391, trailPairedReapprovalProposal.sql, then this step. A paired Trail stop whose handover is
+-- ended can only be sent again with that proposal, so the step refuses when it would end one without it.
+-- Run it once, while Roam is still paused and the workers are drained. Nothing dates a grant:
 -- run later, it would also end handovers made under the current rules. A second run changes nothing. There is no
 -- rollback: the booker hands over again. Members removed and restored before 4343 are not asked again here (D13-2, open).
 BEGIN;
@@ -26,6 +28,15 @@ BEGIN
     RAISE EXCEPTION 'Install 4363 before ending unsent handovers';
   END IF;
   LOCK TABLE public.roam_trip_links, public.roam_delegations IN SHARE ROW EXCLUSIVE MODE;
+  IF to_regclass('public.trail_mixed_recoveries') IS NOT NULL THEN
+    IF EXISTS (SELECT FROM public.roam_trip_links l JOIN public.roam_delegations d ON d.link=l.id
+        JOIN public.roam_core_jobs j ON j.link=l.id JOIN public.trail_mixed_recoveries m ON m.roam=j.operation
+        WHERE l.receipt IS NULL AND l.retired_by_request IS NULL)
+      AND NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.trail_mixed_register(uuid,uuid,uuid,jsonb)')
+        AND position('roam=x.roam,roam_dispatch_digest=NULL' IN prosrc)>0) THEN
+      RAISE EXCEPTION 'Install the paired reapproval before ending the handover of a paired stop';
+    END IF;
+  END IF;
   FOR pending IN
     SELECT l.id,l.booker FROM public.roam_trip_links l
     WHERE l.receipt IS NULL AND l.retired_by_request IS NULL

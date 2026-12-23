@@ -32,7 +32,7 @@ describe("PROPOSED: turning chat history protection on opens the chats of travel
     assert.equal(answer.ok, true, JSON.stringify(answer));
   };
   /** Crew with a muted chat, a departure, a reviewed return and its acceptance, all with the protection off. */
-  function returned() {
+  function returned(accepted = true) {
     protect(false);
     const host = seedUser("return_host"), guest = seedUser("return_guest"), trip = randomUUID(), thread = randomUUID(), message = randomUUID();
     const row = `trip_id='${trip}' AND user_id='${guest}'`, chat = `thread_id='${thread}' AND user_id='${guest}'`;
@@ -47,9 +47,10 @@ describe("PROPOSED: turning chat history protection on opens the chats of travel
       INSERT INTO public.messages(id,thread_id,sender_id,body) VALUES ('${message}','${thread}','${host}','While away')`);
     issue(trip, "INVITE_PARTICIPANT", host, { user_id: guest, departure: { role: "member", created_at: first.created_at, permissions_version: 7 } });
     const reply = command({ trip_id: trip, actor_user_id: guest, type: "ACCEPT_INVITE", payload: { invitation: { ...generation(), reviewed: true, revision: "c".repeat(64) } } });
+    const at = { host, guest, trip, thread, message, row, chat, reply };
+    if (!accepted) return at;
     assert.equal(JSON.parse(scalar(`SET ROLE service_role; SELECT public.trip_invitation_response_once(${jsonLiteral(reply)},true)`)!).ok, true);
     assert.equal(scalar(`SELECT role::text||'/'||status FROM public.trip_members WHERE ${row}`), "member/accepted", "fixture check");
-    const at = { host, guest, trip, thread, message, row, chat };
     assert.equal(open(at), false, "fixture check: accepting without the protection keeps the chat closed");
     return at;
   }
@@ -138,6 +139,26 @@ describe("PROPOSED: turning chat history protection on opens the chats of travel
     await on;
     assert.equal(open(t), false);
     assert.equal(scalar("SELECT enabled FROM public.feature_flags WHERE flag='telegraph_history_bound_enabled'"), "t", "the switch itself is not refused");
+  });
+
+  it("an acceptance in flight while the protection is switched on: the documented repeat opens it, and the documented count says so", async () => {
+    // Step 3 of the instruction in the proposal, exactly as it is written there.
+    const count = /3\. this must be 0[^\n]*\n((?:--      .*\n)+)/.exec(LAYER)![1]!.replace(/^--\s*/gm, "");
+    const still = () => Number(scalar(count));
+    const on = () => exec("UPDATE public.feature_flags SET enabled=true WHERE flag='telegraph_history_bound_enabled'");
+    protect(true); on();
+    assert.equal(still(), 0, "nobody waits from the earlier cases");
+    const t = returned(false), traveler = await w.session();
+    await traveler.all("BEGIN");
+    assert.equal((await traveler.one<{ ok: boolean }>("SELECT public.trip_invitation_response_once($1::jsonb,true)", [JSON.stringify(t.reply)])).ok, true);
+    on();
+    await traveler.all("COMMIT");
+    assert.deepEqual([open(t), still()], [false, 1]);
+    on();
+    assert.deepEqual([open(t), still()], [true, 0]);
+    const opened = seat(t);
+    on();
+    assert.equal(seat(t), opened, "repeating it changes nothing");
   });
 
   it("does not let a client or a direct write reopen a chat", () => {

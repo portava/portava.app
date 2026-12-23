@@ -10,8 +10,14 @@
 -- accepted crew on the reviewed return invitation. It uses no new privilege and is not callable by a client.
 -- Undo this before 4329 is undone: 4329's rollback drops the marker column this function reads, and turning the
 -- protection on would then fail.
--- Not covered: an acceptance and the switch in flight at the same moment do not see each other. Repeating
--- UPDATE feature_flags SET enabled=true for this flag afterwards opens that chat; repeating it is harmless.
+-- An acceptance and the switch in flight at the same moment do not see each other. So turning it on is three steps:
+--   1. UPDATE public.feature_flags SET enabled=true WHERE flag='telegraph_history_bound_enabled';
+--   2. once every transaction older than step 1 has ended, the same UPDATE again. Repeating it is harmless;
+--   3. this must be 0, otherwise repeat step 2:
+--      SELECT count(*) FROM public.message_thread_members m JOIN public.message_threads t ON t.id=m.thread_id AND t.thread_type='trip'
+--        JOIN public.trip_members c ON c.trip_id=t.trip_id AND c.user_id=m.user_id AND c.role='member' AND c.status='accepted'
+--        JOIN public.trip_return_invitations r ON r.trip_id=c.trip_id AND r.traveler_id=c.user_id AND r.invited_at=c.created_at
+--       WHERE m.trip_access_ended_at IS NOT NULL AND m.left_at=m.trip_access_ended_at AND m.removed_at IS NULL;
 -- The last statement does the same once for people who are waiting today, if the protection is on.
 BEGIN;
 SET LOCAL lock_timeout = '3s';

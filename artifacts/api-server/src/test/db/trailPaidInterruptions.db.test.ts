@@ -188,6 +188,33 @@ describe("an interrupted payment for a replacement", { skip: !HAVE_DB }, () => {
     w.evidence("I8", { paid: await w.choice(both, "ana", paid), released: await w.standing(held), departure: closed, ...await w.books() });
   });
 
+  it("I9 a bank dispute stops the departure only once it is lost, also when it is lost for a part (D32-2)", async () => {
+    const both = await (await w.day("Disputed", { currency: "USD", hour: 6, budget: 5000, crew: ["ana", "ben"] })).offer({ shares: { ana: 1000 }, ride: { who: "ben", shares: { ben: 300 } }, booked: true });
+    await both.share(); await both.agree(); both.confirm("disputed"); both.confirmFree("disputed-free");
+    const ride = both.confirmRide("disputed-ride"), departure = () => worker.call("departure", both.scope("ana"), both.version);
+    const paid = await w.buy(worker, both, "ana");
+    await w.buy(worker, both, "ben", ride);
+    const ready = { departure_ready: true, commitment: "confirmed", funding: "confirmed" };
+    assert.deepEqual(await departure(), ready);
+    const intent = await w.one<string>("SELECT intent FROM public.trail_fare_intent_links WHERE instruction=$1", [paid]);
+    // Every report is kept: the highest rank is what counts.
+    const state = (ref: string) => w.one<string>("SELECT state FROM public.trail_fare_disputes WHERE dispute=$1 ORDER BY state_rank DESC, provider_time DESC LIMIT 1", [ref]);
+    const dispute = async (outcome: "won" | "lost", minor: number) => {
+      const { disputeRef } = w.processor.control.openDispute(intent, "fraudulent", minor);
+      await w.deliver(worker);
+      assert.equal(await state(disputeRef), "needs_response", "recorded");
+      assert.deepEqual(await departure(), ready, "an open dispute does not stop it");
+      w.processor.control.resolveDispute(disputeRef, outcome);
+      await w.deliver(worker);
+      assert.equal(await state(disputeRef), outcome);
+    };
+    await dispute("won", 1000);
+    assert.deepEqual(await departure(), ready);
+    await dispute("lost", 400);
+    assert.deepEqual(await departure(), { departure_ready: false, commitment: "confirmed", funding: "unverified" });
+    assert.deepEqual(await w.standing(paid), { state: "succeeded", capturable: 0, captured: 1000, refunded: 0 }, "the processor still reports the whole capture, so only the dispute says otherwise");
+  });
+
   // Every other way to withdraw, and the same cases on the version before 4385: trailWithdrawalFence.db.test.ts.
   it("I7 a withdrawal is never confirmed for a payment that is then captured", async () => {
     await act("place_hold");

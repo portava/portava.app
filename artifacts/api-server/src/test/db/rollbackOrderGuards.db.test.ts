@@ -55,7 +55,7 @@ it("every part names one existing script and looks for something the later file 
   }
 });
 
-it("the digests are those of the files, and 4400 is recognised by a text 4387 does not have", () => {
+it("the digests are those of the files, and 4400 is recognised by the status its own rollback removes", () => {
   const answer = sha256(bodyOf(migration(4372), "rab_answer_open_request"));
   assert.ok(part(4372).includes(answer));
   assert.notEqual(sha256(bodyOf(migration(4374), "rab_answer_open_request")), answer);
@@ -65,8 +65,11 @@ it("the digests are those of the files, and 4400 is recognised by a text 4387 do
   const reviewed = [...part(4341).slice(0, part(4341).indexOf("AS patched")).matchAll(/\('(public\.[^']+)','([0-9a-f]{64})'\)/g)];
   assert.equal(reviewed.length, 3);
   for (const [, signature, digest] of reviewed) assert.ok(committed.includes(`["${signature}", "${digest}"]`), signature);
-  assert.ok(bodyOf(migration(4400), "resolve_notification_dispatch").includes("accepted_unconfirmed"));
-  assert.ok(!bodyOf(migration(4387), "resolve_notification_dispatch").includes("accepted_unconfirmed"));
+  // 4400's rollback keeps the word in resolve_notification_dispatch on purpose. Only the check of the retry queue loses it.
+  const checks = (sql: string) => [...sql.matchAll(/ADD CONSTRAINT push_retry_queue_status_check\s+CHECK \(([^;]*);/g)].map((m) => m[1]!);
+  assert.deepEqual([checks(migration(4400)), checks(rollback(4400))].map((c) => c.map((x) => x.includes("accepted_unconfirmed"))), [[true], [false]]);
+  assert.doesNotMatch(rollback(4400), /FUNCTION public\.resolve_notification_dispatch/);
+  assert.match(part(4362), /conname='push_retry_queue_status_check'/);
 });
 
 describe("PROPOSED: rollback scripts keep their order", { skip: !HAVE_DB }, () => {
@@ -134,8 +137,8 @@ describe("PROPOSED: rollback scripts keep their order", { skip: !HAVE_DB }, () =
     await refuses(guarded(4362), /Roll back 4400 before 4362/);
     const user = seedUser("rollback_retry");
     await undone(async () => {
-      const body = await w.root.one<string>("SELECT pg_get_functiondef('public.resolve_notification_dispatch(uuid,uuid,text,text)'::regprocedure)");
-      await w.script(body.replaceAll("accepted_unconfirmed", "pending"));
+      await w.script(statements(4400));
+      assert.match(await w.root.one<string>("SELECT prosrc FROM pg_proc WHERE oid='public.resolve_notification_dispatch(uuid,uuid,text,text)'::regprocedure"), /accepted_unconfirmed/, "4400's rollback leaves its rule");
       for (const status of ["queued", "processing"]) {
         await w.root.all("SAVEPOINT s");
         await w.root.all("INSERT INTO public.push_retry_queue(user_id,status) VALUES ($1,$2)", [user, status]);
@@ -143,7 +146,9 @@ describe("PROPOSED: rollback scripts keep their order", { skip: !HAVE_DB }, () =
         await w.root.all("ROLLBACK TO SAVEPOINT s");
       }
       await w.root.all("INSERT INTO public.push_retry_queue(user_id,status) VALUES ($1,'sent')", [user]);
-      await w.script(part(4362));
+      assert.equal(await exists("notification_insert_unless_duplicate(jsonb,jsonb,jsonb)"), true);
+      await w.script(guarded(4362));
+      assert.equal(await exists("notification_insert_unless_duplicate(jsonb,jsonb,jsonb)"), false, "the whole guarded rollback goes through after the real 4400 rollback");
     });
   });
 

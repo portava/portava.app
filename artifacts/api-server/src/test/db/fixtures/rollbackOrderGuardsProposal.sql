@@ -81,8 +81,8 @@ SET LOCAL lock_timeout = '5s';
 DO $order$
 DECLARE waiting bigint;
 BEGIN
- IF EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.resolve_notification_dispatch(uuid,uuid,text,text)')
-     AND position('accepted_unconfirmed' IN prosrc)>0) THEN RAISE EXCEPTION 'Roll back 4400 before 4362'; END IF;
+ IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='public.push_retry_queue'::regclass AND conname='push_retry_queue_status_check'
+     AND position('accepted_unconfirmed' IN pg_get_constraintdef(oid))>0) THEN RAISE EXCEPTION 'Roll back 4400 before 4362'; END IF;
  LOCK TABLE public.push_retry_queue IN SHARE ROW EXCLUSIVE MODE;
  SELECT count(*) INTO waiting FROM public.push_retry_queue WHERE status IN ('queued','processing');
  IF waiting>0 THEN RAISE EXCEPTION 'rollback 4362 refused: % push retry(ies) still queued or processing',waiting; END IF;

@@ -4,12 +4,12 @@
  */
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld } from "./bookingOwnerRoamWorld.ts";
-import { pairWorld, type Pair, type PairWorld } from "./trailPairWorld.ts";
+import { pairWorld, pause, type Pair, type PairWorld } from "./trailPairWorld.ts";
 import { bodyOf, fixture, guardOf, headerOf, md5, migration } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
@@ -21,6 +21,20 @@ const AGAIN = { error: "review_selection_again" }, CONFLICT = { error: "conflict
 
 it("the registration proposal only adds to 4283's body, and its rollback is 4283's exact text", () => {
   const prior = bodyOf(migration(4283), FN), next = bodyOf(LAYER, FN);
+  // The two texts of trail_retire_unsubmitted: each file puts in exactly what the other takes out, and names the same two digests.
+  const edits = (sql: string) => [...sql.matchAll(/\(\$a\$([\s\S]*?)\$a\$,\s*\$b\$([\s\S]*?)\$b\$\)/g)].map((m) => [m[1]!, m[2]!]);
+  const digests = (sql: string) => [...sql.matchAll(/IS DISTINCT FROM '([0-9a-f]{64})'/g)].map((m) => m[1]!);
+  const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+  const turned = (body: string, changes: string[][]) => changes.reduce((text, [from, to]) => { assert.equal(text.split(from!).length, 2, from); return text.replace(from!, () => to!); }, body);
+  const by4391 = [...migration(4391).matchAll(/\('public\.trail_retire_unsubmitted\([^']*',\s*\$a\$([\s\S]*?)\$a\$,\s*\$b\$([\s\S]*?)\$b\$\)/g)].map((m) => [m[1]!, m[2]!]);
+  assert.equal(by4391.length, 2);
+  const installed = turned(bodyOf(migration(4369), "trail_retire_unsubmitted"), by4391), changed = turned(installed, edits(LAYER));
+  assert.equal(edits(LAYER).length, 2);
+  const known = /position\('([^']+)' IN prosrc\)/.exec(fixture("roamFreshHandoverProposal"))![1]!;
+  assert.deepEqual([next.includes(known), prior.includes(known)], [true, false], "the fresh handover step recognises this text and no earlier one");
+  assert.deepEqual(digests(LAYER), [sha256(installed), sha256(changed)]);
+  assert.deepEqual(digests(UNDO), [sha256(changed), sha256(installed)]);
+  assert.equal(turned(changed, edits(UNDO)), installed);
   assert.equal(guardOf(LAYER), md5(prior));
   assert.equal(guardOf(UNDO), md5(next));
   assert.equal(bodyOf(UNDO, FN), prior);
@@ -64,6 +78,15 @@ describe("PROPOSED: a paired stop is dispatched again after a withdrawal and a n
     assert.equal(await p.s.request(p.link), null);
   });
 
+  const HANDOVER = fixture("roamFreshHandoverProposal");
+  it("the fresh handover step refuses to end a paired stop while this is missing", async () => {
+    const { p } = await dispatched("queued"), before = await p.s.durable();
+    await pause(w);
+    try { await refused(HANDOVER, /Install the paired reapproval/); } finally { await pause(w, false); }
+    assert.deepEqual(await p.s.durable(), before);
+    await x.submit(p);
+  });
+
   it("installs once, changes only the body, and refuses an unknown body", async () => {
     const prior = await w.root.one<any>(CATALOG);
     await w.root.all(LAYER);
@@ -100,6 +123,17 @@ describe("PROPOSED: a paired stop is dispatched again after a withdrawal and a n
       assert.deepEqual(await paid(p), money, "the Buddy booking, its receipt and the money are as they were");
       assert.equal((await x.approve(p)).outcome, "approved");
     });
+
+  it("a paired stop whose handover the fresh handover step ended is dispatched again, once", async () => {
+    const { p, old } = await dispatched("queued");
+    await pause(w);
+    try { await w.root.all(HANDOVER); } finally { await pause(w, false); }
+    const answer = await x.enqueue(p, randomUUID());
+    assert.equal(answer.registered, true, JSON.stringify(answer));
+    assert.equal(await job(old.operation), "fenced");
+    await x.submit(p);
+    assert.equal((await x.approve(p)).outcome, "approved");
+  });
 
   it("moves again after a second withdrawal, and keeps the payer's reserved share decisive", async () => {
     const { p } = await dispatched();

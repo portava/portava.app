@@ -13,6 +13,7 @@ import { fixture, migration, rollback, withoutAdded } from "./proposalFixtures.t
 
 type Json = Record<string, any>;
 const REVIEWED = rollback(4329), PROPOSED = fixture("tripChatDepartureRollbackProposal"), REPAIR = fixture("tripChatReturnFloorProposal");
+const RECOVERY = fixture("tripReturnChatRecoveryProposal"), RECOVERY_UNDO = fixture("tripReturnChatRecoveryRollbackProposal");
 
 it("the proposed text is the reviewed 4329 rollback with only the marked guard added", () => {
   assert.equal(withoutAdded(PROPOSED), REVIEWED);
@@ -34,7 +35,7 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
   const installed = () => w.root.one<boolean>("SELECT EXISTS(SELECT FROM pg_trigger WHERE tgname='guard_trip_chat_access')");
   const refused = async (sql: string, why: RegExp) => { await assert.rejects(w.root.all(sql), why); await w.root.all("ROLLBACK"); };
   /** A traveler left, a message followed, and the traveler accepted a reviewed return. They have never opened this chat. */
-  async function returned(chat = true) {
+  async function returned(chat = true, member = false) {
     const host = seedUser("host"), guest = seedUser("guest"), trip = randomUUID(), thread = randomUUID(), message = randomUUID();
     const issue = (type: string, actor: string, payload: object) => command({ trip_id: trip, actor_user_id: actor, type, payload });
     const generation = () => JSON.parse(scalar(`SELECT json_build_object('host','${host}','created_at',created_at,'status',status) FROM public.trip_members WHERE trip_id='${trip}' AND user_id='${guest}'`)!);
@@ -42,11 +43,10 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
     assert.equal(kernel(issue("INVITE_PARTICIPANT", host, { user_id: guest })).ok, true);
     const invitation = generation();
     assert.equal(kernel(issue("ACCEPT_INVITE", guest, { invitation })).ok, true);
+    if (chat) await w.root.all("INSERT INTO public.message_threads(id,thread_type,trip_id,title,status) VALUES ($1,'trip',$2,'Return','active')", [thread, trip]);
+    if (member) await w.root.all("INSERT INTO public.message_thread_members(thread_id,user_id,role) VALUES ($1,$2,'member')", [thread, guest]);
     await w.root.all("UPDATE public.trip_members SET status='left',permissions_version=7 WHERE trip_id=$1 AND user_id=$2", [trip, guest]);
-    if (chat) {
-      await w.root.all("INSERT INTO public.message_threads(id,thread_type,trip_id,title,status) VALUES ($1,'trip',$2,'Return','active')", [thread, trip]);
-      await w.root.all("INSERT INTO public.messages(id,thread_id,sender_id,body) VALUES ($1,$2,$3,'While away')", [message, thread, host]);
-    }
+    if (chat) await w.root.all("INSERT INTO public.messages(id,thread_id,sender_id,body) VALUES ($1,$2,$3,'While away')", [message, thread, host]);
     assert.equal(kernel(issue("INVITE_PARTICIPANT", host, { user_id: guest, departure: { role: "member", created_at: invitation.created_at, permissions_version: 7 } })).ok, true);
     const reply = issue("ACCEPT_INVITE", guest, { invitation: { ...generation(), reviewed: true, revision: "c".repeat(64) } });
     assert.equal(JSON.parse(scalar(`SET ROLE service_role; SELECT public.trip_invitation_response_once(${jsonLiteral(reply)},true)`)!).ok, true);
@@ -128,6 +128,28 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
     assert.equal(await w.root.one("SELECT $1::timestamptz=max(invited_at) FROM public.trip_return_invitations WHERE trip_id=$2", [row.trip_return_from_at, stale.trip]), true);
     assert.equal(row.visible_from_at, row.trip_return_from_at);
     assert.equal(await stale.shown(), 0);
+  });
+
+  it("the proposed rollback refuses while the chat recovery is installed or a returned traveler still waits for their chat", async () => {
+    const protect = (on: boolean) => w.root.all("UPDATE public.feature_flags SET enabled=$1 WHERE flag='telegraph_history_bound_enabled'", [on]);
+    // This one was in the chat before they left, and accepted while the protection was off.
+    const t = await returned(true, true);
+    assert.notEqual((await t.row()).trip_access_ended_at, null);
+    await refused(PROPOSED, /still waits for the trip chat/);
+    await w.root.all(RECOVERY);
+    await refused(PROPOSED, /remove the trip chat recovery/);
+    await protect(true);
+    try {
+      const row = await t.row();
+      assert.deepEqual([row.left_at, row.trip_access_ended_at], [null, null]);
+      await refused(PROPOSED, /remove the trip chat recovery/);
+    } finally { await protect(false); }
+    assert.equal(await installed(), true);
+    await w.root.all(RECOVERY_UNDO);
+    await w.script(PROPOSED);
+    assert.equal(await installed(), false);
+    assert.equal(await t.shown(), 0);
+    await w.script(migration(4329));
   });
 
   it("waits for nobody longer than its limit", async () => {

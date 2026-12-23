@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "node:test";
 import { exec, HAVE_DB } from "./localDb.ts";
+import { bare, fixture } from "./proposalFixtures.ts";
 
 // Real claim and native owners. Start with the abandoned second registration
 // left by 4330, then vary the original release and the certainty of each leg.
@@ -124,6 +125,36 @@ it(
     }
   },
 );
+
+const REAPPROVAL = bare(fixture("trailPairedReapprovalProposal")), REAPPROVAL_UNDO = bare(fixture("trailPairedReapprovalRollbackProposal"));
+it("PROPOSED (D8-2): a replacement that was moved to a new review can still be retired, once everything earlier is fenced for good", { skip: !HAVE_DB }, () => {
+  const RETIRED = { original: { original: true }, state: "no_effect", job: "fenced", history: next.id, active: false };
+  const KEPT = { original: { original: true }, state: "held", job: "queued", history: null, active: true };
+  const earlier = randomUUID();
+  /** What a withdrawal and a second dispatch leave on the replacement's link: the earlier job and its reservation. */
+  const moved = (job = "'fenced',NULL,NULL", reservation: string | null = "'fenced',NULL") => `
+    INSERT INTO roam_core_jobs(operation,link,principal,review,state,lease,receipt) VALUES ('${earlier}','${next.link}','${principal}',repeat('c',64),${job});
+    ${reservation === null ? "" : `INSERT INTO roam_coord_operations(principal,operation,link,review,state,receipt) VALUES ('${principal}','${earlier}','${next.link}',repeat('c',64),${reservation});`}`;
+  const result = (change: string, layer = REAPPROVAL) => attempt(`${change} ${layer}`)[2];
+  assert.deepEqual(result(moved(), ""), KEPT, "CONTROL: 4369 keeps it for good");
+  assert.deepEqual(result(moved("'fenced',NULL,NULL", null), ""), KEPT, "CONTROL: also when nothing was reserved");
+  assert.deepEqual(result(moved()), RETIRED);
+  assert.deepEqual(result(moved("'fenced',NULL,NULL", null)), RETIRED);
+  assert.deepEqual(result(""), RETIRED, "a replacement that was never moved, as before");
+  for (const [what, change] of [
+    ["the earlier job is still queued", moved("'queued',NULL,NULL")],
+    ["the earlier job has a worker", moved("'fenced',gen_random_uuid(),NULL")],
+    ["the earlier job was sent", moved("'submitted',NULL,'{}'")],
+    ["the earlier job has a receipt", moved("'fenced',NULL,'{}'")],
+    ["the earlier job needs a person", moved("'needs_review',NULL,NULL")],
+    ["the earlier reservation is open", moved("'fenced',NULL,NULL", "'reserved',NULL")],
+    ["the earlier reservation was sent", moved("'fenced',NULL,NULL", "'submitted','{}'")],
+    ["the earlier reservation has a receipt", moved("'fenced',NULL,NULL", "'fenced','{}'")],
+    ["its own operation was fenced", `${moved()} INSERT INTO roam_coord_operations(principal,operation,link,review,state) VALUES ('${principal}','${next.roam}','${next.link}',repeat('b',64),'fenced');`],
+  ] as const) assert.deepEqual(result(change), KEPT, what);
+  assert.deepEqual(result(moved(), REAPPROVAL + REAPPROVAL_UNDO), KEPT, "the rollback brings 4391's text back");
+  assert.deepEqual(result(moved(), REAPPROVAL + REAPPROVAL_UNDO + REAPPROVAL), RETIRED, "and it can be installed again");
+});
 
 it("keeps the archive and internal transition private", { skip: !HAVE_DB }, () => {
   assert.deepEqual(

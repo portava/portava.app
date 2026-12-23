@@ -1,7 +1,8 @@
--- PROPOSAL for review. Restores the 4283 body of trail_mixed_register, and nothing else.
+-- PROPOSAL for review. Restores the 4283 body of trail_mixed_register and the 4391 body of trail_retire_unsubmitted,
+-- and nothing else. A replacement that was moved cannot be retired until this is installed again.
 -- Pairs that were already moved to a new operation stay valid: the 4283 body reads them as ordinary rows. A stop
 -- whose guest withdraws afterwards cannot be dispatched again under the same Trail version until it is reinstalled.
--- Run before the 4369, 4363, 4348, 4333 and 4283 rollbacks. To return, apply trailPairedReapprovalProposal.sql again.
+-- Run before the 4391, 4369, 4363, 4348, 4333 and 4283 rollbacks. To return, apply trailPairedReapprovalProposal.sql again.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
@@ -45,4 +46,36 @@ BEGIN
  IS NOT DISTINCT FROM (target,request_id,x.version,x.generation,x.stop,x.rab,x.roam,actor,x.previous)) THEN RETURN '{"error":"conflict"}';END IF;
  RETURN jsonb_build_object('id',x.id,'registered',true);
 END; $$;
+
+DO $retire$
+DECLARE
+  target regprocedure:='public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)';
+  edit record;
+  body text;
+BEGIN
+  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target)
+     IS DISTINCT FROM '95319b6e9f29a0c111ca795193b97bed72aebbcea8652e53aeb037c6e1a23b4e' THEN
+    RAISE EXCEPTION 'trail_retire_unsubmitted is not the paired reapproval body';
+  END IF;
+  body:=pg_get_functiondef(target);
+  FOR edit IN SELECT * FROM (VALUES
+   ($a$EXISTS(SELECT FROM public.roam_coord_operations c WHERE c.operation=x.roam
+     OR (c.link=link_id AND (c.state<>'fenced' OR c.receipt IS NOT NULL)))$a$,
+    $b$EXISTS(SELECT FROM public.roam_coord_operations c WHERE c.operation=x.roam OR c.link=link_id)$b$),
+   ($a$EXISTS(SELECT FROM public.roam_core_jobs j WHERE j.link=link_id AND j.operation<>x.roam
+     AND (j.state<>'fenced' OR j.lease IS NOT NULL OR j.receipt IS NOT NULL))$a$,
+    $b$EXISTS(SELECT FROM public.roam_core_jobs j WHERE j.link=link_id AND j.operation<>x.roam)$b$)
+  ) AS edits(old_text,new_text) LOOP
+    IF length(body)-length(replace(body,edit.old_text,''))<>length(edit.old_text) THEN
+      RAISE EXCEPTION 'Unexpected text in trail_retire_unsubmitted';
+    END IF;
+    body:=replace(body,edit.old_text,edit.new_text);
+  END LOOP;
+  EXECUTE body;
+  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target)
+     IS DISTINCT FROM '633ac8ba637e75fd0324f5b6956a122b83caa73ad7851cf0a4506cbaf9739cf6' THEN
+    RAISE EXCEPTION 'trail_retire_unsubmitted was not changed as reviewed';
+  END IF;
+END
+$retire$;
 COMMIT;

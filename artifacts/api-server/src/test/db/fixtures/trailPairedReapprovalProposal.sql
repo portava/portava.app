@@ -8,7 +8,7 @@
 -- sent for the link. Every other difference is still a conflict. The Buddy booking and the money are not touched.
 --
 -- The md5 below was computed from the text of 4283, the only file that defines this function.
--- Needs 4348, 4363 and 4369. Install after them.
+-- Needs 4348, 4363, 4369 and 4391. Install after them.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
@@ -91,4 +91,40 @@ BEGIN
  IS NOT DISTINCT FROM (target,request_id,x.version,x.generation,x.stop,x.rab,x.roam,actor,x.previous)) THEN RETURN '{"error":"conflict"}';END IF;
  RETURN jsonb_build_object('id',x.id,'registered',true);
 END; $$;
+
+-- A moved pair leaves its earlier operations on the link, fenced for good. 4369 ends a replacement only while its link has
+-- no other operation, so a replacement that was ever moved could not be retired, and its stop not replaced again. Earlier
+-- operations no longer count when they are fenced and hold no receipt, and a job also no lease. Nothing makes a fenced one
+-- active again. Everything else still keeps the replacement, also any trace of its own operation.
+DO $retire$
+DECLARE
+  target regprocedure:='public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)';
+  edit record;
+  body text;
+BEGIN
+  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target)
+     IS DISTINCT FROM '633ac8ba637e75fd0324f5b6956a122b83caa73ad7851cf0a4506cbaf9739cf6' THEN
+    RAISE EXCEPTION 'trail_retire_unsubmitted is not the 4391 body';
+  END IF;
+  body:=pg_get_functiondef(target);
+  FOR edit IN SELECT * FROM (VALUES
+   ($a$EXISTS(SELECT FROM public.roam_coord_operations c WHERE c.operation=x.roam OR c.link=link_id)$a$,
+    $b$EXISTS(SELECT FROM public.roam_coord_operations c WHERE c.operation=x.roam
+     OR (c.link=link_id AND (c.state<>'fenced' OR c.receipt IS NOT NULL)))$b$),
+   ($a$EXISTS(SELECT FROM public.roam_core_jobs j WHERE j.link=link_id AND j.operation<>x.roam)$a$,
+    $b$EXISTS(SELECT FROM public.roam_core_jobs j WHERE j.link=link_id AND j.operation<>x.roam
+     AND (j.state<>'fenced' OR j.lease IS NOT NULL OR j.receipt IS NOT NULL))$b$)
+  ) AS edits(old_text,new_text) LOOP
+    IF length(body)-length(replace(body,edit.old_text,''))<>length(edit.old_text) THEN
+      RAISE EXCEPTION 'Unexpected text in trail_retire_unsubmitted';
+    END IF;
+    body:=replace(body,edit.old_text,edit.new_text);
+  END LOOP;
+  EXECUTE body;
+  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target)
+     IS DISTINCT FROM '95319b6e9f29a0c111ca795193b97bed72aebbcea8652e53aeb037c6e1a23b4e' THEN
+    RAISE EXCEPTION 'trail_retire_unsubmitted was not changed as reviewed';
+  END IF;
+END
+$retire$;
 COMMIT;
