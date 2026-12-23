@@ -15,6 +15,7 @@ import http from "node:http";
 import { readFileSync } from "node:fs";
 import express from "express";
 import { eventsStillOpenTo } from "../compass/CompassEventAccess.js";
+import { canBeSeenByViewersBatch, canViewCirclePresence, canViewCirclePresenceBatch } from "../lib/circleAccessGuard.js"; import { _resetRateLimit } from "../lib/rateLimit.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
 import { eventWindow, openPlace, sealPlace } from "../lib/eventListWindow.js";
 import { whoMayHearOfEvent } from "../lib/eventViewAccess.js";
@@ -38,7 +39,7 @@ before(async () => {
   const app = express(), log = { error() {}, warn() {}, info() {}, debug() {} };
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = log; next(); });
-  for (const name of ["events", "compassSense", "notifications"]) app.use((await import(`../routes/${name}.js`)).default);
+  for (const name of ["events", "compassSense", "notifications", "circle"]) app.use((await import(`../routes/${name}.js`)).default);
   app.use((err: any, _req: any, res: any, _next: any) => { res.status(err.status ?? 500).json({ error: err.code ?? "internal", message: err.message }); });
   await new Promise<void>((done) => { server = app.listen(0, "127.0.0.1", () => done()); });
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -741,5 +742,165 @@ describe("who may still be told about an event", () => {
       assert.equal(await ask(out), GATE_SENDER_BLOCKED);
       for (const table of ["events", "blocks", "circle_memberships"]) await assert.rejects(ask(make({ fail: (op) => op.table === table })), RetryCheckUnreadable, table);
     }
+  });
+});
+
+/**
+ * "Find your circle": the people of an event or a trip, who is there, and where to meet. Ana is the host. Ben, Cam and Dan
+ * are going, and all four have a phone. The row that says so stays when Ana and Ben are across a block.
+ */
+describe("the circle of an event and of a trip", () => {
+  const KINDS = [["event", EVENT], ["trip", TRIP]] as const, ALL = [ANA, BEN, CAM, DAN], phone = (id: string) => `ExponentPushToken[${id[0]}]`;
+  const circle = (over: Parameters<typeof world>[0] = {}, events: Row = {}) => {
+    const rpc = (name: string, args: Row): Row => { // a notice is stored and given back as the database does it
+      if (name !== "notification_insert_unless_duplicate") return { data: null, error: { code: "PGRST202", message: "no function" } };
+      const row = { id: `n-${w.tables.notifications!.length}`, created_at: new Date().toISOString(), ...args.p_row };
+      w.tables.notifications!.push(row);
+      return { data: { outcome: "created", row }, error: null };
+    };
+    const w: World = guest({ eventAudiences: "proposed", rpc, ...over }, { chat_thread_id: "event-chat", ...events });
+    w.tables.feature_flags!.push({ flag: "find_your_circle_enabled", enabled: true }, { flag: "push_notifications_enabled", enabled: true });
+    for (const p of w.tables.profiles!) Object.assign(p, { handle: `h-${p.id[0]}`, expo_push_token: phone(p.id) });
+    const about = (rows: (type: string, id: string) => Row[]) => KINDS.flatMap(([type, id]) => rows(type, id));
+    Object.assign(w.tables, {
+      event_rsvps: ALL.map((id) => going(EVENT, id)), event_attendees: ALL.map((user_id) => ({ event_id: EVENT, user_id })),
+      trips: [{ id: TRIP, owner_id: ANA, title: "Lisbon", end_date: "2099-01-01" }],
+      trip_members: ALL.map((user_id) => ({ trip_id: TRIP, user_id, role: user_id === ANA ? "owner" : "member", status: "accepted" })),
+      message_threads: [{ id: "event-chat", thread_type: "event" }, { id: "trip-chat", thread_type: "trip", trip_id: TRIP }], messages: [], notifications: [],
+      circle_meeting_points: about((context_type, context_id) => [{ id: `m-${context_type}`, context_type, context_id, is_active: true, venue_label: "The old bridge", approximate_label: "River side", created_at: JOINED }]),
+      circle_visibility_settings: ALL.map((user_id) => ({ user_id, global_enabled: true, visibility_mode: "status_only", is_paused: false, consent_version: "v1", consented_at: JOINED })),
+      circle_presence: about((context_type, context_id) => ALL.map((user_id) => ({ user_id, context_type, context_id, status: "arrived", last_seen_at: at(0), stale_after_secs: 1800, is_stale: false, expires_at: null }))),
+    });
+    return w;
+  };
+  let pushed: string[] = [];
+  /** The same, and who was told afterwards: "BCD" for the stored notices, and the phones that got a push. */
+  async function told(w: World, who: string, method: string, path: string, body?: Row) {
+    pushed = []; _resetRateLimit(); w.tables.notifications = [];
+    _setTestFetch((async (_u: unknown, init: any) => { const all = [JSON.parse(String(init.body))].flat() as Row[]; pushed.push(...all.map((m) => m.to)); return new Response(JSON.stringify({ data: all.map(() => ({ status: "ok", id: "x" })) }), { status: 200, headers: { "content-type": "application/json" } }); }) as typeof fetch);
+    try {
+      const r = await call(w, who, method, path, body);
+      await new Promise((done) => setTimeout(done, 120));
+      const letters = (ids: string[]) => ids.map((id) => id[0]!.toUpperCase()).sort().join("");
+      return { status: r.status, notices: letters(w.tables.notifications!.map((n) => n.user_id)), phones: letters(pushed.map((to) => to.slice("ExponentPushToken[".length))), rows: w.tables.notifications! };
+    } finally { _setTestFetch(null); }
+  }
+  const POINT = { venueLabel: "The new bridge", approximateLabel: "Old town" };
+  const CHANGES = [["POST", "meeting-point", POINT, 201], ["PATCH", "meeting-point", POINT, 200], ["DELETE", "meeting-point", undefined, 200]] as const;
+
+  for (const [type, id] of KINDS) {
+    const path = (rest: string) => `/circle/contexts/${type}/${id}/${rest}`;
+    it(`${type}: control, without a block all three are told of the meeting point and of who checks in, and may read it`, async () => {
+      for (const [method, rest, body, status] of CHANGES) { const r = await told(circle(), ANA, method, path(rest), body); assert.deepEqual([r.status, r.notices, r.phones], [status, "BCD", "BCD"], method); }
+      const w = circle(), r = await told(w, CAM, "POST", path("check-in"), { checkinType: "arrived" });
+      assert.deepEqual([r.status, r.notices, r.phones], [201, "ABD", "ABD"]);
+      assert.ok(r.rows.every((n) => n.actor_id === CAM && n.metadata.context_type === type && n.metadata.context_id === id), "each notice names who and where");
+      assert.equal((await call(w, BEN, "GET", path("meeting-point"))).body.meetingPoint.venueLabel, "The old bridge");
+      assert.deepEqual((await call(w, BEN, "GET", path("members"))).body.members.map((m: Row) => m.userId).sort(), [ANA, CAM, DAN]);
+      assert.deepEqual((await call(w, BEN, "GET", path("is-member"))).body, { isMember: true });
+    });
+    for (const [who, by, whom] of BLOCKS) it(`${type}, ${who}: Ben hears of nothing and reads nothing; Cam and Dan still do`, async () => {
+      const make = () => { const w = circle(); w.block(by, whom); return w; };
+      for (const [method, rest, body, status] of CHANGES) { const r = await told(make(), ANA, method, path(rest), body); assert.deepEqual([r.status, r.notices, r.phones], [status, "CD", "CD"], method); }
+      const cams = await told(make(), CAM, "POST", path("check-in"), { checkinType: "arrived" });
+      assert.deepEqual([cams.status, cams.notices, cams.phones], [201, "AD", "AD"]);
+      for (const rest of ["meeting-point", "members", "who-can-see-me"]) { const r = await call(make(), BEN, "GET", path(rest)); assert.deepEqual([r.status, /bridge|River|h-/.test(r.text)], [403, false], rest); }
+      assert.deepEqual((await call(make(), BEN, "GET", path("is-member"))).body, { isMember: false });
+      for (const [rest, body] of [["check-in", { checkinType: "arrived" }], ["presence", { status: "active" }]] as const) { const r = await told(make(), BEN, "POST", path(rest), body); assert.deepEqual([r.status, r.notices, r.phones], [403, "", ""], rest); }
+      assert.deepEqual((await call(make(), CAM, "GET", path("members"))).body.members.map((m: Row) => m.userId).sort(), [ANA, DAN], "and Ben is not shown to the others either");
+      assert.deepEqual((await call(make(), CAM, "GET", path("who-can-see-me"))).body.members.map((m: Row) => m.userId).sort(), [ANA, DAN]);
+      assert.equal((await call(make(), CAM, "GET", path("meeting-point"))).body.meetingPoint.venueLabel, "The old bridge");
+    });
+    it(`${type}: Ben keeps what is his alone: his own row, switching off, and asking for help`, async () => {
+      const w = circle(); w.block(ANA, BEN);
+      assert.equal((await call(w, BEN, "GET", path("my-presence"))).status, 200);
+      assert.equal((await call(w, BEN, "PATCH", path("settings"), { enabled: false })).status, 200);
+      assert.equal(w.tables.circle_context_settings!.find((r) => r.user_id === BEN)?.enabled, false);
+      assert.equal((await call(w, BEN, "POST", path("pause"))).status, 200);
+      assert.equal((await told(w, BEN, "POST", path("need-help"), {})).status, 200);
+      assert.equal(w.tables.circle_presence!.find((r) => r.user_id === BEN && r.context_type === type)?.status, "needs_help");
+    });
+    it(`${type}: two guests across a block are not told about each other, and both hear of the host`, async () => {
+      const w = circle(); w.block(DAN, CAM);
+      assert.equal((await told(w, CAM, "POST", path("check-in"), { checkinType: "arrived" })).notices, "AB");
+      assert.equal((await told(w, DAN, "POST", path("check-in"), { checkinType: "arrived" })).notices, "AB");
+      assert.equal((await told(w, ANA, "POST", path("meeting-point"), POINT)).notices, "BCD");
+    });
+    it(`${type}: while the blocks cannot be read nobody is told and nothing is answered; the change itself stands`, async () => {
+      const down = () => circle({ fail: DOWN });
+      for (const [method, rest, body, status] of CHANGES) { const r = await told(down(), ANA, method, path(rest), body); assert.deepEqual([r.status, r.notices, r.phones], [status, "", ""], method); }
+      for (const rest of ["meeting-point", "members", "who-can-see-me", "is-member"]) { const r = await call(down(), BEN, "GET", path(rest)); assert.deepEqual([r.status, r.body.error], [503, "degraded_unavailable"], rest); }
+      const r = await told(down(), CAM, "POST", path("check-in"), { checkinType: "arrived" });
+      assert.deepEqual([r.status, r.notices], [503, ""]);
+      assert.equal((await call(circle({ fail: (op) => op.table === (type === "trip" ? "trips" : "events") }), BEN, "GET", path("meeting-point"))).status, 503);
+    });
+    it(`${type}: "I started sharing" and "I paused" go the same way`, async () => {
+      for (const [who, by, whom] of BLOCKS) {
+        const quiet = () => { const w = circle(); w.block(by, whom); w.tables.circle_presence = []; w.tables[type === "trip" ? "event_rsvps" : "trip_members"] = []; return w; };
+        assert.equal((await told(quiet(), CAM, "POST", path("presence"), { status: "active" })).notices, "AD", who);
+        assert.equal((await told(quiet(), CAM, "PATCH", "/circle/settings", { globalEnabled: false })).notices, "", "switching off is not announced");
+        const on = quiet(); on.tables.circle_visibility_settings = [];
+        assert.equal((await told(on, CAM, "PATCH", "/circle/settings", { globalEnabled: true, consentVersion: "v1" })).notices, "AD", who);
+        const active = () => { const w = quiet(); w.tables.circle_presence = [BEN, CAM].map((user_id) => ({ user_id, context_type: type, context_id: id, status: "active" })); return w; };
+        for (const route of ["/circle/pause-all", "/circle/pause-on-session-end"]) {
+          assert.equal((await told(active(), CAM, "POST", route)).notices, "AD", `${who}, ${route}`);
+          const w = active(), r = await told(w, BEN, "POST", route);
+          assert.deepEqual([r.status, r.notices], [200, ""], `${who}, ${route}: Ben can always pause, and nobody hears of it`);
+        }
+      }
+    });
+    it(`${type}: the card in the chat says what happened and never where`, async () => {
+      for (const [method, rest, body] of [["POST", "meeting-point", POINT], ["PATCH", "meeting-point", POINT], ["POST", "check-in", { checkinType: "arrived", ...POINT }]] as const) {
+        const w = circle(); await told(w, ANA, method, path(rest), body);
+        const cards = w.tables.messages!;
+        assert.deepEqual(cards.map((m) => [m.thread_id, m.msg_type, JSON.parse(m.body)]), [[`${type}-chat`, "circle_status_card", { subtype: rest === "check-in" ? "arrived" : "meeting_point", cardSchemaVersion: 1 }]]);
+      }
+    });
+    it(`${type}: the suggestions name nothing that is closed to somebody`, async () => {
+      const titles = async (w: World) => { _resetRateLimit(); w.tables[type === "trip" ? "event_rsvps" : "trip_members"] = []; return (await call(w, BEN, "GET", "/circle/compass-suggestions")).body.cards.map((c: Row) => c.contextId); };
+      assert.deepEqual(await titles(circle()), [id], "control");
+      for (const [who, by, whom] of BLOCKS) { const w = circle(); w.block(by, whom); assert.deepEqual(await titles(w), [], who); }
+      assert.deepEqual(await titles(circle({ fail: DOWN })), []);
+    });
+    it(`${type}: what other places ask for who is there gives the same answer`, async () => {
+      const ask = async (w: World) => [
+        [...await canViewCirclePresenceBatch(w.sc, BEN, [ANA, CAM], type, id)].filter(([, r]) => r.allowed).length, [...await canViewCirclePresenceBatch(w.sc, CAM, [ANA, BEN, DAN], type, id)].filter(([, r]) => r.allowed).length,
+        [...await canBeSeenByViewersBatch(w.sc, CAM, [ANA, BEN, DAN], type, id)].filter(([, r]) => r.allowed).length, [...await canBeSeenByViewersBatch(w.sc, BEN, [CAM, DAN], type, id)].filter(([, r]) => r.allowed).length,
+        (await canViewCirclePresence(w.sc, BEN, CAM, type, id)).allowed, (await canViewCirclePresence(w.sc, CAM, BEN, type, id)).allowed, (await canViewCirclePresence(w.sc, CAM, DAN, type, id)).allowed];
+      assert.deepEqual(await ask(circle()), [2, 3, 3, 2, true, true, true]);
+      for (const [who, by, whom] of BLOCKS) { const w = circle(); w.block(by, whom); assert.deepEqual(await ask(w), [0, 2, 2, 0, false, false, true], who); }
+      const down = circle({ fail: DOWN });
+      assert.deepEqual(await ask(down), [0, 0, 0, 0, false, false, false]);
+      assert.equal((await canViewCirclePresence(down.sc, BEN, CAM, type, id)).reason, "unavailable", "not \"you are not in it\"");
+    });
+    it(`${type}: a notice that waited for a retry is asked again`, async () => {
+      const notice = { user_id: BEN, actor_id: CAM, category: "trips", event_type: "circle.checkin", metadata: { context_type: type, context_id: id } };
+      const ask = (w: World, over: Row = {}) => { invalidateFlagsCache(); return gateRefusesNow(w.sc, BEN, { ...notice, ...over } as never, { title: "Cam checked in", body: "arrived", data: {} }); };
+      assert.notEqual(await ask(circle()), GATE_SENDER_BLOCKED, "control");
+      for (const [who, by, whom] of BLOCKS) { const w = circle(); w.block(by, whom); assert.equal(await ask(w), GATE_SENDER_BLOCKED, who); }
+      await assert.rejects(ask(circle({ fail: DOWN })), RetryCheckUnreadable);
+      const w = circle(); w.block(BEN, ANA);
+      assert.notEqual(await ask(w, { event_type: "circle.need_help_host_alert", metadata: {} }), GATE_SENDER_BLOCKED, "a call for help is not asked");
+    });
+  }
+  it("an event of a trusted circle: who left the circle is out of it as well, and a co-host outside is in", async () => {
+    const make = (over: Parameters<typeof world>[0] = {}) => { const w = circle(over, { visibility: "circle", circle_id: ANA }); w.tables.circle_memberships = [BEN, CAM].map((other_id) => ({ user_id: ANA, other_id })); return w; };
+    const point = `/circle/contexts/event/${EVENT}/meeting-point`;
+    assert.equal((await told(make(), ANA, "POST", point, POINT)).notices, "BC", "Dan was never in it");
+    assert.equal((await call(make(), DAN, "GET", point)).status, 403);
+    for (const role of ["co_host", "moderator", "banned"]) {
+      const w = make(); w.tables.event_roles = [{ event_id: EVENT, user_id: DAN, role }];
+      const inside = role !== "banned";
+      assert.equal((await told(w, ANA, "POST", point, POINT)).notices, inside ? "BCD" : "BC", role);
+      assert.equal((await call(w, DAN, "GET", point)).status, inside ? 200 : 403, role);
+      w.block(DAN, ANA);
+      assert.equal((await told(w, ANA, "POST", point, POINT)).notices, "BC", `${role} across a block with the host`);
+    }
+    assert.equal((await told(make({ fail: (op) => op.table === "event_roles" }), ANA, "POST", point, POINT)).notices, "", "who manages the event cannot be read");
+  });
+  it("the switch of an administrator still reaches everybody, also across a block", async () => {
+    const w = circle(); w.block(ANA, BEN); w.tables.profiles!.find((p) => p.id === CAM)!.role = "admin";
+    const r = await call(w, CAM, "POST", "/admin/circle/disable-context", { contextType: "event", contextId: EVENT });
+    assert.deepEqual([r.status, r.body.affectedUsers], [200, 4]);
   });
 });

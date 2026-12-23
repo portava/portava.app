@@ -119,7 +119,8 @@ const AUDIENCE_CHUNK = 100;
  * Who of these people may still be told about an event, on the phone or in the app: nobody across a block with its host, in
  * either direction, and for an event of a circle or a trip only who is in it now. An answer that is stored does not
  * end with a block, so whoever sends to the people of an event asks here first, and asks again before a late retry. That
- * holds for every message, also for a cancellation. Throws when anything cannot be read: the caller then tells nobody.
+ * holds for every message, also for a cancellation. Whoever manages the event as co-host or moderator hears of it without
+ * being in the circle or the trip, as they can open it. Throws when anything cannot be read: the caller then tells nobody.
  */
 export async function whoMayHearOfEvent(client: SupabaseClient, eventId: string, userIds: readonly string[]): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
@@ -140,8 +141,16 @@ export async function whoMayHearOfEvent(client: SupabaseClient, eventId: string,
     if (members.error || !Array.isArray(members.data)) throw ofCircle ? new EventAccessUnavailableError("circle_memberships", members.error) : new EventAccessUnavailableError("trip_members", members.error);
     for (const m of members.data as any[]) if (ofCircle || TRIP_ROLES.includes(String(m.role))) inside.add(ofCircle ? m.other_id : m.user_id);
   }
+  const outside = groupId ? heard.filter((id) => !inside.has(id)) : [];
+  for (let i = 0; i < outside.length; i += AUDIENCE_CHUNK) {
+    const { data: roles, error: unread } = await client.from("event_roles").select("user_id, role").eq("event_id", eventId).in("user_id", outside.slice(i, i + AUDIENCE_CHUNK));
+    if (unread || !Array.isArray(roles)) throw new EventAccessUnavailableError("event_roles", unread);
+    for (const r of roles as any[]) if (MANAGERS.includes(String(r.role))) inside.add(r.user_id);
+  }
   return new Set(heard.filter((id) => inside.has(id)));
 }
+/** The roles of an event that open it whatever its audience is (resolveEventViewAccess). */
+const MANAGERS: readonly string[] = ["co_host", "moderator"];
 
 /**
  * An event-access input (the event row, or the caller's event_roles row) could

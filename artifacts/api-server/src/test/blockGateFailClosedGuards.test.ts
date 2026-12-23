@@ -51,7 +51,7 @@ function makeCircleClient(opts: { blocksError: boolean; blocksRows?: Array<{ blo
     const obj: any = {
       _single: false,
       select() { return obj; },
-      eq() { return obj; },
+      eq(c: string, v: string) { obj._where = { ...obj._where, [c]: v }; return obj; },
       in() { return obj; },
       or() { return obj; },
       limit() { return obj; },
@@ -64,8 +64,9 @@ function makeCircleClient(opts: { blocksError: boolean; blocksRows?: Array<{ blo
       if (table === "blocks") {
         return opts.blocksError
           ? { data: null, error: BLOCKS_ERROR }
-          : { data: opts.blocksRows ?? [], error: null };
+          : { data: (opts.blocksRows ?? []).filter((r) => Object.entries(obj._where ?? {}).every(([c, v]) => (r as Record<string, string>)[c] === v)), error: null };
       }
+      if (table === "trips") return { data: { owner_id: "cag-owner-1" }, error: null }; // every trip has one: neither of the two here
       if (table === "feature_flags") {
         // find_your_circle_disabled — absent row = not engaged.
         return { data: null, error: null };

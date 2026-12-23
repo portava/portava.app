@@ -83,7 +83,7 @@ function db(opts: { errorTables?: string[]; rows?: Record<string, any[]> } = {})
 }
 
 /** A healthy trip where viewer and target are both accepted members and sharing is on. */
-const HEALTHY_TRIP_ROWS = {
+const HEALTHY_TRIP_ROWS = { trips: [{ id: TRIP, owner_id: OTHER }],
   trip_members: [VIEWER, TARGET, OTHER].map((id) => ({ user_id: id, role: "member", status: "accepted" })),
   circle_visibility_settings: [
     {
@@ -220,7 +220,7 @@ describe("the fix is not a blanket 'unavailable'", () => {
 
   it("a healthy batch still reports genuine non-members as non-members", async () => {
     const out = await canViewCirclePresenceBatch(
-      db({ rows: { trip_members: [{ user_id: VIEWER, role: "member", status: "accepted" }] } }),
+      db({ rows: { trips: [{ id: TRIP, owner_id: OTHER }], trip_members: [{ user_id: VIEWER, role: "member", status: "accepted" }] } }),
       VIEWER, [TARGET, OTHER], "trip", TRIP,
     );
     for (const id of [TARGET, OTHER]) {

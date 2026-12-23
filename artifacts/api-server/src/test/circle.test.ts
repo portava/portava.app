@@ -1509,6 +1509,16 @@ describe("Notification pipeline", () => {
     assert.equal(notif.user_id, TARGET_ID, "notification must target the other circle member, not the actor");
   });
 
+  for (const [way, block] of [["the actor blocked them", { blocker_id: VIEWER_ID, blocked_id: TARGET_ID }], ["they blocked the actor", { blocker_id: TARGET_ID, blocked_id: VIEWER_ID }]] as const) {
+    it(`across a block with the trip's owner (${way}) neither a check-in nor a new meeting point is told: the trip is closed to them`, async () => {
+      state.blocks.push(block); state.circleMeetingPoints = [];
+      assert.equal((await req("POST", `/circle/contexts/trip/${TRIP_ID}/check-in`, { checkinType: "arrived", venueLabel: "Hotel Lobby" })).status, 201);
+      assert.equal((await req("POST", `/circle/contexts/trip/${TRIP_ID}/meeting-point`, { venueLabel: "Airport Terminal 2" })).status, 201);
+      await waitForPipeline();
+      assert.deepEqual(state.notifications.filter((n: any) => n.user_id === TARGET_ID).map((n: any) => n.event_type), []);
+    });
+  }
+
   it("need-help POST triggers circle.need_help_host_alert notification to the trip host", async () => {
     // Switch to TARGET client — a non-host member triggers need-help so the
     // host (VIEWER_ID, who owns TRIP_ID) receives the alert.

@@ -264,6 +264,13 @@ export async function gateRefusesNow(
     if (!open) throw new RetryCheckUnreadable("push retry: whether the event of a reminder is still open could not be read");
     if (!id || !open.has(id)) return GATE_SENDER_BLOCKED;
   }
+  const circle = notice.event_type?.startsWith("circle.") ? notice.metadata : null; // a notice of a circle names its trip or event: is this person still in that circle? (the call for help to a host names none)
+  if (circle && (circle.context_type === "trip" || circle.context_type === "event") && typeof circle.context_id === "string") {
+    const { whoIsStillInCircle } = await import("./circleAccessGuard.js");
+    const still = await whoIsStillInCircle(db, circle.context_type, circle.context_id, [userId]).catch(() => null);
+    if (!still) throw new RetryCheckUnreadable("push retry: whether the recipient is still in the circle could not be read");
+    if (!still.has(userId)) return GATE_SENDER_BLOCKED;
+  }
   const { evaluateNotification } = await import("../compass/CompassNotificationEngine.js");
   const { mapToCompassNotificationType } = await import("../services/notifications/NotificationRouter.js");
   const decision = await evaluateNotification(db, userId, {

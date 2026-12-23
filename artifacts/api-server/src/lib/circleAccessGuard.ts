@@ -7,7 +7,7 @@
  * Guard order (fail-fast):
  *   1. Admin kill switch (fail-CLOSED on DB error → an unreadable stop engages)
  *   2. Viewer is an accepted trip/event member (trip_members or event_rsvps)
- *   3. Target is an accepted trip/event member
+ *   3. Target is an accepted trip/event member (2 and 3: and not across a block with its host, see whoIsStillInCircle)
  *   4. Target has global_enabled + valid consent
  *   5. Target context settings: not off, not paused
  *   6. Mutual block check
@@ -30,7 +30,7 @@
  */
 
 import { isKillSwitchEngaged } from "./featureFlags.js";
-import { isBlockedBetween } from "./blockGuard.js"; import { exclusions, isExcluded, readBlockExclusions } from "./exclusionSet.js";
+import { isBlockedBetween } from "./blockGuard.js"; import { exclusions, isExcluded, readBlockExclusions } from "./exclusionSet.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js";
 import { logger as rootLogger } from "./logger.js";
 
 const log = rootLogger.child({ lib: "circleAccessGuard" });
@@ -100,7 +100,7 @@ async function isAcceptedContextMember(
     const row = data as { role: string; status?: string | null };
     if (!ACCEPTED_TRIP_ROLES.has(row.role)) return "not_member";
     if (row.status != null && row.status !== "accepted") return "not_member";
-    return "member";
+    return stillInCircle(sc, userId, contextType, contextId);
   }
 
   // Event: require both RSVP going AND a confirmed event_attendees row.
@@ -134,7 +134,7 @@ async function isAcceptedContextMember(
     );
     return "unavailable";
   }
-  return attendeeResult.data ? "member" : "not_member";
+  return attendeeResult.data ? stillInCircle(sc, userId, contextType, contextId) : "not_member";
 }
 
 async function isUserBannedOrSuspended(sc: any, userId: string): Promise<boolean> {
@@ -464,7 +464,7 @@ export async function canBeSeenByViewersBatch(
 
   // 3. Target must be an accepted member (checked ONCE for the whole batch).
   const targetMembership = await isAcceptedContextMember(sc, targetUserId, contextType, contextId);
-  if (targetMembership === "unavailable") return denyAll("unavailable");
+  if (targetMembership === "unavailable" || !(await keepWhoIsStillInCircle(sc, memberViewers, contextType, contextId))) return denyAll("unavailable");
   if (targetMembership !== "member") {
     for (const id of viewers) {
       out.set(id, {
@@ -772,7 +772,7 @@ export async function canViewCirclePresenceBatch(
   }
 
   // 4–8. Batched prefetch of every remaining table (one query each).
-  const memberTargets = targets.filter((id) => acceptedTargets.has(id));
+  if (!(await keepWhoIsStillInCircle(sc, acceptedTargets, contextType, contextId))) return denyAll("unavailable"); const memberTargets = targets.filter((id) => acceptedTargets.has(id));
   const [settingsRes, ctxRes, blocksRes, statesRes, presenceRes] = await Promise.all([
     memberTargets.length > 0
       ? sc
@@ -957,4 +957,38 @@ export async function canViewCirclePresenceBatch(
   }
 
   return out;
+}
+
+/**
+ * Who of these people is still in the circle of this trip or event. The row that says "member" or "going" does not end
+ * with a block, so it does not decide alone: across a block with the trip's owner or the event's host, in either
+ * direction, the trip or the event is closed to the person (canViewTrip, readEventViewAccess), and its circle with it.
+ * An event of a trusted circle or of a trip is open only to who is in that now, and to those who manage the event.
+ * Throws with status 503 when it cannot be read: then nothing is answered and nobody is told.
+ */
+export async function whoIsStillInCircle(sc: any, contextType: ContextType, contextId: string, userIds: readonly string[]): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  if (contextType === "event") return whoMayHearOfEvent(sc, contextId, userIds);
+  const { data: trip, error } = await sc.from("trips").select("owner_id").eq("id", contextId).maybeSingle();
+  const ownerId: string | undefined = trip?.owner_id;
+  const blocked = error || !ownerId ? null : await readBlockExclusions(sc, ownerId, { among: userIds.filter((id) => id !== ownerId) });
+  if (!blocked?.ok) throw Object.assign(new Error(`whether somebody is still in the circle of a trip could not be read: ${describeReadError(error ?? blocked?.reason ?? "no trip")}`), { status: 503, code: "degraded_unavailable" });
+  return new Set(userIds.filter((id) => !isExcluded(blocked, id)));
+}
+
+/** Takes out of `members` whoever is not in the circle any more. False when that cannot be read. */
+async function keepWhoIsStillInCircle(sc: any, members: Set<string>, contextType: ContextType, contextId: string): Promise<boolean> {
+  try {
+    const still = await whoIsStillInCircle(sc, contextType, contextId, [...members]);
+    for (const id of [...members]) if (!still.has(id)) members.delete(id);
+    return true;
+  } catch (err) {
+    log.error({ contextType, contextId, err: describeReadError(err) }, "who is still in the circle could not be read; answering unavailable");
+    return false;
+  }
+}
+
+async function stillInCircle(sc: any, userId: string, contextType: ContextType, contextId: string): Promise<MembershipVerdict> {
+  const one = new Set([userId]);
+  return !(await keepWhoIsStillInCircle(sc, one, contextType, contextId)) ? "unavailable" : one.has(userId) ? "member" : "not_member";
 }

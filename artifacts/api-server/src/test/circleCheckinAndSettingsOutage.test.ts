@@ -92,6 +92,7 @@ function makeClient(o: Opts) {
       if (table === "feature_flags") return { data: { enabled: true }, error: null };
       // Accepted trip membership — required by isAcceptedMember before check-in.
       if (table === "trip_members") return { data: { user_id: USER, role: "member", status: "accepted", trip_id: TRIP }, error: null };
+      if (table === "trips") return { data: { id: TRIP, owner_id: USER }, error: null }; if (table === "blocks") return { data: [], error: null };
       if (table === "circle_visibility_settings") return { data: o.settingsRow ?? null, error: null };
       return { data: null, error: null };
     };

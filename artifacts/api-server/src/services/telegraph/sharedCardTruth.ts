@@ -261,7 +261,7 @@ export const SHARED_CARD_REGISTRY: Readonly<Record<SharedCardKind, SharedCardSpe
   circle_status_card: {
     msgTypes: ["circle_status_card"],
     subtypes: null,
-    // No reference: routes/circle.ts writes `{subtype, venueLabel?, approxArea?}`
+    // No reference: routes/circle.ts writes `{subtype}` (older rows: also `venueLabel`, `approxArea`)
     // and nothing that names the meeting point. Until a card carries one, its
     // labels cannot be re-checked — and every thread member, Circle member or
     // not, was served them.

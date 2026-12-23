@@ -25,7 +25,7 @@ import { isFlagEnabled } from "../lib/featureFlags.js";
 import {
   canViewCirclePresence,
   canViewCirclePresenceBatch,
-  canBeSeenByViewersBatch,
+  canBeSeenByViewersBatch, whoIsStillInCircle,
   CURRENT_CONSENT_VERSION,
   type ContextType,
 } from "../lib/circleAccessGuard.js";
@@ -40,7 +40,7 @@ import {
 import { checkRateLimit } from "../lib/rateLimit.js"; import { needHelpDeadline, needHelpLeft, needHelpReach, needHelpWithin } from "../lib/needHelpReach.js";
 import { NotificationService, rowToDto } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
-import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
+import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 
 const router = Router();
 
@@ -157,12 +157,12 @@ async function isContextHost(
   return (data as any)?.host_id === userId;
 }
 
-/** Check whether userId is an accepted member of the context. */
+/** Is userId an accepted member, and is the context still open to them (whoIsStillInCircle)? "own": for what is theirs alone (their settings, their row, asking for help) the row is enough: a block may never keep anybody from switching sharing off. */
 async function isAcceptedMember(
   sc: any,
   userId: string,
   contextType: ContextType,
-  contextId: string,
+  contextId: string, what: "circle" | "own" = "circle",
 ): Promise<boolean> {
   // `error || !data` FOLDED AN OUTAGE INTO A MEMBERSHIP VERDICT. The error was
   // bound here, and then spent on the same `return false` as a genuinely absent
@@ -184,7 +184,7 @@ async function isAcceptedMember(
     const acceptedRoles = new Set(["owner", "co_host", "member", "viewer"]);
     if (!acceptedRoles.has(row.role)) return false;
     if (row.status != null && row.status !== "accepted") return false;
-    return true;
+    return what === "own" || (await whoIsStillInCircle(sc, contextType, contextId, [userId])).has(userId);
   }
   // Event: require both RSVP going AND a confirmed event_attendees row. BOTH
   // are required, so an unreadable EITHER of them is an unanswerable question,
@@ -198,7 +198,7 @@ async function isAcceptedMember(
   if (!rsvpResult.data) return false;
   if ((rsvpResult.data as any).status !== "going") return false;
   if (!attendeeResult.data) return false;
-  return true;
+  return what === "own" || (await whoIsStillInCircle(sc, contextType, contextId, [userId])).has(userId);
 }
 
 /** Fetch accepted member user_ids for a context. */
@@ -298,16 +298,16 @@ async function sendCircleNotifications(
   sc: any,
   recipientIds: string[],
   eventType: string,
-  params: Record<string, string>,
+  params: Record<string, string>, actorId: string, // the person `params.actor` names
 ): Promise<void> {
-  if (recipientIds.length === 0) return;
-  try {
+  if (recipientIds.length === 0) return; const across = await identityWithheldAcrossBlocks(sc, actorId, recipientIds), still = await whoIsStillInCircle(sc, params.contextType as ContextType, params.contextId!, [actorId, ...recipientIds]); // told is who is still in the circle and has no block with the actor; unreadable throws, and the caller logs that nobody was told
+  try { // The actor and the trip or event are stored with the notice: a late retry asks both again.
     const svc    = new NotificationService(sc);
     const router = new NotifRouter(sc);
     await Promise.all(
-      recipientIds.slice(0, 50).map(async (uid) => {
+      recipientIds.filter((uid) => still.has(actorId) && still.has(uid) && !across.withhold(uid)).slice(0, 50).map(async (uid) => {
         try {
-          const row = await svc.create({ userId: uid, eventType, params, claimPush: true });
+          const row = await svc.create({ userId: uid, eventType, params, actorId, metadata: { context_type: params.contextType, context_id: params.contextId }, claimPush: true });
           if (row) await router.route(row);
         } catch (err) { logCircleFanoutFailure(null, err, `circle notification ${eventType}`); }
       }),
@@ -334,7 +334,7 @@ async function postCircleStatusCard(
   contextId: string,
   actorId: string,
   cardSubtype: string,
-  extra?: { venueLabel?: string | null; approxArea?: string | null },
+  // No place: the chat also holds people who are not in this circle, or not any more.
 ): Promise<void> {
   try {
     let threadId: string | null = null;
@@ -359,12 +359,12 @@ async function postCircleStatusCard(
 
     if (!threadId) return; // No Telegraph thread for this context — no-op.
 
-    // Body stores the subtype and, for meeting-point cards, a privacy-safe location label.
-    // No GPS, precise venues, or personally identifying location details are stored here —
-    // only the user-supplied venue/approximate label which the host deliberately shared.
+    // The body stores the subtype and nothing of the place, not even the label the host chose.
+    // Every reader of a chat leaves such a label out of this card (services/telegraph/
+    // sharedCardTruth.ts), so storing it served nobody, and the row is readable by everybody in
+    // the chat, also across a block with the host. The place itself is at GET .../meeting-point,
+    // which asks who is reading.
     const bodyObj: Record<string, unknown> = { subtype: cardSubtype, cardSchemaVersion: 1 };
-    if (extra?.venueLabel)  bodyObj["venueLabel"]  = extra.venueLabel;
-    if (extra?.approxArea)  bodyObj["approxArea"]  = extra.approxArea;
 
     const { error: cardErr } = await sc.from("messages").insert({
       thread_id: threadId,
@@ -632,7 +632,7 @@ router.patch("/circle/settings", async (req, res) => {
               const recipients = memberIds.filter((m) => m !== user.id);
               await sendCircleNotifications(sc, recipients, "circle.sharing_enabled", {
                 actor: actorName, contextTitle, contextType: context_type, contextId: context_id,
-              });
+              }, user.id);
             } catch (err) { logCircleFanoutFailure(req, err, "per-context circle fan-out"); }
           }),
         );
@@ -705,7 +705,7 @@ router.post("/circle/pause-all", async (req, res) => {
             const recipients = memberIds.filter((m) => m !== user.id);
             await sendCircleNotifications(sc, recipients, "circle.sharing_paused", {
               actor: actorName, contextTitle, contextType: context_type, contextId: context_id,
-            });
+            }, user.id);
           } catch (err) { logCircleFanoutFailure(req, err, "per-context circle fan-out"); }
         }),
       );
@@ -782,7 +782,7 @@ router.patch("/circle/contexts/:type/:id/settings", async (req, res) => {
     return;
   }
 
-  const member = await isAcceptedMember(sc, user.id, type as ContextType, id);
+  const member = await isAcceptedMember(sc, user.id, type as ContextType, id, "own");
   if (!member) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
   const payload: Record<string, unknown> = {
@@ -1001,7 +1001,7 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
   if (!validateContextId(res, id)) return;
   if (!await requireFeatureEnabled(res, sc)) return;
 
-  const viewerIsMember = await isAcceptedMember(sc, user.id, type as ContextType, id);
+  const viewerIsMember = await isAcceptedMember(sc, user.id, type as ContextType, id, "own");
   if (!viewerIsMember) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
   // Fetch viewer's own profile
@@ -1164,7 +1164,7 @@ router.post("/circle/contexts/:type/:id/presence", async (req, res) => {
           const recipients = memberIds.filter((m) => m !== user.id);
           await sendCircleNotifications(sc, recipients, "circle.context_active", {
             actor: actorName, contextTitle, contextType: type, contextId: id,
-          });
+          }, user.id);
         }
       } catch (err) { logCircleFanoutFailure(req, err, "circle fan-out"); }
     })();
@@ -1294,7 +1294,7 @@ router.post("/circle/contexts/:type/:id/check-in", async (req, res) => {
         contextTitle,
         contextType:  type,
         contextId:    id,
-      });
+      }, user.id);
       // Telegraph status card: preserve checkinType subtype for distinct card variants
       // (e.g. "arrived" vs "with_group") — body still contains only { subtype } for privacy.
       void postCircleStatusCard(sc, type as ContextType, id, user.id, parsed.data.checkinType);
@@ -1514,12 +1514,12 @@ router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
       // Privacy: no venue/location fields in notification params — status + deep-link only.
       await sendCircleNotifications(sc, recipients, "circle.meeting_point_updated", {
         actor: actorName, contextTitle, contextType: type, contextId: id,
-      });
-      // Telegraph status card: includes user-supplied venue/approx label (host-chosen, not GPS).
-      void postCircleStatusCard(sc, type as ContextType, id, user.id, "meeting_point", {
-        venueLabel: (data as any)?.venue_label       ?? null,
-        approxArea: (data as any)?.approximate_label ?? null,
-      });
+      }, user.id);
+      // Telegraph status card: only that there is a new meeting point, not where. Whoever may
+      // know the place reads it at GET .../meeting-point; in the chat there may be people who
+      // are not in this circle.
+      //
+      void postCircleStatusCard(sc, type as ContextType, id, user.id, "meeting_point");
     } catch (err) { logCircleFanoutFailure(req, err, "circle fan-out"); }
   })();
 
@@ -1595,11 +1595,11 @@ router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
       // Privacy: no venue/location fields in notification params — status + deep-link only.
       await sendCircleNotifications(sc, recipients, "circle.meeting_point_updated", {
         actor: actorName, contextTitle, contextType: type, contextId: id,
-      });
-      void postCircleStatusCard(sc, type as ContextType, id, user.id, "meeting_point", {
-        venueLabel: (data as any)?.venue_label       ?? null,
-        approxArea: (data as any)?.approximate_label ?? null,
-      });
+      }, user.id);
+      // The card says that the meeting point changed, not where it is (as after POST): whoever
+      // may know the place reads it at GET .../meeting-point.
+      //
+      void postCircleStatusCard(sc, type as ContextType, id, user.id, "meeting_point");
     } catch (err) { logCircleFanoutFailure(req, err, "circle fan-out"); }
   })();
 
@@ -1661,7 +1661,7 @@ router.delete("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
       // Privacy: no venue/location fields — status + deep-link only.
       await sendCircleNotifications(sc, recipients, "circle.meeting_point_updated", {
         actor: actorName, contextTitle, contextType: type, contextId: id,
-      });
+      }, user.id);
     } catch (err) { logCircleFanoutFailure(req, err, "circle fan-out"); }
   })();
 
@@ -1681,7 +1681,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   if (!validateContextType(res, type)) return;
   if (!validateContextId(res, id)) return;
 
-  const memberOk = await isAcceptedMember(sc, user.id, type as ContextType, id);
+  const memberOk = await isAcceptedMember(sc, user.id, type as ContextType, id, "own");
   if (!memberOk) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
   // Rate limit: generous — prioritises genuine emergencies over spam prevention.
@@ -1887,7 +1887,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
   await Promise.all(
     myContexts.map(async ({ context_type, context_id }) => {
       try {
-        const ct = context_type as ContextType;
+        const ct = context_type as ContextType; if (!(await whoIsStillInCircle(sc, ct, context_id, [user.id])).has(user.id)) return; // no card, and no title, of what is closed to them
 
         // Parallel: context title + caller's own presence row + all member presence + meeting points (if host)
         const [contextTitle, callerPresenceRes, allPresenceRes, isHost] = await Promise.all([
@@ -2064,7 +2064,7 @@ router.post("/circle/pause-on-session-end", async (req, res) => {
             await sendCircleNotifications(sc, recipients, "circle.sharing_paused", {
               actor: actorName, contextTitle,
               contextType: row.context_type, contextId: row.context_id,
-            });
+            }, user.id);
           } catch (err) { logCircleFanoutFailure(req, err, "per-context circle fan-out"); }
         }),
       );
