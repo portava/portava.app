@@ -302,7 +302,7 @@ export async function zeroCharGeoDefaults(
       .from('trip_members')
       .select('trip_id, role')
       .eq('user_id', opts.userId)
-      .neq('role', 'invited');
+      .neq('role', 'invited').eq('status', 'accepted');
     if (memErr || !memberRows) opts.onUnreadable?.('trips'); // VERIFY-D2e F5: an unreadable membership is not "no Trips"
     if (!memErr && memberRows && memberRows.length > 0) {
       const tripIds = (memberRows as Array<{ trip_id: string }>).map((r) => r.trip_id);

@@ -606,8 +606,8 @@ function projectionState(over: FakeState = {}): FakeState {
     feature_flags: [{ flag: "map_projection_enabled", enabled: true }],
     protected_zones: [],
     trip_members: [
-      { user_id: USER, trip_id: "t1", role: "owner" },
-      { user_id: USER, trip_id: "t-invited", role: "invited" },
+      { user_id: USER, trip_id: "t1", role: "owner", status: "accepted" },
+      { user_id: USER, trip_id: "t-invited", role: "invited", status: "accepted" },
     ],
     trips: [
       { id: "t1", owner_id: USER, title: "Da Nang winter", status: "upcoming", visibility: "public",
@@ -711,7 +711,7 @@ describe("GET /api/map/projection — trips layer", () => {
   it("never serves a trip whose visibility is private", async () => {
     const r = await projection(
       "trip_stop",
-      projectionState({ trip_members: [{ user_id: USER, trip_id: "t-private", role: "owner" }] }),
+      projectionState({ trip_members: [{ user_id: USER, trip_id: "t-private", role: "owner", status: "accepted" }] }),
     );
     assert.deepEqual(r.body.objects, []);
   });

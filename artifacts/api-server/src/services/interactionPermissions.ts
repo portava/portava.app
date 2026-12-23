@@ -642,11 +642,11 @@ export async function resolveInteractionPermissions(
   const [sharedTrip, sharedCircle, rabPreBooking] = await Promise.all([
     // shared trip: two-step (viewer's trips → check if target is also member)
     (async (): Promise<boolean> => {
-      const { data: vTrips, error: vTripsErr } = await sc.from("trip_members").select("trip_id").eq("user_id", viewerId).in("role", ["owner", "member"]);
+      const { data: vTrips, error: vTripsErr } = await sc.from("trip_members").select("trip_id").eq("user_id", viewerId).in("role", ["owner", "member"]).eq("status", "accepted");
       if (vTripsErr) { noteContextFailure("trip_members(viewer)", vTripsErr); return false; }
       const ids = (vTrips ?? []).map((m: any) => m.trip_id as string);
       if (ids.length === 0) return false;
-      const { data: shared, error: sharedErr } = await sc.from("trip_members").select("trip_id").eq("user_id", targetUserId).in("role", ["owner", "member"]).in("trip_id", ids).limit(1).maybeSingle();
+      const { data: shared, error: sharedErr } = await sc.from("trip_members").select("trip_id").eq("user_id", targetUserId).in("role", ["owner", "member"]).eq("status", "accepted").in("trip_id", ids).limit(1).maybeSingle();
       if (sharedErr) { noteContextFailure("trip_members(target)", sharedErr); return false; }
       return Boolean(shared);
     })().catch((err) => { noteContextFailure("trip_members", err, true); return false; }),

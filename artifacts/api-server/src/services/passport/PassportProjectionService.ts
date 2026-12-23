@@ -521,8 +521,8 @@ async function resolveSharedTripRole(
 ): Promise<{ sharedTrip: boolean; ownerIsTripHost: boolean }> {
   try {
     const [ownerTrips, viewerTrips] = await Promise.all([
-      sc.from("trip_members").select("trip_id, role").eq("user_id", ownerId).neq("role", "invited"),
-      sc.from("trip_members").select("trip_id").eq("user_id", viewerId).neq("role", "invited"),
+      sc.from("trip_members").select("trip_id, role").eq("user_id", ownerId).neq("role", "invited").eq("status", "accepted"),
+      sc.from("trip_members").select("trip_id").eq("user_id", viewerId).neq("role", "invited").eq("status", "accepted"),
     ]);
     const viewerSet = new Set(((viewerTrips as any).data ?? []).map((r: any) => r.trip_id).filter(Boolean));
     const shared = (((ownerTrips as any).data ?? []) as any[]).filter((r) => viewerSet.has(r.trip_id));
@@ -1702,7 +1702,7 @@ async function buildUpcomingPlans(
   const tripIds = new Set<string>();
   try {
     const [members, owned] = await Promise.all([
-      sc.from("trip_members").select("trip_id").eq("user_id", userId).neq("role", "invited"),
+      sc.from("trip_members").select("trip_id").eq("user_id", userId).neq("role", "invited").eq("status", "accepted"),
       sc.from("trips").select("id").eq("owner_id", userId),
     ]);
     for (const r of ((members as any).data ?? []) as any[]) if (r.trip_id) tripIds.add(r.trip_id);

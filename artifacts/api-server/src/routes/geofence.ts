@@ -949,7 +949,7 @@ router.get("/trips/:tripId/geofence/attendance", async (req, res) => {
     .from("trip_members")
     .select("user_id")
     .eq("trip_id", tripId)
-    .eq("role", "member");
+    .eq("role", "member").eq("status", "accepted");
 
   if (membersErr) {
     req.log.error({ err: membersErr, tripId }, "geofence attendance: trip_members read failed");

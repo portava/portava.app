@@ -12,7 +12,7 @@
  *   6. Exclude live-share coordinates from push previews.
  *   7. Block delivery of private plan location to pending (invited) users.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js";
 import { logger as rootLogger } from "../../lib/logger.js";
 
 import { resolveInvisibleMode, type InvisibleModeInputs } from "../../lib/invisibleMode.js";
@@ -172,7 +172,7 @@ export class NotificationPrivacyGuard {
     try {
       const { data, error } = await this.db
         .from('trip_members')
-        .select('role')
+        .select('role, status')
         .eq('user_id', userId)
         .eq('trip_id', tripId)
         .maybeSingle();
@@ -180,7 +180,7 @@ export class NotificationPrivacyGuard {
         logger.error('PrivacyGuard: trip-member read failed; suppressing');
         return 'unreadable';
       }
-      if (!data) return null;
+      if (!data || isEndedMembership(data)) return null;
       return String((data as { role?: unknown }).role ?? '');
     } catch (err) {
       logger.error('PrivacyGuard: trip-member read threw; suppressing');

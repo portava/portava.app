@@ -817,7 +817,7 @@ router.get("/users/search", async (req, res) => {
       sc.from("trip_members")
         .select("trip_id, trips!inner(destination_city, destination_country)")
         .eq("user_id", user.id)
-        .in("role", ["owner", "member"])
+        .in("role", ["owner", "member"]).eq("status", "accepted")
         .gte("trips.end_date", today),
       sc.from("trips")
         .select("id, destination_city, destination_country")
@@ -845,7 +845,7 @@ router.get("/users/search", async (req, res) => {
 
     if (callerCityKeys.size > 0 || callerCountryKeys.size > 0) {
       const [candMemberRes, candOwnedRes] = await Promise.all([
-        sc.from("trip_members").select("trip_id, user_id").in("user_id", ids).in("role", ["owner", "member"]),
+        sc.from("trip_members").select("trip_id, user_id").in("user_id", ids).in("role", ["owner", "member"]).eq("status", "accepted"),
         sc.from("trips").select("id, owner_id").in("owner_id", ids).gte("end_date", today),
       ]);
 
@@ -1246,14 +1246,14 @@ router.get("/users/suggestions", async (req, res) => {
       const { data: callerTripRows } = await sc
         .from("trip_members")
         .select("trip_id")
-        .eq("user_id", user.id);
+        .eq("user_id", user.id).eq("status", "accepted");
       const callerTripIds = (callerTripRows ?? []).map((r: any) => r.trip_id as string);
       if (callerTripIds.length > 0) {
         // Fetch shared trip members including trip_id for recency lookup.
         const { data: sharedRows } = await sc
           .from("trip_members")
           .select("user_id, trip_id")
-          .in("trip_id", callerTripIds)
+          .in("trip_id", callerTripIds).eq("status", "accepted")
           .in("user_id", allMutualIds);
 
         // Fetch trip dates to anchor the recency computation.
@@ -1375,7 +1375,7 @@ router.get("/users/suggestions", async (req, res) => {
       sc.from("trip_members")
         .select("trip_id, trips!inner(destination_city, destination_country)")
         .eq("user_id", user.id)
-        .in("role", ["owner", "member"])
+        .in("role", ["owner", "member"]).eq("status", "accepted")
         .gte("trips.end_date", today),
       sc.from("trips")
         .select("id, destination_city, destination_country")
@@ -1405,7 +1405,7 @@ router.get("/users/suggestions", async (req, res) => {
     if (callerCityKeys.size > 0 || callerCountryKeys.size > 0) {
       // Fetch candidate trips — both owned and joined as member.
       const [candMemberRes, candOwnedRes] = await Promise.all([
-        sc.from("trip_members").select("trip_id, user_id").in("user_id", safeIds).in("role", ["owner", "member"]),
+        sc.from("trip_members").select("trip_id, user_id").in("user_id", safeIds).in("role", ["owner", "member"]).eq("status", "accepted"),
         sc.from("trips").select("id, owner_id").in("owner_id", safeIds).gte("end_date", today),
       ]);
 
@@ -1551,7 +1551,7 @@ async function getSharedDestinationReason(
       sc.from("trip_members")
         .select("trip_id, trips!inner(destination_city, destination_country)")
         .eq("user_id", callerId)
-        .in("role", ["owner", "member"])
+        .in("role", ["owner", "member"]).eq("status", "accepted")
         .gte("trips.end_date", today),
       sc.from("trips")
         .select("id, destination_city, destination_country")
@@ -1583,7 +1583,7 @@ async function getSharedDestinationReason(
       sc.from("trip_members")
         .select("trip_id, trips!inner(destination_city, destination_country)")
         .eq("user_id", targetId)
-        .in("role", ["owner", "member"])
+        .in("role", ["owner", "member"]).eq("status", "accepted")
         .gte("trips.end_date", today),
       sc.from("trips")
         .select("id, destination_city, destination_country")

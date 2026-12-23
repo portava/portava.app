@@ -179,7 +179,7 @@ export async function loadViewerTripScope(sc: any, viewerId: string): Promise<st
     .from("trip_members")
     .select("trip_id, role")
     .eq("user_id", viewerId)
-    .neq("role", "invited");
+    .neq("role", "invited").eq("status", "accepted");
   if (error) return null;
   return ((data ?? []) as any[])
     .map((r) => r?.trip_id)

@@ -527,7 +527,7 @@ router.get("/pulse", async (req, res) => {
         .gte("start_date", todayStart)
         .lte("start_date", tomorrowEnd)
         .eq("visibility", "public")
-        .eq("show_in_discovery", true)
+        .eq("show_in_discovery", true).eq("trip_members.status", "accepted")
         .limit(20);
       if (viewerCity) planQ = planQ.ilike("destination_city", `%${viewerCity}%`);
 

@@ -255,7 +255,7 @@ async function fetchActiveTripForUser(
       .from("trip_members")
       .select("trip_id")
       .eq("user_id", userId)
-      .in("role", ["owner", "member"]);
+      .in("role", ["owner", "member"]).eq("status", "accepted");
 
     const tripIds = (memberRows ?? []).map((r: any) => r.trip_id as string);
     if (tripIds.length === 0) return null;

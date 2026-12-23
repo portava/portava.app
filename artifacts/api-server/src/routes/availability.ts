@@ -224,7 +224,7 @@ router.get("/trips/:tripId/availability", async (req, res) => {
     .from("trip_members")
     .select("user_id")
     .eq("trip_id", tripId)
-    .in("role", ["owner", "member"]); if (membersErr) { req.log.error({ err: membersErr }, "trip availability: members unreadable"); sendError(res, "degraded_unavailable", "Trip availability could not be read. Please try again."); return; }
+    .in("role", ["owner", "member"]).eq("status", "accepted"); if (membersErr) { req.log.error({ err: membersErr }, "trip availability: members unreadable"); sendError(res, "degraded_unavailable", "Trip availability could not be read. Please try again."); return; }
 
   const memberIds = (members ?? []).map((m: any) => m.user_id as string);
 
@@ -383,7 +383,7 @@ export async function sendAvailabilityNudges(
     .from("trip_members")
     .select("user_id")
     .eq("trip_id", tripId)
-    .in("role", ["owner", "member"])
+    .in("role", ["owner", "member"]).eq("status", "accepted")
     .neq("user_id", senderId); if (memberErr) { log.warn({ err: memberErr, tripId }, "availability nudges: recipients unreadable — none sent"); return; }
 
   const recipientIds = (memberRows ?? []).map((r: any) => r.user_id as string);

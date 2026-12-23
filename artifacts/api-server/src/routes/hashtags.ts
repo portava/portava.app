@@ -675,7 +675,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     try {
       // Visibility: only show public trips OR trips the viewer is a member/owner of
       const { data: memberRows } = await sc
-        .from('trip_members').select('trip_id').eq('user_id', user.id).in('trip_id', sourceIds);
+        .from('trip_members').select('trip_id').eq('user_id', user.id).eq('status', 'accepted').in('trip_id', sourceIds);
       const viewerTripIds = new Set((memberRows ?? []).map((r: any) => r.trip_id as string));
 
       const { data: trips } = await sc

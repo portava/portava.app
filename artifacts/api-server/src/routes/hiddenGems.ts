@@ -370,7 +370,7 @@ router.post("/hidden-gems", async (req, res) => {
         .select("role")
         .eq("trip_id", parsed.data.tripId)
         .eq("user_id", user.id)
-        .in("role", ["owner", "member"])
+        .in("role", ["owner", "member"]).eq("status", "accepted")
         .maybeSingle(),
     ]);
 
@@ -459,7 +459,7 @@ router.get("/hidden-gems", async (req, res) => {
         .select("role")
         .eq("trip_id", callerTripId)
         .eq("user_id", user.id)
-        .in("role", ["owner", "member"])
+        .in("role", ["owner", "member"]).eq("status", "accepted")
         .maybeSingle(),
     ]);
 

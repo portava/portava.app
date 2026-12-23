@@ -135,7 +135,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     // invite-only.  Full detail loads after the user opens the app.
     body: () => "You received an event invitation.",
     actionUrl: ({ eventId }) => eventId ? `/event/${eventId}` : '/notifications',
-  }),
+  }), tpl({ eventType: 'trip.member_left', category: 'trips', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ actor }) => `${actor || 'Someone'} left your trip`, body: () => 'They no longer see the plan or the chat.', actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications' }), // D18-2: the name only, never the trip's
   tpl({
     eventType: 'trip.join_approved',
     category: 'trips',

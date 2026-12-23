@@ -263,7 +263,7 @@ function completedTripTables(extraReviews: Row[] = []): Record<string, FakeTable
   return {
     trips: { rows: [{ id: TRIP_ID, owner_id: REVIEWER_ID, status: "completed" }] },
     trip_members: { rows: [
-      { id: "mem-1", trip_id: TRIP_ID, user_id: REVIEWER_ID, role: "member" },
+      { id: "mem-1", trip_id: TRIP_ID, user_id: REVIEWER_ID, role: "member", status: "accepted" },
     ]},
     reviews: { rows: extraReviews },
     profiles: { rows: [
@@ -466,7 +466,7 @@ describe("POST /api/reviews", () => {
     // Trip exists but status is NOT 'completed'
     server = await startServer({
       trips: { rows: [{ id: TRIP_ID, owner_id: REVIEWER_ID, status: "active" }] },
-      trip_members: { rows: [{ id: "mem-1", trip_id: TRIP_ID, user_id: REVIEWER_ID }] },
+      trip_members: { rows: [{ id: "mem-1", trip_id: TRIP_ID, user_id: REVIEWER_ID, status: "accepted" }] },
     });
     const { status, body } = await fetchPost(server.url, "/api/reviews", "reviewer-token", {
       entityType: "trip",

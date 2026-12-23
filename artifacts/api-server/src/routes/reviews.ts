@@ -118,7 +118,7 @@ async function checkEligibility(
       const { data: membership } = await sc
         .from("trip_members")
         .select("user_id")
-        .eq("trip_id", entityId)
+        .eq("trip_id", entityId).eq("status", "accepted")
         .eq("user_id", userId)
         .maybeSingle();
       if (!membership) return false;

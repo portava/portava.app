@@ -140,3 +140,13 @@ export async function tellIfEnded(res: Response, db: SupabaseClient, tripId: str
 export async function tellMemberLeft(db: SupabaseClient, tripId: string, memberId: string): Promise<void> {
   await tell(db, tripId, (await pendingPayers(tripId, memberId))?.payers.filter((due) => due.payer === memberId) ?? []);
 }
+
+/** After somebody left a trip themself. The answer says it at once, and the notice stays: their app may be too old to read the answer. */
+export async function tellOwnDeparture(res: Response, db: SupabaseClient, tripId: string, personId: string): Promise<void> {
+  const own = (await pendingPayers(tripId, personId))?.payers.filter((due) => due.payer === personId);
+  if (!own || own.length) {
+    res.setHeader(TRAIL_PAYMENT_HEADER, own ? "pending" : "unknown");
+    res.appendHeader("Access-Control-Expose-Headers", TRAIL_PAYMENT_HEADER);
+  }
+  if (own) await tell(db, tripId, own, personId);
+}

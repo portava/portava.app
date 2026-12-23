@@ -71,7 +71,7 @@ export async function resolveActiveCrewId(sc: any, actorId: string, now: Date): 
 
     // …or is an accepted member of.
     const memberships = await sc
-      .from("trip_members").select("trip_id").eq("user_id", actorId).in("role", roles);
+      .from("trip_members").select("trip_id").eq("user_id", actorId).eq("status", "accepted").in("role", roles);
     const memberTripIds = ((memberships?.data as any[]) ?? []).map((r) => r.trip_id).filter(Boolean);
     let memberTrips: TripRow[] = [];
     if (memberTripIds.length > 0) {
@@ -95,7 +95,7 @@ export async function resolveActiveCrewId(sc: any, actorId: string, now: Date): 
     // per candidate, and return the first with ≥2. A solo-owned trip → null.
     const ids = candidates.map((c) => c.id);
     const memberRows = await sc
-      .from("trip_members").select("trip_id, user_id").in("trip_id", ids).in("role", roles);
+      .from("trip_members").select("trip_id, user_id").in("trip_id", ids).eq("status", "accepted").in("role", roles);
     const membersByTrip = new Map<string, Set<string>>();
     for (const c of candidates) {
       const s = new Set<string>();

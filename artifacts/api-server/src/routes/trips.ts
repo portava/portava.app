@@ -42,7 +42,7 @@ import { buildConsumerProjection } from "../services/passport/PassportConsumerPr
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor } from "../lib/publicIdentity";
 import { truncateDisplayName } from "../lib/displayName.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
-import {tripContinuity} from './tripContinuity.js';
+import {tripContinuity} from './tripContinuity.js'; import {tripLeave} from './tripLeave.js';
 import { tripGroupReviews } from "../lib/masterRanking/groupReview.js";
 import { publishSession, readSessionEditor } from "../lib/masterRanking/publish.js";
 const router = Router(); router.use(tripRetainedRecordWriteGuard()); // census-trips §85.2 (verifier R3): routes/index.ts mounts this router FIRST among the trip routers, so this guard refuses a retained-record-only member's write on every /trips/:tripId router after it
@@ -50,7 +50,7 @@ router.use("/trips/:tripId/plan/whole-trails", wholeTrailReviews);
 router.use("/trips/:tripId/plan/event-menu/group-reviews", tripGroupReviews);
 router.get("/trips/:tripId/plan/event-menu/session", readSessionEditor("trip_planning"));
 router.post("/trips/:tripId/plan/event-menu/session", publishSession("trip_planning"));
-router.use("/trips/:tripId/continuity",tripContinuity);
+router.use("/trips/:tripId/continuity",tripContinuity); router.use("/trips/:tripId/leave",tripLeave);
 /**
  * Trip Kernel gate (Trips spec §4; domain/trips/commands/tripKernel.ts; migration 2420).
  * Returns the service client when `trip_kernel_enabled` is TRUE, else null.
@@ -152,7 +152,7 @@ async function awardTripCompletionStamps(
     .from("trip_members")
     .select("user_id")
     .eq("trip_id", tripId)
-    .in("role", ["owner", "member"]);
+    .in("role", ["owner", "member"]).eq("status", "accepted");
 
   if (membersErr) {
     log?.warn?.(
@@ -1030,7 +1030,7 @@ router.patch("/trips/:tripId", async (req, res) => {
           .from("trip_members")
           .select("user_id")
           .eq("trip_id", tripId)
-          .in("role", ["owner", "member"]);
+          .in("role", ["owner", "member"]).eq("status", "accepted");
         if (members && (members as any[]).length > 0) {
           const memberIds: string[] = (members as any[]).map((m: any) => m.user_id);
           const tripTitle: string = (updated as any)?.title ?? "your trip";
@@ -1526,7 +1526,7 @@ router.get("/me/plan-editable-trips", async (req, res) => {
     .from("trip_members")
     .select("trip_id, role")
     .eq("user_id", user.id)
-    .neq("role", "invited");
+    .neq("role", "invited").eq("status", "accepted");
 
   if (memErr) { sendError(res, "db_error", memErr.message); return; }
   if (!memberRows || memberRows.length === 0) { res.json({ trips: [] }); return; }

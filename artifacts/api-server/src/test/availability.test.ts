@@ -35,7 +35,7 @@ const CIRCLE_ID = "00000000-0000-0000-0000-000000000002";
 
 interface AvailRow { user_id: string; weekly_days: Record<string, string[]>; open_to_meet: boolean; strict_mode?: boolean; updated_at?: string }
 interface QuickRow { user_id: string; status: string; expires_at: string | null; updated_at?: string }
-interface TripMember { trip_id: string; user_id: string; role: string }
+interface TripMember { trip_id: string; user_id: string; role: string; status?: string }
 interface CircleMember { user_id: string; other_id: string }
 interface Profile { id: string; handle: string; name: string; avatar_url: string | null }
 
@@ -395,7 +395,7 @@ describe("PATCH /api/trips/:tripId/availability", () => {
 
   it("rejects missing openDays", async () => {
     const state = baseState();
-    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" });
+    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" });
     const s = await startServer(state);
     try {
       const r = await patch(s.port, `/api/trips/${TRIP_ID}/availability`, "alice-tok", {});
@@ -405,7 +405,7 @@ describe("PATCH /api/trips/:tripId/availability", () => {
 
   it("rejects invalid date key", async () => {
     const state = baseState();
-    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" });
+    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" });
     const s = await startServer(state);
     try {
       const r = await patch(s.port, `/api/trips/${TRIP_ID}/availability`, "alice-tok", { openDays: { "not-a-date": ["morning"] } });
@@ -415,7 +415,7 @@ describe("PATCH /api/trips/:tripId/availability", () => {
 
   it("stores trip-scoped open days and returns them", async () => {
     const state = baseState();
-    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" });
+    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" });
     const s = await startServer(state);
     try {
       const r = await patch(s.port, `/api/trips/${TRIP_ID}/availability`, "alice-tok", {
@@ -483,8 +483,8 @@ describe("GET /api/trips/:tripId/availability", () => {
   it("returns member availability for accepted trip member", async () => {
     const state = baseState();
     state.trip_members.push(
-      { trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" },
-      { trip_id: TRIP_ID, user_id: BOB_ID,   role: "member" },
+      { trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" },
+      { trip_id: TRIP_ID, user_id: BOB_ID,   role: "member", status: "accepted" },
     );
     state.user_availability.push({
       user_id: ALICE_ID, weekly_days: { mon: ["evening"] }, open_to_meet: true,
@@ -505,7 +505,7 @@ describe("GET /api/trips/:tripId/availability", () => {
   it("excludes invited (not yet accepted) members", async () => {
     const state = baseState();
     // alice is owner; bob is only invited (not a full member)
-    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" });
+    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" });
     const s = await startServer(state);
     try {
       const r = await get(s.port, `/api/trips/${TRIP_ID}/availability`, "alice-tok");

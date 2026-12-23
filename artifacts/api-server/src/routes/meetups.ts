@@ -219,7 +219,7 @@ router.post("/meetups", async (req, res) => {
         .from("trip_members")
         .select("user_id")
         .eq("trip_id", b.tripId)
-        .in("role", ["owner", "member"])
+        .in("role", ["owner", "member"]).eq("status", "accepted")
         .in("user_id", candidateIds);
       if (tripMembersErr) inviteErrors.push(INVITE_SCOPE_UNREADABLE);
       const eligible = new Set((tripMembersErr ? [] : ((tripMemberRows as any[] | null) ?? [])).map((r: any) => r.user_id as string));
@@ -604,7 +604,7 @@ router.post("/meetups/:meetupId/invites", async (req, res) => {
       .from("trip_members")
       .select("user_id, permissions")
       .eq("trip_id", tripId)
-      .in("role", ["owner", "member"])
+      .in("role", ["owner", "member"]).eq("status", "accepted")
       .in("user_id", candidateIds);
     if (tripMembersErr) { sendError(res, "degraded_unavailable", INVITE_SCOPE_UNREADABLE); return; }
     const eligibleSet = new Set((tripMembers ?? []).filter((r: any) => retainedAccessOf(r) !== "retained_record_only").map((r: any) => r.user_id as string)); // census-trips §86: a retained-record-only member is not drawn into new trip activity

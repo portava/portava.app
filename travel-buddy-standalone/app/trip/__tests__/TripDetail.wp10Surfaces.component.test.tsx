@@ -27,10 +27,10 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 // ── expo-router ───────────────────────────────────────────────────────────────
-const mockPush = jest.fn();
+const mockPush = jest.fn(), mockReplace = jest.fn();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: (...args: unknown[]) => mockPush(...args), back: jest.fn() },
+  router: { push: (...args: unknown[]) => mockPush(...args), back: jest.fn(), replace: (...args: unknown[]) => mockReplace(...args) },
   useLocalSearchParams: () => ({ id: 'trip-abc' }),
   useFocusEffect: (cb: () => (() => void) | void) => {
     const React = require('react');
@@ -80,6 +80,7 @@ jest.mock('../../../src/components/stamps/StampEarnedToast', () => ({
 }));
 
 // ── Backend hooks ─────────────────────────────────────────────────────────────
+let mockTripOwner = 'u1';
 let mockTripRead: 'visible' | 'pending' | 'private' = 'visible';
 const mockReloadTrip = jest.fn().mockResolvedValue(undefined);
 // The real useTrip delivers a new read as hook state. The compiled screen skips a
@@ -109,7 +110,7 @@ jest.mock('../../../src/hooks/useBackend', () => ({
         visibility: 'public',
         travelStyle: 'balanced',
         openToMeet: true,
-        ownerId: 'u1',
+        ownerId: mockTripOwner,
         coverUrl: null,
         coverMediaType: null,
         progress: 0,
@@ -216,7 +217,10 @@ jest.mock('../../../src/features/trips/planning/TripBallotsCard.tsx', () => ({ T
 // NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
 jest.mock('../../../src/features/trips/planning/TripTransportPolicyCard.tsx', () => ({ TripTransportPolicyCard: mockMarker('wp10-transport') }));
 // NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
-jest.mock('../../../src/features/trips/lifecycle/TripLifecycleCard.tsx', () => ({ TripLifecycleCard: mockMarker('wp10-lifecycle') }));
+jest.mock('../../../src/features/trips/lifecycle/TripLifecycleCard.tsx', () => ({ TripLifecycleCard: (p: any) => {
+  const { Text } = jest.requireActual('react-native'), rest = { ...p };
+  return <Text testID="wp10-lifecycle" {...{ onLeft: () => p.onChanged('leave') }}>{JSON.stringify(rest, (_k, v) => (typeof v === 'function' ? 'fn' : v))}</Text>;
+} }));
 // NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
 jest.mock('../../../src/features/trips/joinRequests/JoinRequestsList.tsx', () => ({ JoinRequestsList: mockMarker('wp10-join') }));
 // NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
@@ -225,10 +229,15 @@ jest.mock('../../../src/features/trips/sharedContent/TripSharedContentSection.ts
 jest.mock('../../../src/features/trips/crew/TripGeofenceCard.tsx', () => ({ TripGeofenceCard: mockMarker('wp10-geofence') }));
 // NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
 jest.mock('../../../src/features/trips/closeout/TripPostTripCard.tsx', () => ({ TripPostTripCard: mockMarker('wp10-posttrip') }));
-const mockRunLifecycleAction = jest.fn();
+const mockRunLifecycleAction = jest.fn(), mockReadTripPlace = jest.fn(), mockForgetTripCopy = jest.fn();
+jest.mock('../../../src/features/trips/offline/tripOffline.ts', () => ({
+  ...jest.requireActual('../../../src/features/trips/offline/tripOffline.ts'),
+  forgetTripCopy: (...a: unknown[]) => mockForgetTripCopy(...a),
+}));
 jest.mock('../../../src/features/trips/lifecycle/tripLifecycle.ts', () => ({
   ...jest.requireActual('../../../src/features/trips/lifecycle/tripLifecycle.ts'),
   runLifecycleAction: (...a: unknown[]) => mockRunLifecycleAction(...a),
+  readTripPlace: (...a: unknown[]) => mockReadTripPlace(...a),
 }));
 
 import TripDetail from '../[id].tsx';
@@ -237,13 +246,42 @@ const props = (id: string) => JSON.parse(String(screen.getByTestId(id).props.chi
 
 describe('Trip Detail — WP-10 surfaces', () => {
   beforeEach(() => {
-    mockTripRead = 'visible';
+    mockTripRead = 'visible'; mockTripOwner = 'u1';
+    mockReplace.mockReset(); mockForgetTripCopy.mockReset().mockResolvedValue(undefined);
+    mockReadTripPlace.mockReset().mockResolvedValue({ state: 'unavailable', detail: 'HTTP 503' });
     mockSessionValue = { isAuthed: true, configured: true, userId: 'u1' };
     mockRunLifecycleAction.mockReset();
     mockActiveSession.mockReset().mockResolvedValue({ session: null });
     mockGetTripMemberRole.mockReset().mockResolvedValue(null);
     mockCreateInviteLink.mockReset();
     mockPreview.mockReset().mockImplementation(async (id: string) => ({ isPrivate: true, id, title: null }));
+  });
+
+  it('leaving is offered to somebody on the trip when the server allows it, and then the copy goes and Trips opens', async () => {
+    mockTripOwner = 'somebody-else';
+    mockGetTripMemberRole.mockResolvedValue('member');
+    mockReadTripPlace.mockResolvedValue({ state: 'ok', data: { member: true, canLeave: true } });
+    // The dates of the shared fixture passed. The trip has to be open for this.
+    jest.useFakeTimers({ now: new Date('2026-08-20T12:00:00Z'), doNotFake: ['setTimeout', 'setInterval', 'setImmediate', 'nextTick', 'queueMicrotask', 'clearTimeout', 'clearInterval', 'clearImmediate', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    try {
+      await render(<TripDetail />);
+      expect(props('wp10-lifecycle')).toMatchObject({ isOwner: false, canLeave: true });
+      await act(async () => { screen.getByTestId('wp10-lifecycle').props.onLeft(); });
+      expect(mockForgetTripCopy).toHaveBeenCalledWith('trip-abc');
+      expect(mockReplace).toHaveBeenCalledWith('/(tabs)/trips');
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('a co-host who left is no co-host any more, and one the server could not answer for still is', async () => {
+    mockTripOwner = 'somebody-else';
+    mockGetTripMemberRole.mockResolvedValue('co_host');
+    const first = await render(<TripDetail />);
+    expect(screen.queryByTestId('wp10-join')).toBeTruthy();
+    await first.unmount();
+    mockReadTripPlace.mockResolvedValue({ state: 'ok', data: { member: false, canLeave: false } });
+    await render(<TripDetail />);
+    expect(screen.queryByTestId('wp10-join')).toBeNull();
+    expect(props('wp10-lifecycle')).toMatchObject({ canLeave: false });
   });
 
   it('a trip this person is not on: open, not there, not readable — and nothing claimed before the answer', async () => {

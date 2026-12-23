@@ -138,7 +138,7 @@ function baseState(tripId: string): FakeState {
       id: tripId, title: "Lisbon Adventure", owner_id: OWNER_ID, status: "upcoming",
       reminder_retry_count: 0, start_date: defaultStartDate,
     }],
-    tripMembers: [{ trip_id: tripId, user_id: MEMBER_ID, role: "member" }],
+    tripMembers: [{ trip_id: tripId, user_id: MEMBER_ID, role: "member", status: "accepted" }],
     profiles: [
       { id: OWNER_ID,  expo_push_token: OWNER_TOKEN },
       { id: MEMBER_ID, expo_push_token: MEMBER_TOKEN },

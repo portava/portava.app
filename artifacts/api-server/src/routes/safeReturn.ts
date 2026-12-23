@@ -212,7 +212,7 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
     const { data: membership } = await client
       .from("trip_members")
       .select("user_id")
-      .eq("trip_id", tripId)
+      .eq("trip_id", tripId).eq("status", "accepted")
       .eq("user_id", user.id)
       .maybeSingle();
     if (!membership) {
@@ -247,7 +247,7 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
       const { count } = await client
         .from("trip_members")
         .select("*", { count: "exact", head: true })
-        .eq("trip_id", (item as any).trip_id);
+        .eq("trip_id", (item as any).trip_id).eq("status", "accepted");
       attendeeCount = count ?? undefined;
     }
   } catch { /* non-fatal */ }

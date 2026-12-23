@@ -146,7 +146,9 @@ describe("the fold covers the event vocabulary that exists", () => {
       + readFileSync(new URL("../migrations/2787_trip_snapshot_fold_vocabulary.sql", import.meta.url), "utf8")
       // 2799 named the 2798 recurrence vocabulary. The fold is 2773 plus every
       // later transform of it, so every later transform belongs in this list.
-      + readFileSync(new URL("../migrations/2799_trip_snapshot_fold_recurrence_vocabulary.sql", import.meta.url), "utf8");
+      + readFileSync(new URL("../migrations/2799_trip_snapshot_fold_recurrence_vocabulary.sql", import.meta.url), "utf8")
+      // D18-2, proposed and without a number yet. No server emits trip.participant_left before it is installed.
+      + readFileSync(new URL("./db/fixtures/tripLeaveProposal.sql", import.meta.url), "utf8");
     const missing = (TRIP_EVENT_TYPES as readonly string[]).filter((t) => !fold.includes(`'${t}'`));
     assert.deepEqual(missing, [],
       `these event types are not named in the fold and would land in 'unfolded': ${missing.join(", ")}`);

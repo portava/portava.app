@@ -90,7 +90,7 @@ describe("capture → group_key integration (server-crew override closes the lea
 
   it("'just me' + a server-resolved active SHARED crew → crew key (overrides solo)", async () => {
     // trip-A is a shared crew: owner ACTOR + one other accepted member.
-    const db = makeDb({ trips: [{ id: "trip-A", owner_id: ACTOR, ...ACTIVE }], members: [{ trip_id: "trip-A", user_id: "crewmate", role: "member" }] });
+    const db = makeDb({ trips: [{ id: "trip-A", owner_id: ACTOR, ...ACTIVE }], members: [{ trip_id: "trip-A", user_id: "crewmate", role: "member", status: "accepted" }] });
     const r = await writeObservation(db as any, ACTOR, input({ partySize: "just_me" }) as any);
     assert.equal(r.ok, true);
     const stored = db._inserted[0];
@@ -113,7 +113,7 @@ describe("capture → group_key integration (server-crew override closes the lea
   });
 
   it("a client-supplied validated crew id is honoured (member of the trip)", async () => {
-    const db = makeDb({ trips: [{ id: "trip-B", owner_id: "someone" }], members: [{ trip_id: "trip-B", user_id: ACTOR, role: "member" }] });
+    const db = makeDb({ trips: [{ id: "trip-B", owner_id: "someone" }], members: [{ trip_id: "trip-B", user_id: ACTOR, role: "member", status: "accepted" }] });
     await writeObservation(db as any, ACTOR, input({ partyId: "trip-B", partySize: "just_me" }) as any);
     assert.equal(db._inserted[0].group_key, deriveGroupKey(PLACE, { kind: "crew", crewId: "trip-B" }));
   });

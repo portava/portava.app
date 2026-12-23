@@ -381,3 +381,11 @@ export async function revalidateOperation(tripId: string, operationId: string, c
     return {rows:next,result:found};
   });
 }
+
+/** After this person left the trip: nothing of it stays on their device, and what they had not sent is not sent any more. */
+export async function forgetTripCopy(tripId:string):Promise<void> {
+  const scope=currentDiscoveryScope();
+  if (!signedIn(scope)) return;
+  await editQueue(tripId,scope,()=>({rows:[],result:undefined}));
+  await discardRevokedCopy(tripId,scope,404,{error:'not_found'}); // the same removal as when the server says that this person is not on the trip
+}

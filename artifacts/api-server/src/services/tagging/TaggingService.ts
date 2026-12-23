@@ -157,7 +157,7 @@ async function filterByContentVisibility(
       const { data: memberRows } = await db
         .from('trip_members')
         .select('user_id')
-        .eq('trip_id', tripId)
+        .eq('trip_id', tripId).eq('status', 'accepted')
         .in('user_id', taggedIds);
       const memberSet = new Set((memberRows ?? []).map((r: any) => r.user_id as string));
       return taggedIds.filter(id => memberSet.has(id));

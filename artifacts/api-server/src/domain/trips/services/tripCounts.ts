@@ -39,7 +39,7 @@ export async function countUserTrips(
       .from("trip_members")
       .select("trip_id")
       .eq("user_id", userId)
-      .neq("role", "invited"),
+      .neq("role", "invited").eq("status", "accepted"),
     sc
       .from("trips")
       .select("id")

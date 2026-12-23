@@ -66,9 +66,9 @@ describe("DV-18 — trip fit on the recommendation ranker", () => {
   it("T3 the loader reads only the viewer's accepted trips", async () => {
     const world = newWorld({ tables: {
       trip_members: [
-        { trip_id: "trip-mine", user_id: V, role: "owner" },
-        { trip_id: "trip-invited", user_id: V, role: "invited" },
-        { trip_id: "trip-other", user_id: "someone", role: "owner" },
+        { trip_id: "trip-mine", user_id: V, role: "owner", status: "accepted" },
+        { trip_id: "trip-invited", user_id: V, role: "invited", status: "accepted" },
+        { trip_id: "trip-other", user_id: "someone", role: "owner", status: "accepted" },
       ],
       trips: [
         { id: "trip-mine", status: "active", start_date: d(-1), end_date: d(5), destination_city: "Lisbon", destination_lat: 38.7223, destination_lng: -9.1393, visibility: "private" },
@@ -88,7 +88,7 @@ describe("DV-18 — trip fit on the recommendation ranker", () => {
   it("T4 no counted trip ⇒ no key; an unreadable layer ⇒ degraded and no key", async () => {
     const empty = await loadTripMatch(worldClient(newWorld({ tables: { trip_members: [], trips: [] } })), V, [{ id: "a", lat: 1, lng: 1 }], null, NOW);
     assert.deepEqual(empty, { tripMatch: null, degraded: false, trips: 0 });
-    const w = newWorld({ tables: { trip_members: [{ trip_id: "t", user_id: V, role: "owner" }] } });
+    const w = newWorld({ tables: { trip_members: [{ trip_id: "t", user_id: V, role: "owner", status: "accepted" }] } });
     w.errorTables.add("trip_members");
     const broken = await loadTripMatch(worldClient(w), V, [{ id: "a", lat: 1, lng: 1 }], null, NOW);
     assert.deepEqual(broken, { tripMatch: null, degraded: true, trips: 0 });

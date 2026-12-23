@@ -1,0 +1,314 @@
+/**
+ * PROPOSED (D18-2): a traveler leaves a trip (fixtures/tripLeaveProposal.sql, on top of 4399), in a throwaway clone.
+ * The control asks the installed kernel first and must see it refuse. The offline case proves that the rollback gives
+ * back every text the proposal changes.
+ */
+import { after, afterEach, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+
+import { HAVE_DB, command, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
+import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
+import { bare, bodyOf, fixture, guardOf, md5, migration, rollback } from "./proposalFixtures.ts";
+import { paidChangeWorld } from "./paidChangeWorld.ts";
+import { heldPayment } from "./withdrawalSchedules.ts";
+import { persistentPaymentProcessor } from "../helpers/persistentPaymentProcessor.ts";
+
+type Json = Record<string, any>;
+const LAYER = fixture("tripLeaveProposal"), UNDO = fixture("tripLeaveRollbackProposal"), ORDER = fixture("tripLeaveRollbackOrderProposal");
+const INSTALLED = "SELECT to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL";
+const TEXTS = `SELECT jsonb_object_agg(p.oid::regprocedure::text,md5(pg_get_functiondef(p.oid))||coalesce(p.proacl::text,'')) FROM pg_proc p
+  WHERE p.pronamespace='public'::regnamespace AND p.proname IN ('trip_kernel_execute','trail_fare_over','trip_snapshot_fold')`;
+
+it("the rollback asks for the reviewed body and puts back each text the proposal replaced", () => {
+  assert.equal(guardOf(UNDO), md5(bodyOf(LAYER, "trip_apply_departure")));
+  const pairs = (sql: string, a: string, b: string) => [...sql.matchAll(new RegExp(`\\(\\$${a}\\$([\\s\\S]*?)\\$${a}\\$,\\s*\\$${b}\\$([\\s\\S]*?)\\$${b}\\$\\)`, "g"))].map((m) => [m[1]!, m[2]!]);
+  const forward = pairs(LAYER, "old", "new"), back = pairs(UNDO, "new", "old");
+  assert.deepEqual([forward.length, back.length], [2, 2]);
+  forward.forEach(([was, now], i) => {
+    assert.equal(now!.split(back[i]![0]!).length, 2, "the rollback finds what was written once");
+    assert.equal(now!.replace(back[i]![0]!, () => back[i]![1]!), was);
+  });
+  const seat = "m.role::text IN ('owner','member')";
+  assert.equal(migration(4395).slice(migration(4395).indexOf("FUNCTION public.trail_fare_over(")).split("$$")[1]!.split(seat).length, 2);
+});
+
+it("each order guard belongs to a real rollback that starts with BEGIN", () => {
+  const parts = ORDER.split(/^-- @@ /m).slice(1);
+  assert.deepEqual(parts.map((p) => Number(/^\d{4}-\d\d-\d\d-(\d{4})-/.exec(p)![1])), [4328, 4329, 4343, 4395]);
+  for (const part of parts) assert.match(rollback(Number(/-(\d{4})-/.exec(part)![1])), /^BEGIN;$/m);
+});
+
+describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
+  let w: World;
+  before(async () => { w = await bookingOwnerWorld("trip_leave"); });
+  afterEach(async () => { await w?.sweep(); });
+  after(async () => { await w?.close(); });
+
+  const issue = (trip: string, type: string, actor: string, payload: object, over: object = {}) => kernel(command({ trip_id: trip, actor_user_id: actor, type, payload, ...over }));
+  const ok = (answer: Json) => { assert.equal(answer.ok, true, JSON.stringify(answer)); return answer; };
+  const refused = async (sql: string, why: RegExp) => { await assert.rejects(w.root.all(sql), why); await w.root.all("ROLLBACK"); };
+  /** A private trip with an organizer, the traveler this is about and one more, all through the ordinary commands. */
+  function crew(role = "member") {
+    const host = seedUser("leave_host"), ben = seedUser("leave_ben"), cam = seedUser("leave_cam"), trip = randomUUID();
+    ok(issue(trip, "CREATE_TRIP", host, { title: "Leave", destination_city: "Porto", visibility: "private" }));
+    for (const guest of [ben, cam]) {
+      ok(issue(trip, "INVITE_PARTICIPANT", host, { user_id: guest }));
+      ok(issue(trip, "ACCEPT_INVITE", guest, { invitation: JSON.parse(scalar(`SELECT json_build_object('host','${host}','created_at',created_at,'status',status) FROM public.trip_members WHERE trip_id='${trip}' AND user_id='${guest}'`)!) }));
+    }
+    exec(`UPDATE public.trip_members SET role='${role}',permissions='{"notes":true}' WHERE trip_id='${trip}' AND user_id='${ben}';
+      INSERT INTO public.plan_editors(trip_id,user_id) VALUES ('${trip}','${ben}') ON CONFLICT DO NOTHING`);
+    const at = `trip_id='${trip}' AND user_id='${ben}'`;
+    return { host, ben, cam, trip, at };
+  }
+  type Trip = ReturnType<typeof crew>;
+  const row = (t: Trip, who = t.ben): Json => JSON.parse(scalar(`SELECT to_jsonb(m)::text FROM public.trip_members m WHERE trip_id='${t.trip}' AND user_id='${who}'`)!);
+  const joined = (t: Trip): string => JSON.parse(scalar(`SELECT to_json(created_at)::text FROM public.trip_members WHERE ${t.at}`)!);
+  const leave = (t: Trip, over: object = {}, who = t.ben, created_at = joined(t)) => issue(t.trip, "LEAVE_TRIP", who, { created_at }, over);
+  const direct = (t: Trip, created_at = joined(t), who = t.ben): Json =>
+    JSON.parse(scalar(`SET ROLE service_role; SELECT public.trip_apply_departure('${t.trip}','${who}','${created_at}')`)!);
+  /** Everything a refusal must leave alone. */
+  const ledger = (t: Trip) => scalar(`SELECT jsonb_build_array((SELECT version FROM public.trips WHERE id='${t.trip}'),
+    (SELECT count(*) FROM public.trip_events WHERE trip_id='${t.trip}'),(SELECT count(*) FROM public.trip_outbox WHERE trip_id='${t.trip}'),
+    (SELECT count(*) FROM public.trip_command_receipts WHERE trip_id='${t.trip}'),
+    (SELECT jsonb_agg(to_jsonb(m) ORDER BY user_id) FROM public.trip_members m WHERE trip_id='${t.trip}'))::text`);
+
+  it("CONTROL: without it the kernel does not know the command and nothing changes", async () => {
+    const t = crew(), before = ledger(t);
+    assert.equal(leave(t).reason, "TRIP_COMMAND_UNKNOWN_TYPE");
+    assert.equal(ledger(t), before);
+    assert.equal(await w.root.one(INSTALLED), false);
+  });
+
+  it("asks for what it needs, by name, before it changes anything", async () => {
+    const before = await w.root.one(TEXTS);
+    for (const [change, why] of [
+      ["ALTER TABLE public.trip_organizer_offers RENAME COLUMN successor TO successor_other", /Install these first: trip_organizer_offers\.successor \(4291\)/],
+      ["ALTER TABLE public.trip_presence RENAME TO trip_presence_other", /trip_presence\.user_id \(2763\)/],
+      ["ALTER TABLE public.trip_members DISABLE TRIGGER roam_revoke_member", /needs these triggers on trip_members: roam_revoke_member \(4343\)/],
+      ["DROP POLICY trips_client_scope ON public.trips", /Install 4399 first/],
+    ] as const) {
+      await w.root.all(`BEGIN; ${change}`);
+      await refused(bare(LAYER), why);
+    }
+    assert.deepEqual(await w.root.one(TEXTS), before);
+  });
+
+  it("installs once and is closed to clients", async () => {
+    await w.root.all(LAYER);
+    assert.equal(await w.root.one(INSTALLED), true);
+    await refused(LAYER, /already installed/);
+    for (const role of ["anon", "authenticated"])
+      assert.throws(() => exec(`SET ROLE ${role}; SELECT public.trip_apply_departure('${randomUUID()}','${randomUUID()}',now())`), /permission denied/);
+    assert.deepEqual(JSON.parse(scalar(`SET ROLE service_role; SELECT public.trip_apply_departure('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000','1970-01-01')`)!),
+      { ok: false, reason: "TRIP_NOT_FOUND" }, "what the server asks to learn whether leaving is possible");
+  });
+
+  for (const role of ["member", "co_host", "viewer"]) for (const mode of ["kernel", "direct"] as const)
+    it(`${mode}: a ${role} leaves, and the row keeps what a return needs`, () => {
+      const t = crew(role), was = row(t);
+      assert.equal((mode === "kernel" ? leave(t) : direct(t)).ok, true);
+      const now = row(t);
+      assert.deepEqual([now.status, now.role, now.permissions, now.created_at, now.permissions_version], ["left", role, was.permissions, was.created_at, was.permissions_version + 1]);
+      assert.equal(scalar(`SELECT count(*) FROM public.plan_editors WHERE ${t.at}`), "1");
+      assert.equal(row(t, t.cam).status, "accepted");
+    });
+
+  it("the kernel records one step, one event, one message for the outbox and one receipt, and a repeat adds nothing", () => {
+    const t = crew(), before = JSON.parse(ledger(t)!), key = randomUUID(), at = joined(t);
+    const first = ok(leave(t, { idempotency_key: key }));
+    const after = JSON.parse(ledger(t)!);
+    assert.deepEqual([0, 1, 2, 3].map((i) => after[i] - before[i]), [1, 1, 1, 1]);
+    assert.deepEqual(JSON.parse(scalar(`SELECT jsonb_build_array(type,payload_json#>>'{result,user_id}',payload_json#>>'{result,status}') FROM public.trip_events WHERE trip_id='${t.trip}' ORDER BY sequence DESC LIMIT 1`)!),
+      ["trip.participant_left", t.ben, "left"]);
+    const again = ok(leave(t, { idempotency_key: key }, t.ben, at));
+    assert.deepEqual([again.duplicate, again.version], [true, first.version]);
+    assert.equal(leave(t, {}, t.ben, at).reason, "TRIP_AUTH_NOT_CREW", "a new key from somebody who already left");
+    assert.deepEqual(JSON.parse(ledger(t)!), after);
+    assert.deepEqual(direct(t, at), { ok: true, duplicate: true, role: "member", status: "left" });
+  });
+
+  it("the key of another command answers as a duplicate and ends nothing: the server never sends one", () => {
+    const t = crew(), key = randomUUID();
+    ok(issue(t.trip, "ADD_PLAN", t.ben, { title: "Lunch" }, { idempotency_key: key }));
+    assert.equal(leave(t, { idempotency_key: key }).duplicate, true);
+    assert.equal(row(t).status, "accepted");
+  });
+
+  for (const [what, reason, change, who, at] of [
+    ["the organizer", "TRIP_PARTICIPANT_IS_OWNER", null, "host", null],
+    ["an earlier membership", "TRIP_PARTICIPANT_CHANGED", null, "ben", "2020-01-01T00:00:00Z"],
+    ["a place kept only as a record", "TRIP_PARTICIPANT_CHANGED", `UPDATE public.trip_members SET permissions='{"access":"retained_record_only"}' WHERE $AT`, "ben", null],
+    ["a removed traveler", "TRIP_PARTICIPANT_NOT_FOUND", "UPDATE public.trip_members SET status='removed' WHERE $AT", "ben", null],
+    ["somebody invited", "TRIP_PARTICIPANT_NOT_FOUND", "UPDATE public.trip_members SET role='invited' WHERE $AT", "ben", null],
+    ["a cancelled trip", "TRIP_LIFECYCLE_ENDED", "UPDATE public.trips SET status='cancelled' WHERE id='$TRIP'", "ben", null],
+    ["a trip whose last day passed", "TRIP_LIFECYCLE_ENDED", "UPDATE public.trips SET start_date='2020-01-01',end_date='2020-01-02',timezone='Asia/Tokyo' WHERE id='$TRIP'", "ben", null],
+    ["a trip whose last day passed, in a zone nobody knows", "TRIP_LIFECYCLE_ENDED", "UPDATE public.trips SET start_date='2020-01-01',end_date='2020-01-02',timezone='Nowhere/Else' WHERE id='$TRIP'", "ben", null],
+  ] as const) it(`refuses ${what} and changes nothing`, () => {
+    const t = crew();
+    // The row is put in this state directly, past the rules that guard an ordinary client.
+    if (change) exec(`SET session_replication_role='replica'; ${change.replace("$AT", t.at).replace("$TRIP", t.trip)}`);
+    const before = ledger(t), answer = direct(t, at ?? (who === "host" ? row(t, t.host).created_at : joined(t)), t[who]);
+    assert.deepEqual([answer.ok, answer.reason], [false, reason]);
+    assert.equal(ledger(t), before);
+  });
+
+  it("a command without exactly the membership time is malformed", () => {
+    const t = crew(), before = ledger(t);
+    for (const payload of [{}, { created_at: 5 }, { created_at: joined(t), user_id: t.cam }])
+      assert.equal(issue(t.trip, "LEAVE_TRIP", t.ben, payload).reason, "TRIP_COMMAND_MALFORMED");
+    assert.equal(ledger(t), before);
+  });
+
+  it("ends what the crew sees of the person, and nothing of anybody else or of another trip", () => {
+    const t = crew(), u = crew(), group = randomUUID(), [open, met] = [randomUUID(), randomUUID()];
+    const plans = Object.fromEntries(["interested", "going", "maybe", "cant_go", "done"].map((k) => [k, randomUUID()]));
+    exec(`SET session_replication_role='replica';
+      INSERT INTO public.trip_plan_items(id,trip_id,creator_id,title,status) VALUES ${Object.entries(plans).map(([k, id]) => `('${id}','${t.trip}','${t.host}','${k}','${k === "done" ? "done" : "confirmed"}')`).join()};
+      INSERT INTO public.trip_plan_participants(plan_id,user_id,attendance_state) VALUES ${Object.entries(plans).flatMap(([k, id]) => [t.ben, t.cam].map((p) => `('${id}','${p}','${k === "done" ? "going" : k}')`)).join()};
+      INSERT INTO public.trip_subgroups(id,trip_id,name,created_by) VALUES ('${group}','${t.trip}','Walkers','${t.ben}');
+      INSERT INTO public.trip_subgroup_members(subgroup_id,user_id) VALUES ('${group}','${t.ben}'),('${group}','${t.cam}');
+      INSERT INTO public.trip_meeting_checkpoints(id,trip_id,created_by,label,lat,lng,status,closed_at) VALUES ('${open}','${t.trip}','${t.host}','Gate',1,1,'open',NULL),('${met}','${t.trip}','${t.host}','Bar',1,1,'met',now());
+      INSERT INTO public.trip_meeting_checkpoint_participants(checkpoint_id,user_id) VALUES ('${open}','${t.ben}'),('${open}','${t.cam}'),('${met}','${t.ben}');
+      INSERT INTO public.trip_organizer_offers(trip,offer,organizer,successor,version,membership) VALUES ('${t.trip}',gen_random_uuid(),'${t.host}','${t.ben}',1,'{}')`);
+    // The same person is on the other trip too.
+    exec(`SET session_replication_role='replica'; INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ('${u.trip}','${t.ben}','member','accepted');
+      ${[t, u].flatMap((x) => [t.ben, x.cam].map((p) => `INSERT INTO public.trip_crew_location_sessions(trip_id,user_id,expires_at) VALUES ('${x.trip}','${p}',now()+interval '1 hour');
+        INSERT INTO public.trip_presence(trip_id,user_id,presence_state,observed_at,expires_at) VALUES ('${x.trip}','${p}','here',now(),now()+interval '1 hour');`)).join("\n")}`);
+    ok(leave(t));
+    const shares = (trip: string, who: string) => scalar(`SELECT status||'/'||(stopped_at IS NOT NULL)||'/'||(SELECT count(*) FROM public.trip_presence p WHERE p.trip_id=s.trip_id AND p.user_id=s.user_id) FROM public.trip_crew_location_sessions s WHERE trip_id='${trip}' AND user_id='${who}'`);
+    assert.deepEqual([shares(t.trip, t.ben), shares(t.trip, t.cam), shares(u.trip, t.ben), shares(u.trip, u.cam)], ["stopped/true/0", "active/false/1", "active/false/1", "active/false/1"]);
+    const states = (who: string) => JSON.parse(scalar(`SELECT coalesce(jsonb_object_agg(i.title,a.attendance_state),'{}') FROM public.trip_plan_participants a JOIN public.trip_plan_items i ON i.id=a.plan_id WHERE i.trip_id='${t.trip}' AND a.user_id='${who}'`)!);
+    assert.deepEqual(states(t.ben), { going: "left", maybe: "left", cant_go: "cant_go", done: "going" });
+    assert.deepEqual(states(t.cam), { interested: "interested", going: "going", maybe: "maybe", cant_go: "cant_go", done: "going" });
+    assert.equal(scalar(`SELECT string_agg((left_at IS NULL)::text,',' ORDER BY user_id='${t.cam}') FROM public.trip_subgroup_members WHERE subgroup_id='${group}'`), "false,true");
+    assert.deepEqual(JSON.parse(scalar(`SELECT jsonb_agg(jsonb_build_array(checkpoint_id,user_id) ORDER BY checkpoint_id='${met}') FROM public.trip_meeting_checkpoint_participants WHERE checkpoint_id IN ('${open}','${met}')`)!),
+      [[open, t.cam], [met, t.ben]]);
+    assert.equal(scalar(`SELECT count(*) FROM public.trip_organizer_offers WHERE trip='${t.trip}'`), "0");
+  });
+
+  /** The trip's chat with Ben in it, `own` when Ben had left the chat before. */
+  function chat(t: Trip, own = false) {
+    const thread = randomUUID();
+    exec(`INSERT INTO public.message_threads(id,thread_type,trip_id,title,status) VALUES ('${thread}','trip','${t.trip}','Leave','active');
+      INSERT INTO public.message_thread_members(thread_id,user_id,role,left_at) VALUES ('${thread}','${t.ben}','member',${own ? "'2026-01-01T00:00:00Z'" : "NULL"})`);
+    return () => scalar(`SELECT concat_ws('/',(left_at IS NULL)::text,(trip_access_ended_at IS NOT NULL)::text,(trip_return_from_at IS NOT NULL)::text) FROM public.message_thread_members WHERE thread_id='${thread}' AND user_id='${t.ben}'`);
+  }
+  const protect = (on: boolean) => exec(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('telegraph_history_bound_enabled',${on}) ON CONFLICT(flag) DO UPDATE SET enabled=excluded.enabled`);
+  function comeBack(t: Trip) {
+    const was = row(t), at = joined(t);
+    ok(issue(t.trip, "INVITE_PARTICIPANT", t.host, { user_id: t.ben, departure: { role: was.role, created_at: at, permissions_version: was.permissions_version } }));
+    const invitation = JSON.parse(scalar(`SELECT json_build_object('host','${t.host}','created_at',created_at,'status',status) FROM public.trip_members WHERE ${t.at}`)!);
+    ok(JSON.parse(scalar(`SET ROLE service_role; SELECT public.trip_invitation_response_once(${jsonLiteral(command({ trip_id: t.trip, actor_user_id: t.ben, type: "ACCEPT_INVITE", payload: { invitation: { ...invitation, reviewed: true, revision: "c".repeat(64) } } }))},true)`)!));
+  }
+
+  it("closes the trip chat with the place, and a reviewed return opens both again", () => {
+    protect(true);
+    const t = crew(), seat = chat(t), first = joined(t), key = randomUUID();
+    ok(leave(t, { idempotency_key: key }));
+    assert.equal(seat(), "false/true/false");
+    comeBack(t);
+    assert.deepEqual([row(t).status, seat()], ["accepted", "true/false/true"]);
+    // The old request, delivered late, is about a membership that is over.
+    assert.equal(leave(t, { idempotency_key: key }, t.ben, first).duplicate, true);
+    assert.equal(leave(t, {}, t.ben, first).reason, "TRIP_PARTICIPANT_CHANGED");
+    assert.equal(row(t).status, "accepted");
+    ok(leave(t));
+    assert.deepEqual([row(t).status, seat()], ["left", "false/true/true"]);
+  });
+
+  it("a chat the person had left themself stays closed after a return", () => {
+    protect(true);
+    const t = crew(), seat = chat(t, true);
+    ok(leave(t)); comeBack(t);
+    assert.equal(seat()!.split("/")[0], "false");
+  });
+
+  it("two departures at once: one ends the place, the other finds it ended", async () => {
+    const t = crew(), at = joined(t), [a, b] = [await w.session(), await w.session()];
+    const send = (s: typeof a) => s.one<Json>("SELECT public.trip_kernel_execute($1::jsonb)", [JSON.stringify(command({ trip_id: t.trip, actor_user_id: t.ben, type: "LEAVE_TRIP", payload: { created_at: at } }))]);
+    await a.all("BEGIN");
+    assert.equal((await send(a)).ok, true);
+    const second = send(b);
+    await w.waitingOnLock(b.pid);
+    await a.all("COMMIT");
+    assert.equal((await second).reason, "TRIP_AUTH_NOT_CREW");
+    assert.equal(scalar(`SELECT count(*) FROM public.trip_events WHERE trip_id='${t.trip}' AND type='trip.participant_left'`), "1");
+  });
+
+  it("a removal, or a new organizer, that is being saved wins over a departure", async () => {
+    for (const [change, reason] of [
+      ["DELETE FROM public.trip_members WHERE trip_id=$1 AND user_id=$2", "TRIP_PARTICIPANT_NOT_FOUND"],
+      ["WITH o AS (UPDATE public.trip_members SET role=CASE WHEN user_id=$2 THEN 'owner' ELSE 'member' END::public.member_role WHERE trip_id=$1 AND (user_id=$2 OR role='owner')) UPDATE public.trips SET owner_id=$2 WHERE id=$1", "TRIP_PARTICIPANT_IS_OWNER"],
+    ] as const) {
+      const t = crew(), at = joined(t), [host, ben] = [await w.session("owner"), await w.session()];
+      await host.all("BEGIN");
+      await host.all("SET LOCAL session_replication_role='replica'");
+      await host.all("SELECT 1 FROM public.trips WHERE id=$1 FOR UPDATE", [t.trip]);
+      await host.all(change, [t.trip, t.ben]);
+      const late = ben.one<Json>("SELECT public.trip_apply_departure($1,$2,$3)", [t.trip, t.ben, at]);
+      await w.waitingOnLock(ben.pid);
+      await host.all("COMMIT");
+      assert.equal((await late).reason, reason);
+      assert.equal(scalar(`SELECT count(*) FROM public.trip_members WHERE trip_id='${t.trip}' AND status='left'`), "0");
+    }
+  });
+
+  it("the older rollbacks refuse while it is installed, and it is undone and installed again without losing a departure", async () => {
+    const t = crew(), kept = crew();
+    ok(leave(t));
+    for (const part of ORDER.split(/^-- @@ /m).slice(1)) await refused(part.slice(part.indexOf("\n")), /Roll back the leave-trip migration before 43\d\d/);
+    const on = await w.root.one<Json>(TEXTS);
+    await w.root.all(UNDO);
+    assert.equal(await w.root.one(INSTALLED), false);
+    for (const part of ORDER.split(/^-- @@ /m).slice(1)) await w.root.all(part.slice(part.indexOf("\n")));
+    await refused(UNDO, /not installed/);
+    assert.equal(leave(kept).reason, "TRIP_COMMAND_UNKNOWN_TYPE");
+    assert.equal(row(t).status, "left");
+    comeBack(t);
+    await w.root.all(LAYER);
+    assert.deepEqual(await w.root.one(TEXTS), on);
+    ok(leave(t)); ok(leave(kept));
+  });
+
+  it("a rollback puts back the exact kernel and fare texts", async () => {
+    const world = await bookingOwnerWorld("trip_leave_texts");
+    try {
+      const pick = async () => { const { "trip_snapshot_fold(jsonb,jsonb)": _fold, ...rest } = await world.root.one<Json>(TEXTS); return rest; };
+      const before = await pick();
+      assert.equal(Object.keys(before).length, 2);
+      await world.root.all(LAYER);
+      assert.notDeepEqual(await pick(), before);
+      await world.root.all(UNDO);
+      assert.deepEqual(await pick(), before);
+    } finally { await world.close(); }
+  });
+});
+
+describe("PROPOSED: a Trail payment of somebody who left", { skip: !HAVE_DB }, () => {
+  it("stands as one of somebody who was removed: it cannot be taken any more, and the rollback waits for it", async () => {
+    const files = mkdtempSync(join(tmpdir(), "rumazi-leave-")), processor = persistentPaymentProcessor(join(files, "one.jsonl"));
+    const w = await paidChangeWorld({ processor: processor.provider });
+    try {
+      const worker = await w.worker(), over = (id: string) => w.one<boolean>("SELECT public.trail_fare_over($1)", [id]);
+      const old = await heldPayment(w, worker, "Before");
+      await w.db.query("BEGIN");
+      await w.db.query("UPDATE public.trip_members SET status='left' WHERE trip_id=$1 AND user_id=$2", [old.trip, w.id.ben]);
+      assert.equal((await w.db.query("SELECT public.trail_fare_over($1) v", [old.instruction])).rows[0].v, false, "CONTROL: the installed rule still counts the payer as a traveler");
+      await w.db.query("ROLLBACK");
+      await w.db.query(LAYER);
+      assert.equal(await over(old.instruction), false, "nobody left yet");
+      const left = (await w.db.query("SELECT public.trip_apply_departure($1,$2,(SELECT created_at FROM public.trip_members WHERE trip_id=$1 AND user_id=$2)) v", [old.trip, w.id.ben])).rows[0].v;
+      assert.equal(left.ok, true, JSON.stringify(left));
+      assert.equal(await over(old.instruction), true);
+      assert.equal(await old.act("capture", worker), null);
+      await assert.rejects(w.db.query(UNDO), /unfinished Trail payment/);
+      await w.db.query("ROLLBACK");
+      await worker.call("operator", w.id.admin, old.instruction, "CASE-1");
+      await w.db.query(UNDO);
+    } finally { await w.close(); processor.close(); rmSync(files, { recursive: true, force: true }); }
+  });
+});

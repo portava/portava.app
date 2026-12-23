@@ -520,7 +520,7 @@ async function verifyMemoryStampAccess(
     if (!mem.trip_id) { sendError(res, "not_found", "Memory not found"); return false; }
     const { data: member } = await sc
       .from("trip_members").select("user_id")
-      .eq("trip_id", mem.trip_id).eq("user_id", viewerId).maybeSingle();
+      .eq("trip_id", mem.trip_id).eq("status", "accepted").eq("user_id", viewerId).maybeSingle();
     if (!member) { sendError(res, "not_found", "Memory not found"); return false; }
     return true;
   }

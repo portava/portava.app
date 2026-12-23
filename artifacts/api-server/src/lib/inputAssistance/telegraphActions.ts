@@ -91,7 +91,7 @@ interface TripStop {
  * fails — the caller turns that into a refusal, never into "none".
  */
 async function readTripStops(sc: SupabaseClient, userId: string, max: number): Promise<TripStop[]> {
-  const mem = await sc.from('trip_members').select('trip_id, role').eq('user_id', userId).neq('role', 'invited');
+  const mem = await sc.from('trip_members').select('trip_id, role').eq('user_id', userId).neq('role', 'invited').eq('status', 'accepted');
   if (mem.error) throw new Error('trip_members unreadable');
   const tripIds = ((mem.data ?? []) as Array<{ trip_id: string }>).map((r) => r.trip_id);
   if (tripIds.length === 0) return [];

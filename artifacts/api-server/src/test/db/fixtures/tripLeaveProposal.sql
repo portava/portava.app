@@ -1,0 +1,164 @@
+-- PROPOSAL for review (D18-2). Not a migration: Codex assigns the number and adds the ledger entry.
+-- Loaded only into disposable databases by tripLeave.db.test.ts.
+--
+-- A traveler ends their own place on a trip. The row stays, with its role, permissions and plan editor entry: 4328
+-- records them when the organizer invites the person again. Triggers withdraw the rest in the same transaction: the
+-- trip chat (3763, 4329), Roam consent (4343), Trail and group reviews (4269, 4267), opportunities (4319), private
+-- places (3972) and the plan audience (3727). Payments are not touched.
+--
+-- trail_fare_over (4395) asks only for the payer's role, which was enough while a place always ended by deleting the
+-- row. It now asks for an accepted place, so a payment of somebody who left stands as one of somebody removed does.
+--
+-- The server that filters on the accepted status must be running before this is installed. 4399 must be installed: the
+-- older policy on trips asks only for the role and would show a private trip to somebody who left.
+-- Undo this before 4395, 4343, 4329 or 4328 is undone.
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+
+DO $guard$
+DECLARE missing text;
+BEGIN
+  IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NOT NULL THEN
+    RAISE EXCEPTION 'trip_apply_departure is already installed';
+  END IF;
+  -- The function body names these only when it runs, so each is asked for here.
+  SELECT string_agg(need.part||' ('||need.migration||')',', ' ORDER BY need.migration,need.part) INTO missing FROM (VALUES
+    ('trip_crew_location_sessions.stopped_at','baseline'),('trip_crew_location_sessions.status','baseline'),
+    ('trip_presence.user_id','2763'),('trip_plan_participants.attendance_state','2771'),('trip_plan_items.status','0010'),
+    ('trip_subgroups.trip_id','2780'),('trip_subgroup_members.left_at','2780'),
+    ('trip_meeting_checkpoints.status','2794'),('trip_meeting_checkpoint_participants.arrival_state','2794'),
+    ('trip_organizer_offers.successor','4291'),('trip_return_invitations.departure','4328'),
+    ('message_thread_members.trip_access_ended_at','4329')) need(part,migration)
+  WHERE NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.'||split_part(need.part,'.',1))
+    AND attname=split_part(need.part,'.',2) AND NOT attisdropped);
+  IF missing IS NOT NULL THEN RAISE EXCEPTION 'Install these first: %',missing; END IF;
+  SELECT string_agg(need.trigger||' ('||need.migration||')',', ' ORDER BY need.migration) INTO missing FROM (VALUES
+    ('trip_members_clear_plan_audience','3727'),('trip_members_end_thread_membership','3763'),
+    ('trip_members_clear_anchor_grants','3972'),('retire_member_group_reviews','4267'),('retire_member_trail_reviews','4269'),
+    ('revoke_trip_opportunity_access','4319'),('resume_trip_chat_after_acceptance','4329'),('roam_revoke_member','4343')
+  ) need(trigger,migration)
+  WHERE NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.trip_members'::regclass AND tgname=need.trigger
+    AND NOT tgisinternal AND tgenabled<>'D');
+  IF missing IS NOT NULL THEN RAISE EXCEPTION 'A departure needs these triggers on trip_members: %',missing; END IF;
+  IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid='public.trips'::regclass AND polname='trips_client_scope' AND NOT polpermissive) THEN
+    RAISE EXCEPTION 'Install 4399 first: without it somebody who left still reads a private trip'; END IF;
+END
+$guard$;
+
+CREATE FUNCTION public.trip_apply_departure(p_trip uuid,p_person uuid,p_joined timestamptz)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+DECLARE
+  t public.trips%ROWTYPE;
+  m public.trip_members%ROWTYPE;
+  stamp timestamptz;
+BEGIN
+  -- The order of every membership write: trip, then member.
+  SELECT * INTO t FROM public.trips WHERE id=p_trip FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'reason','TRIP_NOT_FOUND'); END IF;
+  SELECT * INTO m FROM public.trip_members WHERE trip_id=p_trip AND user_id=p_person FOR UPDATE;
+  IF t.owner_id=p_person OR (FOUND AND m.role::text='owner') THEN
+    RETURN jsonb_build_object('ok',false,'reason','TRIP_PARTICIPANT_IS_OWNER'); END IF;
+  IF m.user_id IS NULL OR m.role::text NOT IN ('member','co_host','viewer') OR m.status NOT IN ('accepted','left') THEN
+    RETURN jsonb_build_object('ok',false,'reason','TRIP_PARTICIPANT_NOT_FOUND'); END IF;
+  -- A later membership, or a record kept only for history, is not the place this request is about.
+  IF m.created_at IS DISTINCT FROM p_joined OR coalesce(m.permissions->>'access','')='retained_record_only' THEN
+    RETURN jsonb_build_object('ok',false,'reason','TRIP_PARTICIPANT_CHANGED'); END IF;
+  IF m.status='left' THEN
+    RETURN jsonb_build_object('ok',true,'duplicate',true,'role',m.role,'status','left'); END IF;
+  -- The same end rule as trip_open_return_invite (4328).
+  IF t.status::text IN ('completed','archived','cancelled')
+     OR t.end_date < (clock_timestamp() AT TIME ZONE coalesce(
+          (SELECT name FROM pg_catalog.pg_timezone_names WHERE name=t.timezone),'UTC'))::date THEN
+    RETURN jsonb_build_object('ok',false,'reason','TRIP_LIFECYCLE_ENDED'); END IF;
+
+  stamp:=clock_timestamp();
+  UPDATE public.trip_members SET status='left',permissions_version=permissions_version+1,updated_at=stamp
+    WHERE trip_id=p_trip AND user_id=p_person;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Departure was not saved'; END IF;
+
+  -- What the crew sees of the person ends with the place.
+  UPDATE public.trip_crew_location_sessions SET status='stopped',stopped_at=stamp
+    WHERE trip_id=p_trip AND user_id=p_person AND status='active';
+  DELETE FROM public.trip_presence WHERE trip_id=p_trip AND user_id=p_person;
+  UPDATE public.trip_subgroup_members s SET left_at=stamp FROM public.trip_subgroups g
+    WHERE g.id=s.subgroup_id AND g.trip_id=p_trip AND s.user_id=p_person AND s.left_at IS NULL;
+  -- The rule of LEAVE_PLAN (2772). Plans already done keep who was there.
+  DELETE FROM public.trip_plan_participants a USING public.trip_plan_items i
+    WHERE i.id=a.plan_id AND i.trip_id=p_trip AND a.user_id=p_person AND a.attendance_state='interested'
+      AND i.status IS DISTINCT FROM 'done';
+  UPDATE public.trip_plan_participants a SET attendance_state='left',updated_at=stamp FROM public.trip_plan_items i
+    WHERE i.id=a.plan_id AND i.trip_id=p_trip AND a.user_id=p_person AND a.attendance_state IN ('going','maybe')
+      AND i.status IS DISTINCT FROM 'done';
+  -- Nobody waits at an open meeting point for someone who left.
+  DELETE FROM public.trip_meeting_checkpoint_participants a USING public.trip_meeting_checkpoints c
+    WHERE c.id=a.checkpoint_id AND c.trip_id=p_trip AND c.status='open' AND a.user_id=p_person
+      AND a.arrival_state IN ('pending','en_route','late');
+  DELETE FROM public.trip_organizer_offers WHERE trip=p_trip AND successor=p_person;
+
+  RETURN jsonb_build_object('ok',true,'duplicate',false,'role',m.role,'status','left');
+END;
+$$;
+REVOKE ALL ON FUNCTION public.trip_apply_departure(uuid,uuid,timestamptz) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.trip_apply_departure(uuid,uuid,timestamptz) TO service_role;
+
+DO $patch$
+DECLARE body text:=pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure); part record;
+  seat constant text:=$f$m.role::text IN ('owner','member')$f$;
+  arm constant text:=$f$WHEN t IN ('trip.participant_removed','trip.participant_declined') THEN$f$;
+BEGIN
+  IF position('LEAVE_TRIP' IN body)>0 THEN RAISE EXCEPTION 'The Trips kernel already knows LEAVE_TRIP'; END IF;
+  FOR part IN SELECT * FROM (VALUES
+    ($old$WHEN 'DECLINE_INVITE' THEN 'invited'$old$,
+     $new$WHEN 'DECLINE_INVITE' THEN 'invited' WHEN 'LEAVE_TRIP' THEN 'crew'$new$),
+    ($old$      WHEN 'ACCEPT_INVITE' THEN
+        -- v_member is the actor's own 'invited' row, locked by the capability check.$old$,
+     $new$      WHEN 'LEAVE_TRIP' THEN
+        -- The traveler ends their own place. The payload names the membership the server read.
+        v_family := 'participant';
+        IF jsonb_typeof(v_payload->'created_at') IS DISTINCT FROM 'string' OR (v_payload - 'created_at') <> '{}'::jsonb THEN
+          RETURN jsonb_build_object('ok',false,'reason','TRIP_COMMAND_MALFORMED','detail','created_at required','contract_version',2);
+        END IF;
+        v_result := public.trip_apply_departure(v_trip_id,v_actor,(v_payload->>'created_at')::timestamptz);
+        IF v_result->>'ok' IS DISTINCT FROM 'true' OR v_result->>'duplicate' IS DISTINCT FROM 'false' THEN
+          RETURN jsonb_build_object('ok',false,'reason',coalesce(v_result->>'reason','TRIP_AUTH_NOT_CREW'),'contract_version',2);
+        END IF;
+        v_payload := jsonb_build_object('role_at_departure',v_result->>'role');
+        v_result := jsonb_build_object('trip_id',v_trip_id,'user_id',v_actor,'role',v_result->>'role','status','left');
+        v_event_type := 'trip.participant_left';
+
+      WHEN 'ACCEPT_INVITE' THEN
+        -- v_member is the actor's own 'invited' row, locked by the capability check.$new$)
+  ) edits(needle,replacement) LOOP
+    IF length(body)-length(replace(body,part.needle,''))<>length(part.needle) THEN
+      RAISE EXCEPTION 'Unexpected Trips kernel near %',left(part.needle,80); END IF;
+    body:=replace(body,part.needle,part.replacement);
+  END LOOP;
+  EXECUTE body;
+
+  body:=pg_get_functiondef('public.trail_fare_over(uuid)'::regprocedure);
+  IF length(body)-length(replace(body,seat,''))<>length(seat) THEN RAISE EXCEPTION 'Unexpected trail_fare_over'; END IF;
+  EXECUTE replace(body,seat,seat||$f$ AND m.status = 'accepted'$f$);
+
+  -- The snapshot fold names the event. The rollback keeps this name, because the events stay in the ledger.
+  body:=pg_get_functiondef('public.trip_snapshot_fold(jsonb,jsonb)'::regprocedure);
+  IF position('''trip.participant_left''' IN body)=0 THEN
+    IF length(body)-length(replace(body,arm,''))<>length(arm) THEN
+      RAISE EXCEPTION 'Unexpected trip_snapshot_fold'; END IF;
+    EXECUTE replace(body,arm,
+      $f$WHEN t IN ('trip.participant_removed','trip.participant_declined','trip.participant_left') THEN$f$);
+  END IF;
+END
+$patch$;
+
+DO $post$
+DECLARE s jsonb;
+BEGIN
+  s:=public.trip_snapshot_fold('{"stages":{},"plans":{},"crew_summary":{"u1":{"role":"member"}}}'::jsonb,
+    '{"type":"trip.participant_left","aggregate_version":1,"payload_json":{"payload":{},"result":{"user_id":"u1"}}}'::jsonb);
+  IF s ? 'unfolded' OR (s->'crew_summary') ? 'u1' THEN RAISE EXCEPTION 'The snapshot fold does not take a departure'; END IF;
+  IF has_function_privilege('anon','public.trip_apply_departure(uuid,uuid,timestamptz)','EXECUTE')
+     OR has_function_privilege('authenticated','public.trip_apply_departure(uuid,uuid,timestamptz)','EXECUTE') THEN
+    RAISE EXCEPTION 'trip_apply_departure must not be callable by a client'; END IF;
+END
+$post$;
+COMMIT;

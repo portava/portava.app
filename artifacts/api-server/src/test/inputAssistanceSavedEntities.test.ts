@@ -456,7 +456,7 @@ const CANON_HUE = "ee000000-0000-4000-a000-000000000001";
 function tripWorld(over: FakeState = {}): FakeState {
   return savedWorld({
     discovery_place_saves: [],
-    trip_members: [{ user_id: ME, trip_id: TRIP_1, role: "owner" }],
+    trip_members: [{ user_id: ME, trip_id: TRIP_1, role: "owner", status: "accepted" }],
     trips: [{
       id: TRIP_1, destination_city: "Hoi An", destination_country: "Vietnam",
       destination_lat: 15.8801, destination_lng: 108.338, status: "upcoming", start_date: "2026-11-01",

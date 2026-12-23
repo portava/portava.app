@@ -190,7 +190,7 @@ describe("invite-link removed-member flagging", () => {
       ]},
       trip_members: { rows: [
         // Alice is still a member
-        { trip_id: TRIP_ID, user_id: ALICE_ID, role: "member" },
+        { trip_id: TRIP_ID, user_id: ALICE_ID, role: "member", status: "accepted" },
       ]},
       profiles: { rows: [
         { id: ALICE_ID, full_name: "Alice", username: "alice", avatar_url: null },
@@ -294,8 +294,8 @@ describe("invite-link removed-member flagging", () => {
       ]},
       trip_members: { rows: [
         // Alice and Carol are still members; Bob was removed
-        { trip_id: TRIP_ID, user_id: ALICE_ID, role: "member" },
-        { trip_id: TRIP_ID, user_id: CAROL_ID, role: "member" },
+        { trip_id: TRIP_ID, user_id: ALICE_ID, role: "member", status: "accepted" },
+        { trip_id: TRIP_ID, user_id: CAROL_ID, role: "member", status: "accepted" },
       ]},
       profiles: { rows: [
         { id: ALICE_ID, full_name: "Alice",  username: "alice",  avatar_url: null },

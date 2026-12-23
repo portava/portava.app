@@ -213,7 +213,7 @@ export async function canMessage(
         .from('trip_members')
         .select('trip_id')
         .eq('user_id', senderId)
-        .in('role', ['owner', 'member'])
+        .in('role', ['owner', 'member']).eq('status', 'accepted')
         .limit(TRIP_SCAN_CAP);
       if (senderTripsErr) return { shared: false, degraded: true };
       const ids = (senderTrips ?? []).map((m: any) => m.trip_id);
@@ -222,7 +222,7 @@ export async function canMessage(
         .from('trip_members')
         .select('trip_id')
         .eq('user_id', recipientId)
-        .in('role', ['owner', 'member'])
+        .in('role', ['owner', 'member']).eq('status', 'accepted')
         .in('trip_id', ids)
         .limit(1)
         .maybeSingle();

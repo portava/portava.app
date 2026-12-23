@@ -59,7 +59,7 @@ import { useTrip, usePendingTripInvites } from '../../src/hooks/useBackend';
 import { openTripChat } from '../../src/services/messaging';
 import { TripMemorySection } from '../../src/features/memories/TripMemorySection.tsx';
 import { getEventsNearTrip, type EventSummary } from '../../src/services/events';
-import { createInviteLink, getTripMemberRole, fetchTripPrivatePreview } from '../../src/services/trips'; import { TripLifecycleCard } from '../../src/features/trips/lifecycle/TripLifecycleCard.tsx'; import { runLifecycleAction } from '../../src/features/trips/lifecycle/tripLifecycle.ts'; import { intentKey } from '../../src/features/trips/shared/tripApi.ts';
+import { createInviteLink, getTripMemberRole, fetchTripPrivatePreview } from '../../src/services/trips'; import { TripLifecycleCard } from '../../src/features/trips/lifecycle/TripLifecycleCard.tsx'; import { readTripPlace, runLifecycleAction } from '../../src/features/trips/lifecycle/tripLifecycle.ts'; import { forgetTripCopy } from '../../src/features/trips/offline/tripOffline.ts'; import { intentKey } from '../../src/features/trips/shared/tripApi.ts';
 import { PrivateTripCard, type PrivateTripPreview } from '../../src/components/privacy/PrivateTripCard';
 import { getCanonicalPlace } from '../../src/services/places';
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
@@ -185,7 +185,7 @@ function TripDetailScreen() {
     readinessRead?.state === 'ok' ? readinessRead.summary : null;
   const readinessUnavailable = readinessRead?.state === 'unavailable';
   const [roleRead, setRoleRead] = useState<{
-    tripId: string; viewer: typeof userId; revision: typeof accessRevision; role: string | null;
+    tripId: string; viewer: typeof userId; revision: typeof accessRevision; role: string | null; canLeave: boolean;
   } | null>(null);
   const memberRole = roleRead && roleRead.tripId === id && roleRead.viewer === userId &&
     roleRead.revision === accessRevision ? roleRead.role : null;
@@ -244,8 +244,8 @@ function TripDetailScreen() {
   useEffect(() => {
     if (!visibleTripId) { setRoleRead(null); return; }
     let current = true;
-    getTripMemberRole(visibleTripId).then(role => {
-      if (current) setRoleRead({ tripId: visibleTripId, viewer: userId, revision: accessRevision, role });
+    getTripMemberRole(visibleTripId).then(async role => { const read = { tripId: visibleTripId, viewer: userId, revision: accessRevision };
+      if (current) setRoleRead({ ...read, role, canLeave: false }); const place = current && role !== null && role !== 'invited' ? await readTripPlace(visibleTripId) : null; if (current && place?.state === 'ok') setRoleRead({ ...read, role: place.data.member ? role : null, canLeave: place.data.canLeave }); // the row of somebody who left keeps its role; only the server may read that it ended, and without its answer the role stands
     }).catch(() => { if (current) setRoleRead(null); });
     return () => { current = false; };
   }, [visibleTripId, userId, accessRevision]);
@@ -903,11 +903,11 @@ function TripDetailScreen() {
         {live && isAuthed ? (
           <TripLifecycleCard
             tripId={trip.id}
-            isOwner={realTrip.ownerId === userId}
+            isOwner={realTrip.ownerId === userId} canLeave={memberRole !== null && !!roleRead?.canLeave && !windowEnded}
             storedStatus={realTrip.status}
             exclude={['complete']}
-            onChanged={(action) => {
-              if (action === 'delete' || action === 'archive') { returnFromTrip(); return; }
+            onChanged={(action) => { // after leaving it does not go back: the screen before may be the trip's chat
+              if (action === 'leave') { void forgetTripCopy(trip.id).catch(() => {}); router.replace('/(tabs)/trips'); return; } if (action === 'delete' || action === 'archive') { returnFromTrip(); return; }
               void reloadTrip();
             }}
           />

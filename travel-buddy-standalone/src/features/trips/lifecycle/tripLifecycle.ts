@@ -18,13 +18,13 @@
  */
 import { readTripJson, sendTripWrite, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
 
-export type LifecycleAction = 'cancel' | 'complete' | 'archive' | 'delete';
+export type LifecycleAction = 'cancel' | 'complete' | 'archive' | 'delete' | 'leave';
 
 const OPEN_STATUSES = new Set(['draft', 'planning', 'upcoming', 'active']);
 
-/** The actions the owner may take from `storedStatus`, in display order. */
-export function lifecycleActions(storedStatus: string | null | undefined, isOwner: boolean): LifecycleAction[] {
-  if (!isOwner) return [];
+/** The actions the owner may take from `storedStatus`, in display order. Anybody else may at most leave, when the server says so. */
+export function lifecycleActions(storedStatus: string | null | undefined, isOwner: boolean, canLeave = false): LifecycleAction[] {
+  if (!isOwner) return canLeave ? ['leave'] : [];
   const s = storedStatus ?? 'planning';
   if (s === 'archived') return [];
   if (OPEN_STATUSES.has(s)) return ['cancel', 'complete', 'archive', 'delete'];
@@ -56,11 +56,22 @@ export const ACTION_COPY: Record<LifecycleAction, { label: string; confirmTitle:
     confirmBody: 'The trip is removed from your lists (it is archived, so its history is kept). This cannot be undone from the app.',
     done: 'Trip deleted',
   },
+  leave: {
+    label: 'Leave trip',
+    confirmTitle: 'Leave this trip?',
+    confirmBody: "You will no longer see this trip's plan or chat, and the crew will no longer see your location. Bookings and payments you made are not cancelled or refunded. The organizer can invite you again.",
+    done: 'You left the trip',
+  },
 };
 
 export function runLifecycleAction(tripId: string, action: LifecycleAction, idempotencyKey: string): Promise<ApiWrite<unknown>> {
   if (action === 'delete') return sendTripWrite('DELETE', `/api/trips/${tripId}`, undefined, { idempotencyKey });
   return sendTripWrite('POST', `/api/trips/${tripId}/${action}`, undefined, { idempotencyKey });
+}
+
+/** Whether this person is on the trip now, and may leave it. The app cannot read a membership's status itself. */
+export function readTripPlace(tripId: string): Promise<ApiRead<{ member: boolean; canLeave: boolean }>> {
+  return readTripJson(`/api/trips/${tripId}/leave`, (b) => typeof b?.member === 'boolean' && typeof b?.canLeave === 'boolean');
 }
 
 export interface TripLifecycleRead {

@@ -6,7 +6,7 @@
  *
  * Mounted alongside the existing trips router via routes/index.ts.
  */
-import { Router, type Response } from "express"; import { isAcceptedStatus } from "../domain/trips/invariants/tripMembership.js";
+import { Router, type Response } from "express"; import { isAcceptedStatus, isEndedMembership } from "../domain/trips/invariants/tripMembership.js";
 import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 import { z } from "zod";
@@ -168,7 +168,7 @@ router.get("/trips/me", async (req, res) => {
     .from("trip_members")
     .select("trip_id, role")
     .eq("user_id", user.id)
-    .neq("role", "invited");
+    .neq("role", "invited").eq("status", "accepted");
 
   if (memErr) { sendError(res, "db_error", memErr.message); return; }
   if (!memberRows || memberRows.length === 0) { res.json({ trips: [] }); return; }
@@ -208,7 +208,7 @@ router.get("/trips/upcoming", async (req, res) => {
     .from("trip_members")
     .select("trip_id")
     .eq("user_id", user.id)
-    .neq("role", "invited");
+    .neq("role", "invited").eq("status", "accepted");
   if (memberRowsErr) throw readUnavailable("trip_members", memberRowsErr);
 
   const tripIds = (memberRows ?? []).map((r: any) => r.trip_id as string);
@@ -241,7 +241,7 @@ router.get("/trips/active", async (req, res) => {
     .from("trip_members")
     .select("trip_id")
     .eq("user_id", user.id)
-    .neq("role", "invited");
+    .neq("role", "invited").eq("status", "accepted");
   if (memberRowsErr) throw readUnavailable("trip_members", memberRowsErr);
 
   const tripIds = (memberRows ?? []).map((r: any) => r.trip_id as string);
@@ -274,7 +274,7 @@ router.get("/trips/past", async (req, res) => {
     .from("trip_members")
     .select("trip_id")
     .eq("user_id", user.id)
-    .neq("role", "invited");
+    .neq("role", "invited").eq("status", "accepted");
   if (memberRowsErr) throw readUnavailable("trip_members", memberRowsErr);
 
   const tripIds = (memberRows ?? []).map((r: any) => r.trip_id as string);
@@ -662,7 +662,7 @@ router.post("/trips/:tripId/cancel", async (req, res) => {
       if (!sc2) return;
       const [{ data: tripRow }, { data: members }] = await Promise.all([
         sc2.from("trips").select("title").eq("id", tripId).maybeSingle(),
-        sc2.from("trip_members").select("user_id").eq("trip_id", tripId).eq("role", "member"),
+        sc2.from("trip_members").select("user_id").eq("trip_id", tripId).eq("role", "member").eq("status", "accepted"),
       ]);
       const recipients: Array<{ userId: string; tokens: (string | null | undefined)[] }> = [];
       if (members && members.length > 0) {
@@ -820,7 +820,7 @@ router.post("/trips/:tripId/archive", async (req, res) => {
       if (!sc2) return;
       const [{ data: tripRow }, { data: members }] = await Promise.all([
         sc2.from("trips").select("title").eq("id", tripId).maybeSingle(),
-        sc2.from("trip_members").select("user_id").eq("trip_id", tripId).eq("role", "member"),
+        sc2.from("trip_members").select("user_id").eq("trip_id", tripId).eq("role", "member").eq("status", "accepted"),
       ]);
       const recipients: Array<{ userId: string; tokens: (string | null | undefined)[] }> = [];
       if (members && members.length > 0) {
@@ -976,7 +976,7 @@ router.post("/trips/:tripId/join-request", async (req, res) => {
   if (blocked) { sendError(res, "forbidden", "Blocked"); return; }
 
   // Already a member?
-  const existing = await requireTripMember(sc, tripId, user.id, { status: "any" });
+  const existing = await requireTripMember(sc, tripId, user.id, { status: "any" }); if (!existing && await refuseEndedOwnMembership(res, sc, tripId, user.id)) return;
   if (existing) { res.status(200).json({ status: "already_member", idempotent: true }); return; }
 
   // Existing pending request?
@@ -1473,7 +1473,7 @@ router.get("/trips/:tripId/invite-links", async (req, res) => {
     const { data: members, error: membersErr } = await sc
       .from("trip_members")
       .select("user_id")
-      .eq("trip_id", tripId)
+      .eq("trip_id", tripId).eq("status", "accepted")
       .in("user_id", allJoinerIds);
     if (membersErr) throw readUnavailable("trip_members", membersErr);
     for (const m of (members ?? []) as any[]) {
@@ -1659,7 +1659,7 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
   }
 
   // Already a member?
-  const membership = await requireTripMember(sc, tripId, user.id, { status: "any" });
+  const membership = await requireTripMember(sc, tripId, user.id, { status: "any" }); if (!membership && await refuseEndedOwnMembership(res, sc, tripId, user.id)) return;
   if (membership) {
     res.json({ status: "already_member", tripId, idempotent: true });
     return;
@@ -1798,7 +1798,7 @@ router.post("/trips/invite-link/:token/accept", async (req, res) => {
           );
         }
       }
-      await clearAttempt();
+      await clearAttempt(); if (await refuseEndedOwnMembership(res, sc, tripId, user.id)) return;
       res.json({ status: "already_member", tripId, idempotent: true });
       return;
     }
@@ -3444,5 +3444,19 @@ function refuseInactiveMembership(res: Response, seat: { role?: string; status?:
     : seat.status === "left" ? "This person left the trip. Send them a new invitation; they join when they accept it."
     : "This membership is no longer active. The request was not approved.";
   res.status(409).json({ error: "membership_inactive", message });
+  return true;
+}
+
+/**
+ * D18-2: somebody whose place on this trip ended does not come back by a join request, an approval they once had, or a
+ * link. The row of the ended place is still there, so the insert would only answer "already a member". The organizer
+ * invites them again, and they decide. True when it has answered.
+ */
+async function refuseEndedOwnMembership(res: Response, sc: any, tripId: string, userId: string): Promise<boolean> {
+  const { data, error } = await sc.from("trip_members").select("status").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
+  if (error) throw readUnavailable("trip_members", error);
+  if (!isEndedMembership(data)) return false;
+  const left = (data as { status?: string }).status === "left";
+  res.status(409).json({ error: "membership_inactive", message: left ? "You left this trip. Ask the organizer to invite you again." : "Ask the organizer to invite you again." });
   return true;
 }

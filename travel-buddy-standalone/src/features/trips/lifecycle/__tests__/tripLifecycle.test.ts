@@ -31,6 +31,26 @@ describe('trip lifecycle actions', () => {
     assert.deepEqual(mod.lifecycleActions('upcoming', false), []);
   });
 
+  it('anybody else on the trip may leave it when the server says so, and the organizer never', async () => {
+    assert.deepEqual(mod.lifecycleActions('upcoming', false, true), ['leave']);
+    assert.deepEqual(mod.lifecycleActions('upcoming', false, false), []);
+    assert.ok(!mod.lifecycleActions('upcoming', true, true).includes('leave'));
+    respond = () => json({ status: 'left', tripId: 't1' });
+    assert.equal((await mod.runLifecycleAction('t1', 'leave', 'life:leave:k')).state, 'done');
+    assert.deepEqual([calls[0]!.url, calls[0]!.init?.method, (calls[0]!.init?.headers as Record<string, string>)['Idempotency-Key']], ['http://api.test/api/trips/t1/leave', 'POST', 'life:leave:k']);
+  });
+
+  it('reads the place on the trip, and an answer without both facts is not an answer', async () => {
+    respond = () => json({ member: true, canLeave: false });
+    assert.deepEqual(await mod.readTripPlace('t1'), { state: 'ok', data: { member: true, canLeave: false } });
+    for (const body of [{ member: true }, { canLeave: true }, {}]) {
+      respond = () => json(body);
+      assert.equal((await mod.readTripPlace('t1')).state, 'unavailable');
+    }
+    respond = () => json({ error: 'not_found' }, 404);
+    assert.equal((await mod.readTripPlace('t1')).state, 'unavailable', 'an older server');
+  });
+
   it('each action POSTs its own route with the intent\'s Idempotency-Key — the route issues CANCEL_TRIP / COMPLETE_TRIP / ARCHIVE_TRIP', async () => {
     for (const [action, path] of [['cancel', 'cancel'], ['complete', 'complete'], ['archive', 'archive']] as const) {
       calls = [];

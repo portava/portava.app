@@ -517,6 +517,7 @@ describe("Host attendance dashboard", () => {
             eq: (col: string, val: string) => ({
               eq: () => ({
                 maybeSingle: async () => ({ data: null, error: null }),
+                eq: () => ({ then: (f: any) => Promise.resolve({ data: [{ user_id: MEMBER_ID }], error: null }).then(f) }),
               }),
               maybeSingle: async () => {
                 if (col === "trip_id") return { data: { owner_id: OWNER_ID }, error: null };

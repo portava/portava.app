@@ -48,8 +48,8 @@ function makeDB(over: DB = {}): DB {
       updated_at: new Date().toISOString(),
     }],
     trip_members: [
-      { trip_id: TRIP, user_id: OWNER, role: "owner" },
-      { trip_id: TRIP, user_id: MEMBER, role: "member" },
+      { trip_id: TRIP, user_id: OWNER, role: "owner", status: "accepted" },
+      { trip_id: TRIP, user_id: MEMBER, role: "member", status: "accepted" },
     ],
     feature_flags: [{ flag: "stamp_system_v2_enabled", key: "stamp_system_v2_enabled", enabled: true }],
     stamp_definitions: COMPLETION_SLUGS.map((slug, i) => ({

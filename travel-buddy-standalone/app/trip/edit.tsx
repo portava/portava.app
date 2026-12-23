@@ -10,7 +10,7 @@ import { CalendarDays, MapPin, X, ImagePlus, Film } from 'lucide-react-native';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { useSession } from '../../src/context/SessionContext';
 import { getTrip, updateTrip, getTripMemberRole, type TripRow } from '../../src/services/trips';
-import { uploadMedia, type PickedMedia } from '../../src/services/media';
+import { uploadMedia, type PickedMedia } from '../../src/services/media'; import { readTripPlace } from '../../src/features/trips/lifecycle/tripLifecycle.ts';
 import { VIDEO_MAX_DURATION_SECONDS } from '../../src/constants/mediaLimits';
 import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
@@ -115,8 +115,8 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         // Co-hosts can manage trip settings too (same permission model as
         // trip/[id].tsx's isOwnerOrCohost checks) — only block true outsiders.
         const role = await getTripMemberRole(id); // an unreadable role is 'Could not load', not 'not the owner' (§79)
-        if (!active.current) return;
-        if (role !== 'co_host') { setNotOwner(true); setLoading(false); return; }
+        const place = role === 'co_host' ? await readTripPlace(id) : null; if (!active.current) return; // a co-host who left keeps the role on their row; only the server may read that the place ended
+        if (role !== 'co_host' || (place?.state === 'ok' && !place.data.member)) { setNotOwner(true); setLoading(false); return; }
       }
       setTitle(tr.title ?? '');
       // Build a well-formed Place (real id + fields) from the stored destination

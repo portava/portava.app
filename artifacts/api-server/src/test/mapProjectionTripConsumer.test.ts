@@ -240,8 +240,8 @@ function baseState(over: FakeState = {}): FakeState {
       { flag: MAP_TRIP_PROJECTION_READ_FLAG, enabled: false },
     ],
     trip_members: [
-      { user_id: USER, trip_id: "t1", role: "owner" },
-      { user_id: USER, trip_id: "t-invited", role: "invited" },
+      { user_id: USER, trip_id: "t1", role: "owner", status: "accepted" },
+      { user_id: USER, trip_id: "t-invited", role: "invited", status: "accepted" },
     ],
     trips: [tripRow()],
     trip_map_projections: [projectionRow()],
@@ -487,7 +487,7 @@ describe("cancellation and removal propagate to the wire", () => {
     const r = await tripLayer(readyState({
       trip_map_projections: [],
       trips: [],
-      trip_members: [{ user_id: USER, trip_id: "t-invited", role: "invited" }],
+      trip_members: [{ user_id: USER, trip_id: "t-invited", role: "invited", status: "accepted" }],
     }));
     assert.deepEqual(r.body.objects, []);
     // Read successfully, and empty — NOT the same as unread.
@@ -591,7 +591,7 @@ describe("authorization: the projection is per-trip, so the reader scopes it", (
 
   it("an INVITED-but-not-accepted membership grants no pin, on either path", async () => {
     const state = {
-      trip_members: [{ user_id: USER, trip_id: "t-invited", role: "invited" }],
+      trip_members: [{ user_id: USER, trip_id: "t-invited", role: "invited", status: "accepted" }],
       trips: [tripRow({ id: "t-invited" })],
       trip_map_projections: [projectionRow({ trip_id: "t-invited" })],
     };
@@ -604,7 +604,7 @@ describe("authorization: the projection is per-trip, so the reader scopes it", (
 
   it("a different user's membership does not scope THIS viewer", async () => {
     const r = await tripLayer(
-      readyState({ trip_members: [{ user_id: OTHER, trip_id: "t1", role: "owner" }] }),
+      readyState({ trip_members: [{ user_id: OTHER, trip_id: "t1", role: "owner", status: "accepted" }] }),
     );
     assert.deepEqual(r.body.objects, []);
     assert.equal(r.body.trips.scoped, 0);
@@ -669,8 +669,8 @@ describe("a projection read failure is refused, never served as an empty layer",
           projectionRow({ trip_id: "t2", map_contract_version: 1, destination_lat: null, destination_lng: null }),
         ],
         trip_members: [
-          { user_id: USER, trip_id: "t1", role: "owner" },
-          { user_id: USER, trip_id: "t2", role: "member" },
+          { user_id: USER, trip_id: "t1", role: "owner", status: "accepted" },
+          { user_id: USER, trip_id: "t2", role: "member", status: "accepted" },
         ],
       }),
     );
@@ -726,8 +726,8 @@ describe("coverage: a trip in the viewer's scope with no projection row refuses 
     const r = await tripLayer(
       readyState({
         trip_members: [
-          { user_id: USER, trip_id: "t1", role: "owner" },
-          { user_id: USER, trip_id: "t2", role: "member" },
+          { user_id: USER, trip_id: "t1", role: "owner", status: "accepted" },
+          { user_id: USER, trip_id: "t2", role: "member", status: "accepted" },
         ],
         trips: [tripRow(), tripRow({ id: "t2", title: "Hoi An" })],
         trip_map_projections: [projectionRow()],
@@ -755,8 +755,8 @@ describe("coverage: a trip in the viewer's scope with no projection row refuses 
     const r = await tripLayer(
       readyState({
         trip_members: [
-          { user_id: USER, trip_id: "t1", role: "owner" },
-          { user_id: USER, trip_id: "t2", role: "member" },
+          { user_id: USER, trip_id: "t1", role: "owner", status: "accepted" },
+          { user_id: USER, trip_id: "t2", role: "member", status: "accepted" },
         ],
         trips: [tripRow(), tripRow({ id: "t2", title: "Hoi An" })],
         trip_map_projections: [

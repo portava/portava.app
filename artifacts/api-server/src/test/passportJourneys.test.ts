@@ -24,9 +24,9 @@ const T_PRIV = "trip-priv";
 function db() {
   return makePassportDb({
     trip_members: [
-      { trip_id: T_VN, user_id: OWNER, role: "owner" },
-      { trip_id: T_TH, user_id: OWNER, role: "member" },
-      { trip_id: T_PRIV, user_id: OWNER, role: "owner" },
+      { trip_id: T_VN, user_id: OWNER, role: "owner", status: "accepted" },
+      { trip_id: T_TH, user_id: OWNER, role: "member", status: "accepted" },
+      { trip_id: T_PRIV, user_id: OWNER, role: "owner", status: "accepted" },
     ],
     trips: [
       { id: T_VN, owner_id: OWNER, title: "30 Days in Vietnam", destination_city: "Da Nang", destination_country: "Vietnam", start_date: "2025-03-01", end_date: "2025-03-30", status: "completed", visibility: "public", show_on_profile: true, show_exact_dates: true },
@@ -103,7 +103,7 @@ describe("buildJourneys", () => {
 //    circle_only / trip_crew memories.
 function dbWithMixedMemoryVisibility() {
   return makePassportDb({
-    trip_members: [{ trip_id: T_VN, user_id: OWNER, role: "owner" }],
+    trip_members: [{ trip_id: T_VN, user_id: OWNER, role: "owner", status: "accepted" }],
     trips: [
       { id: T_VN, owner_id: OWNER, title: "30 Days in Vietnam", destination_city: "Da Nang", destination_country: "Vietnam", start_date: "2025-03-01", end_date: "2025-03-30", status: "completed", visibility: "public", show_on_profile: true, show_exact_dates: true },
     ],

@@ -107,7 +107,7 @@ async function sendReminderForTrip(
     .from("trip_members")
     .select("user_id")
     .eq("trip_id", tripId)
-    .eq("role", "member");
+    .eq("role", "member").eq("status", "accepted");
   if (membersErr) {
     throw new Error(
       `trip_members unreadable for trip ${tripId} (${membersErr.message ?? "unknown"}) — refusing to send an owner-only reminder and mark it delivered`,

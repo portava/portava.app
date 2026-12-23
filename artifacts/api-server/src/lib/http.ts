@@ -442,7 +442,7 @@ function describeReadError(error: any): string {
  *
  * Options:
  *   status: "accepted" (default) — only owner/member rows qualify.
- *   status: "any"                — any role including "invited" qualifies.
+ *   status: "any"                — any role including "invited" qualifies; a place that ended (left, declined, removed) does not.
  *
  * Callers that only need a boolean can call `isAcceptedTripMember`, which
  * delegates here and is kept for back-compat.
@@ -487,7 +487,7 @@ export async function requireTripMember(
   const row = data as { role: string; status?: string | null; permissions?: {access?:string} | null };
   if (options.liveAudience && row.permissions?.access === "retained_record_only") return null;
 
-  if (status === "accepted" && !isAcceptedMembership(row)) return null;
+  if (status === "accepted" && !isAcceptedMembership(row)) return null; if (["left", "declined", "removed"].includes(row.status ?? "")) return null;
 
   return { role: row.role };
 }

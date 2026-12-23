@@ -181,3 +181,8 @@ export async function readSharedCrewMembership(sc: any, tripId: string, userId: 
   if (!crew.readable) return { readable: false, member: false };
   return { readable: true, member: crew.size >= 2 };
 }
+
+/** The row of a membership that ended is kept as history, with the role it had. A reader that asks for the role must ask this too. */
+export function isEndedMembership(row: any): boolean {
+  return ["left", "declined", "removed"].includes(String((row as any)?.status ?? ""));
+}

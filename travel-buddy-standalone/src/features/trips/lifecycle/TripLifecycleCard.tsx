@@ -8,11 +8,11 @@
  * complete, unless the screen already offers it). Each action is confirmed,
  * sent once with a key minted for that confirmation, and reported as the
  * server answered it: done, refused by name (a kernel refusal keeps its
- * reason), or not reached — with a retry that reuses the same key. The owner's own pending Trail payment is said apart, in an alert: the screen may close.
+ * reason), or not reached — with a retry that reuses the same key. Anybody else on the trip can leave it here (D18-2). The owner's own pending Trail payment is said apart, in an alert: the screen may close.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet, Pressable, Alert } from 'react-native';
-import { Archive, Ban, Trash2, CheckCircle2, CloudOff, Flag } from 'lucide-react-native';
+import { View, Text, ActivityIndicator, StyleSheet, Pressable, Alert, AccessibilityInfo } from 'react-native';
+import { Archive, Ban, Trash2, CheckCircle2, CloudOff, Flag, LogOut } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { intentKey, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { TRAIL_PAYMENT_TEXT, TRAIL_PAYMENT_TITLE } from '../shared/trailPaymentNotice.ts';
@@ -23,7 +23,7 @@ import {
 
 interface Props {
   tripId: string;
-  isOwner: boolean;
+  isOwner: boolean; /** The server said that this person may leave the trip now. */ canLeave?: boolean;
   storedStatus: string | null | undefined;
   /** Actions the screen already offers elsewhere (e.g. its own "Mark complete"). */
   exclude?: LifecycleAction[];
@@ -44,10 +44,10 @@ function alertConfirm(title: string, body: string, destructive: boolean): Promis
   });
 }
 
-const ICON: Record<LifecycleAction, typeof Archive> = { cancel: Ban, complete: Flag, archive: Archive, delete: Trash2 };
+const ICON: Record<LifecycleAction, typeof Archive> = { cancel: Ban, complete: Flag, archive: Archive, delete: Trash2, leave: LogOut };
 
 export function TripLifecycleCard({
-  tripId, isOwner, storedStatus, exclude = [], onChanged,
+  tripId, isOwner, canLeave = false, storedStatus, exclude = [], onChanged,
   load = fetchTripLifecycle, act = runLifecycleAction, confirm = alertConfirm, notify = Alert.alert,
 }: Props) {
   const [read, setRead] = useState<ApiRead<TripLifecycleRead> | undefined>(undefined);
@@ -62,7 +62,7 @@ export function TripLifecycleCard({
   }, [tripId, load]);
   useEffect(() => { void run(); }, [run]);
 
-  const actions = lifecycleActions(storedStatus, isOwner).filter((a) => !exclude.includes(a));
+  const actions = lifecycleActions(storedStatus, isOwner, canLeave).filter((a) => !exclude.includes(a));
 
   const send = useCallback(async (action: LifecycleAction, retry: boolean) => {
     if (!retry) {
@@ -75,16 +75,19 @@ export function TripLifecycleCard({
     const result = await act(tripId, action, key);
     setBusy(null);
     setLast({ action, result });
+    AccessibilityInfo.announceForAccessibility(result.state === 'done' ? ACTION_COPY[action].done
+      : result.state === 'refused' ? `${ACTION_COPY[action].label} was refused. ${writeFailureText(result)}` : writeFailureText(result));
     if (result.state === 'done') {
       delete keys.current[action];
       if (result.payment) notify(TRAIL_PAYMENT_TITLE[result.payment], TRAIL_PAYMENT_TEXT[result.payment]);
       onChanged?.(action);
-      void run();
+      // Somebody who left may no longer read the trip. The screen closes.
+      if (action !== 'leave') void run();
     }
   }, [tripId, act, confirm, notify, onChanged, run]);
 
   // Nothing to show a crew member when the lifecycle could not even be read.
-  if (!isOwner && read?.state !== 'ok') return null;
+  if (!isOwner && !canLeave && read?.state !== 'ok') return null;
 
   return (
     <View style={s.wrap} testID="trip-lifecycle-card">
@@ -116,6 +119,8 @@ export function TripLifecycleCard({
                     style={[s.button, (a === 'delete' || a === 'cancel') && s.buttonDanger, busy !== null && { opacity: 0.5 }]}
                     testID={`trip-lifecycle-${a}`}
                     accessibilityRole="button"
+                    accessibilityLabel={ACTION_COPY[a].label}
+                    accessibilityState={{ disabled: busy !== null, busy: busy === a }}
                   >
                     {busy === a ? <ActivityIndicator size="small" color={color.signal} /> : <Icon size={13} color={a === 'delete' || a === 'cancel' ? color.signal : color.ink} />}
                     <Text style={[s.buttonText, (a === 'delete' || a === 'cancel') && { color: color.signalStrong }]}>{ACTION_COPY[a].label}</Text>

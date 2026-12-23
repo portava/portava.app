@@ -268,7 +268,7 @@ export type TripTripCommandType =
  * the JOINER holding a claimed slot on an invite link of this trip.
  */
 export type TripParticipantCommandType =
-  | "ORGANIZER_HANDOVER"
+  | "ORGANIZER_HANDOVER" | "LEAVE_TRIP"
   | "INVITE_PARTICIPANT"
   | "ADD_PARTICIPANT"
   | "SET_PARTICIPANT_ROLE"
@@ -302,7 +302,7 @@ export function tripCommandFamily(type: TripCommandType): TripCommandFamily {
   switch (type) {
     case "CREATE_TRIP": case "UPDATE_TRIP": case "CANCEL_TRIP": case "COMPLETE_TRIP": case "ARCHIVE_TRIP":
       return "trip";
-    case "ORGANIZER_HANDOVER": case "INVITE_PARTICIPANT": case "ADD_PARTICIPANT": case "SET_PARTICIPANT_ROLE":
+    case "ORGANIZER_HANDOVER": case "LEAVE_TRIP": case "INVITE_PARTICIPANT": case "ADD_PARTICIPANT": case "SET_PARTICIPANT_ROLE":
     case "REMOVE_PARTICIPANT": case "ACCEPT_INVITE": case "DECLINE_INVITE": case "JOIN_VIA_LINK":
       return "participant";
     case "ADMIN_HIDE_TRIP": case "ADMIN_RESTORE_PARTICIPANT":
@@ -429,7 +429,7 @@ export type TripKernelReason =
   | "TRIP_LIFECYCLE_INVALID_TRANSITION"
   | "TRIP_PARTICIPANT_ALREADY_EXISTS"
   | "TRIP_PARTICIPANT_NOT_FOUND"
-  | "TRIP_PARTICIPANT_IS_OWNER"
+  | "TRIP_PARTICIPANT_IS_OWNER" | "TRIP_PARTICIPANT_CHANGED" | "TRIP_LIFECYCLE_ENDED"
   | "TRIP_PARTICIPANT_CAPACITY_REACHED"
   // 3974 ADMIN_RESTORE_PARTICIPANT (census-trips §83): the restore re-checked against the kernel's own ledger.
   | "TRIP_RESTORE_REMOVAL_NOT_RECORDED" | "TRIP_RESTORE_NOT_LATEST_REMOVAL" | "TRIP_RESTORE_ACCESS_MISMATCH" | "TRIP_RESTORE_TRIP_STATUS_UNKNOWN"
@@ -502,7 +502,7 @@ export const TRIP_EVENT_TYPES = [
   // participant family (v2). JOIN_VIA_LINK (2500) emits the spec-named
   // trip.participant_joined with payload.via = 'invite_link' — no new type.
   "trip.participant_invited", "trip.participant_added", "trip.participant_role_set",
-  "trip.participant_removed", "trip.participant_joined", "trip.participant_declined",
+  "trip.participant_removed", "trip.participant_left", "trip.participant_joined", "trip.participant_declined",
   // stage family (2764). A stage order that can collide is not an order, so the
   // sequence is unique per trip and a clash is its own typed rejection rather
   // than a 23505 reaching the client as a 500.

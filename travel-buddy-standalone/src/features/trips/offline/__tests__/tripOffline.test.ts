@@ -219,6 +219,20 @@ describe('the queue: §18.3\'s contract, the server\'s decisions applied', () =>
     await assert.rejects(mod.storeBundle(TRIP,superseded.signed,NOW),/superseded/);
     assert.equal(await mod.loadStoredBundle(TRIP),null);
   });
+  it('after leaving a trip nothing of it stays: no copy, nothing left to send, and a read still under way is not kept', async () => {
+    const other = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    respond = () => Response.json(signed());
+    const late = await mod.fetchOfflineBundle(TRIP);
+    assert.ok(late.state === 'ok');
+    await mod.storeBundle(TRIP, late.signed, NOW);
+    await mod.enqueueOperation(TRIP, { type: 'JOIN_PLAN', now: NOW });
+    await mod.enqueueOperation(other, { type: 'JOIN_PLAN', now: NOW });
+    await mod.forgetTripCopy(TRIP);
+    assert.equal(await mod.loadStoredBundle(TRIP), null);
+    assert.deepEqual(await mod.loadQueue(TRIP), []);
+    assert.equal((await mod.loadQueue(other)).length, 1);
+    await assert.rejects(mod.storeBundle(TRIP, late.signed, NOW), /superseded/);
+  });
   it('a failed replay drops nothing; off keeps the queue', async () => {
     await mod.enqueueOperation(TRIP, { type: 'JOIN_PLAN', now: NOW });
     respond = () => { throw new Error('offline'); };

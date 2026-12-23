@@ -2430,7 +2430,7 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
 
   // Caller must be an accepted trip member
   const { data: mem, error: memErr } = await sc.from("trip_members").select("role")
-    .eq("trip_id", tripId).eq("user_id", user.id).maybeSingle(); if (memErr) throw new EventAccessUnavailableError("trip_members", memErr); // wave 5 (event reads): was 403
+    .eq("trip_id", tripId).eq("status", "accepted").eq("user_id", user.id).maybeSingle(); if (memErr) throw new EventAccessUnavailableError("trip_members", memErr); // wave 5 (event reads): was 403
   if (!mem || !["owner", "member"].includes((mem as any).role)) {
     sendError(res, "forbidden", "Must be a trip member to see nearby events"); return;
   }

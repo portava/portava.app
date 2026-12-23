@@ -352,7 +352,7 @@ describe("authorizeMediaAccess — bare-key column values (post-2081)", () => {
   it("3f trips.cover_url — bare key authorizes a trip member", async () => {
     const sc = makeClient({
       trips: [{ id: TRIP, owner_id: OWNER, cover_url: bare }],
-      tripMembers: [{ trip_id: TRIP, user_id: VIEWER, role: "member" }],
+      tripMembers: [{ trip_id: TRIP, user_id: VIEWER, role: "member", status: "accepted" }],
     });
     assert.equal(await authorizeMediaAccess(sc, VIEWER, "post-media", path), true);
   });
@@ -751,7 +751,7 @@ describe("authorizeMediaAccess — the matrix", () => {
       trips: [{ id: TRIP, owner_id: OWNER }],
       tripMembers: members,
     });
-    assert.equal(await authorizeMediaAccess(mk([{ trip_id: TRIP, user_id: VIEWER, role: "member" }]), VIEWER, "post-media", path), true);
+    assert.equal(await authorizeMediaAccess(mk([{ trip_id: TRIP, user_id: VIEWER, role: "member", status: "accepted" }]), VIEWER, "post-media", path), true);
     // Reuse the same viewer and object without resetting the allow cache.
     const retained = {trip_id:TRIP, user_id:VIEWER, role:"member", status:"accepted",
       permissions:{access:"retained_record_only"}};
@@ -1311,7 +1311,7 @@ describe("authorizeMediaAccess — the matrix", () => {
         status: "ready",
       }],
       trips: [{ id: TRIP2, owner_id: OWNER }],
-      tripMembers: [{ trip_id: TRIP2, user_id: VIEWER, role: "member" }],
+      tripMembers: [{ trip_id: TRIP2, user_id: VIEWER, role: "member", status: "accepted" }],
       blocks: [{ blocker_id: OWNER, blocked_id: VIEWER }],
     });
     assert.equal(await authorizeMediaAccess(sc, VIEWER, "post-media", gvTripPath), false);
@@ -1693,7 +1693,7 @@ describe("GET /api/media/file — public vs signed mode", () => {
         status: "ready",
       }],
       trips: [{ id: TRIP, owner_id: OWNER, show_header_publicly: false }],
-      tripMembers: [{ trip_id: TRIP, user_id: VIEWER, role: "member" }],
+      tripMembers: [{ trip_id: TRIP, user_id: VIEWER, role: "member", status: "accepted" }],
     }));
     const r = await req("GET", `/api/media/file/post-media/${tripGvPath}`);
     assert.equal(r.status, 200);

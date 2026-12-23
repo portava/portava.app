@@ -271,8 +271,8 @@ describe("context queries: sharedTrip / sharedCircle / rabPreBooking", () => {
   it("PAIR — trip_members readable WITH a shared trip → sharedTrip true, NOT degraded", async () => {
     const p = ran(await resolve(baseRows({
       trip_members: [
-        { trip_id: TRIP_A, user_id: VIEWER, role: "owner" },
-        { trip_id: TRIP_A, user_id: TARGET, role: "member" },
+        { trip_id: TRIP_A, user_id: VIEWER, role: "owner", status: "accepted" },
+        { trip_id: TRIP_A, user_id: TARGET, role: "member", status: "accepted" },
       ],
     })));
     assert.equal(p.context.sharedTrip, true);
@@ -281,7 +281,7 @@ describe("context queries: sharedTrip / sharedCircle / rabPreBooking", () => {
 
   it("PAIR — trip_members readable with NO shared trip → false, NOT degraded", async () => {
     const p = ran(await resolve(baseRows({
-      trip_members: [{ trip_id: TRIP_A, user_id: VIEWER, role: "owner" }],
+      trip_members: [{ trip_id: TRIP_A, user_id: VIEWER, role: "owner", status: "accepted" }],
     })));
     assert.equal(p.context.sharedTrip, false);
     assert.notEqual(p.degraded, true);

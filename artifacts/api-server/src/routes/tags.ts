@@ -296,12 +296,12 @@ router.get('/tags/suggestions', async (req, res) => {
     // Crew = people who share a trip with the viewer
     try {
       const { data: myTripRows } = await sc
-        .from('trip_members').select('trip_id').eq('user_id', user.id);
+        .from('trip_members').select('trip_id').eq('user_id', user.id).eq('status', 'accepted');
       const myTripIds = (myTripRows ?? []).map((r: any) => r.trip_id as string);
       if (myTripIds.length > 0) {
         const { data: crewRows } = await sc
           .from('trip_members').select('user_id')
-          .in('trip_id', myTripIds)
+          .in('trip_id', myTripIds).eq('status', 'accepted')
           .in('user_id', visibleIds)
           .neq('user_id', user.id);
         for (const r of (crewRows ?? []) as any[]) inCrew.add(r.user_id);

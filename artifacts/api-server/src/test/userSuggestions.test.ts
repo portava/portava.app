@@ -46,7 +46,7 @@ function makeFakeClient(state: {
   profiles:      ProfileEntry[];
   blocks:        { blocker_id: string; blocked_id: string }[];
   trips?:        { id: string; owner_id: string; end_date: string; created_at?: string; destination_city?: string | null; destination_country?: string | null }[];
-  trip_members?: { trip_id: string; user_id: string; role: string }[];
+  trip_members?: { trip_id: string; user_id: string; role: string; status?: string }[];
   message_thread_members?: { thread_id: string; user_id: string }[];
 }) {
   return {
@@ -435,8 +435,8 @@ describe("GET /api/users/suggestions", () => {
         { id: "trip-b",  owner_id: B,  end_date: futureDate, created_at: new Date().toISOString(), destination_city: "Bali", destination_country: "Indonesia" },
       ],
       trip_members: [
-        { trip_id: "trip-me", user_id: ME, role: "owner" },
-        { trip_id: "trip-b",  user_id: B,  role: "owner" },
+        { trip_id: "trip-me", user_id: ME, role: "owner", status: "accepted" },
+        { trip_id: "trip-b",  user_id: B,  role: "owner", status: "accepted" },
       ],
     });
     const r = await req("/users/suggestions");
@@ -459,8 +459,8 @@ describe("GET /api/users/suggestions", () => {
         { id: "trip-b",  owner_id: B,  end_date: futureDate, created_at: new Date().toISOString(), destination_city: "Bali", destination_country: "Indonesia" },
       ],
       trip_members: [
-        { trip_id: "trip-me", user_id: ME, role: "owner" },
-        { trip_id: "trip-b",  user_id: B,  role: "owner" },
+        { trip_id: "trip-me", user_id: ME, role: "owner", status: "accepted" },
+        { trip_id: "trip-b",  user_id: B,  role: "owner", status: "accepted" },
       ],
     });
     const r = await req("/users/suggestions");
@@ -828,8 +828,8 @@ describe("GET /api/users/suggestions", () => {
         { id: "trip-shared", owner_id: ME, end_date: "2099-12-31", created_at: new Date().toISOString() },
       ],
       trip_members: [
-        { trip_id: "trip-shared", user_id: ME,    role: "owner" },
-        { trip_id: "trip-shared", user_id: D_MUT, role: "member" }, // D_MUT interacted with ME
+        { trip_id: "trip-shared", user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-shared", user_id: D_MUT, role: "member", status: "accepted" }, // D_MUT interacted with ME
       ],
     });
     const r = await req("/users/suggestions");
@@ -909,8 +909,8 @@ describe("GET /api/users/suggestions", () => {
         { id: "trip-g", owner_id: ME, end_date: "2099-12-31", created_at: new Date().toISOString() },
       ],
       trip_members: [
-        { trip_id: "trip-g", user_id: ME,    role: "owner" },
-        { trip_id: "trip-g", user_id: G_MUT, role: "member" },
+        { trip_id: "trip-g", user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-g", user_id: G_MUT, role: "member", status: "accepted" },
       ],
     });
     const r = await req("/users/suggestions");
@@ -961,10 +961,10 @@ describe("GET /api/users/suggestions", () => {
         { id: "trip-old",    owner_id: ME, end_date: "2024-01-01", created_at: oldDate    },
       ],
       trip_members: [
-        { trip_id: "trip-recent", user_id: ME,    role: "owner"  },
-        { trip_id: "trip-recent", user_id: H_MUT, role: "member" }, // H_MUT: recent interaction
-        { trip_id: "trip-old",    user_id: ME,    role: "owner"  },
-        { trip_id: "trip-old",    user_id: K_MUT, role: "member" }, // K_MUT: old interaction → floor
+        { trip_id: "trip-recent", user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-recent", user_id: H_MUT, role: "member", status: "accepted" }, // H_MUT: recent interaction
+        { trip_id: "trip-old",    user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-old",    user_id: K_MUT, role: "member", status: "accepted" }, // K_MUT: old interaction → floor
       ],
     });
     const r = await req("/users/suggestions");
@@ -1013,12 +1013,12 @@ describe("GET /api/users/suggestions", () => {
         { id: "trip-m-old",    owner_id: ME, end_date: "2024-01-01", created_at: oldDate    },
       ],
       trip_members: [
-        { trip_id: "trip-l-old",    user_id: ME,    role: "owner"  },
-        { trip_id: "trip-l-old",    user_id: L_MUT, role: "member" }, // old trip
-        { trip_id: "trip-l-recent", user_id: ME,    role: "owner"  },
-        { trip_id: "trip-l-recent", user_id: L_MUT, role: "member" }, // recent trip — wins
-        { trip_id: "trip-m-old",    user_id: ME,    role: "owner"  },
-        { trip_id: "trip-m-old",    user_id: M_MUT, role: "member" }, // only old trip
+        { trip_id: "trip-l-old",    user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-l-old",    user_id: L_MUT, role: "member", status: "accepted" }, // old trip
+        { trip_id: "trip-l-recent", user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-l-recent", user_id: L_MUT, role: "member", status: "accepted" }, // recent trip — wins
+        { trip_id: "trip-m-old",    user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-m-old",    user_id: M_MUT, role: "member", status: "accepted" }, // only old trip
       ],
     });
     const r = await req("/users/suggestions");
@@ -1108,9 +1108,9 @@ describe("GET /api/users/suggestions", () => {
         { id: "trip-old-qr", owner_id: ME, end_date: "2024-01-01", created_at: oldDate },
       ],
       trip_members: [
-        { trip_id: "trip-old-qr", user_id: ME,    role: "owner"  },
-        { trip_id: "trip-old-qr", user_id: Q_MUT, role: "member" }, // old trip → 0.5, lifted by thread
-        { trip_id: "trip-old-qr", user_id: R_MUT, role: "member" }, // old trip → stays 0.5
+        { trip_id: "trip-old-qr", user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-old-qr", user_id: Q_MUT, role: "member", status: "accepted" }, // old trip → 0.5, lifted by thread
+        { trip_id: "trip-old-qr", user_id: R_MUT, role: "member", status: "accepted" }, // old trip → stays 0.5
       ],
       // Q_MUT also has a message thread → lifts to 1.0
       message_thread_members: [
@@ -1155,8 +1155,8 @@ describe("GET /api/users/suggestions", () => {
         { id: "trip-recent-label", owner_id: ME, end_date: "2099-12-31", created_at: recentDate },
       ],
       trip_members: [
-        { trip_id: "trip-recent-label", user_id: ME,    role: "owner"  },
-        { trip_id: "trip-recent-label", user_id: N_MUT, role: "member" },
+        { trip_id: "trip-recent-label", user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-recent-label", user_id: N_MUT, role: "member", status: "accepted" },
       ],
     });
     const r = await req("/users/suggestions");
@@ -1192,8 +1192,8 @@ describe("GET /api/users/suggestions", () => {
         { id: "trip-old-label", owner_id: ME, end_date: "2024-01-01", created_at: oldDate },
       ],
       trip_members: [
-        { trip_id: "trip-old-label", user_id: ME,    role: "owner"  },
-        { trip_id: "trip-old-label", user_id: P_MUT, role: "member" },
+        { trip_id: "trip-old-label", user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-old-label", user_id: P_MUT, role: "member", status: "accepted" },
       ],
     });
     const r = await req("/users/suggestions");
@@ -1231,8 +1231,8 @@ describe("GET /api/users/suggestions", () => {
         { id: "trip-89d", owner_id: ME, end_date: date89, created_at: veryOldDate },
       ],
       trip_members: [
-        { trip_id: "trip-89d", user_id: ME,    role: "owner"  },
-        { trip_id: "trip-89d", user_id: Q_MUT, role: "member" },
+        { trip_id: "trip-89d", user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-89d", user_id: Q_MUT, role: "member", status: "accepted" },
       ],
     });
     const r = await req("/users/suggestions");
@@ -1269,8 +1269,8 @@ describe("GET /api/users/suggestions", () => {
         { id: "trip-91d", owner_id: ME, end_date: date91, created_at: veryRecentDate },
       ],
       trip_members: [
-        { trip_id: "trip-91d", user_id: ME,    role: "owner"  },
-        { trip_id: "trip-91d", user_id: R_MUT, role: "member" },
+        { trip_id: "trip-91d", user_id: ME,    role: "owner", status: "accepted" },
+        { trip_id: "trip-91d", user_id: R_MUT, role: "member", status: "accepted" },
       ],
     });
     const r = await req("/users/suggestions");

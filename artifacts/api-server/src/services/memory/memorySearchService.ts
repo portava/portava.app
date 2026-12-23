@@ -116,13 +116,13 @@ export const MEMORY_SEARCH_INTENTS = ["mine", "mine_place", "public", "crew_trip
  * Two thirds of that question turned out to be already answered in the schema,
  * and the remaining third is answered here by construction:
  *
- *  - "somebody who has since left the trip" is not a state this system has.
- *    `trip_members.status` permits 'removed'/'left' (migration 0078) and
- *    NOTHING writes them: REMOVE_PARTICIPANT and DECLINE_INVITE both
- *    `DELETE FROM public.trip_members`, and the only UPDATEs anywhere are role
- *    changes. A departed member is simply not crew, and the durable record of
- *    the departure is the `trip.participant_removed` event row, not a tombstone
- *    on the membership. So the union is over `acceptedCrewOfTrip` and inherits
+ *  - "somebody who has since left the trip" is not crew any more.
+ *    REMOVE_PARTICIPANT and DECLINE_INVITE both `DELETE FROM
+ *    public.trip_members`. A person who leaves themself keeps a row with status
+ *    'left' (LEAVE_TRIP, D18-2), which a reviewed return needs and which is not
+ *    crew. The durable record of a removal is the `trip.participant_removed`
+ *    event row, of a departure the `trip.participant_left` one.
+ *    So the union is over `acceptedCrewOfTrip` and inherits
  *    that rule rather than restating it — the same rule the §23 visibility
  *    ladder (`memoryReadPolicy.ts`) and `GET /trips/:tripId/memories/recap`
  *    already apply.

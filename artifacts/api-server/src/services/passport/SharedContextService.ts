@@ -172,7 +172,7 @@ async function loadTripIds(sc: SupabaseClient, userId: string): Promise<Set<stri
   const ids = new Set<string>();
   try {
     const [members, owned] = await Promise.all([
-      sc.from("trip_members").select("trip_id").eq("user_id", userId).neq("role", "invited"),
+      sc.from("trip_members").select("trip_id").eq("user_id", userId).neq("role", "invited").eq("status", "accepted"),
       sc.from("trips").select("id").eq("owner_id", userId),
     ]);
     for (const r of ((members as any).data ?? []) as any[]) if (r.trip_id) ids.add(r.trip_id);

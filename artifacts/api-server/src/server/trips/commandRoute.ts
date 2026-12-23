@@ -112,7 +112,7 @@ export const CUTOVER_GATED_TYPES: ReadonlySet<string> = new Set([
   "INVITE_PARTICIPANT", "ADD_PARTICIPANT", "SET_PARTICIPANT_ROLE",
   "REMOVE_PARTICIPANT", "ACCEPT_INVITE", "DECLINE_INVITE", "JOIN_VIA_LINK",
   // The dedicated handover endpoint binds the successor to their own acceptance.
-  "ORGANIZER_HANDOVER", "ADMIN_HIDE_TRIP", "SET_TRIP_COVER",
+  "ORGANIZER_HANDOVER", "LEAVE_TRIP", "ADMIN_HIDE_TRIP", "SET_TRIP_COVER",
 ]);
 
 /** Reason codes that mean "you may not", so they map to 403 rather than 409. */

@@ -1,0 +1,53 @@
+-- PROPOSAL for review (D18-2): undo of tripLeaveProposal.sql. Loaded only into disposable databases.
+-- People who left stay 'left': 4328 and 4329 understand those rows, and the organizer can still invite them again.
+-- Events and receipts stay. The snapshot fold keeps the event name, so replays stay exact.
+-- Afterwards the server answers that leaving is not available and writes nothing.
+-- Do not run it while people who left still have an unfinished Trail payment: trail_fare_over then counts them as
+-- travelers again. It refuses while there is one.
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+DO $undo$
+DECLARE body text:=pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure); part record;
+  seat constant text:=$f$m.role::text IN ('owner','member') AND m.status = 'accepted'$f$;
+BEGIN
+  IF to_regprocedure('public.trip_apply_departure(uuid,uuid,timestamptz)') IS NULL THEN
+    RAISE EXCEPTION 'trip_apply_departure is not installed';
+  END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_apply_departure(uuid,uuid,timestamptz)'::regprocedure)
+     IS DISTINCT FROM '835fa4a5a1aee602e1a8b7d330dc9c01' THEN RAISE EXCEPTION 'trip_apply_departure is not the reviewed body'; END IF;
+  IF EXISTS (SELECT FROM public.trail_fare_instructions g JOIN public.trip_members m ON m.trip_id=g.trip_id AND m.user_id=g.payer
+             WHERE m.status='left' AND g.claimed_at IS NOT NULL AND NOT public.trail_fare_settled(g.id) AND NOT public.trail_fare_payment_ended(g.id)) THEN
+    RAISE EXCEPTION 'Somebody who left still has an unfinished Trail payment. Settle it before rollback'; END IF;
+  FOR part IN SELECT * FROM (VALUES
+    ($new$WHEN 'DECLINE_INVITE' THEN 'invited' WHEN 'LEAVE_TRIP' THEN 'crew'$new$,
+     $old$WHEN 'DECLINE_INVITE' THEN 'invited'$old$),
+    ($new$      WHEN 'LEAVE_TRIP' THEN
+        -- The traveler ends their own place. The payload names the membership the server read.
+        v_family := 'participant';
+        IF jsonb_typeof(v_payload->'created_at') IS DISTINCT FROM 'string' OR (v_payload - 'created_at') <> '{}'::jsonb THEN
+          RETURN jsonb_build_object('ok',false,'reason','TRIP_COMMAND_MALFORMED','detail','created_at required','contract_version',2);
+        END IF;
+        v_result := public.trip_apply_departure(v_trip_id,v_actor,(v_payload->>'created_at')::timestamptz);
+        IF v_result->>'ok' IS DISTINCT FROM 'true' OR v_result->>'duplicate' IS DISTINCT FROM 'false' THEN
+          RETURN jsonb_build_object('ok',false,'reason',coalesce(v_result->>'reason','TRIP_AUTH_NOT_CREW'),'contract_version',2);
+        END IF;
+        v_payload := jsonb_build_object('role_at_departure',v_result->>'role');
+        v_result := jsonb_build_object('trip_id',v_trip_id,'user_id',v_actor,'role',v_result->>'role','status','left');
+        v_event_type := 'trip.participant_left';
+
+$new$,$old$$old$)
+  ) edits(needle,replacement) LOOP
+    IF length(body)-length(replace(body,part.needle,''))<>length(part.needle) THEN
+      RAISE EXCEPTION 'Unexpected Trips kernel near %',left(part.needle,80); END IF;
+    body:=replace(body,part.needle,part.replacement);
+  END LOOP;
+  IF position('LEAVE_TRIP' IN body)>0 THEN RAISE EXCEPTION 'The Trips kernel still knows LEAVE_TRIP'; END IF;
+  EXECUTE body;
+
+  body:=pg_get_functiondef('public.trail_fare_over(uuid)'::regprocedure);
+  IF length(body)-length(replace(body,seat,''))<>length(seat) THEN RAISE EXCEPTION 'Unexpected trail_fare_over'; END IF;
+  EXECUTE replace(body,seat,$f$m.role::text IN ('owner','member')$f$);
+END
+$undo$;
+DROP FUNCTION public.trip_apply_departure(uuid,uuid,timestamptz);
+COMMIT;

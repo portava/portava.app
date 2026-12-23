@@ -210,7 +210,7 @@ async function authorizeEvent(
     if (!e.trip_id) return null;
     const { data: tripMem } = await sc
       .from('trip_members')
-      .select('role')
+      .select('role, status')
       .eq('trip_id', e.trip_id)
       .eq('user_id', viewerId)
       .maybeSingle();
