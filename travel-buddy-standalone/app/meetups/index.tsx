@@ -72,7 +72,7 @@ function MeetupRow({ meetup }: { meetup: MeetupListItem }) {
   const statusBadge = STATUS_BADGE[meetup.status] ?? STATUS_BADGE.active;
   const totalAttendees = meetup.counts.going + meetup.counts.maybe + meetup.counts.pending;
 
-  const myBadgeKey = meetup.isCreator ? null : (meetup.myRsvp ?? 'pending');
+  const myBadgeKey = meetup.isCreator ? null : (meetup.myRsvp ?? (meetup.canManage ? null : 'pending')); // an organizer who took it over was not invited
   const myBadge = myBadgeKey ? RSVP_BADGE[myBadgeKey] : null;
 
   return (

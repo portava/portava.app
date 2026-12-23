@@ -71,14 +71,14 @@ jest.mock('../../../src/services/calendar', () => ({
   addMeetupToCalendar: jest.fn().mockResolvedValue({ ok: false }),
 }));
 
-let mockIsCreator = true; let mockCanManage: boolean | undefined;
+let mockIsCreator = true; let mockCanManage: boolean | undefined; let mockCanCancel: boolean | undefined;
 // NOTE: partial stub — only getMeetup is read on mount; the rest are no-ops.
 jest.mock('../../../src/services/meetups', () => ({
   getMeetup: jest.fn(async () => ({
     ok: true,
     data: {
       id: 'meetup-invite-1', creatorId: 'u1', title: 'Coffee', status: 'active', locationName: null, description: null,
-      startsAt: null, approximateDate: null, timeBlock: 'afternoon', isCreator: mockIsCreator, canManage: mockCanManage, myRsvp: null,
+      startsAt: null, approximateDate: null, timeBlock: 'afternoon', isCreator: mockIsCreator, canManage: mockCanManage, canCancel: mockCanCancel, myRsvp: null,
       counts: { going: 0, maybe: 0, declined: 0, pending: 1 }, totalGoing: 0, timeOptions: [], goingAttendees: [],
       ageLimitEnabled: false, minAge: null, maxAge: null, tripId: null, circleOwnerId: null,
     },
@@ -118,5 +118,12 @@ describe('Meetup detail — who sees the controls that change it', () => {
   it('with an older server, the creator only', async () => {
     expect(await controls(true, undefined)).toBe(true);
     expect(await controls(false, undefined)).toBe(false);
+  });
+  it('a creator who keeps only the record of the trip may cancel it and change nothing', async () => {
+    mockIsCreator = true; mockCanManage = false; mockCanCancel = true;
+    const view = await render(<MeetupScreen />);
+    await waitFor(() => expect(view.queryByText('Cancel')).toBeTruthy());
+    expect(view.queryByText('Edit')).toBeNull();
+    mockCanCancel = undefined;
   });
 });

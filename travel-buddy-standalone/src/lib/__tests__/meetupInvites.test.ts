@@ -10,7 +10,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  summarizeInviteResult, inviteCandidateSource, canInviteMore, splitMeetupInbox,
+  summarizeInviteResult, inviteCandidateSource, canCancelMeetup, canInviteMore, splitMeetupInbox,
 } from '../meetupInvites.ts';
 
 describe('summarizeInviteResult', () => {
@@ -48,6 +48,12 @@ describe('canInviteMore', () => {
     assert.equal(canInviteMore({ isCreator: false, canManage: true, status: 'active' }), true);
     assert.equal(canInviteMore({ isCreator: true, canManage: false, status: 'active' }), false);
     assert.equal(canInviteMore({ isCreator: false, canManage: true, status: 'cancelled' }), false);
+  });
+  it('a creator who may no longer change it may still cancel it; without a word from the server, whoever manages it', () => {
+    assert.equal(canCancelMeetup({ isCreator: true, canManage: false, canCancel: true }), true);
+    assert.equal(canCancelMeetup({ isCreator: true, canManage: false }), false);
+    assert.equal(canCancelMeetup({ isCreator: true }), true);
+    assert.equal(canCancelMeetup({ isCreator: false }), false);
   });
 });
 

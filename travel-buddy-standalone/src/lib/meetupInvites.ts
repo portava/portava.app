@@ -56,3 +56,8 @@ export function splitMeetupInbox<T extends { kind: 'invite' | 'confirmation' }>(
 export function canManageMeetup(m: { isCreator: boolean; canManage?: boolean }): boolean {
   return m.canManage ?? m.isCreator;
 }
+
+/** Who may call it off: whoever manages it, and a creator who may no longer change it but may still cancel their own. */
+export function canCancelMeetup(m: { isCreator: boolean; canManage?: boolean; canCancel?: boolean }): boolean {
+  return m.canCancel ?? canManageMeetup(m);
+}

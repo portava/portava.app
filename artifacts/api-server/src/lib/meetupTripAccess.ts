@@ -10,7 +10,7 @@
  * A read that fails is `readable: false`. Nobody is admitted on it, and the
  * caller says "try again", never "not found" and never "nobody".
  */
-import { isAcceptedMembership } from "./http.js";
+import { isAcceptedMembership } from "./http.js"; import { retainedAccessOf } from "./tripRetainedRecordGuard.js";
 
 type Reader = { from: (table: string) => any };
 
@@ -18,8 +18,13 @@ export interface MeetupTripPeople {
   readable: boolean;
   /** True for a meetup without a trip, and for a person who is on the trip now. */
   admits(tripId: string | null | undefined, userId: string | null | undefined): boolean;
-  /** The creator while they are on the trip; once they are not, the trip's organizer. */
+  organizes(tripId: string, userId: string): boolean;
+  /** Whether this person was read. */
+  covers(userId: string | null | undefined): boolean;
+  /** The creator while they take part in the trip; once they left it, or keep only its record, the trip's organizer. */
   manages(meetup: { creator_id?: string | null; trip_id?: string | null }, userId: string): boolean;
+  /** Whoever manages it, and always its creator while on the trip: a creator who keeps only the record may still call their meetup off. */
+  cancels(meetup: { creator_id?: string | null; trip_id?: string | null }, userId: string): boolean;
 }
 
 /** Trips per roster read, so an ordinary list costs two reads. */
@@ -27,23 +32,23 @@ const TRIPS_PER_READ = 25;
 /** Above this many people the whole roster is read: the ids would make the address too long. */
 const PEOPLE_FILTER_MAX = 50;
 
-interface Found { organizer: Map<string, string>; on: Set<string> }
+interface Found { organizer: Map<string, string>; on: Set<string>; recordOnly: Set<string> }
 const seat = (tripId: string, userId: string) => `${tripId}|${userId}`;
 
 /** One person on one trip: the plain shapes services/telegraph/coalescedReads.ts folds into one query for a page of cards. */
 async function readOne(sc: Reader, tripId: string, userId: string, found: Found): Promise<boolean> {
   const [trip, member] = await Promise.all([
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
-    sc.from("trip_members").select("role, status").eq("trip_id", tripId).eq("user_id", userId).maybeSingle(),
+    sc.from("trip_members").select("role, status, permissions").eq("trip_id", tripId).eq("user_id", userId).maybeSingle(),
   ]);
   if (trip.error || member.error) return false;
   if (trip.data?.owner_id) found.organizer.set(tripId, trip.data.owner_id);
-  if (member.data && isAcceptedMembership(member.data)) found.on.add(seat(tripId, userId));
+  if (member.data && isAcceptedMembership(member.data)) seatOn(found, tripId, userId, member.data);
   return true;
 }
 
 async function readMany(sc: Reader, tripIds: string[], people: readonly string[] | null, found: Found): Promise<boolean> {
-  let roster = sc.from("trip_members").select("trip_id, user_id, role, status", { count: "exact" }).in("trip_id", tripIds);
+  let roster = sc.from("trip_members").select("trip_id, user_id, role, status, permissions", { count: "exact" }).in("trip_id", tripIds);
   if (people && people.length <= PEOPLE_FILTER_MAX) roster = roster.in("user_id", people);
   const [trips, members] = await Promise.all([sc.from("trips").select("id, owner_id").in("id", tripIds), roster]);
   if (trips.error || members.error || !Array.isArray(trips.data) || !Array.isArray(members.data)) return false;
@@ -55,14 +60,14 @@ async function readMany(sc: Reader, tripIds: string[], people: readonly string[]
     return halves.every(Boolean);
   }
   for (const t of trips.data) if (t.owner_id) found.organizer.set(t.id, t.owner_id);
-  for (const m of members.data) if (isAcceptedMembership(m)) found.on.add(seat(m.trip_id, m.user_id));
+  for (const m of members.data) if (isAcceptedMembership(m)) seatOn(found, m.trip_id, m.user_id, m);
   return true;
 }
 
 /**
  * Read who is on the trips these meetups belong to. Meetups without a trip cost
  * nothing. `people` limits the read to the persons who will be asked about; to
- * ask `manages`, it must name the creator too.
+ * ask `manages`, it must name the creator too, or the answer is no.
  */
 export async function readMeetupTripPeople(
   sc: Reader | null | undefined,
@@ -71,7 +76,7 @@ export async function readMeetupTripPeople(
 ): Promise<MeetupTripPeople> {
   const trips = [...new Set(tripIds.filter((id): id is string => Boolean(id)))];
   const asked = people ? [...new Set(people.filter((id): id is string => Boolean(id)))] : null;
-  const found: Found = { organizer: new Map(), on: new Set() };
+  const found: Found = { organizer: new Map(), on: new Set(), recordOnly: new Set() };
   let readable = true;
   if (trips.length > 0) {
     try {
@@ -88,13 +93,20 @@ export async function readMeetupTripPeople(
   }
   const admits: MeetupTripPeople["admits"] = (tripId, userId) =>
     !tripId || (readable && Boolean(userId) && (found.organizer.get(tripId) === userId || found.on.has(seat(tripId, userId!))));
+  const covers: MeetupTripPeople["covers"] = (userId) => !asked || !userId || asked.includes(userId);
+  const manages: MeetupTripPeople["manages"] = ({ trip_id: tripId, creator_id: creatorId }, userId) => {
+    if (!tripId) return creatorId === userId;
+    if (!readable || !covers(creatorId)) return false; // a creator nobody read has not left
+    const creatorTakesPart = admits(tripId, creatorId) && !found.recordOnly.has(seat(tripId, creatorId!));
+    return (creatorTakesPart ? creatorId : found.organizer.get(tripId)) === userId;
+  };
   return {
     readable,
     admits,
-    manages: (meetup, userId) =>
-      !meetup.trip_id || admits(meetup.trip_id, meetup.creator_id)
-        ? meetup.creator_id === userId
-        : readable && found.organizer.get(meetup.trip_id) === userId,
+    covers,
+    organizes: (tripId, userId) => found.organizer.get(tripId) === userId,
+    manages,
+    cancels: (meetup, userId) => manages(meetup, userId) || (meetup.creator_id === userId && admits(meetup.trip_id, userId)),
   };
 }
 
@@ -111,4 +123,60 @@ export async function invitesStillAdmitting<T extends { meetup_id: string }>(
   const people = await readMeetupTripPeople(sc, [...tripOf.values()], [userId]);
   if (!people.readable) return null;
   return invites.filter((i) => tripOf.has(i.meetup_id) && people.admits(tripOf.get(i.meetup_id), userId));
+}
+
+/** An accepted seat, and whether it only keeps the record of the trip. */
+function seatOn(found: Found, tripId: string, userId: string, row: { permissions?: unknown }): void {
+  found.on.add(seat(tripId, userId));
+  if (retainedAccessOf(row) === "retained_record_only") found.recordOnly.add(seat(tripId, userId));
+}
+
+export type MeetupEntry = "open" | "closed" | "unread";
+
+/**
+ * May this person open this meetup? The one answer of GET /meetups/:id, of an
+ * RSVP and a vote, and of the card in a chat, so no card is open to more people
+ * than the meetup itself.
+ *
+ * A trip's meetup is for people on that trip, whatever its visibility says;
+ * among them it opens for its creator, for whoever manages it, by invite, and
+ * by its visibility. `people` must cover `userId`. Each read here is a shape
+ * services/telegraph/coalescedReads.ts folds for a page of cards.
+ */
+export async function meetupEntry(
+  sc: Reader,
+  meetup: { id: string; creator_id?: string | null; trip_id?: string | null; visibility?: string | null; circle_owner_id?: string | null },
+  userId: string,
+  people: MeetupTripPeople,
+): Promise<MeetupEntry> {
+  const { trip_id: tripId, creator_id: creatorId, circle_owner_id: circleOwnerId, visibility } = meetup;
+  if (!people.readable) return "unread";
+  if (!people.admits(tripId, userId)) return "closed";
+  if (creatorId === userId || (visibility === "trip" && tripId)) return "open";
+  if (tripId && people.organizes(tripId, userId)) {
+    // A card asks about its viewer only, so the creator is read here, for an organizer alone.
+    const both = people.covers(creatorId) ? people : await readMeetupTripPeople(sc, [tripId], [creatorId]);
+    if (!both.readable) return "unread";
+    if (both.manages(meetup, userId)) return "open";
+  }
+  const found = async (read: PromiseLike<{ data: unknown; error: unknown }>): Promise<boolean> => {
+    const { data, error } = await read;
+    if (error) throw error;
+    return Boolean(data);
+  };
+  try {
+    if (await found(sc.from("meetup_invites").select("user_id").eq("meetup_id", meetup.id).eq("user_id", userId).maybeSingle())) return "open";
+    if (visibility === "circle" && circleOwnerId) {
+      if (userId === circleOwnerId) return "open";
+      if (await found(sc.from("circle_memberships").select("other_id").eq("user_id", circleOwnerId).eq("other_id", userId).maybeSingle())) return "open";
+    }
+    if (visibility === "friends" && creatorId) {
+      const either = await Promise.all([[userId, creatorId], [creatorId, userId]].map(([a, b]) =>
+        found(sc.from("user_friendships").select("user_a").eq("user_a", a).eq("user_b", b).maybeSingle())));
+      if (either.includes(true)) return "open";
+    }
+    return "closed";
+  } catch {
+    return "unread";
+  }
 }

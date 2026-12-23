@@ -1,7 +1,7 @@
 import { mayShowCollectedStamps } from "../passport/PassportPrivacyGuard.js";
 import { readSharedPostSource } from "../sharedPostSource.js";
 import { postMediaStorageRef } from "../../lib/media/postMediaModerationHold.js";
-import { decodeObjectReference } from "./objectReference.js"; import { readMeetupTripPeople } from "../../lib/meetupTripAccess.js";
+import { decodeObjectReference } from "./objectReference.js"; import { meetupEntry, readMeetupTripPeople } from "../../lib/meetupTripAccess.js";
 /**
  * Telegraph §5 — the one share contract, §5.3's revocation, and §606's sixth
  * capability (search behaviour, see `TelegraphShareable` below).
@@ -479,29 +479,29 @@ const loadEvent: Loader = async (client, id, viewerId) => {
   };
 };
 
-/** Travel — a meetup. Only invitees and the creator may see one, and a trip's meetup only while on that trip. */
+/** Travel — a meetup. Whoever may open GET /meetups/:id, and nobody else: both ask lib/meetupTripAccess.ts. */
 const loadMeetup: Loader = async (client, id, viewerId) => {
   const { data, error } = await client
     .from("meetups")
-    .select("id, creator_id, title, location_name, starts_at, status, visibility, updated_at, trip_id")
+    .select("id, creator_id, title, location_name, starts_at, status, visibility, updated_at, trip_id, circle_owner_id")
     .eq("id", id)
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
   const r = data as Row;
   if (r.status === "cancelled") return { state: UNAVAILABLE("deleted"), projection: null };
-  if (r.creator_id !== viewerId) {
-    const { data: inv, error: iErr } = await client
-      .from("meetup_invites")
-      .select("user_id, status")
-      .eq("meetup_id", id)
-      .eq("user_id", viewerId)
-      .maybeSingle();
-    if (iErr) return { state: UNAVAILABLE("unknown"), projection: null };
-    if (!inv || (inv as Row).status === "cancelled") {
-      return { state: UNAVAILABLE("unauthorized"), projection: null };
-    }
-  } const people = await readMeetupTripPeople(client, [r.trip_id as string | null], [viewerId]); if (!people.admits(r.trip_id as string | null, viewerId)) return { state: UNAVAILABLE(people.readable ? "unauthorized" : "unknown"), projection: null };
+  // The viewer's own seat on the trip decides first, then what opens the meetup to
+  // them: having created it, managing it now that its creator is gone, an invite,
+  // or its visibility. Every one of these reads folds with those of the page's other
+  // cards (coalescedReads.ts). An invite alone used to be asked for here, so an
+  // organizer who took a meetup over, and the crew of one that is open to the whole
+  // trip, were shown "can't be shown" for a meetup they could open.
+  const people = await readMeetupTripPeople(client, [r.trip_id as string | null], [viewerId]);
+  const entry = await meetupEntry(client, r as unknown as Parameters<typeof meetupEntry>[1], viewerId, people);
+  if (entry !== "open") {
+    const reason = entry === "unread" ? "unknown" : "unauthorized";
+    return { state: UNAVAILABLE(reason), projection: null };
+  }
   return {
     state: AVAILABLE(String(r.status)),
     projection: proj(

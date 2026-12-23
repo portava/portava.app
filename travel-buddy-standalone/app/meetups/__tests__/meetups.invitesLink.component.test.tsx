@@ -121,6 +121,7 @@ jest.mock('../../../src/components/RsvpBar', () => ({
 }));
 
 import MeetupsScreen from '../index.tsx';
+import { getMyMeetups } from '../../../src/services/meetups';
 
 describe('Meetups screen — invites inbox entry', () => {
   it('the header link opens /meetups/invites', async () => {
@@ -128,5 +129,19 @@ describe('Meetups screen — invites inbox entry', () => {
     await act(async () => {});
     await act(async () => { fireEvent.press(view.getByTestId('meetups-invites-link')); });
     expect(mockPush).toHaveBeenCalledWith('/meetups/invites');
+  });
+});
+
+describe('Meetups screen — the badge says what the viewer was asked', () => {
+  it("an organizer who took a meetup over is not shown as invited; someone who has not answered is", async () => {
+    const row = (id: string, canManage: boolean) => ({
+      id, title: id, status: 'active', startsAt: null, approximateDate: null, locationName: null, isCreator: false, canManage, myRsvp: null,
+      counts: { going: 2, maybe: 1, declined: 0, pending: 0 },
+    });
+    (getMyMeetups as jest.Mock).mockResolvedValueOnce({ ok: true, data: { meetups: [row('taken-over', true), row('asked', false)] } });
+    const view = await render(<MeetupsScreen />);
+    await act(async () => {});
+    expect(view.getByText('taken-over')).toBeTruthy();
+    expect(view.getAllByText('Invited')).toHaveLength(1);
   });
 });

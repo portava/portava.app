@@ -36,7 +36,7 @@ import {
   AGE_CHECK_UNAVAILABLE_MESSAGE,
 } from "../lib/gateAge.js";
 import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
-import { truncateDisplayName } from "../lib/displayName.js"; import { readMeetupTripPeople, type MeetupTripPeople } from "../lib/meetupTripAccess.js";
+import { truncateDisplayName } from "../lib/displayName.js"; import { meetupEntry, readMeetupTripPeople, type MeetupTripPeople } from "../lib/meetupTripAccess.js";
 
 const router = Router();
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -50,6 +50,23 @@ function freqCacheFresh(e: FreqCacheEntry) { return Date.now() - e.cachedAt < FR
 
 // ── Visibility helper ─────────────────────────────────────────────────────────
 
+type MeetupAccess = { ok: true; meetup: any; people: MeetupTripPeople } | { ok: false; unread?: true };
+
+const MEETUP_UNREADABLE = "We could not open this meetup right now. Please try again shortly.";
+const MEETUP_ANSWER_NOT_SAVED = "We could not save your answer right now. Please try again shortly.";
+const MEETUP_LIST_UNREADABLE = "We could not load your meetups right now. Please try again shortly.";
+
+/** A read that failed says "try again"; only a finding says "not found". */
+function refuseMeetupAccess(res: Response, access: { unread?: true }): void {
+  if (access.unread) sendError(res, "degraded_unavailable", MEETUP_UNREADABLE);
+  else sendError(res, "not_found", "Meetup not found or access denied");
+}
+
+/**
+ * May this person use this meetup, and who is on its trip? The rule itself is
+ * lib/meetupTripAccess.ts's meetupEntry, which the card in a chat asks too. The
+ * whole roster is read here, because every caller also counts answers with it.
+ */
 async function canAccessMeetup(
   client: any,
   meetupId: string,
@@ -63,52 +80,35 @@ async function canAccessMeetup(
 
   if (meetupErr) return { ok: false, unread: true }; if (!meetup) return { ok: false };
   const people = await readMeetupTripPeople(client, [(meetup as any).trip_id]); if (!people.readable) return { ok: false, unread: true };
-  const mayUse = people.admits((meetup as any).trip_id, userId); // a trip's meetup: creating it, or an invite, counts only while on that trip
-  if ((meetup as any).creator_id === userId && mayUse) return { ok: true, meetup, people };
+  const entry = await meetupEntry(client, meetup, userId, people); // one rule for this route, the RSVP, the vote and the chat card
+  return entry === "open" ? { ok: true, meetup, people } : entry === "unread" ? { ok: false, unread: true } : { ok: false };
+}
 
-  // Direct invitee
-  const { data: invite, error: inviteErr } = await client
-    .from("meetup_invites")
-    .select("id")
-    .eq("meetup_id", meetupId)
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (inviteErr) return { ok: false, unread: true }; if (invite && mayUse) return { ok: true, meetup, people };
+/** Trips per read below: their ids travel in the address. */
+const LED_TRIPS_PER_READ = 50;
 
-  // Trip-scoped
-  if ((meetup as any).visibility === "trip" && (meetup as any).trip_id) {
-    // The same roster as above, so one answer serves the invite and the trip.
-    if (mayUse) return { ok: true, meetup, people };
-  }
-
-  // Circle-scoped
-  if ((meetup as any).visibility === "circle" && (meetup as any).circle_owner_id) {
-    const ownerId = (meetup as any).circle_owner_id;
-    if (userId === ownerId) return { ok: true, meetup, people };
-    const { data: mem, error: memErr } = await client
-      .from("circle_memberships")
-      .select("other_id")
-      .eq("user_id", ownerId)
-      .eq("other_id", userId)
-      .maybeSingle();
-    if (memErr) return { ok: false, unread: true }; if (mem) return { ok: true, meetup, people };
-  }
-
-  // Friends-scoped: any accepted friend of the creator can see
-  if ((meetup as any).visibility === "friends") {
-    const creatorId = (meetup as any).creator_id;
-    const { data: friendship, error: friendshipErr } = await client
-      .from("user_friendships")
-      .select("user_a")
-      .or(
-        `and(user_a.eq.${userId},user_b.eq.${creatorId}),` +
-        `and(user_b.eq.${userId},user_a.eq.${creatorId})`,
-      )
-      .maybeSingle();
-    if (friendshipErr) return { ok: false, unread: true }; if (friendship) return { ok: true, meetup, people };
-  }
-
-  return { ok: false };
+/**
+ * The meetups of the trips this person organizes that somebody else created.
+ * The caller keeps those the organizer manages: nobody may have invited them, so
+ * without this the list never showed a meetup they are now responsible for.
+ * `narrow` puts the list's own filter and order on the read, so a read the server
+ * cuts short keeps the newest, as the list itself does. Null when unreadable.
+ */
+async function meetupsOnTripsLedBy(
+  client: any,
+  userId: string,
+  narrow: (query: any) => any,
+): Promise<any[] | null> {
+  const { data: trips, error: tripsErr } = await client.from("trips").select("id").eq("owner_id", userId);
+  if (tripsErr || !Array.isArray(trips)) return null;
+  if (trips.length === 0) return [];
+  const tripIds = trips.map((t: any) => t.id as string);
+  const parts: string[][] = [];
+  for (let i = 0; i < tripIds.length; i += LED_TRIPS_PER_READ) parts.push(tripIds.slice(i, i + LED_TRIPS_PER_READ));
+  const reads = await Promise.all(parts.map((part) =>
+    narrow(client.from("meetups").select("*").in("trip_id", part).neq("creator_id", userId))));
+  if (reads.some((r: any) => r.error || !Array.isArray(r.data))) return null;
+  return reads.flatMap((r: any) => r.data);
 }
 
 // ── POST /api/meetups ─────────────────────────────────────────────────────────
@@ -332,11 +332,11 @@ router.get("/meetups/:meetupId", async (req, res) => {
   }
 
   // Fetch time options + vote counts
-  const { data: options } = await client
+  const { data: options, error: optionsErr } = await client
     .from("meetup_time_options")
     .select("*")
     .eq("meetup_id", meetupId)
-    .order("proposed_date", { ascending: true });
+    .order("proposed_date", { ascending: true }); if (optionsErr) { sendError(res, "degraded_unavailable", MEETUP_UNREADABLE); return; }
 
   const optionIds = (options ?? []).map((o: any) => o.id as string);
   let voteMap: Record<string, { yes: number; maybe: number; no: number; myVote: string | null }> = {};
@@ -362,12 +362,12 @@ router.get("/meetups/:meetupId", async (req, res) => {
   }
 
   // Own RSVP
-  const { data: myInvite } = await client
+  const { data: myInvite, error: myInviteErr } = await client
     .from("meetup_invites")
     .select("status")
     .eq("meetup_id", meetupId)
     .eq("user_id", user.id)
-    .maybeSingle();
+    .maybeSingle(); if (myInviteErr) { sendError(res, "degraded_unavailable", MEETUP_UNREADABLE); return; }
 
   const isCreator = meetup.creator_id === user.id;
 
@@ -430,7 +430,7 @@ router.get("/meetups/:meetupId", async (req, res) => {
     ageLimitLabel:   formatAgeLimitLabel(meetup.age_limit_enabled ?? false, meetup.min_age, meetup.max_age),
     counts,
     myRsvp:          (myInvite as any)?.status ?? null,
-    isCreator, canManage: access.people.manages(meetup, user.id),
+    isCreator, canManage: access.people.manages(meetup, user.id), canCancel: access.people.cancels(meetup, user.id),
     creator,
     goingAttendees,
     totalGoing:      counts.going,
@@ -543,7 +543,7 @@ router.delete("/meetups/:meetupId", async (req, res) => {
     .eq("id", meetupId)
     .maybeSingle();
   if (meetupErr) { sendError(res, "degraded_unavailable", MEETUP_UNREADABLE); return; } if (!meetup) { sendError(res, "not_found", "Meetup not found"); return; }
-  if (await refuseUnlessManager(res, client, meetup, user.id, "Only the creator can cancel this meetup")) return; if ((meetup as any).creator_id !== user.id && await refuseRetainedTripWrite(res, getServiceClient() ?? client, (meetup as any).trip_id, user.id)) return; // a retained-record-only member may still cancel a meetup of their own
+  if (await refuseUnlessManager(res, client, meetup, user.id, "Only the creator can cancel this meetup", "cancels")) return; if ((meetup as any).creator_id !== user.id && await refuseRetainedTripWrite(res, getServiceClient() ?? client, (meetup as any).trip_id, user.id)) return; // a retained-record-only member may still cancel a meetup of their own
 
   const now = new Date().toISOString();
   const { error: cancelErr } = await client.from("meetups").update({ status: "cancelled", updated_at: now }).eq("id", meetupId);
@@ -774,21 +774,21 @@ router.post("/meetups/:meetupId/rsvp", async (req, res) => {
     }
   }
 
+  // The others' answers are read BEFORE this one is stored: afterwards, a failed read could only be told as "nobody", or as an answer that was not saved.
+  const { data: invites, error: invitesErr } = await client
+    .from("meetup_invites").select("user_id, status").eq("meetup_id", meetupId); if (invitesErr) { sendError(res, "degraded_unavailable", MEETUP_ANSWER_NOT_SAVED); return; }
+
   const now = new Date().toISOString();
   const { data, error } = await client
     .from("meetup_invites")
     .upsert({ meetup_id: meetupId, user_id: user.id, status: parsed.data.status, updated_at: now }, { onConflict: "meetup_id,user_id" })
     .select("*")
     .single();
-
   if (error) { req.log.error({ err: error }, "rsvp meetup"); sendError(res, "db_error", error.message); return; }
 
-  // Get updated counts
-  const { data: invites } = await client
-    .from("meetup_invites").select("user_id, status").eq("meetup_id", meetupId);
-  const counts = { going: 0, maybe: 0, declined: 0, pending: 0 };
+  const counts = { going: 0, maybe: 0, declined: 0, pending: 0 }; counts[parsed.data.status]++;
   for (const inv of invites ?? []) {
-    const s = (inv as any).status; if (!access.people.admits(meetupRow.trip_id, (inv as any).user_id)) continue;
+    const s = (inv as any).status; if ((inv as any).user_id === user.id || !access.people.admits(meetupRow.trip_id, (inv as any).user_id)) continue;
     if (s === "going") counts.going++;
     else if (s === "maybe") counts.maybe++;
     else if (s === "declined") counts.declined++;
@@ -825,10 +825,10 @@ router.post("/meetups/:meetupId/time-options", async (req, res) => {
   const b = parsed.data;
 
   // Enforce server-side max of 5 time options per meetup
-  const { count: existingCount } = await client
+  const { count: existingCount, error: countErr } = await client
     .from("meetup_time_options")
     .select("*", { count: "exact", head: true })
-    .eq("meetup_id", meetupId);
+    .eq("meetup_id", meetupId); if (countErr) { sendError(res, "degraded_unavailable", MEETUP_UNREADABLE); return; }
   if ((existingCount ?? 0) >= 5) {
     sendError(res, "invalid_payload", "Maximum 5 time options allowed per meetup");
     return;
@@ -877,26 +877,26 @@ router.post("/meetups/:meetupId/time-options/:optionId/vote", async (req, res) =
   const access = await canAccessMeetup(client, meetupId, user.id);
   if (!access.ok) { refuseMeetupAccess(res, access); return; } if (await refuseRetainedTripWrite(res, getServiceClient() ?? client, (access.meetup as any)?.trip_id, user.id)) return; // census-trips §86: a retained-record-only member of the meetup's trip changes nothing
 
-  const { data: option } = await client
-    .from("meetup_time_options").select("id, meetup_id").eq("id", optionId).eq("meetup_id", meetupId).maybeSingle();
+  const { data: option, error: optionErr } = await client
+    .from("meetup_time_options").select("id, meetup_id").eq("id", optionId).eq("meetup_id", meetupId).maybeSingle(); if (optionErr) { sendError(res, "degraded_unavailable", MEETUP_UNREADABLE); return; }
   if (!option) { sendError(res, "not_found", "Time option not found"); return; }
 
   const parsed = VoteSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; }
 
+  // Read first, as in the RSVP above.
+  const { data: votes, error: votesErr } = await client
+    .from("meetup_time_votes").select("user_id, vote").eq("option_id", optionId); if (votesErr) { sendError(res, "degraded_unavailable", MEETUP_ANSWER_NOT_SAVED); return; }
   const { error } = await client
     .from("meetup_time_votes")
     .upsert({ option_id: optionId, user_id: user.id, vote: parsed.data.vote, voted_at: new Date().toISOString() }, { onConflict: "option_id,user_id" });
 
   if (error) { req.log.error({ err: error }, "vote time option"); sendError(res, "db_error", error.message); return; }
 
-  // Return updated counts for this option
-  const { data: votes } = await client
-    .from("meetup_time_votes").select("user_id, vote").eq("option_id", optionId);
-
   const counts = { yes: 0, maybe: 0, no: 0, myVote: parsed.data.vote };
+  counts[parsed.data.vote]++;
   for (const v of votes ?? []) {
-    const vt = (v as any).vote; if (!access.people.admits((access.meetup as any).trip_id, (v as any).user_id)) continue;
+    const vt = (v as any).vote; if ((v as any).user_id === user.id || !access.people.admits((access.meetup as any).trip_id, (v as any).user_id)) continue;
     if (vt === "yes") counts.yes++;
     else if (vt === "maybe") counts.maybe++;
     else counts.no++;
@@ -927,8 +927,8 @@ router.post("/meetups/:meetupId/confirm-time", async (req, res) => {
   const parsed = ConfirmTimeSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; }
 
-  const { data: option } = await client
-    .from("meetup_time_options").select("*").eq("id", parsed.data.optionId).eq("meetup_id", meetupId).maybeSingle();
+  const { data: option, error: optionErr } = await client
+    .from("meetup_time_options").select("*").eq("id", parsed.data.optionId).eq("meetup_id", meetupId).maybeSingle(); if (optionErr) { sendError(res, "degraded_unavailable", MEETUP_UNREADABLE); return; }
   if (!option) { sendError(res, "not_found", "Time option not found in this meetup"); return; }
 
   // Build starts_at: exact proposed_time takes priority over time_block
@@ -1328,20 +1328,20 @@ router.get("/me/meetups", async (req, res) => {
   }
 
   const today = new Date().toISOString().split("T")[0];
-  if (filter === "upcoming") {
-    query = query.neq("status", "cancelled");
-  } else if (filter === "past") {
-    query = query.or(
-      `status.eq.cancelled,and(status.eq.confirmed,approximate_date.lt.${today})`
-    );
-  }
-
-  query = query.order("created_at", { ascending: false });
-
-  const { data: meetups, error: mErr } = await query;
+  const narrowed = (q: any) => {
+    if (filter === "upcoming") {
+      q = q.neq("status", "cancelled");
+    } else if (filter === "past") {
+      q = q.or(`status.eq.cancelled,and(status.eq.confirmed,approximate_date.lt.${today})`);
+    }
+    return q.order("created_at", { ascending: false });
+  };
+  // Also what the organizer took over when a creator left: nobody may have invited them to it.
+  const [{ data: meetups, error: mErr }, led] = await Promise.all([narrowed(query), meetupsOnTripsLedBy(client, user.id, narrowed)]);
+  if (!led) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; }
   if (mErr) { req.log.error({ err: mErr }, "get me/meetups"); sendError(res, "db_error", mErr.message); return; }
 
-  const people = await readMeetupTripPeople(client, (meetups ?? []).map((m: any) => m.trip_id)); if (!people.readable) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; } const meetupList = (meetups ?? []).filter((m: any) => people.admits(m.trip_id, user.id));
+  const people = await readMeetupTripPeople(client, [...(meetups ?? []), ...led].map((m: any) => m.trip_id)); if (!people.readable) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; } const meetupList = withTakenOver((meetups ?? []).filter((m: any) => people.admits(m.trip_id, user.id)), led.filter((m) => people.manages(m, user.id)));
   if (meetupList.length === 0) { res.json({ meetups: [] }); return; }
 
   // Step 3: batch-fetch all invite rows for these meetups (counts + my RSVP)
@@ -1586,21 +1586,10 @@ export default router;
 
 // ── Who may see, and who may manage ──────────────────────────────────────────
 
-type MeetupAccess = { ok: true; meetup: any; people: MeetupTripPeople } | { ok: false; unread?: true };
-
-const MEETUP_UNREADABLE = "We could not open this meetup right now. Please try again shortly.";
-const MEETUP_LIST_UNREADABLE = "We could not load your meetups right now. Please try again shortly.";
-
-/** A read that failed says "try again"; only a finding says "not found". */
-function refuseMeetupAccess(res: Response, access: { unread?: true }): void {
-  if (access.unread) sendError(res, "degraded_unavailable", MEETUP_UNREADABLE);
-  else sendError(res, "not_found", "Meetup not found or access denied");
-}
-
 /**
- * Changing a meetup is its creator's, and once the creator has left the trip it
- * belongs to, the trip's organizer's. Someone who is not on that trip gets the
- * answer of an unknown meetup. True when it has answered.
+ * Changing a meetup is its creator's, and once the creator no longer takes part
+ * in the trip it belongs to, the trip's organizer's. Someone who is not on that
+ * trip gets the answer of an unknown meetup. True when it has answered.
  */
 async function refuseUnlessManager(
   res: Response,
@@ -1608,11 +1597,21 @@ async function refuseUnlessManager(
   meetup: { creator_id?: string | null; trip_id?: string | null },
   userId: string,
   refusal: string,
+  right: "manages" | "cancels" = "manages",
 ): Promise<boolean> {
   const people = await readMeetupTripPeople(client, [meetup.trip_id], [userId, meetup.creator_id]);
-  if (people.manages(meetup, userId)) return false;
+  if (people[right](meetup, userId)) return false;
   if (!people.readable) sendError(res, "degraded_unavailable", MEETUP_UNREADABLE);
   else if (!people.admits(meetup.trip_id, userId)) sendError(res, "not_found", "Meetup not found");
-  else sendError(res, "forbidden", refusal);
+  // A creator who keeps only the trip's record is told that, not that they are not the creator.
+  else if (meetup.creator_id !== userId || !(await refuseRetainedTripWrite(res, getServiceClient() ?? client, meetup.trip_id, userId))) sendError(res, "forbidden", refusal);
   return true;
+}
+
+/** The list with the meetups the organizer took over in their place, newest first; one they were invited to is there already. */
+function withTakenOver(listed: any[], takenOver: any[]): any[] {
+  const have = new Set(listed.map((m) => m.id));
+  const added = takenOver.filter((m) => !have.has(m.id));
+  if (added.length === 0) return listed;
+  return [...listed, ...added].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }

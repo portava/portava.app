@@ -20,7 +20,7 @@ BEGIN
     RAISE EXCEPTION 'trip_apply_departure is not installed';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_apply_departure(uuid,uuid,timestamptz)'::regprocedure)
-     IS DISTINCT FROM '3ab774e9202821a9257df3d143e2c4db' THEN RAISE EXCEPTION 'trip_apply_departure is not the reviewed body'; END IF;
+     IS DISTINCT FROM '78b8253be2f97faa164ff1e42c0f59cb' THEN RAISE EXCEPTION 'trip_apply_departure is not the reviewed body'; END IF;
   IF EXISTS (SELECT FROM public.trail_fare_instructions g JOIN public.trip_members m ON m.trip_id=g.trip_id AND m.user_id=g.payer
              WHERE m.status='left' AND g.claimed_at IS NOT NULL AND NOT public.trail_fare_settled(g.id) AND NOT public.trail_fare_payment_ended(g.id)) THEN
     RAISE EXCEPTION 'Somebody who left still has an unfinished Trail payment. Settle it before rollback'; END IF;

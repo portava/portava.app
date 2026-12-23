@@ -763,8 +763,8 @@ describe("F — Feedback events + ranking + privacy", () => {
   test("F14b: fetchBriefData derives attendee counts from meetup_invites (status going)", async () => {
     const { fetchBriefData } = await import("../routes/dailyBrief.js");
     const meetupRows = [
-      { id: "m1", title: "Tapas night", starts_at: "2026-07-01T19:00:00Z", status: "active", trip_id: TRIP_ID },
-      { id: "m2", title: "Museum walk", starts_at: "2026-07-02T10:00:00Z", status: "active", trip_id: TRIP_ID },
+      { id: "m1", title: "Tapas night", starts_at: "2026-07-01T19:00:00Z", status: "active", trip_id: TRIP_ID, visibility: "trip" },
+      { id: "m2", title: "Museum walk", starts_at: "2026-07-02T10:00:00Z", status: "active", trip_id: TRIP_ID, visibility: "trip" },
     ];
     const inviteRows = [
       { meetup_id: "m1", user_id: OWNER_ID, status: "going" },

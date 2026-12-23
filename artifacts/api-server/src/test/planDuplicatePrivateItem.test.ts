@@ -97,7 +97,7 @@ function seed(d: Door, ex: Existing): Record<string, Rows> {
     hidden_gems: [{ id: GEM, status: "active", title: "Gem", submitted_by: BEN, created_at: iso(-72) }],
     places: [{ id: PLACE, name: "Cafe", primary_category: "dining", city: "Lisbon", status: "active", latitude: 38.7, longitude: -9.1 }],
     discovery_places: [{ id: PLACE, name: "Cafe", category: "dining", city: "Lisbon", status: "active" }],
-    meetups: [{ id: MEETUP, title: "Meetup", starts_at: iso(4), trip_id: null }],
+    meetups: [{ id: MEETUP, creator_id: ANA, title: "Meetup", starts_at: iso(4), trip_id: null }],
   };
 }
 

@@ -806,7 +806,7 @@ describe("POST /api/meetups/:meetupId/add-to-trip-plan", () => {
   it("rejects when meetup is scoped to a different trip", async () => {
     const OTHER_TRIP = "00000000-0000-0000-0000-000000000099";
     const state = baseState({
-      trip_members: [{ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" }],
+      trip_members: [{ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" }, { trip_id: OTHER_TRIP, user_id: ALICE_ID, role: "member", status: "accepted" }], // on both: off the other trip the meetup is unknown to her (404)
       trips: [{ id: TRIP_ID, owner_id: ALICE_ID, plan_edit_permission: "all_members" }],
       meetups: [makeMeetup({ trip_id: OTHER_TRIP, visibility: "trip" })],
     });

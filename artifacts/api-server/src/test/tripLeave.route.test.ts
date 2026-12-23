@@ -66,7 +66,7 @@ beforeEach(() => {
   _resetRateLimit(); kernelOn = true; failing = new Set(); sent = []; did = []; rpc = installed;
   leaveEffects.withdraw = async (_sc, trip, user, first) => { did.push(`withdraw ${trip === TRIP && user === BEN}${first ? "" : " again"}`); };
   leaveEffects.tellOwnDeparture = async (res) => { did.push("payment"); res.setHeader("X-Trail-Payment", "pending"); };
-  leaveEffects.tellOrganizer = async (_sc, _trip, _id, _user, joined) => { did.push(`organizer ${joined}`); };
+  leaveEffects.tellOrganizer = async (_sc, _id, _user, joined) => { did.push(`organizer ${joined}`); };
   _setTestClient(client, true); _setTestServiceClient(client);
 });
 afterEach(() => { Object.assign(leaveEffects, originals); _setTestClient(null as never, false); _setTestServiceClient(null); });
@@ -257,7 +257,9 @@ describe("POST: the departure", () => {
 });
 
 describe("the organizer's notice, stored by the real notification service", () => {
-  const CAM = "cccccccc-0000-4000-8000-000000000003", trip = { owner_id: ANA, status: "planning", end_date: null, timezone: "UTC", title: "Porto" };
+  const CAM = "cccccccc-0000-4000-8000-000000000003";
+  /** The trip now, and each person's place on it: what the notice asks before every attempt. */
+  let trip: Row, seats: Record<string, Row>;
   let stored: Row[], pushed: Row[], down: (path: string, method: string) => boolean;
   /** A ledger that applies the filters the duplicate rules send. The guarded insert is not installed here. */
   const ledger = () => createClient("http://supabase.test", "key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (async (input: any, init: any = {}) => {
@@ -269,6 +271,8 @@ describe("the organizer's notice, stored by the real notification service", () =
       const id = url.searchParams.get("id")?.slice(3), row = { id, handle: id === BEN ? "ben" : "cam", display_name: null, expo_push_token: id === ANA ? "ExponentPushToken[ana]" : null };
       return json(200, one ? row : [row]);
     }
+    if (url.pathname.endsWith("/trips")) return json(200, one ? trip : [trip]);
+    if (url.pathname.endsWith("/trip_members")) { const row = seats[url.searchParams.get("user_id")!.slice(3)]; return json(200, one ? row ?? null : row ? [row] : []); }
     if (url.pathname.endsWith("/feature_flags")) { const on = { flag: "push_notifications_enabled", enabled: true }; return json(200, one ? on : [on]); }
     if (!url.pathname.endsWith("/notifications")) return json(200, one ? null : []);
     if (init.method === "POST") {
@@ -282,20 +286,22 @@ describe("the organizer's notice, stored by the real notification service", () =
     })));
   }) as typeof fetch } });
   beforeEach(() => {
+    trip = { owner_id: ANA, status: "planning", end_date: null, timezone: "UTC", title: "Porto" };
+    seats = Object.fromEntries([BEN, CAM].map((who) => [who, { role: "member", status: "left", permissions: {}, created_at: JOINED, updated_at: JOINED, joined_at: JOINED }]));
     stored = []; pushed = []; down = () => false; leaveEffects.retryAfterMs = [1, 1]; _resetTripPushBudget();
     _setTestFetch((async (_url: string, init: any) => { pushed.push(...[JSON.parse(init.body)].flat()); return { ok: true, status: 200, json: async () => ({ data: [{ status: "ok", id: "t" }] }) }; }) as never);
   });
   afterEach(() => { _setTestFetch(null as never); });
 
   it("each departure is told once: two travelers in the same minute, and one who came back and left again", async () => {
-    const sc = ledger() as never, tell = (who: string, joined = JOINED) => originals.tellOrganizer(sc, trip, TRIP, who, joined);
+    const sc = ledger() as never, tell = (who: string, joined = JOINED) => { seats[who]!.created_at = joined; return originals.tellOrganizer(sc, TRIP, who, joined); };
     await tell(BEN); await tell(CAM); await tell(BEN); await tell(BEN, "2026-11-01T10:00:00+00:00");
     assert.deepEqual(stored.map((r) => r.source_id), [`${TRIP}:${BEN}:${Date.parse(JOINED)}`, `${TRIP}:${CAM}:${Date.parse(JOINED)}`, `${TRIP}:${BEN}:${Date.parse("2026-11-01T10:00:00+00:00")}`]);
     assert.deepEqual([...new Set(stored.map((r) => [r.user_id, r.event_type, r.source_type].join()))], [`${ANA},trip.member_left,trip_departure`]);
     assert.deepEqual(pushed.map((p) => [p.to, p.data.actionUrl]), stored.map(() => ["ExponentPushToken[ana]", `/trip/${TRIP}`]), "each one reaches the organizer's phone and opens the trip");
   });
 
-  const tellBen = () => originals.tellOrganizer(ledger() as never, trip, TRIP, BEN, JOINED);
+  const tellBen = () => originals.tellOrganizer(ledger() as never, TRIP, BEN, JOINED);
   const errors = (t: any) => { const said: any[][] = []; t.mock.method(logger as any, "error", (...a: any[]) => { said.push(a); }); return () => said.filter(([, text]) => /the organizer was not told/.test(text)).map(([about]) => [about.tripId, about.userId, !!about.err]); };
 
   for (const [what, breaks] of [
@@ -313,6 +319,54 @@ describe("the organizer's notice, stored by the real notification service", () =
     down = () => false;
     await telling;
     assert.deepEqual([stored.length, `${stored[0]!.title} ${stored[0]!.body}`.includes("@ben"), pushed.length, failed()], [1, true, 1, []]);
+  });
+
+  /** The first try fails, then `change` happens, then notices can be stored again. */
+  async function meanwhile(change: () => void) {
+    leaveEffects.retryAfterMs = [30, 30];
+    down = (path, method) => path.endsWith("/notifications") && method === "POST";
+    const telling = tellBen();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.deepEqual(stored, []);
+    change(); down = () => false;
+    await telling;
+  }
+  it("a trip handed over during the waits: the organizer it has now is told, and the former one is not", async () => {
+    await meanwhile(() => { trip.owner_id = CAM; });
+    assert.deepEqual([stored.map((r) => r.user_id), pushed], [[CAM], []]);
+  });
+  for (const [what, change] of [
+    ["was invited back", () => { Object.assign(seats[BEN]!, { status: "invited", role: "invited", created_at: "2026-11-01T10:00:00+00:00" }); }],
+    ["is on the trip again", () => { Object.assign(seats[BEN]!, { status: "accepted", created_at: "2026-11-01T10:00:00+00:00" }); }],
+    ["left a second time", () => { seats[BEN]!.created_at = "2026-11-01T10:00:00+00:00"; }],
+    ["has no place left to speak of", () => { delete seats[BEN]; }],
+  ] as const) it(`somebody who ${what} during the waits is not reported for the earlier departure`, async (t) => {
+    const failed = errors(t);
+    await meanwhile(change);
+    assert.deepEqual([stored, pushed, failed()], [[], [], []]);
+  });
+  it("a place that cannot be read before a try is a failed try, not a reason to stop", async (t) => {
+    const failed = errors(t);
+    for (const table of ["/trips", "/trip_members"]) {
+      stored = []; let tries = 0;
+      down = (path) => path.endsWith(table) && ++tries < 3;
+      await tellBen();
+      assert.deepEqual([tries, stored.map((r) => r.user_id), failed()], [3, [ANA], []], table);
+    }
+  });
+  it("the first failure is written down at once, and only the first: a restart loses the rest", async (t) => {
+    const said: any[][] = [];
+    t.mock.method(logger as any, "warn", (...a: any[]) => { if (/not told yet, and will not be if the server stops/.test(a[1])) said.push(a); });
+    leaveEffects.retryAfterMs = [30, 1];
+    down = (path, method) => path.endsWith("/notifications") && method === "POST";
+    const telling = tellBen();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.deepEqual(said.map(([about]) => [about.tripId, about.userId, !!about.err]), [[TRIP, BEN, true]], "before the first wait ends");
+    await telling;
+    assert.equal(said.length, 1);
+    down = () => false;
+    await tellBen();
+    assert.deepEqual([said.length, stored.length], [1, 1], "a notice stored at the first try leaves no such line");
   });
 
   it("gives up after the last try, and names the trip", async (t) => {

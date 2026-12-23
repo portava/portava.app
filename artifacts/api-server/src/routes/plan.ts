@@ -4,12 +4,12 @@
  *   POST /api/meetups/:meetupId/add-to-trip-plan  { tripId }
  *   POST /api/places/:placeId/add-to-trip-plan    { tripId, dayDate?, startsAt? }
  */
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireUser, isAcceptedTripMember, canEditPlan, sendError } from "../lib/http.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js"; import { getServiceClient as tripGateClient } from "../lib/supabase.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { isMissingColumnError } from "../lib/capability/schemaCapability.js";
+import { isMissingColumnError } from "../lib/capability/schemaCapability.js"; import { meetupEntry, readMeetupTripPeople } from "../lib/meetupTripAccess.js";
 import { readDiscoveryPlaceFacts } from "../lib/discoveryPlaceGovernance.js";
 import {
   tripKernelClient,
@@ -50,12 +50,12 @@ router.post("/meetups/:meetupId/add-to-trip-plan", asyncHandler(async (req, res)
   if (!permitted) { sendError(res, "forbidden", "You don't have permission to add items to this plan"); return; } if (await refuseTripActionIfRestricted(res, tripGateClient() ?? client, tripId, user.id, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading)
 
   // Fetch meetup row — we use a meetups table stub (title, starts_at, location_name)
-  const { data: meetup } = await client
+  const { data: meetup, error: meetupErr } = await client
     .from("meetups")
-    .select("id, title, starts_at, location_name, trip_id")
+    .select("id, title, starts_at, location_name, trip_id, creator_id, visibility, circle_owner_id")
     .eq("id", meetupId)
-    .maybeSingle();
-  if (!meetup) { sendError(res, "not_found", "Meetup not found"); return; }
+    .maybeSingle(); if (meetupErr) { sendError(res, "degraded_unavailable", MEETUP_NOT_ADDED); return; }
+  if (!meetup || !(await mayCopyMeetup(res, client, meetup, user.id))) { if (!res.headersSent) sendError(res, "not_found", "Meetup not found"); return; }
 
   // Enforce meetup-trip identity: a trip-scoped meetup may only be added to its own trip
   // (guard ported from the now-removed duplicate handler in meetups.ts).
@@ -379,3 +379,12 @@ function toCamel(row: Record<string, any>, opts: { stripCoords?: boolean; warnin
 
 export { toCamel };
 export default router;
+
+/** The plan item copies the title and the place, so it is for people who may open the meetup. Writes the 503 itself. */
+async function mayCopyMeetup(res: Response, client: any, meetup: any, userId: string): Promise<boolean> {
+  const people = await readMeetupTripPeople(client, [meetup.trip_id], [userId]);
+  const entry = await meetupEntry(client, meetup, userId, people);
+  if (entry === "unread") sendError(res, "degraded_unavailable", MEETUP_NOT_ADDED);
+  return entry === "open";
+}
+const MEETUP_NOT_ADDED = "We could not read this meetup right now, so it was not added. Please try again shortly.";

@@ -100,8 +100,15 @@ async function withdraw(sc: SupabaseClient, tripId: string, userId: string, firs
     logger.error({ err, tripId, userId, part }, "leave trip: left, but this part was not withdrawn"))));
 }
 
-/** One attempt. Null: the organizer has the notice, or does not want it. Otherwise why it is not stored. */
-async function storeOrganizerNotice(sc: SupabaseClient, trip: Trip, organizer: string, tripId: string, userId: string, joined: string): Promise<unknown> {
+/**
+ * One attempt. The place is read each time: during the waits the trip can get another organizer, and the person can be
+ * invited back. Null: the organizer has the notice or does not want it, or it is over. Otherwise why it is not stored.
+ */
+async function storeOrganizerNotice(sc: SupabaseClient, tripId: string, userId: string, joined: string): Promise<unknown> {
+  const place = await readPlace(sc, tripId, userId);
+  if (!place) return "the place could not be read";
+  const { trip, seat } = place, organizer = trip?.owner_id;
+  if (!organizer || seat?.status !== "left" || seat.created_at !== joined) return null;
   const [person, owner, named] = await Promise.all([
     sc.from("profiles").select("display_name, handle").eq("id", userId).maybeSingle(),
     sc.from("profiles").select("expo_push_token").eq("id", organizer).maybeSingle(),
@@ -132,18 +139,22 @@ const telling = new Set<string>();
 /**
  * The organizer hears of it once for each departure. A second departure after a return is a new one. The source names the
  * departure and not only the trip: the general duplicate rule compares sources, and would drop the next person's.
- * No worker reads departures, so a notice that could not be stored is tried again here, in the background.
+ * A notice that could not be stored is tried again here, in this process alone. No worker reads departures: when the
+ * server stops during the waits the notice is lost, unless the person sends the request again within RETOLD_MS.
  */
-async function tellOrganizer(sc: SupabaseClient, trip: Trip, tripId: string, userId: string, joined: string): Promise<void> {
-  const departure = `${tripId}:${userId}:${joined}`, organizer = trip.owner_id;
-  if (!organizer || telling.has(departure)) return;
+async function tellOrganizer(sc: SupabaseClient, tripId: string, userId: string, joined: string): Promise<void> {
+  const departure = `${tripId}:${userId}:${joined}`;
+  if (telling.has(departure)) return;
   telling.add(departure);
   try {
+    let failures = 0;
     for (const wait of [...leaveEffects.retryAfterMs, null]) {
-      const err = await storeOrganizerNotice(sc, trip, organizer, tripId, userId, joined).catch((thrown: unknown) => thrown ?? "unknown");
+      const err = await storeOrganizerNotice(sc, tripId, userId, joined).catch((thrown: unknown) => thrown ?? "unknown");
       if (!err) return;
-      if (wait === null) logger.error({ err, tripId, userId }, "leave trip: the organizer was not told");
-      else await new Promise<void>((again) => { setTimeout(again, wait).unref(); });
+      if (wait === null) { logger.error({ err, tripId, userId }, "leave trip: the organizer was not told"); return; }
+      // Said at once: after a restart this line is all that is left of the notice.
+      if (++failures === 1) logger.warn({ err, tripId, userId }, "leave trip: the organizer is not told yet, and will not be if the server stops before a later try");
+      await new Promise<void>((again) => { setTimeout(again, wait).unref(); });
     }
   } finally { telling.delete(departure); }
 }
@@ -196,7 +207,7 @@ tripLeave.post("/", asyncHandler(async (req, res) => {
     await leaveEffects.withdraw(sc, tripId, userId, first);
     await leaveEffects.tellOwnDeparture(res, sc, tripId, userId);
     // `left` without joined_at is a return invitation that was declined or taken back: nobody departed.
-    if (first || (seat.joined_at !== null && Date.now() - Date.parse(seat.updated_at ?? "") < RETOLD_MS)) void leaveEffects.tellOrganizer(sc, trip, tripId, userId, seat.created_at)
+    if (first || (seat.joined_at !== null && Date.now() - Date.parse(seat.updated_at ?? "") < RETOLD_MS)) void leaveEffects.tellOrganizer(sc, tripId, userId, seat.created_at)
       .catch((err: unknown) => logger.warn({ err, tripId }, "leave trip: the organizer was not told"));
     res.json({ status: "left", tripId, ...(first ? {} : { idempotent: true }) });
   };

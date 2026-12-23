@@ -30,7 +30,7 @@ BEGIN
   SELECT string_agg(need.part||' ('||need.migration||')',', ' ORDER BY need.migration,need.part) INTO missing FROM (VALUES
     ('trip_crew_location_sessions.stopped_at','baseline'),('trip_crew_location_sessions.status','baseline'),
     ('trip_crew_location_sessions.allowed_member_ids','baseline'),('trip_members.joined_at','baseline'),
-    ('meetups.trip_id','baseline'),('meetups.status','baseline'),('meetups.starts_at','baseline'),('meetups.ends_at','baseline'),
+    ('meetups.trip_id','baseline'),('meetups.status','baseline'),('meetups.starts_at','baseline'),('meetups.ends_at','baseline'),('meetups.approximate_date','baseline'),
     ('meetup_invites.meetup_id','baseline'),('meetup_invites.user_id','baseline'),('meetup_time_options.meetup_id','baseline'),
     ('meetup_time_votes.option_id','baseline'),('meetup_time_votes.user_id','baseline'),
     ('trip_presence.user_id','2763'),('trip_plan_participants.attendance_state','2771'),('trip_plan_items.status','0010'),
@@ -110,14 +110,14 @@ BEGIN
     WHERE c.id=a.checkpoint_id AND c.trip_id=p_trip AND c.status='open' AND a.user_id=p_person
       AND a.arrival_state IN ('pending','en_route','late');
   -- A confirmed time is stored as the local hour marked UTC (routes/meetups.ts), others as the real moment. A meetup is
-  -- over when both readings say so. Without a time it is open.
+  -- over when both readings say so. One with a day and no hour is over when that day has passed; without either it is open.
   meetups_over:=least(stamp,(stamp AT TIME ZONE zone) AT TIME ZONE 'UTC');
   DELETE FROM public.meetup_time_votes v USING public.meetup_time_options o,public.meetups e
     WHERE o.id=v.option_id AND e.id=o.meetup_id AND e.trip_id=p_trip AND v.user_id=p_person AND e.status<>'cancelled'
-      AND coalesce(e.ends_at,e.starts_at,'infinity')>=meetups_over;
+      AND coalesce(coalesce(e.ends_at,e.starts_at)>=meetups_over,e.approximate_date>=(stamp AT TIME ZONE zone)::date,true);
   DELETE FROM public.meetup_invites a USING public.meetups e
     WHERE e.id=a.meetup_id AND e.trip_id=p_trip AND a.user_id=p_person AND e.status<>'cancelled'
-      AND coalesce(e.ends_at,e.starts_at,'infinity')>=meetups_over;
+      AND coalesce(coalesce(e.ends_at,e.starts_at)>=meetups_over,e.approximate_date>=(stamp AT TIME ZONE zone)::date,true);
   DELETE FROM public.trip_organizer_offers WHERE trip=p_trip AND successor=p_person;
 
   RETURN jsonb_build_object('ok',true,'duplicate',false,'role',m.role,'status','left');

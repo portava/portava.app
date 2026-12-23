@@ -76,7 +76,7 @@ export interface MeetupAgeLimit {
 export interface MeetupDetail extends MeetupSummary, MeetupAgeLimit {
   counts: MeetupCounts;
   myRsvp: RsvpStatus | null;
-  isCreator: boolean; /** The creator, or the trip's organizer once the creator has left the trip. Absent from an older server. */ canManage?: boolean;
+  isCreator: boolean; /** The creator, or the trip's organizer once the creator has left the trip. Absent from an older server. */ canManage?: boolean; /** Also a creator who may only cancel their own meetup. */ canCancel?: boolean;
   timeOptions: MeetupTimeOption[];
   creator: MeetupCreator | null;
   goingAttendees: AttendeePreview[];

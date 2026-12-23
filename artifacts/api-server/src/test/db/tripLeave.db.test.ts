@@ -49,6 +49,15 @@ it("the rollback deletes nobody's row, says which servers may run, and names the
   assert.match(UNDO, /no server may run that is older[\s\S]*0baec10df[\s\S]*tripLeaveOlderServerProposal\.sql[\s\S]*tripLeaveOlderServerUndoProposal\.sql/);
   assert.match(code(OLDER), /DELETE FROM public\.trip_members m WHERE m\.status='left'/);
   assert.match(code(OLDER_UNDO), /INSERT INTO public\.trip_members SELECT \* FROM public\.trip_left_members/);
+  // The first lock either one takes is all of them, tried again and never waited for with some in hand.
+  const locks = (sql: string) => /DO \$locks\$ BEGIN\n([\s\S]*?)\$locks\$;/.exec(sql)![1]!;
+  assert.match(locks(OLDER), /LOCK TABLE public\.trips,public\.profiles,public\.trip_invite_links,public\.trip_members,public\.plan_editors IN EXCLUSIVE MODE;\s+RETURN;\s+EXCEPTION WHEN lock_not_available/);
+  assert.equal(locks(OLDER_UNDO), locks(OLDER));
+  for (const sql of [OLDER, OLDER_UNDO]) {
+    assert.equal(code(sql).split("LOCK TABLE").length, 2);
+    assert.match(code(sql), /SET LOCAL lock_timeout = '100ms';/);
+    assert.doesNotMatch(code(sql).split("DO $locks$")[0]!, /\b(INSERT|UPDATE|DELETE|CREATE|ALTER)\b/);
+  }
 });
 
 describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
@@ -97,6 +106,7 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     for (const [change, why] of [
       ["ALTER TABLE public.trip_organizer_offers RENAME COLUMN successor TO successor_other", /Install these first: trip_organizer_offers\.successor \(4291\)/],
       ["ALTER TABLE public.trip_crew_location_sessions RENAME COLUMN allowed_member_ids TO allowed_other", /trip_crew_location_sessions\.allowed_member_ids \(baseline\)/],
+      ["ALTER TABLE public.meetups RENAME COLUMN approximate_date TO approximate_other", /meetups\.approximate_date \(baseline\)/],
       ["ALTER TABLE public.meetup_time_votes RENAME TO meetup_time_votes_other", /meetup_time_votes\.option_id \(baseline\), meetup_time_votes\.user_id \(baseline\)/],
       ["ALTER TABLE public.trip_presence RENAME TO trip_presence_other", /trip_presence\.user_id \(2763\)/],
       ["ALTER TABLE public.trip_members DISABLE TRIGGER roam_revoke_member", /needs these triggers on trip_members: roam_revoke_member \(4343\)/],
@@ -215,23 +225,26 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
 
   it("takes the person off the trip's open meetups, and off no other", () => {
     const t = crew(), u = crew(), local = "(clock_timestamp() AT TIME ZONE 'America/Los_Angeles') AT TIME ZONE 'UTC'";
+    const day = "(clock_timestamp() AT TIME ZONE 'America/Los_Angeles')::date";
     exec(`UPDATE public.trips SET timezone='America/Los_Angeles' WHERE id='${t.trip}'`);
-    // name: trip, creator, status, starts, ends
-    const meetups: Record<string, [string | null, string, string, string, string]> = {
+    // name: trip, creator, status, starts, ends, and the day of one without an hour
+    const meetups: Record<string, [string | null, string, string, string, string, string?]> = {
+      "today, no hour": [t.trip, t.host, "active", "NULL", "NULL", day], "in two days, no hour": [t.trip, t.host, "active", "NULL", "NULL", `${day}+2`],
+      "yesterday, no hour": [t.trip, t.host, "active", "NULL", "NULL", `${day}-1`], "moved from a past day to tomorrow": [t.trip, t.host, "confirmed", "now()+interval '1 day'", "NULL", `${day}-3`],
       "no time yet": [t.trip, t.host, "active", "NULL", "NULL"], tomorrow: [t.trip, t.host, "confirmed", "now()+interval '1 day'", "NULL"],
       underway: [t.trip, t.host, "confirmed", "now()-interval '20 hours'", "now()+interval '1 hour'"],
       "tonight, stored as the local hour": [t.trip, t.host, "confirmed", `${local}+interval '2 hours'`, "NULL"], "their own": [t.trip, t.ben, "active", "NULL", "NULL"],
       over: [t.trip, t.host, "confirmed", "now()-interval '2 days'", "NULL"], cancelled: [t.trip, t.host, "cancelled", "NULL", "NULL"],
       "another trip": [u.trip, u.host, "active", "NULL", "NULL"], "no trip": [null, t.host, "active", "NULL", "NULL"],
     }, ids: string[] = [];
-    for (const [title, [trip, creator, status, starts, ends]] of Object.entries(meetups)) {
+    for (const [title, [trip, creator, status, starts, ends, date = "NULL"]] of Object.entries(meetups)) {
       const id = randomUUID(), option = randomUUID(); ids.push(id);
       exec(`SET session_replication_role='replica';
-        INSERT INTO public.meetups(id,trip_id,creator_id,title,status,starts_at,ends_at) VALUES ('${id}',${trip ? `'${trip}'` : "NULL"},'${creator}','${title}','${status}',${starts},${ends});
+        INSERT INTO public.meetups(id,trip_id,creator_id,title,status,starts_at,ends_at,approximate_date) VALUES ('${id}',${trip ? `'${trip}'` : "NULL"},'${creator}','${title}','${status}',${starts},${ends},${date});
         INSERT INTO public.meetup_time_options(id,meetup_id,proposed_date) VALUES ('${option}','${id}','2030-01-01');
         ${[t.ben, t.cam].map((p) => `INSERT INTO public.meetup_invites(meetup_id,user_id,status) VALUES ('${id}','${p}','going'); INSERT INTO public.meetup_time_votes(option_id,user_id,vote) VALUES ('${option}','${p}','yes');`).join("")}`);
     }
-    const all = `('${ids.join("','")}')`, KEPT = ["another trip", "cancelled", "no trip", "over"];
+    const all = `('${ids.join("','")}')`, KEPT = ["another trip", "cancelled", "no trip", "over", "yesterday, no hour"];
     const on = (who: string) => JSON.parse(scalar(`SELECT jsonb_build_array(
       (SELECT jsonb_agg(m.title ORDER BY m.title COLLATE "C") FROM public.meetup_invites i JOIN public.meetups m ON m.id=i.meetup_id WHERE i.user_id='${who}' AND m.id IN ${all}),
       (SELECT jsonb_agg(m.title ORDER BY m.title COLLATE "C") FROM public.meetup_time_votes v JOIN public.meetup_time_options o ON o.id=v.option_id JOIN public.meetups m ON m.id=o.meetup_id WHERE v.user_id='${who}' AND m.id IN ${all}))`)!);
@@ -259,7 +272,7 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     ok(leave(t));
     assert.notEqual(row(t).joined_at, null);
     invite(t);
-    ok(issue(t.trip, "DECLINE_INVITE", t.ben, { invitation: invitation(t) }));
+    respond(t, "DECLINE_INVITE");
     assert.deepEqual([row(t).status, row(t).joined_at], ["left", null], "the server tells no organizer about it");
   });
 
@@ -292,10 +305,10 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     ok(issue(t.trip, "INVITE_PARTICIPANT", t.host, { user_id: t.ben, departure: { role: was.role, created_at: at, permissions_version: was.permissions_version } }));
   }
   const invitation = (t: Trip): Json => JSON.parse(scalar(`SELECT json_build_object('host','${t.host}','created_at',created_at,'status',status) FROM public.trip_members WHERE ${t.at}`)!);
-  function comeBack(t: Trip) {
-    invite(t);
-    ok(JSON.parse(scalar(`SET ROLE service_role; SELECT public.trip_invitation_response_once(${jsonLiteral(command({ trip_id: t.trip, actor_user_id: t.ben, type: "ACCEPT_INVITE", payload: { invitation: { ...invitation(t), reviewed: true, revision: "c".repeat(64) } } }))},true)`)!));
-  }
+  /** Ben's answer to an invitation he was shown, the way the server sends it. */
+  const respond = (t: Trip, type: "ACCEPT_INVITE" | "DECLINE_INVITE") =>
+    ok(JSON.parse(scalar(`SET ROLE service_role; SELECT public.trip_invitation_response_once(${jsonLiteral(command({ trip_id: t.trip, actor_user_id: t.ben, type, payload: { invitation: { ...invitation(t), reviewed: true, revision: "c".repeat(64) } } }))},true)`)!));
+  function comeBack(t: Trip) { invite(t); respond(t, "ACCEPT_INVITE"); }
 
   it("closes the trip chat with the place, and a reviewed return opens both again", () => {
     protect(true);
@@ -386,6 +399,57 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     await w.root.all(LAYER);
     comeBack(t);
     assert.deepEqual([row(t).status, seat()], ["accepted", "true/false/true"], "the reviewed return still works");
+  });
+
+  it("the right to edit the plan does not come back with an ordinary invitation, and the undo returns it with the old place only", async () => {
+    protect(true);
+    const editor = (t: Trip) => scalar(`SELECT count(*) FROM public.plan_editors WHERE ${t.at}`);
+    const joins = (t: Trip) => { ok(issue(t.trip, "INVITE_PARTICIPANT", t.host, { user_id: t.ben })); ok(issue(t.trip, "ACCEPT_INVITE", t.ben, { invitation: invitation(t) })); };
+    const returned = crew(), [away, back, given, never] = [crew(), crew(), crew(), crew()];
+    exec(`DELETE FROM public.plan_editors WHERE ${never.at}`);
+    // The measure: somebody who left and came back in the ordinary way has no such right until the organizer gives it.
+    ok(leave(returned)); comeBack(returned);
+    assert.equal(editor(returned), "0");
+    for (const t of [away, back, given, never]) ok(leave(t));
+    assert.deepEqual([away, back, given, never].map(editor), ["1", "1", "1", "0"]);
+    await w.root.all(UNDO); await w.root.all(OLDER);
+    assert.deepEqual([away, back, given, never].map(editor), ["0", "0", "0", "0"]);
+    assert.equal(scalar(`SELECT count(*) FROM public.plan_editors WHERE trip_id='${returned.trip}'`), "0");
+    joins(back); joins(given);
+    assert.deepEqual([row(back).status, editor(back)], ["accepted", "0"], "the same as after a return");
+    // The organizer gives it anew. A second run is about other rows and leaves it.
+    exec(`INSERT INTO public.plan_editors(trip_id,user_id) VALUES ('${given.trip}','${given.ben}')`);
+    await w.root.all(OLDER);
+    assert.deepEqual([away, back, given, never].map(editor), ["0", "0", "1", "0"]);
+    await w.root.all(OLDER_UNDO);
+    assert.deepEqual([away, back, given, never].map(editor), ["1", "0", "1", "0"]);
+    assert.equal(row(away).status, "left");
+    await w.root.all(LAYER);
+    comeBack(away);
+    assert.equal(scalar(`SELECT departure->>'plan_editor' FROM public.trip_return_invitations WHERE trip_id='${away.trip}'`), "true", "a return invitation still records what the person had");
+    assert.equal(editor(away), "0");
+  });
+
+  it("neither step waits with a lock another writer needs: whoever holds one finishes, and the step follows", async () => {
+    const t = crew();
+    ok(leave(t));
+    await w.root.all(UNDO);
+    for (const script of [OLDER, OLDER, OLDER_UNDO]) for (const [first, then] of [
+      // The kernel's order, and that of a member inserted directly.
+      ["SELECT 1 FROM public.trips WHERE id=$1 FOR UPDATE", "UPDATE public.trip_members SET updated_at=now() WHERE trip_id=$1 AND role='owner'"],
+      ["UPDATE public.trip_members SET updated_at=now() WHERE trip_id=$1 AND role='owner'", "SELECT 1 FROM public.trips WHERE id=$1 FOR UPDATE"],
+    ] as const) {
+      if (script === OLDER_UNDO && await w.root.one("SELECT to_regclass('public.trip_left_members') IS NULL")) await w.root.all(OLDER);
+      const [writer, step] = [await w.session("owner"), await w.session("owner")];
+      await writer.all("BEGIN"); await writer.all(first, [t.trip]);
+      const done = step.all(script); done.catch(() => {}); // awaited below
+      await new Promise((r) => setTimeout(r, 1500)); // longer than deadlock_timeout: it asked, gave up and asked again
+      await writer.all(then, [t.trip]);
+      await writer.all("COMMIT");
+      await done;
+    }
+    assert.equal(row(t).status, "left");
+    await w.root.all(LAYER);
   });
 
   it("a rollback puts back the exact kernel and fare texts", async () => {

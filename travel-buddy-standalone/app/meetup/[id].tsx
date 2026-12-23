@@ -23,7 +23,7 @@ import {
   cancelMeetup, updateMeetup,
   type MeetupDetail, type TimeOptionVotes, type VoteValue, type RsvpStatus, type TimeBlock,
 } from '../../src/services/meetups';
-import { DatePickerField } from '../../src/components/DateTimePickerField'; import { MeetupInviteMoreCard } from '../../src/components/meetups/MeetupInviteMoreCard.tsx'; import { canManageMeetup } from '../../src/lib/meetupInvites.ts';
+import { DatePickerField } from '../../src/components/DateTimePickerField'; import { MeetupInviteMoreCard } from '../../src/components/meetups/MeetupInviteMoreCard.tsx'; import { canCancelMeetup, canManageMeetup } from '../../src/lib/meetupInvites.ts';
 import { useSession } from '../../src/context/SessionContext';
 import { usePlanPicker } from '../../src/components/PlanPickerController';
 import { RichText } from '../../src/components/RichText';
@@ -331,7 +331,7 @@ export default function MeetupScreen() {
       return {
         ...prev,
         counts:         res.data!.counts,
-        myRsvp:         res.data!.myRsvp ?? prev.myRsvp, canManage: res.data!.canManage,
+        myRsvp:         res.data!.myRsvp ?? prev.myRsvp, canManage: res.data!.canManage, canCancel: res.data!.canCancel,
         timeOptions:    res.data!.timeOptions ?? prev.timeOptions,
         goingAttendees: res.data!.goingAttendees ?? prev.goingAttendees,
         totalGoing:     res.data!.totalGoing ?? prev.totalGoing,
@@ -511,12 +511,12 @@ export default function MeetupScreen() {
               : <Text style={s.editSaveBtnText}>Save</Text>
             }
           </Pressable>
-        ) : canManageMeetup(meetup) && !isCancelled ? (
+        ) : canCancelMeetup(meetup) && !isCancelled ? (
           <View style={{ flexDirection: 'row', gap: space.sm }}>
-            <Pressable style={s.editChip} onPress={() => startEdit()}>
+            {canManageMeetup(meetup) && <Pressable style={s.editChip} onPress={() => startEdit()}>
               <Pencil size={13} color={color.ink} />
               <Text style={s.editChipText}>Edit</Text>
-            </Pressable>
+            </Pressable>}
             <Pressable style={s.cancelChip} onPress={handleCancel} disabled={actioning === 'cancel'}>
               <Text style={s.cancelChipText}>Cancel</Text>
             </Pressable>

@@ -53,7 +53,7 @@ interface Item { id: string; trip_id: string; creator_id: string; title: string;
                  removed_at: string | null; location_is_private?: boolean | null; privacy_scope?: string | null;
                  created_at: string; updated_at: string;
                  approximate_lat?: number; approximate_lng?: number }
-interface Meetup { id: string; title: string; starts_at: string | null; location_name: string | null }
+interface Meetup { id: string; creator_id: string; title: string; starts_at: string | null; location_name: string | null }
 interface Place  { id: string; name: string; category: string; location_name: string | null;
                    approximate_lat?: number; approximate_lng?: number }
 interface Trip   { id: string; owner_id: string; plan_edit_permission?: string;
@@ -84,7 +84,7 @@ function baseState(): State {
     trip_members:    [],
     trip_plan_items: [],
     meetups: [
-      { id: MEETUP_ID, title: "Beach Meetup", starts_at: "2026-07-10T18:00:00Z", location_name: "Mactan Shore" },
+      { id: MEETUP_ID, creator_id: ALICE_ID, title: "Beach Meetup", starts_at: "2026-07-10T18:00:00Z", location_name: "Mactan Shore" },
     ],
     places: [
       { id: PLACE_ID, name: "Anzani Restaurant", category: "dining", location_name: "Banilad, Cebu",

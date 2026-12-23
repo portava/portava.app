@@ -21,10 +21,12 @@ import { runSense } from "../compass/CompassSenseEngine.js";
 import { resolveNeedsAction } from "../domain/telegraph/policies/needsAction.js";
 import { resolveSharedMeetups } from "../services/telegraph/sharedContext.js";
 import { readTelegraphRelationship } from "../services/telegraph/telegraphRelationship.js";
+import { resolveSharedCards } from "../services/telegraph/sharedCardTruth.js";
 import { shareableFor } from "../services/telegraph/shareables.js";
 import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 import meetupsRouter from "../routes/meetups.js";
-import { fetchBriefData } from "../routes/dailyBrief.js";
+import dailyBriefRouter, { fetchBriefData } from "../routes/dailyBrief.js";
+import planRouter from "../routes/plan.js";
 import requestsRouter from "../routes/requests.js";
 import messagingRouter from "../routes/messaging.js";
 import telegraphMemoryRouter from "../routes/telegraphMemory.js";
@@ -79,7 +81,7 @@ function seed(w: World = {}): Record<string, any[]> {
 let harness: RouterHarness;
 before(async () => {
   const all = express.Router();
-  for (const r of [meetupsRouter, requestsRouter, messagingRouter, telegraphMemoryRouter]) all.use(r);
+  for (const r of [meetupsRouter, requestsRouter, messagingRouter, telegraphMemoryRouter, dailyBriefRouter, planRouter]) all.use(r);
   harness = await startRouter(all);
 });
 after(async () => {
@@ -371,5 +373,239 @@ describe("the roster read", () => {
   it("no client is unreadable, not empty", async () => {
     assert.equal((await readMeetupTripPeople(null, ["t0"])).readable, false);
     assert.equal((await readMeetupTripPeople(null, [null])).readable, true);
+  });
+  it("a creator nobody read has not left: the organizer does not manage on that answer", async () => {
+    const c = makeFakeClient(many(1, 3).seed);
+    const m = { creator_id: "p1", trip_id: "t0" };
+    assert.equal((await readMeetupTripPeople(c, ["t0"], ["org"])).manages(m, "org"), false);
+    assert.equal((await readMeetupTripPeople(c, ["t0"], ["org", "p1"])).manages(m, "p1"), true);
+    assert.equal((await readMeetupTripPeople(c, ["t0"], ["org", "p0"])).manages({ ...m, creator_id: "p0" }, "org"), true);
+  });
+});
+
+const uninvite = (c: FakeClient, who: string) => { c._store.meetup_invites = c._store.meetup_invites.filter((i) => !(i.user_id === who && i.meetup_id === MEET)); return c; };
+const writes = (c: FakeClient) => c._observed.updates.length + c._observed.inserts.length + c._observed.upserts.length;
+const cardOpen = async (c: FakeClient, who: string) => (await shareableFor(sc(c), "MEETUP", MEET)!.getCurrentState(who)).available;
+const listed = async (who: string, query = "") => (await http(who, "GET", `/me/meetups${query}`)).body.meetups.map((m: any) => m.id);
+
+describe("an organizer nobody invited (CB76)", () => {
+  for (const visibility of ["invitees", "trip"]) {
+    it(`creator gone, '${visibility}': opens it, finds it in the list and in the chat, answers and votes`, async () => {
+      const c = uninvite(use({ creator: "left", meet: { visibility } }), ORG);
+      const seen = await http(ORG, "GET", `/meetups/${MEET}`);
+      assert.equal(seen.status, 200, JSON.stringify(seen.body));
+      assert.deepEqual([seen.body.canManage, seen.body.canCancel, seen.body.isCreator, seen.body.myRsvp], [true, true, false, null]);
+      const mine = (await http(ORG, "GET", "/me/meetups")).body.meetups;
+      assert.deepEqual(mine.map((m: any) => [m.id, m.canManage, m.myRsvp, m.counts.going]), [[MEET, true, null, 2]]);
+      assert.equal(await cardOpen(c, ORG), true);
+      const rsvp = await http(ORG, "POST", `/meetups/${MEET}/rsvp`, { status: "going" });
+      assert.deepEqual([rsvp.status, rsvp.body.counts], [200, { going: 3, maybe: 0, declined: 0, pending: 0 }]);
+      const vote = await http(ORG, "POST", `/meetups/${MEET}/time-options/${OPTION}/vote`, { vote: "no" });
+      assert.deepEqual([vote.status, vote.body.votes], [200, { yes: 1, maybe: 0, no: 1, myVote: "no" }]);
+      assert.deepEqual((await http(ORG, "GET", "/me/meetups")).body.meetups.map((m: any) => [m.id, m.myRsvp]), [[MEET, "going"]], "listed once");
+      assert.equal(await cardOpen(c, OUT), false);
+    });
+  }
+
+  it("while the creator is on the trip, an 'invitees' meetup stays closed to them in all three places", async () => {
+    const c = uninvite(use(), ORG);
+    await assertLikeUnknown(ORG, "GET", (id) => `/meetups/${id}`);
+    await assertLikeUnknown(ORG, "POST", (id) => `/meetups/${id}/rsvp`, { status: "going" });
+    assert.deepEqual(await listed(ORG), []);
+    assert.equal(await cardOpen(c, ORG), false);
+    assert.equal(c._observed.upserts.length, 0);
+  });
+
+  it("while the creator is on the trip, a 'trip' meetup is open to them as to the crew, and is not theirs to manage", async () => {
+    const c = uninvite(use({ meet: { visibility: "trip" } }), ORG);
+    const seen = await http(ORG, "GET", `/meetups/${MEET}`);
+    assert.deepEqual([seen.status, seen.body.canManage, seen.body.canCancel], [200, false, false]);
+    assert.equal(await cardOpen(c, ORG), true);
+    assert.deepEqual(await listed(ORG), [], "the list holds what one created, was invited to or manages");
+  });
+
+  it("the list keeps its order and filters, and costs one more read for someone who organizes no trip", async () => {
+    const world = (extra: Record<string, unknown> = {}, opts?: FakeDbOptions) => {
+      const c = uninvite(use({ creator: "left", meet: { created_at: iso(-20), ...extra } }, opts), ORG);
+      c._store.meetups.push(meetup("c0000000-0000-4000-8000-000000000001", null, { creator_id: ORG, created_at: iso(-10) }), meetup("c0000000-0000-4000-8000-000000000002", null, { creator_id: ORG, created_at: iso(-30) }));
+      return c;
+    };
+    const [NEW, OLD] = ["c0000000-0000-4000-8000-000000000001", "c0000000-0000-4000-8000-000000000002"];
+    world();
+    assert.deepEqual(await listed(ORG), [NEW, MEET, OLD]);
+    world({ status: "cancelled" });
+    assert.deepEqual(await listed(ORG), [NEW, OLD]);
+    assert.deepEqual(await listed(ORG, "?filter=past"), [MEET]);
+    assert.deepEqual(await listed(ORG, "?filter=all"), [NEW, MEET, OLD]);
+    const c = world({}, { errors: { trips: DOWN } });
+    assert.equal((await http(ORG, "GET", "/me/meetups")).status, 503);
+    assert.equal(writes(c), 0);
+    const ben = use();
+    await http(BEN, "GET", "/me/meetups");
+    assert.deepEqual(ben._observed.selects.map((x) => x.table).filter((t) => t !== "profiles" && t !== "user_account_states").sort(),
+      ["meetup_invites", "meetup_invites", "meetups", "trip_members", "trips", "trips"]);
+  });
+});
+
+describe("a trip's meetup is for people on that trip, whatever its visibility says (CB77)", () => {
+  /** OUT and BEN are both a friend and in the circle of the creator; only BEN is on the trip. */
+  const world = (visibility: string, w: World = {}) => {
+    const c = uninvite(use({ ...w, meet: { visibility, circle_owner_id: visibility === "circle" ? CAM : null, ...w.meet } }), BEN);
+    c._store.user_friendships = [{ user_a: CAM, user_b: OUT }, { user_a: BEN, user_b: CAM }];
+    c._store.circle_memberships = [OUT, BEN].map((other_id) => ({ user_id: CAM, other_id }));
+    return c;
+  };
+  for (const visibility of ["friends", "circle"]) {
+    it(`'${visibility}': someone off the trip reads, answers and votes nowhere; someone on it does, and is counted`, async () => {
+      const c = world(visibility);
+      await assertLikeUnknown(OUT, "GET", (id) => `/meetups/${id}`);
+      await assertLikeUnknown(OUT, "POST", (id) => `/meetups/${id}/rsvp`, { status: "going" });
+      await assertLikeUnknown(OUT, "POST", (id) => `/meetups/${id}/time-options/${OPTION}/vote`, { vote: "yes" });
+      assert.equal(c._observed.upserts.length, 0);
+      assert.equal(await cardOpen(c, OUT), false);
+      assert.equal((await http(BEN, "GET", `/meetups/${MEET}`)).status, 200);
+      assert.equal(await cardOpen(c, BEN), true);
+      assert.equal((await http(BEN, "POST", `/meetups/${MEET}/rsvp`, { status: "maybe" })).body.counts.maybe, 1);
+    });
+    it(`'${visibility}' without a trip still opens for them`, async () => {
+      const c = world(visibility, { meet: { trip_id: null } });
+      assert.equal((await http(OUT, "GET", `/meetups/${MEET}`)).status, 200);
+      assert.equal(await cardOpen(c, OUT), true);
+      const table = visibility === "friends" ? "user_friendships" : "circle_memberships";
+      const down = makeFakeClient(c._store, { errors: { [table]: DOWN } });
+      assert.equal((await shareableFor(sc(down), "MEETUP", MEET)!.getCurrentState(OUT) as any).reason, "unknown");
+    });
+  }
+
+  it("a card in a chat is open to exactly the people the meetup is open to", async () => {
+    for (const visibility of ["invitees", "trip", "friends", "circle"]) for (const creator of ["accepted", "left", "removed"]) for (const trip_id of [TRIP, null]) {
+      const c = uninvite(world(visibility, { creator, meet: { trip_id } }), ORG);
+      for (const who of EVERYONE) {
+        const got = (await http(who, "GET", `/meetups/${MEET}`)).status;
+        assert.equal(await cardOpen(c, who), got === 200, `${visibility}, creator ${creator}, trip ${trip_id}: ${who} got ${got}`);
+      }
+    }
+  });
+
+  it("a page of cards folds its reads, whichever door opens each of them", async () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `d0000000-0000-4000-8000-0000000000${String(i + 10)}`);
+    const trips = ids.map((_, i) => `e0000000-0000-4000-8000-0000000000${String(i + 10)}`);
+    const kinds = ["invitees", "trip", "friends", "circle"];
+    const c = makeFakeClient({
+      trips: trips.map((id) => ({ id, owner_id: ORG })),
+      trip_members: trips.map((trip_id, i) => ({ ...member(CAM, i < 8 ? "left" : "accepted"), trip_id })),
+      meetups: ids.map((id, i) => meetup(id, trips[i]!, { visibility: kinds[i % 4], circle_owner_id: CAM })),
+      meetup_invites: [], user_friendships: [], circle_memberships: [], blocks: [],
+    });
+    const page = async (viewer: string) => {
+      const stats = { issued: 0, coalesced: 0 };
+      const cards = ids.map((meetupId, i) => ({ row: { id: `m${i}`, thread_id: THREAD, sender_id: CAM, msg_type: "system", subtype: "meetup", body: JSON.stringify({ type: "meetup_card", meetupId, title: "t" }) } }));
+      const truth = await resolveSharedCards(sc(c), viewer, cards as never, undefined, stats as never);
+      return { open: ids.map((_, i) => truth.get(`m${i}`)!.state === "live"), issued: stats.issued };
+    };
+    const organizer = await page(ORG);
+    assert.deepEqual(organizer.open, ids.map((_, i) => i < 8 || kinds[i % 4] === "trip"));
+    assert.ok(organizer.issued <= 12, `${organizer.issued} reads for ${ids.length} cards`);
+    const outsider = await page(OUT);
+    assert.ok(outsider.open.every((x) => !x));
+    assert.ok(outsider.issued <= 3, `${outsider.issued} reads for ${ids.length} cards`);
+  });
+});
+
+describe("a creator who keeps only the record of the trip", () => {
+  const world = () => { const c = use({ creator: "accepted" }); c._store.trip_members[0].permissions = { access: "retained_record_only" }; return uninvite(c, ORG); };
+  it("may still open and cancel their meetup, and is told why nothing else is possible", async () => {
+    const c = world();
+    const seen = (await http(CAM, "GET", `/meetups/${MEET}`)).body;
+    assert.deepEqual([seen.isCreator, seen.canManage, seen.canCancel], [true, false, true]);
+    for (const [method, path, body] of MANAGE) if (method !== "DELETE") {
+      const r = await http(CAM, method, path(MEET), body);
+      assert.deepEqual([r.status, r.body.error], [403, "trip_record_read_only"], path(MEET));
+    }
+    assert.equal(writes(c), 0);
+    assert.equal((await http(CAM, "DELETE", `/meetups/${MEET}`)).status, 200);
+    assert.equal(c._store.meetups[0].status, "cancelled");
+  });
+  it("the organizer manages it meanwhile; the crew does not, and nobody else may cancel it", async () => {
+    const c = world();
+    assert.deepEqual(await listed(ORG), [MEET]);
+    assert.equal(await cardOpen(c, ORG), true);
+    for (const [method, path, body] of MANAGE) assert.equal((await http(BEN, method, path(MEET), body)).status, 403, `${method} by the crew`);
+    for (const [method, path, body] of MANAGE) { world(); assert.ok((await http(ORG, method, path(MEET), body)).status < 300, `${method} by the organizer`); }
+  });
+});
+
+describe("a read that failed is never told as 'none'", () => {
+  it("an answer or a vote whose counts cannot be read is not stored, and says so", async () => {
+    const c = use({ meet: { visibility: "trip" } }, { errors: { meetup_invites: { ...DOWN, ops: ["select"] }, meetup_time_votes: { ...DOWN, ops: ["select"] } } });
+    for (const [path, body] of [["rsvp", { status: "going" }], [`time-options/${OPTION}/vote`, { vote: "yes" }]] as const) {
+      const r = await http(BEN, "POST", `/meetups/${MEET}/${path}`, body);
+      assert.deepEqual([r.status, r.body.message], [503, "We could not save your answer right now. Please try again shortly."], path);
+    }
+    assert.equal(writes(c), 0);
+  });
+  it("a changed answer is counted once, as the new one", async () => {
+    use({ meet: { visibility: "trip" } });
+    assert.deepEqual((await http(BEN, "POST", `/meetups/${MEET}/rsvp`, { status: "declined" })).body.counts, { going: 2, maybe: 0, declined: 1, pending: 0 });
+    assert.deepEqual((await http(BEN, "POST", `/meetups/${MEET}/time-options/${OPTION}/vote`, { vote: "no" })).body.votes, { yes: 0, maybe: 0, no: 1, myVote: "no" });
+  });
+  it("proposed times that cannot be read are 503, not an empty poll, an unknown time or room for a sixth", async () => {
+    const c = use({}, { errors: { meetup_time_options: DOWN } });
+    assert.equal((await http(CAM, "GET", `/meetups/${MEET}`)).status, 503);
+    assert.equal((await http(CAM, "POST", `/meetups/${MEET}/time-options/${OPTION}/vote`, { vote: "yes" })).status, 503);
+    assert.equal((await http(CAM, "POST", `/meetups/${MEET}/confirm-time`, { optionId: OPTION })).status, 503);
+    assert.equal((await http(CAM, "POST", `/meetups/${MEET}/time-options`, { proposedDate: "2026-10-21" })).status, 503);
+    assert.equal(writes(c), 0);
+  });
+  it("adding a meetup that cannot be read to the plan is 'try again', not 'not found'", async () => {
+    const c = use({}, { errors: { meetups: DOWN } });
+    assert.equal((await http(BEN, "POST", `/meetups/${MEET}/add-to-trip-plan`, { tripId: TRIP })).status, 503);
+    assert.equal(writes(c), 0);
+    use();
+    assert.equal((await http(BEN, "POST", `/meetups/${NOWHERE}/add-to-trip-plan`, { tripId: TRIP })).status, 404);
+  });
+  it("only somebody who may open a meetup can copy its title and place into a plan", async () => {
+    const add = async (user: string, meet: string, w: World = {}, opts?: FakeDbOptions) => {
+      const c = use(w, opts), { status } = await http(user, "POST", `/meetups/${meet}/add-to-trip-plan`, { tripId: TRIP });
+      return [status, (c._store.trip_plan_items ?? []).filter((i) => ["Crew dinner", "Coffee"].includes(i.title)).length];
+    };
+    assert.deepEqual(await add(ORG, PLAIN), [404, 0], "a meetup without a trip, of other people");
+    assert.deepEqual(await add(CAM, PLAIN), [201, 1], "control: one's own");
+    const uninvited = async (w: World, opts?: FakeDbOptions) => {
+      const c = use(w, opts); c._store.meetup_invites = [];
+      return (await http(ORG, "POST", `/meetups/${MEET}/add-to-trip-plan`, { tripId: TRIP })).status;
+    };
+    assert.equal(await uninvited({}), 404);
+    assert.equal(await uninvited({ creator: "left" }), 201, "the organizer took it over");
+    assert.equal(await uninvited({ meet: { visibility: "trip" } }), 201);
+    assert.equal(await uninvited({}, { errors: { meetup_invites: DOWN } }), 503);
+  });
+  it("the daily brief names only the meetups its reader may open", async () => {
+    const titles = async (reader: string | null, w: World = {}) => {
+      const c = use(w); c._store.meetup_invites = c._store.meetup_invites!.filter((i) => i.user_id !== ORG);
+      return (await fetchBriefData(c, TRIP, reader)).meetups.map((m: any) => m.title);
+    };
+    assert.deepEqual(await titles(ORG), []);
+    assert.deepEqual(await titles(null), []);
+    assert.deepEqual(await titles(BEN), ["Crew dinner"]);
+    assert.deepEqual(await titles(ORG, { creator: "left" }), ["Crew dinner"]);
+    for (const reader of [ORG, null]) assert.deepEqual(await titles(reader, { meet: { visibility: "trip" } }), ["Crew dinner"]);
+    assert.deepEqual(Object.keys((await fetchBriefData(use(), TRIP, BEN)).meetups[0]).filter((k) => /creator|visibility|circle/.test(k)), []);
+  });
+  it("the daily brief refuses instead of saying there are no meetups, and stores nothing", async () => {
+    await assert.rejects(fetchBriefData(use({}, { errors: { meetups: DOWN } }), TRIP, BEN), { status: 503, code: "degraded_unavailable" });
+    const soon = { meet: { status: "confirmed", starts_at: iso(3) } };
+    const brief = async (opts?: FakeDbOptions, meetups = true) => { const c = use(soon, opts); if (!meetups) c._store.meetups = []; const r = await http(BEN, "POST", `/trips/${TRIP}/daily-brief/refresh`, { date: iso(0).slice(0, 10) }); return { r, stored: (c._store.daily_briefs ?? []).length }; };
+    const ok = await brief();
+    assert.equal(ok.r.status, 200, JSON.stringify(ok.r.body));
+    assert.match(JSON.stringify(ok.r.body.brief), /Crew dinner/);
+    for (const table of ["meetups", "meetup_invites"]) {
+      const down = await brief({ errors: { [table]: DOWN } });
+      assert.deepEqual([down.r.status, down.stored], [503, 0], table);
+    }
+    // The next 24 hours are read apart: only their read of the meetups, then only their read of the invites.
+    assert.equal((await brief({ errors: { meetups: { ...DOWN, afterOps: 1 } } })).r.status, 503);
+    assert.equal((await brief({}, false)).r.status, 200);
+    assert.equal((await brief({ errors: { meetup_invites: DOWN } }, false)).r.status, 503);
   });
 });

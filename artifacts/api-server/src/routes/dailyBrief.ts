@@ -31,7 +31,7 @@ import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger.js";
 
 const briefLogger = rootLogger.child({ route: "dailyBrief" });
-import { requireUser, sendError, isAcceptedTripMember, TripAccessUnavailableError } from "../lib/http.js"; import { readMeetupTripPeople } from "../lib/meetupTripAccess.js";
+import { requireUser, sendError, isAcceptedTripMember, TripAccessUnavailableError } from "../lib/http.js"; import { meetupEntry, readMeetupTripPeople } from "../lib/meetupTripAccess.js";
 import { resolveContext } from "../lib/privacyResolver.js";
 import {
   buildDailyBrief,
@@ -359,16 +359,16 @@ async function fetchUpcomingMeetups24h(
 ): Promise<UpcomingMeetup24h[]> {
   const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1_000);
 
-  const { data: rsvpRows } = await client
+  const { data: rsvpRows, error: rsvpErr } = await client
     .from("meetup_invites")
     .select("meetup_id")
     .eq("user_id", userId)
-    .in("status", ["going", "maybe"]);
+    .in("status", ["going", "maybe"]); if (rsvpErr) throw meetupsUnreadable(rsvpErr);
 
   const rsvpMeetupIds = (rsvpRows ?? []).map((r: any) => r.meetup_id as string);
   if (rsvpMeetupIds.length === 0) return [];
 
-  const { data: meetupRows } = await client
+  const { data: meetupRows, error: meetupsErr } = await client
     .from("meetups")
     .select("id,title,starts_at,location_name")
     .eq("trip_id", tripId)
@@ -376,7 +376,7 @@ async function fetchUpcomingMeetups24h(
     .eq("status", "confirmed")
     .gte("starts_at", now.toISOString())
     .lte("starts_at", in24h.toISOString())
-    .order("starts_at", { ascending: true });
+    .order("starts_at", { ascending: true }); if (meetupsErr) throw meetupsUnreadable(meetupsErr);
 
   return (meetupRows ?? []).map((m: any) => ({
     id: m.id as string,
@@ -661,12 +661,12 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
       .is("removed_at", null),
     client
       .from("meetups")
-      .select("id,title,starts_at,status")
+      .select("id,title,starts_at,status,trip_id,creator_id,visibility,circle_owner_id")
       .eq("trip_id", tripId)
-      .then((r: any) => r, () => ({ data: [] })),
+      .then((r: any) => r, (error: unknown) => ({ data: null, error: error ?? "rejected" })),
   ]);
-
-  const meetups = meetupsResult.data ?? [];
+  if (meetupsResult.error) throw meetupsUnreadable(meetupsResult.error); // the brief is kept for the day: "no meetups" must be a finding
+  const meetups = await meetupsOpenTo(client, tripId, viewerId, meetupsResult.data ?? []);
 
   // Derive per-meetup attendee counts from meetup_invites (status "going", people still on the trip) —
   // the meetups table has no attendee_count column.
@@ -1105,4 +1105,17 @@ async function applyDismissals(client: any, userId: string, date: string, brief:
     briefLogger.warn({ err }, "dismissal read threw; brief served without its dismissals applied");
     return { ...brief, dismissalsApplied: false };
   }
+}
+
+/** The trip's meetups this person may open (lib/meetupTripAccess.ts), as the brief shows them. Without a viewer: those open to the whole trip. */
+async function meetupsOpenTo(client: any, tripId: string, viewerId: string | null | undefined, rows: any[]): Promise<any[]> {
+  const people = viewerId && rows.length > 0 ? await readMeetupTripPeople(client, [tripId], [viewerId, ...rows.map((m) => m.creator_id)]) : null;
+  const entries = await Promise.all(rows.map((m) => people ? meetupEntry(client, m, viewerId!, people) : m.visibility === "trip" ? "open" : "closed"));
+  if (entries.includes("unread")) throw meetupsUnreadable("who may open them is unreadable");
+  return rows.filter((_, i) => entries[i] === "open").map(({ trip_id: _t, creator_id: _c, visibility: _v, circle_owner_id: _o, ...shown }) => shown);
+}
+
+/** Answered as 503 "try again" by the global error handler, like the attendance read in fetchBriefData. */
+function meetupsUnreadable(error: any): Error {
+  return new TripAccessUnavailableError("trips", `the trip's meetups could not be read: ${String(error?.message ?? error)}`);
 }
