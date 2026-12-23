@@ -20,7 +20,7 @@ const recipientChanged = { ok: false, error: 'recipient_changed' } as const;
 /** The server lets a share last four hours, so an older request cannot concern an open one. */
 const KEPT_FOR_MS = 5 * 60 * 60 * 1000;
 
-/** One slot per account, for the one open Safe Return session: sign-out and the end of the session can find it. */
+/** One slot per account, for the one open Safe Return session, so that it can be found without knowing the contact. */
 const slot = (ownerId: string) => `safeReturn.start.${ownerId}`;
 
 // Every read and write of the slot in turn, so two contacts cannot overwrite each other.
@@ -67,7 +67,13 @@ function drop(ownerId: string, sessionId: string, contactId: string): Promise<vo
   }).catch(() => {});
 }
 
-/** At sign-out, and when a session is over. Without a session ID everything of this account goes. */
+/**
+ * At sign-out in the app, without a session ID: everything of this account goes. And when this phone
+ * confirms the return, the arrival on the Safe Return card or a cancellation, for that session only.
+ * A session that ends elsewhere, also by the layover's own airport check-in, clears nothing. What it
+ * leaves is never used for another session.
+ * A failed delete is not reported or repeated.
+ */
 export function forgetShareStarts(ownerId: string, sessionId?: string): Promise<void> {
   return inOrder(async () => {
     if (sessionId !== undefined) {
@@ -95,7 +101,9 @@ export async function submitReviewedShare(sessionId: string, review: Review, con
   pending.add(key);
 
   const prepare = () => inOrder(async () => {
-    const starts = await readStarts(ownerId, sessionId);
+    const starts = await readStarts(ownerId, sessionId).catch(() => undefined);
+    // An earlier request may be stored there, and its share may be running.
+    if (starts === undefined) return unknown;
     if (!starts) return shareChanged;
     const { [recipientContactId]: known, ...others } = starts;
     if (known?.terms === termsOf(known?.requestId ?? '')) return { requestId: known.requestId, recoverOnly: true };

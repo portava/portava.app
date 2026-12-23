@@ -13,13 +13,15 @@
  * reply is bound to the account that asked for it.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import {
   cancelSession, readTimerRecovery, resumePendingTimer,
   type SafeReturnSession, type SessionContact, type TimerRecoveryRead,
 } from '../../services/safeReturn.ts';
-import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { forgetShareStarts } from '../../services/safeReturnShareReceipt.ts';
+import { showAlert } from '../../lib/showAlert.ts';
 
 interface Props {
   session: SafeReturnSession;
@@ -37,7 +39,8 @@ type Review = { session: SafeReturnSession; contacts: SessionContact[] | null };
 const timeLabel = (iso: string) => new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
 export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirmArrival, linkedCard }: Props) {
-  const [owner] = useState(captureMessagingOwnerRequest);
+  // As in the setup sheet: a failed token refresh makes Discovery anonymous, not the person.
+  const [owner] = useState(() => captureMessagingOwnerRequest() ?? captureMessagingLogin());
   const mounted = useRef(true);
   React.useLayoutEffect(() => {
     mounted.current = true;
@@ -109,8 +112,13 @@ export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirm
     }
   }
 
+  // A dialog, because the question can outlive this review.
+  const tellNotCancelled = () => showAlert('Timer not cancelled',
+    'We could not check your sign-in, so nothing was sent. Open Safe Return again to check this timer.');
+
   async function cancelConfirmed() {
-    if (!context || !isCurrent() || busyRef.current || checking) return;
+    if (busyRef.current || checking) return;
+    if (!context || !isCurrent()) { tellNotCancelled(); return; }
     busyRef.current = true; setBusy(true); setNotice(null);
     ++attempt.current;
     const result = await cancelSession(review.session.id, context, 'pending');
@@ -130,7 +138,8 @@ export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirm
 
   function cancel() {
     if (busyRef.current) return;
-    Alert.alert('Cancel this timer?', 'It has not started. No one will be alerted and it will be closed.', [
+    if (!isCurrent()) { tellNotCancelled(); return; }
+    showAlert('Cancel this timer?', 'It has not started. No one will be alerted and it will be closed.', [
       { text: 'Keep it', style: 'cancel' },
       { text: 'Cancel timer', style: 'destructive', onPress: () => { void cancelConfirmed(); } },
     ]);
@@ -140,9 +149,11 @@ export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirm
     if (!onConfirmArrival || busyRef.current) return;
     busyRef.current = true; setBusy(true);
     const result = await onConfirmArrival().catch(() => ({ ok: false }));
+    // The arrival may already have closed this review.
+    if (result.ok && owner) void forgetShareStarts(owner.ownerId, session.id);
     if (!isCurrent()) return;
     busyRef.current = false; setBusy(false);
-    if (!result.ok) Alert.alert('Error', 'Could not confirm. Please try again.');
+    if (!result.ok) showAlert('Error', 'Could not confirm. Please try again.');
   }
 
   const s = review.session;

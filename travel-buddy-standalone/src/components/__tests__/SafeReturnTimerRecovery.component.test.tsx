@@ -13,7 +13,7 @@ import { Alert } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeReturnSetupSheet } from '../safeReturn/SafeReturnSetupSheet.tsx';
 import { ActiveSafeReturnCard } from '../safeReturn/ActiveSafeReturnCard.tsx';
-import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { openDiscoveryLease, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 
 jest.mock('react-native', () => {
@@ -24,6 +24,12 @@ jest.mock('react-native', () => {
   return new Proxy(actual, { get: (target: object, prop: string, receiver: unknown) => prop === 'Modal' ? MockModal : Reflect.get(target, prop, receiver) });
 });
 jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+// NOTE: intentionally exhaustive — the phone's key store, held in memory.
+jest.mock('../../lib/secureStore.ts', () => ({
+  getSecure: async (key: string) => mockStored.get(key) ?? null,
+  setSecure: async (key: string, value: string) => { mockStored.set(key, value); },
+  deleteSecure: async (key: string) => { mockStored.delete(key); },
+}));
 jest.mock('../../services/apiToken.ts', () => ({ ...jest.requireActual('../../services/apiToken.ts'), freshToken: async () => mockToken }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, left: 0, bottom: 0, right: 0 }),
@@ -35,6 +41,7 @@ jest.mock('expo-router', () => ({
 }));
 
 let mockToken = '';
+const mockStored = new Map<string, string>();
 type Row = { id: string; user: string; status: string; timerStartAt: string | null; timerEndAt: string | null; events: string[] };
 let rows: Row[] = [];
 let seq = 0;
@@ -94,6 +101,7 @@ function signIn(id: string) {
 }
 beforeEach(() => {
   rows = []; seq = 0; offline = false; lose.length = held.length = requests.length = 0;
+  mockStored.clear();
   signIn('traveler');
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://safe.test';
@@ -371,4 +379,84 @@ test('a saved timer with an unlinked contact can be cancelled but cannot promise
   expect(screen.getByRole('button', {name: 'Start monitoring', disabled: true})).toBeTruthy();
   expect(screen.getByRole('button', {name: 'Cancel this timer', disabled: false})).toBeTruthy();
   expect(requests.some(r => r.path.endsWith('/start'))).toBe(false);
+});
+
+test('a pending timer is reviewed, started and cancelled while a failed token refresh has made Discovery anonymous', async () => {
+  const timer = newTimer('traveler');
+  openDiscoveryLease(null);
+  const onStarted = jest.fn();
+  const view = await render(sheet(onStarted));
+  await reviewReady();
+  expect(screen.queryByText(/Sign in again/)).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Start monitoring'));
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith(timer.id));
+  expect(posts('/start')).toBe(1);
+  await view.unmount();
+
+  timer.status = 'pending';
+  await render(sheet());
+  await reviewReady();
+  await fireEvent.press(screen.getByLabelText('Cancel this timer'));
+  await pressAlert('Cancel this timer?', 'Cancel timer');
+  await screen.findByText('Start Safe Return');
+  expect(posts('/cancel')).toBe(1);
+  expect(timer.status).toBe('cancelled');
+});
+
+test('after a sign-out a pending timer is neither read, started nor cancelled, and the person is told', async () => {
+  const timer = newTimer('traveler');
+  openDiscoveryLease(null);
+  disposeObservedOwnerSession();
+  await render(<ActiveSafeReturnCard session={publicRow(timer) as never} />);
+  await screen.findByText('Sign in again to review this timer.');
+  expect(screen.getByLabelText('Start monitoring').props.accessibilityState.disabled).toBe(true);
+  await fireEvent.press(screen.getByLabelText('Cancel this timer'));
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
+  expect(Alert.alert).toHaveBeenCalledWith('Timer not cancelled', expect.stringMatching(/sign-in/));
+  expect(requests).toEqual([]);
+});
+
+test('a sign-out while the cancel question is open is told, and nothing is sent', async () => {
+  const timer = newTimer('traveler');
+  await render(<ActiveSafeReturnCard session={publicRow(timer) as never} />);
+  await reviewReady();
+  await fireEvent.press(screen.getByLabelText('Cancel this timer'));
+  await act(async () => { disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); });
+  await pressAlert('Cancel this timer?', 'Cancel timer');
+  expect(Alert.alert).toHaveBeenLastCalledWith('Timer not cancelled', expect.stringMatching(/sign-in/));
+  expect(posts('/cancel')).toBe(0);
+  expect(timer.status).toBe('pending');
+});
+
+describe('a layover arrival', () => {
+  const slot = 'safeReturn.start.traveler';
+  /** An unconfirmed share start of this timer, as the phone keeps it. */
+  const keepStart = (sessionId: string) => mockStored.set(slot, JSON.stringify({ sessionId,
+    starts: { contact: { requestId: '00000000-0000-4000-8000-000000000001', terms: 'digest', at: Date.now() } } }));
+
+  test.each(['active', 'pending'])('of a timer (%s) clears its saved share start, although the layover closes the card first', async status => {
+    const timer = newTimer('traveler');
+    timer.status = status;
+    keepStart(timer.id);
+    let closeCard!: () => Promise<void>;
+    const arrive = jest.fn(async () => { await closeCard(); return { ok: true }; });
+    const view = await render(<ActiveSafeReturnCard session={publicRow(timer) as never} deadlineLocked onConfirmArrival={arrive} />);
+    closeCard = async () => { await view.rerender(<></>); };
+    if (status === 'pending') await reviewReady();
+    await fireEvent.press(screen.getByLabelText("I'm back at the airport"));
+    await waitFor(() => expect(mockStored.size).toBe(0));
+    expect(arrive).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['refused', 'of another timer'])('%s keeps the saved share start', async why => {
+    const timer = newTimer('traveler');
+    timer.status = 'active';
+    keepStart(why === 'refused' ? timer.id : 'timer-other');
+    const arrive = jest.fn(async () => ({ ok: why !== 'refused' }));
+    await render(<ActiveSafeReturnCard session={publicRow(timer) as never} deadlineLocked onConfirmArrival={arrive} />);
+    await fireEvent.press(screen.getByLabelText("I'm back at the airport"));
+    await waitFor(() => expect(arrive).toHaveBeenCalledTimes(1));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(mockStored.has(slot)).toBe(true);
+  });
 });

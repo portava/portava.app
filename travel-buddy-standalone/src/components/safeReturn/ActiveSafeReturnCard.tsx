@@ -33,6 +33,7 @@ import {
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { forgetShareStarts } from '../../services/safeReturnShareReceipt.ts';
 import { SessionShares } from './LiveShareStatusCard.tsx';
 import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx'; import { liveShareNoticeCopy, LIVE_SHARE_NOT_STARTED } from '../../lib/liveShareRecipient.ts';
 import { SafeReturnPendingReview } from './SafeReturnPendingReview.tsx';
@@ -165,6 +166,8 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
     try {
       if (action === 'safe') {
         const r = await (onConfirmArrival ? onConfirmArrival() : confirmSafe(session.id, {owner, isCurrent})).catch(() => ({ok:false}));
+        // confirmSafe does this itself. An arrival may already have closed this card.
+        if (r.ok && onConfirmArrival) void forgetShareStarts(owner.ownerId, session.id);
         if (!isCurrent()) return;
         if (r.ok) {
           setExpanded(false);

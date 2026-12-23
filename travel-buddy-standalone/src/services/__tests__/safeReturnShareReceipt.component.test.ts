@@ -163,10 +163,17 @@ it('while an earlier request is unresolved, a retry that was not sent says so, a
     () => send.mockRejectedValueOnce(new RequestNotSentError('offline')),
     () => send.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({}) })]) {
     lost();
-    expect((await run()).ok).toBe(false);
+    expect(await run()).toEqual({ ok: false, error: 'start_unconfirmed' });
   }
   send.mockImplementationOnce(async () => answer(payload(0).requestId, true, true));
   expect(await run()).toMatchObject({ ok: true, replayed: true });
+});
+
+it('a storage that cannot be read may hold an earlier request, so nothing is told as not started', async () => {
+  jest.mocked(getSecure).mockRejectedValueOnce(new Error('locked'));
+  expect(await run()).toEqual({ ok: false, error: 'start_unconfirmed' });
+  expect(send).not.toHaveBeenCalled();
+  expect(setSecure).not.toHaveBeenCalled();
 });
 
 it('a delete that fails does not take back a confirmed start', async () => {
