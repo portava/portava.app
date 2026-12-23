@@ -42,8 +42,9 @@
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { writeFileSync, rmSync, existsSync } from "node:fs";
+import { fork, spawnSync } from "node:child_process";
+import { writeFileSync, rmSync, existsSync, mkdtempSync, mkdirSync, copyFileSync, readFileSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acquireTreeLock } from "./helpers/treeMutationLock.js";
@@ -154,5 +155,100 @@ describe("check:guard-coverage — reachability is judged on code", () => {
     assert.equal(existsSync(PROBE), false);
     assert.equal(r.reach, baseline);
     assert.equal(r.code, 0);
+  });
+});
+
+/**
+ * The database suites marked pinnedTestEnv rest on the loopback pin in
+ * scripts/local-db/run-tests.sh. The checker finds its files from its own
+ * location, so a copy of it beside a changed runner judges the real sources.
+ */
+describe("check:guard-coverage — the database runner must pin every test command", () => {
+  const RUNNER = join("scripts", "local-db", "run-tests.sh");
+  const real = readFileSync(join(API_ROOT, RUNNER), "utf8");
+  function judge(runner: string) {
+    const root = mkdtempSync(join(tmpdir(), "guard-coverage-"));
+    try {
+      const api = join(root, "artifacts", "api-server");
+      mkdirSync(join(api, "scripts", "local-db"), { recursive: true });
+      symlinkSync(resolve(API_ROOT, "..", "..", ".github"), join(root, ".github"));
+      for (const name of ["src", "package.json"]) symlinkSync(join(API_ROOT, name), join(api, name));
+      copyFileSync(CHECKER, join(api, "scripts", "check-guard-coverage.mjs"));
+      writeFileSync(join(api, RUNNER), runner);
+      const r = spawnSync(process.execPath, [join(api, "scripts", "check-guard-coverage.mjs")], {
+        cwd: api, encoding: "utf8", timeout: 300_000, maxBuffer: 64 * 1024 * 1024,
+      });
+      return { code: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }
+
+  it("CONTROL — accepts the runner as it is", () => {
+    const r = judge(real);
+    assert.equal(r.code, 0, r.out.slice(-3000));
+  });
+
+  for (const [what, runner] of [
+    ["a pin taken off one command", real.replace(/^SUPABASE_URL=\S+ (?=SUPABASE_SERVICE_ROLE_KEY=dummy node .*\$FILES)/m, "")],
+    ["a command started by tsx", `${real}\npnpm exec tsx --test $FILES\n`],
+    ["a command wrapped over two lines", `${real}\nnode --import tsx/esm \\\n  --test $FILES\n`],
+  ] as const) {
+    it(`refuses ${what}`, () => {
+      assert.notEqual(runner, real);
+      const r = judge(runner);
+      assert.equal(r.code, 1, r.out.slice(-3000));
+      assert.match(r.out, /runs 1 `--test` command\(s\) without pinning SUPABASE_URL/);
+      assert.match(r.out, /tripInviteAccess\.http\.db\.test\.ts depends on the loopback pin/);
+    });
+  }
+});
+
+/**
+ * The invitation worker's RUNTIME_TARGET_GATES entry is checked above for its
+ * shape only. Here the file itself is started, without a database: it must
+ * refuse every target but the one its parent names, and still serve that one.
+ */
+describe("the trip invitation API process chooses its own target", () => {
+  const WORKER = join(HERE, "db", "tripInvitationApiProcess.ts");
+  const LOCAL = "http://127.0.0.1:9";
+  async function start(named: string | undefined, origin: string) {
+    const child = fork(WORKER, [], {
+      cwd: API_ROOT, execArgv: ["--import", "tsx/esm"], stdio: ["ignore", "ignore", "pipe", "ipc"],
+      env: { PATH: process.env.PATH, NODE_ENV: "test", SUPABASE_URL: LOCAL, SUPABASE_SERVICE_ROLE_KEY: "dummy",
+        ...(named === undefined ? {} : { TRIP_INVITATION_LOCAL_ORIGIN: named }) },
+    });
+    let err = "", port: number | null = null;
+    child.stderr!.on("data", (chunk) => { err += String(chunk); });
+    // A refusal exits by itself. A process that serves instead reports its port and is then ended here.
+    child.on("message", (m: { port?: number }) => { port = m.port ?? null; child.kill(); });
+    child.on("error", () => {}); // the send below may meet a process that already refused
+    const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
+    child.send({ origin, service: "dummy", actor: "nobody", drop: false }, () => {});
+    const code = await new Promise<number | null>((done) => child.once("close", (c) => done(c)));
+    clearTimeout(timer);
+    return { code, port, err };
+  }
+
+  it("with no named gateway it takes the front door, which refuses", async () => {
+    const r = await start(undefined, LOCAL);
+    assert.deepEqual([r.code, r.port], [2, null], r.err.slice(-2000));
+    assert.match(r.err, /ciSupabaseGuard\] REFUSED/);
+  });
+
+  for (const [what, named, origin, why] of [
+    ["another loopback port", "http://127.0.0.1:10", LOCAL, /target_mismatch|not the configured disposable database/],
+    ["a hosted project named as local", "https://example.supabase.co", LOCAL, /not a loopback address/],
+    ["a hosted project sent by the parent", LOCAL, "https://example.supabase.co", /AssertionError|not a loopback address/],
+  ] as const) {
+    it(`refuses ${what} before it serves anything`, async () => {
+      const r = await start(named, origin);
+      assert.equal(r.port, null, "a refused process must not listen");
+      assert.ok(r.code !== 0 && r.code !== null, `exit ${r.code}`);
+      assert.match(r.err, why);
+    });
+  }
+
+  it("CONTROL — serves the gateway its parent named", async () => {
+    const r = await start(LOCAL, LOCAL);
+    assert.ok(r.port, r.err.slice(-2000));
   });
 });

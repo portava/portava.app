@@ -135,7 +135,8 @@ it('serves accepted succession, private copies and dated exports over the instal
     async function isolated<T>(drop:boolean,run:(port:number)=>Promise<T>):Promise<T>{
       const child=fork(new URL('./tripInvitationApiProcess.ts',import.meta.url),[],{
         execArgv:['--import','tsx/esm'],env:{PATH:process.env.PATH,NODE_ENV:'test',
-          EVENT_MENU_RANKING_MODE:'shadow',SUPABASE_URL:'http://127.0.0.1:9',SUPABASE_SERVICE_ROLE_KEY:'dummy'},
+          EVENT_MENU_RANKING_MODE:'shadow',SUPABASE_URL:'http://127.0.0.1:9',SUPABASE_SERVICE_ROLE_KEY:'dummy',
+          TRIP_INVITATION_LOCAL_ORIGIN:origin},
       });
       const exit=once(child,'exit');
       const timeout=setTimeout(()=>child.kill('SIGKILL'),45000);

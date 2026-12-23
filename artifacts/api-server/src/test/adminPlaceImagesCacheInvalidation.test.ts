@@ -545,8 +545,9 @@ describe("reject → discovery: rejected image no longer appears after L1 evicti
   const DEST         = "TestCity";
   const CATEGORY     = "for_you";
   const RADIUS       = 10;
-  // Cache key format: `${dest.toLowerCase().trim()}:${cat}:${radius}`
-  const CACHE_KEY    = `${DEST.toLowerCase()}:${CATEGORY}:${RADIUS}`;
+  // Cache key format: `${dest.toLowerCase().trim()}:${cat}:${radius}:${centre}`.
+  // These requests name the city without lat/lng, so the centre is "geocoded".
+  const CACHE_KEY    = `${DEST.toLowerCase()}:${CATEGORY}:${RADIUS}:geocoded`;
   const REJECTED_URL = "https://cdn.example.com/rejected-visual-e2e.jpg";
 
   /** Minimal valid DiscoveryPlace for the test place. */

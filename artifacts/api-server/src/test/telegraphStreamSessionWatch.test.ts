@@ -135,21 +135,6 @@ describe("watchStreamSession", () => {
   });
 });
 
-describe("GET /telegraph/stream", () => {
-  it("a remembered sign-in does not open a stream after signing out", async () => {
-    const api = await startRouter(streamRouter);
-    try {
-      const bearer = token(3600, Date.now());
-      _setTestServiceClient(client); _setTestClient(client, true); _markHotPathCacheableForTest(client);
-      rememberVerifiedUser(bearer, { id: USER, app_metadata: {} } as any, authCacheGeneration());
-      answer = REFUSED;
-      const reply = await fetch(`${api.base}/telegraph/stream`, { headers: { authorization: `Bearer ${bearer}` }, signal: AbortSignal.timeout(3000) });
-      await reply.body?.cancel();
-      assert.deepEqual([reply.status, asked], [401, 1]);
-    } finally { _setTestServiceClient(null); _clearTestClient(); _resetHotPathCachesForTest(); await api.close(); }
-  });
-});
-
 // Exercise the registered GET handler itself. No socket, real credentials or database.
 describe("mounted stream lifecycle", () => {
   beforeEach(() => {
@@ -280,5 +265,25 @@ describe("mounted stream lifecycle", () => {
       await s.ready;
       s.res.emit("close");
     }
+  });
+});
+
+// Last on purpose: this is the one test here with a real socket. The HTTP client
+// keeps timers for its connection after the reply. If a fake clock is running, it
+// arms them on that clock and clears them after the clock was reset, which leaves
+// Node's timer queue out of step: no later fake timer fires, so a revoked stream
+// in the suite above would look as if it were never checked.
+describe("GET /telegraph/stream", () => {
+  it("a remembered sign-in does not open a stream after signing out", async () => {
+    const api = await startRouter(streamRouter);
+    try {
+      const bearer = token(3600, Date.now());
+      _setTestServiceClient(client); _setTestClient(client, true); _markHotPathCacheableForTest(client);
+      rememberVerifiedUser(bearer, { id: USER, app_metadata: {} } as any, authCacheGeneration());
+      answer = REFUSED;
+      const reply = await fetch(`${api.base}/telegraph/stream`, { headers: { authorization: `Bearer ${bearer}` }, signal: AbortSignal.timeout(3000) });
+      await reply.body?.cancel();
+      assert.deepEqual([reply.status, asked], [401, 1]);
+    } finally { _setTestServiceClient(null); _clearTestClient(); _resetHotPathCachesForTest(); await api.close(); }
   });
 });

@@ -7,15 +7,21 @@ import {_setTestClient} from '../../lib/http.ts';
 import {_setTestServiceClient} from '../../lib/supabase.ts';
 import trips from '../../routes/trips.ts';
 import requests from '../../routes/requests.ts';
+import {assertDisposableLocalBenchmarkTarget} from '../helpers/liveWallCorpus.ts';
 
 assert.ok(process.send, 'Requires the local invitation test harness');
+// The parent names the loopback gateway it spawned. Without that name this is
+// an ordinary process that can reach Supabase, so it takes the front door.
+const CONFIGURED_LOCAL_ORIGIN = process.env['TRIP_INVITATION_LOCAL_ORIGIN'] ?? '';
+if (CONFIGURED_LOCAL_ORIGIN.trim() === '') await import('../../lib/ciSupabaseGuard.mjs');
 process.once('disconnect', () => process.exit(1));
 process.once('message', ({origin,service,actor,drop}: {origin:string;service:string;actor:string;drop:boolean}) => {
   assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
-  const client=createClient(origin,service,{auth:{persistSession:false,autoRefreshToken:false},
+  const target=assertDisposableLocalBenchmarkTarget(origin,CONFIGURED_LOCAL_ORIGIN);
+  const client=createClient(target,service,{auth:{persistSession:false,autoRefreshToken:false},
     global:{fetch:(url,init)=>{
       const path=String(url).replace('/rest/v1/','/');
-      assert.equal(new URL(path).origin,origin);
+      assert.equal(new URL(path).origin,target);
       return fetch(path,{...init,redirect:'error'});
     }}});
   client.auth.getUser=(async(token?:string)=>({data:{user:token===actor

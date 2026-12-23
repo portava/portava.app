@@ -2642,12 +2642,7 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
     const itemId = orderedItemIds[i];
     const nextSort = slots[i];
     if (found.get(itemId) === nextSort) continue; // already in place — no write
-    // trip-kernel:legacy-path — flag-off twin of the plan-item command above.
-    const { error: upErr } = await client
-      .from("trip_plan_items")
-      .update({ sort_order: nextSort, updated_at: stamp })
-      .eq("id", itemId)
-      .eq("trip_id", tripId);
+    const { error: upErr } = await legacySlotWrite(client, tripId, itemId, nextSort, stamp);
     if (upErr) { req.log.error({ err: upErr }, "reorder batch update"); sendError(res, "db_error", upErr.message); return; }
     updates.push({ itemId, sortOrder: nextSort });
   }
@@ -2668,6 +2663,15 @@ function invitationIdentity(tripId: string, userId: string, invitedAt: unknown):
   return { causalEventId: tripMemberEventId(tripId, userId, `invited:${at}`), dedupNotBefore: new Date(at).toISOString() };
 }
 
+// The one kernel-off write of a batch reorder. The map order and the timeline
+// both go through it; REORDER_PLAN is the command that replaces it when on.
+function legacySlotWrite(client: SupabaseClient, tripId: string, id: string, to: number, stamp: string) {
+  // trip-kernel:legacy-path — flag-off twin of REORDER_PLAN (whole set).
+  return client.from("trip_plan_items")
+    .update({ sort_order: to, updated_at: stamp })
+    .eq("id", id).eq("trip_id", tripId);
+}
+
 // The legacy client cannot transact across rows. Compensate confirmed writes
 // in reverse order, leaving a subsequent editor's changes intact.
 async function writeTimeline(client: SupabaseClient, tripId: string,
@@ -2675,11 +2679,8 @@ async function writeTimeline(client: SupabaseClient, tripId: string,
   const stamp = new Date().toISOString();
   async function move(id: string, from: number, to: number, expected: string) {
     try {
-      // trip-kernel:legacy-path — timeline reorder and compensation.
-      const { data, error } = await client.from("trip_plan_items")
-        .update({ sort_order: to, updated_at: stamp })
-        .eq("trip_id", tripId).eq("id", id).eq("sort_order", from)
-        .eq("updated_at", expected).is("removed_at", null).select("id");
+      const { data, error } = await legacySlotWrite(client, tripId, id, to, stamp)
+        .eq("sort_order", from).eq("updated_at", expected).is("removed_at", null).select("id");
       if (error || !data) return "failed";
       return data.length === 1 ? "ok" : "conflict";
     } catch {

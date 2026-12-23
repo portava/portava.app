@@ -1,5 +1,5 @@
 /**
- * Current registry: 78 schedulers; 28 reported, 13 durable, 48 with no trace (the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
+ * Current registry: 79 schedulers; 28 reported, 13 durable, 49 with no trace (the trip departure notices, which only log, and the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
  * Which background schedulers this process starts, and how anyone could tell
  * whether each one is still running.
  *
@@ -80,7 +80,7 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startCreatorActivityScoreScheduler" },
   { start: "startCreatorAttributionScheduler" },
   { start: "startDailyBriefCleanup", reportedAs: ["dailyBriefCleanup"], persists: ["cleanup"] },
-  { start: "startDelayedPostPublisher", persists: ["delayed_post_publisher"] },
+  { start: "startDelayedPostPublisher", persists: ["delayed_post_publisher"] }, { start: "startDepartureNotices" }, // routes/tripLeave.ts: polls only with TRIP_DEPARTURE_NOTICE_WORKER=1; a failed pass is a log line, so 48 -> 49; line-neutral
   { start: "startDiscoveryCacheCleanup" },
   { start: "startDiscoveryCacheWarmer" },
   { start: "startDiscoveryServeLogRetentionScheduler", reportedAs: ["discoveryServeLogRetention"], persists: ["discoveryServeLogRetention"] },
