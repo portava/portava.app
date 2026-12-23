@@ -144,6 +144,22 @@ describe("lineage — recording carries provenance, revocation follows it", () =
     assert.equal(store.outcomes.length, 0);
   });
 
+  for (const start of [-10, -9.5, 9.5, 10]) {
+    it(`withdrawal restores the actual weight change at ${start}`, async () => {
+      store.prefs[0]!.category_weights = { nightlife: start, music: 4 };
+      store.served = [served({ ranking_factors: { compassMatch: start > 0 ? 0 : 90 } })];
+      const db = makeDb(store);
+      const result = await recordOutcome(db, USER, { recommendationId: REC, stage: "went" });
+      const limit = Math.sign(start) * 10;
+      assert.equal(result.recorded, true);
+      assert.equal(result.weightAdjusted, start !== limit);
+      assert.equal(store.prefs[0]!.category_weights.nightlife, limit);
+      assert.equal(store.outcomes[0]!.weight_nudge ?? 0, limit - start);
+      assert.equal((await revokeServedRecommendation(db, USER, REC, "user_withdrawn")).revoked, true);
+      assert.deepEqual(store.prefs[0]!.category_weights, { nightlife: start, music: 4 });
+    });
+  }
+
   it("an outcome whose prediction error nudges the weight RECORDS the signed step on the row", async () => {
     // predicted 90, realized viewed (15): delta -75 ⇒ nudge down by one step.
     const r = await recordOutcome(makeDb(store), USER, { recommendationId: REC, stage: "viewed", source: "test" });

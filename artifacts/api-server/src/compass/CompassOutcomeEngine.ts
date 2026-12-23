@@ -297,7 +297,7 @@ async function applyRankingNudge(
   userId: string,
   categoryKey: string,
   fitDelta: number,
-): Promise<boolean> {
+): Promise<number> {
   try {
     // This is a read-modify-WRITE of a whole JSON column. `category_weights` is
     // upserted back in full a few lines down, so an unchecked read does not
@@ -306,27 +306,33 @@ async function applyRankingNudge(
     // accumulated with a single ±0.x entry for the category that happened to be
     // nudged. The ranking surface documented above — CompassFeedBuilder,
     // CompassRecommendationEngine — reads exactly that column, so the user's
-    // learned feed is wiped, not stale. Return false (the caller's "nudge not
+    // learned feed is wiped, not stale. Return zero (the caller's "nudge not
     // applied") and leave the stored weights alone.
     const { data, error: readErr } = await db
       .from("compass_user_preferences")
       .select("category_weights")
       .eq("user_id", userId)
       .maybeSingle();
-    if (readErr) return false;
+    if (readErr) return 0;
     const weights: Record<string, number> =
       ((data as any)?.category_weights as Record<string, number>) ?? {};
     const step = fitDelta > 0 ? WEIGHT_NUDGE_STEP : -WEIGHT_NUDGE_STEP;
-    weights[categoryKey] = Math.max(-10, Math.min(10, (weights[categoryKey] ?? 0) + step));
+    // A bounded step may be partial or a no-op. Withdrawal can only undo
+    // the amount actually applied, never the full requested step.
+    const before = weights[categoryKey] ?? 0;
+    if (!Number.isFinite(before) || Math.abs(before) > 10) return 0;
+    const after = Math.max(-10, Math.min(10, before + step));
+    if (before === after) return 0;
+    weights[categoryKey] = after;
     const { error } = await db
       .from("compass_user_preferences")
       .upsert(
         { user_id: userId, category_weights: weights, updated_at: new Date().toISOString() },
         { onConflict: "user_id" },
       );
-    return !error;
+    return error ? 0 : after - before;
   } catch {
-    return false;
+    return 0;
   }
 }
 
@@ -394,13 +400,14 @@ export async function recordOutcome(
     // Ranking feedback: significant prediction error nudges category weight.
     let weightAdjusted = false;
     if (fitDelta != null && Math.abs(fitDelta) >= FIT_DELTA_THRESHOLD) {
-      weightAdjusted = await applyRankingNudge(db, userId, rec.item_type, fitDelta);
+      const applied = await applyRankingNudge(db, userId, rec.item_type, fitDelta);
+      weightAdjusted = applied !== 0;
       // CPV2-11: record the step THIS outcome applied, so a revocation can
       // reverse exactly it. Named only where 2997 is applied.
       if (weightAdjusted && lineage) {
         await db
           .from("compass_outcome_events")
-          .update({ weight_nudge: fitDelta > 0 ? WEIGHT_NUDGE_STEP : -WEIGHT_NUDGE_STEP })
+          .update({ weight_nudge: applied })
           .eq("user_id", userId)
           .eq("recommendation_id", rec.recommendation_id)
           .eq("stage", req.stage);
