@@ -16,6 +16,7 @@
  * rendered a generic error on that path fails the partial-abort test.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { LayoverSafeReturnCard } from '../LayoverSafeReturnCard.tsx';
@@ -87,6 +88,31 @@ test('a server-offered Safe Return opens the existing consent setup with the cer
   const body:unknown=JSON.parse(String(request[1].body));
   expect(body).toEqual(expect.objectContaining({layoverSessionId:overview.session.id,trustedCircleEnabled:false,contacts:[]}));
   expect(body).not.toHaveProperty('timerMinutes'); expect(body).not.toHaveProperty('certifiedDeadline');
+});
+
+test('an arrival the server has confirmed shows the timer as ended at once, and is never called unconfirmed while the next read hangs', async () => {
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://layover.test';
+  mockToken = observedOwnerAccessToken('traveler', 'session');
+  setDiscoveryViewerFromSession('traveler');
+  seedObservedOwnerSession('traveler', 'session');
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const overview=overviewFixture(), reads:string[]=[];
+  overview.safeReturnProduct={available:true,reason:null,certifiedDeadline:HARD_RETURN,session:{id:'timer',userId:'traveler',status:'active',timerStartAt:new Date().toISOString(),timerEndAt:new Date(Date.now()+3_600_000).toISOString(),liveShareEnabled:false} as never};
+  fetchSpy.mockImplementation(async (url:string) => {
+    if (String(url).endsWith('/checkpoints')) return jsonResponse(200,{ok:true,safeReturn:{ok:true,closed:true}});
+    if (String(url).endsWith('/safe-return')) { reads.push(String(url)); return new Promise(() => {}); }
+    return jsonResponse(200,{session:null});
+  });
+  await render(<CardUnderTest overview={overview} nowMs={CERTIFIED_MS} canAbort />);
+  jest.useFakeTimers();
+  try {
+    await fireEvent.press(screen.getByLabelText("I'm back at the airport"));
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText('Safe Return has ended.')).toBeTruthy(); expect(screen.queryByLabelText("I'm back at the airport")).toBeNull();
+    expect(reads.length).toBeGreaterThan(0);
+    await act(async () => { await jest.advanceTimersByTimeAsync(25_000); });
+    expect(alert).not.toHaveBeenCalled();
+  } finally { jest.useRealTimers(); alert.mockRestore(); }
 });
 
 test('a return response for the previous session cannot replace the new session or retain its crew choice', async () => {

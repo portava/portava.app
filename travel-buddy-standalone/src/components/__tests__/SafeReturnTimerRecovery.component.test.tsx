@@ -723,6 +723,26 @@ describe("a running timer's own actions", () => {
     } finally { jest.useRealTimers(); }
   });
 
+  test('a second arrival that fails after the late answer to the first has closed the timer brings no second warning', async () => {
+    const timer = newTimer('traveler');
+    Object.assign(timer, { status: 'active', timerStartAt: new Date().toISOString() });
+    const answers: Array<(result: { ok: boolean }) => void> = [];
+    const arrive = jest.fn(() => new Promise<{ ok: boolean }>(resolve => { answers.push(resolve); }));
+    await render(<ActiveSafeReturnCard session={publicRow(timer) as never} deadlineLocked onConfirmArrival={arrive} onSessionEnded={onEnded} />);
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(screen.getByLabelText("I'm back at the airport"));
+      await act(async () => { await jest.advanceTimersByTimeAsync(25_000); });
+      expect(told()).toEqual(['Timer update not confirmed']);
+      await fireEvent.press(screen.getByLabelText("I'm back at the airport"));
+      expect(arrive).toHaveBeenCalledTimes(2);
+      await act(async () => { answers[0]!({ ok: true }); });
+      expect(onEnded).toHaveBeenCalledTimes(1);
+      await act(async () => { answers[1]!({ ok: false }); await jest.advanceTimersByTimeAsync(25_000); });
+      expect(told()).toEqual(['Timer update not confirmed']);
+    } finally { jest.useRealTimers(); }
+  });
+
   test('a cancellation that fails after a late arrival has closed the timer does not call it "Not cancelled"', async () => {
     const timer = newTimer('traveler');
     Object.assign(timer, { status: 'active', timerStartAt: new Date().toISOString() });

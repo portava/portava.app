@@ -354,7 +354,9 @@ function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:Layo
     arrivalOperation.current ??= `safe-return-arrival-${Date.now()}`;
     const result=await reportLayoverCheckpoint(sessionId,'AIRPORT_REENTRY',arrivalOperation.current);
     if(!result.ok || result.safeReturn?.ok!==true || result.safeReturn.closed!==true){if(alive.current)setError('Your return timer could not be closed. Please retry the airport check-in.');return {ok:false};}
-    await refresh();return {ok:true};
+    // The server's receipt is enough. The read that follows has no time limit, and nothing waits for it.
+    if(alive.current){setError(null);setState(s=>s.session?{...s,session:{...s.session,status:'safe'}}:s);}
+    void refresh();return {ok:true};
   };
   if(!state.available) return error ? <Text style={styles.stale}>{error}</Text> : null;
   const active=state.session && ['pending','active','missed'].includes(state.session.status);
