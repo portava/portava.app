@@ -838,7 +838,10 @@ Owner, 2026-12-22: "Timeout and co-host notices: Yes, add both to your
 assignment, including regression tests." Owner, 2026-12-23: the person who sent
 the request is told why it stopped and the other members are told that it
 stopped; there is no older app to allow for; no text may promise that a person
-will follow up; the line about a "released" place was wrong.
+will follow up; the line about a "released" place was wrong. Owner, 2026-12-23: the
+six texts in `travel-buddy-standalone/app/roam/activity.tsx` are approved as
+written (the owner's answer "Yes approved" in the reviewer's chat, as the
+reviewer reported it).
 
 What they are. Roam activity notices are rows in `roam_activity_deliveries`,
 shown in the app's Roam activity list. They are not pushes: no push is sent for

@@ -6,7 +6,7 @@
  * The last three cases were asked for by the review after hosted run 51223212671: a member's withdrawal that puts the
  * group on hold (4391), a host change during such a hold, and the trigger on a PAIRED request
  * (trail_mixed_recoveries.stopped_for). The pair has no world of its own: it is seeded the way
- * trailRetiredReplacement.db.test.ts seeds one, in a transaction on LOCAL_DB_URL that is rolled back.
+ * trailRetiredReplacement.db.test.ts seeds one, in a transaction on this world's copy that is rolled back.
  */
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, it } from "node:test";
@@ -278,11 +278,15 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
         'toStranger',public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,'${stranger}')) ORDER BY d.topic),'[]')
       FROM public.roam_activity_deliveries d WHERE d.outing='${p.outing}')`;
     /** The pair stops for `why`; the claim runs twice, as a second worker's would. */
+    // exec reaches this world's own copy, which already has the Roam fixture and the draft (run 51241690636 showed it).
+    // The draft made no pair trigger there, because the pair's column did not exist yet: its own block is run again here.
+    const pairTrigger = /DO \$pair_trigger\$[\s\S]*?\$pair_trigger\$;/.exec(draft)?.[0];
+    assert.ok(pairTrigger, "the draft's block that creates the pair trigger");
     const stopped = (age: string, change = "", revoke = "") => JSON.parse(exec(`BEGIN;
       ${fixture("bookingBuddyReleaseRehearsal")}
-      ${fixture("bookingRoamExpiryRehearsal")}
       ${fixture("bookingPairedExpiryRehearsal")}
-      ${draft}
+      ${pairTrigger}
+      DO $made$ BEGIN IF NOT EXISTS(SELECT FROM pg_trigger WHERE tgname='roam_notice_stopped_pair' AND tgrelid='public.trail_mixed_recoveries'::regclass) THEN RAISE EXCEPTION 'no pair trigger'; END IF; END $made$;
       INSERT INTO public.feature_flags(flag,enabled) VALUES ('roam_activity_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true;
       SET LOCAL session_replication_role=replica;
       INSERT INTO trip_plan_items(id,trip_id,title) VALUES ('${item}','${trip}','Museum');
