@@ -216,7 +216,7 @@ export async function createStory(input: CreateStoryInput, owner = captureMessag
   return uncertain;
 }
 
-/** Read only. A missing, truncated or ambiguous result never authorizes a second POST. 'no_answer': the server could not be asked. */
+/** Read only. A missing, truncated or ambiguous result never authorizes a second POST. 'no_answer': no list of the stories came, so nothing was looked for. */
 export async function confirmStoryPublication(input: CreateStoryInput, owner: MessagingOwnerRequest): Promise<Story | 'no_answer' | null> {
   if (!owner.isCurrent()) return null;
   const upload = storyUploadRef(input, owner);
@@ -376,14 +376,14 @@ import { videoUriForUpload } from './media/videoCompression.ts';
 // GET /me/stories. The feed never includes the viewer's own stories, so this is
 // how the owner opens the story they posted (and reaches save-to-highlight).
 // Appended at the foot so no cited line above moves.
-export async function getMyStories(owner = captureMessagingOwnerRequest(), upload?: string): Promise<{ ok: true; user: StoryFeedUser } | { ok: false; disabled: boolean; message: string; /** The request was not sent, or no whole reply came. */ noAnswer?: true }> {
+export async function getMyStories(owner = captureMessagingOwnerRequest(), upload?: string): Promise<{ ok: true; user: StoryFeedUser } | { ok: false; disabled: boolean; message: string; /** No list came: the request was not sent, was refused or failed, or its reply cannot be read. */ noAnswer?: true }> {
   try {
     if (!owner?.isCurrent()) return { ok: false, disabled: false, message: 'Please sign in again.' };
     const res = await fetchOwnedApi('/api/me/stories', { owner, headers: upload ? { 'X-Story-Upload': upload } : undefined });
     const j = await res.json().catch(() => null) as { error?: string; message?: string; author?: StoryAuthor; stories?: Story[] } | null;
-    if (!res.ok) return { ok: false, disabled: j?.error === 'feature_disabled', message: j?.message ?? 'Your stories could not be loaded.' };
+    if (!res.ok) return { ok: false, disabled: j?.error === 'feature_disabled', noAnswer: true, message: j?.message ?? 'Your stories could not be loaded.' };
     if (res.status !== 200 || !owner.isCurrent() || j?.author?.userId !== owner.ownerId || !Array.isArray(j.stories)
-        || j.stories.some(row => row?.owner_id !== owner.ownerId)) return { ok: false, disabled: false, message: 'Your stories could not be read.', ...(j === null ? { noAnswer: true as const } : {}) };
+        || j.stories.some(row => row?.owner_id !== owner.ownerId)) return { ok: false, disabled: false, noAnswer: true, message: 'Your stories could not be read.' };
     return { ok: true, user: { ...j.author, stories: j.stories, hasUnviewed: false } };
   } catch {
     return { ok: false, disabled: false, noAnswer: true, message: 'You appear to be offline. Check your connection and try again.' };

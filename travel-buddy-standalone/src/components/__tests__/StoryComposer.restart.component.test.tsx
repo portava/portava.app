@@ -723,6 +723,42 @@ describe('sign-in that cannot be refreshed while offline', () => {
     expect(events.posted).toHaveBeenCalledTimes(1);
   });
 
+  const NO_LIST: Array<[string, () => [number, any]]> = [
+    ['the server failed', () => [503, { error: 'service_unavailable' }]],
+    ['the server refused the sign-in', () => [401, { error: 'unauthorized' }]],
+    ['the reply holds no list', () => [200, { author: { userId: mockDevice.session!.user.id } }]],
+    ['the list is of another account', () => [200, { author: { userId: 'somebody-else' }, stories: [] }]],
+  ];
+  it.each(NO_LIST)('says that the check failed, not that nothing was found, when %s', async (_why, reply) => {
+    server.faults['POST /api/stories'] = 'hang-after';
+    await share();
+    await restart();
+    server.answers['GET /api/me/stories'] = reply();
+    await press('Check status');
+    expect(sees('Couldn’t finish the check. Try again later.')).toBe(true);
+    expect(sees('No matching active story was confirmed. Check again later.')).toBe(false);
+    expect([saved(), events.posted.mock.calls.length]).toEqual([1, 0]);
+    delete server.answers['GET /api/me/stories'];
+    await press('Check status');
+    expect(events.posted).toHaveBeenCalledTimes(1);
+    expect([count('POST /api/stories'), saved()]).toEqual([1, 0]);
+  });
+
+  it.each(NO_LIST)('says the same in place, in the composer that is still open, when %s', async (_why, reply) => {
+    server.faults['POST /api/stories'] = 'drop-after';
+    await share();
+    expect(sees(MAYBE)).toBe(true);
+    alertSpy.mockClear();
+    server.answers['GET /api/me/stories'] = reply();
+    await press('Check status');
+    expect(alertSpy.mock.calls).toEqual([['Couldn’t finish the check. Try again later.']]);
+    expect(saved()).toBe(1);
+    delete server.answers['GET /api/me/stories'];
+    await press('Check status');
+    expect(events.posted).toHaveBeenCalledTimes(1);
+    expect([count('POST /api/stories'), saved()]).toEqual([1, 0]);
+  });
+
   it('says that the check failed when the connection ended in the middle of the reply', async () => {
     server.faults['POST /api/stories'] = 'hang-after';
     await share();

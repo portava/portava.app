@@ -670,7 +670,8 @@ describe('Story publication receipts', () => {
     response(503, {});
     mine([row], 'other');
     mine([row, row]); mine([]); mine([row, ...Array(99).fill({ owner_id: 'owner-a', media_url: 'another' })]);
-    for (let i = 0; i < 5; i++) expect(await confirmStoryPublication(input, owner)).toBeNull();
+    // The first two gave no list of this account's stories, so nothing was looked for.
+    for (const told of ['no_answer', 'no_answer', null, null, null]) expect(await confirmStoryPublication(input, owner)).toBe(told);
     expect(fetchMock.mock.calls.slice(2).every(([, init]) => init.method === 'GET')).toBe(true);
   });
   for (const change of [{ owner_id: 'other' }, { media_type: 'video/mp4' }, { trip_id: null }, { visibility: 'public' },
@@ -680,7 +681,8 @@ describe('Story publication receipts', () => {
       const owner = captureMessagingOwnerRequest()!;
       response(201, { ...row, ...change }); mine([{ ...row, ...change }]);
       expect(await createStory(input, owner)).toMatchObject({ ok: false, uncertain: true });
-      expect(await confirmStoryPublication(input, owner)).toBeNull();
+      // A list that holds a row of somebody else is not this account's list.
+      expect(await confirmStoryPublication(input, owner)).toBe('owner_id' in change ? 'no_answer' : null);
     });
   }
 });
