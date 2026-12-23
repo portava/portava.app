@@ -629,6 +629,9 @@ export interface MapCacheStats {
   evictions: number;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 /**
  * A versioned, namespaced, size-bounded cache over an injected storage API.
  *
@@ -1079,17 +1082,24 @@ export class MapCache {
       // Do not retain that earlier version elsewhere or copy a new viewport's
       // distance or recommendation token into an older one.
       const visibleDetail = (o: MapObject) => {
-        const detail: Partial<MapObject> = { ...o };
-        // The server promotes an event when it starts. Neither that change
-        // nor ordinary freshness decay withdraws its location or schedule.
+        const detail: Partial<MapObject> & { truthClass?: unknown } = { ...o };
+        // An event that starts and a live report that ages change the drawing
+        // order, the freshness and the truth label that follows from it.
+        // None of these withdraws a location, a schedule or the report itself.
         delete detail.freshness;
-        if (o.kind === 'event') {
-          delete detail.renderingPriority;
-          if (o.payload && typeof o.payload === 'object' && !Array.isArray(o.payload)) {
-            const payload = { ...o.payload };
-            Reflect.deleteProperty(payload, 'hasStarted');
-            detail.payload = payload;
+        delete detail.renderingPriority;
+        delete detail.truthClass;
+        if (isRecord(o.payload)) {
+          const payload: Record<string, unknown> = { ...o.payload };
+          if (o.kind === 'event') delete payload.hasStarted;
+          const state = payload.experienceState;
+          if (isRecord(state) && isRecord(state.truth)) {
+            const truth = { ...state.truth };
+            delete truth.freshness;
+            delete truth.truthClass;
+            payload.experienceState = { ...state, truth };
           }
+          detail.payload = payload as MapObject['payload'];
         }
         delete detail.distanceKm;
         delete detail.recommendation;

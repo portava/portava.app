@@ -777,6 +777,33 @@ test('an event starting does not retire its other saved copies, but a changed lo
   assert.equal((await cache.read('place_intel', areaB))?.objects.length ?? 0, 0);
 });
 
+test('a gem whose live report merely ages keeps its other saved copies; a changed gem does not', async () => {
+  const claim = (freshness: MapObject['freshness'], truthClass: string, over: Partial<MapObject> = {}): MapObject => {
+    const seen = obj({ ...exactGem, freshness, confidence: 'strong', observedAt: new Date(T0).toISOString(),
+      renderingPriority: freshness === 'live' ? 50 : KIND_DEFAULT_PRIORITY.hidden_gem,
+      payload: { city: 'Hue', experienceState: { crowd: { density: 'busy' }, truth: { truthClass, freshness, confidence: 'strong' } } } as MapObject['payload'],
+      ...over });
+    return Object.assign(seen, { truthClass });
+  };
+  const live = claim('live', 'observed');
+  const survivors = async (answer: MapObject) => {
+    const cache = new MapCache({ storage: new MemoryStorage(), now: () => T0 });
+    for (const scope of [areaA, areaB]) await cache.write('place_intel', scope, [live]);
+    await cache.forgetWithdrawnItems(gemAnswer([answer]));
+    return (await cache.read('place_intel', areaB))?.objects.map(o => o.id) ?? [];
+  };
+  assert.deepEqual(await survivors(claim('recent', 'observed')), [exactGem.id], 'live to recent');
+  assert.deepEqual(await survivors(claim('stale', 'stale')), [exactGem.id], 'recent to stale');
+  const changes: [string, Partial<MapObject>][] = [
+    ['less precise', { geometry: point(16, 108), privacyClass: 'approximate' }],
+    ['another precision class alone', { privacyClass: 'approximate' }],
+    ['renamed', { title: 'Neighbourhood' }],
+    ['report withdrawn', { confidence: undefined, observedAt: undefined }],
+    ['other payload', { payload: { city: null } as MapObject['payload'] }],
+  ];
+  for (const [why, over] of changes) assert.deepEqual(await survivors(claim('recent', 'observed', over)), [], why);
+});
+
 test('a coarser answer for the same gem retires its previous detail from every overlapping area', async () => {
   const storage = new MemoryStorage();
   const cache = new MapCache({storage,now:()=>T0});
