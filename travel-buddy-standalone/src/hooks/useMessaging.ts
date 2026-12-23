@@ -73,7 +73,7 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
   const social = useSocialVersion();
   const [revision, invalidate] = useState(0);
   const scope = useMemo(() => {
-    const owner = captureObservedOwnerSnapshot();
+    const owner = captureObservedOwnerSnapshot({ loginOnly: true }); // a mute or a missing token ends Discovery's answers, not this page; a block comes as an event
     const state = {
       mounted: false, generation: 0, rows: null as T | null, pending: new Set<string>(),
       reading: false, polling: false, refused: false, unchecked: false, withdrawal: null as { id: string; read: Promise<void> } | null,

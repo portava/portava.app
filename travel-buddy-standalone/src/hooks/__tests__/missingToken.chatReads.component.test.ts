@@ -29,7 +29,7 @@ import { act, renderHook } from '@testing-library/react-native';
 import { useGroupChat } from '../useGroupChat.ts';
 import { useMyThreads, useOutgoingRequestStatus, useThreadMessages } from '../useMessaging.ts';
 import { _resetTestSupabase, _setTestSupabase } from '../../services/apiToken.ts';
-import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import * as connection from '../../features/telegraph/connection/connectionMonitor.ts';
 import { POLL_BASE_MS } from '../../features/telegraph/sharing/shareRevocationPoller.ts';
 import { useShareRevocation } from '../../features/telegraph/sharing/useShareRevocation.ts';
@@ -259,6 +259,51 @@ describe('a pending message request', () => {
     expect(result.current).toMatchObject({ pending: null, error: UNCHECKED });
     hasToken = true; request = { pending: false, requestId: null }; await pass(7_000);
     expect(result.current).toMatchObject({ pending: false, error: null });
+  });
+
+  it('stays when a mute makes the answers of Discovery stale, and can still be asked for again', async () => {
+    const { result, rerender } = await open();
+    await act(async () => { invalidateDiscoveryCaches(); }); await rerender(undefined);
+    expect(result.current).toMatchObject({ pending: true, requestId: 'r1', error: null });
+    fetchMock.mockClear(); await act(async () => { await result.current.reload(); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    request = { pending: false, requestId: null }; await pass(7_000);
+    expect(result.current).toMatchObject({ pending: false, error: null });
+  });
+
+  it('stays while Discovery is anonymous, and the acceptance is heard afterwards', async () => {
+    const { result, rerender } = await open();
+    discoveryLosesToken(); await pass(7_000); await rerender(undefined);
+    expect(result.current).toMatchObject({ pending: true, requestId: 'r1' });
+    hasToken = true; setDiscoveryViewerFromSession('owner-a'); request = { pending: false, requestId: null };
+    await accepted();
+    expect(result.current).toMatchObject({ pending: false, error: null });
+  });
+
+  it('is asked for again by itself when the chat was opened while Discovery was anonymous', async () => {
+    discoveryLosesToken();
+    const { result } = await renderHook(() => useOutgoingRequestStatus('u2')); await pass(0);
+    expect(result.current).toMatchObject({ pending: null, error: UNCHECKED });
+    hasToken = true; setDiscoveryViewerFromSession('owner-a'); await pass(7_000);
+    expect(result.current).toMatchObject({ pending: true, requestId: 'r1', error: null });
+  });
+
+  it('is dropped by the next poll when signing out has begun and the token is still there', async () => {
+    const { result } = await open();
+    setDiscoveryViewerFromSession(null); fetchMock.mockClear(); await pass(7_000);
+    expect(result.current).toMatchObject({ pending: null, requestId: null });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the login has ended', () => { hasToken = false; emitObservedAuthEvent('SIGNED_OUT', null); }],
+    ['another account has signed in', () => { emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b', 'session-b')); }],
+  ])('is dropped when %s', async (_name, end) => {
+    const { result, rerender } = await open();
+    await act(async () => { end(); }); await rerender(undefined); fetchMock.mockClear();
+    expect(result.current.pending).toBeNull();
+    await accepted(); await pass(7_000);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('is still dropped after a 401, and later events are not used', async () => {
