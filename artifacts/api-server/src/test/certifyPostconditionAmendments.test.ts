@@ -27,6 +27,7 @@
  * Run: node --import tsx/esm --test src/test/certifyPostconditionAmendments.test.ts
  */
 import { describe, it } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -646,6 +647,42 @@ it("requires reviewed ownership for the memory trigger and private SQL helpers",
     } else assert.equal(missing.reasserted.length, 1, number);
     assert.deepEqual(changed.blocks, missing.blocks);
   }
+});
+
+// Replay only the literal substitutions in the credit patch. PostgreSQL CI
+// separately verifies execution, permissions and the surrounding transaction.
+it("4395 credit edits match preflight and roll back to the exact 4285 body", () => {
+  const apply = sqlOf("4395_trail_payment_cancellation.sql");
+  const undo = readFileSync(resolve(HERE, "../../../../db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql"), "utf8");
+  const preflight = readFileSync(resolve(HERE, "../../../../docs/qualification/rc-capture-withdrawal/preflight.sql"), "utf8");
+  const signature = "public.trail_fare_credit(uuid,uuid,uuid,jsonb)";
+  const hash = (body: string) => createHash("sha256").update(body, "utf8").digest("hex");
+  const original = sqlOf("4285_trail_fare_commands.sql").split("CREATE FUNCTION public.trail_fare_credit(")[1]?.split("$$")[1];
+  assert.ok(original);
+  const changes = (sql: string) => {
+    const block = sql.match(/DO \$limit\$([\s\S]*?)END \$limit\$;/)?.[1];
+    assert.ok(block?.includes(signature));
+    const values = block?.match(/FROM \(VALUES([\s\S]*?)\) AS v\(/)?.[1];
+    assert.ok(values);
+    return values;
+  };
+  let body = original;
+  function replaceOnce(from: string, to: string) {
+    assert.ok(from);
+    assert.equal(body.split(from).length, 2, "each substitution must match exactly once");
+    body = body.replace(from, () => to);
+  }
+  for (const [, before, after] of changes(apply).matchAll(/\$old\$([\s\S]*?)\$old\$,\s*\$new\$([\s\S]*?)\$new\$/g)) {
+    replaceOnce(before!, after!);
+  }
+  assert.notEqual(body, original);
+  assert.ok(apply.includes("('" + signature + "', true, true, '" + hash(body) + "')"));
+  assert.ok(undo.includes("('" + signature + "', '" + hash(body) + "')"));
+  assert.ok(preflight.includes("CASE WHEN later THEN '" + hash(body) + "' ELSE '" + hash(original) + "'"));
+  for (const [, quoted, literal] of changes(undo).matchAll(/\((?:\$new\$([\s\S]*?)\$new\$|'([^']+)')\)/g)) {
+    replaceOnce(quoted ?? literal!, "");
+  }
+  assert.equal(body, original);
 });
 
 describe("the Trail payment checks after 4395", () => {
