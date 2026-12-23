@@ -80,7 +80,7 @@ export function world(over: { fail?: (op: Op) => boolean; rpc?: (name: string, a
       select: (_c?: string, o?: Row) => { head = o?.head === true; return q; }, order: () => q, limit: () => q, range: () => q,
       eq: (c: string, v: unknown) => { asks(c, v); return where((r) => r[c] === v); }, neq: (c: string, v: unknown) => where((r) => r[c] !== v),
       is: (c: string, v: unknown) => where((r) => (r[c] ?? null) === v), in: (c: string, v: unknown[]) => { asks(c, v); return where((r) => v.includes(r[c])); },
-      gt: (c: string, v: any) => where((r) => r[c] > v), gte: (c: string, v: any) => where((r) => r[c] >= v), not: () => q,
+      gt: (c: string, v: any) => where((r) => r[c] > v), gte: (c: string, v: any) => where((r) => r[c] >= v), lt: (c: string, v: any) => where((r) => r[c] < v), not: () => q,
       or: (e: string) => where(orPredicate(e) as (r: Row) => boolean),
       update: (p: Row) => { kind = "update"; payload = [p]; return q; },
       insert: (p: Row | Row[]) => { kind = "insert"; payload = [p].flat(); return q; },

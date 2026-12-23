@@ -20,7 +20,7 @@
  *     other viewers, and a private event's existence is not the author's to
  *     disclose through their post;
  *   - the caller hosts it, co-hosts it, or RSVP'd going — a participant, not a
- *     bystander attaching their post to someone else's event;
+ *     bystander attaching their post to someone else's event; and the event page still opens to them;
  *   - the post was made during the event or near it (LINK_WINDOW_*), so a link
  *     describes the post rather than advertising an unrelated event.
  *
@@ -90,14 +90,14 @@ export async function listLinkableEvents(
     if (ids.size === 0) return [];
     const { data: evs, error } = await db
       .from("events")
-      .select("id, title, starts_at, ends_at, visibility, state")
+      .select("id, title, starts_at, ends_at, visibility, state, host_id, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
       .in("id", [...ids])
       .eq("visibility", "public");
     if (error) return null;
-    return ((evs ?? []) as any[])
-      .filter((e) => e.visibility === "public" && !CLOSED_STATES.has(String(e.state ?? "")))
-      .filter((e) => withinLinkWindow(postMs, ms(e.starts_at), ms(e.ends_at)))
-      .sort((a, b) => (ms(b.starts_at) ?? 0) - (ms(a.starts_at) ?? 0))
+    const near = ((evs ?? []) as any[]).filter((e) => e.visibility === "public" && !CLOSED_STATES.has(String(e.state ?? "")))
+      .filter((e) => withinLinkWindow(postMs, ms(e.starts_at), ms(e.ends_at)));
+    const { eventsStillOpenTo } = await import("../compass/CompassEventAccess.js"), open = await eventsStillOpenTo(sc, near, userId); // imported here, because it loads the event routes
+    return open && open.sort((a, b) => (ms(b.starts_at) ?? 0) - (ms(a.starts_at) ?? 0))
       .slice(0, MAX_LINKABLE_EVENTS)
       .map((e) => ({ eventId: String(e.id), title: typeof e.title === "string" ? e.title : null, startsAt: typeof e.starts_at === "string" ? e.starts_at : null }));
   } catch {

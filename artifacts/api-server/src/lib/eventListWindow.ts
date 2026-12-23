@@ -10,7 +10,7 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:cr
  * A page ends at an event the reader may perhaps not see. So the cursor is sealed: it holds the start and the id of that
  * event, and only this server can read it.
  */
-const HOURS_WITHOUT_AN_END = 12;
+export const HOURS_WITHOUT_AN_END = 12;
 const PURPOSE = "rumazi/events/list-cursor/v1";
 const IV = 12, TAG = 16;
 

@@ -1041,7 +1041,7 @@ describe("GET /api/users/:username/events — profile tab", () => {
         // dot-notation filters (r["event.visibility"]) without traversing nested objects.
         "event.visibility": "public",
         event: { id: "ev-1", title: "Travel Meetup", starts_at: "2025-03-01T18:00:00Z", ends_at: null,
-                 city: "Paris", country: "France", cover_url: null, visibility: "public" },
+                 city: "Paris", country: "France", cover_url: null, visibility: "public", host_id: DAN, state: "open" },
       },
     ];
     setup(state);

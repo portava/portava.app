@@ -191,7 +191,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { afterPlace, byStart, eventWindow, openPlace, sealPlace } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, afterPlace, byStart, eventWindow, openPlace, sealPlace } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -3799,7 +3799,7 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
     // Eligibility: ban / block / trust / age / verified
     const approveElig = await checkEventEligibility(sc, evFull as any, userId);
     if (!approveElig.ok) {
-      sendError(res, approveElig.errorCode as any, `Cannot approve: ${approveElig.message}`); return;
+      sendError(res, approveElig.errorCode as any, approvalRefusal(approveElig)); return;
     }
 
     // Mark request as approved.
@@ -4706,8 +4706,8 @@ router.post("/events/:id/reviews", async (req, res) => {
   const parsed = ReviewSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid input"); return; }
 
-  const { data: ev, error: evErr } = await sc.from("events").select("state, host_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  const { data: ev, error: evErr } = await sc.from("events").select("id, state, host_id, visibility, circle_id, trip_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
+  if (!ev || !await opensForReader(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; } // as reading them
   if ((ev as any).state !== "completed") {
     sendError(res, "forbidden", "Reviews are only allowed after the event has completed"); return;
   }
@@ -5516,7 +5516,7 @@ router.post("/events/:id/join-requests/:requestId/approve", async (req, res) => 
   if (!evFull) { sendError(res, "not_found", "Event not found"); return; }
 
   const approveElig = await checkEventEligibility(sc, evFull as any, targetId);
-  if (!approveElig.ok) { sendError(res, approveElig.errorCode as any, `Cannot approve: ${approveElig.message}`); return; }
+  if (!approveElig.ok) { sendError(res, approveElig.errorCode as any, approvalRefusal(approveElig)); return; }
 
   const { data: approved, error: approvalError } = await sc.from("event_join_requests").update({ status: "approved", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
     .eq("id", requestId).eq("event_id", id).eq("user_id", targetId).eq("status", "pending").select("user_id");
@@ -6582,8 +6582,8 @@ router.post("/events/:id/reminders", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: ev, error: evErr } = await sc.from("events").select("id, state").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev || ["cancelled","archived"].includes((ev as any).state)) {
+  const { data: ev, error: evErr } = await sc.from("events").select("id, state, host_id, visibility, circle_id, trip_id, age_min, age_max, verified_only, trust_score_min").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
+  if (!ev || ["cancelled","archived"].includes((ev as any).state) || !await canUseEvent(sc, ev, user.id)) {
     sendError(res, "not_found", "Event not found"); return;
   }
 
@@ -7536,7 +7536,7 @@ async function readEventReviewerProfiles(
 async function viewableOrThrow(sc: any, ev: any, userId: string): Promise<boolean> {
   const access = await readEventViewAccess(sc, ev, userId);
   if (access === "unavailable") throw new EventAccessUnavailableError("event view access", "readEventViewAccess could not read its inputs");
-  return access === "allowed";
+  return access === "allowed" || await calledOffForGuest(sc, ev, userId);
 }
 
 // ── Wave 5 follow-up B: the waitlist — a failed read never gives a queued seat away; a promoted person is told ──
@@ -8144,13 +8144,13 @@ async function openGoingEvents(
  * events it has to look at. So each gets a row that says nothing but that. It has the two fields that screen shows, for
  * installed apps too, and it leads nowhere: the event page stays closed. Left out are those that are over, as that screen
  * leaves out all that are over (a postponed one is not, whatever its old date), and those where the person has turned the sharing off.
- */
+ * One that was called off without an end is over as long after its start as in the lists. If the page still opens it to them, the row has its name. */
 async function closedButSharing(sc: any, userId: string, ids: string[]): Promise<Array<{ id: string; title: string }>> {
   const at = Date.now(), rows: Array<{ id: string; title: string }> = [];
   for (let i = 0; i < ids.length; i += ATTENDEE_ID_CHUNK) {
     const some = ids.slice(i, i + ATTENDEE_ID_CHUNK);
     const [stored, seats, off] = await Promise.all([
-      sc.from("events").select("id, ends_at, state").in("id", some),
+      sc.from("events").select("*").in("id", some),
       sc.from("event_attendees").select("event_id").eq("user_id", userId).in("event_id", some),
       sc.from("circle_context_settings").select("context_id").eq("user_id", userId).eq("context_type", "event").eq("enabled", false).in("context_id", some),
     ]);
@@ -8158,7 +8158,7 @@ async function closedButSharing(sc: any, userId: string, ids: string[]): Promise
       if (read.error || !Array.isArray(read.data)) throw new EventAccessUnavailableError(table, read.error ?? "no rows answered");
     }
     const shared = new Set(seats.data.map((r: any) => r.event_id)), turnedOff = new Set(off.data.map((r: any) => r.context_id));
-    for (const e of stored.data) if (shared.has(e.id) && !turnedOff.has(e.id) && !(e.state !== "draft" && Date.parse(e.ends_at ?? "") < at)) rows.push({ id: e.id, title: "An event that is not open to you" });
+    const left = stored.data.filter((e: any) => shared.has(e.id) && !turnedOff.has(e.id) && !(e.state !== "draft" && isOver(e, at))), named = await calledOffButOpen(sc, userId, left); for (const e of left) rows.push({ id: e.id, title: named.has(e.id) ? e.title : "An event that is not open to you" });
   }
   return rows.sort((a, b) => (a.id < b.id ? -1 : 1)); // by id: the order says nothing about when the event is
 }
@@ -8167,3 +8167,37 @@ async function closedButSharing(sc: any, userId: string, ids: string[]): Promise
 async function mayStillHear(sc: any, eventId: string, userId: string): Promise<boolean | "unreadable"> {
   try { return (await whoMayHearOfEvent(sc, eventId, [userId])).has(userId); } catch { return "unreadable"; }
 }
+
+/** States in which an event that people said yes to is off: postponed, which is a draft again, or cancelled. */
+const CALLED_OFF: readonly string[] = ["draft", "cancelled"];
+
+/**
+ * Whoever said "going" is told that the event was postponed or cancelled, and gets the host's updates about it. So its page,
+ * posts, comments and chat stay open to them, as if it were still on: a block with the host and a closed circle or trip
+ * close it as before. The lists leave it out. A draft that was never open has nobody who is going.
+ */
+async function calledOffForGuest(sc: any, ev: any, userId: string): Promise<boolean> {
+  if (!CALLED_OFF.includes(ev.state)) return false;
+  const { data, error } = await sc.from("event_rsvps").select("status").eq("event_id", ev.id).eq("user_id", userId).maybeSingle();
+  if (error) throw new EventAccessUnavailableError("event_rsvps", error);
+  return data?.status === "going" && await viewableOrThrow(sc, { ...ev, state: "open" }, userId);
+}
+
+/** Of these events that somebody is going to, those that are called off and that the page still opens to them. */
+async function calledOffButOpen(sc: any, userId: string, events: any[]): Promise<Set<string>> {
+  const off = events.filter((e) => CALLED_OFF.includes(e.state)).map((e) => ({ ...e, state: "open" }));
+  if (off.length === 0) return new Set();
+  const open = await filterEventCards({} as import("express").Request, null, sc, { id: userId }, off, new Map(off.map((e) => [e.id, "going"])), undefined, true);
+  if (!open) throw new EventAccessUnavailableError("events", "which of the events that were called off are open could not be read");
+  return new Set(open.map((e: any) => e.id));
+}
+
+/** Its end has passed. A cancelled event without an end is over once the lists would count it as over, or if it has no date at all. */
+function isOver(e: any, at: number): boolean {
+  if (e.ends_at || !["cancelled", "archived"].includes(e.state)) return Date.parse(e.ends_at ?? "") < at;
+  return !e.starts_at || Date.parse(e.starts_at) + HOURS_WITHOUT_AN_END * 3_600_000 <= at;
+}
+
+/** For the host or a helper. It is the same for a block, an age or a missing check, so that it tells nothing about the person. */
+const approvalRefusal = (refused: EligibilityFail) => refused.unavailable
+  ? "We could not check whether this person can join. Please try again." : "This request cannot be approved, because this person cannot join the event.";

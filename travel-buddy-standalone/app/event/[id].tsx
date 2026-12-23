@@ -703,8 +703,8 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   const attendeeActions = event
     ? getAttendeeActionSet(event.myRole ?? null, displayState as EventLifecycleState)
     : { canRsvp: false, canLeave: false, canJoinWaitlist: false };
-  const stateBadge = event ? (STATE_BADGE[displayState as string] ?? STATE_BADGE.open) : null;
-
+  const postponed = displayState === 'draft' && !isHost && event?.myRsvp === 'going'; // nobody can say yes to a draft that was never open
+  const stateBadge = postponed ? { ...STATE_BADGE.draft, label: 'Postponed' } : event ? (STATE_BADGE[displayState as string] ?? STATE_BADGE.open) : null;
   // ── Eligibility gate ───────────────────────────────────────────────────────
   function getEligibilityBlock(): string | null {
     if (!event) return null;
@@ -942,6 +942,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 <Text style={[styles.stateBadgeText, { color: stateBadge.fg }]}>{stateBadge.label}</Text>
               </View>
             )}
+            {postponed && <Text style={styles.meta}>The host postponed this event. The date below may change.</Text>}
 
             {/* Title */}
             <Text style={styles.title}>{event.title}</Text>
@@ -1493,7 +1494,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
             accessibilityLabel="Close RSVP menu" onPress={dismissRsvpMenu} />
           {event && <View style={[styles.rsvpMenu, { bottom: insets.bottom + 80 }]}>
-            {RSVP_OPTIONS.filter((o) => (event.rsvpOptions ?? []).includes(o.key)).map((o) => (
+            {RSVP_OPTIONS.filter((o) => !postponed && (event.rsvpOptions ?? []).includes(o.key)).map((o) => (
               <Pressable
                 key={o.key}
                 style={[styles.rsvpMenuItem, event.myRsvp === o.key && styles.rsvpMenuItemActive]}

@@ -19,7 +19,7 @@ import { Router } from "express";
 import { sendError, optionalUserFromToken } from "../lib/http";
 import { getServiceClient } from "../lib/supabase";
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
-import { nameVisibilitySet } from "../lib/publicIdentity"; import { fetchBlockedSet } from "../lib/blocks.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { profilePostTiers } from "../lib/profilePostTiers.js";
+import { eventsStillOpenTo } from "../compass/CompassEventAccess.js"; import { nameVisibilitySet } from "../lib/publicIdentity"; import { fetchBlockedSet } from "../lib/blocks.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { profilePostTiers } from "../lib/profilePostTiers.js";
 import {
   resolveProfileVisibility,
   extractBearerToken,
@@ -369,23 +369,23 @@ router.get("/users/:username/events", async (req, res) => {
   const cursor = req.query.cursor as string | undefined;
   const isOwner = viewerId === target.id;
 
-  // Events hosted by this user — cursor applied server-side on starts_at.
-  let hostedQuery = sc
-    .from("events")
-    .select("id, title, starts_at, ends_at, city, country, cover_url, visibility, created_at")
-    .eq("host_id", target.id)
-    .eq("visibility", "public")
-    .order("starts_at", { ascending: false });
-  if (cursor) hostedQuery = hostedQuery.lt("starts_at", cursor);
-  const { data: hostedRowsRaw, error: hostedErr } = await hostedQuery.limit(limit + 1);
-  const hostedRows = (hostedRowsRaw ?? []) as any[];
+  // Events hosted by this user, by start. More are read until the page is full of those the reader may open, so neither a short page nor its cursor says that there are others.
+  const hostedRows: any[] = []; let hostedErr: unknown = null, unread = false;
+  for (let from: string | null = cursor ?? null, more = true; more && hostedRows.length <= limit;) {
+    const theirs = sc.from("events").select("id, title, starts_at, ends_at, city, country, cover_url, visibility, host_id, state, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max, created_at")
+      .eq("host_id", target.id).eq("visibility", "public").order("starts_at", { ascending: false });
+    const { data, error } = await (from ? theirs.lt("starts_at", from) : theirs).limit(limit + 1), rows = (data ?? []) as any[];
+    const open = error ? [] : await eventsOpenToReader(sc, rows, viewerId); if (error || !open) { hostedErr = error; unread = !open; break; }
+    const next = rows[rows.length - 1]?.starts_at ?? null; more = rows.length > limit && !!next && next !== from; // it ends when it gets no further
+    hostedRows.push(...open); from = next;
+  }
 
   // Events this user is RSVP'd as going to.
   // Visibility is filtered in JS so the fake client in tests still works.
   // Fetch extra rows so client-side cursor filtering doesn't under-fill the page.
   const { data: rsvpRowsRaw, error: rsvpErr } = await sc
     .from("event_rsvps")
-    .select("event_id, created_at, event:events!inner(id, title, starts_at, ends_at, city, country, cover_url, visibility)")
+    .select("event_id, created_at, event:events!inner(id, title, starts_at, ends_at, city, country, cover_url, visibility, host_id, state, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max)")
     .eq("user_id", target.id)
     .eq("status", "going")
     .eq("event.visibility", "public")
@@ -401,7 +401,7 @@ router.get("/users/:username/events", async (req, res) => {
   // Events this user has been added to as an attendee (legacy/test data uses this shape).
   const { data: attendeeRowsRaw, error: attendeeErr } = await sc
     .from("event_attendees")
-    .select("event_id, added_at, event:events!inner(id, title, starts_at, ends_at, city, country, cover_url, visibility)")
+    .select("event_id, added_at, event:events!inner(id, title, starts_at, ends_at, city, country, cover_url, visibility, host_id, state, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max)")
     .eq("user_id", target.id)
     .order("added_at", { ascending: false })
     .limit(limit * 2 + 1);
@@ -467,6 +467,13 @@ router.get("/users/:username/events", async (req, res) => {
     seen.add(id);
     items.push(mapRow(r, false));
   }
+
+  // "Going" and a seat stay stored after a block with the host, a cancellation or a new age limit: the event page decides.
+  const attended = [...rsvpRows, ...attendeeRows].map((r: any) => ({ ...(r.event ?? r), id: r.event?.id ?? r.event_id }));
+  const open = unread ? null : await eventsOpenToReader(sc, attended, viewerId);
+  if (!open) { sendError(res, "degraded_unavailable", "We could not check which events you can see. Please try again."); return; }
+  const shown = new Set(open.map((ev: any) => ev.id)), closed = items.filter((item) => !item.isHosted && !shown.has(item.eventId));
+  for (const item of closed) items.splice(items.indexOf(item), 1);
 
   // Sort merged set by start time descending, then apply limit + cursor.
   items.sort((a, b) => {
@@ -538,5 +545,15 @@ router.get("/users/:username/circles", async (req, res) => {
 
   res.status(200).json({ items, nextCursor });
 });
+
+/**
+ * Of these public events, those whose page opens to the reader; null when that could not be read. Somebody who is not
+ * signed in sees what is on and has no limit, because nobody can say that they meet one.
+ */
+async function eventsOpenToReader(sc: any, events: any[], viewerId: string | null): Promise<any[] | null> {
+  if (viewerId) return eventsStillOpenTo(sc, events, viewerId);
+  return events.filter((ev) => !["draft", "cancelled", "archived"].includes(ev.state) && !ev.verified_only
+    && [ev.trust_score_min, ev.age_min, ev.age_max].every((limit) => limit == null));
+}
 
 export default router;

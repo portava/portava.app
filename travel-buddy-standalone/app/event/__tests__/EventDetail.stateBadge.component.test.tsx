@@ -339,3 +339,33 @@ describe('a question still on the screen after somebody else has signed in', () 
     }
   });
 });
+
+describe('an event that is a draft again because it was postponed', () => {
+  const open = async (more: Record<string, unknown>) => {
+    const payload = makeEventPayload('2098-01-01T00:00:00Z', '2099-01-01T00:00:00Z');
+    mockLeave.mockClear();
+    mockGetEvent.mockReset().mockResolvedValue({ ...payload, data: { ...payload.data, state: 'draft', rsvpOptions: ['going', 'maybe'], ...more } });
+    const view = await render(<EventDetailScreen />);
+    await view.findAllByText('Badge Test Event');
+    return view;
+  };
+  const NOTE = 'The host postponed this event. The date below may change.';
+
+  it('somebody who is going reads that it was postponed, and can only take the answer back', async () => {
+    const view = await open({ myRsvp: 'going' });
+    expect(view.getByText('Postponed')).toBeTruthy();
+    expect(view.getByText(NOTE)).toBeTruthy();
+    expect(view.queryByText('Draft')).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: 'Change RSVP, Going' }));
+    expect(view.queryByRole('button', { name: 'Maybe' })).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: 'Remove RSVP' }));
+    expect(mockLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['the host', { isHost: true, myRole: 'host', myRsvp: 'going' }], ['a co-host', { myRole: 'co_host', myRsvp: 'going' }], ['a moderator who is not going', { myRole: 'moderator' }]])('%s still reads that it is a draft', async (_who, more) => {
+    const view = await open(more);
+    expect(view.getByText('Draft')).toBeTruthy();
+    expect(view.queryByText('Postponed')).toBeNull();
+    expect(view.queryByText(NOTE)).toBeNull();
+  });
+});
