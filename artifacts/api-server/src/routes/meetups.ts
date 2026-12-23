@@ -17,7 +17,7 @@
  *  - creator_id always set from JWT
  *  - Visibility enforcement on every GET
  */
-import { Router, type Response } from "express";
+import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { requireUser, isAcceptedTripMember, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
@@ -36,14 +36,14 @@ import {
   AGE_CHECK_UNAVAILABLE_MESSAGE,
 } from "../lib/gateAge.js";
 import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
-import { truncateDisplayName } from "../lib/displayName.js"; import { meetupEntry, readMeetupTripPeople, type MeetupTripPeople } from "../lib/meetupTripAccess.js";
+import { truncateDisplayName } from "../lib/displayName.js"; import { isExcluded, readBlockExclusions, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { meetupEntry, readMeetupTripPeople, type MeetupTripPeople } from "../lib/meetupTripAccess.js";
 
 const router = Router();
 const UUID = /^[0-9a-f-]{36}$/i;
 
 // ── Frequent-invitee cache (per user, 1 h TTL) ────────────────────────────────
 const FREQ_TTL_MS = 60 * 60 * 1_000;
-interface FreqCacheEntry { data: FrequentInvitee[]; cachedAt: number; }
+interface FreqCacheEntry { ranked: InviteeCount[]; cachedAt: number; } interface InviteeCount { id: string; count: number; } // everybody, before blocks
 interface FrequentInvitee { id: string; handle: string; name: string; avatarUrl: string | null; count: number; }
 const freqCache = new Map<string, FreqCacheEntry>();
 function freqCacheFresh(e: FreqCacheEntry) { return Date.now() - e.cachedAt < FREQ_TTL_MS; }
@@ -1348,21 +1348,18 @@ router.get("/me/meetup-invites", async (req, res) => {
 
 // ── GET /me/frequent-invitees ─────────────────────────────────────────────────
 // Returns the top 3 users the caller has most often invited to their meetups.
-// Result is cached per user for 1 hour (memory, resets on server restart).
+// The ranking is cached per user for 1 hour (memory, resets on server restart).
 
 router.get("/me/frequent-invitees", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
 
-  const cached = freqCache.get(user.id);
-  if (cached && freqCacheFresh(cached)) {
-    res.json({ invitees: cached.data });
-    return;
-  }
-
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
+
+  const cached = freqCache.get(user.id);
+  if (cached && freqCacheFresh(cached)) { await answerFrequentInvitees(req, res, sc, user.id, cached.ranked); return; }
 
   // Step 1: get all meetup IDs the caller created
   const { data: meetupRows, error: meetupErr } = await sc
@@ -1387,24 +1384,29 @@ router.get("/me/frequent-invitees", async (req, res) => {
 
   if (invErr) { sendError(res, "db_error", invErr.message); return; } const inviteRows = (allInviteRows ?? []).filter((r: any) => [user.id, r.user_id].every((id) => people.admits(tripOf.get(r.meetup_id), id)));
   if (!inviteRows || inviteRows.length === 0) {
-    freqCache.set(user.id, { data: [], cachedAt: Date.now() });
+    freqCache.set(user.id, { ranked: [], cachedAt: Date.now() });
     res.json({ invitees: [] });
     return;
   }
 
-  // Step 3: aggregate counts in JS — top 3
+  // Step 3: aggregate counts in JS, most often invited first
   const countMap = new Map<string, number>();
   for (const r of inviteRows) {
     const uid = (r as any).user_id as string;
     countMap.set(uid, (countMap.get(uid) ?? 0) + 1);
   }
 
-  const top3 = [...countMap.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([id, count]) => ({ id, count }));
+  const ranked = [...countMap.entries()].sort((a, b) => b[1] - a[1]).map(([id, count]) => ({ id, count }));
+  freqCache.set(user.id, { ranked, cachedAt: Date.now() });
+  await answerFrequentInvitees(req, res, sc, user.id, ranked);
+});
 
-  // Step 4: fetch profiles for those 3
+/** The top 3 without anybody across a block, either way: asked at every request, because the app selects these people itself. */
+async function answerFrequentInvitees(req: Request, res: Response, sc: any, userId: string, ranked: InviteeCount[]): Promise<void> {
+  const blocked = await readBlockExclusions(sc, userId, { among: ranked.map((e) => e.id) });
+  if (!blocked.ok) { sendExclusionsUnavailable(req, res, blocked, "me/frequent-invitees"); return; }
+  const top3 = ranked.filter((e) => !isExcluded(blocked, e.id)).slice(0, 3);
+  if (top3.length === 0) { res.json({ invitees: [] }); return; }
   const { data: profiles, error: profErr } = await sc
     .from("profiles")
     .select("id, handle, name, avatar_url")
@@ -1415,26 +1417,24 @@ router.get("/me/frequent-invitees", async (req, res) => {
   // Universal display-name rule: invitee real names default to hidden (@handle).
   const allowedNames = await nameVisibilitySet(sc, top3.map((e) => e.id));
 
-  const profileMap = new Map((profiles ?? []).map((p: any) => [p.id as string, p]));
+  const profileMap = new Map<string, any>((profiles ?? []).map((p: any) => [p.id as string, p]));
 
   const invitees: FrequentInvitee[] = top3
     .map(({ id, count }) => {
       const p = profileMap.get(id);
       if (!p) return null;
-      const allowed = p.id === user.id || allowedNames.has(p.id);
       return {
         id: p.id as string,
         handle: p.handle as string,
-        name: (allowed ? p.name : null) as string,
+        name: (allowedNames.has(p.id) ? p.name : null) as string,
         avatarUrl: (p.avatar_url as string | null) ?? null,
         count,
       };
     })
     .filter((x): x is FrequentInvitee => x !== null);
 
-  freqCache.set(user.id, { data: invitees, cachedAt: Date.now() });
   res.json({ invitees });
-});
+}
 
 // ── census-trust §31 — the invite paths' shared refusals ─────────────────────
 

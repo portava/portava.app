@@ -1,15 +1,16 @@
 /**
  * MeetupCreationSheet — bottom sheet for creating a meetup.
  *
- * Invite picker:
- *   - No context     → shows your friends list (flat)
- *   - tripId         → "Trip members" section (pre-selected, locked) +
- *                      "Other friends" section below
- *   - circleOwnerId  → "Circle members" section (pre-selected, locked) +
- *                      "Other friends" section below
+ * Invite picker (only people the server lets into this meetup):
+ *   - No context     → your friends list (flat)
+ *   - tripId         → "Trip members" section (selected and locked)
+ *   - circleOwnerId  → "Circle members" section (selected and locked)
  *
- * Group members are pre-selected and locked — they are the primary audience
- * for this meetup and will always be invited. Other friends are optional.
+ * Group members are selected and locked once the section is opened: they are the
+ * primary audience for this meetup. Before that, only the people this person
+ * usually invites are selected, and only those who are in the trip, the circle or
+ * the friends list. Until that list has loaded, or when it failed, nobody is.
+ * The number beside the section title and on the Create button counts them.
  *
  * Time proposals:
  *   - Off (default) → single approximate date + time-of-day block
@@ -22,7 +23,7 @@
  *   onCreated     — callback after successful creation + time-slot posting
  *   onDismiss     — close the sheet
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator,
   ScrollView, Alert,
@@ -194,15 +195,15 @@ export function MeetupCreationSheet({
 
   // ── Invite section ──
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [groupMembers, setGroupMembers] = useState<FriendUser[]>([]);
-  const [otherFollowers, setOtherFollowers] = useState<FriendUser[]>([]);
-  const [candidatesLoading, setCandidatesLoading] = useState(false);
-  const [candidatesLoaded, setCandidatesLoaded] = useState(false);
+  // The list belongs to the trip, circle or friends it was read for; another scope starts without one.
+  const inviteScope = tripId ? `trip:${tripId}` : circleOwnerId ? `circle:${circleOwnerId}` : 'friends';
+  const [candidates, setCandidates] = useState<{ scope: string; users: FriendUser[] | null } | null>(null);
+  const [candidatesTry, setCandidatesTry] = useState(0);
+  const [openedScope, setOpenedScope] = useState<string | null>(null);
   const [friendSearch, setFriendSearch] = useState('');
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [lockedIds, setLockedIds] = useState<Set<string>>(new Set());
+  // What the person decided themselves, by id: true = invite, false = leave out.
+  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [frequentInvitees, setFrequentInvitees] = useState<FrequentInvitee[]>([]);
-  const [frequentLoaded, setFrequentLoaded] = useState(false);
 
   // ── Time proposals ──
   const [proposeMode, setProposeMode] = useState(false);
@@ -222,101 +223,55 @@ export function MeetupCreationSheet({
   const defaultVisibility: MeetupVisibility =
     tripId ? 'trip' : circleOwnerId ? 'circle' : 'invitees';
 
-  // Fetch frequent invitees eagerly on mount (before invite section opens)
+  // Whom this person usually invites. Without an answer nobody is selected for them.
   useEffect(() => {
     let cancelled = false;
     getFrequentInvitees().then((res) => {
-      if (cancelled) return;
-      if (res.ok && res.data) {
-        const invitees = res.data.invitees;
-        setFrequentInvitees(invitees);
-        // Pre-select them immediately (user can deselect)
-        if (invitees.length > 0) {
-          setSelectedIds((prev) => {
-            const next = new Set(prev);
-            invitees.forEach((u) => next.add(u.id));
-            return next;
-          });
-        }
-      }
-      setFrequentLoaded(true);
+      if (!cancelled && res.ok && res.data) setFrequentInvitees(res.data.invitees);
     });
     return () => { cancelled = true; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
-  // Load candidates:
-  //   trip context   → groupMembers (locked, pre-selected) + otherFollowers
-  //   circle context → groupMembers (locked, pre-selected) + otherFollowers
-  //   plain          → otherFollowers only (friends list, flat)
-  const loadCandidates = useCallback(async () => {
-    if (candidatesLoaded || candidatesLoading) return;
-    setCandidatesLoading(true);
-
-    if (tripId) {
-      const res = await getTripInvitableUsers(tripId);
-      if (res.ok && res.data) {
-        const { groupMembers: gm, otherFollowers: of_ } = res.data;
-        setGroupMembers(gm);
-        setOtherFollowers(of_);
-        const ids = new Set(gm.map((u) => u.id));
-        setLockedIds(ids);
-        setSelectedIds((prev) => {
-          const next = new Set(prev); // preserve frequent pre-selections
-          ids.forEach((id) => next.add(id));
-          return next;
-        });
-      }
-    } else if (circleOwnerId) {
-      const res = await getCircleInvitableUsers(circleOwnerId);
-      if (res.ok && res.data) {
-        const { groupMembers: gm, otherFollowers: of_ } = res.data;
-        setGroupMembers(gm);
-        setOtherFollowers(of_);
-        const ids = new Set(gm.map((u) => u.id));
-        setLockedIds(ids);
-        setSelectedIds((prev) => {
-          const next = new Set(prev); // preserve frequent pre-selections
-          ids.forEach((id) => next.add(id));
-          return next;
-        });
-      }
-    } else {
-      const res = await getMyFriends();
-      const list = (res.ok && res.data) ? res.data.friends : [];
-      setOtherFollowers(list);
-    }
-
-    setCandidatesLoading(false);
-    setCandidatesLoaded(true);
-  }, [candidatesLoaded, candidatesLoading, tripId, circleOwnerId]);
+  // Who may be invited here: the people of the trip or circle, else the friends. The server refuses everybody else.
+  useEffect(() => {
+    let cancelled = false;
+    const read = tripId ? getTripInvitableUsers(tripId).then((r) => (r.ok && r.data ? r.data.groupMembers : null))
+      : circleOwnerId ? getCircleInvitableUsers(circleOwnerId).then((r) => (r.ok && r.data ? r.data.groupMembers : null))
+      : getMyFriends().then((r) => (r.ok && r.data ? r.data.friends : null));
+    read.catch(() => null).then((users) => { if (!cancelled) setCandidates({ scope: inviteScope, users }); });
+    return () => { cancelled = true; };
+  }, [tripId, circleOwnerId, inviteScope, candidatesTry]);
 
   useEffect(() => {
-    if (inviteOpen) loadCandidates();
-  }, [inviteOpen, loadCandidates]);
+    if (inviteOpen) setOpenedScope(inviteScope);
+  }, [inviteOpen, inviteScope]);
 
-  const allCandidates = [...groupMembers, ...otherFollowers];
-  const selectedCandidates = allCandidates.filter((c) => selectedIds.has(c.id));
+  const hasContext = !!(tripId || circleOwnerId);
+  const listed = candidates?.scope === inviteScope ? candidates : null;
+  const candidatesLoading = !listed;
+  const candidatesFailed = !!listed && !listed.users;
+  const invitable = listed?.users ?? [];
+  const usualInvitees = frequentInvitees.filter((f) => invitable.some((c) => c.id === f.id));
+  const lockedIds = new Set(hasContext && openedScope === inviteScope ? invitable.map((c) => c.id) : []);
+  // Counted on the closed section and sent on Create, so both always name the same people.
+  const selectedCandidates = invitable.filter((c) =>
+    lockedIds.has(c.id) || (choices.get(c.id) ?? usualInvitees.some((f) => f.id === c.id)));
+  const selectedIds = new Set(selectedCandidates.map((c) => c.id));
 
   const filterUser = (c: FriendUser) => {
     if (!friendSearch) return true;
     const q = friendSearch.toLowerCase();
     return (c.name?.toLowerCase().includes(q) || c.handle?.toLowerCase().includes(q)) ?? false;
   };
-  const filteredGroup   = groupMembers.filter(filterUser);
-  const filteredOthers  = otherFollowers.filter(filterUser);
+  const filtered = invitable.filter(filterUser);
 
   function toggleCandidate(id: string) {
     if (lockedIds.has(id)) return;
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
+    const invite = !selectedIds.has(id);
+    setChoices((prev) => new Map(prev).set(id, invite));
   }
 
-  const hasContext = !!(tripId || circleOwnerId);
   const groupLabel = tripId ? 'Trip members' : 'Circle members';
-  const hasCandidates = candidatesLoaded && (groupMembers.length > 0 || otherFollowers.length > 0);
 
   function addSlot() {
     if (slots.length >= 5) return;
@@ -408,7 +363,7 @@ export function MeetupCreationSheet({
 
     // An alert, because most screens close this sheet as soon as the meetup exists.
     const notInvited = notInvitedNotice(res.data, (id) => {
-      const person = [...allCandidates, ...frequentInvitees].find((u) => u.id === id);
+      const person = invitable.find((u) => u.id === id);
       return person && (person.name || (person.handle ? `@${person.handle}` : null));
     });
     if (notInvited) Alert.alert('Not everyone was invited', notInvited);
@@ -545,13 +500,13 @@ export function MeetupCreationSheet({
                   onRemove={toggleCandidate}
                 />
                 {/* ── Usually invite section (pre-selected frequent invitees) ── */}
-                {frequentInvitees.length > 0 && (
+                {usualInvitees.length > 0 && (
                   <>
                     <View style={s.sectionHeaderRow}>
                       <Text style={s.sectionHeaderText}>Usually invite</Text>
                     </View>
                     <View style={s.candidateList}>
-                      {frequentInvitees.map((c) => {
+                      {usualInvitees.map((c) => {
                         const selected = selectedIds.has(c.id);
                         const locked   = lockedIds.has(c.id);
                         return (
@@ -587,7 +542,16 @@ export function MeetupCreationSheet({
 
                 {candidatesLoading ? (
                   <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.md }} />
-                ) : !hasCandidates ? (
+                ) : candidatesFailed ? (
+                  <>
+                    <Text style={s.emptyNote}>
+                      We couldn't load who you can invite. You can still create the meetup.
+                    </Text>
+                    <Pressable style={s.addSlotBtn} onPress={() => { setCandidates(null); setCandidatesTry((n) => n + 1); }} accessibilityRole="button">
+                      <Text style={s.addSlotText}>Try again</Text>
+                    </Pressable>
+                  </>
+                ) : invitable.length === 0 ? (
                   <Text style={s.emptyNote}>
                     {hasContext
                       ? 'No members found. You can still create the meetup.'
@@ -608,14 +572,14 @@ export function MeetupCreationSheet({
                     </View>
 
                     {/* ── Group members section (trip / circle context) ── */}
-                    {hasContext && filteredGroup.length > 0 && (
+                    {hasContext && filtered.length > 0 && (
                       <>
                         <View style={s.sectionHeaderRow}>
                           <Text style={s.sectionHeaderText}>{groupLabel}</Text>
                           <Text style={s.sectionHeaderHint}>Always invited</Text>
                         </View>
                         <View style={s.candidateList}>
-                          {filteredGroup.map((c) => (
+                          {filtered.map((c) => (
                             <View key={c.id} style={[s.candidateRow, s.candidateRowLocked]}>
                               <PersonAvatar user={c} />
                               <View style={{ flex: 1 }}>
@@ -629,63 +593,43 @@ export function MeetupCreationSheet({
                               </View>
                             </View>
                           ))}
-                          {filteredGroup.length === 0 && friendSearch ? (
-                            <Text style={s.emptyNote}>No match in {groupLabel.toLowerCase()}</Text>
-                          ) : null}
                         </View>
                       </>
                     )}
 
-                    {/* ── Other followers section ── */}
-                    {filteredOthers.length > 0 && (
-                      <>
-                        {hasContext && (
-                          <View style={s.sectionHeaderRow}>
-                            <Text style={s.sectionHeaderText}>Other friends</Text>
-                          </View>
-                        )}
-                        <View style={s.candidateList}>
-                          {filteredOthers.map((c) => {
-                            const selected = selectedIds.has(c.id);
-                            return (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityState={{ selected: Boolean(selected) }}
-                                key={c.id}
-                                style={[s.candidateRow, selected && s.candidateRowActive]}
-                                onPress={() => toggleCandidate(c.id)}
-                              >
-                                <PersonAvatar user={c} />
-                                <View style={{ flex: 1 }}>
-                                  <Text style={s.candidateName} numberOfLines={1}>
-                                    {c.name || c.handle}
-                                  </Text>
-                                  {c.name && c.handle
-                                    ? <Text style={s.candidateHandle} numberOfLines={1}>@{c.handle}</Text>
-                                    : null}
-                                </View>
-                                <View style={[s.checkbox, selected && s.checkboxActive]}>
-                                  {selected && <Check size={11} color={color.onInk} />}
-                                </View>
-                              </Pressable>
-                            );
-                          })}
-                          {filteredOthers.length === 0 && friendSearch ? (
-                            <Text style={s.emptyNote}>No match for "{friendSearch}"</Text>
-                          ) : null}
-                        </View>
-                      </>
-                    )}
-
-                    {/* Empty state: all followers already in the group */}
-                    {hasContext && !friendSearch && candidatesLoaded && otherFollowers.length === 0 && (
-                      <Text style={s.emptyNote}>
-                        All your friends are already in this {tripId ? 'trip' : 'circle'}.
-                      </Text>
+                    {/* ── Friends (no trip or circle) ── */}
+                    {!hasContext && filtered.length > 0 && (
+                      <View style={s.candidateList}>
+                        {filtered.map((c) => {
+                          const selected = selectedIds.has(c.id);
+                          return (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: Boolean(selected) }}
+                              key={c.id}
+                              style={[s.candidateRow, selected && s.candidateRowActive]}
+                              onPress={() => toggleCandidate(c.id)}
+                            >
+                              <PersonAvatar user={c} />
+                              <View style={{ flex: 1 }}>
+                                <Text style={s.candidateName} numberOfLines={1}>
+                                  {c.name || c.handle}
+                                </Text>
+                                {c.name && c.handle
+                                  ? <Text style={s.candidateHandle} numberOfLines={1}>@{c.handle}</Text>
+                                  : null}
+                              </View>
+                              <View style={[s.checkbox, selected && s.checkboxActive]}>
+                                {selected && <Check size={11} color={color.onInk} />}
+                              </View>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
                     )}
 
                     {/* No results at all for this search */}
-                    {friendSearch && filteredGroup.length === 0 && filteredOthers.length === 0 && (
+                    {friendSearch && filtered.length === 0 && (
                       <Text style={s.emptyNote}>No match for "{friendSearch}"</Text>
                     )}
                   </>

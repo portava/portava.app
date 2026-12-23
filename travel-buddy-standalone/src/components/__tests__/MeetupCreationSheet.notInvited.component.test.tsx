@@ -20,7 +20,7 @@ import { MeetupCreationSheet } from '../MeetupCreationSheet.tsx';
 
 const mockCreate = createMeetup as jest.Mock;
 const person = (id: string, name: string | null) => ({ id, name, handle: id, avatarUrl: null });
-const crew = [person('ben', 'Ben'), person('dana', 'Dana'), person('eli', null)];
+const crew = [person('ben', 'Ben'), person('dana', 'Dana'), person('eli', null), person('fay', 'Fay')]; // Fay is on the trip too: only its people are invited (CB150)
 let alert: jest.SpyInstance;
 
 beforeEach(() => {
