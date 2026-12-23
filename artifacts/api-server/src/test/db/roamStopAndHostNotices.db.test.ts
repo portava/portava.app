@@ -1,0 +1,150 @@
+/**
+ * The two Roam activity notices the owner added on 2026-12-22 (a request that stopped; hosts that changed), as an
+ * UNNUMBERED DRAFT on top of Codex's rehearsal fixture: docs/qualification/rc-notification-cutover/roam-notices-draft.sql.
+ * Audience (owner, 2026-12-23): the person who sent the request is told why; the other members are told that it stopped.
+ *
+ * Not covered here: the trigger on a PAIRED request (trail_mixed_recoveries.stopped_for). This world has no pair; the
+ * three reasons are checked through the one writer that trigger calls.
+ */
+import { randomUUID } from "node:crypto";
+import { after, afterEach, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { HAVE_DB } from "./localDb.ts";
+import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
+import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
+import { age } from "./bookingDecisionsWorld.ts";
+
+type Json = Record<string, any>;
+const MINUTE = 60;
+const NEW_TOPICS = ["hosts_changed", "request_expired", "request_revoked", "request_review", "group_request_stopped"];
+
+describe("Roam notices for a stopped request and for changed hosts (unnumbered draft) in an isolated clone", { skip: !HAVE_DB }, () => {
+  let w: World, r: RoamWorld;
+  before(async () => {
+    w = await bookingOwnerWorld("roam_notices");
+    r = await roamWorld(w);
+    await w.root.all(readFileSync(new URL("./fixtures/bookingRoamExpiryRehearsal.sql", import.meta.url), "utf8"));
+    await w.root.all(readFileSync(new URL("../../../../../docs/qualification/rc-notification-cutover/roam-notices-draft.sql", import.meta.url), "utf8"));
+  });
+  afterEach(async () => { await w?.sweep(); });
+  after(async () => { await w?.close(); });
+
+  const flag = (on: boolean) => w.root.all("INSERT INTO public.feature_flags(flag,enabled) VALUES ('roam_activity_enabled',$1) ON CONFLICT(flag) DO UPDATE SET enabled=EXCLUDED.enabled", [on]);
+  const dispatch = async (s: Stop) => (await r.worker(s)).run();
+  const who = (s: Stop, id: string) => id === s.booker ? "booker" : id === s.guest ? "guest" : id === s.host ? "host" : id === s.outsider ? "outsider" : id;
+  /** What was stored, as "person:topic", new topics only. */
+  const written = async (s: Stop) => (await w.root.all<Json>("SELECT recipient, topic FROM public.roam_activity_deliveries WHERE outing=$1 AND topic=ANY($2::text[])", [s.outing, NEW_TOPICS]))
+    .map((d) => `${who(s, d.recipient)}:${d.topic}`).sort();
+  /** What the activity list would show this person for this outing (the reader the route calls), new topics only. */
+  const sees = async (s: Stop, person: string) => (await w.root.all<Json>("SELECT topic FROM public.roam_activity_rows($1,'US',30,NULL) WHERE object=$2", [person, s.outing]))
+    .map((d) => d.topic as string).filter((t) => NEW_TOPICS.includes(t)).sort();
+  const seenBy = async (s: Stop) => ({ booker: await sees(s, s.booker), guest: await sees(s, s.guest), outsider: await sees(s, s.outsider) });
+
+  /** The co-hosts change the way they do in the product (as in bookingRoamExpiryRehearsal.db.test.ts). */
+  function cohosts(s: Stop) {
+    const id = randomUUID();
+    const checkpoint = () => w.root.one<number>("SELECT checkpoint FROM public.roam_occurrences WHERE id=$1", [s.outing]);
+    const invite = async (person: string, body: Json) =>
+      r.service.one<Json>("SELECT public.roam_host_invites($1,$2,$3) v", [person, s.outing, JSON.stringify({ id, checkpoint: await checkpoint(), ...body })]);
+    return { checkpoint,
+      async add(person: string) {
+        const handle = await w.root.one<string>("SELECT handle FROM public.profiles WHERE id=$1", [person]);
+        assert.equal((await invite(s.host, { action: "invite", handle })).state, "pending");
+        assert.deepEqual(await invite(person, { action: "accept" }), { state: "accepted" });
+      },
+      async remove(person: string) {
+        assert.equal((await s.hostAction("revoke_cohost", { cohostId: person, checkpoint: await checkpoint() })).outcome, "cohost_removed");
+      } };
+  }
+  const admitted = async (s: Stop) => {
+    assert.equal(await dispatch(s), "submitted");
+    assert.equal((await s.approve()).outcome, "approved");
+  };
+
+  it("a request not sent within its 15 minutes: the sender is told it ran out, the other member that it stopped; sending again takes both notices away", async () => {
+    await flag(true);
+    const s = await r.stop();
+    await age(w, "roam_core_jobs", "operation=$1", [s.operation], 16 * MINUTE);
+    assert.notEqual(await dispatch(s), "submitted");
+    assert.deepEqual(await written(s), ["booker:request_expired", "guest:group_request_stopped"]);
+    assert.deepEqual(await seenBy(s), { booker: ["request_expired"], guest: ["group_request_stopped"], outsider: [] });
+    // The sender sends it again: the notice is about something repaired, and nobody is shown it any more.
+    assert.equal((await s.enqueue()).state, "queued");
+    assert.deepEqual(await seenBy(s), { booker: [], guest: [], outsider: [] });
+  });
+
+  it("the trip's coordinator is taken away before the request was sent: 'revoked' for the sender, 'stopped' for the other member", async () => {
+    await flag(true);
+    const s = await r.stop();
+    await w.root.all("DELETE FROM public.roam_trip_coordinators WHERE trip=$1", [s.trip]);
+    assert.deepEqual(await written(s), ["booker:request_revoked", "guest:group_request_stopped"]);
+    assert.deepEqual(await seenBy(s), { booker: ["request_revoked"], guest: ["group_request_stopped"], outsider: [] });
+  });
+
+  it("the hosts change before the group was admitted: the unsent request is 'revoked', and nobody is asked to confirm a place they do not have", async () => {
+    await flag(true);
+    const s = await r.stop();
+    await cohosts(s).add(s.outsider);
+    assert.deepEqual(await written(s), ["booker:request_revoked", "guest:group_request_stopped"]);
+  });
+
+  it("the hosts change after the group was admitted: every member is told to confirm again, also while the approvals are empty and after only one has approved", async () => {
+    await flag(true);
+    const s = await r.stop(), hosts = cohosts(s);
+    await admitted(s);
+    await hosts.add(s.outsider);
+    assert.deepEqual(await written(s), ["booker:hosts_changed", "guest:hosts_changed"]);
+    // The members' approvals are gone at this moment (roam_activity_party lists nobody); the notice is shown all the same.
+    assert.deepEqual(await w.root.one<string[]>("SELECT consented FROM public.roam_trip_links WHERE id=$1", [s.link]), []);
+    assert.deepEqual(await seenBy(s), { booker: ["hosts_changed"], guest: ["hosts_changed"], outsider: [] });
+    const checkpoint = await hosts.checkpoint();
+    assert.equal((await s.action(s.booker, "consent", { checkpoint })).myConsent, true);
+    assert.deepEqual(await sees(s, s.guest), ["hosts_changed"], "the second member lost the notice once the first approved again");
+    assert.equal((await s.action(s.guest, "consent", { checkpoint })).myConsent, true);
+    assert.equal((await s.command(s.booker, { action: "accept_move", checkpoint, requestId: s.link })).outcome, "approved");
+    // Confirmed: nothing is left to do, and the notice goes.
+    assert.deepEqual(await seenBy(s), { booker: [], guest: [], outsider: [] });
+  });
+
+  it("a second host change before the group confirmed renews the one notice, and it goes when the time to confirm has run out", async () => {
+    await flag(true);
+    const s = await r.stop(), hosts = cohosts(s);
+    await admitted(s);
+    await hosts.add(s.outsider);
+    await hosts.remove(s.outsider);
+    assert.deepEqual(await written(s), ["booker:hosts_changed", "guest:hosts_changed"]);
+    const revisions = await w.root.all<Json>("SELECT DISTINCT revision FROM public.roam_activity_deliveries WHERE outing=$1 AND topic='hosts_changed'", [s.outing]);
+    assert.deepEqual(revisions.map((x) => x.revision), [await hosts.checkpoint()]);
+    assert.deepEqual(await seenBy(s), { booker: ["hosts_changed"], guest: ["hosts_changed"], outsider: [] });
+    // The outing's own time to confirm (60 seconds in this world) passes.
+    await age(w, "roam_parties", "outing_id=$1", [s.outing], 2 * MINUTE);
+    assert.deepEqual(await seenBy(s), { booker: [], guest: [], outsider: [] });
+  });
+
+  it("the three reasons of a stopped request give three different notices to the sender and one and the same to the other member", async () => {
+    await flag(true);
+    for (const [reason, topic] of [["expired", "request_expired"], ["revoked", "request_revoked"], ["reconciliation", "request_review"]] as const) {
+      const s = await r.stop();
+      assert.equal(await w.root.one<number>("SELECT public.roam_notify_stopped($1,$2)", [s.operation, reason]), 2);
+      assert.deepEqual(await written(s), [`booker:${topic}`, "guest:group_request_stopped"]);
+      assert.deepEqual(await seenBy(s), { booker: [topic], guest: ["group_request_stopped"], outsider: [] });
+    }
+    const s = await r.stop();
+    await assert.rejects(w.root.one("SELECT public.roam_notify_stopped($1,'timeout')", [s.operation]), /unknown_stop_reason/);
+    assert.equal(await w.root.one<number>("SELECT public.roam_notify_stopped($1,'expired')", [randomUUID()]), 0);
+  });
+
+  it("with Roam activity switched off nothing is stored, for a stopped request and for changed hosts", async () => {
+    await flag(false);
+    try {
+      const stopped = await r.stop();
+      await w.root.all("DELETE FROM public.roam_trip_coordinators WHERE trip=$1", [stopped.trip]);
+      const changed = await r.stop();
+      await admitted(changed);
+      await cohosts(changed).add(changed.outsider);
+      assert.deepEqual([await written(stopped), await written(changed)], [[], []]);
+    } finally { await flag(true); }
+  });
+});

@@ -12,6 +12,20 @@ const labels = {
   mention: "Mention",
   reply: "Reply",
   album: "Outing album updated",
+  // The two notices the owner added on 2026-12-22 (texts decided 2026-12-23).
+  hosts_changed: "Hosts changed: confirm again",
+  request_expired: "Request not sent",
+  request_revoked: "Request stopped",
+  request_review: "Request needs a check",
+  group_request_stopped: "Group request stopped",
+};
+/** The one line under a label that says what happened and what to do. Older topics have none. */
+const explanations: Partial<Record<keyof typeof labels, string>> = {
+  hosts_changed: "The hosts of this outing changed. Everyone in your group must confirm again. The outing allows a limited time for this; after it your group is no longer on the outing.",
+  request_expired: "Your request to join was not sent in time, so nothing was requested or charged. Send it again from your trip.",
+  request_revoked: "The hosts or your trip's coordinator changed before your request was sent, so nothing was requested or charged. Everyone in your group needs to approve again.",
+  request_review: "Your request to join stopped part-way and we could not confirm how it ended. Do not send it again yet. Check the outing and your payment in your trip; if something is wrong, contact support.",
+  group_request_stopped: "Your group's request to join this outing was stopped. The person who sent it can send it again.",
 };
 type Notice = {
   id: string;
@@ -128,7 +142,8 @@ function Inbox() {
           disabled={busy}
           onPress={() => void read(null, item.id)}
         >
-          <Text>{labels[item.topic]}</Text>
+          <Text>{labels[item.topic] ?? "Roam activity"}</Text>
+          {explanations[item.topic] ? <Text>{explanations[item.topic]}</Text> : null}
           <Text>{new Date(item.sent).toLocaleString()}</Text>
         </Pressable>
       ))}

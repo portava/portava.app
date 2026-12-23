@@ -832,6 +832,53 @@ than before.
   keeps the retry queued. Limit: an offer that was withdrawn and made again
   lets the first offer's retry through (same text, a true offer).
 
+### The two Roam notices (unnumbered draft, branch `claude/rc-roam-notices-draft`)
+
+Owner, 2026-12-22: "Timeout and co-host notices: Yes, add both to your
+assignment, including regression tests." Owner, 2026-12-23: the person who sent
+the request is told why it stopped and the other members are told that it
+stopped; there is no older app to allow for; no text may promise that a person
+will follow up; the line about a "released" place was wrong.
+
+What they are. Roam activity notices are rows in `roam_activity_deliveries`,
+shown in the app's Roam activity list. They are not pushes: no push is sent for
+any Roam activity topic today, and none is added here.
+
+| Topic | Who | Label | Line under it |
+|---|---|---|---|
+| `hosts_changed` | every member of an admitted group that must confirm again | Hosts changed: confirm again | The hosts of this outing changed. Everyone in your group must confirm again. The outing allows a limited time for this; after it your group is no longer on the outing. |
+| `request_expired` | the sender | Request not sent | Your request to join was not sent in time, so nothing was requested or charged. Send it again from your trip. |
+| `request_revoked` | the sender | Request stopped | The hosts or your trip's coordinator changed before your request was sent, so nothing was requested or charged. Everyone in your group needs to approve again. |
+| `request_review` | the sender | Request needs a check | Your request to join stopped part-way and we could not confirm how it ended. Do not send it again yet. Check the outing and your payment in your trip; if something is wrong, contact support. |
+| `group_request_stopped` | the other members, for all three reasons | Group request stopped | Your group's request to join this outing was stopped. The person who sent it can send it again. |
+
+Files: `roam-notices-draft.sql` (this folder; installs on top of Codex's
+rehearsal fixtures and edits no migration and no fixture),
+`src/test/db/roamStopAndHostNotices.db.test.ts` (seven cases),
+`travel-buddy-standalone/app/roam/activity.tsx` and
+`src/features/roam/__tests__/roamActivityNotices.component.test.tsx`.
+
+What a missed time to confirm does (read in 4233 and 4391, not run): the group's
+state counts as expired, it stops counting towards the outing's places, and
+nothing has to run for that. Hence "no longer on the outing".
+
+Open, and said plainly:
+
+- No database has run the draft yet. The seven cases run only on GitHub.
+- The trigger for a PAIRED request (`trail_mixed_recoveries.stopped_for`) is
+  written but not exercised: the test world has no pair. The three reasons are
+  tested through the one writer it calls.
+- A request without a payment carries no stored reason. The draft reads "ran
+  out" from the 15 minutes and calls everything else "revoked"; a worker that
+  reports `needs_review` with an empty proof inside the 15 minutes would be read
+  as revoked. The exact repair is one call in Codex's `roam_end_unsubmitted`
+  callers. Reported to Codex through the reviewer.
+- The line for changed hosts cannot name the time: the activity route returns
+  no deadline for a notice. Naming it needs a change to the shared route.
+- "Nothing was requested or charged" rests on Codex's own rule for these two
+  reasons (the request was untouched). "Contact support" assumes the app has a
+  way to do that from the trip.
+
 ### Where the alarm is logged
 
 One log line containing `ALARM`, for a push in the categories `safety` or
