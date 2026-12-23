@@ -26,6 +26,17 @@ describe("the payment addresses of the administrators", () => {
     const r = await fetch(base + url, { method });
     assert.deepEqual([r.status, ((await r.json()) as any).error], [401, "unauthenticated"]);
   });
+  for (const action of ["approve", "disable"]) it(`service ${action} reaches the mounted admin guard`, async () => {
+    const url = `/api/admin/rent-a-buddy/services/${ID}/${action}`;
+    for (const suffix of ["", "?a=1", "/", "/?a=1"]) {
+      assert.equal(rewritten(url + suffix), url + suffix);
+    }
+    for (const suffix of ["-extra", "/history"]) {
+      assert.equal(rewritten(url + suffix), `/api/rent-a-buddy/admin/services/${ID}/${action}${suffix}`);
+    }
+    const response = await fetch(base + url, { method: "POST" });
+    assert.deepEqual([response.status, (await response.json() as any).error], [401, "unauthenticated"]);
+  });
   it("the other addresses are rewritten as before", () => {
     for (const [from, to] of [["rent-a-buddy/payouts", "payouts"], ["rent-a-buddy/payouts?page=2", "payouts?page=2"], ["rent-a-buddy/bookings", "bookings"], [`rent-a-buddy/bookings/${ID}/resolve-dispute`, `bookings/${ID}/resolve-dispute`],
       ["rent-a-buddy/kill-switch", "kill-switch"], [`buddy-payouts/${ID}/hold`, `payouts/${ID}/hold`]]) assert.equal(rewritten(`/api/admin/${from}`), `/api/rent-a-buddy/admin/${to}`);
