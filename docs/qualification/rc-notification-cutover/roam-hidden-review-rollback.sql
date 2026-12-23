@@ -3,7 +3,7 @@ BEGIN;
 LOCK TABLE public.roam_trip_links IN SHARE ROW EXCLUSIVE MODE;
 DO $undo$
 DECLARE current_owner text:=pg_get_functiondef('public.roam_trip_action(uuid,uuid,text,jsonb)'::regprocedure);
-  anchor text:='PERFORM public.roam_insert_trip_review(l);';
+  anchor text:=$new$IF public.roam_insert_trip_review(l) THEN RETURN '{"error":"review_selection_again"}'; END IF;$new$;
 BEGIN
   IF length(current_owner)-length(replace(current_owner,anchor,''))<>length(anchor)
     THEN RAISE EXCEPTION 'CB154 rollback needs the patched proposal owner'; END IF;

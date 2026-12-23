@@ -1662,6 +1662,19 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
     await old.lapse();
     assert.equal((await old.withdraw()).outcome, "no_active_request", "a request nobody answered has simply expired");
   });
+
+  // The route answers exactly this refusal with review_selection_again (roamMyWithdrawalsRoute.test.ts). Letting the
+  // approved group confirm beside the second review needs a change to these owners; this case changes with it.
+  it("after a host move, a second review at the new meeting refuses the first one's place and leaves its party as it was", async () => {
+    const p = await (await x.fresh()).approve(), second = randomUUID();
+    assert.equal((await p.move()).outcome, "moved");
+    const before = await p.facts();
+    assert.equal((await x.trip(second, p.booker, "propose", { stop: p.item, version: 0, outing: p.outing, checkpoint: 2, people: p.people })).id, second);
+    for (const who of p.people) await assert.rejects(p.consent(who, 2), (e: { code?: string; message?: string }) =>
+      e.code === "23505" && String(e.message).includes('"roam_current_trip_review"'));
+    assert.deepEqual(await p.facts(), before);
+    assert.equal((await p.act(p.booker, "read")).reviewedCheckpoint, 1);
+  });
 });
 
 /** Every function, trigger, index, table and policy in public, with who may use it. */
@@ -1969,7 +1982,7 @@ describe("Roam hidden review replacement (CB154, rehearsal only)", { skip: !HAVE
       await worker.all("BEGIN");
       await worker.all("SET LOCAL lock_timeout='2s'");
       assert.equal(await worker.one("SELECT state FROM public.roam_core_jobs WHERE operation=$1 FOR UPDATE", [job.operation]), "queued");
-      assert.equal((await propose(p, id)).error, "not_found");
+      assert.equal((await propose(p, id)).error, "review_selection_again", "the booker still has access and can ask again");
       assert.equal(await retired(p), null);
       assert.equal(await w.root.one("SELECT EXISTS(SELECT FROM public.roam_delegations WHERE link=$1)", [p.link]), true);
     } finally {
@@ -1977,6 +1990,32 @@ describe("Roam hidden review replacement (CB154, rehearsal only)", { skip: !HAVE
       await worker.end();
     }
     assert.equal((await propose(p, id)).id, id);
+  });
+
+  it("asks the booker to look again, and changes nothing, while somebody else is reading the outing", async () => {
+    const p = await x.fresh(3), id = randomUUID();
+    assert.equal((await p.stop.enqueue(p.link)).state, "queued");
+    await x.block(p.people[2]!, p.guest);
+    const reader = await w.hold("SELECT 1 FROM public.roam_occurrences WHERE id=$1 FOR UPDATE", [p.outing]);
+    assert.deepEqual(await propose(p, id), { error: "review_selection_again" });
+    assert.equal(await retired(p), null);
+    assert.equal(await w.root.one("SELECT EXISTS(SELECT FROM public.roam_delegations WHERE link=$1)", [p.link]), true);
+    assert.equal(await w.root.one("SELECT state FROM public.roam_core_jobs WHERE link=$1", [p.link]), "queued");
+    await reader.release();
+    assert.equal((await propose(p, id)).id, id);
+    assert.equal(await retired(p), id);
+  });
+
+  it("the same request sent twice at once: the second is asked to look again, then reads the review the first one made", async () => {
+    const p = await x.fresh(3), id = randomUUID(), first = await w.session();
+    await x.block(p.people[2]!, p.guest);
+    const terms = { stop: p.item, version: 0, outing: p.outing, checkpoint: 1, people: [p.booker, p.guest] };
+    await first.all("BEGIN");
+    assert.equal((await x.trip(id, p.booker, "propose", terms, first)).id, id);
+    assert.deepEqual(await propose(p, id), { error: "review_selection_again" });
+    await first.all("COMMIT");
+    assert.equal((await propose(p, id)).id, id);
+    assert.equal(await retired(p), id);
   });
 
   it("rolls back to the exact previous owner and reproduces the old refusal before reinstall", async () => {

@@ -683,6 +683,32 @@ describe("Changing travelers on a Roam draft", () => {
     await open();
     expect(screen.queryByText("Propose for 2")).toBeNull();
   });
+  // A second review at the new checkpoint takes the place the first one needs, and nobody could confirm the first one again.
+  it.each([["an approved group", {receipt:{outcome:"pending"}, currentState:"reconfirm", memberCheckpoint:4}], ["a draft", {}]])(
+    "after the host moved the meeting, %s confirms its own review and no second one is offered", async (_, sent) => {
+      const moved = {...choice, checkpoint:5, meeting:"South gate"};
+      const review = {...draft, ...sent, checkpoint:5, reviewedCheckpoint:4, meeting:moved.meeting};
+      jest.mocked(tripOutingPanel).mockResolvedValue({choices:[moved],links:[draft.id]});
+      jest.mocked(tripPartyAction).mockResolvedValue(review);
+      await open();
+      expect(screen.queryByText("Propose for 2")).toBeNull();
+      expect(screen.getByText(/already has a review for this outing/)).toBeTruthy();
+      await tap("Confirm my place at this meeting");
+      expect(tripPartyAction).toHaveBeenCalledWith(draft.id, {action:"consent",checkpoint:5});
+      expect(jest.mocked(tripPartyAction).mock.calls.some(([, command]) => command.action === "propose")).toBe(false);
+    });
+  it.each(["withdrawn","expired","closed"])("after a move, a request that is %s does not stop a new proposal", async currentState => {
+    jest.mocked(tripOutingPanel).mockResolvedValue({choices:[{...choice,checkpoint:5}],links:[draft.id]});
+    jest.mocked(tripPartyAction).mockResolvedValue({...draft,checkpoint:5,receipt:{outcome:"pending"},currentState});
+    await open();
+    expect(screen.getByText("Propose for 2")).toBeTruthy();
+  });
+  it("after a move, a review by another traveler does not stop the viewer's own proposal", async () => {
+    jest.mocked(tripOutingPanel).mockResolvedValue({choices:[{...choice,checkpoint:5}],links:[draft.id]});
+    jest.mocked(tripPartyAction).mockResolvedValue({...draft,checkpoint:5,booker:"earlier"});
+    await open();
+    expect(screen.getByText("Propose for 2")).toBeTruthy();
+  });
   it("names the new travelers, resets confirmation after edits and retries only the same change", async () => {
     await open();
     await tap("Change draft travelers");

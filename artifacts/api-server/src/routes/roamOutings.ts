@@ -609,15 +609,13 @@ router.post(
       }));
       return;
     }
-    respond(
-      res,
-      await onceMoreAfterDeadlock(action === "revoke", () => ctx.client.rpc("roam_trip_action", {
-        actor: ctx.actor,
-        link_key: ctx.id,
-        op: action,
-        terms,
-      })),
-    );
+    const result = await onceMoreAfterDeadlock(action === "revoke", () => ctx.client.rpc("roam_trip_action", {
+      actor: ctx.actor,
+      link_key: ctx.id,
+      op: action,
+      terms,
+    }));
+    respond(res, action === "consent" && placeTaken(result.error) ? { data: { error: "review_selection_again" }, error: null } : result);
   }),
 );
 router.get(
@@ -1291,6 +1289,15 @@ import { isExactObjectPath } from "../lib/mediaUrl.js";
 async function onceMoreAfterDeadlock(retry: boolean, call: () => PromiseLike<RpcResult>): Promise<RpcResult> {
   const first = await call();
   return retry && (first.error as { code?: unknown } | null)?.code === "40P01" ? call() : first;
+}
+
+/**
+ * After a host move an approval puts its review at the new meeting. If another review of the same booker, stop and
+ * outing is already there, the unique index of 4384 refuses it and the whole call is rolled back. Nothing was stored.
+ */
+function placeTaken(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  return code === "23505" && String(message).includes('"roam_current_trip_review"');
 }
 
 /**

@@ -75,6 +75,7 @@ let tables: Record<string, Row[]> = {};
 let objects = new Map<string, Buffer>();
 let failures: Record<string, { message: string }> = {};
 let removeFailsFor = new Set<string>();
+let withdrawalRefusedFor = "";
 let signedUrlsMinted: string[] = [];
 let fakeNowMs = Date.parse("2026-09-27T10:00:00.000Z");
 /** Called on every post_media SELECT with the running count — the "completed meanwhile" hook. */
@@ -92,7 +93,7 @@ function client() {
     let countMode = false;
     let head = false;
     let limitN: number | null = null;
-    let order: { col: string; asc: boolean } | null = null;
+    const order: Array<{ col: string; asc: boolean }> = [];
     const b: any = {
       contains() { return b; },
       select(_c?: string, o?: { count?: string; head?: boolean }) { selected = true; countMode = !!o?.count; head = !!o?.head; return b; },
@@ -104,9 +105,14 @@ function client() {
       lt(c: string, v: any) { preds.push((r) => r[c] < v); return b; },
       in(c: string, vs: any[]) { preds.push((r) => vs.includes(r[c])); return b; },
       is(c: string, v: any) { preds.push((r) => (r[c] ?? null) === v); return b; },
-      or() { return b; },
+      or(filter: string) {
+        // The one filter the pass sends: rows after (created_at, id). Anything else is unknown here and changes nothing.
+        const after = /^created_at\.gt\."([^"]+)",and\(created_at\.eq\."([^"]+)",id\.gt\."([^"]+)"\)$/.exec(filter);
+        if (after) preds.push((r) => r.created_at > after[1]! || (r.created_at === after[2] && r.id > after[3]!));
+        return b;
+      },
       overlaps(c: string, vs: any[]) { preds.push((r) => Array.isArray(r[c]) && vs.some((v) => r[c].includes(v))); return b; },
-      order(c: string, o: any = {}) { order = { col: c, asc: o.ascending !== false }; return b; },
+      order(c: string, o: any = {}) { order.push({ col: c, asc: o.ascending !== false }); return b; },
       limit(n: number) { limitN = n; return b; },
       maybeSingle() { return Promise.resolve(run("maybe")); },
       single() { return Promise.resolve(run("single")); },
@@ -128,7 +134,7 @@ function client() {
       if (op === "update") { for (const r of hit) Object.assign(r, payload); return { data: null, error: null }; }
       if (op === "delete") { tables[table] = store.filter((r) => !hit.includes(r)); return { data: null, error: null }; }
       let out = hit.map((r) => ({ ...r }));  // a snapshot: what this read returned, whatever happens after it
-      if (order) { const { col, asc } = order; out = [...out].sort((a, c) => (a[col] < c[col] ? -1 : a[col] > c[col] ? 1 : 0) * (asc ? 1 : -1)); }
+      out = [...out].sort((a, c) => { for (const { col, asc } of order) if (a[col] !== c[col]) return (a[col] < c[col] ? -1 : 1) * (asc ? 1 : -1); return 0; });
       if (limitN !== null) out = out.slice(0, limitN);
       // AFTER the read is settled: the hook models something that happens between two reads.
       if (table === "post_media") { postMediaSelects++; onPostMediaSelect?.(postMediaSelects); }
@@ -174,7 +180,7 @@ function client() {
       if (name === "account_recovery_status") return activeMediaAccountRead(name, args);
       if (name !== 'withdraw_postcard_media') return { data: null, error: null };
       const row = tables.post_media?.find(r => r.id === args.p_media && r.user_id === args.p_actor && r.post_id === args.p_post);
-      if (!row || row.processing_status !== 'pending' || [row.created_at, row.updated_at].some(t => t && Date.parse(t) >= Date.parse(args.p_before))) return { data: false, error: null };
+      if (!row || row.id === withdrawalRefusedFor || row.processing_status !== 'pending' || [row.created_at, row.updated_at].some(t => t && Date.parse(t) >= Date.parse(args.p_before))) return { data: false, error: null };
       row.deleted_at ??= new Date(fakeNowMs).toISOString();
       return { data: true, error: null };
     },
@@ -268,6 +274,7 @@ beforeEach(() => {
   objects = new Map();
   failures = {};
   removeFailsFor = new Set();
+  withdrawalRefusedFor = "";
   signedUrlsMinted = [];
   onPostMediaSelect = null;
   postMediaSelects = 0;
@@ -425,6 +432,46 @@ describe("§56 DV-77 — partial failure, retry, and the rows a blind sweep woul
     assert.ok(out.ok && out.swept === 1 && out.more === true);
     assert.equal(rowOf(older.mediaId), undefined, "the older raw original waited behind a newer one");
     assert.ok(rowOf(newer.mediaId));
+  });
+
+  for (const [why, keep] of [
+    ["whose path cannot be derived", (id: string) => Object.assign(rowOf(id)!, { storage_path: "", mime_type: "application/x-unknown" })],
+    ["whose bytes Storage does not remove", (id: string) => { removeFailsFor = new Set([`post-media/${rowOf(id)!.storage_path}`]); }],
+    ["whose withdrawal is refused", (id: string) => { withdrawalRefusedFor = id; }],
+  ] as const) {
+    it(`older rows ${why} do not keep a newer upload from its turn`, async () => {
+      const older = await abandonedUpload();
+      const newer = await abandonedUpload(); // reserved in the same instant: only the id tells the two apart
+      const [first, second] = [older, newer].sort((a, b) => (a.mediaId < b.mediaId ? -1 : 1));
+      keep(first!.mediaId);
+      const out = await sweepAbandonedPendingUploads(sc, { nowMs: fakeNowMs + 10 * PENDING_UPLOAD_ORPHAN_CUTOFF_MS, limit: 1 });
+      assert.ok(out.ok && out.swept === 1 && out.examined === 2, JSON.stringify(out));
+      assert.equal(rowOf(second!.mediaId), undefined, "the kept row took the only place again");
+      assert.deepEqual(objectsUnder(second!.path), []);
+      assert.ok(rowOf(first!.mediaId));
+    });
+  }
+
+  it("a pass removes no more than its batch, and stops looking further when its time is up", async () => {
+    const uploads = [];
+    for (let n = 0; n < 3; n++) { uploads.push(await abandonedUpload()); fakeNowMs += 60_000; }
+    const late = fakeNowMs + 10 * PENDING_UPLOAD_ORPHAN_CUTOFF_MS;
+    Object.assign(rowOf(uploads[0]!.mediaId)!, { storage_path: "", mime_type: "application/x-unknown" });
+    const timedOut = await sweepAbandonedPendingUploads(sc, { nowMs: late, limit: 1, budgetMs: 0 });
+    assert.ok(timedOut.ok && timedOut.examined === 1 && timedOut.swept === 0 && timedOut.more === true);
+    const next = await sweepAbandonedPendingUploads(sc, { nowMs: late, limit: 1 });
+    assert.ok(next.ok && next.swept === 1 && next.more === true);
+    assert.ok(rowOf(uploads[2]!.mediaId), "more than the batch was removed");
+  });
+
+  it("a later page that cannot be read is an error of the pass, and what was removed stays reported", async () => {
+    const kept = await abandonedUpload();
+    fakeNowMs += 60_000;
+    await abandonedUpload();
+    Object.assign(rowOf(kept.mediaId)!, { storage_path: "", mime_type: "application/x-unknown" });
+    onPostMediaSelect = () => { failures["post_media:select"] = { message: "post_media unavailable" }; };
+    const out = await sweepAbandonedPendingUploads(sc, { nowMs: fakeNowMs + 10 * PENDING_UPLOAD_ORPHAN_CUTOFF_MS, limit: 1 });
+    assert.ok(out.ok && out.errors === 2 && out.examined === 1 && out.more === true, JSON.stringify(out));
   });
 });
 

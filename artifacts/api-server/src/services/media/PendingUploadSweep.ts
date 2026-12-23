@@ -43,6 +43,8 @@ import { cleanupCancelledComposerUploads } from './CancelledComposerUploadCleanu
  *
  *   • ORDER. The read had no order, so under a backlog larger than one batch
  *     the same rows could be re-read while the oldest raw original waited.
+ *     Rows that have to be kept do not hold the first places either: the pass
+ *     reads on after them.
  *   • A ROW WITH NO RECORDED PATH. `upload-url` inserts the row with
  *     `storage_path = ''` and backfills it in a second statement whose error
  *     was never read (supabase-js RESOLVES on failure), yet minted the signed
@@ -85,6 +87,9 @@ export const SIGNED_UPLOAD_URL_TTL_MS = 2 * 60 * 60 * 1000; export const PENDING
 /** Rows per pass — the route's "cap at 200 per sweep to bound latency". Kept by D-W10S2-6: it bounds a pass's latency, not what is deleted. */
 export const PENDING_UPLOAD_SWEEP_BATCH = 200;
 
+/** How long a pass may go on reading further pages past rows it had to keep. The first page is always finished. */
+export const PENDING_UPLOAD_SWEEP_BUDGET_MS = 2 * 60 * 1000;
+
 interface LogLike {
   warn?: (obj: unknown, msg?: string) => void;
   error?: (obj: unknown, msg?: string) => void;
@@ -97,11 +102,11 @@ export type PendingUploadSweepResult =
       swept: number;
       /** Rows kept for a later pass: a removal or a delete failed, or no path could be derived. */
       errors: number;
-      /** Rows the pass read. */
+      /** Rows the pass looked at, on all its pages. */
       examined: number;
       /** Rows skipped because they were no longer `pending` when re-read. */
       completedMeanwhile: number; /** Rows skipped because their owner is still sending (a renewal or a part newer than the cutoff) — §81. */ stillSending: number;
-      /** TRUE when the batch was full: more orphans may be waiting. */
+      /** TRUE when the pass stopped at its batch, its time or a page it could not read: more orphans may be waiting. */
       more: boolean;
     }
   /** `post_media` could not be read. NOT zero work: nothing is known. */
@@ -131,39 +136,63 @@ export function pendingSlotPath(row: PendingRow): string | null {
 /**
  * One pass. Never throws: every failure is either counted (and the row kept)
  * or, for the one read the pass cannot proceed without, returned.
+ *
+ * `limit` bounds what a pass removes. A row it has to keep stays the oldest, so
+ * it must not use up a place: the pass reads on after it, by (created_at, id),
+ * until the batch is removed, no row is left or `budgetMs` is over.
  */
 export async function sweepAbandonedPendingUploads(
   sc: SupabaseClient,
-  opts: { nowMs?: number; cutoffMs?: number; limit?: number; log?: LogLike } = {},
+  opts: { nowMs?: number; cutoffMs?: number; limit?: number; budgetMs?: number; log?: LogLike } = {},
 ): Promise<PendingUploadSweepResult> {
   const log = opts.log ?? moduleLogger;
   const limit = opts.limit ?? PENDING_UPLOAD_SWEEP_BATCH;
   const cutoff = new Date((opts.nowMs ?? Date.now()) - (opts.cutoffMs ?? PENDING_UPLOAD_ORPHAN_CUTOFF_MS)).toISOString(); const cutoffAt = Date.parse(cutoff);
 
-  let rows: PendingRow[];
-  try {
-    const { data, error } = await sc
-      .from("post_media")
-      .select("id, user_id, post_id, storage_path, storage_bucket, mime_type, created_at, updated_at")
-      .eq("processing_status", "pending").is("recovery_snapshot", null).in("moderation_status", ["pending", "approved"])
-      .lt("created_at", cutoff)
-      .order("created_at", { ascending: true })
-      .limit(limit);
-    if (error) {
-      log.error?.({ err: error }, "pending-upload sweep: post_media unreadable — nothing swept, nothing claimed");
-      return { ok: false, reason: "post_media_unreadable", message: String(error.message ?? "post_media unreadable") };
+  const readPage = async (after?: PendingRow): Promise<PendingRow[] | { message: string }> => {
+    try {
+      let query = sc
+        .from("post_media")
+        .select("id, user_id, post_id, storage_path, storage_bucket, mime_type, created_at, updated_at")
+        .eq("processing_status", "pending").is("recovery_snapshot", null).in("moderation_status", ["pending", "approved"])
+        .lt("created_at", cutoff);
+      if (after) query = query.or(`created_at.gt."${after.created_at}",and(created_at.eq."${after.created_at}",id.gt."${after.id}")`);
+      const { data, error } = await query
+        .order("created_at", { ascending: true }).order("id", { ascending: true })
+        .limit(limit);
+      if (error) {
+        log.error?.({ err: error }, "pending-upload sweep: post_media unreadable — nothing swept or claimed from this page");
+        return { message: String(error.message ?? "post_media unreadable") };
+      }
+      return (data ?? []) as PendingRow[];
+    } catch (err) {
+      log.error?.({ err }, "pending-upload sweep: post_media read threw");
+      return { message: err instanceof Error ? err.message : "post_media read threw" };
     }
-    rows = (data ?? []) as PendingRow[];
-  } catch (err) {
-    log.error?.({ err }, "pending-upload sweep: post_media read threw");
-    return { ok: false, reason: "post_media_unreadable", message: err instanceof Error ? err.message : "post_media read threw" };
-  }
+  };
+  const until = performance.now() + (opts.budgetMs ?? PENDING_UPLOAD_SWEEP_BUDGET_MS);
+  const firstPage = await readPage();
+  if (!Array.isArray(firstPage)) return { ok: false, reason: "post_media_unreadable", message: firstPage.message };
 
+  let examined = 0; let more = false;
   let swept = 0;
   let errors = 0;
   let completedMeanwhile = 0; let stillSending = 0;
 
-  for (const row of rows) {
+  async function* expired() {
+    for (let page: PendingRow[] = firstPage as PendingRow[]; ;) {
+      yield* page;
+      if (page.length < limit) return;
+      if (swept >= limit || performance.now() >= until) { more = true; return; }
+      const next = await readPage(page.at(-1));
+      if (!Array.isArray(next)) { errors++; more = true; return; }
+      page = next;
+    }
+  }
+
+  for await (const row of expired()) {
+    if (swept >= limit) { more = true; break; }
+    examined++;
     try {
       const path = pendingSlotPath(row);
       if (!path) {
@@ -214,10 +243,11 @@ export async function sweepAbandonedPendingUploads(
       }
       // A successful removal can still skip an object. Keep the slot until
       // every requested name has a receipt or a verified absence.
+      // The folder belongs to this slot alone, but its owner can write other
+      // names there. So everything listed goes, whatever it is called.
       const listed = await listParts(bucket, path);
-      if (!listed.ok || listed.parts.length > MAX_RESUMABLE_PARTS ||
-          listed.parts.some(part => !/^\d{5}$/.test(part.name))) {
-        log.warn?.({ mediaId: row.id }, "pending-upload sweep: incomplete or unexpected part list — row kept");
+      if (!listed.ok) {
+        log.warn?.({ mediaId: row.id }, "pending-upload sweep: parts listing unreadable — row kept");
         errors++;
         continue;
       }
@@ -226,6 +256,13 @@ export async function sweepAbandonedPendingUploads(
       const removed = await removeObjects(sc, row.storage_bucket || PENDING_UPLOAD_BUCKET, paths);
       if (removed.refused || removed.inDoubt.length) {
         log.warn?.({ mediaId: row.id, outstanding: removed.inDoubt.length }, "pending-upload sweep: removal unconfirmed — row kept for retry");
+        errors++;
+        continue;
+      }
+      // A subfolder, or names past the end of the first list, are still there.
+      const left = listed.parts.length ? await listParts(bucket, path) : listed;
+      if (!left.ok || left.parts.length) {
+        log.warn?.({ mediaId: row.id }, "pending-upload sweep: the parts folder is not empty yet — row kept for retry");
         errors++;
         continue;
       }
@@ -245,7 +282,7 @@ export async function sweepAbandonedPendingUploads(
 
   const drafts = await cleanupCancelledComposerUploads(sc, cutoff, limit);
   errors += drafts.errors;
-  return { ok: true, swept, errors, examined: rows.length, completedMeanwhile, stillSending, more: rows.length >= limit };
+  return { ok: true, swept, errors, examined, completedMeanwhile, stillSending, more };
 }
 
 // ── census-discovery §81 (DV-77; register D-W10S2-6) — latest activity ──────

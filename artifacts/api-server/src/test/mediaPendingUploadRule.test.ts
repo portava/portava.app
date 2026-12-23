@@ -34,6 +34,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { MAX_RESUMABLE_PARTS } from "../lib/postcardMediaTransport.js";
 import {
   sweepAbandonedPendingUploads,
   renewPendingSlot,
@@ -98,14 +99,16 @@ function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAg
       async info(name: string) {
         return objects.has(name) ? { data: { name }, error: null } : { data: null, error: OBJECT_MISSING };
       },
-      async list(folder: string) {
+      async list(folder: string, o: { limit?: number } = {}) {
         if (opts.listFails) return { data: null, error: { message: "listing unavailable" } };
         const prefix = `${folder}/`;
-        return {
-          data: [...objects.entries()].filter(([k]) => k.startsWith(prefix))
-            .map(([k, t]) => ({ name: k.slice(prefix.length), updated_at: t, created_at: t, metadata: { size: 4 } })),
-          error: null,
-        };
+        // As Storage lists: the names directly below the folder, a subfolder as one entry without times or size.
+        const found = new Map<string, unknown>();
+        for (const [k, t] of objects) if (k.startsWith(prefix)) {
+          const [name, ...deeper] = k.slice(prefix.length).split("/");
+          found.set(name!, deeper.length ? { name, id: null, updated_at: null, created_at: null, metadata: null } : { name, updated_at: t, created_at: t, metadata: { size: 4 } });
+        }
+        return { data: [...found.values()].slice(0, o.limit ?? 100), error: null };
       },
     }),
   };
@@ -146,6 +149,39 @@ describe("the rule", () => {
       assert.deepEqual([retry.errors, retry.swept, w.rows.length, w.objects.size], [0, 1, 0, 0]);
     });
   }
+
+  // The owner may write any image name below their own folder, so a name no upload makes can be there.
+  it("an unexpected name in the parts folder stops nothing: the original, the part and that name all go, then the row", async () => {
+    const w = world({ reservedMinAgo: 600, partMinAgo: 500 });
+    w.objects.set(`${PATH}.parts/x.jpg`, new Date(NOW - 500 * MIN).toISOString());
+    const r = await pass(w);
+    assert.deepEqual([r.errors, r.swept, w.rows.length, [...w.objects.keys()]], [0, 1, 0, []]);
+  });
+
+  it("a name that cannot be removed keeps the row, but not the original and the parts", async () => {
+    const opts = { reservedMinAgo: 600, partMinAgo: 500, omit: `${PATH}.parts/x.jpg` };
+    const w = world(opts);
+    w.objects.set(opts.omit, new Date(NOW - 500 * MIN).toISOString());
+    const r = await pass(w);
+    assert.deepEqual([r.errors, r.swept, w.rows.length, [...w.objects.keys()]], [1, 0, 1, [opts.omit]]);
+  });
+
+  it("a subfolder there keeps the row, but not the original and the parts", async () => {
+    const w = world({ reservedMinAgo: 600, partMinAgo: 500 });
+    const nested = `${PATH}.parts/more/x.jpg`;
+    w.objects.set(nested, new Date(NOW - 500 * MIN).toISOString());
+    const r = await pass(w);
+    assert.deepEqual([r.errors, r.swept, w.rows.length, [...w.objects.keys()]], [1, 0, 1, [nested]]);
+  });
+
+  it("a list longer than an upload can have is removed as far as it was read, and the row waits for the rest", async () => {
+    const w = world({ reservedMinAgo: 600 });
+    for (let n = 0; n < MAX_RESUMABLE_PARTS + 60; n++) w.objects.set(`${PATH}.parts/extra-${String(n).padStart(5, "0")}.jpg`, new Date(NOW - 500 * MIN).toISOString());
+    const first = await pass(w);
+    assert.deepEqual([first.errors, first.swept, w.rows.length, w.objects.has(PATH), w.objects.size], [1, 0, 1, false, 10]);
+    const second = await pass(w);
+    assert.deepEqual([second.errors, second.swept, w.rows.length, w.objects.size], [0, 1, 0, 0]);
+  });
 
   it("R1 — 61 minutes after reservation, nothing since: KEPT (its upload URL is still live)", async () => {
     const w = world({ reservedMinAgo: 61 });

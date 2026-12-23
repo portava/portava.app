@@ -230,6 +230,32 @@ describe("an action that meets a trip link in use for a moment", () => {
   });
 });
 
+// After a host move another review of the same booker can already hold the new meeting. PostgreSQL then refuses the
+// older one's place and rolls the approval back, so the answer is known.
+describe("an approval whose place another review already has", () => {
+  const send = (action: string) => fetch(`${base}/roam/trip-links/${ITEM.id}`, {
+    method: "POST", headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify(action === "consent" ? { action, checkpoint: 2 } : { action }),
+  });
+  const duplicate = (index: string) => ({ data: null, error: { code: "23505", message: `duplicate key value violates unique constraint "${index}"` } });
+
+  it("is refused with a review to look at again, not a server error, and is sent once", async () => {
+    reply = duplicate("roam_current_trip_review");
+    const response = await send("consent");
+    assert.deepEqual([response.status, await response.json()], [409, { error: "review_selection_again" }]);
+    assert.equal(calls.length, 1);
+  });
+
+  it("hides no other failure", async () => {
+    reply = duplicate("another_index");
+    assert.equal((await send("consent")).status, 500);
+    reply = { data: null, error: { code: "57014", message: "canceling statement: roam_current_trip_review" } };
+    assert.equal((await send("consent")).status, 500);
+    reply = duplicate("roam_current_trip_review");
+    assert.equal((await send("submit")).status, 500);
+  });
+});
+
 describe("a coordinator change and the calls that meet it", () => {
   const post = (path: string, body: unknown) => fetch(`${base}${path}`, {
     method: "POST", headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify(body),

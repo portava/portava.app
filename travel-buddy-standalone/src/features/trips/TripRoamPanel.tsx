@@ -215,6 +215,12 @@ export function TripRoamPanel({
           (l) => l.booker === viewer && l.stop === c.stop &&
             l.outing === c.outing && l.reviewedCheckpoint === c.checkpoint && !refusedReview(l),
         );
+        // A review from before the host moved the meeting. Confirming takes it to the new meeting; a second review there
+        // would hold that place, and the group could no longer confirm.
+        const earlier = !existing && links.some(
+          (l) => l.booker === viewer && l.stop === c.stop && l.outing === c.outing &&
+            l.reviewedCheckpoint !== c.checkpoint && canReview(l) && l.currentState !== "checked_in",
+        );
         const unchanged = existing && existing.attendees.length === selected.length &&
           existing.attendees.every((id) => selected.includes(id));
         const editable = existing && !unchanged && !existing.receipt &&
@@ -229,7 +235,13 @@ export function TripRoamPanel({
               {c.title} · {c.activity} · {c.meeting} ·{" "}
               {new Date(c.starts_at).toLocaleString()}
             </Text>
-            {!existing && (
+            {earlier && (
+              <Text>
+                Your group already has a review for this outing. Confirm the
+                changed meeting there.
+              </Text>
+            )}
+            {!existing && !earlier && (
               <Button
                 label={`Propose for ${selected.length}`}
                 disabled={busy}
