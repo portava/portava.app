@@ -30,13 +30,12 @@ jest.mock('../../../../src/context/SessionContext.tsx', () => ({ useSession: () 
 jest.mock('../../../../src/components/ManualCityPicker', () => ({ ManualCityPicker: () => null }));
 // NOTE: exhaustive; the icon font is not part of what is offered.
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
-// NOTE: exhaustive; the map is not under test.
-jest.mock('../../../../src/components/location/MapLocationPicker', () => ({ MapLocationPicker: () => null }));
 // NOTE: exhaustive; the insets are not under test.
 jest.mock('../../../../src/hooks/useBottomInset', () => ({ PlainBottomFiller: () => null, usePlainBottomInset: () => 0, useBottomInset: () => 0, useLayoverAwareBottomInset: () => 0 }));
 
 import { installWebAlert } from '../../../../src/lib/webAlert.ts';
 import { WebAlertHost } from '../../../../src/components/WebAlertHost.tsx';
+import { getCurrentGps, reverseGeocodeToPlace } from '../../../../src/services/location';
 import { GpsLocationCapture } from '../../../../src/components/location/GpsLocationCapture.tsx';
 import Onboarding from '../../../(auth)/onboarding.tsx';
 import HomeBase from '../home-base.tsx';
@@ -78,10 +77,26 @@ it.each([
   }
 });
 
-it('the location field of a new place offers the map, not the settings', async () => {
-  await show(<GpsLocationCapture onCapture={() => {}} />);
+it('the location field of a new place offers another try, not the settings or a map that a browser does not have', async () => {
+  const captured = jest.fn();
+  /** The real MapLocationPicker.web.tsx is only a page that says so; nothing may lead there. */
+  const noMap = () => { expect(byText('Pick on map')).toHaveLength(0); expect(document.body.textContent).not.toMatch(/only available on iOS and Android|on the map/); };
+  await show(<GpsLocationCapture onCapture={captured} openMapRequest={1} />);
+  noMap();
   await click(byText('Use my current location')[0]);
-  expect(document.body.textContent).toContain('Location permission is off');
-  expect(byText('Pick on map')).toHaveLength(1);
+  expect(document.body.textContent).toContain("Location permission is off. Allow it for this page in your browser's settings, then try again.");
   expect(byText('Open Settings')).toHaveLength(0);
+  noMap();
+
+  jest.mocked(getCurrentGps).mockResolvedValueOnce({ granted: true, lat: null, lng: null, accuracyMeters: null, error: 'timeout' } as never);
+  await click(byText('Try again')[0]);
+  expect(document.body.textContent).toContain("Couldn't get your location.");
+  noMap();
+
+  const place = { id: 'p', displayName: 'Hoi An', lat: 15.88, lng: 108.33 };
+  jest.mocked(getCurrentGps).mockResolvedValueOnce({ granted: true, lat: 15.88, lng: 108.33, accuracyMeters: 5 } as never);
+  jest.mocked(reverseGeocodeToPlace).mockResolvedValueOnce(place as never);
+  await click(byText('Try again')[0]);
+  expect(captured.mock.calls).toEqual([[place]]);
+  expect(document.body.textContent).toContain('Location pinned');
 });

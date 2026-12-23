@@ -421,3 +421,25 @@ it('checks the source again if it was withdrawn while the direct chat opened', a
   expect(mockSend).not.toHaveBeenCalled();
   expect(mockClose).not.toHaveBeenCalled();
 });
+
+it('ShareSheet: a try that had arrived after all is not called sent', async () => {
+  mockThreads.mockResolvedValue(threads('Current chat'));
+  mockShareObject.mockResolvedValue({ ok: true, data: { id: 'm', idempotentReplay: true, createdAt: '2026-12-23T10:00:00Z' } });
+  ui = await render(<Host kind="ShareSheet" reference />);
+  await fireEvent.press(ui.getByText('Send in a chat'));
+  await fireEvent.press(ui.getByText('Current chat'));
+  await fireEvent.press(ui.getByText('Send'));
+  await act(async () => {});
+  expect(jest.mocked(Alert.alert).mock.calls.map(call => call.slice(0, 2))).toEqual([['Already in the chat', expect.stringContaining('nothing new was sent now')]]);
+});
+
+it('ShareSheet: nor to a person who was found by search', async () => {
+  mockShareObject.mockResolvedValue({ ok: true, data: { id: 'm', idempotentReplay: true, createdAt: '2026-12-23T10:00:00Z' } });
+  ui = await render(<Host kind="ShareSheet" reference />);
+  await fireEvent.press(ui.getByText('Send in a chat')); await search('alice');
+  await act(async () => { searches[0].resolve(response([user('Alice')])); });
+  await fireEvent.press(ui.getByText('Alice'));
+  await act(async () => {});
+  expect(mockShareObject).toHaveBeenCalledTimes(1); // CONTROL
+  expect(jest.mocked(Alert.alert).mock.calls.map(call => call.slice(0, 2))).toEqual([['Already in the chat', expect.stringContaining('nothing new was sent now')]]);
+});

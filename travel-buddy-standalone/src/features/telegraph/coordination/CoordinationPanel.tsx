@@ -158,7 +158,7 @@ function PlanCoordination({
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeNeedsAck, setNoticeNeedsAck] = useState(true);
-  const [noticeError, setNoticeError] = useState<string | null>(null);
+  const [noticeError, setNoticeError] = useState<string | null>(null); const [noticeBusy, setNoticeBusy] = useState(false), noticeRunning = useRef(false);
   // §9 Returning / Complete.
   const [rideError, setRideError] = useState<string | null>(null);
   const [rideBusy, setRideBusy] = useState(false);
@@ -263,10 +263,10 @@ function PlanCoordination({
       setNoticeError('A notice needs something to say.');
       return;
     }
-    const r = await sendTypedMessage(threadId, 'ANNOUNCEMENT', {
-      title,
-      requiresAcknowledgement: noticeNeedsAck,
-    });
+    if (noticeRunning.current) return; // a second press while the first is on its way would be told about the first
+    noticeRunning.current = true;
+    setNoticeBusy(true); setNoticeError(null);
+    const r = await sendTypedMessage(threadId, 'ANNOUNCEMENT', { title, requiresAcknowledgement: noticeNeedsAck }).finally(() => { noticeRunning.current = false; setNoticeBusy(false); });
     if (!r.ok) {
       setNoticeError(r.unconfirmed ? 'We could not confirm that the notice was sent. Look in the chat before sending it again.' : r.message ?? r.error); if (r.unconfirmed) onUnconfirmed?.();
       return;
@@ -621,10 +621,10 @@ function PlanCoordination({
               testID="telegraph-announcement-send"
               accessibilityRole="button"
               accessibilityLabel="Post announcement"
-              onPress={() => void postNotice()}
+              onPress={() => void postNotice()} disabled={noticeBusy} accessibilityState={{ disabled: noticeBusy, busy: noticeBusy }}
               style={styles.chip}
             >
-              <Text style={styles.chipText}>Post</Text>
+              <Text style={styles.chipText}>{noticeBusy ? 'Posting…' : 'Post'}</Text>
             </Pressable>
             {noticeError ? (
               <Text style={styles.meta} testID="telegraph-announcement-error">
@@ -637,7 +637,7 @@ function PlanCoordination({
             testID="telegraph-announcement-open"
             accessibilityRole="button"
             accessibilityLabel="Post an announcement"
-            onPress={() => setNoticeOpen(true)}
+            onPress={() => { setNoticeError(null); setNoticeOpen(true); }}
             style={styles.chip}
           >
             <Text style={styles.chipText}>Post an announcement</Text>

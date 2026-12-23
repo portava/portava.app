@@ -475,6 +475,40 @@ describe('Memory social actions in the detail session', () => {
       expect(afterConfirmed).not.toBe(one); // the message was confirmed, so this is another one
     });
 
+    it('a try that had arrived after all is not called shared, and the next press is a new share', async () => {
+      send = lost;
+      await open();
+      await sendNote();
+      await waitFor(() => expect(said()).toEqual([LOST]));
+      send = () => reply({ ...receipt(), idempotentReplay: true, createdAt: '2026-12-23T10:00:00Z' }, 200);
+      await fireEvent.press(screen.getByTestId('memory-share-open'));
+      await sendNote();
+      const there = ['Already in the chat', expect.stringMatching(/^The first one had arrived at .+ and is in the chat, so nothing new was sent now\. To send it once more, press Share again\.$/)];
+      await waitFor(() => expect(said()).toEqual([LOST, there]));
+      send = stored;
+      await fireEvent.press(screen.getByTestId('memory-share-open'));
+      await sendNote();
+      await waitFor(() => expect(said()).toEqual([LOST, there, SHARED]));
+      const [one, two, three] = ids();
+      expect([two === one, three === one]).toEqual([true, false]);
+    });
+
+    it('half an hour after a lost answer the same memory is a new share', async () => {
+      const start = Date.now();
+      const clock = jest.spyOn(Date, 'now');
+      try {
+        send = lost;
+        for (const minutes of [0, 29, 31]) {
+          clock.mockReturnValue(start + minutes * 60_000);
+          if (minutes === 0) await open(); else await fireEvent.press(screen.getByTestId('memory-share-open'));
+          await sendNote();
+          await waitFor(() => expect(said().length).toBe(ids().length));
+        }
+        const [one, two, three] = ids();
+        expect([two === one, three === one]).toEqual([true, false]);
+      } finally { clock.mockRestore(); }
+    });
+
     it.each(['the app goes to the background', 'a mute completes'])('%s before anything was sent: that is told, and nothing is sent', async way => {
       let allow!: (value: unknown) => void;
       await open();

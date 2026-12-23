@@ -452,3 +452,65 @@ it("a notice whose first request ended before anybody was told: the repetition t
   Object.assign(db.messages![0], { deleted_at: "2026-12-23T00:00:00Z", body: "" });
   assert.equal((await told(db, 0, async () => { await notice(KEY); })).notices, 0, "a deleted one is not told");
 });
+
+it("somebody who joined after a notice is not told of it by its repetition", async () => {
+  const db = store();
+  const CARL = "cccccccc-0000-4000-8000-000000000003";
+  const notice = typed("ANNOUNCEMENT", { title: "Bus at nine" });
+  assert.equal((await told(db, 1, async () => { await notice(KEY); })).notices, 1, "CONTROL");
+  const joined = new Date(Date.parse(db.messages![0].created_at) + 60_000).toISOString();
+  db.message_thread_members!.push({ thread_id: THREAD, user_id: CARL, left_at: null, muted_at: null, joined_at: joined, visible_from_at: joined });
+  db.notifications!.length = 0;
+  await told(db, 1, async () => { assert.equal((await notice(KEY)).status, 200); });
+  assert.deepEqual(db.notifications!.map((n) => n.user_id), [BOB]);
+});
+
+it("a notice repeated 200 times is answered every time and told again once", async () => {
+  const db = store();
+  const notice = typed("ANNOUNCEMENT", { title: "Bus at nine" });
+  let first!: string;
+  await told(db, 1, async () => { first = (await notice(KEY)).body.id; });
+  db.notifications!.length = 0;
+  await told(db, 1, async () => { await notice(KEY); });
+  db.notifications!.length = 0; // whoever is told now was told by a second telling
+  await told(db, 0, async () => {
+    for (let i = 0; i < 200; i += 1) { const r = await notice(KEY); assert.deepEqual([r.status, r.body.id], [200, first]); }
+  });
+  assert.equal(db.notifications!.length, 0);
+});
+
+describe("the text door", () => {
+  const KEY_2 = "0f0f0f0f-0000-4000-8000-000000000004";
+  const text = (clientId: unknown, body = "See you at nine") => post("messages", { body, clientId });
+  const slow = () => {
+    const db = store();
+    db.feature_flags!.push({ flag: "telegraph_group_controls_enabled", enabled: true }, { flag: "telegraph_idempotent_send_enabled", enabled: true });
+    Object.assign(db.message_threads!.find((t) => t.id === THREAD), { thread_type: "group", created_by: BOB });
+    for (const m of db.message_thread_members!) m.role = m.user_id === BOB ? "admin" : "member";
+    db.telegraph_thread_controls = [{ thread_id: THREAD, slow_mode_seconds: 60, posting_policy: "everyone", media_policy: "everyone", link_policy: "everyone" }];
+    db.telegraph_thread_member_mutes = [];
+    return db;
+  };
+
+  it("slow mode answers the same text with the first message and still stops a new one", async () => {
+    const db = slow();
+    const first = await text(KEY);
+    const again = await text(KEY);
+    assert.deepEqual([first.status, again.status, again.body.id], [201, 200, first.body.id], JSON.stringify(again.body));
+    assert.equal((await text(KEY, "Other words")).status, 409);
+    assert.equal((await text(KEY_2)).status, 429);
+    assert.equal(db.messages!.length, 1);
+  });
+
+  it("a mute and a host's restriction refuse the repetition as well", async () => {
+    for (const rule of [
+      (db: Record<string, any[]>) => { db.telegraph_thread_member_mutes!.push({ thread_id: THREAD, user_id: ALICE, muted_by: BOB, muted_until: null }); },
+      (db: Record<string, any[]>) => { db.telegraph_thread_controls![0].posting_policy = "hosts_only"; },
+    ]) {
+      const db = slow();
+      assert.equal((await text(KEY)).status, 201, "CONTROL");
+      rule(db);
+      assert.equal((await text(KEY)).status, 403);
+    }
+  });
+});

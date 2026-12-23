@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
-import { _resetRateLimit } from "../lib/rateLimit.js";
+import { _resetRateLimit } from "../lib/rateLimit.js"; import { _clearSendTierCache, SEND_LIMITS } from "../domain/telegraph/policies/sendRateLimit.js";
 import telegraphShareRouter from "../routes/telegraphShare.js";
 
 const ALICE = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -198,5 +198,56 @@ describe("CB89 — the same share twice is one message", () => {
     for (const clientId of [undefined, undefined, "short", 7]) assert.equal((await share({ clientId })).status, 201);
     assert.equal(db.messages!.length, 4);
     assert.ok(db.messages!.every((m) => !("idempotency_key" in m)));
+  });
+});
+
+describe("a repetition writes nothing new, so slow mode and the burst limit do not stop it; every other rule does", () => {
+  const NEW = "s_1766500000001_n3wn3w";
+  /** A group in which Alice is not a host. */
+  const group = () => {
+    const db = store();
+    db.feature_flags!.push({ flag: "telegraph_group_controls_enabled", enabled: true });
+    Object.assign(db.message_threads!.find((t) => t.id === THREAD), { thread_type: "group", created_by: BOB });
+    for (const m of db.message_thread_members!) m.role = m.user_id === BOB ? "admin" : "member";
+    db.telegraph_thread_controls = [{ thread_id: THREAD, slow_mode_seconds: 60, posting_policy: "everyone", media_policy: "everyone", link_policy: "everyone" }];
+    db.telegraph_thread_member_mutes = [];
+    return db;
+  };
+
+  it("slow mode answers the same share with the first message and still stops a new one", async () => {
+    const db = group();
+    const first = await share({ clientId: KEY });
+    const again = await share({ clientId: KEY });
+    assert.deepEqual([first.status, again.status, again.body.id], [201, 200, first.body.id], JSON.stringify(again.body));
+    assert.equal((await share({ clientId: NEW })).status, 429);
+    assert.equal((await share({})).status, 429);
+    assert.equal(db.messages!.length, 1);
+  });
+
+  it("a mute, a host's restriction and a block refuse the repetition as well", async () => {
+    for (const rule of [
+      (db: Record<string, any[]>) => { db.telegraph_thread_member_mutes!.push({ thread_id: THREAD, user_id: ALICE, muted_by: BOB, muted_until: null }); },
+      (db: Record<string, any[]>) => { db.telegraph_thread_controls![0].posting_policy = "hosts_only"; },
+      (db: Record<string, any[]>) => { Object.assign(db.message_threads!.find((t) => t.id === THREAD), { thread_type: "direct" }); db.blocks!.push({ blocker_id: BOB, blocked_id: ALICE }); },
+    ]) {
+      const db = group();
+      assert.equal((await share({ clientId: KEY })).status, 201, "CONTROL");
+      rule(db);
+      const again = await share({ clientId: KEY });
+      assert.equal(again.status, 403, JSON.stringify(again.body));
+      assert.equal(JSON.stringify(again.body).includes("msg-1"), false);
+    }
+  });
+
+  it("a repeated share spends none of the sender's allowance, and is confirmed behind the limit", async () => {
+    const db = store();
+    _clearSendTierCache();
+    const most = Math.max(...Object.values(SEND_LIMITS as Record<string, number>));
+    for (let i = 0; i <= most; i += 1) assert.ok((await share({ clientId: KEY })).status < 300);
+    assert.equal(db.messages!.length, 1);
+    let refused = 0;
+    for (let i = 0; i <= most; i += 1) if ((await share({})).status === 429) refused += 1;
+    assert.ok(refused > 0, "CONTROL: the limit is still there");
+    assert.equal((await share({ clientId: KEY })).status, 200);
   });
 });

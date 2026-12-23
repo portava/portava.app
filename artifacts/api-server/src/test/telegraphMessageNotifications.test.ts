@@ -35,10 +35,10 @@ import { NotificationService, type CreateNotificationInput, type NotificationRow
 import { bandFor, dedupeWindowFor } from "../domain/telegraph/policies/attentionLadder.js";
 import { THREAD_NOTIFICATION_POLICY_FLAG } from "../services/telegraph/threadNotificationState.js";
 import {
-  MESSAGE_NOTIFICATION_EVENT,
+  MESSAGE_NOTIFICATION_EVENT, TELL_AGAIN_AFTER_MS,
   isNotifiableMessage,
   messageCausalEventId,
-  notifyNewMessage,
+  notifyNewMessage, notifyRepeatedMessage,
   type MessageNotifyDeps,
 } from "../services/telegraph/messageNotifications.js";
 import messagingRouter from "../routes/messaging.js";
@@ -345,5 +345,51 @@ describe("T256 — the send doors produce it", () => {
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const rows = await settle(c, 1);
     assert.deepEqual(rows.map((n: Row) => n.user_id), [BOB]);
+  });
+});
+
+describe("a stored message told again because its sender repeated it", () => {
+  const GINA = "72000000-0000-4000-8000-000000000017", POSTED = "2026-12-23T09:00:00.000Z", nowMs = Date.parse("2026-12-23T09:15:00.000Z");
+  const again = (messageId: string, over: Row = {}) => ({ ...send({ messageId, msgType: "announcement", nowMs, ...over }), postedAt: POSTED });
+  const members = (...rows: Row[]) => world({ blocks: [], message_thread_members: [member(ALICE), ...rows] });
+
+  it("whoever came after it was posted is not told; whoever was there is", async () => {
+    const { deps, created } = recording();
+    const sc = fake(members(
+      member(BOB, { joined_at: "2026-12-01T00:00:00+00:00", visible_from_at: null }),
+      member(CARL, { joined_at: "2026-12-23T09:10:00+00:00", visible_from_at: "2026-12-23T09:10:00+00:00" }),
+      member(DANA, { joined_at: "2026-12-01T00:00:00+00:00", visible_from_at: "2026-12-23T09:10:00+00:00" }), // left and came back
+      member(FRAN, { joined_at: POSTED, visible_from_at: POSTED }),
+      member(GINA, { joined_at: "2026-12-23T09:10:00+00:00", visible_from_at: null }), // came later, and may read what was before
+    ));
+    const r = await notifyRepeatedMessage(sc, again("late-1"), { deps });
+    assert.deepEqual(created.map((c) => c.userId), [BOB, FRAN]);
+    assert.ok(r.status === "notified");
+    assert.deepEqual(r.withheld, [{ userId: CARL, reason: "joined_after" }, { userId: DANA, reason: "joined_after" }, { userId: GINA, reason: "joined_after" }]);
+    await notifyNewMessage(sc, send(), { deps });
+    assert.equal(created.length, 2 + 5, "CONTROL: a message of now reaches all five");
+  });
+
+  it("many repetitions of one message are one telling a minute", async () => {
+    const { deps, created } = recording();
+    const sc = fake(members(member(BOB)));
+    let rosterReads = 0;
+    const from = sc.from; sc.from = (table: string) => { if (table === "message_thread_members") rosterReads += 1; return from(table); };
+    await notifyRepeatedMessage(sc, again("often"), { deps });
+    const once = rosterReads;
+    assert.ok(once > 0, "CONTROL");
+    for (let i = 0; i < 200; i += 1) assert.deepEqual(await notifyRepeatedMessage(sc, again("often", { nowMs: nowMs + i }), { deps }), { status: "skipped", reason: "told_a_moment_ago" });
+    assert.deepEqual([rosterReads, created.length], [once, 1]);
+    await notifyRepeatedMessage(sc, again("another"), { deps });
+    await notifyRepeatedMessage(sc, again("often", { nowMs: nowMs + TELL_AGAIN_AFTER_MS }), { deps });
+    assert.equal(rosterReads, 3 * once, "another message has its own minute, and this one is told again after it");
+  });
+
+  it("a telling that could not find out whom to tell does not stop the next one", async () => {
+    const { deps, created } = recording();
+    const down = fake(members(member(BOB)), ["message_thread_members"]);
+    assert.deepEqual(await notifyRepeatedMessage(down, again("retry"), { deps }), { status: "refused", stage: "roster" });
+    assert.equal((await notifyRepeatedMessage(fake(members(member(BOB))), again("retry"), { deps })).status, "notified");
+    assert.deepEqual(created.map((c) => c.userId), [BOB]);
   });
 });

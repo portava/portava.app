@@ -13,7 +13,8 @@ export interface ShareAttempt {
  * The tries of ONE opening of a share sheet, or of one open chat. The same chat,
  * item and note keep their id until the server confirms the message, so a server
  * that knows the id answers a repetition with the message the first try wrote.
- * A share after that, or from another opening, is another share.
+ * A share after that, or from another opening, is another share, and so is one
+ * half an hour after the first try (like typedAttempts.ts).
  */
 export interface ShareAttempts {
   of(threadId: string, objectType: string, objectId: string, note: string | null): ShareAttempt;
@@ -22,16 +23,19 @@ export interface ShareAttempts {
   end(attempt: ShareAttempt): void;
 }
 
+const SAME_TRY_MS = 30 * 60_000;
+
 export function newShareAttempts(): ShareAttempts {
-  const tries = new Map<string, ShareAttempt>();
-  const end = (attempt: ShareAttempt) => { for (const [key, known] of tries) if (known === attempt) tries.delete(key); };
+  const tries = new Map<string, { attempt: ShareAttempt; at: number }>();
+  const end = (attempt: ShareAttempt) => { for (const [key, known] of tries) if (known.attempt === attempt) tries.delete(key); };
   return {
     of(...share) {
       const key = JSON.stringify(share);
+      const now = Date.now();
       const known = tries.get(key);
-      if (known) return known;
-      const attempt = { clientId: `s_${Date.now()}_${Math.random().toString(36).slice(2)}`, unconfirmed: false };
-      tries.set(key, attempt);
+      if (known && now - known.at < SAME_TRY_MS) return known.attempt;
+      const attempt = { clientId: `s_${now}_${Math.random().toString(36).slice(2)}`, unconfirmed: false };
+      tries.set(key, { attempt, at: now });
       return attempt;
     },
     confirm(attempt) {

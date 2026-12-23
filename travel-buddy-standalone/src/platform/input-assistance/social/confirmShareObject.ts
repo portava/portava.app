@@ -8,7 +8,7 @@
  */
 import { showAlert } from '../../../lib/showAlert.ts';
 import { chatIsEncrypted, sendSharedReference, CHAT_NOT_CHECKED, NOT_IN_ENCRYPTED } from '../../../features/telegraph/sharing/sendSharedCard.ts'; import { forThisAccount } from '../../../services/forThisAccount.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
-import type { ShareAttempts } from '../../../features/telegraph/sharing/shareAttempts.ts';
+import { tellAlreadyThere } from '../../../features/telegraph/sharing/tellNotSent.ts'; import type { ShareAttempts } from '../../../features/telegraph/sharing/shareAttempts.ts';
 import type { MeetAtSharedObject } from './telegraphMeetAt.ts';
 
 export interface ConfirmShareDeps { alert: typeof showAlert; send: typeof sendSharedReference; encrypted: typeof chatIsEncrypted }
@@ -40,6 +40,7 @@ export function confirmShareObject(threadId: string, object: MeetAtSharedObject,
       }
       const sent = await deps.send(threadId, object, null, attempts);
       if ('title' in sent) deps.alert(sent.title, sent.message);
+      else if (sent.state === 'sent' && sent.earlier) tellAlreadyThere(sent.earlier);
     } finally {
       attempt.sending = false;
     }

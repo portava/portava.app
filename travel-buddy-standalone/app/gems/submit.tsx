@@ -7,7 +7,7 @@
 import React, { useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity,
-  ScrollView, ActivityIndicator, Alert, Switch, Image,
+  ScrollView, ActivityIndicator, Alert, Switch, Image, Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -271,7 +271,7 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
         usedFor="gem_location"
         assistContext="hidden_gem_location"
         assistFieldId={GEO_FIELD_IDS.gemLocation}
-        onApproximateArea={(area) => applyApproximateArea(area, update)} onDropPin={() => setMapRequest((n) => n + 1)} onAddNew={() => { setAddNewAsked(true); cityRef.current?.focus(); }}
+        onApproximateArea={(area) => applyApproximateArea(area, update)} onDropPin={Platform.OS === 'web' ? undefined : () => setMapRequest((n) => n + 1)} onAddNew={() => { setAddNewAsked(true); cityRef.current?.focus(); }}
         onSelect={handlePlacePicked}
         onClose={() => setPlacePickerOpen(false)}
       />

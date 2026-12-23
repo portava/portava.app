@@ -115,13 +115,13 @@ router.post(
       return;
     }
 
-    const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { text: caption ?? null } });
+    const sc = client; const again = () => findEarlierShare(sc, { threadId, senderId: user.id, clientId: req.body?.clientId, sent: buildPortavaObjectBody(objectType as TelegraphObjectType, objectId, caption ?? null) }); let looked: ReturnType<typeof again> | undefined; const look = () => (looked ??= again()); const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { text: caption ?? null }, isRepeat: async () => (await look()).kind !== "none" });
     if (!guard.ok) {
       sendThreadWriteRefusal(res, guard);
       return;
     }
-    const sc = client; const again = () => findEarlierShare(sc, { threadId, senderId: user.id, clientId: req.body?.clientId, sent: buildPortavaObjectBody(objectType as TelegraphObjectType, objectId, caption ?? null) });
-    const earlier = await again(); if (earlier.kind === "found") { res.status(200).json(earlier.answer); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated share not answered"); sendError(res, earlier.code, earlier.message); return; } // CB89: the app repeats a share whose answer was lost under the same clientId, and gets the message that share wrote
+    // A repetition writes nothing, so neither slow mode nor the burst limit stops it; every other rule has been asked before.
+    const earlier = await look(); if (earlier.kind === "found") { res.status(200).json(earlier.answer); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated share not answered"); sendError(res, earlier.code, earlier.message); return; } // the app repeats a share whose answer was lost under the same clientId, and gets the message that share wrote
     // §5.3, applied at the SEND end: you may only share what you can open.
     const shareable = shareableFor(sc, objectType as TelegraphObjectType, objectId, undefined, { log: req.log, conversationId: threadId });
     if (!shareable) {

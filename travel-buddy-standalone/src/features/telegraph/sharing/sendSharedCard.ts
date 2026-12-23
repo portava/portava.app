@@ -1,14 +1,14 @@
 import { cancelPendingMessage, sendMessage, type MsgResult } from '../../../services/messaging.ts';
 import { captureObservedOwnerSnapshot, currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { E2eeSendBlockedError } from '../../../lib/e2ee/threadCrypto.ts';
-import { fetchConversationProjection } from '../conversation/conversationProjection.ts';
+import { fetchConversationProjection } from '../conversation/conversationProjection.ts'; import { alreadyThere } from '../kinds/otherShares.ts';
 import { shareObjectIntoThread } from './shareApi.ts';
 import type { ShareRef } from './shareApi.ts';
 import { newShareAttempts, type ShareAttempts } from './shareAttempts.ts';
 import { READ_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts'; import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts';
 
 export type SharedCardSend =
-  | { state: 'sent' }
+  | { state: 'sent'; /** The first try had arrived, so nothing new was sent now: these words say it, for tellAlreadyThere. */ earlier?: string }
   /** The account changed on the way. Whoever uses the phone now is told nothing. */
   | { state: 'ended' }
   /** Kept on this device; the open chat sends it again by itself (useThreadOutbox). Another try would make a second message. */
@@ -44,8 +44,8 @@ function refusedByServer(result: MsgResult<unknown>): SharedCardSend | null {
 
 /** What the caller already knows wins; otherwise the server is asked. Null: no answer, so do not send. */
 export async function chatIsEncrypted(threadId: string, known?: boolean | null): Promise<boolean | null> {
-  if (typeof known === 'boolean') return known;
-  const answer = (await answerWithin(READ_ANSWER_MS, () => fetchConversationProjection(threadId), null).catch(() => null))?.conversation?.isE2ee;
+  // Whoever has words for it asks encryptionOf, which also says why it is not known.
+  const answer = await encryptionOf(threadId, known);
   return typeof answer === 'boolean' ? answer : null;
 }
 
@@ -75,9 +75,9 @@ export async function sendSharedCard(
 ): Promise<SharedCardSend> {
   const account = currentAccountKey();
   const ended = () => currentAccountKey() !== account;
-  const isE2ee = await chatIsEncrypted(threadId, encrypted);
+  const isE2ee = await encryptionOf(threadId, encrypted);
   if (ended()) return { state: 'ended' };
-  if (isE2ee === null) return CHAT_NOT_CHECKED;
+  if (typeof isE2ee !== 'boolean') return isE2ee;
   const text = isE2ee && kind.msgType ? encryptedText?.() : body;
   if (!text) return NOT_IN_ENCRYPTED;
 
@@ -120,7 +120,11 @@ export async function sendSharedReference(
   const attempt = attempts.of(threadId, objectType, objectId, note);
   const sent = await shareObjectIntoThread(threadId, objectType, objectId, note, { ...(owner ? { owner } : {}), clientId: attempt.clientId });
   if (sent.ok) attempts.confirm(attempt); else if (sent.removed) attempts.end(attempt); if (currentAccountKey() !== account) return { state: 'ended' };
-  if (sent.ok) return { state: 'sent' }; if (sent.removed) return REMOVED;
+  if (sent.ok) {
+    const { idempotentReplay, createdAt } = (sent.data ?? {}) as { idempotentReplay?: boolean; createdAt?: string };
+    return { state: 'sent', ...(idempotentReplay ? { earlier: alreadyThere(createdAt, 'Share') } : {}) };
+  }
+  if (sent.removed) return REMOVED;
   // A refused repetition says nothing about the first try, whose answer was lost.
   if (sent.unconfirmed) attempt.unconfirmed = true;
   if (attempt.unconfirmed) return UNCONFIRMED; if (sent.error === 'e2ee_thread') return NOT_IN_ENCRYPTED;
@@ -132,9 +136,21 @@ export async function sendSharedReference(
  * refuses them in an encrypted chat only after it has received them. Null: they
  * may go. `known` is what the open chat was told; without that the server is asked.
  */
-export async function keptBack(threadId: string, known?: boolean | null): Promise<{ state: 'ended' } | typeof CHAT_NOT_CHECKED | typeof NOT_IN_ENCRYPTED | null> {
+export async function keptBack(threadId: string, known?: boolean | null): Promise<{ state: 'ended' } | typeof CHAT_NOT_CHECKED | typeof NOT_IN_ENCRYPTED | typeof MAY_NOT_SEND | null> {
   const account = currentAccountKey();
-  const encrypted = await chatIsEncrypted(threadId, known);
+  const encrypted = await encryptionOf(threadId, known);
   if (currentAccountKey() !== account) return { state: 'ended' };
-  return encrypted === null ? CHAT_NOT_CHECKED : encrypted ? NOT_IN_ENCRYPTED : null;
+  return typeof encrypted !== 'boolean' ? encrypted : encrypted ? NOT_IN_ENCRYPTED : null;
+}
+
+/** The person was removed from the chat, or may not write there. Another try changes nothing, and the server does not say which it is. */
+const MAY_NOT_SEND = { state: 'refused', title: 'Could not send', message: "You can't send messages in this chat, so nothing was sent." } as const;
+
+/** Whether the chat is encrypted, or why that is not known. */
+async function encryptionOf(threadId: string, known?: boolean | null): Promise<boolean | typeof CHAT_NOT_CHECKED | typeof MAY_NOT_SEND> {
+  if (typeof known === 'boolean') return known;
+  const chat = await answerWithin(READ_ANSWER_MS, () => fetchConversationProjection(threadId), null).catch(() => null);
+  const isE2ee = chat?.conversation?.isE2ee;
+  if (typeof isE2ee === 'boolean') return isE2ee;
+  return chat?.degraded === false && chat.conversation?.degraded === false && chat.capabilities?.canSendMessage === false ? MAY_NOT_SEND : CHAT_NOT_CHECKED;
 }

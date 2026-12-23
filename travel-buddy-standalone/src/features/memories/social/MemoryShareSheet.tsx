@@ -19,7 +19,7 @@ import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { prepareMemoryShare, type MemoryShareReference } from '../../../services/memorySocial.ts';
 import { getMyThreads, type ThreadSummary } from '../../../services/messaging.ts'; import { ChatsNotLoaded } from '../../../components/ChatsNotLoaded.tsx';
-import { CHAT_NOT_CHECKED, chatIsEncrypted, sendSharedCard, sendSharedReference } from '../../telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../../telegraph/sharing/tellNotSent.ts'; import { listedEncryption } from '../../telegraph/sharing/listedEncryption.ts'; import { accountShareAttempts } from '../../telegraph/sharing/shareAttempts.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
+import { CHAT_NOT_CHECKED, chatIsEncrypted, sendSharedCard, sendSharedReference } from '../../telegraph/sharing/sendSharedCard.ts'; import { tellAlreadyThere, tellNotSent } from '../../telegraph/sharing/tellNotSent.ts'; import { listedEncryption } from '../../telegraph/sharing/listedEncryption.ts'; import { accountShareAttempts } from '../../telegraph/sharing/shareAttempts.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { canonicalUrl } from '../../../constants/canonicalUrl.ts';
 
 type Phase =
@@ -162,6 +162,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
       if (session.isCurrent()) close();
       if (sent.state === 'unconfirmed') tellNotSent({ ...sent, title: 'Sharing unconfirmed', message: 'Check the chat before trying again.' }, thread.id);
       else if (sent.state !== 'sent') tellNotSent(sent, thread.id);
+      else if (sent.earlier) tellAlreadyThere(sent.earlier);
       else if (!dismissed.current) showAlert('Shared', `Memory shared to ${threadLabel(thread)}.`);
     } catch {
       if (session.isCurrent()) showAlert('Could not open sharing', 'Please try again.');

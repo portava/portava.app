@@ -4,7 +4,7 @@ import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx';
 import { color, radius, space, type as typography } from '../../../theme/tokens.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import type { ConversationProjectionState } from '../conversation/conversationProjection.ts';
-import { tellNotSent } from '../sharing/tellNotSent.ts'; import type { ShareAttempts } from '../sharing/shareAttempts.ts'; import { loadOwnedTripChoices, shareOwnedTripReference, type OwnedTripChoice, type PortavaTripIntent } from './portavaTripPickerApi.ts';
+import { tellAlreadyThere, tellNotSent } from '../sharing/tellNotSent.ts'; import type { ShareAttempts } from '../sharing/shareAttempts.ts'; import { loadOwnedTripChoices, shareOwnedTripReference, type OwnedTripChoice, type PortavaTripIntent } from './portavaTripPickerApi.ts';
 
 function eligible(projection: ConversationProjectionState): boolean {
   return projection.status === 'ready' && projection.canSendMessage === true
@@ -93,7 +93,7 @@ export function PortavaTripShareSheet({ intent, onClose, onSent, attempts }: {
     locked.current = true; setSending(true); setSendError('');
     try {
       const result = await shareOwnedTripReference(intent, selected.id, attempts);
-      if (!current()) {
+      if (result.state === 'sent' && result.earlier) tellAlreadyThere(result.earlier); if (!current()) {
         // The picker is closed, and the person believes that the trip went out.
         if (result.state !== 'sent') tellNotSent(result, intent.threadId);
         return;

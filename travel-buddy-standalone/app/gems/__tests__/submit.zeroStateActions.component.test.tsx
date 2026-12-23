@@ -23,7 +23,7 @@
  *   - GpsLocationCapture.tsx's prop not passed (`openMapRequest`) → 2 red.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { render, act, waitFor, fireEvent, cleanup, screen } from '@testing-library/react-native';
 
 // NOTE: SDK transport stub only — the picker leases the OBSERVED auth session
@@ -345,4 +345,15 @@ describe('G90 — the empty Gem location field: map point and add-new', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(screen.queryByTestId('place-zero-pin')).toBeNull();
   });
+});
+
+it('in a browser, which has no map to pick on, "Drop a pin" is not offered', async () => {
+  const os = jest.replaceProperty(Platform, 'OS', 'web');
+  try {
+    serveEmptyGem();
+    await render(<SubmitGemScreen />);
+    await fireEvent.press(screen.getByTestId('gem-pick-place'));
+    await waitFor(() => expect(screen.getByTestId('place-zero-add')).toBeTruthy()); // CONTROL: the rows have arrived
+    expect(screen.queryByText('Drop a pin on the map')).toBeNull();
+  } finally { os.restore(); }
 });

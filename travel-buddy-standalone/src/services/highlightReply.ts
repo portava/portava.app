@@ -10,7 +10,7 @@
  * that chat is encrypted, but only after it has received the words. So the phone
  * looks first, and sends nothing when it cannot tell.
  */
-import { CHAT_NOT_CHECKED, keptBack, NOT_IN_ENCRYPTED, UNCONFIRMED } from '../features/telegraph/sharing/sendSharedCard.ts';
+import { CHAT_NOT_CHECKED, keptBack, UNCONFIRMED } from '../features/telegraph/sharing/sendSharedCard.ts';
 import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
 import { getMyThreads } from './messaging.ts';
 import { accountShareAttempts } from '../features/telegraph/sharing/shareAttempts.ts';
@@ -24,7 +24,7 @@ export type HighlightReplySend =
   | { state: 'failed' | 'refused' | 'unconfirmed'; title: string; message: string };
 
 /** Without a chat between the two there is nothing encrypted yet: the server makes an ordinary one for the reply. */
-async function keptFromAuthor(authorId: string): Promise<typeof CHAT_NOT_CHECKED | typeof NOT_IN_ENCRYPTED | null> {
+async function keptFromAuthor(authorId: string): Promise<Exclude<Awaited<ReturnType<typeof keptBack>>, { state: 'ended' }>> {
   const listed = await getMyThreads();
   if (!listed.ok || !listed.data) return CHAT_NOT_CHECKED;
   const chats = listed.data.threads.filter((thread) => thread.threadType === 'direct' && thread.otherMembers.length === 1 && thread.otherMembers[0]!.id === authorId);

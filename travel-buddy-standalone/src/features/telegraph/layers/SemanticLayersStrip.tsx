@@ -182,14 +182,14 @@ export function SemanticLayersStrip({
 
   const draw = (item: LayerItemView) => {
     const m = byId.get(item.messageId);
-    const mine = viewerId !== null && item.senderId === viewerId;
+    const mine = viewerId !== null && item.senderId === viewerId; const share = ownShare(item, m, mine), endIt = share && <EndIt share={share} styles={styles} ended={() => { onChanged?.(); if (initialResponse === null) void load(); }} />;
     // R2: a safety item says WHO — the stream it left is where that was said.
     const sender = item.nowReason === 'safety' ? (
       <Text style={styles.sender} testID={`telegraph-layer-sender-${item.messageId}`}>
         {senderLabelFor(messages, item.senderId, viewerId) ?? 'Someone'}
       </Text>
     ) : null;
-    if (m && rendersTypedKind(m.msgType ?? null)) { const share = ownShare(item, m, mine);
+    if (m && rendersTypedKind(m.msgType ?? null)) {
       return (
         <View key={item.messageId} testID={`telegraph-layer-item-${item.messageId}`}>
           {sender}
@@ -212,17 +212,7 @@ export function SemanticLayersStrip({
               <Text style={styles.chipText}>Decline</Text>
             </Pressable>
           ) : null}
-          {share ? (
-            <Pressable
-              testID={`telegraph-layer-end-${item.messageId}`}
-              accessibilityRole="button"
-              accessibilityLabel="End it"
-              onPress={() => askToEndShare(share, () => { onChanged?.(); if (initialResponse === null) void load(); })}
-              style={styles.chip}
-            >
-              <Text style={styles.chipText}>End it</Text>
-            </Pressable>
-          ) : null}
+          {endIt}
         </View>
       );
     }
@@ -242,6 +232,7 @@ export function SemanticLayersStrip({
             </Pressable>
           </View>
         ) : null}
+        {endIt}
       </View>
     );
   };
@@ -265,12 +256,15 @@ export function SemanticLayersStrip({
   );
 }
 
-/** The person's own timed location, which still runs. Its message is out of the stream, and so out of reach of its menu. */
-function ownShare(item: LayerItemView, m: LayerMessage, mine: boolean): RunningShare | null {
+/**
+ * The person's own timed location, which still runs. Its message is out of the stream, and so out of reach of its menu,
+ * or is not loaded here at all, after many newer ones. Then the strip's own item says what it is and when it ends.
+ */
+function ownShare(item: LayerItemView, m: LayerMessage | undefined, mine: boolean): RunningShare | null {
   if (!mine || item.nowReason !== 'location_scope') return null;
-  const said = parseKindEnvelope(m.msgType ?? null, m.body ?? null)?.payload as { label?: unknown; expiresAt?: unknown } | null | undefined;
+  const said = (m ? parseKindEnvelope(m.msgType ?? null, m.body ?? null)?.payload : { label: item.title, expiresAt: item.expiresAt }) as { label?: unknown; expiresAt?: unknown } | null | undefined;
   if (typeof said?.expiresAt !== 'string' || !(Date.parse(said.expiresAt) > Date.now())) return null;
-  return { id: m.id, label: typeof said.label === 'string' ? said.label : 'Location', expiresAt: said.expiresAt };
+  return { id: item.messageId, label: typeof said.label === 'string' ? said.label : 'Location', expiresAt: said.expiresAt };
 }
 
 function makeStyles(p: TelegraphPalette) {
@@ -296,3 +290,17 @@ function makeStyles(p: TelegraphPalette) {
 }
 
 export default SemanticLayersStrip;
+
+function EndIt({ share, styles, ended }: { share: RunningShare; styles: ReturnType<typeof makeStyles>; ended: () => void }) {
+  return (
+    <Pressable
+      testID={`telegraph-layer-end-${share.id}`}
+      accessibilityRole="button"
+      accessibilityLabel="End it"
+      onPress={() => askToEndShare(share, ended)}
+      style={styles.chip}
+    >
+      <Text style={styles.chipText}>End it</Text>
+    </Pressable>
+  );
+}

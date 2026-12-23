@@ -119,7 +119,7 @@ export interface LayerItem {
   layer: Exclude<SemanticLayer, "TALK">;
   /** The message kind that put it in this layer. */
   kind: string;
-  title: string | null;
+  title: string | null; /** Only for a timed location that still runs: when it ends. */ expiresAt?: string;
   openReason: PlanOpenReason | null;
   nowReason: NowReason | null;
 }
@@ -342,7 +342,7 @@ export function projectSemanticLayers(input: LayerProjectionInput): SemanticLaye
         createdAt: p.row.created_at,
         layer: "NOW",
         kind,
-        title: titleOf(payload),
+        title: titleOf(payload), ...(p.envelope?.kind === "LOCATION" && typeof payload?.expiresAt === "string" ? { expiresAt: payload.expiresAt } : {}),
         openReason: null,
         nowReason: nowReasonFor(kind, p.envelope?.kind ?? null),
       });

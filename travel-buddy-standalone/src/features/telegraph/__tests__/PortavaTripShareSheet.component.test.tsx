@@ -96,6 +96,17 @@ it('cancel writes nothing and reopening has no old selection', async () => {
   expect(share).not.toHaveBeenCalled();
 });
 
+it.each([false, true])('a trip whose first try had arrived is told as such; picker closed meanwhile: %s', async closed => {
+  const pending = deferred<SharedCardSend>(); share.mockReturnValue(pending.promise);
+  const view = await open();
+  await fireEvent.press(view.getByTestId(`portava-trip-choice-${TRIP}`));
+  await fireEvent.press(view.getByTestId('portava-trip-confirm'));
+  if (closed) await fireEvent.press(view.getByText('Close'));
+  await act(async () => pending.resolve({ state: 'sent', earlier: 'It is there.' }));
+  expect(alert.mock.calls).toEqual([['Already in the chat', 'It is there.']]);
+  expect(sent).toHaveBeenCalledTimes(closed ? 0 : 1);
+});
+
 it('does not duplicate a pending send', async () => {
   const pending = deferred<SharedCardSend>(); share.mockReturnValue(pending.promise);
   const view = await open();

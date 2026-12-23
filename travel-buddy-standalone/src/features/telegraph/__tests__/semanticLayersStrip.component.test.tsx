@@ -181,6 +181,23 @@ describe('a timed location in NOW, where a message has no menu', () => {
     expect([onChanged.mock.calls.length, alert.mock.calls.length]).toEqual([1, 1]);
   });
 
+  it('its message is not loaded here, after many newer ones: it can be ended all the same', async () => {
+    const now = (senderId: string, expiresAt?: string) => layers({ plan: [], now: [item({ messageId: 'loc-1', senderId, layer: 'NOW', kind: 'LOCATION', title: 'An Thuong', nowReason: 'location_scope', ...(expiresAt ? { expiresAt } : {}) })] });
+    const at = (l: ReturnType<typeof now>) => <SemanticLayersStrip threadId="t1" viewerId={ME} messages={[]} initialResponse={l} />;
+    await render(at(now(ME, inMinutes(240))));
+    await fireEvent.press(screen.getByTestId('telegraph-layer-end-loc-1'));
+    expect(alert.mock.calls[0][1]).toMatch(/^Your timed location "An Thuong" runs until /);
+    await answerWith('End it');
+    expect(mockDelete.mock.calls).toEqual([['loc-1']]);
+    // CONTROL: somebody else's, one that has ended, and an older server that does not say when it ends.
+    for (const l of [now(BOB, inMinutes(240)), now(ME, inMinutes(-1)), now(ME)]) {
+      await screen.unmount();
+      await render(at(l));
+      expect(screen.getByTestId('telegraph-layer-item-loc-1')).toBeTruthy();
+      expect(screen.queryByTestId('telegraph-layer-end-loc-1')).toBeNull();
+    }
+  });
+
   it('when that is not confirmed, the words name its end', async () => {
     await strip(place(ME, inMinutes(240)));
     mockDelete.mockResolvedValueOnce({ ok: false });

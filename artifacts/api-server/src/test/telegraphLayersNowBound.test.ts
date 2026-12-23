@@ -57,6 +57,11 @@ describe("§2.3 NOW is bounded in time — an old message is never lifted out of
     assert.deepEqual(layers([location("l-live", ago(240), ahead(30))]).now, ["l-live"]);
   });
 
+  it("a live one says when it ends, so the app can offer to end it without the message; a pin says nothing", () => {
+    const { now } = projectSemanticLayers({ threadId: "t", viewerId: A, nowMs: NOW, rows: [location("l-live", ago(240), ahead(30)), location("l-pin", ago(5)), quick("q", ago(5))] });
+    assert.deepEqual(now.map((i) => [i.messageId, i.expiresAt]), [["l-pin", undefined], ["q", undefined], ["l-live", ahead(30)]]);
+  });
+
   it("an expired LOCATION share is TALK even if it was sent a minute ago", () => {
     assert.deepEqual(layers([location("l-done", ago(1), ago(0.5))]).talk, ["l-done"]);
   });

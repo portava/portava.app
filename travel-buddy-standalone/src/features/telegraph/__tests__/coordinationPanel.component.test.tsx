@@ -406,6 +406,26 @@ describe('§30A.5 — the announcement, given a producer', () => {
     );
   });
 
+  it('two quick presses post one notice, and the next form does not start with an old sentence', async () => {
+    let end!: (value: unknown) => void;
+    mockedSendTyped.mockClear();
+    mockedSendTyped.mockImplementationOnce(() => new Promise((resolve) => { end = resolve as never; }) as never);
+    await openComposer();
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-announcement-send')); });
+    expect(screen.getByTestId('telegraph-announcement-error')).toBeTruthy(); // nothing was written yet
+    await act(async () => { fireEvent.changeText(screen.getByTestId('telegraph-announcement-title'), 'Leaving at eight'); });
+    const button = screen.getByTestId('telegraph-announcement-send');
+    await act(async () => { fireEvent.press(button); fireEvent.press(button); });
+    expect(screen.getByTestId('telegraph-announcement-send').props.accessibilityState).toEqual({ disabled: true, busy: true });
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-announcement-send')); });
+    expect(mockedSendTyped).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('telegraph-announcement-error')).toBeNull();
+    await act(async () => { end({ ok: true, data: { id: 'a1' } }); });
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-announcement-open')); });
+    expect(screen.queryByTestId('telegraph-announcement-error')).toBeNull();
+    expect(screen.getByTestId('telegraph-announcement-send').props.accessibilityState).toEqual({ disabled: false, busy: false });
+  });
+
   it('an empty notice is refused here rather than posted and refused there', async () => {
     mockedSendTyped.mockClear();
     await openComposer();

@@ -123,7 +123,7 @@ export type MessageNotifyOutcome =
       readonly notified: string[];
       readonly withheld: Array<{ userId: string; reason: string }>;
     }
-  | { readonly status: "skipped"; readonly reason: "not_a_person_message" }
+  | { readonly status: "skipped"; readonly reason: "not_a_person_message" | "told_a_moment_ago" }
   | { readonly status: "refused"; readonly stage: "roster" | "blocks" | "thread_policy" | "threw" } | { readonly status: "delegated"; readonly to: "safety"; readonly outcome: SafetyNotifyOutcome };
 
 export interface MessageNotifyInput {
@@ -132,7 +132,7 @@ export interface MessageNotifyInput {
   messageId: string;
   msgType: string | null | undefined;
   subtype?: string | null;
-  nowMs: number;
+  nowMs: number; /** Only when an older message is told again: when it was posted. Whoever came into the chat after that is not told of it. */ postedAt?: string;
 }
 
 async function defaultDeps(sc: SupabaseClient): Promise<MessageNotifyDeps> {
@@ -191,16 +191,16 @@ async function tellMembers(
   // 1. The other active members. Never the sender.
   const { data: roster, error: rosterErr } = await withoutBlockedSeats(sc, { threadId }, sc
     .from("message_thread_members")
-    .select("user_id")
+    .select(input.postedAt === undefined ? "user_id" : "user_id, joined_at, visible_from_at")
     .eq("thread_id", threadId)
     .is("left_at", null));
   if (rosterErr || !Array.isArray(roster)) return { status: "refused", stage: "roster" };
-  const others = [...new Set((roster as Array<{ user_id: unknown }>).map((r) => String(r.user_id ?? "")).filter((id) => id.length > 0 && id !== senderId))]; if (others.length === 0) return tellAbsentBookingPartner(sc, input, policy, opts);
+  const active = [...new Set((roster as unknown as MemberSince[]).map((r) => String(r.user_id ?? "")).filter((id) => id.length > 0 && id !== senderId))]; if (active.length === 0) return tellAbsentBookingPartner(sc, input, policy, opts); const later = input.postedAt === undefined ? new Set<string>() : cameAfter(roster as unknown as MemberSince[], input.postedAt), others = active.filter((id) => !later.has(id));
 
   // 2. Nobody in a block with the sender, either way. Unknown block state tells nobody.
   const blocks = await readBlockExclusions(sc, senderId, { among: others });
   if (!blocks.ok) return { status: "refused", stage: "blocks" };
-  const withheld: Array<{ userId: string; reason: string }> = [];
+  const withheld: Array<{ userId: string; reason: string }> = active.filter((id) => later.has(id)).map((userId) => ({ userId, reason: "joined_after" }));
   const unblocked = others.filter((id) => {
     if (!isExcluded(blocks, id)) return true;
     withheld.push({ userId: id, reason: "blocked" });
@@ -376,4 +376,39 @@ async function tellAbsentBookingPartner(
   });
   if (row) await deps.route(row);
   return { ...told, notified: row ? [absent.userId] : [], withheld: row ? [] : [{ userId: absent.userId, reason: "not_created" }] };
+}
+
+// ── a stored message told again, because its sender repeated it ────────
+
+type MemberSince = { user_id: unknown; joined_at?: unknown; visible_from_at?: unknown };
+
+/** Members whose place in the chat began after the message: its first telling could not reach them, and they may not see it (the rule of the safety re-drive). */
+function cameAfter(roster: readonly MemberSince[], postedAt: string): Set<string> {
+  const posted = Date.parse(postedAt);
+  return new Set(roster.filter((r) => [r.joined_at, r.visible_from_at].some((at) => typeof at === "string" && Date.parse(at) > posted)).map((r) => String(r.user_id ?? "")));
+}
+
+/** One telling reads the members, the blocks, the safety rows and the choices. A repetition is not counted by the burst limit, so this is its limit. */
+export const TELL_AGAIN_AFTER_MS = 60_000;
+/** Message id -> when a repetition last told it, the oldest first. In this process only. */
+const toldAgain = new Map<string, number>();
+
+/**
+ * For the repetition of a message that is stored already: the server can have
+ * stopped before anybody was told of the first one. Whoever has a notification
+ * for it gets no second one. At most one telling a minute for each message, except
+ * that one which could not find out whom to tell does not count once it has ended.
+ */
+export async function notifyRepeatedMessage(
+  sc: SupabaseClient, input: MessageNotifyInput & { postedAt: string }, opts: { deps?: MessageNotifyDeps; log?: MessageNotifyLog } = {},
+): Promise<MessageNotifyOutcome> {
+  const { messageId, nowMs } = input;
+  const last = toldAgain.get(messageId);
+  if (last !== undefined && nowMs - last < TELL_AGAIN_AFTER_MS) return { status: "skipped", reason: "told_a_moment_ago" };
+  for (const [id, at] of toldAgain) { if (nowMs - at < TELL_AGAIN_AFTER_MS) break; toldAgain.delete(id); }
+  toldAgain.delete(messageId);
+  toldAgain.set(messageId, nowMs);
+  const outcome = await notifyNewMessage(sc, input, opts);
+  if (outcome.status === "refused") toldAgain.delete(messageId);
+  return outcome;
 }

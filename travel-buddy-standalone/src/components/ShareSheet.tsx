@@ -63,7 +63,7 @@ import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { createInputRequestScheduler } from '../platform/input-assistance/services/inputRequestScheduler.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
-import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
+import { tellAlreadyThere, tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
 import { chatNotOpened, hasListedChat } from '../features/telegraph/sharing/chatNotOpened.ts'; import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
 import { PostSaveDestinationPanel } from './PostSaveDestinationPanel.tsx';
 
@@ -350,9 +350,9 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       if (here && msgRes.state === 'sent') {
         onShareSuccess?.('dm');
         closeOpening();
-        showAlert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
+        if (!msgRes.earlier) showAlert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
       } else if (here && msgRes.state === 'waiting') closeOpening();
-      if (msgRes.state !== 'sent') tellNotSent(msgRes, threadId); // also after the sheet was closed
+      if (msgRes.state !== 'sent') tellNotSent(msgRes, threadId); else if (msgRes.earlier) tellAlreadyThere(msgRes.earlier); // also after the sheet was closed
     } catch {
       if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
@@ -450,9 +450,9 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       if (here && res.state === 'sent') {
         onShareSuccess?.(targetForThread(thread.threadType));
         closeOpening();
-        showAlert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
+        if (!res.earlier) showAlert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
       } else if (here && res.state === 'waiting') closeOpening();
-      if (res.state !== 'sent') tellNotSent(res, selectedId); // also after the sheet was closed
+      if (res.state !== 'sent') tellNotSent(res, selectedId); else if (res.earlier) tellAlreadyThere(res.earlier); // also after the sheet was closed
     } catch {
       if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {

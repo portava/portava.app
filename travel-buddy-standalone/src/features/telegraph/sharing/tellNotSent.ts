@@ -24,3 +24,8 @@ export function tellNotSent(sent: Exclude<SharedCardSend, { state: 'sent' }>, th
     } },
   ]);
 }
+
+/** A share whose first try had arrived after all, so that nothing new was sent now. Said also when its sheet is closed. */
+export function tellAlreadyThere(earlier: string): void {
+  showAlert('Already in the chat', earlier);
+}

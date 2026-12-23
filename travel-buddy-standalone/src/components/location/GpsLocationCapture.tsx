@@ -11,7 +11,7 @@
  *   idle    — "Use my current location" + "Pick on map" buttons
  *   loading — spinner while permission is requested and GPS fix is running
  *   success — confirmation label + "Change" button
- *   denied  — permission was refused; shows settings link copy
+ *   denied  — permission was refused; shows settings link copy, in a browser "Try again"
  *   error   — GPS timed out or failed; shows retry button
  */
 import React, { useState, useCallback, useEffect } from 'react';
@@ -50,7 +50,7 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
   const [pickedLng, setPickedLng] = useState<number | undefined>(initialLng);
 
   useEffect(() => {
-    if (typeof openMapRequest === 'number' && openMapRequest > 0) setPickerOpen(true);
+    if (IN_BROWSER) return; if (typeof openMapRequest === 'number' && openMapRequest > 0) setPickerOpen(true);
   }, [openMapRequest]);
 
   const capture = useCallback(async () => {
@@ -125,15 +125,19 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
         <Ionicons name="location-outline" size={18} color="#8A9BB5" />
         <View style={{ flex: 1 }}>
           <Text style={s.messageText}>
-            Location permission is off. Enable it in device Settings, or pick on the map instead.
+            {IN_BROWSER
+              ? "Location permission is off. Allow it for this page in your browser's settings, then try again."
+              : 'Location permission is off. Enable it in device Settings, or pick on the map instead.'}
           </Text>
           <View style={s.deniedActions}>
-            {Platform.OS !== 'web' && <TouchableOpacity onPress={() => Linking.openSettings()} hitSlop={4}>
+            {IN_BROWSER ? <TouchableOpacity onPress={capture} hitSlop={4}>
+              <Text style={s.retryLink}>Try again</Text>
+            </TouchableOpacity> : <><TouchableOpacity onPress={() => Linking.openSettings()} hitSlop={4}>
               <Text style={s.settingsLink}>Open Settings</Text>
-            </TouchableOpacity>}
+            </TouchableOpacity>
             <TouchableOpacity onPress={() => setPickerOpen(true)} hitSlop={4}>
               <Text style={s.settingsLink}>Pick on map</Text>
-            </TouchableOpacity>
+            </TouchableOpacity></>}
           </View>
         </View>
         <MapLocationPicker
@@ -153,15 +157,17 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
         <Ionicons name="warning-outline" size={18} color="#8A9BB5" />
         <View style={{ flex: 1 }}>
           <Text style={s.messageText}>
-            Couldn't get your location. Check that GPS is enabled and try again, or pick on the map.
+            {IN_BROWSER
+              ? "Couldn't get your location. Check that location is on for this device and try again."
+              : "Couldn't get your location. Check that GPS is enabled and try again, or pick on the map."}
           </Text>
           <View style={s.deniedActions}>
             <TouchableOpacity onPress={capture} hitSlop={4}>
               <Text style={s.retryLink}>Try again</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => setPickerOpen(true)} hitSlop={4}>
+            {IN_BROWSER ? null : <TouchableOpacity onPress={() => setPickerOpen(true)} hitSlop={4}>
               <Text style={s.retryLink}>Pick on map</Text>
-            </TouchableOpacity>
+            </TouchableOpacity>}
           </View>
         </View>
         <MapLocationPicker
@@ -182,10 +188,10 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
         <Text style={s.captureBtnText}>Use my current location</Text>
       </TouchableOpacity>
 
-      <TouchableOpacity style={s.mapBtn} onPress={() => setPickerOpen(true)} activeOpacity={0.75}>
+      {IN_BROWSER ? null : <TouchableOpacity style={s.mapBtn} onPress={() => setPickerOpen(true)} activeOpacity={0.75}>
         <Ionicons name="map-outline" size={18} color="#8A9BB5" />
         <Text style={s.mapBtnText}>Pick on map</Text>
-      </TouchableOpacity>
+      </TouchableOpacity>}
 
       <MapLocationPicker
         visible={pickerOpen}
@@ -245,3 +251,6 @@ const s = StyleSheet.create({
   settingsLink: { color: '#4C8BF5', fontSize: 13, fontWeight: '600' },
   retryLink: { color: '#4C8BF5', fontSize: 13, fontWeight: '600' },
 });
+
+/** In a browser the map picker is only a page that says so (MapLocationPicker.web.tsx), and no button may open the settings. */
+const IN_BROWSER = Platform.OS === 'web';

@@ -78,6 +78,12 @@ it('a lost answer is not called a failure, and the next try carries the same id'
   expect(bodies[1]).toEqual(bodies[0]);
 });
 
+it('one that had arrived after all is said to be there, not passed over in silence', async () => {
+  answers = [lost, answer(200, { id: 'm1', idempotentReplay: true, createdAt: '2026-12-23T10:00:00Z' })];
+  await share(); await share();
+  expect(said()).toEqual([LOOK, ['Already in the chat', expect.stringContaining('nothing new was sent now')]]);
+});
+
 it('a share after a confirmed one is a new message', async () => {
   answers = [lost, stored, stored];
   await share(); await share(); await share();

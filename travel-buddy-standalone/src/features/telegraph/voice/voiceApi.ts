@@ -17,7 +17,7 @@
  * recorded in `docs/BUILD-BACKLOG.md` rather than quietly matched.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { CHANGE_ANSWER_MS, UPLOAD_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts';
+import { freshToken } from '../../../services/apiToken.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { CHANGE_ANSWER_MS, UPLOAD_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts';
 
 export interface VoiceUploadResult {
   url: string;
@@ -56,6 +56,9 @@ function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
 
+/** 128 kbit a second. A recording that goes up more slowly than this is given up in the end. */
+const SLOW_LINE_BYTES_PER_MS = 16;
+
 /**
  * Upload the recording.
  *
@@ -65,7 +68,8 @@ function apiBase(): string {
  * `express.json` skips a non-JSON body, which is why this works alongside the
  * global parser.
  *
- * It ends after UPLOAD_ANSWER_MS, or when the person cancels it (`cancel`).
+ * It ends when the person cancels it (`cancel`), or after UPLOAD_ANSWER_MS and the
+ * time the file takes on a slow line. Five minutes of speech are about 4.8 MB.
  */
 export async function uploadVoiceRecording(
   localUri: string,
@@ -74,23 +78,27 @@ export async function uploadVoiceRecording(
 ): Promise<VoiceResult<VoiceUploadResult>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
   const late: VoiceResult<VoiceUploadResult> = { ok: false, error: 'network', message: 'The upload took too long, so nothing was sent. Please try again.' };
-  return answerWithin(UPLOAD_ANSWER_MS, async (limit) => {
+  const account = currentAccountKey();
+  const ready = await answerWithin(UPLOAD_ANSWER_MS, () => tokenAndFile(localUri), late);
+  if ('ok' in ready) return ready;
+  // The token is that of whoever is signed in now. Nobody's voice goes up as another person's.
+  if (cancel?.aborted || currentAccountKey() !== account) return CANCELLED;
+  return answerWithin(UPLOAD_ANSWER_MS + Math.ceil((ready.blob.size || 0) / SLOW_LINE_BYTES_PER_MS), async (limit) => {
     const stop = new AbortController(), end = () => stop.abort();
     for (const signal of [limit, cancel]) { if (signal?.aborted) end(); signal?.addEventListener('abort', end); }
-    try { return await uploadUntil(stop.signal, localUri, mimeType); } finally { limit.removeEventListener('abort', end); cancel?.removeEventListener('abort', end); }
+    try { return await postFile(stop.signal, ready, mimeType); } finally { limit.removeEventListener('abort', end); cancel?.removeEventListener('abort', end); }
   }, late);
 }
 
 const CANCELLED = { ok: false, error: 'cancelled' } as const;
 
-async function uploadUntil(signal: AbortSignal, localUri: string, mimeType: string): Promise<VoiceResult<VoiceUploadResult>> {
+async function tokenAndFile(localUri: string): Promise<{ token: string; blob: Blob } | Extract<VoiceResult<never>, { ok: false }>> {
   const token = await freshToken();
   if (!token) return { ok: false, error: 'unauthenticated' };
 
-  let blob: Blob;
   try {
     const read = await fetch(localUri);
-    blob = await read.blob();
+    return { token, blob: await read.blob() };
   } catch (e) {
     return {
       ok: false,
@@ -98,8 +106,9 @@ async function uploadUntil(signal: AbortSignal, localUri: string, mimeType: stri
       message: e instanceof Error ? e.message : 'Could not read the recording',
     };
   }
+}
 
-  if (signal.aborted) return CANCELLED;
+async function postFile(signal: AbortSignal, { token, blob }: { token: string; blob: Blob }, mimeType: string): Promise<VoiceResult<VoiceUploadResult>> {
   try {
     const res = await fetch(`${apiBase()}/api/telegraph/voice/upload`, {
       method: 'POST',
@@ -113,6 +122,7 @@ async function uploadUntil(signal: AbortSignal, localUri: string, mimeType: stri
     }
     return { ok: true, data: (await res.json()) as VoiceUploadResult };
   } catch (e) {
+    if (signal.aborted) return CANCELLED;
     return { ok: false, error: 'network', message: e instanceof Error ? e.message : undefined };
   }
 }

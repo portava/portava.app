@@ -53,7 +53,7 @@ jest.mock('../../../lib/supabase.ts', () => ({ supabase: null, isSupabaseConfigu
 import { router } from 'expo-router';
 import { DiscoveryShareSheet } from '../../../components/DiscoveryShareSheet.tsx';
 import { ShareSheet } from '../../../components/ShareSheet.tsx';
-import { sendSharedCard } from '../sharing/sendSharedCard.ts';
+import { CHAT_NOT_CHECKED, keptBack, sendSharedCard } from '../sharing/sendSharedCard.ts';
 import { newMeetupIntoChat } from '../sharing/newMeetupIntoChat.ts';
 import { tellNotSent } from '../sharing/tellNotSent.ts';
 import { encryptedShareText } from '../sharing/encryptedShareText.ts';
@@ -287,6 +287,16 @@ describe('CB91: a refusal that another try cannot change', () => {
   it('also when the code of the refusal is one the app does not know', async () => {
     mockPost.mockResolvedValue({ ...NOT_ALLOWED, errorKind: 'db_error', refused: true, message: 'Your access to this trip is read only.' });
     expect(await sendSharedCard('chat', 'hello', {})).toMatchObject({ state: 'refused', message: 'Your access to this trip is read only. It stays in the chat as a message that was not sent.' });
+  });
+
+  it('somebody who may not write in the chat is not asked to try again', async () => {
+    const closed = (over = {}) => ({ degraded: false, capabilities: { canSendMessage: false }, conversation: { isE2ee: null, degraded: false }, ...over });
+    jest.mocked(fetchConversationProjection).mockResolvedValueOnce(closed() as never).mockResolvedValueOnce(closed() as never).mockResolvedValueOnce(closed({ degraded: true }) as never);
+    const words = { state: 'refused', title: 'Could not send', message: "You can't send messages in this chat, so nothing was sent." };
+    expect(await keptBack('chat')).toEqual(words); // voice, GIF, place, note, reply to a Highlight
+    expect(await sendSharedCard('chat', 'https://portava.app/x', {})).toEqual(words);
+    expect(await keptBack('chat')).toEqual(CHAT_NOT_CHECKED); // CONTROL: the server could not read it either
+    expect(mockPost).not.toHaveBeenCalled();
   });
 
   it('CONTROL: a refusal without a sentence of its own stays general', async () => {
