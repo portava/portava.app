@@ -136,7 +136,7 @@ async function get(token: string | null, extra = ""): Promise<{ status: number; 
   };
 }
 
-const keyFor = (user: string) => _testCompassCandidateCacheKey(user, DEST, RADIUS, null);
+const keyFor = (user: string) => _testCompassCandidateCacheKey(user, DEST, RADIUS, null, { lat: 25.77, lng: -80.19 });
 
 before(async () => {
   server = createServer(express()

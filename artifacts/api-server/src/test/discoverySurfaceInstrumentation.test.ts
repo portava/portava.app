@@ -476,7 +476,7 @@ describe("Discovery count audience", () => {
       id:"90000000-0000-4000-a000-000000000123",name:"Diner",city:"Audience",status:"active",
       submitted_by:BOB_ID,primary_category:"food",place_type:"restaurant",source:"traveler",
     }],...tables}});
-    const keys = ["places","food","nightlife","activities","events","beaches","transport"].map(cat => "audience:"+cat+":10");
+    const keys = ["places","food","nightlife","activities","events","beaches","transport"].map(cat => `audience:${cat}:10:at(${LAT},${LNG})`);
     for (const key of keys) _injectTestCacheEntry(key,[]);
     _setTestClient(f.client,true);
     const req = {method:"GET",headers:authorization ? {authorization} : {},
@@ -499,7 +499,7 @@ describe("Discovery count audience", () => {
   }
 
   it("counts canonical places and deduplicates their names against curated rows", async () => {
-    const row = { city: "Audience", status: "active", primary_category: "food", merged_into_place_id: null };
+    const row = { city: "Audience", status: "active", moderation_status: "visible", primary_category: "food", merged_into_place_id: null };
     const places = [
       { ...row, id: "90000000-0000-4000-a000-000000000124", name: " Diner " },
       { ...row, id: "90000000-0000-4000-a000-000000000125", name: "Cafe" },
@@ -507,6 +507,19 @@ describe("Discovery count audience", () => {
     const result = await count(undefined, { places });
     assert.equal(result.body.counts.food, 2);
   });
+  it("counts only visible canonical food and omits food when moderation cannot be read", async () => {
+    const food = { city: "Audience", status: "active", primary_category: "food", merged_into_place_id: null };
+    const visible = { ...food, id: "90000000-0000-4000-a000-000000000126", name: "Cafe", moderation_status: "visible" };
+    const withheld = { ...food, id: "90000000-0000-4000-a000-000000000127", name: "Tea", moderation_status: "withheld" };
+    const read = (places: unknown[]) => count(undefined, { discovery_places: [], places });
+    assert.equal((await read([visible, withheld])).body.counts.food, 1);
+    assert.equal((await read([withheld])).body.counts.food, 0);
+    const failure = await read([visible, { ...withheld, moderation_status: null }]);
+    assert.ok(failure.body.refusal.failedSources.includes("food"));
+    assert.equal("food" in failure.body.counts, false);
+    assert.equal(failure.body.counts.beaches, 0);
+  });
+
   it("omits failed canonical totals while keeping independent counts uncached", async () => {
     const result = await count(undefined, {}, "places");
     assert.equal(result.body.refusal.coverage, "partial");

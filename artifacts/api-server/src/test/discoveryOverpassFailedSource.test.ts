@@ -96,7 +96,7 @@ after(async () => {
 });
 beforeEach(() => {
   overpass = "ok"; overpassJson = null;
-  _clearTestCacheEntry("miami:food:10");
+  _clearTestCacheEntry("miami:food:10:at(25.77,-80.19)");
   _clearTestCompassCache();
   invalidateServeLogFlagCache(); invalidateFlagsCache(); invalidateDiscoveryEngineModeCache();
 });
@@ -231,7 +231,7 @@ describe("§126 — an Overpass 200 carrying a runtime-error remark is a failed 
       assert.equal(body.refusal.coverage, "partial");
       assert.ok(!body.places.some((p: any) => p.name === "OSM Taco"), "a truncated set is not served as the nearest places");
       await settle();
-      assert.equal(_hasTestCacheEntry("miami:food:10"), false, "Cache A holds no failed read");
+      assert.equal(_hasTestCacheEntry("miami:food:10:at(25.77,-80.19)"), false, "Cache A holds no failed read");
       assert.equal(l2Writes().length, 0, "L2 holds no failed read");
       overpassJson = null;
       const healthy = await get(COLD);
@@ -275,7 +275,7 @@ describe("§126 — an Overpass 200 carrying a runtime-error remark is a failed 
       const body = await get(COLD);
       assert.deepEqual(body.refusal?.failedSources, ["overpass"], JSON.stringify(body.refusal));
       await settle();
-      assert.equal(_hasTestCacheEntry("miami:food:10"), false);
+      assert.equal(_hasTestCacheEntry("miami:food:10:at(25.77,-80.19)"), false);
     });
   }
 
@@ -291,7 +291,7 @@ describe("§126 — an Overpass 200 carrying a runtime-error remark is a failed 
       assert.equal(body.refusal, undefined, JSON.stringify(body.refusal));
       assert.ok(body.places.some((p: any) => p.name === "OSM Taco"));
       await settle();
-      assert.equal(_hasTestCacheEntry("miami:food:10"), true, "a complete answer is cached in A");
+      assert.equal(_hasTestCacheEntry("miami:food:10:at(25.77,-80.19)"), true, "a complete answer is cached in A");
       assert.ok(l2Writes().length >= 1, "and in L2");
       const feed = await get(FEED);
       assert.equal(feed.refusal, undefined);
@@ -316,7 +316,7 @@ describe("§126 — the stale-L2 background revalidation does not write a trunca
     const s = world();
     const past = new Date(Date.now() - 60_000).toISOString();
     s.tables.discovery_cache = [{
-      cache_key: "miami:food:10", destination: "Miami", category: "food", radius_km: 10,
+      cache_key: "miami:food:10:at(25.77,-80.19)", destination: "Miami", category: "food", radius_km: 10,
       places: [{ id: "osm/node/5", name: "Old Cafe", category: "food", type: null, description: null, distanceKm: 1,
         lat: 25.77, lng: -80.19, tags: [], address: null, website: null, phone: null, openingHours: null, rating: null, isOpenNow: null }],
       cached_at: new Date(Date.now() - 3 * 3_600_000).toISOString(), expires_at: past,
@@ -341,5 +341,40 @@ describe("§126 — the stale-L2 background revalidation does not write a trunca
     await get(COLD);
     await settle(); await settle();
     assert.ok(l2Writes().some((x) => JSON.stringify(x.payload).includes("OSM Taco")), "the background refresh wrote the fresh city");
+  });
+});
+
+describe("Discovery centres for one city label", () => {
+  it("keeps guest counts, explicit searches and the geocoded city independent", async () => {
+    const state = world();
+    state.tables.discovery_places = [];
+    state.tables.discovery_geocode_cache = [{ location_key: "twincity", lat: 25.77, lng: -80.19,
+      display_name: "TwinCity", expires_at: new Date(Date.now() + 3_600_000).toISOString() }];
+    use(state);
+    const calls: string[] = [];
+    overpassJson = url => {
+      calls.push(url);
+      const remote = url.includes(",9.93,-84.08)");
+      return overpassBody([remote
+        ? { id: 81, name: "Remote Cafe", lat: 9.93, lon: -84.08 }
+        : { id: 82, name: "Local Cafe" }]);
+    };
+    const badge = await getRaw("/discovery/counts?destination=TwinCity&lat=9.93&lng=-84.08", false);
+    assert.equal(badge.body.counts.food, 1);
+    const food = "/discovery?destination=TwinCity&category=food";
+    const names = async (query: string) => (await getRaw(food + query, false)).body.places.map((p: {name: string}) => p.name);
+    calls.length = 0;
+    assert.deepEqual(await names("&lat=9.93&lng=-84.08"), ["Remote Cafe"]);
+    assert.equal(calls.length, 0);
+    assert.deepEqual(await names(""), ["Local Cafe"]);
+    assert.ok(calls.some(url => url.includes(",25.77,-80.19)")));
+    calls.length = 0;
+    assert.deepEqual(await names("&lat=25.77&lng=-80.19"), ["Local Cafe"]);
+    assert.ok(calls.some(url => url.includes(",25.77,-80.19)")));
+    assert.deepEqual(await names("&lat=9.93&lng=-84.08"), ["Remote Cafe"]);
+    await settle();
+    const keys = l2Writes().map(write => (write.payload as {cache_key: string}).cache_key);
+    assert.ok(keys.includes("twincity:food:10:geocoded"));
+    assert.ok(keys.includes("twincity:food:10:at(25.77,-80.19)"));
   });
 });

@@ -110,7 +110,7 @@ let server: Server;
 let base = "";
 let db: ReturnType<typeof makeTelemetryDb>;
 
-const KEY = "miami:for_you:10";   // routes/discovery.ts cacheKey(destination, category, radiusKm)
+const KEY = "miami:for_you:10:at(25.77,-80.19)";   // routes/discovery.ts cacheKey(destination, category, radiusKm)
 const FILTERS: DiscoveryFilters = { radiusKm: 10, openNow: false, minRating: null };
 
 function place(id: string, savedCount: number): ServerPlace {

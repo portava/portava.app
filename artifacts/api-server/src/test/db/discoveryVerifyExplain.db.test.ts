@@ -51,7 +51,7 @@ import { invalidateFlagsCache } from "../../compass/flags.js";
 import { rankItems, type RankingInput, type RankingViewerContext } from "../../services/ranking/DiscoveryRankingService.js";
 
 const CITY = "p12explaincity";
-const KEY = `${CITY}:for_you:10`;
+const KEY = `${CITY}:for_you:10:at(38.7,-9.1)`;
 let viewerA = "", viewerB = "", admin = "";
 const users: string[] = [];
 const sampleIds: string[] = [];

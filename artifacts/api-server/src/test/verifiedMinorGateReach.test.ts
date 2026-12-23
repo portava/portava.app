@@ -397,7 +397,7 @@ describe("GATE discovery — caller age for age-restricted discovery (routes/dis
   let injectCache: (key: string, places: any[]) => void;
   let clearCache: (key: string) => void;
   let setDbPlaces: (fn: any) => void;
-  const KEY = "miami:for_you:10";
+  const KEY = "miami:for_you:10:at(25.77,-80.19)";
 
   before(async () => {
     const mod: any = await import("../routes/discovery.js");

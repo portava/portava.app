@@ -51,7 +51,7 @@ import {
 const B = "bbbb0000-0000-4000-8000-00000000000b";
 const TOK_B = "tok-b";
 const Q = "destination=Miami&lat=25.77&lng=-80.19&radiusKm=10";
-const CACHE_A_FOOD = "miami:food:10";
+const CACHE_A_FOOD = "miami:food:10:at(25.77,-80.19)";
 
 const realFetch = globalThis.fetch;
 let overpassCalls = 0;

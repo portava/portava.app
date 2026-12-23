@@ -83,7 +83,7 @@ const SENSING_SPEC = "docs/specs/Portava_Sensing_World_Experience_Intelligence_U
 
 const USER = "d1c0ffee-0000-4000-8000-000000000071";
 const TOKEN = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: USER })).toString("base64url")}.sig`;
-const KEY = "miami:for_you:10";   // routes/discovery.ts cacheKey(destination, category, radiusKm)
+const KEY = "miami:for_you:10:at(25.77,-80.19)";   // routes/discovery.ts cacheKey(destination, category, radiusKm)
 const FILTERS: DiscoveryFilters = { radiusKm: 10, openNow: false, minRating: null };
 
 const P1 = "11111111-aaaa-4aaa-8aaa-111111111171";

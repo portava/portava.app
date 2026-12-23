@@ -514,7 +514,7 @@ describe("GET /discovery?sortBy=popular", () => {
     // Inject a fresh OSM cache entry for the destination used in the request.
     // Cache key: "${destination.toLowerCase()}:${category}:${radiusKm}"
     // Request uses destination=MergeCity, category=for_you (default), radiusKm=10
-    const cacheKey = "mergecity:for_you:10";
+    const cacheKey = "mergecity:for_you:10:at(25.77,-80.19)";
     _injectTestCacheEntry(cacheKey, [osmPlace]);
     _setTestDbPlacesOverride(async () => [dbPlace]);
 

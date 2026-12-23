@@ -38,7 +38,7 @@ import { invalidateDiscoveryEngineModeCache } from "../lib/discoveryEngineMode.j
 
 const USER  = "aaaa1111-0000-0000-0000-000000000001";
 const TOKEN = "pde-serve-tok";
-const KEY   = "miami:for_you:10"; // cacheKey(dest.toLowerCase().trim(), category, radiusKm)
+const KEY   = "miami:for_you:10:at(25.77,-80.19)"; // cacheKey(dest.toLowerCase().trim(), category, radiusKm)
 
 function cand(id: string, savedCount: number): DiscoveryPlace {
   return {

@@ -72,7 +72,7 @@ const realFetch = globalThis.fetch;
 
 const USER = "cccc3333-0000-0000-0000-000000000097";
 const TOKEN = "w11s-stop-gate-tok";
-const CACHE_A_FOR_YOU = "miami:for_you:10";
+const CACHE_A_FOR_YOU = "miami:for_you:10:at(25.77,-80.19)";
 const Q = "destination=Miami&lat=25.77&lng=-80.19&radiusKm=10";
 
 const uuid = (n: number) => `${n.toString(16).padStart(8, "0")}-bbbb-4bbb-8bbb-${n.toString(16).padStart(12, "0")}`;

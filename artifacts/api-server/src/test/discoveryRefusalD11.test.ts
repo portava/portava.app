@@ -1366,7 +1366,7 @@ describe("Discovery counts with a warm provider cache", () => {
   it("merges current rows, deduplicates and refuses unreadable categories even on a hit", async () => {
     setClient();
     const url = "/api/discovery/counts?destination=WarmCity&lat=25.77&lng=-80.19";
-    const key = "warmcity:food:10";
+    const key = "warmcity:food:10:at(25.77,-80.19)";
     const cafe = mapOsmElementToPlace({
       type: "node", id: 1, lat: 25.77, lon: -80.19, tags: { name: "Cafe", amenity: "cafe" },
     }, "food", 25.77, -80.19);

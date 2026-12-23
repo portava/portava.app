@@ -83,7 +83,7 @@ const FLAGS = {
   discovery_serve_log_enabled: { enabled: true },
   creator_attribution_enabled: { enabled: true },
 };
-const KEY = "lisbon:for_you:10";
+const KEY = "lisbon:for_you:10:at(38.72,-9.14)";
 const Q = "destination=Lisbon&lat=38.72&lng=-9.14";
 
 let alice = "", bob = "", creator = "", carol = "";   // carol: §62's keyed-outcome viewer

@@ -206,7 +206,7 @@ async function getDiscovery(url: string, token: string) {
   return { ids: (body.places ?? []).map((p) => p.id), places: body.places ?? [], cached: body.cached };
 }
 
-const cacheKeyFor = (user: string) => _testCompassCandidateCacheKey(user, DEST, RADIUS, null);
+const cacheKeyFor = (user: string) => _testCompassCandidateCacheKey(user, DEST, RADIUS, null, { lat: 25.77, lng: -80.19 });
 
 describe("cache B — the fingerprint helper", () => {
   it("A. is order-independent: the same set in any order is the same fingerprint", () => {

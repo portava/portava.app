@@ -280,13 +280,9 @@ const CURRENT_RANK_VERSION = rankVersionKey(DISCOVERY_MODEL_VERSION, DISCOVERY_F
 // the viewer's own results (lib/discoveryCacheEligibility.ts states the rule).
 // `provenanceById` is the `06` §5 half: model/feature version, candidate source,
 // recommendation reasons, the raw feature vector and the RANKING TIMESTAMP for
-// the rank that produced `places`. `01` §7 names storing the order without them
-// as the Cache B defect — "caching final ranked order without feature vectors
-// makes re-ranking, diagnostics, and counterfactual analysis impossible". It is
-// stored alongside the order, not derived from it, and the hit path replays it
-// rather than re-stamping: `at` is when the CACHE was written, and each
-// provenance record's `rankedAt` is when the RANKER ran. Those are different
-// facts and a cache hit must not report the second as the first.
+// the rank that produced `places`. Replay the original rankedAt timestamp
+// with the order. Cache write time is separate from ranking time.
+// A hit must retain the candidate source and model version with that order.
 const _compassCandidateCache = new Map<string, {
   places: DiscoveryPlace[];
   at: number;
@@ -296,12 +292,16 @@ const _compassCandidateCache = new Map<string, {
   provenanceById: Map<string, DiscoveryRankProvenance>;
 }>();
 
-function compassCandidateCacheKey(userId: string, destination: string, radiusKm: number, sortBy: string | null): string {
-  return `${userId}:${destination.toLowerCase().trim()}:r${radiusKm}:s${sortBy ?? "default"}`;
+// A city label can refer to multiple centres. Version both paths so an old
+// city-only L2 row cannot be mistaken for a server-geocoded result.
+type SearchCentre = { lat: number; lng: number } | null;
+const centreKey = (centre: SearchCentre) => centre ? `at(${centre.lat},${centre.lng})` : 'geocoded';
+function compassCandidateCacheKey(userId: string, destination: string, radiusKm: number, sortBy: string | null, centre: SearchCentre): string {
+  return `${userId}:${destination.toLowerCase().trim()}:r${radiusKm}:s${sortBy ?? "default"}:${centreKey(centre)}`;
 }
 
-function cacheKey(dest: string, cat: string, radius: number) {
-  return `${dest.toLowerCase().trim()}:${cat}:${radius}`;
+function cacheKey(dest: string, cat: string, radius: number, centre: SearchCentre) {
+  return `${dest.toLowerCase().trim()}:${cat}:${radius}:${centreKey(centre)}`;
 }
 
 function isFresh(e: CacheEntry) {
@@ -1700,7 +1700,7 @@ router.get("/discovery", async (req, res) => {
     viewerBlockedIds = blockSc ? await fetchBlockedSet(blockSc, callerUserId).then((b) => withMutedAuthors(blockSc, callerUserId!, b)) : null;  // census-discovery §47: blocks both ways PLUS the viewer's mutes — one author-exclusion set, fail-closed (null) if either read fails, and the set cache B fingerprints.
   }
 
-  const key    = cacheKey(destination, category, radiusKm);
+  const key    = cacheKey(destination, category, radiusKm, clientCoords);
   const cached = cache.get(key);
 
   // ── DISCOVERY_ENGINE_MODE dispatch ─────────────────────────────────────────
@@ -2013,9 +2013,9 @@ router.get("/discovery", async (req, res) => {
     // The background job does NOT block the response — only queryDbPlaces does.
     void (async () => {
       try {
-        // Always geocode by destination name (not clientCoords) so the background
-        // refresh stores a stable city coordinate with a display name in L2.
-        const freshCoords = await geocodeCached(destination!);
+        // Refresh the same centre that produced the stale result.
+        // Name-only searches continue to resolve the city through the geocoder.
+        const freshCoords = clientCoords ?? await geocodeCached(destination!);
         if (!freshCoords) return;
         const freshOsm = await queryOverpassDeduped(freshCoords.lat, freshCoords.lng, radiusM, category);
         const enriched  = freshOsm.length > 0 ? await enrichOsmSavedCounts(freshOsm) : freshOsm;
@@ -2096,7 +2096,7 @@ router.get("/discovery", async (req, res) => {
             // Skip cache entirely for nearest sort — results depend on user
             // position which changes continuously, so a TTL-keyed entry would
             // return stale ordering with incorrect distances.
-            const cCacheKey = compassCandidateCacheKey(callerUserId, destination, radiusKm, sortBy);
+            const cCacheKey = compassCandidateCacheKey(callerUserId, destination, radiusKm, sortBy, clientCoords);
             const skipCache = sortBy === "nearest";
             const cBlockKey = authorizedContextKey(viewerBlockedIds, dbFailedSources);  // census-discovery §47: the author-exclusion fingerprint PLUS any source this request could not read, so a page ranked during an outage is never replayed after it.
             const cStored   = skipCache ? undefined : _compassCandidateCache.get(cCacheKey);
@@ -2475,7 +2475,7 @@ router.get("/discovery/counts", async (req, res) => {
   try {
     const results = await Promise.allSettled(
       COUNTABLE_CATS.map(async (cat) => {
-        const k   = cacheKey(destination, cat, radiusKm);
+        const k   = cacheKey(destination, cat, radiusKm, clientCoords);
         const hit = cache.get(k);
         // Cache A stores only provider places. Always merge current database rows,
         // including on a hit, without extending the provider entry's lifetime.
@@ -2484,17 +2484,17 @@ router.get("/discovery/counts", async (req, res) => {
           warm ?? queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
           loadCuratedAndCanonicalPlaces(destination, cat, coords.lat, coords.lng, excluded),
         ]);
-        // D11: either unreadable catalog source makes this total unknown. A
-        // count taken over the OSM half alone is not a smaller number, it is a
-        // DIFFERENT number — and a category badge reading 12 when the real
-        // answer is unknown is exactly the corrupt accounting the ruling names.
-        // Rejecting routes it into the failed-category set below.
+        // D11 requires a complete provider and catalog read for each badge.
+        // Apply the same moderation rules as the category page on every hit.
+        // If visibility is unknown, omit the category and report the failure.
         if (catalog.failedSources.length) throw new Error(`catalog unreadable for ${cat}`); if (overpassReadFailed(osmPlaces)) throw new Error(`overpass unreadable for ${cat}`);  // census-discovery §94.10: the same rule for the OSM half
         const enriched = !warm && osmPlaces.length > 0
           ? await enrichOsmSavedCounts(osmPlaces)
           : osmPlaces;
         if (!warm && enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now() });
-        return { cat, total: mergeAndDedup(enriched, catalog.places).length };
+        const governed = await governDiscoveryPlaces(getServiceClient(), mergeAndDedup(enriched, catalog.places), row => row.id);
+        if (!governed.readable) throw new Error(`moderation unreadable for ${cat}`);
+        return { cat, total: governed.rows.length };
       }),
     );
 

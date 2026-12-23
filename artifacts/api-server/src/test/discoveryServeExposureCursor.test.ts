@@ -61,7 +61,7 @@ import { recommendationRecordsFromServeRequest } from "../lib/discoveryRecommend
 const USER  = "aaaa1111-0000-0000-0000-0000000000c2";
 const TOKEN = "dc22-tok";
 /** cacheKey(dest.toLowerCase().trim(), category, radiusKm) — the cache-A key. */
-const KEY   = "miami:for_you:10";
+const KEY   = "miami:for_you:10:at(25.77,-80.19)";
 /** routes/discovery.ts's own PAGE_SIZE. Stated here so a change to it fails loudly. */
 const PAGE_SIZE = 20;
 /** Two full pages' worth minus fifteen, so page 2 is short and page 3 is empty. */

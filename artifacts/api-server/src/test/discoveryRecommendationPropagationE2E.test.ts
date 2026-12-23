@@ -58,7 +58,7 @@ globalThis.fetch = (async (url: any, init?: any) => {
 const ALICE = "a11ce000-0000-4000-8000-000000000001";
 const BOB   = "b0b00000-0000-4000-8000-000000000002";
 const USERS = { "alice-token": ALICE, "bob-token": BOB };
-const KEY   = "miami:for_you:10";
+const KEY   = "miami:for_you:10:at(25.77,-80.19)";
 const Q     = "destination=Miami&lat=25.77&lng=-80.19";
 
 const SERVE_LOG_ON = { discovery_serve_log_enabled: { enabled: true } };

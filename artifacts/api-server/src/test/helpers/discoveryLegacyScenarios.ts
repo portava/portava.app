@@ -47,7 +47,7 @@ export const LEGACY_SUBMITTER_S = "55550000-0000-4000-8000-000000000005";
 export const LEGACY_SUBMITTER_T = "77770000-0000-4000-8000-000000000007";
 export const LEGACY_TOKEN = "tok-legacy";
 
-export const CACHE_A_FOR_YOU = "miami:for_you:10";
+export const CACHE_A_FOR_YOU = "miami:for_you:10:at(25.77,-80.19)";
 
 export function osmCached(): DiscoveryPlace[] {
   const mk = (n: number, name: string, type: string, rating: number | null, saved: number): DiscoveryPlace => ({
@@ -93,7 +93,7 @@ export function normalise(v: unknown): unknown {
 function resetCaches(): void {
   _clearTestCompassCache();
   _clearTestCacheEntry(CACHE_A_FOR_YOU);
-  _clearTestCacheEntry("miami:food:10");
+  _clearTestCacheEntry("miami:food:10:at(25.77,-80.19)");
   invalidateDiscoveryEngineModeCache();
   invalidateFlagsCache();
   invalidateServeLogFlagCache();

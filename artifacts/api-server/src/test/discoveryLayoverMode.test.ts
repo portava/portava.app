@@ -276,7 +276,7 @@ const DB_UUID_ZERO_TRAVEL   = "33333333-3333-4333-8333-333333333333";
 const DB_UUID_ZERO_DURATION = "44444444-4444-4444-8444-444444444444";
 const OSM_ID            = "node/4242";
 /** `cacheKey(dest, cat, radius)` — the route's own L1 key shape. */
-const DISCOVERY_CACHE_KEY = "taoyuan:food:10";
+const DISCOVERY_CACHE_KEY = "taoyuan:food:10:at(25.08,121.235)";
 const DISCOVERY_QS = `destination=${encodeURIComponent(CITY)}&lat=25.08&lng=121.235&radiusKm=10&category=food`;
 const DISCOVERY = `/api/discovery?${DISCOVERY_QS}`;
 
