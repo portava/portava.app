@@ -2,6 +2,7 @@ import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { AppState } from "react-native";
 import { AssistancePanel } from "../AssistedOffers.tsx";
+import { DeadlineButton } from "../../sharedMoments/RoamOutingsPanel.tsx";
 import LivePlans from "../../../../app/roam/live-plans.tsx";
 import OutingDetail from "../../../../app/roam/outing/[id].tsx";
 import { captureMessagingOwnerRequest } from "../../../services/messagingOwnerRequest.ts";
@@ -390,6 +391,16 @@ describe("exclusive offer deadlines", () => {
   afterEach(() => {
     jest.restoreAllMocks();
     jest.useRealTimers();
+  });
+
+  it("a foreground event already queued at unmount cannot restart a deadline timer", async () => {
+    const view = await render(<DeadlineButton label="Join" closedLabel="Closed" until={cutoff + 60_000} busy={false} run={jest.fn()} />);
+    const listeners = jest.mocked(AppState.addEventListener).mock.calls.filter(([event]) => event === "change");
+    expect(listeners.length).toBeGreaterThan(0);
+    await view.unmount();
+    const count = jest.getTimerCount();
+    for (const [, listener] of listeners) (listener as (s: string) => void)("active");
+    expect(jest.getTimerCount()).toBe(count);
   });
 
   for (const earlier of ["request", "meeting"]) {

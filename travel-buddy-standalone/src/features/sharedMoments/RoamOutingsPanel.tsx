@@ -70,7 +70,9 @@ export function DeadlineButton({
   const [, setNow] = useState(Date.now);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
     function sync() {
+      if (disposed) return; // A queued foreground event can arrive after cleanup.
       clearTimeout(timer);
       const now = Date.now();
       setNow(now);
@@ -82,6 +84,7 @@ export function DeadlineButton({
       if (state === "active") sync();
     });
     return () => {
+      disposed = true;
       clearTimeout(timer);
       sub.remove();
     };
