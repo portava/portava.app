@@ -16,7 +16,7 @@
  * the bearer token without loading the native supabase module.
  * globalThis.fetch is stubbed in suites that exercise the API path.
  */
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   listSaved,
@@ -455,5 +455,62 @@ describe('offline list reconciliation', () => {
     } finally {
       global.fetch=original;_setTestToken(undefined);_resetDiscoveryViewerScopeForTests();
     }
+  });
+});
+
+describe('a server that does not answer', () => {
+  const original = global.fetch;
+  let requests: string[];
+  /** Moves the clock once the request is out. */
+  const wait = async (ms: number) => {
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    mock.timers.tick(ms);
+  };
+  const stillOpen = async (work: Promise<unknown>) => {
+    let open = true;
+    void work.then(() => { open = false; });
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    return open;
+  };
+  beforeEach(() => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    requests = [];
+    global.fetch = ((url: string, init?: RequestInit) => { requests.push(`${init?.method ?? 'GET'} ${url}`); return new Promise(() => {}); }) as typeof fetch;
+    _setTestToken('tok');
+  });
+  afterEach(() => { mock.timers.reset(); global.fetch = original; _setTestToken(undefined); });
+
+  it('ends the wait of a save after 30 seconds, and lets the next one through', async () => {
+    const { toggleSave } = await import('../discoveryBookmarks.ts');
+    _setTestStorage(fakeStorage());
+    const [first, second] = [toggleSave(makePlace('a'), 'trip-A'), toggleSave(makePlace('b'), 'trip-A')];
+    await wait(29_999);
+    assert.equal(await stillOpen(first), true);
+    mock.timers.tick(1);
+    assert.deepEqual(await first, { added: true, synced: false });
+    global.fetch = (async () => ({ ok: true })) as unknown as typeof fetch;
+    assert.deepEqual(await second, { added: true, synced: true });
+  });
+
+  it('shows what the device holds after 15 seconds', async () => {
+    _setTestStorage(fakeStorage(storeBookmarks([makePlace('a', 'trip-A')])));
+    const read = listSaved('trip-A');
+    await wait(15_000);
+    assert.deepEqual((await read).map((p) => p.id), ['a']);
+  });
+
+  it('ends a removal after 30 seconds, and the place is gone here', async () => {
+    const { removeSavedFromList, removeSaved, clearAllSaved } = await import('../discoveryBookmarks.ts');
+    const storage = fakeStorage(storeBookmarks(['a', 'b', 'c'].map((id) => makePlace(id, 'trip-A'))));
+    _setTestStorage(storage);
+    for (const [remove, left] of [
+      [() => removeSavedFromList('a', 'trip-A'), ['b', 'c']], [() => removeSaved('b'), ['c']], [clearAllSaved, []],
+    ] as const) {
+      const removal = remove();
+      await wait(30_000);
+      await removal;
+      assert.deepEqual((JSON.parse(storage.store.get(BOOKMARKS_KEY) ?? '[]') as BookmarkedPlace[]).map((p) => p.id), left);
+    }
+    assert.deepEqual(requests.map((r) => r.replace(/ .*\/api/, ' /api')), ['DELETE /api/wishlist/a?list=trip-A', 'DELETE /api/wishlist/b', 'DELETE /api/wishlist']);
   });
 });

@@ -24,6 +24,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { categoryStorageKey, resolveCategoryStorageKey, type StorageLike } from '../components/savedPlacesMapFilterStorage.ts';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
 import { getCurrentAccountId } from './accountId.ts';
+import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../lib/answerWithin.ts';
 
 const STORAGE_KEY = 'discovery_bookmarks_v1';
 
@@ -247,12 +248,23 @@ function overlay(rows: BookmarkedPlace[], changes: PendingPlaceChange[]): Bookma
 async function writePair(token: string, place: BookmarkedPlace, add: boolean): Promise<boolean> {
   const list = place.listId ?? 'global';
   const url = add ? `${apiBase()}/api/wishlist` : `${apiBase()}/api/wishlist/${encodeURIComponent(place.id)}?list=${encodeURIComponent(list)}`;
-  const res = await fetch(url, {
+  const res = await answerWithin(CHANGE_ANSWER_MS, (signal) => fetch(url, {
     method:add ? 'POST' : 'DELETE',
     headers:{Authorization:`Bearer ${token}`, ...(add ? {'Content-Type':'application/json'} : {})},
     ...(add ? {body:JSON.stringify({placeId:place.id,placeData:place,listId:list})} : {}),
-  });
+    signal,
+  }), null);
+  if (!res) throw new Error('The wishlist did not answer in time.');
   return res.ok;
+}
+
+/** Tells the wishlist server what this device has already removed. Best effort: a refusal or no answer reverts nothing here. */
+async function deleteFromWishlist(path: string): Promise<void> {
+  const token = await getAuthToken();
+  if (!token) return;
+  await answerWithin(CHANGE_ANSWER_MS, (signal) => fetch(`${apiBase()}/api/wishlist${path}`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal,
+  }), null).catch(() => {});
 }
 
 /** Pending changes survive process restarts. A matching owner and token are
@@ -371,13 +383,12 @@ export async function listSaved(listId?: string): Promise<BookmarkedPlace[]> {
   // Try Supabase first — authoritative source when online & authenticated
   const token = await getAuthToken();
   if (token && (!owner || viewerKeyForToken(token) === scope.viewer) && isCurrentDiscoveryScope(scope)) {
-    const base = apiBase();
     try {
-      const res = await fetch(`${base}/api/wishlist`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const json = (await res.json()) as { places: BookmarkedPlace[] };
+      const json = await answerWithin(READ_ANSWER_MS, async (signal) => {
+        const res = await fetch(`${apiBase()}/api/wishlist`, { headers: { Authorization: `Bearer ${token}` }, signal });
+        return res.ok ? (await res.json()) as { places: BookmarkedPlace[] } : null;
+      }, null);
+      if (json) {
         if (!Array.isArray(json.places) || !isCurrentDiscoveryScope(scope)) throw new Error('Wishlist unavailable');
         const places = await withWriteLock(async () => {
           if (!isCurrentDiscoveryScope(scope)) return [];
@@ -462,19 +473,7 @@ export async function clearAllSaved(): Promise<void> {
     await _storage.removeItem(GLOBAL_FILTER_KEY).catch(() => {});
   }
 
-  // Sync to Supabase (best-effort)
-  const token = await getAuthToken();
-  if (token) {
-    const base = apiBase();
-    try {
-      await fetch(`${base}/api/wishlist`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-    } catch {
-      // Network error — local is already cleared
-    }
-  }
+  await deleteFromWishlist('');
 }
 
 /**
@@ -517,19 +516,7 @@ export async function removeSavedFromList(id: string, listId: string): Promise<v
       .catch(() => {});
   }
 
-  // Sync to Supabase (best-effort — failure does not revert the local remove)
-  const token = await getAuthToken();
-  if (token) {
-    const base = apiBase();
-    try {
-      await fetch(
-        `${base}/api/wishlist/${encodeURIComponent(id)}?list=${encodeURIComponent(listId)}`,
-        { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } },
-      );
-    } catch {
-      // Network error — local state is already removed
-    }
-  }
+  await deleteFromWishlist(`/${encodeURIComponent(id)}?list=${encodeURIComponent(listId)}`);
 }
 
 export async function removeSaved(id: string): Promise<void> {
@@ -557,19 +544,7 @@ export async function removeSaved(id: string): Promise<void> {
       .catch(() => {});
   }
 
-  // Sync to Supabase (best-effort — failure does not revert the local remove)
-  const token = await getAuthToken();
-  if (token) {
-    const base = apiBase();
-    try {
-      await fetch(
-        `${base}/api/wishlist/${encodeURIComponent(id)}`,
-        { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } },
-      );
-    } catch {
-      // Network error — local state is already removed
-    }
-  }
+  await deleteFromWishlist(`/${encodeURIComponent(id)}`);
 }
 
 // ── WP-10 (census-trips §77, decision WP10-D1): local-only access for the
