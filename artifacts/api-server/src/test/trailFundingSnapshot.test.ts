@@ -63,6 +63,7 @@ interface World {
   recordDispute?:(args:Record<string,unknown>)=>unknown;
   /** The carrier's refund authorization for a booking line, if any. */
   refundCredit?:(ref:Locator,payer:string)=>unknown;
+  priorRefund?:{operation:string;state:string};
   /** Runs before every store read is answered. */
   onRead?:(fn:string,args:Record<string,unknown>)=>void;
   /** A one-shot barrier: the nth matching store, processor or carrier read waits for onPause before it is answered. */
@@ -151,6 +152,10 @@ function install(t:TestContext,w:World) {
           return Response.json({at,captured,refunded,capturable,state});
         }
         // A refund offer is read; a refund request reserves its credit.
+        if(fn==='trail_fare_credit' && w.priorRefund) {
+          return Response.json(args.p.mode==='read' ? {state:w.priorRefund.state} :
+            {reserved:true,operation:w.priorRefund.operation,rejected:false});
+        }
         if(fn==='trail_fare_credit') return Response.json(args.p.mode==='read' ? {state:'available'} : {reserved:true});
         if(fn==='trail_record_fare_dispute') return Response.json(w.recordDispute?.(args) ?? null);
         return Response.json(null);
@@ -871,6 +876,26 @@ it('refuses a refund and withdraws the refund offer while a charge is disputed o
   assert.deepEqual(await decideFare(scope,{action:'request_refund',instruction:row.id,token},owners(w)),{state:'refund_pending'});
   assert.ok(w.writes.includes('trail_fare_credit'));
   assert.ok(w.external.includes('processor.refundPayment'));
+});
+
+it('a linked refund is read on payer retry without sending the processor another instruction',async t=>{
+  const {w}=world();
+  install(t,w);
+  const row=rowOf(w,A,'paid-A'), b=row.binding;
+  w.refundCredit=(ref,payer)=>key(ref)===key(b.locator) && payer===A ? {locator:b.locator,issuer:'museum',booking:b.booking,
+    native_receipt:b.native_receipt,credit:'linked-A',payer:A,currency:'USD',amount_minor:60,state:'refund_authorized'} : null;
+  const scope={actor:A,target:w.job.trip,request_id:OTHER_REQUEST};
+  const token=(await fareHistory(A,w.job.trip,OTHER_REQUEST,owners(w))).find(r=>r.id===row.id)!.refund_offer?.token;
+  assert.ok(token);
+  for(const [state,expected] of [['pending','refund_pending'],['rejected','refund_rejected'],['unknown','refund_pending']] as const) {
+    w.priorRefund={operation:'refund-1',state};
+    w.external.length=0;
+    w.writes.length=0;
+    const answer=await decideFare(scope,{action:'request_refund',instruction:row.id,token},owners(w));
+    assert.equal(w.external.includes('processor.refundPayment'),false,state);
+    assert.deepEqual(answer,{state:expected},state);
+    assert.equal(w.writes.filter(fn=>fn==='trail_fare_credit').length,2);
+  }
 });
 
 describe('a processor dispute on a trail fare charge, through the payment webhook',()=>{

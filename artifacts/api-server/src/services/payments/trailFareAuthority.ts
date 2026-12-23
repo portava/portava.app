@@ -1210,6 +1210,9 @@ async function settleFare(scope:FareScope,command:Extract<z.infer<typeof fareDec
   if(claim.operation) {
     const posted=await rpc('trail_fare_credit',{...scope,p:{...p,mode:'read'}});
     if(posted?.state==='confirmed') return {state:status.state};
+    // Once linked, the processor already has this operation. Its event may
+    // still be in transit. A payer retry can observe it but must not resend it.
+    return posted?.state==='rejected' ? {state:'refund_rejected'} : pending;
   }
   try {
     const sent=await sendRefund(scope,row,{credit:approval.credit,amount_minor:approval.amount_minor},provider,claim.unsure===true);

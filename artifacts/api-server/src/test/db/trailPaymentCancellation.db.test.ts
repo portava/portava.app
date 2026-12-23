@@ -3009,6 +3009,19 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     // The other way round, with a report that falls after both.
     const g = await paidBy("ben"); await g.f.back("ben", 300); const [older] = await named(g.f, "ben"); await wentThrough(g.id, "late-844", 300, 1, 600); await reports(g.id, 300, 2); assert.deepEqual([await refundOf(g.f, older!), await refundOf(g.f, "late-844")], [["done", 0, null], ["undone", 300, null]]);
   });
+  it("a linked refund waits for the processor event on a second worker without another send", async () => {
+    const { f, id } = await paidBy("ben");
+    assert.deepEqual(await asksBack(f, "ben", 500), { state: "partially_refunded" });
+    const sent = await refundsSent(id);
+    assert.equal(sent.length, 1);
+    assert.ok(await w.one("SELECT operation FROM public.trail_fare_credit_requests WHERE instruction=$1", [id]));
+    assert.deepEqual(await asksFor(f, "ben", worker), { state: "refund_pending" });
+    assert.deepEqual(await refundsSent(id), sent);
+    await w.deliver(other);
+    assert.deepEqual(await asksFor(f, "ben", worker), { state: "partially_refunded" });
+    assert.deepEqual(await refundsSent(id), sent);
+    assert.equal((await w.standing(id))!.refunded, 500);
+  });
   it("K92 a refund whose answer was lost is looked for at the processor before it is sent again, when money went back that nobody asked for here", async () => {
     const lost = async (minor: number, when: "before" | "after") => { const p = await paidBy("ben"); w.loseReply("refundPayment", when); await assert.rejects(asksBack(p.f, "ben", minor, await w.worker()), WorkerGone); return { ...p, credit: (await named(p.f, "ben"))[0]! }; };
     const again = async (id: string) => { await triesAgain(id); await alone(id); await other.call("tick"); await w.deliver(other); };
