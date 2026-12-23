@@ -335,6 +335,23 @@ describe("money that the first refund did not cover", () => {
     }
   });
 
+  for (const returned of [false, true]) it(`11.00 went back twice, by a refund of support and by a bank transfer, so 22.00 are sent for all of it. ${returned ? "When the traveller has returned the 11.00, a person is told" : "Nothing is held any more, and the request is finished"}`, async () => {
+    await paid();
+    const p = attempts()[0]!, asks = { bookingId: BOOKING, paymentId: p.id, actorUserId: "support", actorIsAdmin: true, trigger: "support_decision" as const };
+    assert.equal((await requestBookingRefund(deps, { ...asks, amountMinor: 1100, requestKey: "one" })).httpStatus, 202); await heard();
+    const twice = { paymentId: p.id, refundId: refunds()[0]!.id, amountMinor: 1100, twice: true }, transfers = [twice];
+    deps = { ...deps, transfers: { forBooking: async () => ({ ok: true, value: transfers }), keptMinor: async () => ({ ok: true, value: 0 }) } };
+    seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() });
+    assert.deepEqual(told(await submit()), [201, "captured", "waiting"]);
+    await heard();
+    assert.deepEqual([refunds().map((r) => r.amountMinor), attempts()[0]!.amountRefundedMinor], [[1100, 2200], 3300]);
+    if (returned) transfers.pop();
+    later(HOUR); await sweep();
+    if (returned) assert.match(noted()!, /^Needs a decision: money for this booking is held that no refund is on its way for/);
+    else assert.deepEqual([noted(), queue[0]!.status], ["Automatic: the money was returned.", "resolved"]);
+    assert.equal(refunds().length, 2);
+  });
+
   it("a refund that support made and the provider never answered: Finance settles it first, and then the rest goes back by itself", async () => {
     await paid(); seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() });
     const p = attempts()[0]!;

@@ -51,6 +51,7 @@ const REFUSED: Record<string, readonly [number, string]> = {
   already_given_up: [409, "This refund was given up before, with the amounts on record. Nothing was changed. When it is listed again, name that decision to give it up once more. When an amount is wrong, support decides a new refund for what the traveller should still get."],
   opened_again: [409, "This refund was given up before, and Finance opened it again since. Nothing was changed. Look at it again: to give it up once more, name the decision that opened it."],
   not_given_up_before: [409, "This refund was never given up, so no decision can be named for it. Nothing was changed."],
+  had_twice: [409, "The traveller has this money by a bank transfer that arrived. Close the refund with at least that much as paid outside the payment provider. If the money came back since, open the refund again after that. Nothing was changed."],
   settlement_open: [409, "This refund carries out a reviewed settlement that is still open, and only money that goes back on the charge settles it. Ask for the refund again, or make it by hand at the payment provider. Nothing was changed."],
   amount_differs: [409, "That is not what is still owed for this refund. Look at it again. Nothing was changed."],
 };

@@ -102,7 +102,7 @@ export interface RefundPosition {
  * What was decided to go back on this charge and has not. rab_refund_position in 4393 is the same rule with the same
  * figures. Every refund that is not given up counts in full. Of one that Finance gave up only what money given back by hand
  * had covered counts, so it is owed again when that money comes back. Nothing more than the charge took is owed, less what
- * the traveller was paid outside the provider.
+ * the traveller was paid outside the provider or has twice. What a refund of everything lacks because of that is owed as well.
  */
 export function refundPosition(p: Counted, refunds: readonly RefundRecord[]): RefundPosition {
   const failedOnce = new Set(refunds.filter(ended).map((r) => attemptOf(r.idempotencyKey).request));
@@ -115,8 +115,8 @@ export function refundPosition(p: Counted, refunds: readonly RefundRecord[]): Re
     if (going) underWay += minor;
     if (ended(r) || (going && failedOnce.has(attemptOf(r.idempotencyKey).request))) failed += minor;
   }
-  const most = p.amountCapturedMinor - paidOutsideMinor(refunds), beside = Math.max(0, p.amountRefundedMinor - made);
-  const owedOf = (minor: number): number => Math.max(0, Math.min(most, minor) - p.amountRefundedMinor);
+  const most = p.amountCapturedMinor - paidOutsideMinor(refunds) - hadTwiceMinor(refunds), beside = Math.max(0, p.amountRefundedMinor - made);
+  const owedOf = (minor: number): number => Math.max(0, Math.min(most, minor) - p.amountRefundedMinor) + shortMinor(refunds);
   const openMinor = owedOf(decided + byHand - underWay), unexplainedMinor = Math.max(0, beside - byHand);
   return { owedMinor: owedOf(decided + byHand), openMinor, againMinor: Math.min(openMinor, Math.max(0, byHand - beside)), unexplainedMinor, unclearMinor: Math.min(failed, unexplainedMinor) };
 }
@@ -135,12 +135,19 @@ export function undecidedFailures(p: Counted, refunds: readonly RefundRecord[]):
 /** What was entered as paid to the traveller outside the provider, in place of refunds that failed. */
 export const paidOutsideMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (ended(r) ? r.paidOutsideMinor ?? 0 : 0), 0);
 
+/** How much of the refunds that were made the traveller has by a transfer as well. It is given back already (rab_twice_standing). */
+export const hadTwiceMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (ended(r) ? 0 : r.hadTwiceMinor ?? 0), 0);
+
+/** What a refund of everything lacks. The database names one refund of a charge at most. */
+const shortMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (r.shortMinor ?? 0), 0);
+
 /**
  * How much of a charge no refund sends because of such entries. An entry whose refund was made after all counts here as well:
  * the traveller may have that money twice, until Finance has looked (rab_settle_made_refund). So does what Finance found then: it is
- * given back already, and only what is missing beside it is sent. The database's guard holds the same back.
+ * given back already, and only what is missing beside it is sent. Read a moment apart, the same money can be on both. The
+ * database's guard holds the same back.
  */
-export const heldForOutsideMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (r.paidOutsideMinor ?? 0) + (r.hadTwiceMinor ?? 0), 0);
+export const heldForOutsideMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (r.hadTwiceMinor ?? r.paidOutsideMinor ?? 0), 0);
 
 /** Finance gave a refund of everything up. Nobody asks for everything on this charge again; support can still decide an amount. */
 export const fullRefundGivenUp = (refunds: readonly RefundRecord[]): boolean => refunds.some((r) => !!r.notRepeatedBy && attemptOf(r.idempotencyKey).request.endsWith(":full"));
@@ -162,13 +169,16 @@ export const failedStillCounted = (p: Counted, refunds: readonly RefundRecord[])
  * that total, so the total that the provider stated beside the refund counts as well, until the charge is read later than
  * that (refund_not_booked in sql/rab-dispute-payout-reconciliation.sql is the same rule). `refund_failed`: one failed at the
  * bank, so its money is back with the Buddy and still owed to the traveller, or the provider still counts it as returned.
- * Only somebody can end that: by asking for the refund again, or by a Finance decision not to.
+ * Only somebody can end that: by asking for the refund again, or by a Finance decision not to. `refund_incomplete`: a refund
+ * of everything lacks what the traveller had twice and has not any more. Support refunds that by its amount.
  */
-export function refundHold(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): "refund_pending" | "refund_failed" | null {
+export function refundHold(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): "refund_pending" | "refund_failed" | "refund_incomplete" | null {
   if (refunds.some((r) => r.state === "requested" || r.state === "pending")) return "refund_pending";
   const confirmed = refunds.reduce((n, r) => n + (r.state === "succeeded" ? r.amountMinor ?? p.amountCapturedMinor : 0), 0);
   const read = Date.parse(p.lastSnapshot?.updatedAt ?? "");
   const stated = refunds.some(({ state, lastSnapshot: s }) => state === "succeeded" && (s?.chargeRefundedMinor ?? 0) > p.amountRefundedMinor && !(read > Date.parse(s!.chargeReadAt ?? s!.updatedAt)));
   if (confirmed > p.amountRefundedMinor || stated) return "refund_pending";
-  return refundOwedMinor(p, refunds) > 0 || failedStillCounted(p, refunds) ? "refund_failed" : null;
+  const short = shortMinor(refunds);
+  if (refundOwedMinor(p, refunds) > short || failedStillCounted(p, refunds)) return "refund_failed";
+  return short > 0 ? "refund_incomplete" : null;
 }

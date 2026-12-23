@@ -19,7 +19,7 @@ import { settleBookingChanges, settleChangedBookings } from "../services/payment
 import { stopCancelledBooking } from "../services/payments/bookingPayments/cancelledBookingStop.js";
 import { confirmBookingPayment, startBookingCheckout } from "../services/payments/bookingPayments/checkout.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
-import type { ConfirmedTransfer } from "../services/payments/bookingPayments/confirmedTransfers.js";
+import { confirmedMinor, type ConfirmedTransfer } from "../services/payments/bookingPayments/confirmedTransfers.js";
 import type { DuplicateDecision } from "../services/payments/bookingPayments/duplicateDecisions.js";
 import type { BookingForPayment, BookingPaymentRecord, RefundRecord } from "../services/payments/bookingPayments/model.js";
 import { executePlannedPayouts, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
@@ -1237,6 +1237,26 @@ it("a reviewed settlement after a lower price: its refund returns what the revie
   assert.equal(httpStatus, 202, JSON.stringify(body));
   await deliver();
   assert.deepEqual([moved(), books()], [[[2200, 350]], { revenue: 250, tax: 200, buddy: 1750, clearing: 2200 }]);
+});
+
+it("a reviewed settlement while Ana already has the money of a refund that failed: nothing is sent for it until Finance has closed that refund, and then what was reviewed goes out", async () => {
+  const p = await paid(4000, 0);
+  assert.equal((await requestBookingRefund(deps, { bookingId: BOOKING, trigger: "support_decision", amountMinor: 1100, requestKey: "one", actorIsAdmin: true, actorUserId: "admin-1" })).httpStatus, 202);
+  const [r] = [...store.refunds.values()], calls = sent.length;
+  store.refunds.set(r!.id, { ...r!, state: "failed" });
+  store.payments.set(p.id, { ...first(), refundAllocation: { taxCreditMinor: 200, commissionCreditMinor: 200, refundMinor: 2200 } });
+  transfers.push({ paymentId: p.id, refundId: r!.id, amountMinor: 1100, twice: true });
+  const review = () => requestBookingRefund(deps, { bookingId: BOOKING, trigger: "support_decision", amountMinor: 2200, requestKey: `segment/${BOOKING}`, reviewed: true, actorIsAdmin: true, actorUserId: "admin-1" });
+  const no = await review();
+  assert.deepEqual([no.httpStatus, no.body["error"], no.body["refundIds"], store.refunds.size, sent.length], [409, "already_has_money", [r!.id], 1, calls], JSON.stringify(no.body));
+  transfers.pop();
+  store.refunds.set(r!.id, { ...r!, state: "failed", notRepeatedBy: "decision", givenUpMinor: 1100, paidOutsideMinor: 1100, givenUpByHandMinor: 0 });
+  assert.equal((await review()).httpStatus, 202);
+});
+
+it("of the rows that the database names for a booking, only confirmed transfers are money that Finance confirmed: not what the traveller has twice, and not what a refund lacks", () => {
+  const of = { paymentId: "p", refundId: "r" }, rows: ConfirmedTransfer[] = [{ ...of, amountMinor: 300 }, { ...of, amountMinor: 1100, twice: true }, { ...of, amountMinor: 700, short: true }, { paymentId: "p", refundId: "other", amountMinor: 50 }];
+  assert.deepEqual([confirmedMinor(rows, { refundId: "r" }), confirmedMinor(rows, { paymentId: "p" })], [300, 350]);
 });
 
 it("what a changed booking owes cannot be worked out right before its payout is sent: that passes, so the plan is kept and leaves with the next run", async () => {

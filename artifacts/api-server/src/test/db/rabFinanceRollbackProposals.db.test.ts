@@ -175,7 +175,7 @@ describe("taking back Finance's decisions about second payments", { skip: !HAVE_
     await new Promise((later) => setTimeout(later, 1001 - (Date.now() % 1000)));
     f.sim.control.settleRefund(r!.refund_ref, "succeeded");
     await f.deliver();
-    assert.equal((await f.settledMade(r!.id, 4400)).httpStatus, 200);
+    assert.equal((await f.settledMade(r!.id, 4400, { reference: "SEEN-LATER" })).httpStatus, 200);
     assert.equal(await run(undo(NAME)), "duplicate_decisions_in_use");
     await same(installed, "after the refusal");
   });

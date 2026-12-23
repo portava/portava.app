@@ -48,7 +48,7 @@ import type { UnavailableReason } from "../PaymentProvider.js";
 import { bothAgreed } from "./changeAccounting.js";
 import { workOutObligation } from "./changeObligation.js";
 import { agreedSupplements, changesHold, readChanges } from "./changeRecords.js";
-import { confirmedMinor, transfersOf, type ConfirmedTransfers } from "./confirmedTransfers.js";
+import { confirmedMinor, readRefunds, transfersOf, type ConfirmedTransfers } from "./confirmedTransfers.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { duplicateStanding } from "./duplicateDecisions.js";
 import type { DisputeEvidence } from "./disputeEvidence.js";
@@ -93,6 +93,7 @@ export type IneligibleReason =
   | "not_settled"
   | "refund_pending"
   | "refund_failed"
+  | "refund_incomplete"
   | "transfer_not_confirmed"
   | "booking_paid_twice"
   | "change_not_settled"
@@ -241,7 +242,7 @@ async function checkedPayout(deps: PaymentSliceDeps, payout: MonthlyPayoutRecord
     gross += plannedGrossMinor(p);
     net += netForRecipientMinor(p);
     const booking = await deps.store.loadBooking(p.bookingId);
-    const refunds = await deps.store.listRefundsForPayment(p.id);
+    const refunds = await readRefunds(deps, p);
     if (!booking.ok || !booking.value || !refunds.ok) return "payments_unreadable";
     const held = await reviewOf(deps, p.bookingId, booking.value); if (held) return held === "unreadable" ? "payments_unreadable" : held;
     const refundWaits = refundHold(p, refunds.value);
@@ -370,7 +371,7 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     if (Date.parse(booking.completedAt) >= bounds.endExclusive.getTime()) { ineligible.push({ paymentId: p.id, reason: "completed_after_period" }); continue; }
     if (!booking.disputeWindowExpiresAt) { ineligible.push({ paymentId: p.id, reason: "finalisation_unknown" }); continue; }
     if (Date.parse(booking.disputeWindowExpiresAt) > now.getTime()) { ineligible.push({ paymentId: p.id, reason: "dispute_window_open" }); continue; }
-    const refunds = await deps.store.listRefundsForPayment(p.id);
+    const refunds = await readRefunds(deps, p);
     if (!refunds.ok) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
     const refundWaits = refundHold(p, refunds.value);
     if (refundWaits) { ineligible.push({ paymentId: p.id, reason: refundWaits }); continue; }
@@ -550,7 +551,7 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       const settled = back.ok || back.conflict ? await settlePlan(deps, id) : "unsettled";
       results.push({ payoutId: id, result, ...(settled === "unsettled" && { unresolved: "payout_not_settled" }) });
     };
-    if (checked === "refund_failed" || checked === "transfer_not_confirmed" || checked === "segment_settlement_review" || checked === "booking_paid_twice" || checked === "change_not_settled" || checked === "change_money_kept") { await without(checked, payout); continue; }
+    if (checked === "refund_failed" || checked === "refund_incomplete" || checked === "transfer_not_confirmed" || checked === "segment_settlement_review" || checked === "booking_paid_twice" || checked === "change_not_settled" || checked === "change_money_kept") { await without(checked, payout); continue; }
     if (checked === "payments_changed") {
       // It holds other charges than it lists, or one was refunded since, so no run can ever send it as it was planned: the
       // plan is taken back, and the next one takes what is left of them. One that holds nothing stays, for Finance to look at.

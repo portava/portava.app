@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { logger } from "../../../lib/logger.js";
 import { disputeHolds, notYetRecorded, planCancellation, planPriceChanges, priceRefundKey, priceRefundRequest, type AdjustmentPart, type Held } from "./changeAccounting.js";
 import { workOutObligation } from "./changeObligation.js";
-import { chargeClosed, leftToDispute, partStandings, readChanges, waitsByItself, type AdjustmentRecord, type ChangeView, type CompensationRecord } from "./changeRecords.js";
+import { chargeClosed, leftToDispute, partStandings, readChanges, refundIncomplete, waitsByItself, type AdjustmentRecord, type ChangeView, type CompensationRecord } from "./changeRecords.js";
 import type { PaymentSliceDeps, SliceOutcome } from "./deps.js";
 import { requestBookingRefund } from "./refunds.js";
 
@@ -31,7 +31,7 @@ export type ChangeSettlement =
 const waiting = (reason: string): ChangeSettlement => ({ state: "waiting", reason });
 const forAPerson = ({ reason, detail }: Held): ChangeSettlement => ({ state: "held", reason, detail });
 /** Answers of refunds.ts that a person has to settle. Any other one that is not a success is asked again. */
-const FOR_A_PERSON: ReadonlySet<string> = new Set(["refund_failed_before", "prior_payout_review", "refund_given_up", "refunded_by_hand", "refunded_anew", "refund_terms_changed", "amount_exceeds_refundable", "change_not_recorded"]);
+const FOR_A_PERSON: ReadonlySet<string> = new Set(["refund_failed_before", "prior_payout_review", "refund_given_up", "refunded_by_hand", "refunded_anew", "refund_terms_changed", "amount_exceeds_refundable", "change_not_recorded", "refund_had_twice"]);
 
 const originalPrice = (view: ChangeView): number => [...view.instructions].sort((a, b) => a.revision - b.revision)[0]!.previousServiceMinor;
 
@@ -70,8 +70,8 @@ export async function settleBookingChanges(deps: PaymentSliceDeps, bookingId: st
       // Also ends every attempt that is still open, so this is asked for as long as one is.
       const left = view.charges.filter((c) => parts.some((p) => p.paymentId === c.id) && !chargeClosed(c, view)), stopped: ChangeSettlement[] = [];
       for (const c of left.length > 0 ? left : view.open ? [null] : []) {
-        const stop = stops(await requestBookingRefund(deps, { bookingId, ...(c && { paymentId: c.id }), trigger, actorIsAdmin: true, actorUserId: SYSTEM, worker: true }));
-        if (stop) stopped.push(stop);
+        const lacks = c && refundIncomplete(c, view), stop = stops(await requestBookingRefund(deps, { bookingId, ...(c && { paymentId: c.id }), trigger, actorIsAdmin: true, actorUserId: SYSTEM, worker: true }));
+        if (stop ?? lacks) stopped.push(stop ?? forAPerson(lacks!));
       }
       if (stopped.length > 0) return worst(stopped);
       if (left.length > 0 || view.open) return waiting("refund_on_its_way");
@@ -94,7 +94,7 @@ export async function settleBookingChanges(deps: PaymentSliceDeps, bookingId: st
       const dispute = disputeHolds(plan.value.disputed.filter((id) => id === p.paymentId && leftToDispute(id, standing, view)));
       if (dispute) stopped.set(p.paymentId, forAPerson(dispute));
       else if (typeof standing !== "string") stopped.set(p.paymentId, forAPerson(standing));
-      else if (standing === "goes_with_all") stopped.set(p.paymentId, waiting("refund_on_its_way"));
+      else if (standing === "goes_with_all") { const lacks = refundIncomplete(view.charges.find((c) => c.id === p.paymentId)!, view); stopped.set(p.paymentId, lacks ? forAPerson(lacks) : waiting("refund_on_its_way")); }
       else { next.push(p); if (standing === "covered") covered.add(p); }
     }
     const fresh = next.filter((p) => known.value.includes(p));

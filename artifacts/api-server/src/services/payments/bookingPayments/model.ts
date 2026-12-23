@@ -219,6 +219,8 @@ export interface RefundRecord {
   readonly paidOutsideMinor?: number | null;
   /** It was made after all, and the traveller has this much of it by bank transfer as well, or by that alone when it failed again (rab_had_twice). Read beside the row, never stored in it. */
   readonly hadTwiceMinor?: number;
+  /** A refund of everything, sent smaller because of money that the traveller has not twice any more: this much is missing (rab_refund_short). Read beside the row as well. */
+  readonly shortMinor?: number;
   /** How much of it money returned by hand had covered when Finance gave it up. It is owed again when that money comes back. */
   readonly givenUpByHandMinor?: number | null;
   readonly createdAt: string;

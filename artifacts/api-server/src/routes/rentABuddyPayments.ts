@@ -192,6 +192,8 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     if (!REFUND_TRIGGERS.includes(trigger)) return sendError(res, "invalid_payload", `trigger must be one of ${REFUND_TRIGGERS.join(", ")}`);
     const amount = intOrUndefined(req.body?.amountMinor);
     if (amount === null) return sendError(res, "invalid_payload", "amountMinor must be a positive integer of minor units");
+    const alreadyHas = intOrUndefined(req.body?.alreadyHasMinor);
+    if (alreadyHas === null) return sendError(res, "invalid_payload", "alreadyHasMinor must be a positive integer of minor units");
     // Admin is decided from the verified token's profile, never from the body.
     let actorIsAdmin = false;
     if (trigger === "service_unavailable" || trigger === "safety_issue_upheld" || trigger === "support_decision") {
@@ -204,7 +206,7 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     const requestKey = await boundRequestKey(req, res, ctx.deps, ctx.userId, String(req.params.bookingId), "rab_refund", actorIsAdmin);
     if (requestKey === null) return;
     send(res, await requestBookingRefund(ctx.deps, {
-      bookingId: String(req.params.bookingId), actorUserId: ctx.userId, actorIsAdmin, trigger: trigger as RefundTrigger, amountMinor: amount, requestKey,
+      bookingId: String(req.params.bookingId), actorUserId: ctx.userId, actorIsAdmin, trigger: trigger as RefundTrigger, amountMinor: amount, alreadyHasMinor: alreadyHas, requestKey,
     }));
   }));
 

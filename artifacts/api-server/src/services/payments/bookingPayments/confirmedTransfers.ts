@@ -19,10 +19,11 @@
  * may have the money twice. The report lists it (closed_refund_made) until Finance has looked: settleMadeRefund. What they have twice
  * counts as given back already, so a later refund sends only what is missing (owner, 2026-12-23). When the bank turns
  * that refund down once more, the traveller has the money by the transfer: it is not sent again, and the report lists it
- * (failed_refund_had_twice) until Finance has closed the refund with that transfer.
+ * (failed_refund_had_twice) until Finance has closed the refund with that transfer. When a refund of everything went out smaller
+ * because of it, and then that money was returned, the rest is owed (full_refund_incomplete): support refunds it by its amount.
  */
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
-import { readOk, type Read, type RefundRecord } from "./model.js";
+import { readOk, type BookingPaymentRecord, type Read, type RefundRecord } from "./model.js";
 import { ended } from "./refundAttempts.js";
 import { admitOperator, financeRead, isFinanceOperator } from "./refundReconciliation.js";
 
@@ -34,6 +35,8 @@ export interface ConfirmedTransfer {
   readonly amountMinor: number;
   /** No confirmation: the refund was made after all, and the traveller has this much of it by a transfer as well (rab_had_twice). */
   readonly twice?: boolean;
+  /** No confirmation: this refund of everything lacks so much of the payment (rab_refund_short). */
+  readonly short?: boolean;
 }
 
 export interface ConfirmedTransfers {
@@ -49,18 +52,30 @@ export const transfersOf = (deps: Pick<PaymentSliceDeps, "transfers">, bookingId
 
 /** How much of this payment, or by this refund of it, came back so. */
 export const confirmedMinor = (transfers: readonly ConfirmedTransfer[], of: { readonly paymentId: string } | { readonly refundId: string }): number =>
-  transfers.reduce((n, t) => n + (!t.twice && ("paymentId" in of ? t.paymentId === of.paymentId : t.refundId === of.refundId) ? t.amountMinor : 0), 0);
+  transfers.reduce((n, t) => n + (!t.twice && !t.short && ("paymentId" in of ? t.paymentId === of.paymentId : t.refundId === of.refundId) ? t.amountMinor : 0), 0);
 
-/** How much of these refunds, which were made, the traveller has by a transfer as well. For the question whether all of a payment is back. */
-export const hadTwiceMinor = (transfers: readonly ConfirmedTransfer[], refunds: readonly RefundRecord[]): number =>
-  transfers.reduce((n, t) => n + (t.twice && refunds.some((r) => r.id === t.refundId && !ended(r)) ? t.amountMinor : 0), 0);
+/** These refunds, each with what the traveller has of it by a transfer as well, and with what it lacks. Every rule in refundAttempts.ts counts both. */
+export const withTransfers = (refunds: readonly RefundRecord[], transfers: readonly ConfirmedTransfer[]): readonly RefundRecord[] =>
+  !transfers.some((t) => t.twice || t.short) ? refunds : refunds.map((r) => transfers.reduce<RefundRecord>((x, t) => (t.refundId !== r.id ? x : t.twice ? { ...x, hadTwiceMinor: t.amountMinor } : t.short ? { ...x, shortMinor: t.amountMinor } : x), r));
+
+/** The refunds of a payment, read with that. */
+export function readRefunds(deps: Pick<PaymentSliceDeps, "store" | "transfers">, payment: Pick<BookingPaymentRecord, "id" | "bookingId">): Promise<Read<readonly RefundRecord[]>> {
+  const rows = deps.store.listRefundsForPayment(payment.id);
+  return deps.transfers ? attached(deps, payment.bookingId, rows) : rows;
+}
+async function attached(deps: Pick<PaymentSliceDeps, "transfers">, bookingId: string, reading: Promise<Read<readonly RefundRecord[]>>): Promise<Read<readonly RefundRecord[]>> {
+  const rows = await reading;
+  if (!rows.ok || !rows.value.some((r) => r.state === "succeeded" || ended(r))) return rows;
+  const transfers = await transfersOf(deps, bookingId);
+  return transfers.ok ? readOk(withTransfers(rows.value, transfers.value)) : transfers;
+}
 
 export interface TransferFinance {
   isOperator(userId: string): Promise<Read<boolean>>;
   confirm(d: { readonly operatorUserId: string; readonly refundId: string; readonly amountMinor: number; readonly currency: string; readonly reference: string; readonly paidOn: string; readonly reason: string; readonly afterDecisionId: string | null }): Promise<Read<Record<string, unknown>>>;
   takeBack(d: { readonly operatorUserId: string; readonly confirmationId: string; readonly reason: string }): Promise<Read<Record<string, unknown>>>;
   reopen(d: { readonly operatorUserId: string; readonly refundId: string; readonly closedBy: string; readonly reason: string }): Promise<Read<Record<string, unknown>>>;
-  settleMade(d: { readonly operatorUserId: string; readonly refundId: string; readonly closedBy: string; readonly twiceMinor: number; readonly reason: string }): Promise<Read<Record<string, unknown>>>;
+  settleMade(d: { readonly operatorUserId: string; readonly refundId: string; readonly closedBy: string; readonly twiceMinor: number; readonly reference: string | null; readonly reason: string }): Promise<Read<Record<string, unknown>>>;
 }
 
 const answerOf = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : { refused: "unreadable_answer" });
@@ -71,7 +86,7 @@ export const supabaseTransferFinance = (sc: any): TransferFinance => ({
   confirm: (d) => financeRead(sc.rpc("rab_confirm_transfer", { p_operator: d.operatorUserId, p_refund: d.refundId, p_amount: d.amountMinor, p_currency: d.currency, p_reference: d.reference, p_paid_on: d.paidOn, p_reason: d.reason, p_after: d.afterDecisionId }), answerOf),
   takeBack: (d) => financeRead(sc.rpc("rab_take_back_transfer", { p_operator: d.operatorUserId, p_confirmation: d.confirmationId, p_reason: d.reason }), answerOf),
   reopen: (d) => financeRead(sc.rpc("rab_reopen_refund", { p_operator: d.operatorUserId, p_refund: d.refundId, p_closed_by: d.closedBy, p_reason: d.reason }), answerOf),
-  settleMade: (d) => financeRead(sc.rpc("rab_settle_made_refund", { p_operator: d.operatorUserId, p_refund: d.refundId, p_closed_by: d.closedBy, p_twice: d.twiceMinor, p_reason: d.reason }), answerOf),
+  settleMade: (d) => financeRead(sc.rpc("rab_settle_made_refund", { p_operator: d.operatorUserId, p_refund: d.refundId, p_closed_by: d.closedBy, p_twice: d.twiceMinor, p_reason: d.reason, p_reference: d.reference }), answerOf),
 });
 
 const REFUSED: Record<string, readonly [number, string]> = {
@@ -90,7 +105,10 @@ const REFUSED: Record<string, readonly [number, string]> = {
   taken_back_since: [409, "This transfer was confirmed for this refund before, and that was ended since. Nothing was changed. Look at it again: to confirm it once more, name the decision that ended it."],
   not_confirmed_before: [409, "This transfer was not confirmed for this refund before, so no decision can be named for it. Nothing was changed."],
   refund_not_made: [409, "The provider has not reported this refund as made. Confirm the transfer, or open the refund again."],
-  more_than_entered: [409, "That is more than was entered as paid outside Stripe for this refund."],
+  more_than_entered: [409, "That is more than was entered as paid outside Stripe for this refund and does not count for another one since."],
+  reference_needed: [409, "Part of that is not on record as a confirmed transfer. Name the bank's reference of the transfer that brought it. Nothing was changed."],
+  reference_not_needed: [409, "The transfers on record explain that amount already, and the one named is not among them. Nothing was changed."],
+  returned_since: [409, "The traveller got this transfer for another refund that was made after all, and returned it, or a part. What they returned pays for no refund. Nothing was changed."],
   already_settled: [409, "This was settled before, with the amount on record. Nothing was changed."],
   day_does_not_fit: [409, "The transfer cannot be from before the refund was asked for, or from a day that has not come."],
 };
@@ -151,11 +169,12 @@ export async function reopenRefund(finance: TransferFinance, req: { readonly ref
 /**
  * The refund was closed as paid outside Stripe, and Stripe says since that it was made. `twiceMinor` is how much of the entry the
  * traveller got by bank transfer as well, 0 when none of it: Finance looks at the bank statement. It is on record for good, and
- * nothing is asked back by it.
+ * nothing is asked back by it. `reference` is the bank's, for a transfer that Finance had not confirmed: one transfer counts
+ * once, wherever it is on record. When any of that changes, the refund is settled again, with the earlier decision as `closedBy`.
  */
-export async function settleMadeRefund(finance: TransferFinance, req: { readonly refundId: string; readonly closedBy: string; readonly twiceMinor: unknown; readonly operatorUserId: string; readonly reason: unknown }): Promise<SliceOutcome> {
+export async function settleMadeRefund(finance: TransferFinance, req: { readonly refundId: string; readonly closedBy: string; readonly twiceMinor: unknown; readonly reference?: unknown; readonly operatorUserId: string; readonly reason: unknown }): Promise<SliceOutcome> {
   const admitted = await admitOperator(finance, req.operatorUserId, req.reason);
   if (!admitted.ok) return admitted.answer;
-  if (typeof req.twiceMinor !== "number" || !Number.isSafeInteger(req.twiceMinor) || req.twiceMinor < 0) return refused("invalid_request", {});
-  return answered(await finance.settleMade({ operatorUserId: req.operatorUserId, refundId: req.refundId, closedBy: req.closedBy, twiceMinor: req.twiceMinor, reason: admitted.reason }));
+  if (typeof req.twiceMinor !== "number" || !Number.isSafeInteger(req.twiceMinor) || req.twiceMinor < 0 || (req.reference != null && typeof req.reference !== "string")) return refused("invalid_request", {});
+  return answered(await finance.settleMade({ operatorUserId: req.operatorUserId, refundId: req.refundId, closedBy: req.closedBy, twiceMinor: req.twiceMinor, reference: (req.reference as string | null | undefined) ?? null, reason: admitted.reason }));
 }

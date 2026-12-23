@@ -92,7 +92,7 @@ export function supabaseDuplicateDecisions(sc: any): DuplicateDecisions {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above
 export function supabaseConfirmedTransfers(sc: any): ConfirmedTransfers {
   return {
-    forBooking: (bookingId) => list(sc.rpc("rab_booking_transfers", { p_booking: bookingId }), (r) => ({ paymentId: text(r["payment_id"]), refundId: text(r["refund_id"]), amountMinor: minor(r["amount_minor"]), ...(r["twice"] === true && { twice: true }) })),
+    forBooking: (bookingId) => list(sc.rpc("rab_booking_transfers", { p_booking: bookingId }), (r) => ({ paymentId: text(r["payment_id"]), refundId: text(r["refund_id"]), amountMinor: minor(r["amount_minor"]), ...(r["twice"] === true && { twice: true }), ...(r["short"] === true && { short: true }) })),
     async keptMinor(paymentId) {
       try {
         const { data, error } = (await sc.rpc("rab_kept_for_transfers", { p_payment: paymentId })) as Answer;

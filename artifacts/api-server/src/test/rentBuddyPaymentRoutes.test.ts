@@ -363,6 +363,20 @@ describe("money routes require an Idempotency-Key bound to the caller's payment 
     assert.equal(store.refunds.size, 2);
   });
 
+  it("the traveller already has 5.00 of a refund that failed: support reads how much, and its refund goes out once the request repeats that figure", async () => {
+    await paid();
+    const ask = (key: string, more: Record<string, unknown> = {}) => call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, ...more }, key);
+    assert.equal((await ask("support-click-1")).status, 202);
+    const [first] = [...store.refunds.values()];
+    store.refunds.set(first!.id, { ...first!, state: "failed" });
+    deps = Object.assign(deps, { transfers: { forBooking: async () => ({ ok: true, value: [{ paymentId: first!.bookingPaymentId, refundId: first!.id, amountMinor: 500, twice: true }] }), keptMinor: async () => ({ ok: true, value: 0 }) } });
+    const no = await ask("support-click-2");
+    assert.deepEqual([no.status, no.body.error, no.body.refundIds, no.body.hadMinor, store.refunds.size], [409, "already_has_money", [first!.id], 500, 1], JSON.stringify(no.body));
+    for (const alreadyHasMinor of [-500, 5.5, "much"]) { const r = await ask("support-click-2", { alreadyHasMinor }); assert.deepEqual([r.status, store.refunds.size], [400, 1], JSON.stringify(r.body)); }
+    const yes = await ask("support-click-2", { alreadyHasMinor: 500 });
+    assert.deepEqual([yes.status, store.refunds.size], [202, 2], JSON.stringify(yes.body));
+  });
+
   it("PAY-P5 O5: the Buddy's refund retried with the SAME key after the provider settled it is that refund (200), not 'No payment was taken'", async () => {
     await paid();
     const a = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-buddy", { trigger: "provider_cancelled" }, "release-click-1");

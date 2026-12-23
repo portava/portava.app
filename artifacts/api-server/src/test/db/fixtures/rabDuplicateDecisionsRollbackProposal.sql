@@ -22,7 +22,8 @@
 --     on, but goes through where they never were, and the server and the guard from before it have no switch.
 -- A refund that was made after Finance had closed it (`closed_refund_made` in rab_loss_findings) does not stop this file, and
 -- nothing names it afterwards: save that list too. The traveller may have that money twice. The same for `failed_refund_had_twice`:
--- the traveller has that money by bank transfer, and without this file nothing stops the refund from being sent once more.
+-- the traveller has that money by bank transfer, and without this file nothing stops the refund from being sent once more. And for
+-- `full_refund_incomplete`: the rest is owed to the traveller, and without this file nothing says so.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 LOCK TABLE public.rent_buddy_bookings,public.rent_buddy_booking_payments,public.rent_buddy_payment_refunds,public.rent_buddy_monthly_payouts,public.rab_finance_decisions IN ACCESS EXCLUSIVE MODE;
@@ -53,7 +54,7 @@ BEGIN
   ['public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)',' knew:=public.rab_write_off_knows(p,short.payout_id,CASE WHEN p.payout_id<>short.payout_id THEN p.payout_id END,p.amount_refunded_minor,true);'||chr(10)||' INSERT INTO public.rab_finance_decisions(kind,',' INSERT INTO public.rab_finance_decisions(kind,'],
   ['public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)','DECLARE knew jsonb; before_ jsonb;','DECLARE before_ jsonb;'],
   ['public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)','EXISTS(SELECT FROM public.rab_write_offs_at_most(p_party','EXISTS(SELECT FROM public.rab_write_offs(p_party'],
-  ['public.rab_take_back(uuid,uuid,text,uuid,text,jsonb)','p_evidence||CASE WHEN k.knew->''refunds''=''{}'' THEN ''{}'' ELSE jsonb_build_object(''knew'',k.knew) END,before_ FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL (SELECT public.rab_write_off_knows(p,w.payout_id,w.paid_again_in,refunded,false) AS knew) k WHERE','p_evidence,before_ FROM public.rent_buddy_booking_payments p WHERE'],
+  ['public.rab_take_back(uuid,uuid,text,uuid,text,jsonb)','p_evidence||CASE WHEN k.knew->''refunds''=''{}'' THEN ''{}'' ELSE jsonb_build_object(''knew'',k.knew) END||CASE WHEN k.other=0 THEN ''{}'' ELSE jsonb_build_object(''byAnotherMinor'',k.other) END,before_ FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL (SELECT public.rab_write_off_knows(p,w.payout_id,w.paid_again_in,refunded,false) AS knew,public.rab_paid_by_another(p) AS other) k WHERE','p_evidence,before_ FROM public.rent_buddy_booking_payments p WHERE'],
   ['public.rab_take_back(uuid,uuid,text,uuid,text,jsonb)','public.rab_charge_with(p,known,refunded)-(k.knew->>''keptMinor'')::bigint,public.rab_credit_payouts(','public.rab_charge_with(p,known,refunded),public.rab_credit_payouts('],
   ['public.rab_take_back(uuid,uuid,text,uuid,text,jsonb)','AS unused FROM public.rab_write_offs_at_most(p_party,p_currency,NULL) x','AS unused FROM public.rab_write_offs(p_party,p_currency,NULL) x'],
   ['public.rab_loss_findings()','CROSS JOIN LATERAL (SELECT sum(m.written_off)::bigint AS written_off,sum(m.standing)::bigint AS standing FROM public.rab_write_offs_at_most(w.party_id,w.currency,NULL) m) x WHERE x.written_off>x.standing','CROSS JOIN LATERAL public.rab_payout_position(w.party_id,w.currency,NULL) x WHERE x.written_off>x.standing'],
@@ -67,17 +68,18 @@ BEGIN
 END $covers$;
 DO $rescue$
 DECLARE was text:=pg_get_functiondef('public.rab_rescue_finance_state(public.rent_buddy_bookings)'::regprocedure); ours text:='WHEN public.rab_second_payment_waits(b.id) THEN ''payment_review'' ';
- pay_ text:='FROM public.rent_buddy_booking_payments q CROSS JOIN LATERAL public.rab_with_transfers(q) p CROSS JOIN LATERAL (';
+ pay_ text:='FROM public.rent_buddy_booking_payments q CROSS JOIN LATERAL public.rab_with_transfers(q) p CROSS JOIN LATERAL ('; short_ text:='(public.rab_refund_short(p)>0 OR f.undecided';
 BEGIN
- IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 OR (length(was)-length(replace(was,pay_,'')))/length(pay_)<>1 THEN RAISE EXCEPTION 'rab_rescue_finance_state is not the one of rabDuplicateDecisionsProposal'; END IF;
- EXECUTE replace(replace(was,ours,''),pay_,'FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL (');
+ IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 OR (length(was)-length(replace(was,pay_,'')))/length(pay_)<>1 OR (length(was)-length(replace(was,short_,'')))/length(short_)<>1 THEN RAISE EXCEPTION 'rab_rescue_finance_state is not the one of rabDuplicateDecisionsProposal'; END IF;
+ EXECUTE replace(replace(replace(was,ours,''),pay_,'FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL ('),short_,'(f.undecided');
 END $rescue$;
 DO $write_off$
 DECLARE was text:=pg_get_functiondef('public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)'::regprocedure);
  ours text:=' IF public.rab_debt_is_repaid(p_payment) THEN RETURN jsonb_build_object(''refused'',''payment_replaced'')||before_; END IF;'||chr(10);
+ any_ text:='w WHERE (w.payment_id=p_payment OR w.payment_id IN (SELECT o.id FROM public.rab_paid_for_the_same(p) o)) AND w.written_off>w.standing';
 BEGIN
- IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 THEN RAISE EXCEPTION 'rab_write_off_debt is not the one of rabDuplicateDecisionsProposal'; END IF;
- EXECUTE replace(was,ours,'');
+ IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 OR (length(was)-length(replace(was,any_,'')))/length(any_)<>1 THEN RAISE EXCEPTION 'rab_write_off_debt is not the one of rabDuplicateDecisionsProposal'; END IF;
+ EXECUTE replace(replace(was,ours,''),any_,'w WHERE w.payment_id=p_payment AND w.written_off>w.standing');
 END $write_off$;
 DO $position$
 DECLARE was text:=pg_get_functiondef('public.rab_charge_position(public.rent_buddy_booking_payments)'::regprocedure); ours text:=' OR public.rab_credit_waits(p)'; kept text:='public.rab_transfer_held(p)+';
@@ -123,7 +125,8 @@ END $guard$;
 DO $findings$
 DECLARE was text:=pg_get_functiondef('public.rab_loss_findings()'::regprocedure); ours text:=' UNION ALL SELECT u.refund_id,''transfer_not_confirmed'',u.currency,u.open_minor FROM public.rab_unconfirmed_transfers() u'||chr(10)
   ||' UNION ALL SELECT r.id,''closed_refund_made'',r.currency::text,r.paid_outside_minor FROM public.rent_buddy_payment_refunds r WHERE r.state=''succeeded'' AND r.paid_outside_minor>0'||chr(10)
-  ||' UNION ALL SELECT t.refund_id,''failed_refund_had_twice'',p.currency::text,t.amount_minor FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL public.rab_had_twice(p.id) t WHERE t.failed AND p.id IN (SELECT d.payment_id FROM public.rab_finance_decisions d WHERE d.kind=''refund_made_after_all'')'||chr(10);
+  ||' UNION ALL SELECT t.refund_id,''failed_refund_had_twice'',p.currency::text,t.amount_minor FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL public.rab_had_twice(p.id) t WHERE t.failed AND p.id IN (SELECT d.payment_id FROM public.rab_finance_decisions d WHERE d.kind=''refund_made_after_all'')'||chr(10)
+  ||' UNION ALL SELECT (SELECT g FROM public.rab_full_refunds(p.id) g LIMIT 1),''full_refund_incomplete'',p.currency::text,s.minor FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL public.rab_refund_short(p) s(minor) WHERE s.minor>0 AND p.id IN (SELECT d.payment_id FROM public.rab_finance_decisions d WHERE d.kind=''refund_made_after_all'')'||chr(10);
 BEGIN
  IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 THEN RAISE EXCEPTION 'rab_loss_findings is not the one of rabDuplicateDecisionsProposal'; END IF;
  EXECUTE replace(was,ours,'');
@@ -131,20 +134,21 @@ END $findings$;
 DO $close$
 DECLARE was text:=pg_get_functiondef('public.rab_close_failed_refund(uuid,uuid,bigint,bigint,text,uuid)'::regprocedure);
  ours text:=' IF r.not_repeated_by IS NULL AND public.rab_refund_opened_by(r.id) IS NOT NULL THEN IF p_after IS DISTINCT FROM public.rab_refund_opened_by(r.id) THEN RETURN jsonb_build_object(''refused'',''opened_again'',''decisionId'',public.rab_refund_opened_by(r.id)); END IF;'||chr(10)||
-  ' ELSIF r.not_repeated_by IS NULL AND p_after IS NOT NULL THEN RETURN ''{"refused":"not_given_up_before"}''; END IF;';
+  ' ELSIF r.not_repeated_by IS NULL AND p_after IS NOT NULL THEN RETURN ''{"refused":"not_given_up_before"}''; END IF;'; twice_ text:='p.amount_refunded_minor+public.rab_twice_standing(p.id)-coalesce(';
+ less_ text:=chr(10)||' IF p_outside<least(owed,coalesce((SELECT t.amount_minor FROM public.rab_had_twice(p.id) t WHERE t.refund_id=r.id AND t.failed),0)) THEN RETURN jsonb_build_object(''refused'',''had_twice'',''hadMinor'',coalesce((SELECT t.amount_minor FROM public.rab_had_twice(p.id) t WHERE t.refund_id=r.id AND t.failed),0),''currency'',r.currency); END IF;';
 BEGIN
- IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 THEN RAISE EXCEPTION 'rab_close_failed_refund is not the one of rabDuplicateDecisionsProposal'; END IF;
- EXECUTE replace(was,ours,' IF r.not_repeated_by IS NULL AND p_after IS NOT NULL THEN RETURN ''{"refused":"not_given_up_before"}''; END IF;');
+ IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 OR (length(was)-length(replace(was,twice_,'')))/length(twice_)<>1 OR (length(was)-length(replace(was,less_,'')))/length(less_)<>1 THEN RAISE EXCEPTION 'rab_close_failed_refund is not the one of rabDuplicateDecisionsProposal'; END IF;
+ EXECUTE replace(replace(replace(was,less_,''),twice_,'p.amount_refunded_minor-coalesce('),ours,' IF r.not_repeated_by IS NULL AND p_after IS NOT NULL THEN RETURN ''{"refused":"not_given_up_before"}''; END IF;');
 END $close$;
 DO $figures$
-DECLARE was text:=pg_get_functiondef('public.rab_refund_position(public.rent_buddy_booking_payments)'::regprocedure); ours text:='FROM public.rab_attempts_as_made(p.id) r';
+DECLARE was text:=pg_get_functiondef('public.rab_refund_position(public.rent_buddy_booking_payments)'::regprocedure); ours text:='FROM public.rab_attempts_as_made(p.id) r'; twice_ text:='-public.rab_twice_standing(p.id) AS most,'; from_ text:=' FROM t CROSS JOIN (SELECT public.rab_refund_short(p) AS short) s';
 BEGIN
- IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 THEN RAISE EXCEPTION 'rab_refund_position is not the one of rabDuplicateDecisionsProposal'; END IF;
- EXECUTE replace(was,ours,'FROM public.rab_refund_attempts(p.id) r');
+ IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 OR (length(was)-length(replace(was,twice_,'')))/length(twice_)<>1 OR (length(was)-length(replace(was,'+s.short AS','')))/length('+s.short AS')<>2 OR (length(was)-length(replace(was,from_,'')))/length(from_)<>1 THEN RAISE EXCEPTION 'rab_refund_position is not the one of rabDuplicateDecisionsProposal'; END IF;
+ EXECUTE replace(replace(replace(replace(was,ours,'FROM public.rab_refund_attempts(p.id) r'),twice_,' AS most,'),'+s.short AS',' AS'),from_,' FROM t');
 END $figures$;
 DROP TRIGGER rab_second_payment_payout_guard ON public.rent_buddy_monthly_payouts;
 DROP TRIGGER zz_rab_second_payment_replacement_guard ON public.rent_buddy_bookings;
-DROP FUNCTION public.rab_all_outside(uuid),public.rab_refunds_replaced(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_write_off_kept(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_write_off_knows(public.rent_buddy_booking_payments,uuid,uuid,bigint,boolean),public.rab_write_offs_at_most(uuid,text,uuid),public.rab_had_twice(uuid),public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text,uuid),public.rab_settle_made_refund(uuid,uuid,uuid,bigint,text),public.rab_attempts_as_made(uuid),public.rab_refund_opened_by(uuid),public.rab_transfer_ended(public.rab_finance_decisions),public.rab_reopen_refund(uuid,uuid,uuid,text),public.rab_refund_open_again(public.rent_buddy_payment_refunds,public.rent_buddy_payment_refunds),public.rab_unconfirmed_transfers(),public.rab_transfers_waiting(uuid,text,uuid),public.rab_transfer_waits(uuid),public.rab_transfer_open(public.rent_buddy_payment_refunds),public.rab_booking_transfers(uuid),public.rab_take_back_transfer(uuid,uuid,text),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_kept_for_transfers(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_outside_kept(public.rent_buddy_booking_payments,bigint),public.rab_fee_basis(public.rent_buddy_booking_payments),public.rab_confirmed_outside(uuid),public.rab_transfers(uuid),
+DROP FUNCTION public.rab_transfer_claims(text),public.rab_transfer_bookings(text),public.rab_transfers_moved(uuid,jsonb),public.rab_twice_standing(uuid),public.rab_full_refunds(uuid),public.rab_refund_short(public.rent_buddy_booking_payments),public.rab_all_outside(uuid),public.rab_refunds_replaced(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_write_off_kept(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_write_off_knows(public.rent_buddy_booking_payments,uuid,uuid,bigint,boolean),public.rab_write_offs_at_most(uuid,text,uuid),public.rab_had_twice(uuid),public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text,uuid),public.rab_settle_made_refund(uuid,uuid,uuid,bigint,text,text),public.rab_attempts_as_made(uuid),public.rab_refund_opened_by(uuid),public.rab_transfer_ended(public.rab_finance_decisions),public.rab_reopen_refund(uuid,uuid,uuid,text),public.rab_refund_open_again(public.rent_buddy_payment_refunds,public.rent_buddy_payment_refunds),public.rab_unconfirmed_transfers(),public.rab_transfers_waiting(uuid,text,uuid),public.rab_transfer_waits(uuid),public.rab_transfer_open(public.rent_buddy_payment_refunds),public.rab_booking_transfers(uuid),public.rab_take_back_transfer(uuid,uuid,text),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_kept_for_transfers(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_outside_kept(public.rent_buddy_booking_payments,bigint),public.rab_fee_basis(public.rent_buddy_booking_payments),public.rab_confirmed_outside(uuid),public.rab_transfers(uuid),
  public.rab_own_booking(uuid,uuid),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_debt_is_repaid(uuid),public.rab_paid_for_the_same(public.rent_buddy_booking_payments),public.rab_payment_was_for(public.rent_buddy_booking_payments),public.rab_payment_made_for(public.rent_buddy_booking_payments),public.rab_money_left(public.rent_buddy_booking_payments),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard(),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),public.rab_replacement_refused(uuid),
  public.rab_second_payment_waits(uuid),public.rab_payment_slot(public.rent_buddy_booking_payments),public.rab_finance_duplicate_decision(uuid),public.rab_duplicate_standing(uuid),
  public.rab_duplicate_returned(uuid),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_refund_waits(public.rent_buddy_booking_payments);
