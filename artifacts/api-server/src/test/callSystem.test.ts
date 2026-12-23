@@ -405,6 +405,66 @@ describe('reconciler', () => {
     assert.deepEqual([out.length, asked, session.status], [2, 1, 'active'], 'the provider is asked only when somebody is off the trip');
   });
 
+  for (const reason of ['removed', 'off trip'] as const) {
+    it(`a failed disconnect cannot delay the next person in the same room (${reason})`, async () => {
+      const { store } = makeStore({
+        id: 'c1', roomName: 'room', status: 'active', callType: 'group_voice',
+        contextType: reason === 'removed' ? 'event' : 'trip_crew', contextId: 't', threadId: null,
+        startedBy: 'host', startedAt: ISO, connectedAt: ISO, endedAt: null,
+      });
+      const gone = ['first', 'second', 'offline'];
+      const connected = new Set(['first', 'second', 'host']);
+      const attempts: string[] = [];
+      if (reason === 'removed') {
+        store.listRemovedParticipants = async () => gone.map(userId => ({ callId: 'c1', userId }));
+      } else {
+        store.getParticipants = async () => [...gone,'host'].map(userId => ({
+          callId: 'c1', userId, role: 'speaker' as const, status: 'joined' as const,
+          invitedAt: null, joinedAt: ISO, leftAt: null,
+        }));
+        store.readTripPlaces = async () => new Set(['host']);
+      }
+      const provider = {
+        ...admin,
+        listParticipantIds: async () => [...connected],
+        removeParticipant: async (_room: string, id: string) => {
+          attempts.push(id);
+          if (attempts.length === 1) throw new Error('temporary removal failure');
+          connected.delete(id);
+        },
+      };
+      await sweepOpenSessions(store, provider, NOW);
+      assert.deepEqual(attempts, ['first', 'second']);
+      await sweepOpenSessions(store, provider, NOW);
+      await sweepOpenSessions(store, provider, NOW);
+      assert.deepEqual(attempts, ['first', 'second', 'first']);
+      assert.deepEqual([...connected], ['host']);
+    });
+  }
+
+  it('a traveler who returns during the provider read stays connected', async () => {
+    const { store } = makeStore({
+      id: 'c1', roomName: 'room', status: 'active', callType: 'group_voice', contextType: 'trip_crew',
+      contextId: 't', threadId: null, startedBy: 'host', startedAt: ISO, connectedAt: ISO, endedAt: null,
+    });
+    let returned = false;
+    store.getParticipants = async () => ['back', 'unread', 'gone'].map(userId => ({
+      callId: 'c1', userId, role: 'speaker' as const, status: 'joined' as const,
+      invitedAt: null, joinedAt: ISO, leftAt: null,
+    }));
+    store.readTripPlaces = async (_, ids) => {
+      if (returned && ids.includes('unread')) throw new Error('place unavailable');
+      return new Set(returned ? ['back'] : []);
+    };
+    const disconnected: string[] = [];
+    await sweepOpenSessions(store, {
+      ...admin,
+      listParticipantIds: async () => { returned = true; return ['back', 'unread', 'gone']; },
+      removeParticipant: async (_, id) => { disconnected.push(id); },
+    }, NOW);
+    assert.deepEqual(disconnected, ['gone']);
+  });
+
   it('retries missed demotions without revoking a promoted speaker or a quiet listener', async () => {
     const { store } = makeStore({
       id: 'c1', roomName: 'room', status: 'active', callType: 'group_voice', contextType: 'event',

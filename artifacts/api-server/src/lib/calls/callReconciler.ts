@@ -230,7 +230,14 @@ async function disconnectRemoved(
       if (gone.length === 0) continue;
       try {
         const present = new Set(await admin.listParticipantIds(session.roomName));
-        for (const userId of gone) if (present.has(userId)) await admin.removeParticipant(session.roomName, userId);
+        for (const userId of gone) {
+          if (!present.has(userId)) continue;
+          try {
+            await admin.removeParticipant(session.roomName, userId);
+          } catch (err) {
+            logger.warn({ err, callId: session.id }, 'participant removal failed; retrying next sweep');
+          }
+        }
       } catch (err) {
         logger.warn({ err, callId: session.id }, 'removed call participants not disconnected; the next sweep tries again');
       }
@@ -257,7 +264,17 @@ async function disconnectOffTrip(
       const places = await store.readTripPlaces(session.contextId, seats), gone = seats.filter((id) => !places.has(id));
       if (gone.length === 0) continue;
       const present = new Set(await admin.listParticipantIds(session.roomName));
-      for (const userId of gone) if (present.has(userId)) await admin.removeParticipant(session.roomName, userId);
+      for (const userId of gone) {
+        if (!present.has(userId)) continue;
+        try {
+          // Unlike a final removal, a trip exit can be reversed while the
+          // provider lists the room or earlier disconnects are in flight.
+          if ((await store.readTripPlaces(session.contextId, [userId])).has(userId)) continue;
+          await admin.removeParticipant(session.roomName, userId);
+        } catch (err) {
+          logger.warn({ err, callId: session.id }, 'trip membership check or disconnect failed; retrying next sweep');
+        }
+      }
     } catch (err) {
       logger.warn({ err, callId: session.id }, 'people no longer on the trip were not disconnected; the next sweep tries again');
     }
