@@ -5211,7 +5211,7 @@
         "artifacts/api-server/src/test/db/rentBuddySafetyAlertQueue.db.test.ts": "33264c5eb18c80b912db8300fd1d6a8e1e02fdf0",
         "artifacts/api-server/src/test/db/rentBuddySafetyExitParity.db.test.ts": "e54ccc0a513694d464eb70b218a4f2399b8389ee",
         "artifacts/api-server/src/test/db/rentBuddySafetyReportDelivery.db.test.ts": "5b55fb3421d15272d17304a2bed1fbe316a5d478",
-        "artifacts/api-server/src/test/db/roamWithdrawalHold.db.test.ts": "58d62298574ea8cd204c1a6651829db423c16c1d",
+        "artifacts/api-server/src/test/db/roamWithdrawalHold.db.test.ts": "454beffdd89c83f96113dafb0a2c5823a158f5d8",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.roamWithdrawals.component.test.tsx": "0a059a3e43e546ca45a5bbcd5a174d0290531a6d",
         "artifacts/api-server/src/domain/trips/policies/inviteLinkAuthority.ts": "33101a28ecec6dc95aca2c6d0f0b1992727c8bdf",
         "artifacts/api-server/src/test/db/tripInviteAccess.db.test.ts": "a0c516affba75caa655454ec3df5a711f53f52f9",

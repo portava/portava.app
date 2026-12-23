@@ -1846,3 +1846,99 @@ describe("installing and removing the Roam withdrawal hold", { skip: !HAVE_DB },
     assert.equal(await (await r.worker(apart.s)).run(), "submitted", "the host and the owner have a block, the members have none");
   });
 });
+
+// CB154 runs only on a separate copy. The pinned release and 4391 rollback
+// suites above must still see the original owner.
+describe("Roam hidden review replacement (CB154, rehearsal only)", { skip: !HAVE_DB }, () => {
+  const draft = (kind: string) => readFileSync(new URL(
+    "../../../../../docs/qualification/rc-notification-cutover/roam-hidden-review-" + kind + ".sql", import.meta.url), "utf8");
+  let w: World, x: ReturnType<typeof roam>, original: string;
+  const definition = () => w.root.one<string>("SELECT pg_get_functiondef('public.roam_trip_action(uuid,uuid,text,jsonb)'::regprocedure)");
+  before(async () => {
+    w = await worldWith("hidden_review", true);
+    x = roam(w, await roamWorld(w));
+    original = await definition();
+    await w.script(draft("draft"));
+  });
+  afterEach(async () => { await w?.sweep(); });
+  after(async () => { await w?.close(); });
+
+  type Review = Awaited<ReturnType<typeof x.fresh>>;
+  const propose = (p: Review, id: string, people: string[] = [p.booker, p.guest]) =>
+    x.trip(id, p.booker, "propose", { stop: p.item, version: 0, outing: p.outing, checkpoint: 1, people });
+  const retired = (p: Review) => w.root.one("SELECT retired_by_request FROM public.roam_trip_links WHERE id=$1", [p.link]);
+
+  for (const reason of ["left", "removed", "blocked"]) {
+    it("permits a fresh party without carrying consent after a member is " + reason, async () => {
+      const p = await x.fresh(3), id = randomUUID(), third = p.people[2]!;
+      assert.equal((await p.stop.enqueue(p.link)).state, "queued");
+      assert.equal((await propose(p, id)).error, "not_found", "a live review still holds its place");
+      if (reason === "blocked") await x.block(third, p.guest);
+      else await w.root.all(reason === "left"
+        ? "DELETE FROM public.trip_members WHERE trip_id=$1 AND user_id=$2"
+        : "UPDATE public.trip_members SET status='removed' WHERE trip_id=$1 AND user_id=$2", [p.trip, third]);
+      assert.equal((await propose(p, randomUUID(), p.people)).error, "not_found");
+      assert.equal(await retired(p), null);
+      const fresh = await propose(p, id);
+      assert.deepEqual([fresh.id, fresh.consentCount, fresh.myConsent, fresh.receipt], [id, 0, false, null]);
+      assert.equal(await retired(p), id);
+      assert.equal(await w.root.one("SELECT EXISTS(SELECT FROM public.roam_delegations WHERE link=$1)", [p.link]), false);
+      assert.equal(await w.root.one("SELECT state FROM public.roam_core_jobs WHERE link=$1", [p.link]), "fenced");
+      assert.equal((await propose(p, id)).id, id, "same request replays");
+      if (reason === "blocked") await x.unblock(third, p.guest);
+      assert.equal((await p.act(p.booker, "read")).error, "not_found", "retirement survives an unblock");
+    });
+  }
+
+  for (const kind of ["withdrawn", "job", "operation", "mixed"]) {
+    it("preserves a hidden review with a " + kind + " record", async () => {
+      const p = await x.fresh(3);
+      if (kind === "withdrawn") {
+        await p.submit();
+        assert.equal((await p.withdraw()).outcome, "withdrawn");
+      } else {
+        const job = await p.stop.enqueue(p.link);
+        assert.equal(job.state, "queued");
+        if (kind === "job") await w.root.all("UPDATE public.roam_core_jobs SET state='submitted' WHERE link=$1", [p.link]);
+        if (kind === "operation") await w.root.all(`INSERT INTO public.roam_coord_operations(principal,operation,link,review,state)
+          SELECT principal,operation,link,review,'submitted' FROM public.roam_core_jobs WHERE link=$1`, [p.link]);
+        if (kind === "mixed") await w.root.all(`INSERT INTO public.trail_mixed_recoveries(id,trip,request,version,generation,stop,organizer,principal,rab,roam,status)
+          VALUES(gen_random_uuid(),$1,gen_random_uuid(),gen_random_uuid(),1,$2,$3,$4,gen_random_uuid(),$5,'pending')`,
+          [p.trip, p.item, p.booker, p.stop.principal, job.operation]);
+      }
+      await x.block(p.people[2]!, p.guest);
+      assert.equal((await propose(p, randomUUID())).error, "not_found");
+      assert.equal(await retired(p), null);
+    });
+  }
+
+  it("keeps the old review and delegation intact when a worker has the job locked", async () => {
+    const p = await x.fresh(3), id = randomUUID();
+    const job = await p.stop.enqueue(p.link);
+    assert.equal(job.state, "queued");
+    await x.block(p.people[2]!, p.guest);
+    const worker = await w.session("owner");
+    try {
+      await worker.all("BEGIN");
+      await worker.all("SET LOCAL lock_timeout='2s'");
+      assert.equal(await worker.one("SELECT state FROM public.roam_core_jobs WHERE operation=$1 FOR UPDATE", [job.operation]), "queued");
+      assert.equal((await propose(p, id)).error, "not_found");
+      assert.equal(await retired(p), null);
+      assert.equal(await w.root.one("SELECT EXISTS(SELECT FROM public.roam_delegations WHERE link=$1)", [p.link]), true);
+    } finally {
+      await worker.all("ROLLBACK");
+      await worker.end();
+    }
+    assert.equal((await propose(p, id)).id, id);
+  });
+
+  it("rolls back to the exact previous owner and reproduces the old refusal before reinstall", async () => {
+    const p = await x.fresh(3), id = randomUUID();
+    await x.block(p.people[2]!, p.guest);
+    await w.script(draft("rollback"));
+    assert.equal(await definition(), original);
+    assert.equal((await propose(p, id)).error, "not_found");
+    await w.script(draft("draft"));
+    assert.equal((await propose(p, id)).id, id);
+  });
+});
