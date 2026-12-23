@@ -15,7 +15,22 @@ interface ObservedOwner {
   identity: { ownerId: string; sessionId: string } | null;
 }
 const observerKey = Symbol.for('portava.messagingOwnerRequest.observer');
-const registry = globalThis as typeof globalThis & { [observerKey]?: ObservedOwner };
+const listenersKey = Symbol.for('portava.messagingOwnerRequest.observerListeners');
+const registry = globalThis as typeof globalThis & { [observerKey]?: ObservedOwner; [listenersKey]?: Set<() => void> };
+
+/** Hear when the observed login changes. Signing out in the app ends it after Discovery has already become anonymous. */
+export function onObservedLoginChange(listener: () => void): () => void {
+  const listeners = registry[listenersKey] ??= new Set();
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** For the observer only. */
+export function noteObservedLoginChange(): void {
+  for (const listener of [...registry[listenersKey] ?? []]) {
+    try { listener(); } catch { /* the others must still hear it */ }
+  }
+}
 
 /**
  * Capture BEFORE any lazy import or token refresh. No SDK imports are needed
@@ -37,6 +52,16 @@ export function captureObservedOwnerSnapshot(options?: { loginOnly?: boolean }):
       && observer.revision === revision && (options?.loginOnly === true || isCurrentDiscoveryScope(scope)),
     invalidate: () => { valid = false; },
   });
+}
+
+/**
+ * The login while Discovery is anonymous because a token refresh failed, for a read of the account's own screen that
+ * captureMessagingOwnerRequest() then refuses. It ends when that login does.
+ */
+export function captureOwnerWhileAnonymous(): Pick<MessagingOwnerRequest, 'isCurrent'> | null {
+  const observer = registry[observerKey], account = currentAccountKey(), revision = observer?.revision;
+  if (!observer?.active || !observer.identity || account !== `u:${observer.identity.ownerId}`) return null;
+  return { isCurrent: () => registry[observerKey] === observer && observer.active && observer.revision === revision && currentAccountKey() === account };
 }
 
 /** The account in use. A failed token refresh makes Discovery anonymous for a while;

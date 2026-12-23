@@ -112,3 +112,41 @@ it('says which failure is no answer: 503 and no connection are, 403 is a refusal
     expect(await real('one')).toMatchObject({ ok: false, temporary: true });
   } finally { spy.mockRestore(); }
 });
+
+describe('reads that stay open without an answer', () => {
+  const pass = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  async function hanging() {
+    read.mockResolvedValueOnce(crew(60)).mockImplementation(() => new Promise(() => {}));
+    return renderHook(() => useTripCrewMap('one'));
+  }
+
+  it('are said to have failed before the next one starts, and the crew leaves after two minutes', async () => {
+    const view = await hanging();
+    await pass(51_000); // asked again at 30 s
+    expect(read.mock.calls[1][1].aborted).toBe(true);
+    expect(view.result.current).toMatchObject({ totalCount: 1, loading: false, error: 'Could not refresh crew locations. Showing the last answer.' });
+    await pass(68_000);
+    expect(view.result.current.members).toHaveLength(1);
+    await pass(1_500);
+    expect(view.result.current).toMatchObject({ members: [], totalCount: 0, error: 'Could not refresh crew locations.' });
+    await pass(35_000); // while the next one waits as well
+    expect(view.result.current).toMatchObject({ members: [], loading: true, error: 'Could not refresh crew locations.' });
+  });
+
+  it('do not keep the crew when they are asked for again and again', async () => {
+    const view = await hanging();
+    for (let i = 0; i < 13; i += 1) {
+      await act(async () => { void view.result.current.refresh(); });
+      await pass(10_000);
+    }
+    expect(view.result.current).toMatchObject({ members: [], totalCount: 0, error: 'Could not refresh crew locations.' });
+  });
+
+  it('do not keep the crew longer when the phone\'s clock is set back', async () => {
+    const view = await hanging();
+    await pass(60_000);
+    jest.setSystemTime(Date.now() - 3_600_000);
+    await pass(61_000);
+    expect(view.result.current.members).toEqual([]);
+  });
+});

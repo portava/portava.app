@@ -9,7 +9,7 @@ import {
   type BuddyBooking,
   type LateRescue,
 } from '../../services/rentABuddy.ts';
-import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
+import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts'; import { useAccountKey } from '../../hooks/useAccountKey.ts';
 import { color, space, type as typography } from '../../theme/tokens.ts'; import { buddyPaymentSettled } from '../../lib/buddyCancelledPayment.ts';
 
 function Button({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
@@ -32,7 +32,12 @@ const settlement = {
   cash_review: 'The reported cash payment is under review.',
   payment_review: 'Finance is reviewing the payment dispute.',
 };
-export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; reload: () => Promise<unknown> }) {
+/** Mounted anew for another account and after signing out, so that nothing read before stays. */
+export function LateRescuePanel(props: { booking: BuddyBooking; reload: () => Promise<unknown> }) {
+  return <LateRescueDetails key={useAccountKey() ?? 'none'} {...props} />;
+}
+
+function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload: () => Promise<unknown> }) {
   const [state, setState] = useState<LateRescue | null>(null);
   const [error, setError] = useState('');
   const sequence = useRef(0); const shownFor = useRef<string | null>(null); // the booking whose details are on screen

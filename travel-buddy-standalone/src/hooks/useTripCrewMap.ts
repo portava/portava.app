@@ -8,8 +8,10 @@
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
-import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts'; import { captureOwnerWhileAnonymous } from '../services/observedOwnerSnapshot.ts';
 import { getCrewMap, type CrewMemberCard } from '../features/trips/crew/tripCrewLocation.ts'; import { KEEP_LAST_POSITIONS_MS } from '../lib/refreshFailure.ts';
+import { answerWithin } from '../lib/answerWithin.ts';
+import { elapsedMs, moment, type Moment } from '../lib/liveShareTime.ts';
 
 export interface UseTripCrewMapResult {
   members: CrewMemberCard[];
@@ -21,6 +23,9 @@ export interface UseTripCrewMapResult {
 }
 
 const POLL_INTERVAL_MS = 30_000;
+/** A read without an answer counts as failed before the next one starts; otherwise nothing would ever say so. */
+const READ_LIMIT_MS = 20_000;
+const UNANSWERED = { ok: false as const, error: 'Could not refresh crew locations.', temporary: true };
 
 type Snapshot = Pick<UseTripCrewMapResult, 'members' | 'totalCount' | 'featureEnabled' | 'loading' | 'error'>;
 const empty: Snapshot = { members: [], totalCount: 0, featureEnabled: true, loading: false, error: null };
@@ -36,14 +41,15 @@ function removeExpired(state: Snapshot): Snapshot {
 export function useTripCrewMap(tripId: string | null, refreshKey = 0): UseTripCrewMapResult {
   const viewer = usePrivateSurfaceKey();
   const scope = JSON.stringify([viewer, tripId]);
-  const [snapshot, setSnapshot] = useState<{ scope: string; state: Snapshot; answeredAt?: number } | null>(null);
+  const [snapshot, setSnapshot] = useState<{ scope: string; state: Snapshot; answeredAt?: Moment } | null>(null);
   const active = useRef<{ scope: string; refresh: () => Promise<void> } | null>(null);
   const refresh = useCallback(async () => {
     if (active.current?.scope === scope) await active.current.refresh();
   }, [scope]);
 
   usePrivateFocusEffect(useCallback(() => {
-    const owner = captureMessagingOwnerRequest();
+    // Without a token for a moment Discovery is anonymous, but somebody is still signed in: ask, and say when no answer comes.
+    const owner = captureMessagingOwnerRequest() ?? captureOwnerWhileAnonymous();
     if (!tripId || !owner) {
       setSnapshot(null);
       return () => {};
@@ -54,9 +60,16 @@ export function useTripCrewMap(tripId: string | null, refreshKey = 0): UseTripCr
       const current = new AbortController();
       request = current;
       if (!owner.isCurrent()) { setSnapshot(null); return; }
-      setSnapshot(old => { const kept = lastAnswer(old, scope); return { scope, answeredAt: kept?.answeredAt, state: { ...(kept?.state ?? empty), loading: true } }; });
-      const result = await getCrewMap(tripId, current.signal).catch(() => ({ ok: false as const, error: 'Could not refresh crew locations.', temporary: true }));
+      setSnapshot(old => {
+        const kept = lastAnswer(old, scope);
+        // Asking again does not unsay a failure: the reason stays until there is an answer.
+        const reason = old?.scope !== scope ? null : old.state.members.length ? UNANSWERED.error : old.state.error;
+        return { scope, answeredAt: kept?.answeredAt, state: { ...(kept?.state ?? { ...empty, error: reason }), loading: true } };
+      });
+      const asked = moment();
+      const result = await answerWithin(READ_LIMIT_MS, () => getCrewMap(tripId, current.signal), UNANSWERED).catch(() => UNANSWERED);
       if (current.signal.aborted || request !== current) return;
+      if (result === UNANSWERED) current.abort(); // nobody waits for it any more
       if (!owner.isCurrent()) { setSnapshot(null); return; }
       if (!result.ok) {
         setSnapshot(old => { const kept = result.temporary ? lastAnswer(old, scope) : null; // a refusal clears everybody at once
@@ -66,7 +79,7 @@ export function useTripCrewMap(tripId: string | null, refreshKey = 0): UseTripCr
         return;
       }
       const { members, totalCount, featureEnabled } = result.data;
-      setSnapshot({ scope, answeredAt: Date.now(), state: featureEnabled && Array.isArray(members)
+      setSnapshot({ scope, answeredAt: asked, state: featureEnabled && Array.isArray(members)
         ? removeExpired({ ...empty, members, totalCount, featureEnabled })
         : { ...empty, featureEnabled: false } });
     };
@@ -92,10 +105,19 @@ export function useTripCrewMap(tripId: string | null, refreshKey = 0): UseTripCr
     return () => clearTimeout(timer);
   }, [snapshot, scope]);
 
+  // Everybody leaves the screen when the last answer is too old, also while a read is still waiting.
+  useEffect(() => {
+    if (snapshot?.scope !== scope || !snapshot.answeredAt || !snapshot.state.members.length) return;
+    const timer = setTimeout(() => {
+      setSnapshot(old => old === snapshot ? { scope, state: { ...empty, loading: old.state.loading, error: UNANSWERED.error } } : old);
+    }, Math.max(0, KEEP_LAST_POSITIONS_MS - elapsedMs(snapshot.answeredAt)));
+    return () => clearTimeout(timer);
+  }, [snapshot, scope]);
+
   return { ...(snapshot?.scope === scope ? snapshot.state : empty), refresh };
 }
 
 /** What this viewer was last told about this trip, while it is recent enough to show without a new answer. */
-function lastAnswer<T extends { scope: string; answeredAt?: number }>(old: T | null, scope: string): T | null {
-  return old?.scope === scope && old.answeredAt !== undefined && Date.now() - old.answeredAt < KEEP_LAST_POSITIONS_MS ? old : null;
+function lastAnswer<T extends { scope: string; answeredAt?: Moment }>(old: T | null, scope: string): T | null {
+  return old?.scope === scope && old.answeredAt !== undefined && elapsedMs(old.answeredAt) < KEEP_LAST_POSITIONS_MS ? old : null;
 }

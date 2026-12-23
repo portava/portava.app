@@ -21,7 +21,7 @@
  * when it skipped them).
  */
 import { liveRequest, type LiveCall } from '../../live/liveApi.ts';
-import { acceptProjection } from '../../../services/tripProjectionEnvelope.ts';
+import { acceptProjection } from '../../../services/tripProjectionEnvelope.ts'; import { signedInAccount } from '../../../services/missingToken.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
 export type TripRead<T> = { state: 'ok'; value: T } | { state: 'off' } | { state: 'failed'; call: Failure };
@@ -138,17 +138,17 @@ export function changeOf(e: ReplanEntry): Record<string, unknown> | null {
   return null;
 }
 
-export interface SimulationView { feasibility: 'FEASIBLE' | 'INFEASIBLE' | 'UNKNOWN' | string; reasonCode: string | null; conflicts: number; explanation: string[]; impact: string }
-export async function simulateChange(tripId: string, change: Record<string, unknown>): Promise<TripWrite<SimulationView>> {
+export interface SimulationView { feasibility: 'FEASIBLE' | 'INFEASIBLE' | 'UNKNOWN' | string; reasonCode: string | null; conflicts: number; explanation: string[]; impact: string; safety: string[] }
+export async function simulateChange(tripId: string, change: Record<string, unknown>, zone: string | null = null): Promise<TripWrite<SimulationView>> {
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/simulate`, { change });
   if (call.kind !== 'ok') return writeFailure(call);
   const v = call.body.simulation;
   if (!v || typeof v.feasibility !== 'string') return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'unreadable simulation' };
-  return { ok: true, value: { feasibility: v.feasibility, reasonCode: v.reasonCode ?? null, conflicts: Array.isArray(v.conflicts) ? v.conflicts.length : 0, explanation: v.explanation ?? [], impact: String(v.impact?.summary ?? '') } };
+  return { ok: true, value: { feasibility: v.feasibility, reasonCode: v.reasonCode ?? null, conflicts: Array.isArray(v.conflicts) ? v.conflicts.length : 0, explanation: (Array.isArray(v.explanation) ? v.explanation : []).map((line: unknown) => ownHourCount(String(line), v.impact?.safetyImplications, change, zone)), impact: ownHourCount(String(v.impact?.summary ?? ''), v.impact?.safetyImplications, change, zone), safety: safetyWords(v.impact?.safetyImplications, change, zone) } };
 }
 
-export interface ImpactView { summary: string; changesConfirmedPlan: boolean; affectedParticipants: number; bookingsAtRisk: number; decisionRule: string }
-export async function previewChange(tripId: string, change: Record<string, unknown>): Promise<TripWrite<ImpactView>> {
+export interface ImpactView { summary: string; changesConfirmedPlan: boolean; affectedParticipants: number; bookingsAtRisk: number; decisionRule: string; /** For this reader's screen only; never sent with a proposal. */ safety: string[] }
+export async function previewChange(tripId: string, change: Record<string, unknown>, zone: string | null = null): Promise<TripWrite<ImpactView>> {
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/proposals/preview`, { change });
   if (call.kind !== 'ok') return writeFailure(call);
   const p = call.body.preview;
@@ -156,10 +156,10 @@ export async function previewChange(tripId: string, change: Record<string, unkno
   return {
     ok: true,
     value: {
-      summary: p.summary, changesConfirmedPlan: p.changesConfirmedPlan === true,
+      summary: ownHourCount(p.summary, p.safetyImplications, change, zone), changesConfirmedPlan: p.changesConfirmedPlan === true,
       affectedParticipants: Array.isArray(p.affectedParticipants) ? p.affectedParticipants.length : 0,
       bookingsAtRisk: Array.isArray(p.bookingSideEffects?.bookingsAtRisk) ? p.bookingSideEffects.bookingsAtRisk.length : 0,
-      decisionRule: String(p.governance?.suggestedDecisionRule ?? 'host'),
+      decisionRule: String(p.governance?.suggestedDecisionRule ?? 'host'), safety: safetyWords(p.safetyImplications, change, zone),
     },
   };
 }
@@ -192,4 +192,37 @@ export function tripClock(iso: string | null | undefined, zone: string | null | 
 /** Names the trip's zone when the phone is in another one; null when they agree or it is unknown. */
 export function tripZoneNote(zone: string | null | undefined): string | null {
   return zone && zone !== deviceZone() ? `Times are in ${zone.replace(/_/g, ' ')}.` : null;
+}
+
+/**
+ * What the server's safety implications mean, in words and without anybody's id. They name the reader's own Safe
+ * Return, and another person's only when it is shared with the crew. The server sends the same line while the timer
+ * runs, after it ran out and after help was called, so the words are true in all three. Its line about the hour is
+ * not used: an older server judged that in UTC.
+ */
+export function safetyWords(implications: unknown, change: Record<string, unknown> = {}, zone: string | null = null): string[] {
+  const words = (Array.isArray(implications) ? implications.map(String) : []).flatMap((line) => {
+    if (!/ has an active Safe Return\b/.test(line)) return [];
+    return signedInAccount() === `u:${line.split(' ')[0]}`
+      ? 'Your Safe Return is still open. Open it to check it against this change, or to confirm that you are safe.'
+      : 'Somebody on this plan has an open Safe Return. Tell them about the change.';
+  });
+  return [...new Set(words), ...(movesToLateNight(change, zone) ? ['The new time is late at night. Check how everybody gets back.'] : [])];
+}
+
+/** Whether a move ends up between 22:00 and 04:59 on the trip's clock. 'UTC' is what the server sends for a trip without a known zone. */
+function movesToLateNight(change: Record<string, unknown>, zone: string | null): boolean {
+  const at = new Date(typeof change.startsAt === 'string' ? change.startsAt : NaN);
+  if (change.kind !== 'move_plan' || !zone || zone === 'UTC' || !Number.isFinite(at.getTime())) return false;
+  try {
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(at));
+    return hour >= 22 || hour <= 4;
+  } catch { return false; }
+}
+
+/** The server's text counts its own line about the hour; count what the app found instead. */
+function ownHourCount(text: string, implications: unknown, change: Record<string, unknown>, zone: string | null): string {
+  const theirs = (Array.isArray(implications) ? implications : []).filter((line) => /late at night/.test(String(line))).length;
+  const correction = Number(movesToLateNight(change, zone)) - theirs;
+  return text.replace(/; (\d+) safety implication\(s\)/, (_all, n) => (Number(n) + correction > 0 ? `; ${Number(n) + correction} safety implication(s)` : ''));
 }

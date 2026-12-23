@@ -275,10 +275,10 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
         </View>
 
         <MenuFocusList order={members.map(m => m.userId)} fallback={listTitle}>
-          {loading && members.length === 0 ? (
-            <View style={s.center}><ActivityIndicator color={color.signal} /></View>
-          ) : error && members.length === 0 ? (
-            <Text style={s.errorText}>{error}</Text>
+          {(loading || error) && members.length === 0 ? (
+            <View style={s.center}>
+              {error ? <Text style={s.errorText}>{error}</Text> : null}{loading ? <ActivityIndicator accessibilityLabel="Loading crew" color={color.signal} /> : null}
+            </View>
           ) : members.length === 0 ? (
             <View style={s.emptyWrap}>
               <MapPin size={28} color={color.faint} />

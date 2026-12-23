@@ -803,6 +803,59 @@ describe("D32-1 — the list is complete", () => {
     } finally { fs.rmSync(root, { recursive: true }); }
   });
 
+  it("such a route is also named when its handler is wrapped, named, imported or a parameter, or when its path stands in route() or in a list", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "reach-"));
+    try {
+      fs.writeFileSync(path.join(root, "late.ts"), `import { imported } from "./elsewhere.js";
+        function here(q, s) { s.end(); }
+        export function later(req, res, at, given, any) {
+          const r = Router();
+          r.get(at.wrapped(), asyncHandler(async (q, s) => s.end()));
+          r.post(at.given(), given);
+          r.put(at.member(), requireUser, given.show);
+          r.route(at.route()).patch(given);
+          r.delete(["/known", at.listed()], given);
+          any.get(at.here(), here);
+          any.all(at.imported(), wrap(imported));
+          r.get("/known", given); r.route("/known").put(given);
+          r(req, res);
+        }
+        export function mount(typed: express.Router, at, given) { typed.get(at.typed(), given); }
+        export function caches(cache, map, key, fallback, at) {
+          const store = new Map(); const text = "x";
+          cache.get(at.name(), "x"); map.get(key, fallback); store.get(at.name()); cache.put(at.name(), text); client.post(at.url(), { body: 1 });
+        }`);
+      const found = handlersReaching(new Set(), new Set(), root);
+      assert.deepEqual(found.unnamed, [
+        "GET at.wrapped()", "POST at.given()", "PUT at.member()", "PATCH at.route()", 'DELETE ["/known", at.listed()]', "GET at.here()", "ALL at.imported()", "GET at.typed()",
+      ].map((name) => `late.ts: ${name}`));
+      assert.deepEqual(found.handlers, ["DELETE /known", "GET /known", "PUT /known"]);
+    } finally { fs.rmSync(root, { recursive: true }); }
+  });
+
+  it("such a route is also named when its path stands in a named list, a loop or a part of a text, when all is given by spread, and on a router made with new or later", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "reach-"));
+    try {
+      fs.writeFileSync(path.join(root, "late.ts"), `const LIST = ["/known", at.list()]; const GOOD = ["/a", "/b"]; const MORE = [...GOOD, "/c"]; const PATHS = { bad: ["/p", at.member()], good: "/g" };
+        export function later(req, res, at, given, map) {
+          const r = Router();
+          r.get(LIST, async (q, s) => s.end());
+          for (const p of ["/one", at.loop()]) r.post(p, given);
+          for (const p of LIST) r.put(\`/x\${p}\`, given);
+          r.patch(PATHS.bad, given);
+          r.put(...given);
+          let z; z = Router(); z.patch(at.later(), given); z = z.use(given);
+          const n = new Router(); n.get(at.made(), given);
+          let moved = "/first"; moved = at.moved(); r.delete(moved, given);
+          r.get(GOOD, given); r.post(MORE, given); r.put(PATHS.good, given); for (const p of GOOD) r.patch(p + "/z", given); z.get("/z", ...given);
+          map.put(...given);
+        }`);
+      const found = handlersReaching(new Set(), new Set(), root);
+      assert.deepEqual(found.unnamed, ["GET LIST", "POST p", 'PUT `/x${p}`', "PATCH PATHS.bad", "PUT ...given", "PATCH at.later()", "GET at.made()", "DELETE moved"].map((name) => `late.ts: ${name}`));
+      assert.deepEqual(found.handlers.filter((key) => !/known|one|first|\/p$/.test(key)), ["GET /a", "GET /b", "POST /a", "POST /b", "POST /c", "PUT /g", "PATCH /a/z", "PATCH /b/z", "GET /z"]);
+    } finally { fs.rmSync(root, { recursive: true }); }
+  });
+
   it("the scan follows a whole module, a loop, a route() and a nested function (control)", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "reach-"));
     try {

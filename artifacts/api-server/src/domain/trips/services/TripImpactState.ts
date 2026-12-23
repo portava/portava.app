@@ -20,7 +20,7 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
   const now = opts.now ?? new Date();
   const gate = await tripOperationalProjectionsGate(sc);
   if (!gate.enabled) return refusalForGate(gate) as ImpactStateResult;
-  const { data: trip, error: tErr } = await sc.from("trips").select("id, version, owner_id").eq("id", tripId).maybeSingle();
+  const { data: trip, error: tErr } = await sc.from("trips").select("id, version, owner_id, timezone").eq("id", tripId).maybeSingle();
   if (tErr) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The trip could not be read" };
   if (!trip) return { ok: false, reason: "TRIP_NOT_FOUND", message: "Trip not found" };
   const unread: string[] = [];
@@ -81,7 +81,7 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
   const { safeReturnActiveFor, safeReturnKnownOnlyTo } = safeReturnFor(tripId, opts.viewerId ?? "", crewIds, sessions as SafetySessionRow[], await read("trip_crew_location_preferences", sc.from("trip_crew_location_preferences").select("user_id, share_safe_return_status").eq("trip_id", tripId)), now);
   return {
     ok: true, unread, sourceTripVersion: typeof (trip as any).version === "number" ? (trip as any).version : null,
-    state: { plans, reservations, transport, commitments, safeReturnActiveFor, safeReturnKnownOnlyTo, crewIds },
+    state: { plans, reservations, transport, commitments, safeReturnActiveFor, safeReturnKnownOnlyTo, crewIds, timezone: typeof trip.timezone === "string" ? trip.timezone : null },
   };
 }
 

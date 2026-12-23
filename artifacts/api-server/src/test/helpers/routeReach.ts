@@ -44,15 +44,36 @@ function bare(node: ts.Expression): ts.Expression {
 function texts(node: ts.Expression): string[] {
   const value = bare(node);
   if (ts.isStringLiteralLike(value)) return [value.text];
-  if (ts.isArrayLiteralExpression(value)) return value.elements.flatMap(texts);
+  if (ts.isArrayLiteralExpression(value)) return value.elements.flatMap((e) => texts(ts.isSpreadElement(e) ? e.expression : e));
   if (ts.isTemplateExpression(value)) return value.templateSpans.reduce(
     (heads, span) => heads.flatMap((head) => texts(span.expression).map((mid) => head + mid + span.literal.text)), [value.head.text]);
   if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken) return texts(value.left).flatMap((head) => texts(value.right).map((tail) => head + tail));
   if (ts.isIdentifier(value)) return declared(value).flatMap(texts);
-  if (ts.isPropertyAccessExpression(value) && ts.isIdentifier(value.expression)) return declared(value.expression).flatMap((object) => {
+  if (ts.isPropertyAccessExpression(value)) return member(value).flatMap(texts);
+  return [];
+}
+
+/** What stands under `x.name` in the object that x is declared as. */
+function member(node: ts.PropertyAccessExpression): ts.Expression[] {
+  return ts.isIdentifier(node.expression) ? declared(node.expression).flatMap((object) => {
     const from = bare(object);
-    return ts.isObjectLiteralExpression(from) ? from.properties.flatMap((p) => ts.isPropertyAssignment(p) && p.name.getText() === value.name.text ? texts(p.initializer) : []) : [];
-  });
+    return ts.isObjectLiteralExpression(from) ? from.properties.flatMap((p) => ts.isPropertyAssignment(p) && p.name.getText() === node.name.text ? [p.initializer] : []) : [];
+  }) : [];
+}
+
+/** What a name gets after its declaration: let x; x = value. */
+function assigned(name: ts.Identifier): ts.Expression[] {
+  for (let at: ts.Node = name; at; at = at.parent) {
+    if (!(ts.isBlock(at) || ts.isSourceFile(at)) || !at.statements.some((s) => ts.isVariableStatement(s) && s.declarationList.declarations.some((d) => d.name.getText() === name.text))) continue;
+    const found: ts.Expression[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+        && ts.isIdentifier(node.left) && node.left.text === name.text) found.push(node.right);
+      ts.forEachChild(node, visit);
+    };
+    visit(at);
+    return found;
+  }
   return [];
 }
 
@@ -81,12 +102,78 @@ function registered(call: ts.CallExpression): string[] {
   return call.arguments.length > 1 ? texts(call.arguments[0]!).filter((p) => p.startsWith("/")) : [];
 }
 
-/** A handler given for a path that cannot be read. A cache's `get(key, fallback)` has no function as its last argument. */
+/** Whether a type or a call names what makes a router: Router(), express(), express.Router(). */
+const ROUTER = /^(I?Router|express|Express|Application)$/;
+
+/** Whether `node` is a router: made with Router(), typed as one, or a member called router. Chained calls stay on it. */
+function isRouter(node: ts.Expression, seen: readonly string[] = []): boolean {
+  const value = bare(node);
+  if (ts.isCallExpression(value) || ts.isNewExpression(value)) {
+    const made = bare(value.expression);
+    if (ts.isIdentifier(made)) return ROUTER.test(made.text);
+    return ts.isPropertyAccessExpression(made) && (ROUTER.test(made.name.text) || ((made.name.text === "route" || made.name.text === "use" || VERBS.has(made.name.text)) && isRouter(made.expression, seen)));
+  }
+  if (ts.isPropertyAccessExpression(value)) return /router$/i.test(value.name.text);
+  if (!ts.isIdentifier(value) || seen.includes(value.text)) return false; // seen: x = x.use(…)
+  return typed(value) || [...declared(value), ...assigned(value)].some((from) => isRouter(from, [...seen, value.text]));
+}
+
+/** Whether a parameter or a variable around `name` declares it with the type of a router. */
+function typed(name: ts.Identifier): boolean {
+  for (let at: ts.Node = name; at; at = at.parent) {
+    const here = ts.isFunctionLike(at) ? [...at.parameters]
+      : ts.isBlock(at) || ts.isSourceFile(at) ? at.statements.flatMap((s) => ts.isVariableStatement(s) ? [...s.declarationList.declarations] : []) : [];
+    const found = here.find((d) => d.name.getText() === name.text);
+    if (found) return !!found.type && (found.type.getText().match(/\w+/g) ?? []).some((word) => ROUTER.test(word));
+  }
+  return false;
+}
+
+/** Whether `node` brings a function: written here, named (declared in this file or imported), or given to a wrapper. */
+function isHandler(node: ts.Expression): boolean {
+  const value = bare(node);
+  if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return true;
+  if (ts.isCallExpression(value)) return value.arguments.some(isHandler);
+  if (ts.isArrayLiteralExpression(value)) return value.elements.some(isHandler);
+  if (!ts.isIdentifier(value)) return false;
+  return declared(value).some(isHandler) || value.getSourceFile().statements.some((s) => ts.isImportDeclaration(s) && !s.importClause?.isTypeOnly
+    && (s.importClause?.name?.text === value.text || !!s.importClause?.namedBindings && ts.isNamedImports(s.importClause.namedBindings) && s.importClause.namedBindings.elements.some((e) => e.name.text === value.text)))
+    || functionAround(value);
+}
+
+/** Whether a function declaration in a block around `name` has that name. */
+function functionAround(name: ts.Identifier): boolean {
+  for (let at: ts.Node = name; at; at = at.parent)
+    if ((ts.isBlock(at) || ts.isSourceFile(at)) && at.statements.some((s) => ts.isFunctionDeclaration(s) && s.name?.text === name.text)) return true;
+  return false;
+}
+
+/** Whether every path `node` stands for can be read: a list, a loop or a part of a text may hold one that cannot. */
+function readable(node: ts.Expression): boolean {
+  const value = bare(node);
+  const all = (parts: readonly ts.Expression[]) => parts.length > 0 && parts.every(readable);
+  if (ts.isSpreadElement(value)) return readable(value.expression);
+  if (ts.isArrayLiteralExpression(value)) return value.elements.every(readable);
+  if (ts.isTemplateExpression(value)) return value.templateSpans.every((span) => readable(span.expression));
+  if (ts.isBinaryExpression(value)) return texts(value).length > 0 && readable(value.left) && readable(value.right);
+  if (ts.isIdentifier(value)) return !assigned(value).length && all(declared(value)); // texts() reads the declaration only
+  return ts.isPropertyAccessExpression(value) ? all(member(value)) : texts(value).length > 0;
+}
+
+/**
+ * A handler given for a path that cannot be read, on a router or with a function
+ * as its last argument. A cache's `get(key, fallback)` is neither.
+ */
 function unnamedRoute(call: ts.CallExpression): string | null {
-  if (!ts.isPropertyAccessExpression(call.expression) || !VERBS.has(call.expression.name.text) || registered(call).length) return null;
-  const [first, ...rest] = call.arguments, last = rest.at(-1) && bare(rest.at(-1)!);
-  if (!first || !last || !(ts.isArrowFunction(last) || ts.isFunctionExpression(last)) || texts(first).length) return null;
-  return `${call.expression.name.text.toUpperCase()} ${first.getText()}`;
+  if (!ts.isPropertyAccessExpression(call.expression) || !VERBS.has(call.expression.name.text)) return null;
+  const on = call.expression.expression, verb = call.expression.name.text.toUpperCase();
+  // x.route(path).get(handler): the path is the argument of route().
+  for (let from: ts.Expression = on; ts.isCallExpression(from) && ts.isPropertyAccessExpression(from.expression); from = from.expression.expression)
+    if (from.expression.name.text === "route" && from.arguments[0]) return call.arguments.length && !readable(from.arguments[0]) ? `${verb} ${from.arguments[0].getText()}` : null;
+  const first = call.arguments[0], last = call.arguments.at(-1);
+  if (first && ts.isSpreadElement(first)) return isRouter(on) ? `${verb} ${first.getText()}` : null; // path and handler in one list
+  if (call.arguments.length < 2 || readable(first!) || !(isRouter(on) || isHandler(last!))) return null;
+  return `${verb} ${first!.getText()}`;
 }
 
 function parse(file: string): Module {

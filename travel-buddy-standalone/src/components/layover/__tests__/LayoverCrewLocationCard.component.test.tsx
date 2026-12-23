@@ -18,6 +18,8 @@ import { AppState } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { CREW_LOCATION_REREAD_MS, LayoverCrewLocationCard } from '../LayoverCrewLocationCard.tsx';
+import { CREW_LOCATION_ANSWER_MS, shareCrewLocation, stopCrewLocation } from '../../../services/layoverCrewLocation.ts';
+import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
 // NOTE: intentionally exhaustive — requireActual on lib/supabase.ts constructs a
 // real Supabase client through SecureStoreAdapter, which needs native modules.
@@ -301,6 +303,110 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     await later(CREW_LOCATION_REREAD_MS + 1);
     expect(screen.queryByTestId('layover-crew-location-mate-u-a')).toBeNull();
     expect(last().ok).toBe(false);
+  });
+
+  const mine = () => mate({ userId: 'u-me', label: 'Gate B12', precision: 'area', position: null, ring: null, endsAt: inMs(3 * 3_600_000) });
+  const exact = () => mate({ precision: 'exact', position: { lat: 1, lng: 2 }, ring: null, endsAt: inMs(3 * 3_600_000) });
+  const never = () => new Promise<never>(() => {});
+  /** The first read is answered; every later request to `silent` methods stays open. */
+  async function openThenSilent(first: unknown, silent = ['GET', 'POST', 'PUT', 'DELETE']) {
+    const seen: any[] = [], sent: string[] = [], signals: AbortSignal[] = [];
+    let answered = false;
+    jest.spyOn(globalThis, 'fetch').mockImplementation((_url: any, init?: any) => {
+      const method = init?.method ?? 'GET';
+      sent.push(method);
+      if (method === 'GET' && !answered) { answered = true; return Promise.resolve(jsonResponse(200, first)); }
+      if (init?.signal) signals.push(init.signal);
+      return silent.includes(method) ? never() : Promise.resolve(jsonResponse(200, method === 'GET' ? first : { ok: true }));
+    });
+    const card = (key: number) => <LayoverCrewLocationCard sessionId="sess-1" timezone="UTC" refreshKey={key} onRead={(r) => { seen.push(r); }} />;
+    const view = await render(card(0));
+    await later(0);
+    return { sent, signals, view, card, last: () => seen[seen.length - 1] };
+  }
+
+  it('15c. a read that never ends is said to have failed, and after two minutes the exact position is gone from the card and the map', async () => {
+    const { last, signals } = await openThenSilent(crewBody({ crewmates: [exact()] }));
+    expect(last().crewmates[0].position).toEqual({ lat: 1, lng: 2 });
+    await later(CREW_LOCATION_REREAD_MS + CREW_LOCATION_ANSWER_MS + 1);
+    expect(screen.getByTestId('layover-crew-location-stale')).toBeTruthy();
+    expect(signals[0].aborted).toBe(true);
+    await later(120_000 - CREW_LOCATION_REREAD_MS - CREW_LOCATION_ANSWER_MS);
+    expect(screen.queryByTestId('layover-crew-location-mate-u-a')).toBeNull();
+    expect(last().ok).toBe(false);
+  });
+
+  it('15d. asking again and again does not keep a position either', async () => {
+    const { last, view, card } = await openThenSilent(crewBody({ crewmates: [exact()] }));
+    for (let i = 1; i <= 12; i += 1) { await view.rerender(card(i)); await later(10_001); }
+    expect(screen.queryByTestId('layover-crew-location-mate-u-a')).toBeNull();
+    expect(last().ok).toBe(false);
+  });
+
+  it('15e. when the answers have gone, the Stop of my own share stays, and it can be pressed again after no answer', async () => {
+    const { sent } = await openThenSilent(crewBody({ mine: mine(), crewmates: [exact()] }));
+    await later(130_000);
+    expect(screen.queryByTestId('layover-crew-location-mate-u-a')).toBeNull();
+    expect(screen.getByText('You may still be sharing your location with the crew.')).toBeTruthy();
+    for (const presses of [1, 2]) {
+      await fireEvent.press(screen.getByTestId('layover-crew-location-stop'));
+      await later(CREW_LOCATION_ANSWER_MS + 1);
+      expect(sent.filter((m) => m === 'DELETE')).toHaveLength(presses);
+      expect(screen.getByTestId('layover-crew-location-notice')).toBeTruthy();
+    }
+  });
+
+  it('15f. Stop does not wait for another change that is on its way, and then nothing says that I share', async () => {
+    const { sent } = await openThenSilent(crewBody({ mine: mine(), crewmates: [] }), ['GET', 'PUT']);
+    await fireEvent(screen.getByTestId('layover-crew-location-precise-switch'), 'valueChange', true);
+    await fireEvent.press(screen.getByTestId('layover-crew-location-stop'));
+    await later(0);
+    expect(sent).toEqual(['GET', 'PUT', 'DELETE', 'GET']);
+    expect(screen.queryByText(/sharing: Gate B12|may still be sharing/)).toBeNull();
+    await later(CREW_LOCATION_ANSWER_MS * 2);
+    expect(screen.queryByTestId('layover-crew-location-stop')).toBeNull();
+  });
+
+  it('15g. a share that got no answer may run: it can be stopped, although no read says so', async () => {
+    const { sent } = await openThenSilent(crewBody(), ['GET', 'POST']);
+    await fireEvent.press(screen.getByTestId('layover-crew-location-share-open'));
+    await later(0);
+    await fireEvent.changeText(screen.getByTestId('layover-crew-location-label'), 'Gate B12');
+    await fireEvent.press(screen.getByTestId('layover-crew-location-send'));
+    await later(CREW_LOCATION_ANSWER_MS + 1);
+    expect(screen.getByTestId('layover-crew-location-notice').props.children).toMatch(/may or may not have been saved/);
+    await fireEvent.press(screen.getByTestId('layover-crew-location-stop'));
+    await later(0);
+    expect(sent.filter((m) => m === 'DELETE')).toHaveLength(1);
+    expect(screen.queryByTestId('layover-crew-location-may-share')).toBeNull();
+  });
+
+  it('15h. after signing out nothing stays, on the card or the map, although no answer comes and a memory is stored', async () => {
+    setDiscoveryViewerFromSession('me');
+    try {
+      const { last } = await openThenSilent(crewBody({ mine: mine(), crewmates: [exact()] }), []);
+      expect(last().ok).toBe(true);
+      jest.spyOn(globalThis, 'fetch').mockImplementation(() => never());
+      await act(async () => { setDiscoveryViewerFromSession(null); });
+      await later(0);
+      expect(last().ok).toBe(false);
+      expect(screen.queryByText(/Night market|Gate B12/)).toBeNull();
+      jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(401, { error: 'unauthenticated' }));
+      await act(async () => { setDiscoveryViewerFromSession('other'); });
+      await later(0);
+      expect(screen.queryByText(/Night market|Gate B12/)).toBeNull();
+    } finally { _resetDiscoveryViewerScopeForTests(); }
+  });
+
+  it.each([
+    ['the connection breaks', async () => { throw new TypeError('Network request failed'); }],
+    ['the answer breaks off', async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('cut'); } })],
+    ['a gateway gives up', async () => ({ ok: false, status: 504, json: async () => { throw new SyntaxError('html'); } })],
+  ])('15i. a share or a stop that was sent and may have arrived is never said to have changed nothing: %s', async (_what, broken) => {
+    jest.spyOn(globalThis, 'fetch').mockImplementation(broken as any);
+    const input = { label: 'Gate B12', precision: 'area' as const, expiresAt: ENDS };
+    for (const out of [await shareCrewLocation('sess-1', input), await stopCrewLocation('sess-1')])
+      expect(out).toEqual({ ok: false, reason: 'unreachable', message: 'Portava did not answer, so this may or may not have been saved. Please try again.' });
   });
 
   it('16. taken off the screen, the card withdraws what it gave the map', async () => {

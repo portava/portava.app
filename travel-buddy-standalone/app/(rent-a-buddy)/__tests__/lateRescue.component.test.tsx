@@ -10,6 +10,7 @@ import {
   type BuddyBooking,
   type LateRescue,
 } from '../../../src/services/rentABuddy';
+import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope';
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn() } }));
 jest.mock('../../../src/services/rentABuddy', () => ({
   ...jest.requireActual('../../../src/services/rentABuddy'),
@@ -171,4 +172,14 @@ it('a poll that gets no answer keeps the delay details, and a refusal takes them
     expect(screen.queryByText('Compare revised offers')).toBeNull();
     expect(screen.getByText('Delay details could not be loaded.')).toBeTruthy();
   } finally { jest.useRealTimers(); }
+});
+it('shows nothing of the booking after signing out, although the next read gets no answer', async () => {
+  setDiscoveryViewerFromSession('traveler');
+  try {
+    jest.mocked(getLateRescue).mockResolvedValueOnce({ ok: true, data: report }).mockImplementation(() => new Promise(() => {}));
+    await render(<LateRescuePanel booking={booking} reload={jest.fn()} />);
+    expect(await screen.findByText('Arrival time unknown')).toBeTruthy();
+    await act(async () => { setDiscoveryViewerFromSession(null); });
+    expect(screen.queryByText('Arrival time unknown')).toBeNull();
+  } finally { _resetDiscoveryViewerScopeForTests(); }
 });

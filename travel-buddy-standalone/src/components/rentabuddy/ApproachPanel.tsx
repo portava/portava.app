@@ -4,11 +4,19 @@ import { useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
 import { approachAction, type ApproachGrant, type BuddyBooking } from '../../services/rentABuddy.ts';
 import { space, type as typography } from '../../theme/tokens.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
+import { elapsedMs, moment, type Moment } from '../../lib/liveShareTime.ts';
+import { useAccountKey } from '../../hooks/useAccountKey.ts';
 
-export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
+/** Mounted anew for another account and after signing out, so that no position stays. */
+export function ApproachPanel(props: { booking: BuddyBooking }) {
+  return <Approach key={useAccountKey() ?? 'none'} {...props} />;
+}
+
+function Approach({ booking }: { booking: BuddyBooking }) {
   const [grant, setGrant] = useState<ApproachGrant | null>(null),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [stopping, setStopping] = useState(false); // apart from `busy`: Stop never waits for another action
   const [now, setNow] = useState(Date.now),
     [streaming, setStreaming] = useState(false);
   const watch = useRef<Location.LocationSubscription | null>(null),
@@ -18,7 +26,8 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
   const activeGrant = useRef<string | undefined>(undefined);
   const suppressed = useRef<string | undefined>(undefined);
   const [stopPending, setStopPending] = useState<string | null>(null);
-  const acceptView = useCallback((next: ApproachGrant) => {
+  const [seen, setSeen] = useState<{ measuredAt?: string; asked: Moment } | null>(null); // when the position on screen was first asked for
+  const acceptView = useCallback((next: ApproachGrant, asked: Moment) => {
     if (next.grant && suppressed.current === next.grant) {
       activeGrant.current = undefined;
       setGrant({ state: 'stopped' });
@@ -26,30 +35,37 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
     }
     activeGrant.current = next.grant; grantEnds.current = Date.parse(next.expiresAt ?? '');
     setGrant(next);
+    setSeen((old) => (old && old.measuredAt === next.measuredAt ? old : { measuredAt: next.measuredAt, asked }));
     if (!['current', 'stale', 'awaiting_position'].includes(next.state)) {
       watch.current?.remove();
       watch.current = null;
       setStreaming(false);
     }
   }, []);
+  /** An answer that shows no grant, or another one: the server has deleted the grant whose Stop got no answer. */
+  const settleStop = useCallback((next: ApproachGrant) => {
+    setStopPending((old) => (next.state === 'off' || (next.grant && next.grant !== old) ? null : old));
+  }, []);
   const refresh = useCallback(async () => {
     const n = ++seq.current;
-    const r = await approachAction(booking.id, 'read');
+    const asked = moment(), r = await approachAction(booking.id, 'read');
     if (!alive.current || n <= answered.current) return; answered.current = n; // a slow answer still counts, unless a newer one came
     if (r.ok) {
-      acceptView(r.data);
+      acceptView(r.data, asked);
+      settleStop(r.data);
       setError('');
     } else if (isTemporaryFailure(r) && activeGrant.current && grantEnds.current > Date.now()) setError('Could not refresh the approach. Trying again.'); // the grant still runs, and a position leaves the screen when it goes stale
     else {
-      acceptView({ state: 'off' });
+      acceptView({ state: 'off' }, asked);
       setError('Approach sharing is unavailable. Use the agreed meeting point.');
     }
-  }, [booking.id, acceptView]);
+  }, [booking.id, acceptView, settleStop]);
   useFocusEffect(
     useCallback(() => {
       alive.current = true;
       setGrant(null);
       setBusy(false);
+      setStopping(false);
       setStreaming(false);
       void refresh();
       const timer = setInterval(() => {
@@ -87,9 +103,9 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
     );
     return () => clearTimeout(timer);
   }, [grant?.validUntil, grant?.state]);
-  async function change(action: 'offer' | 'accept' | 'stop') {
-    if (busy) return;
-    const grantId = action === 'stop' ? (stopPending ?? grant?.grant) : grant?.grant;
+  async function change(action: 'offer' | 'accept' | 'stop', grantId = grant?.grant) {
+    if (action === 'stop' ? stopping : busy || stopping) return;
+    const setRunning = action === 'stop' ? setStopping : setBusy;
     if (action === 'stop' && grantId) {
       suppressed.current = grantId;
       activeGrant.current = undefined;
@@ -99,8 +115,9 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
       setGrant({ state: 'stopped' });
       setStopPending(grantId);
     }
-    setBusy(true);
+    setRunning(true);
     answered.current = ++seq.current;
+    const asked = moment();
     const until = Math.min(Date.now() + 300000, Date.parse(booking.startsAt!) + booking.durationH * 3600000);
     const r = await approachAction(booking.id, action, {
       grant: grantId ?? null,
@@ -113,16 +130,18 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
           }
         : {}),
     });
-    if (alive.current && AppState.currentState === 'active') {
-      if (r.ok) {
-        acceptView(r.data);
-        if (action === 'stop') setStopPending(null);
-      } else setError('The assignment or device changed. Refresh the booking.');
-      setBusy(false);
-    }
+    if (action === 'stop' && r.ok) setStopPending((old) => (old === grantId ? null : old));
+    if (!alive.current) return; // coming back to the screen makes the buttons usable again
+    setRunning(false); // also in the background: nothing else would make them usable on return
+    if (AppState.currentState !== 'active') return;
+    if (r.ok) {
+      acceptView(r.data, asked);
+      settleStop(r.data);
+    } else if (isTemporaryFailure(r)) setError(`Portava did not answer. ${action === 'stop' ? 'Sharing may still be on. ' : ''}Try again.`);
+    else setError('The assignment or device changed. Refresh the booking.');
   }
   async function stream() {
-    if (busy || !grant?.grant) return;
+    if (busy || stopping || !grant?.grant) return;
     const expected = grant.grant;
     setBusy(true);
     try {
@@ -142,7 +161,7 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
             return;
           sending.current = true;
           try {
-            const r = await approachAction(booking.id, 'publish', {
+            const asked = moment(), r = await approachAction(booking.id, 'publish', {
               grant: expected,
               latitude: fix.coords.latitude,
               longitude: fix.coords.longitude,
@@ -150,7 +169,7 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
               measuredAt: new Date(fix.timestamp).toISOString(),
             });
             if (alive.current && activeGrant.current === expected) {
-              if (r.ok) acceptView(r.data);
+              if (r.ok) acceptView(r.data, asked);
               else if (isTemporaryFailure(r)) setError('Your position could not be sent. Trying again.'); // the next fix is sent, or refused
               else {
                 watch.current?.remove();
@@ -180,6 +199,7 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
     grant?.state === 'current' &&
     grant.validUntil &&
     Date.parse(grant.validUntil) > now &&
+    (!seen || elapsedMs(seen.asked) < Date.parse(grant.validUntil) - Date.parse(grant.measuredAt ?? '')) && // whatever the phone's clock says
     grant.latitude != null &&
     grant.longitude != null;
   const receiver = booking.viewerIsTraveler === true;
@@ -195,12 +215,12 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
       )}
       {error !== '' && <Text>{error}</Text>}
       {!receiver && (!grant?.grant || grant.state === 'new_device') && (
-        <Button title="Offer location sharing" disabled={busy} onPress={() => void change('offer')} />
+        <Button title="Offer location sharing" disabled={busy || stopping} onPress={() => void change('offer')} />
       )}
       {receiver && grant?.state === 'offered' && (
         <Button
           title="View this Buddy’s approach on this device"
-          disabled={busy}
+          disabled={busy || stopping}
           onPress={() => void change('accept')}
         />
       )}
@@ -210,7 +230,7 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
         grant &&
         ['current', 'stale', 'awaiting_position'].includes(grant.state) &&
         !streaming && (
-          <Button title="Share while this screen is open" disabled={busy} onPress={() => void stream()} />
+          <Button title="Share while this screen is open" disabled={busy || stopping} onPress={() => void stream()} />
         )}
       {visible && (
         <>
@@ -230,12 +250,12 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
         <Text>Last update {new Date(grant.measuredAt).toLocaleTimeString()}. Use the meeting point.</Text>
       )}
       {stopPending && (
-        <Button title="Retry stopping the grant" disabled={busy} onPress={() => void change('stop')} />
+        <Button title="Retry stopping the grant" disabled={stopping} onPress={() => void change('stop', stopPending)} />
       )}
       {grant?.grant && (
         <Button
           title="Stop approach sharing"
-          disabled={busy}
+          disabled={stopping}
           onPress={() => {
             watch.current?.remove();
             watch.current = null;

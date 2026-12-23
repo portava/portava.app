@@ -21,6 +21,11 @@ import {
   type CrewSharePrecision, type GeoPoint, type CrewLocationRead,
 } from './layoverCrewLocationContract.ts';
 export * from './layoverCrewLocationContract.ts';
+import { answerWithin } from '../lib/answerWithin.ts';
+import { lackedToken, signedInAccount } from './missingToken.ts';
+
+/** Well under the card's minute between reads. Without a limit of our own, a request on Android can stay open for hours. */
+export const CREW_LOCATION_ANSWER_MS = 15_000;
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -28,42 +33,53 @@ function crewLocationUrl(sessionId: string, suffix = ''): string {
   return `${apiBase()}/api/airport/sessions/${encodeURIComponent(sessionId)}/crew/location${suffix}`;
 }
 
-async function authedFetch(url: string, opts: RequestInit = {}): Promise<Response> {
+/** `noAnswer`: a 401 that says nothing about the signed-in account (services/missingToken.ts). */
+async function authedFetch(url: string, opts: RequestInit): Promise<{ res: Response; noAnswer: boolean }> {
+  const account = signedInAccount();
   const token = await freshToken();
-  return fetch(url, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(opts.headers ?? {}),
-    },
-  });
+  if (opts.signal?.aborted) throw new Error('Nobody waits for this answer any more.'); // never send a late stop or share
+  const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+  const res = await fetch(url, { ...opts, headers });
+  return { res, noAnswer: lackedToken(res.status, headers, account) };
 }
 
-export async function getCrewLocation(sessionId: string): Promise<CrewLocationRead> {
-  let res: Response;
-  try {
-    res = await authedFetch(crewLocationUrl(sessionId));
-  } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Portava to load crew locations.' };
-  }
-  let json: unknown = null;
-  try { json = await res.json(); } catch { json = null; }
-  return parseCrewLocation(res.status, json);
+const UNREAD: CrewLocationRead = { ok: false, reason: 'unreachable', message: 'Could not reach Portava to load crew locations.' };
+
+export function getCrewLocation(sessionId: string): Promise<CrewLocationRead> {
+  return answerWithin(CREW_LOCATION_ANSWER_MS, async (signal) => {
+    let answer: Awaited<ReturnType<typeof authedFetch>>;
+    try {
+      answer = await authedFetch(crewLocationUrl(sessionId), { signal });
+    } catch {
+      return UNREAD;
+    }
+    if (answer.noAnswer) return { ...UNREAD, reason: 'unavailable' };
+    let json: unknown = null;
+    try { json = await answer.res.json(); } catch { json = null; }
+    return parseCrewLocation(answer.res.status, json);
+  }, UNREAD);
 }
 
 export type CrewLocationWrite = { ok: true } | { ok: false; reason: string; message: string };
 
-async function write(url: string, init: RequestInit): Promise<CrewLocationWrite> {
+/** The request may have arrived: only a new read can tell. */
+const UNCONFIRMED: CrewLocationWrite = { ok: false, reason: 'unreachable', message: 'Portava did not answer, so this may or may not have been saved. Please try again.' };
+
+function write(url: string, init: RequestInit): Promise<CrewLocationWrite> {
+  return answerWithin(CREW_LOCATION_ANSWER_MS, (signal) => sendWrite(url, { ...init, signal }), UNCONFIRMED);
+}
+
+async function sendWrite(url: string, init: RequestInit): Promise<CrewLocationWrite> {
   let res: Response;
   try {
-    res = await authedFetch(url, init);
+    ({ res } = await authedFetch(url, init));
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Portava. Nothing was changed — try again.' };
+    return UNCONFIRMED; // the connection can break after the request has arrived
   }
   let json: Record<string, unknown> | null = null;
   try { const j = await res.json(); json = isRecord(j) ? j : null; } catch { json = null; }
   if (res.ok && json?.ok === true) return { ok: true };
+  if (!json && (res.ok || res.status >= 500)) return UNCONFIRMED; // the answer broke off, or something in between gave up
   return {
     ok: false,
     reason: (json && (str(json, 'reason') ?? str(json, 'error'))) ?? 'refused',

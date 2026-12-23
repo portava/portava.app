@@ -56,18 +56,18 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
   }
 
   const check = useCallback(async (i: number, e: ReplanEntry, what: 'simulate' | 'impact') => {
-    const change = changeOf(e);
+    const change = changeOf(e), zone = plan?.ok ? plan.value.timezone : null;
     if (!change) return;
     const key = `${i}:${what}`;
     setChecks((c) => ({ ...c, [key]: '…' }));
     if (what === 'simulate') {
-      const r = await simulateChange(tripId, change);
-      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.feasibility === 'FEASIBLE' ? 'Feasible' : r.value.feasibility === 'INFEASIBLE' ? `Not feasible — ${r.value.conflicts} conflict${r.value.conflicts === 1 ? '' : 's'}` : "Can't tell"}. ${r.value.explanation.slice(0, 1).join('')}` : writeLine(r) }));
+      const r = await simulateChange(tripId, change, zone);
+      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.feasibility === 'FEASIBLE' ? 'Feasible' : r.value.feasibility === 'INFEASIBLE' ? `Not feasible — ${r.value.conflicts} conflict${r.value.conflicts === 1 ? '' : 's'}` : "Can't tell"}. ${r.value.explanation.slice(0, 1).join('')}${r.value.safety.map((line) => `\n${line}`).join('')}` : writeLine(r) }));
     } else {
-      const r = await previewChange(tripId, change);
-      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.summary}${r.value.bookingsAtRisk > 0 ? ` · ${r.value.bookingsAtRisk} booking${r.value.bookingsAtRisk === 1 ? '' : 's'} at risk` : ''} · decided by ${r.value.decisionRule}` : writeLine(r) }));
+      const r = await previewChange(tripId, change, zone);
+      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.summary}${r.value.bookingsAtRisk > 0 ? ` · ${r.value.bookingsAtRisk} booking${r.value.bookingsAtRisk === 1 ? '' : 's'} at risk` : ''} · decided by ${r.value.decisionRule}${r.value.safety.map((line) => `\n${line}`).join('')}` : writeLine(r) }));
     }
-  }, [tripId]);
+  }, [tripId, plan]);
 
   const propose = useCallback(async () => {
     if (busy || !plan?.ok) return;

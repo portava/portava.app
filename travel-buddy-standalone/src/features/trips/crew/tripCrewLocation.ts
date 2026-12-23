@@ -4,7 +4,7 @@
  * Typed fetch helpers for all trip crew location endpoints.
  * Pattern: same as safeReturn.ts / trips.ts — EXPO_PUBLIC_API_BASE_URL + supabase Bearer token.
  */
-import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { captureOwnerWhileAnonymous } from '../../../services/observedOwnerSnapshot.ts';
 import { freshToken as freshApiToken } from '../../../services/apiToken.ts';
 import { serviceFailure, thrownFailure } from '../../../services/serviceFailure.ts'; import { isDefiniteRefusal } from '../../../lib/refreshFailure.ts';
 
@@ -98,10 +98,10 @@ async function authHeaders(): Promise<Record<string, string>> {
 
 async function apiFetch<T>(
   path: string,
-  opts: RequestInit = {},
+  opts: RequestInit = {}, whileAnonymous = false,
 ): Promise<{ ok: true; data: T } | { ok: false; error: string; temporary?: boolean }> {
   try {
-    const owner = captureMessagingOwnerRequest();
+    const owner = captureMessagingOwnerRequest() ?? (whileAnonymous ? captureOwnerWhileAnonymous() : null);
     const changed = { ok: false as const, error: 'Check your signed-in account and try again.' };
     if (!owner) return changed;
     const headers = await authHeaders();
@@ -122,7 +122,7 @@ async function apiFetch<T>(
 // ── Crew map ──────────────────────────────────────────────────────────────────
 
 export async function getCrewMap(tripId: string, signal?: AbortSignal) {
-  const result = await apiFetch<CrewMapResponse>(`/api/trips/${tripId}/crew/map`, { signal });
+  const result = await apiFetch<CrewMapResponse>(`/api/trips/${tripId}/crew/map`, { signal }, true);
   if (!result.ok) return result;
   if (!Array.isArray(result.data?.members)) return { ok: false as const, error: 'Could not verify crew locations.' };
   // Older servers returned a pin for approximate shares. None of the current

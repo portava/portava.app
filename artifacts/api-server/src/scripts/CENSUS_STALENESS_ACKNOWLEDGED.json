@@ -3887,6 +3887,7 @@
       "review20261222BookingFinance": "Combined Finance coverage includes a hold after planning, dispute reversals, named refunds before and after payout with stale-screen and outstanding-claim checks, duplicate payouts and replacement payments. The confirmed-transfer, write-off and rollback scenarios exercise unnumbered SQL in isolation. The ten new test files include test-only adapters for the proposed schema, unnumbered proposals and their rollbacks. They run only on disposable databases and cannot change the deployed Trips verdict. The isolated capture fixture remains separate. Hosted verification is pending.",
       "review20261223Decisions": "Open-air places now require a current review if previously reviewed and are refused when unavailable. The old Telegraph GET only reads stored suggestions. Rehearsal changes await hosted coverage. No release verdict changes.",
       "census": "census-trips.md",
+      "review20261223CrewMap": "The crew map can retain its login identity through a temporary token renewal failure. The unanswered-map test checks that an old fix is never labelled current. No new location grant or writer is introduced.",
       "review20261223RefreshAndShare": "One transient background trip failure retries inside the existing deadline. The page shows a notice. Refusals still clear the view. Sharing changes preserve the trip payload and do not prove device delivery.",
       "review20261222WaitlistStart": "The proposed start guard and eventWaitlistSeatLock test run only inside a rolled-back CI transaction. They do not change the deployed seat guard or the measured Trips verdict.",
       "review20261222TripCapacityAndChat": "Trip capacity and chat recovery proposals exercise disposable databases only. Production claims remain unchanged.",
@@ -3979,6 +3980,7 @@
       "review20261222ReconfirmRollback": "Consolidated the proposed co-host rules in one trigger in a test fixture. The new meeting-move and recovery tests exercise expiry, repeated changes, concurrency, refusal of rollback over an amended function and reinstallation. These cover isolated tests only. Paired recovery and payment capture are separate.",
       "review20261222Crew": "Reviewed TR109, TR110, TR165 and TR383. The owner controls and tests cover saved visibility, refused stops, session replacement and removal of expired crew cards. They do not prove precise-location consent, trip-map pin expiry or trip closeout. Keep the historical grades and totals unchanged pending full remeasurement and native verification.",
       "files": [
+        "travel-buddy-standalone/src/features/trips/crew/__tests__/CrewMapSection.unanswered.component.test.tsx",
         "artifacts/api-server/src/test/db/fixtures/postcardShellDraftProposal.sql",
         "artifacts/api-server/src/test/db/fixtures/postcardShellDraftResumeProposal.sql",
         "artifacts/api-server/src/test/db/fixtures/postcardShellDraftRollbackProposal.sql",
@@ -4959,6 +4961,7 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "travel-buddy-standalone/src/features/trips/crew/__tests__/CrewMapSection.unanswered.component.test.tsx": "438f8b632616eca23272f89f7f1660d6a29793cd",
         "artifacts/api-server/src/test/db/fixtures/postcardShellDraftProposal.sql": "1ca32b5abd24d7eb0ccda346075debab91f0cdce",
         "artifacts/api-server/src/test/db/fixtures/postcardShellDraftResumeProposal.sql": "60af5261297e4a71ccbf828a0637b105e7f8d483",
         "artifacts/api-server/src/test/db/fixtures/postcardShellDraftRollbackProposal.sql": "6fd8b7e4151218b36da5762dcb420059feaf72ce",
@@ -4996,7 +4999,7 @@
         "travel-buddy-standalone/src/features/trips/map/__tests__/tripMapSources.test.ts": "cc945f53650f601a9f33cf17dcee965c6cb6d7cf",
         "travel-buddy-standalone/src/features/trips/map/tripMapSources.ts": "6f417df362e41db25e48c2ce42ec841a5cf975ff",
         "travel-buddy-standalone/src/features/trips/crew/__tests__/CrewMapSection.ownShare.component.test.tsx": "ae60179636b0204adf0b0e22d6af391fca066d3a",
-        "travel-buddy-standalone/src/features/trips/crew/tripCrewLocation.ts": "af4b4af0d60353947e3eb9a405231450aa1d9270",
+        "travel-buddy-standalone/src/features/trips/crew/tripCrewLocation.ts": "77e4975b7bade2ebfefe2ad6e265dff4250febd3",
         "travel-buddy-standalone/src/features/trips/crew/useCrewSharing.ts": "a85308a63f0934a14e491416be305d8990291657",
         "artifacts/api-server/src/test/db/fixtures/bookingRecoveryRollbackProposal.sql": "487c0e0c5448ddc366b8be674c916528c7469839",
         "artifacts/api-server/src/test/db/bookingRecoveryRollbackProposal.db.test.ts": "df27e51e906248ec477408eede7f1c1c31c8d579",

@@ -8,7 +8,7 @@
 import { bookingFailureCode } from './rentABuddyBookingErrors.ts';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { freshToken } from './adminApi.ts';
-import { cityCoordSpread } from '../lib/cityCoords.ts';
+import { cityCoordSpread } from '../lib/cityCoords.ts'; import { answerWithin } from '../lib/answerWithin.ts'; import { lackedToken, signedInAccount } from './missingToken.ts';
 import type { BuddyCancelledPayment, BuddyMoneyBack } from '../lib/buddyCancelledPayment.ts';
 
 // Booking-refusal classification + copy. Defined in their own import-free module
@@ -292,6 +292,9 @@ async function authHeaders(): Promise<Record<string, string>> {
 
 type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; transportFailed?:boolean; httpStatus?:number; /** The server's `gate` field: which gate refused (see rentABuddyGates.ts). */ gate?: string; /** Safety exit only: is the person's own report stored? */ reportStored?: boolean };
 
+/** For the panels that ask every few seconds: a request may stay open without an answer, and Stop must not wait for it. */
+const ANSWER_LIMIT_MS = 10_000, NO_ANSWER = {ok:false as const,error:'network_error',transportFailed:true};
+
 async function apiFetch<T>(
   path: string,
   opts: RequestInit = {},
@@ -300,7 +303,9 @@ async function apiFetch<T>(
   try {
     const safety = opts.method === 'POST' && /^\/api\/rent-a-buddy\/bookings\/[^/]+\/safety\/(feel-unsafe|end-early|emergency-phrase)$/.test(path);
     const owner = safety ? captureMessagingOwnerRequest() : null;
+    const account = signedInAccount();
     const headers = await authHeaders();
+    if (opts.signal?.aborted) return NO_ANSWER;
     const url = `${apiBase()}${path}`;
     if (owner && !owner.isCurrent()) return {ok:false, error:'unauthenticated'};
     // Only the sign-in gate can confirm that no action ran. Never repeat a lost
@@ -314,11 +319,12 @@ async function apiFetch<T>(
           body.reason === 'sign_in_unchecked' && body.retryable === true) {
         await new Promise(resolve => setTimeout(resolve, 500));
         if (!owner.isCurrent()) return {ok:false, error:'unauthenticated'};
+        if (opts.signal?.aborted) return NO_ANSWER;
         res = await send();
         if (res.ok) return {ok:true, data:await res.json() as T};
         body = await res.json().catch(() => ({}));
       }
-      return { ok: false, ...(includeTransportStatus?{httpStatus:res.status}:{}), error: bookingFailureCode(body, res.status), ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}), ...(typeof (body as any)?.reportStored === 'boolean' ? { reportStored: (body as any).reportStored as boolean } : {}) };
+      return { ok: false, ...(includeTransportStatus?(lackedToken(res.status, headers, account) ? {transportFailed:true} : {httpStatus:res.status}):{}), error: bookingFailureCode(body, res.status), ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}), ...(typeof (body as any)?.reportStored === 'boolean' ? { reportStored: (body as any).reportStored as boolean } : {}) };
     }
     try { return { ok: true, data: await res.json() as T }; }
     catch { return { ok: false, error: 'network_error', ...(includeTransportStatus?{transportFailed:true}:{}) }; } // accepted, but the reply was cut short
@@ -893,7 +899,7 @@ export function setCashRescueWait(id:string,generation:number,revision:number,mi
   return apiFetch<{ok:true}>('/api/rent-a-buddy/bookings/'+id+'/late-rescue',{method:'POST',body:JSON.stringify({action:'wait',generation,revision,minutes})});
 }
 export function getLateRescue(id: string) {
-  return apiFetch<LateRescue>(`/api/rent-a-buddy/bookings/${id}/late-rescue`, {}, true);
+  return answerWithin(ANSWER_LIMIT_MS, signal => apiFetch<LateRescue>(`/api/rent-a-buddy/bookings/${id}/late-rescue`, {signal}, true), NO_ANSWER);
 }
 export function changeLateRescue(
   id: string,
@@ -913,10 +919,10 @@ export function changeLateRescue(
   });
 }
 
-async function rabDeviceRequest<T>(path:string,body:unknown,includeTransportStatus=false):Promise<ApiResult<T>> {
+async function rabDeviceRequest<T>(path:string,body:unknown,includeTransportStatus=false,signal?:AbortSignal):Promise<ApiResult<T>> {
   try {
     const {rabDeviceHeaders}=await import('./rabDevice.ts');
-    return await apiFetch<T>(path,{method:'POST',headers:await rabDeviceHeaders(),body:JSON.stringify(body)},includeTransportStatus);
+    return await apiFetch<T>(path,{method:'POST',headers:await rabDeviceHeaders(),body:JSON.stringify(body),signal},includeTransportStatus);
   } catch {return {ok:false,error:'registered_device_required'};}
 }
 export function verifyRescueMeetup(id:string,generation:number,revision:number,seconds:number,totalMinor:number,code:string|null,prepare=false){
@@ -929,7 +935,7 @@ export interface ApproachGrant {
 }
 export function approachAction(id:string,action:'offer'|'accept'|'publish'|'read'|'stop',data:Record<string,unknown>={}){
   const path=`/api/rent-a-buddy/bookings/${id}/approach`;
-  return action==='stop'?apiFetch<ApproachGrant>(path,{method:'POST',body:JSON.stringify({action,data})}):rabDeviceRequest<ApproachGrant>(path,{action,data},true);
+  return answerWithin(ANSWER_LIMIT_MS, signal => action==='stop'?apiFetch<ApproachGrant>(path,{method:'POST',body:JSON.stringify({action,data}),signal},true):rabDeviceRequest<ApproachGrant>(path,{action,data},true,signal), NO_ANSWER);
 }
 export function getRecoveryOptions(offerId:string) {
   return apiFetch<RecoveryOptions>(`/api/rent-a-buddy/bookings/${offerId}/recovery`);

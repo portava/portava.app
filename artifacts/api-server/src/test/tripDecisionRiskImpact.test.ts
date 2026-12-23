@@ -139,4 +139,14 @@ describe("§9.4 previewImpact and §15.3 booking side effects", () => {
     const m = previewImpact({ kind: "move_plan", targetId: "walk", startsAt: T("20:00"), endsAt: T("21:00"), proposedBy: "me" }, state(), NOW);
     assert.ok(m.commitmentConflicts.some((c) => c.kind === "PLAN_OVERLAP" && c.planIds.includes("dinner")));
   });
+  it("late at night is judged on the trip's clock, not in UTC; without a usable zone nothing is said", () => {
+    const late = (startsAt: string, timezone?: string | null) => previewImpact({ kind: "move_plan", targetId: "walk", startsAt, proposedBy: "me" }, { ...state(), timezone }, NOW)
+      .safetyImplications.some((line) => /late at night/.test(line));
+    assert.equal(late(T("01:00"), "Asia/Tokyo"), false, "10:00 in Tokyo");
+    assert.equal(late(T("14:00"), "Asia/Tokyo"), true, "23:00 in Tokyo");
+    assert.equal(late(T("23:00"), "America/New_York"), false, "19:00 in New York");
+    assert.equal(late(T("04:00"), "America/New_York"), true, "midnight in New York");
+    assert.deepEqual(["12:59", "13:00", "19:59", "20:00"].map((at) => late(T(at), "Asia/Tokyo")), [false, true, true, false], "22:00 to 04:59");
+    for (const unknown of [undefined, null, "", "Mars/Base"]) for (const at of ["01:00", "14:00", "23:00"]) assert.equal(late(T(at), unknown), false, `${unknown} ${at}`);
+  });
 });

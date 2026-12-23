@@ -17,7 +17,7 @@
  * whatever the reservation carries, and "unknown" is returned as null with
  * the reason, never as zero.
  */
-import { detectPlanOverlaps, type TemporalConflict } from "../invariants/TripFreedomEngine.js";
+import { detectPlanOverlaps, type TemporalConflict } from "../invariants/TripFreedomEngine.js"; import { isValidTimezone, localHour } from "../../../services/airport/AirportTime.js";
 
 export const CHANGE_KINDS = ["move_plan", "cancel_plan", "remove_plan", "add_plan", "move_commitment"] as const;
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
@@ -65,7 +65,7 @@ export interface ImpactState {
   commitments: StateCommitment[];
   /** Whose Safe Return is active, as far as the reader may know. */
   safeReturnActiveFor: string[]; safeReturnKnownOnlyTo?: string[]; // of these, the reader's own that is not shared with the crew
-  crewIds: string[];
+  crewIds: string[]; timezone?: string | null; // the trip's zone; without one, nothing is said about the hour of a slot
 }
 
 export interface BookingAtRisk {
@@ -199,7 +199,7 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
 
   const safety: string[] = [];
   for (const id of affectedParticipants) if (state.safeReturnActiveFor.includes(id)) safety.push(`${id} has an active Safe Return session; a changed return time must reach it`);
-  if (change.kind === "move_plan" && change.startsAt && /T(2[2-3]|0[0-4]):/.test(change.startsAt)) safety.push("the new slot is late at night; return logistics change");
+  if (change.kind === "move_plan" && isLateAtNight(change.startsAt, state.timezone)) safety.push("the new slot is late at night; return logistics change");
 
   const affectsOthers = affectedParticipants.some((id) => id !== change.proposedBy);
   const sharedMutation = (target?.planScope ?? "ALL_CREW").toUpperCase() !== "SOLO" && affectsOthers;
@@ -220,4 +220,12 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
     change, changesConfirmedPlan, affectedReservations, affectedTransport, affectedParticipants, commitmentConflicts: conflicts,
     cancellationCosts, safetyImplications: safety, bookingSideEffects: sideEffects, governance, summary: summaryOf(safety.length), crewSummary: summaryOf(safety.length - onlyReader),
   };
+}
+
+/** 22:00 to 04:59 on the trip's clock. A slot is written in UTC, so its text does not show the local hour. */
+function isLateAtNight(startsAt: string | null | undefined, timezone: string | null | undefined): boolean {
+  const at = ms(startsAt);
+  if (at === null || !timezone || !isValidTimezone(timezone)) return false;
+  const hour = localHour(timezone, new Date(at));
+  return hour >= 22 || hour <= 4;
 }

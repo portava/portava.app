@@ -2,7 +2,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken } from './apiToken.ts';
 import { viewerKeyForToken } from './discoveryViewerScope.ts';
-import { captureObservedOwnerSnapshot, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
+import { captureObservedOwnerSnapshot, noteObservedLoginChange, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
 export type { MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
 
 interface OwnerIdentity {
@@ -71,7 +71,7 @@ export function initializeMessagingOwnerObserver(): void {
       const identity = event === 'SIGNED_OUT' ? null : sessionIdentity(session);
       if (event === 'SIGNED_OUT' || observer.identity?.ownerId !== identity?.ownerId
         || observer.identity?.sessionId !== identity?.sessionId) observer.revision += 1;
-      observer.identity = identity;
+      const before = observer.identity?.ownerId; observer.identity = identity; if (before !== identity?.ownerId) noteObservedLoginChange();
     });
     observer.unsubscribe = () => data.subscription.unsubscribe();
   } catch {

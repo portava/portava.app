@@ -41,12 +41,12 @@ import {
   setCrewPreciseControl,
   shareCrewLocation,
   shareExpiryFor,
-  stopCrewLocation,
+  stopCrewLocation, type CrewLocationWrite,
   type CrewLocationRead,
   type CrewSharePrecision,
   type GeoPoint,
 } from '../../services/layoverCrewLocation.ts';
-import { SCOPED_LOCATION_DEFAULT_MINUTES, SCOPED_LOCATION_MINUTES } from '../../features/telegraph/composer/TypedComposePrompt.tsx'; import { KEEP_LAST_POSITIONS_MS } from '../../lib/refreshFailure.ts';
+import { SCOPED_LOCATION_DEFAULT_MINUTES, SCOPED_LOCATION_MINUTES } from '../../features/telegraph/composer/TypedComposePrompt.tsx'; import { KEEP_LAST_POSITIONS_MS } from '../../lib/refreshFailure.ts'; import { elapsedMs, moment, type Moment } from '../../lib/liveShareTime.ts'; import { useAccountKey } from '../../hooks/useAccountKey.ts';
 
 interface Props {
   sessionId: string;
@@ -70,7 +70,7 @@ function durationLabel(minutes: number): string {
 
 const WITHHELD_TEXT = 'Some crewmates’ locations could not be checked just now, so none are shown.';
 
-export function LayoverCrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead }: Props) {
+function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead }: Props) {
   const [read, setRead] = useState<CrewLocationRead | null>(null);
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState('');
@@ -79,10 +79,10 @@ export function LayoverCrewLocationCard({ sessionId, timezone, refreshKey = 0, o
   const [picks, setPicks] = useState<Pick[]>([]);
   const [picked, setPicked] = useState<Pick | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null); const [crewKnown, setCrewKnown] = useState(false); // the last ANSWERED read said: feature on, and this traveller is in a crew
+  const [notice, setNotice] = useState<string | null>(null); /* when my own share ends, if one runs or may run: its Stop outlives the rest of the answer */ const [ownEnd, setOwnEnd] = useState<string | null>(null); const [crewKnown, setCrewKnown] = useState(false); // the last ANSWERED read said: feature on, and this traveller is in a crew
 
   // Newest read wins, as in LayoverCrewSection.
-  const ticket = useRef(0); const last = useRef<{ sessionId: string; at: number } | null>(null); const [stale, setStale] = useState(false); // the newest answer: for which layover, and when; `stale`: it is still shown after a read that got none
+  const ticket = useRef(0); const last = useRef<LastAnswer | null>(null); const [stale, setStale] = useState(false); // `stale`: the last answer is still shown after a read that got none
   // Invalidate an outstanding read and any refresh requested by a late mutation.
   const activeSession = useRef<string | null>(null);
   useEffect(() => {
@@ -94,17 +94,17 @@ export function LayoverCrewLocationCard({ sessionId, timezone, refreshKey = 0, o
   }, [sessionId]);
   // Held in a ref so an inline `onRead` cannot turn every parent render into a re-read.
   const onReadRef = useRef(onRead);
-  onReadRef.current = onRead;
+  onReadRef.current = onRead; const forget = useCallback(() => { const gone = { ok: false, reason: 'unavailable', message: '' } as const; last.current = null; setStale(false); setRead(gone); onReadRef.current?.(gone); }, []);
   const refresh = useCallback(async () => {
-    if (activeSession.current !== sessionId) return;
-    const mine = ++ticket.current;
+    if (activeSession.current !== sessionId) return; if (last.current?.crew && elapsedMs(last.current.at) >= KEEP_LAST_POSITIONS_MS) forget(); // e.g. the phone slept: a timer stands still then
+    const mine = ++ticket.current, asked = moment();
     const r = withoutEndedShares(await getCrewLocation(sessionId), Date.now());
-    if (mine !== ticket.current) return; if (!r.ok && r.reason !== 'refused' && last.current?.sessionId === sessionId && Date.now() - last.current.at < KEEP_LAST_POSITIONS_MS) { setStale(true); return; } last.current = r.ok ? { sessionId, at: Date.now() } : null; setStale(false);
-    setRead(r); if (r.ok) setCrewKnown(r.available && r.inCrew); // a failed read keeps what the server last said
+    if (mine !== ticket.current) return; if (!r.ok && r.reason !== 'refused' && last.current?.sessionId === sessionId && !last.current.changed && elapsedMs(last.current.at) < KEEP_LAST_POSITIONS_MS) { setStale(true); return; } last.current = r.ok ? { sessionId, at: asked, crew: r.available && r.inCrew } : null; setStale(false);
+    setRead(r); if (r.ok) { setCrewKnown(r.available && r.inCrew); setOwnEnd(r.available && r.inCrew ? r.mine?.endsAt ?? null : null); } // a failed read keeps what the server last said
     onReadRef.current?.(r); void cacheCrewProximity(sessionId, r); /* census L154 (LAYOVER 165, lane B2-CREW): label + bucket + end only; a failed read writes nothing */
-  }, [sessionId]);
+  }, [sessionId, forget]);
   useEffect(() => { void refresh(); }, [refresh, refreshKey]);
-  useCrewShareUpkeep(read, setRead, onReadRef, refresh); // shares end on screen when they end; a stop made elsewhere is learned by rereading
+  useAgeLimit(read, last, forget); useCrewShareUpkeep(read, setRead, onReadRef, refresh); // shares end on screen when they end; a stop made elsewhere is learned by rereading
 
   const openSheet = useCallback(async () => {
     setOpen(true);
@@ -122,21 +122,21 @@ export function LayoverCrewLocationCard({ sessionId, timezone, refreshKey = 0, o
 
   const reset = () => { setOpen(false); setLabel(''); setPrecision('area'); setMinutes(SCOPED_LOCATION_DEFAULT_MINUTES); setPicked(null); };
 
-  const run = useCallback(async (key: string, act: () => Promise<{ ok: true } | { ok: false; message: string }>, after?: () => void) => {
+  const run = useCallback(async (key: string, act: () => Promise<CrewLocationWrite>, after?: () => void) => {
     setBusy(key);
     setNotice(null);
     const out = await act();
-    setBusy(null);
-    if (!out.ok) { setNotice(out.message); return; }
-    after?.(); last.current = null; // it changed something: what was read before is out of date
+    setBusy((now) => (now === key ? null : now)); // Stop may have been pressed meanwhile
+    if (!out.ok) { setNotice(out.message); if (out.reason === 'unreachable') void refresh(); return; } // it may have been saved: only a new read can tell
+    after?.(); if (last.current) last.current.changed = true; // what was read before is out of date
     await refresh();
-  }, [refresh]);
+  }, [refresh]); const stop = () => { void run('stop', () => stopCrewLocation(sessionId), () => { setOwnEnd(null); setRead((now) => (now?.ok && now.available && now.inCrew ? { ...now, mine: null } : now)); }); }, mayShare = ownEnd !== null && Date.parse(ownEnd) > Date.now();
 
   if (read === null) return null;
-  if (!read.ok) { if (!crewKnown) return <LayoverCrewProximityOffline sessionId={sessionId} timezone={timezone} onlyLiveShares />; // a failed read is not the server saying the feature is on or that this traveller is in a crew: draw nothing, as for feature off; once it has said so, the quiet line below
+  if (!read.ok) { if (read.reason === 'refused' && !crewKnown) return null; if (!crewKnown) return <LayoverCrewProximityOffline sessionId={sessionId} timezone={timezone} onlyLiveShares />; // a failed read is not the server saying the feature is on or that this traveller is in a crew: draw nothing, as for feature off; once it has said so, the quiet line below
     return (
       <View style={styles.block}>
-        <Text style={styles.note} testID="layover-crew-location-unavailable">Crew locations are unavailable right now.</Text><LayoverCrewProximityOffline sessionId={sessionId} timezone={timezone} />
+        <Text style={styles.note} testID="layover-crew-location-unavailable">Crew locations are unavailable right now.</Text>{mayShare ? <UnconfirmedShare busy={busy === 'stop'} onStop={stop} notice={notice} /> : null}{read.reason === 'refused' ? null : <LayoverCrewProximityOffline sessionId={sessionId} timezone={timezone} />}
       </View>
     );
   }
@@ -151,12 +151,12 @@ export function LayoverCrewLocationCard({ sessionId, timezone, refreshKey = 0, o
   const send = () => {
     const text = label.trim();
     if (!text) { setNotice('Say where you are first.'); return; }
-    void run('share', () => shareCrewLocation(sessionId, {
-      label: text,
-      precision,
-      expiresAt: shareExpiryFor(minutes, Date.now(), maxShareMinutes),
-      point: picked?.point ?? null,
-    }), reset);
+    const expiresAt = shareExpiryFor(minutes, Date.now(), maxShareMinutes);
+    void run('share', async () => {
+      const out = await shareCrewLocation(sessionId, { label: text, precision, expiresAt, point: picked?.point ?? null });
+      if (out.ok || out.reason === 'unreachable') setOwnEnd(expiresAt);
+      return out;
+    }, reset);
   };
 
   return (
@@ -188,18 +188,9 @@ export function LayoverCrewLocationCard({ sessionId, timezone, refreshKey = 0, o
           <Text style={styles.body}>
             You are sharing: {read.mine.label} · {PRECISION_TEXT[read.mine.precision]} · until {fmtClock(read.mine.endsAt, timezone)}
           </Text>
-          <Pressable
-            testID="layover-crew-location-stop"
-            accessibilityRole="button"
-            accessibilityLabel="Stop sharing my location with the crew"
-            disabled={busy !== null}
-            onPress={() => { void run('stop', () => stopCrewLocation(sessionId)); }}
-            style={styles.secondaryBtn}
-          >
-            {busy === 'stop' ? <ActivityIndicator size="small" color={color.deep} /> : <Text style={styles.secondaryText}>Stop sharing</Text>}
-          </Pressable>
+          <StopSharing busy={busy === 'stop'} onStop={stop} />
         </View>
-      ) : !open ? (
+      ) : mayShare ? <UnconfirmedShare busy={busy === 'stop'} onStop={stop} notice={null} /> : !open ? (
         <Pressable
           testID="layover-crew-location-share-open"
           accessibilityRole="button"
@@ -430,4 +421,51 @@ function useCrewShareUpkeep(
     });
     return () => { clearInterval(timer); sub.remove(); };
   }, [watching, refresh]);
+}
+
+/** Mounted anew for another account and after signing out: nobody's position stays, here or on the map. */
+export function LayoverCrewLocationCard(props: Props) {
+  return <CrewLocationCard key={useAccountKey() ?? 'none'} {...props} />;
+}
+
+/** The newest answer: for which layover, when it was asked for, whether it shows a crew, and whether this traveller changed something since. */
+interface LastAnswer { sessionId: string; at: Moment; crew: boolean; changed?: boolean }
+
+/**
+ * Positions leave the card and the map when the last answer is too old. No read has to end for that: one can wait for
+ * minutes without an answer.
+ */
+function useAgeLimit(read: CrewLocationRead | null, last: React.RefObject<LastAnswer | null>, forget: () => void) {
+  useEffect(() => {
+    if (!read?.ok || !read.available || !read.inCrew || !last.current) return;
+    const timer = setTimeout(forget, Math.max(0, KEEP_LAST_POSITIONS_MS - elapsedMs(last.current.at)));
+    return () => clearTimeout(timer);
+  }, [read, last, forget]);
+}
+
+/** Usable whatever else is on its way; it waits only for its own answer, and that wait has a limit. */
+function StopSharing({ busy, onStop }: { busy: boolean; onStop: () => void }) {
+  return (
+    <Pressable
+      testID="layover-crew-location-stop"
+      accessibilityRole="button"
+      accessibilityLabel="Stop sharing my location with the crew"
+      disabled={busy}
+      onPress={onStop}
+      style={styles.secondaryBtn}
+    >
+      {busy ? <ActivityIndicator size="small" color={color.deep} /> : <Text style={styles.secondaryText}>Stop sharing</Text>}
+    </Pressable>
+  );
+}
+
+/** My own share, when no answer says whether it still runs. */
+function UnconfirmedShare({ notice, ...stop }: { busy: boolean; onStop: () => void; notice: string | null }) {
+  return (
+    <View style={styles.mine} testID="layover-crew-location-may-share">
+      <Text style={styles.body}>You may still be sharing your location with the crew.</Text>
+      <StopSharing {...stop} />
+      {notice ? <Text style={styles.notice} testID="layover-crew-location-notice">{notice}</Text> : null}
+    </View>
+  );
 }

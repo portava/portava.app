@@ -390,3 +390,18 @@ describe("a Safe Return only the caller knows of never reaches what the crew rea
     assert.equal(made.proposal.status, "pending");
   });
 });
+
+describe("§9.4 the hour of a new slot", () => {
+  it("a late slot is judged in the trip's zone by both routes and by Compass; a trip without one gets no such line", async () => {
+    const said = async (timezone: string | null, startsAt: string) => {
+      const t = fixture(); t.trips![0]!.timezone = timezone; const c = install(t);
+      const change = { kind: "move_plan", targetId: "walk", startsAt, endsAt: null };
+      const lines = [(await post("proposals/preview", { change })).body.preview.safetyImplications, (await post("simulate", { change })).body.simulation.impact.safetyImplications,
+        ((await toolSimulatePlan(c as any, OWNER_ID, { tripId: TRIP_ID, ...change })) as any).simulation.impact.safetyImplications];
+      return lines.map((l: string[]) => l.some((x) => /late at night/.test(x)));
+    };
+    assert.deepEqual(await said("Asia/Tokyo", T("01:00")), [false, false, false], "10:00 in Tokyo");
+    assert.deepEqual(await said("Asia/Tokyo", T("14:00")), [true, true, true], "23:00 in Tokyo");
+    assert.deepEqual(await said(null, T("01:00")), [false, false, false]);
+  });
+});

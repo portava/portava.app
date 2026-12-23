@@ -13,6 +13,7 @@ import { TripFreeTimeCard } from '../TripFreeTimeCard.tsx';
 import { TripReplanCard } from '../TripReplanCard.tsx';
 import { changeOf, tripClock, tripZoneNote } from '../tripFreeTime.ts';
 import { _setLiveTestToken } from '../../../live/liveApi.ts';
+import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../../services/discoveryViewerScope.ts';
 
 process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
 process.env.EXPO_PUBLIC_SUPABASE_URL = 'http://sb.test';
@@ -162,6 +163,80 @@ describe('TRIP-F21 TripReplanCard', () => {
     fireEvent.press(getByTestId('trip-replan-propose'));
     await waitFor(() => expect(getByTestId('trip-replan-sent').props.children).toBe('1 proposal sent to the crew.'));
     expect(calls.filter((c) => c.path.endsWith('/replan'))[1].body).toEqual({ createProposals: true,day:'2026-09-29',reviewToken:'current' });
+  });
+
+  it('CB100: the reader learns in words that their own Safe Return is touched, on their screen only', async () => {
+    const ME = '33333333-3333-4333-8333-333333333333', MATE = '44444444-4444-4444-8444-444444444444';
+    const running = (id: string) => `${id} has an active Safe Return session; a changed return time must reach it`;
+    let safetyImplications = [running(ME)];
+    serve((m, p) => {
+      if (m === 'GET' && p.endsWith('/pulse')) return PULSE;
+      if (m === 'POST' && p.endsWith('/replan')) return REPLAN([{ entryIndex: 1, proposalId: 'prop-1', duplicate: false, reason: null }]);
+      if (m === 'POST' && p.endsWith('/simulate')) return { status: 200, body: { simulation: { feasibility: 'FEASIBLE', conflicts: [], impact: { summary: 'x', safetyImplications }, explanation: ['fits'] } } };
+      if (m === 'POST' && p.endsWith('/proposals/preview')) return { status: 200, body: { preview: { summary: 'move plan; 2 safety implication(s)', safetyImplications, governance: { suggestedDecisionRule: 'majority' } } } };
+      return undefined;
+    });
+    setDiscoveryViewerFromSession(ME);
+    _setLiveTestToken(async () => `e30.${btoa(JSON.stringify({ sub: ME }))}.x`);
+    try {
+      const { findByTestId, getByTestId, queryByText } = await render(<TripReplanCard tripId={TRIP} />);
+      const told = async (what: 'simulate' | 'impact', at: string) => {
+        await fireEvent.press(getByTestId(`trip-replan-entry-1-${what}`));
+        await waitFor(() => expect(getByTestId(at).props.children).not.toBe('…'));
+        return String(getByTestId(at).props.children);
+      };
+      fireEvent.press(await findByTestId('trip-replan'));
+      await findByTestId('trip-replan-diff');
+      for (const text of [await told('impact', 'trip-replan-entry-1-impact-result'), await told('simulate', 'trip-replan-entry-1-simulation')]) {
+        expect(text).toContain('Your Safe Return is still open. Open it to check it against this change, or to confirm that you are safe.');
+        expect(text).not.toMatch(/running/); // the server sends the same line after the time ran out
+        expect(text).not.toContain(ME);
+      }
+      await fireEvent.press(getByTestId('trip-replan-propose'));
+      await waitFor(() => expect(getByTestId('trip-replan-sent')).toBeTruthy());
+      expect(JSON.stringify(calls.map((c) => c.body))).not.toMatch(/safe|return/i);
+
+      safetyImplications = [running(MATE)];
+      const other = await told('impact', 'trip-replan-entry-1-impact-result');
+      expect(other).toContain('Somebody on this plan has an open Safe Return. Tell them about the change.');
+      expect(other).not.toMatch(/running|help|ran out|missed/i);
+      expect(other).not.toContain(MATE);
+      safetyImplications = [];
+      expect(await told('impact', 'trip-replan-entry-1-impact-result')).not.toMatch(/Safe Return|late at night/);
+      expect(queryByText(/Safe Return/)).toBeTruthy(); // the simulation made before still says it
+    } finally { _resetDiscoveryViewerScopeForTests(); }
+  });
+
+  it.each([
+    ['10:00 in Tokyo, late in UTC', 'Asia/Tokyo', '2026-09-29T01:00:00.000Z', false],
+    ['23:00 in Tokyo, afternoon in UTC', 'Asia/Tokyo', '2026-09-29T14:00:00.000Z', true],
+    ['a trip without a zone', null, '2026-09-29T01:00:00.000Z', false],
+    ['a trip without a zone, sent as UTC', 'UTC', '2026-09-29T01:00:00.000Z', false],
+    ['a zone the phone does not know', 'Mars/Base', '2026-09-29T01:00:00.000Z', false],
+  ])('the hour of a move is judged on the trip\'s clock in the app, whatever an old server says: %s', async (_what, timezone, startsAt, late) => {
+    const move = { ...ENTRY, to: { startsAt, endsAt: null } };
+    for (const serverSaysLate of [true, false]) {
+      const safetyImplications = serverSaysLate ? ['the new slot is late at night; return logistics change'] : [];
+      const summary = `move plan; no commitment conflict${serverSaysLate ? '; 1 safety implication(s)' : ''}`;
+      serve((m, p) => {
+        if (m === 'GET' && p.endsWith('/pulse')) return PULSE;
+        if (m === 'POST' && p.endsWith('/replan')) { const r = REPLAN(); return { ...r, body: { ...r.body, ...(timezone ? { timezone } : {}), diff: { ...r.body.diff, entries: [move] } } }; }
+        if (m === 'POST' && p.endsWith('/simulate')) return { status: 200, body: { simulation: { feasibility: 'FEASIBLE', conflicts: [], impact: { summary, safetyImplications }, explanation: [summary] } } };
+        if (m === 'POST' && p.endsWith('/proposals/preview')) return { status: 200, body: { preview: { summary, safetyImplications, governance: {} } } };
+        return undefined;
+      });
+      const { findByTestId, getByTestId, unmount } = await render(<TripReplanCard tripId={TRIP} />);
+      await fireEvent.press(await findByTestId('trip-replan'));
+      await findByTestId('trip-replan-diff');
+      for (const [what, at] of [['simulate', 'simulation'], ['impact', 'impact-result']]) {
+        await fireEvent.press(getByTestId(`trip-replan-entry-0-${what}`));
+        await waitFor(() => expect(getByTestId(`trip-replan-entry-0-${at}`).props.children).not.toBe('…'));
+        const text = String(getByTestId(`trip-replan-entry-0-${at}`).props.children);
+        expect(text.includes('The new time is late at night. Check how everybody gets back.')).toBe(late);
+        if (!late) expect(text).not.toMatch(/safety implication/);
+      }
+      await unmount();
+    }
   });
 
   it('proposals the server skipped (kernel off) are said to be skipped, not sent', async () => {
