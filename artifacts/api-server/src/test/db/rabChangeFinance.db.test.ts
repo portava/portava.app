@@ -636,6 +636,27 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.deepEqual([(await records(b)).map((x) => x["covered"]), await refunds(b)], [[null], []]);
   }
 
+  it("the refund of a lower price failed and Finance closed it without a payment. A confirmed transfer for another failed refund of that payment does not count for the lower price", async () => {
+    const b = await paid("other_transfer");
+    await opened(b, 3000);
+    await done(b);
+    const failed = async (key: string) => {
+      const [r] = await w.all<Json>(`SELECT id, refund_ref, amount_minor::int AS minor FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1 AND reason ${key} 'price_reduced'`, [b.payment]);
+      sim.control.settleRefund(r!["refund_ref"], "failed");
+      await f.deliver(deps);
+      return r!;
+    };
+    const lower = await failed("="), closed = async (r: Json, outside: number) => assert.equal((await w.one<Json>("SELECT public.rab_close_failed_refund($1,$2,$3,$4,$5)", [fin, r["id"], r["minor"], outside, WHY]))["refused"], undefined);
+    await closed(lower, 0);
+    await f.refunded(b, b.payment, 1100, deps);
+    const other = await failed("<>");
+    await closed(other, 1100);
+    assert.equal((await f.transfer(other["id"], 1100)).httpStatus, 200);
+    await done(b);
+    await given(b);
+    assert.deepEqual([await f.planning(2, [b.payment], deps), await f.payoutOf(b.payment)], [["change_money_kept"], null], "Ana still has nothing for the lower price");
+  });
+
   it("the refund of a lower price failed, Finance closed it, and support made another one in its place: the Buddy waits until Finance names it, and is then paid for the lower price", async () => {
     const b = await paid("made_instead"), change = await opened(b, 3000);
     await done(b);

@@ -1,6 +1,6 @@
 -- Rollback of rabDuplicateDecisionsProposal.sql. For review; not registered.
 -- It goes after the rollbacks of bookingSupplementaryCaptureProposal.sql and rabChangeFinanceProposal.sql, which ask it what
--- was decided, and before those of 4394 and 4393, which it is built on. Deploy the servers from before this file first.
+-- was decided, and before those of 4394 and 4393, which it is built on: the database refuses 4394's while this is installed. Deploy the servers from before this file first.
 --
 -- It refuses once Finance has decided about a second payment or confirmed a bank transfer: nothing else holds that. And as long as a booking that was paid
 -- twice waits for such a decision, because this file is what keeps the Buddy from being paid for both.
@@ -10,7 +10,11 @@
 -- owner decided on 2026-12-22 that the payout waits. So, with such entries:
 --  1. Switch payouts off (rab_disable_payouts), and save the list above. Nothing names these entries afterwards.
 --  2. Run this file. It warns with their number and their refunds.
---  3. Settle each entry on the saved list. Only then may payouts be switched on again (rab_enable_payouts does not look at it).
+--  3. Settle each entry on the saved list, before payouts are switched on again (rab_enable_payouts does not look at it):
+--     - The traveller did not get the transfer: refund that amount by hand in Stripe.
+--     - The traveller did get it: 4393 counts the entry as settled, and with payouts on it pays the Buddy what the transfer has to
+--       take from them (38.00 instead of 27.00 where 11.00 of 44.00 went back). Payouts stay off until this change is installed
+--       again and the transfer confirmed, or until that part has been recovered from the Buddy another way.
 --  4. Leave 4394 in place until then: its switch is what keeps the payouts back. Its own rollback refuses once payouts were ever
 --     on, but goes through where they never were, and the server and the guard from before it have no switch.
 -- A refund that was made after Finance had closed it (`closed_refund_made` in rab_loss_findings) does not stop this file, and
@@ -30,8 +34,8 @@ BEGIN
  PERFORM pg_advisory_xact_lock(hashtextextended('rab_payout_switch',0));
  IF EXISTS(SELECT FROM public.rab_unconfirmed_transfers()) THEN
   IF public.rab_payouts_enabled() THEN
-   RAISE EXCEPTION 'transfer_not_confirmed' USING HINT='A bank transfer was entered and never confirmed. Confirm it, open the refund again, or switch payouts off first.'; END IF;
-  RAISE WARNING '% bank transfer(s) were never confirmed. Settle each one before payouts are switched on again.',(SELECT count(*) FROM public.rab_unconfirmed_transfers())
+   RAISE EXCEPTION 'transfer_not_confirmed' USING HINT='A bank transfer was entered and never confirmed. Switch payouts off, save the list of rab_unconfirmed_transfers(), and run this file again.'; END IF;
+  RAISE WARNING '% bank transfer(s) were never confirmed. Settle each one as the head of this file says before payouts are switched on again.',(SELECT count(*) FROM public.rab_unconfirmed_transfers())
    USING DETAIL=(SELECT 'Refunds: '||string_agg(refund_id::text,', ' ORDER BY refund_id) FROM public.rab_unconfirmed_transfers()); END IF;
 END $check$;
 
@@ -57,11 +61,26 @@ BEGIN
  EXECUTE replace(replace(was,ours,''),kept,'');
 END $position$;
 DO $balance$
-DECLARE was text:=pg_get_functiondef('public.rab_payout_position(uuid,text,uuid)'::regprocedure); ours text:='-public.rab_transfers_waiting(p_party,p_currency,p_exclude)';
+DECLARE was text:=pg_get_functiondef('public.rab_payout_position(uuid,text,uuid)'::regprocedure); ours text:='-coalesce((SELECT sum(x.minor) FROM public.rab_transfers_waiting(p_party,p_currency,p_exclude) x),0)';
 BEGIN
  IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 THEN RAISE EXCEPTION 'rab_payout_position is not the one of rabDuplicateDecisionsProposal'; END IF;
  EXECUTE replace(was,ours,'');
 END $balance$;
+DROP FUNCTION public.rab_payout_guard_extended();
+DO $settled$
+DECLARE was text:=pg_get_functiondef('public.rab_payout_api_guard()'::regprocedure);
+ ours text:='FROM (SELECT o.payment_id,o.standing FROM public.rab_write_offs(NEW.recipient_party_id,NEW.currency,NEW.id) o UNION ALL SELECT x.payment_id,-x.minor FROM public.rab_transfers_waiting(NEW.recipient_party_id,NEW.currency,NEW.id) x) w GROUP BY 1)';
+BEGIN
+ IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 THEN RAISE EXCEPTION 'rab_payout_api_guard is not the one of rabDuplicateDecisionsProposal'; END IF;
+ EXECUTE replace(was,ours,'FROM public.rab_write_offs(NEW.recipient_party_id,NEW.currency,NEW.id) w GROUP BY 1)');
+END $settled$;
+DO $short$
+DECLARE was text:=pg_get_functiondef('public.rab_charge_shortfalls(uuid,text)'::regprocedure); with_ text:=' WITH waits AS MATERIALIZED (SELECT x.payment_id,x.minor FROM public.rab_transfers_waiting(p_party,p_currency,NULL) x), sent AS (';
+ worth_ text:='-coalesce((SELECT x.minor FROM waits x WHERE x.payment_id=p.id),0) AS worth'; sum_ text:='(SELECT sum(charge.worth-CASE WHEN charge.payout IS NULL THEN 0 ELSE public.rab_transfer_held(charge.of) END) FROM charge)';
+BEGIN
+ IF (length(was)-length(replace(was,sum_,'')))/length(sum_)<>1 OR (length(was)-length(replace(was,with_,'')))/length(with_)<>1 OR (length(was)-length(replace(was,worth_,'')))/length(worth_)<>1 THEN RAISE EXCEPTION 'rab_charge_shortfalls is not the one of rabDuplicateDecisionsProposal'; END IF;
+ EXECUTE replace(replace(replace(was,sum_,'(SELECT sum(worth) FROM charge)'),with_,' WITH sent AS ('),worth_,' AS worth');
+END $short$;
 DO $with$
 DECLARE was text:=pg_get_functiondef('public.rab_charge_with(public.rent_buddy_booking_payments,text[],bigint)'::regprocedure); ours text:='public.rab_paid_by_another(p)+';
 BEGIN
