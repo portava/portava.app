@@ -672,6 +672,53 @@ describe("Roam withdrawals, holds and blocks", { skip: !HAVE_DB }, () => {
   const claim = async (s: Delegated) => assert.equal((await r.service.one<Json>("SELECT public.roam_core_claim($1,$2) v", [s.principal, randomUUID()])).operation, s.operation);
   const reserve = async (s: Delegated) => { await claim(s); assert.equal((await coordinate(s, "reserve", await operation(s))).state, "reserved"); };
 
+  it("the 4330 review and retirement helpers cannot be called by app or service roles", async () => {
+    for (const fn of ["public.roam_review_open(public.roam_trip_links,public.roam_occurrences)",
+      "public.roam_release_review_authority()", "public.roam_retire_competing_reviews(uuid,uuid,uuid)"]) {
+      assert.deepEqual(await w.root.all(`SELECT p.prosecdef AS definer,
+        has_function_privilege('anon',p.oid,'EXECUTE') AS anon,
+        has_function_privilege('authenticated',p.oid,'EXECUTE') AS app,
+        has_function_privilege('service_role',p.oid,'EXECUTE') AS service
+        FROM pg_proc p WHERE p.oid=to_regprocedure($1)`, [fn]),
+      [{ definer: false, anon: false, app: false, service: false }], fn);
+    }
+  });
+
+  it("ending a checked-in outing retires its competing review and preserves the arrival record", async () => {
+    const p = await (await x.fresh()).approve();
+    const other = await x.review(p, (await p.stop.rival()).outing);
+    await p.start();
+    assert.equal((await p.command(p.booker, { action: "checkin", checkpoint: 1, requestId: p.link, party: 2 })).outcome, "checked_in");
+    assert.equal(await x.endedBy(other), null);
+    const receipt = () => w.root.one<Json>("SELECT receipt FROM public.roam_trip_links WHERE id=$1", [p.link]);
+    const original = await receipt();
+    assert.equal(original.requestId, p.link);
+    assert.equal((await p.command(p.host, { action: "end", checkpoint: 1 })).outcome, "ended");
+    assert.equal((await p.facts()).state, "checked_in");
+    assert.deepEqual(await receipt(), original);
+    assert.equal(await x.endedBy(other), p.link);
+    assert.deepEqual(await x.trip(other, p.booker, "read"), NOT_FOUND);
+  });
+
+  it("withdrawing a request retires an overlapping alternative already reserved by a worker", async () => {
+    const s = await r.stop();
+    const rival = await s.rival();
+    const original = await x.review(s, rival.outing);
+    await reserve(s);
+    const args = await operation(s);
+    assert.equal((await x.trip(original, s.booker, "submit")).receipt?.outcome, "pending");
+    assert.equal(await x.endedBy(s.link), null);
+    assert.equal((await s.durable()).native[0]!.state, "reserved");
+    assert.equal((await x.admit(rival.outing, s.booker, { action: "withdraw", requestId: original })).outcome, "withdrawn");
+    assert.equal(await x.endedBy(s.link), original);
+    assert.ok((await coordinate(s, "execute", args)).error);
+    assert.equal(await s.request(), null);
+    await s.leaseDue();
+    assert.equal(await (await r.worker(s)).run(), "fenced");
+    assert.equal((await s.durable()).native[0]!.state, "fenced");
+    assert.equal(await s.request(), null);
+  });
+
   /** A block ended every approval. Nothing can be sent until the whole party has approved again, and then it can. */
   const approveAgain = async (s: { link: string; booker: string; people: string[]; enqueue: () => Promise<Json> }, what = "") => {
     assert.equal((await x.trip(s.link, s.booker, "read")).consentCount, 0, what);
