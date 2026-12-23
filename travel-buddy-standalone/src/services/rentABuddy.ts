@@ -527,7 +527,7 @@ export async function cancelBooking(
 ): Promise<ApiResult<{ ok: boolean; payment?: BuddyCancelledPayment }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/cancel`, {
     method: 'POST',
-    body: JSON.stringify({ reason }),
+    body: JSON.stringify({ cancellation_reason: reason?.trim() || undefined }),
   }, true);
 }
 

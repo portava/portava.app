@@ -233,6 +233,21 @@ describe("completed_count — booking completion", () => {
 // ── Cancellation ───────────────────────────────────────────────────────────────
 
 describe("cancel_count — booking cancellation", () => {
+  for (const [body, expected] of [
+    [{ reason: "  Plans changed  " }, "Plans changed"],
+    [{ cancellation_reason: "New", reason: "Old" }, "New"],
+    [{ cancellation_reason: null, reason: "Old" }, null],
+    [{ reason: { invalid: true } }, null],
+  ] as const) {
+    it(`records the cancellation reason for ${JSON.stringify(body)}`, async () => {
+      const fake = makeFakeClient({ userId: TRAVELER_ID, bookingStatus: "confirmed" });
+      const res = await call("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/cancel`, fake, body);
+      assert.equal(res.status, 200);
+      const changes = fake.updates.filter(u => u.table === "rent_buddy_bookings" && u.payload.status === "cancelled_by_traveler");
+      assert.equal(changes.length, 1);
+      assert.equal(changes[0]!.payload.cancellation_reason, expected);
+    });
+  }
   it("increments cancel_count when the BUDDY cancels", async () => {
     const fake = makeFakeClient({
       userId: BUDDY_USER_ID, bookingStatus: "confirmed",

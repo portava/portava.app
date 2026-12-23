@@ -2601,7 +2601,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
     });
   }
 
-  const { cancellation_reason } = req.body ?? {};
+  // Older phones sent reason. An explicit cancellation_reason, even null, wins.
+  const rawReason = req.body?.cancellation_reason === undefined ? req.body?.reason : req.body.cancellation_reason;
+  const cancellation_reason = typeof rawReason === 'string' ? rawReason.trim() || null : null;
   const cancelStatus = isTravelerCancel ? "cancelled_by_traveler" : "cancelled_by_buddy";
   const now = new Date();
   const bookingDt = new Date(b.rab_starts_at ?? `${b.booking_date}T${b.start_time ?? "12:00"}Z`);
