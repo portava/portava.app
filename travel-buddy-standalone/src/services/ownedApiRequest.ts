@@ -56,7 +56,23 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
   try {
     current();
     endpoint = ownedApiEndpoint(path);
-    const token = await bounded(() => messagingOwnerToken(owner!));
+    // Qualification only. Keep identifiers, URLs and token contents out of the trace.
+    let started: number | undefined;
+    if (typeof __DEV__ !== 'undefined' && __DEV__ && process.env.EXPO_PUBLIC_TRACE_TOKEN_WAIT === '1') {
+      try { started = performance.now(); } catch { /* timing is optional */ }
+    }
+    let token: Awaited<ReturnType<typeof messagingOwnerToken>> | undefined;
+    try {
+      token = await bounded(() => messagingOwnerToken(owner!));
+    } finally {
+      if (started !== undefined) {
+        try {
+          performance.measure(token ? 'rumazi.token.ready' : 'rumazi.token.unavailable', {
+            start: started, end: performance.now(),
+          });
+        } catch { /* a missing or unsupported profiler cannot change dispatch */ }
+      }
+    }
     if (!token) throw new Error('Sign in again to continue.');
     const init: RequestInit = {
       method: options.method ?? 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal,

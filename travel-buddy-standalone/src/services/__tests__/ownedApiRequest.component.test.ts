@@ -711,6 +711,57 @@ it.each(['/api/users/me/saved-places', '/api/posts/post/share-preview', '/api/po
 
 describe('says whether a failed request was ever sent', () => {
   const failure = (options = {}) => fetchOwnedApi('/api/route-plans', { method: 'POST', body: {}, ...options }).then(() => null, (error: unknown) => error);
+  describe('optional developer timing', () => {
+    const saved = process.env.EXPO_PUBLIC_TRACE_TOKEN_WAIT;
+    afterEach(() => {
+      if (saved === undefined) delete process.env.EXPO_PUBLIC_TRACE_TOKEN_WAIT;
+      else process.env.EXPO_PUBLIC_TRACE_TOKEN_WAIT = saved;
+      jest.restoreAllMocks();
+    });
+    it('measures the token stage only and preserves the original dispatch deadline', async () => {
+      jest.useFakeTimers();
+      process.env.EXPO_PUBLIC_TRACE_TOKEN_WAIT = '1';
+      const measure = jest.spyOn(performance, 'measure');
+      const pending = deferred<unknown>();
+      sdk(() => pending.promise);
+      fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+      const result = failure();
+      await jest.advanceTimersByTimeAsync(9000);
+      pending.resolve(tokenReply());
+      await jest.advanceTimersByTimeAsync(0);
+      expect(measure).toHaveBeenCalledWith('rumazi.token.ready', { start: 0, end: 9000 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(fetchMock.mock.lastCall[1].signal.aborted).toBe(true);
+      expect(requestNotSent(await result)).toBe(false);
+    });
+    it('records a timed out wait once and never dispatches when the token arrives late', async () => {
+      jest.useFakeTimers();
+      process.env.EXPO_PUBLIC_TRACE_TOKEN_WAIT = '1';
+      const measure = jest.spyOn(performance, 'measure');
+      const pending = deferred<unknown>();
+      sdk(() => pending.promise);
+      const result = failure();
+      await jest.advanceTimersByTimeAsync(10000);
+      expect(requestNotSent(await result)).toBe(true);
+      pending.resolve(tokenReply());
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(measure).toHaveBeenCalledTimes(1);
+      expect(measure).toHaveBeenCalledWith('rumazi.token.unavailable', { start: 0, end: 10000 });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+    it('is off by default and profiler failures never prevent dispatch', async () => {
+      jest.useFakeTimers();
+      const measure = jest.spyOn(performance, 'measure').mockImplementation(() => { throw Error('unsupported'); });
+      delete process.env.EXPO_PUBLIC_TRACE_TOKEN_WAIT;
+      await fetchOwnedApi('/api/route-plans');
+      expect(measure).not.toHaveBeenCalled();
+      process.env.EXPO_PUBLIC_TRACE_TOKEN_WAIT = '1';
+      await fetchOwnedApi('/api/route-plans');
+      expect(measure).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+  });
   it('a sign-in token that never arrives: not sent', async () => {
     jest.useFakeTimers(); sdk(() => new Promise(() => {}));
     const result = failure();
