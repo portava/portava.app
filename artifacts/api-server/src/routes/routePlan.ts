@@ -299,7 +299,7 @@ router.post("/route-plans", asyncHandler(async (req, res) => {
     }
   }
 
-  const fullPlan = await fetchFullPlan(client, planId, user.id, true) as Record<string, unknown> | null; // the plan is stored: a read that failed is no failed creation
+  const fullPlan = await savedRouteResponse(client, planId, user.id, plan as Record<string, unknown>);
 
   // census-media §21 — §45 "Media → Route". A route saved from a media item's
   // experience chain (the rail's save_route action sends `originMediaId`) is
@@ -987,3 +987,16 @@ async function readRoutePlanMemberProfiles(
   }
 }
 const ROUTE_UNREAD = "Could not load this route. Please try again.";
+
+// Only after the write succeeded. Both mobile callers open a stored route by
+// id, so a read failure here must not invite them to repeat the creation.
+async function savedRouteResponse(client: Parameters<typeof fetchFullPlan>[0], planId: string, viewerId: string, stored: Record<string, unknown>) {
+  try {
+    const full = await fetchFullPlan(client, planId, viewerId, true);
+    if (full && full !== "unread") return full;
+  } catch {
+    // A rejected transport promise has the same outcome as a failed read.
+  }
+  logger.warn({ planId }, "route plan stored but readback unavailable");
+  return { plan: { ...toCamel(stored), tripAccommodationLocation: null }, stops: [], legs: [] };
+}
