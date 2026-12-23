@@ -10,6 +10,8 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { withV2SchemaCapability } from "../lib/capability/v2SchemaCapability.js";
+import { migrationContracts } from "../lib/capability/v2MigrationContracts.js";
 import { endedSessionAddresses, endedSessionAddressesOf, registeringSessionColumns, sessionColumnsAbsent, registerWithSession, _resetPushSessionGate } from "../lib/pushSessionGate.js";
 import { sendPushWithRetry } from "../lib/pushWithRetry.js";
 import { _setTestFetch } from "../lib/push.js";
@@ -226,5 +228,38 @@ describe("a registration writes its session with its address (D38-1)", () => {
     assert.deepEqual([other.writes.length, other.out.error], [1, timeout]);
     const fine = await run([{ data: { id: "d1" }, error: null }]);
     assert.deepEqual([fine.writes, fine.out.data], [[{ auth_session_id: S_PHONE, auth_session_at: AT }], { id: "d1" }]);
+  });
+  describe("device registration during the 4414 rollout", () => {
+    for (const state of ["absent", "installed", "unreadable"] as const) {
+      it(`sends only the eligible registration when the receipt is ${state}`, async () => {
+        const [filename, checksum] = migrationContracts.find(([name]) => name === "4414_push_ended_sessions.sql")!;
+        const base = "https://registration.invalid";
+        const sent: unknown[] = [];
+        const send = withV2SchemaCapability(base, async (input, init) => {
+          const path = new URL(String(input)).pathname;
+          if (path === "/rest/v1/schema_migration_ledger") {
+            if (state === "unreadable") return new Response(null, { status: 503 });
+            return Response.json(state === "installed" ? [{ filename, checksum }] : []);
+          }
+          assert.equal(path, "/rest/v1/notification_devices");
+          sent.push(JSON.parse(String(init?.body)));
+          return Response.json({ id: "device" });
+        });
+        const row = { user_id: "person", last_used_at: AT };
+        const result = await registerWithSession(async session => {
+          const response = await send(base + "/rest/v1/notification_devices?select=id", {
+            method: "POST", body: JSON.stringify({ ...row, ...session }),
+          });
+          return { error: response.ok ? null : await response.json() };
+        }, jwt({ session_id: S_PHONE }), AT);
+        if (state === "unreadable") {
+          assert.deepEqual(result.error, { code: "SCHEMA_UNKNOWN", message: "Database readiness unavailable." });
+          assert.deepEqual(sent, []);
+        } else {
+          assert.equal(result.error, null);
+          assert.deepEqual(sent, [state === "installed" ? { ...row, auth_session_id: S_PHONE, auth_session_at: AT } : row]);
+        }
+      });
+    }
   });
 });

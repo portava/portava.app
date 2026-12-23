@@ -116,7 +116,12 @@ export function registeringSessionColumns(accessToken: string | null, registered
 }
 
 /** True when a registration upsert failed only because this database has no session columns yet: the caller repeats it without them. */
-export function sessionColumnsAbsent(error: unknown): boolean { return isMissingColumnError(error); }
+export function sessionColumnsAbsent(error: unknown): boolean {
+  // Only the two optional 4414 fields on this upsert require a migration receipt.
+  // The capability check rejects the request before sending it. The legacy
+  // registration still passes through that same check. Never retry an outage.
+  return (error as { code?: unknown } | null)?.code === "SCHEMA_MISSING" || isMissingColumnError(error);
+}
 
 /**
  * Run a registration's upsert with the session columns; on a database that has no such columns, once more without
