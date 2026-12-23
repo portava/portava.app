@@ -108,7 +108,7 @@ import {
 } from "../lib/buddyMapRead.js";
 
 import { flagsForAdministrators } from "../lib/rentBuddyOffAppCases.js";
-import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
+import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking, refusedOwnRow } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
@@ -4704,6 +4704,7 @@ router.post("/rent-a-buddy/admin/reviews/:id/eligibility-hold", async (req, res)
       || typeof reason !== "string" || !reason.trim() || reason.length > 2000) {
     return res.status(400).json({ error: "invalid_decision" });
   }
+  if (await refusedOwnRow(req, res, admin.sc, admin.userId, "rent_buddy_reviews", req.params.id)) return;
   return planReply(res, await admin.sc.rpc("rab_hold_review", {
     p_actor: admin.userId, p_review: req.params.id, p_basis: basis, p_reason: reason.trim(),
   }));
@@ -4714,6 +4715,9 @@ router.post("/rent-a-buddy/admin/review-appeals/:id",async(req,res)=>{
   const {uphold,reason}=req.body??{};
   if(!UUID_RE.test(String(req.params.id))||typeof uphold!=="boolean"||typeof reason!=="string"||!reason.trim()||reason.length>2000)
     return res.status(400).json({error:"invalid_decision"});
+  const appeal=await admin.sc.from("rab_review_appeals").select("review_id").eq("id",req.params.id).maybeSingle();
+  if(appeal.error) return sendPreconditionUnavailable(res,"Whose review this is could not be read. Nothing was changed.");
+  if(appeal.data&&await refusedOwnRow(req,res,admin.sc,admin.userId,"rent_buddy_reviews",appeal.data.review_id)) return;
   return planReply(res,await admin.sc.rpc("rab_decide_review_appeal",{p_actor:admin.userId,p_appeal:req.params.id,p_keep:uphold,p_reason:reason.trim()}));
 });
 
@@ -6701,6 +6705,7 @@ router.post("/rent-a-buddy/admin/reviews/:reviewId/approve", async (req, res) =>
   if (!admin) return;
   const { sc: serviceClient, userId } = admin;
   const { reviewId } = req.params;
+  if (await refusedOwnRow(req, res, serviceClient, userId, "rent_buddy_reviews", reviewId)) return;
 
   const { data: review } = await serviceClient
     .from("rent_buddy_reviews")
@@ -6734,6 +6739,7 @@ router.post("/rent-a-buddy/admin/reviews/:reviewId/reject", async (req, res) => 
   const { sc: serviceClient, userId } = admin;
   const { reviewId } = req.params;
   const { reason } = req.body ?? {};
+  if (await refusedOwnRow(req, res, serviceClient, userId, "rent_buddy_reviews", reviewId)) return;
 
   const { data: review } = await serviceClient
     .from("rent_buddy_reviews")

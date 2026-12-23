@@ -423,6 +423,8 @@ function makeResolveClient() {
       update(data: any)         { this._updateData = data; return this; },
       eq(col: string, val: any) { this._filters.push(["eq", col, val]); return this; },
       in(col: string, vals: any[]) { this._filters.push(["in", col, vals]); return this; },
+      order()                   { return this; },
+      limit()                   { return this; },
       maybeSingle()             { this._isMaybe  = true; return this; },
       single()                  { this._isSingle = true; return this; },
 
@@ -475,6 +477,9 @@ function makeResolveClient() {
           if (eqId?.[2] === RD_ADMIN_ID) return { data: { role: "admin" }, error: null };
           return { data: null, error: null };
         }
+
+        // Lists: the administrator is on none of the bookings.
+        if (!this._isSingle && !this._isMaybe && (t === "rent_buddy_bookings" || t === "rent_buddy_profiles")) return { data: [], error: null };
 
         if (t === "rent_buddy_bookings") {
           const eqId = this._filters.find(([op, col]) => op === "eq" && col === "id");

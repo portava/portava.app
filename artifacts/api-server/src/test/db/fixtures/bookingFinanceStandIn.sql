@@ -1,5 +1,5 @@
 -- TEST STAND-IN for Finance (Chat 02). Not a proposal and not a calculator: a test writes down what Finance answered.
--- bookingSupplementaryCaptureProposal.sql reads the two functions, and asks for four rules of Finance. Chat 02 provides the real ones over its own records.
+-- bookingSupplementaryCaptureProposal.sql reads the two functions and the confirmed transfers, and asks for four rules of Finance. Chat 02 provides the real ones over its own records.
 CREATE TABLE public.test_finance_obligations (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), booking_id uuid NOT NULL, change_id uuid NOT NULL, service_minor bigint NOT NULL, refund_minor bigint NOT NULL DEFAULT 0,
  currency text NOT NULL DEFAULT 'USD', as_of timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -7,6 +7,10 @@ CREATE TABLE public.test_finance_obligations (
  counted uuid[]);
 CREATE TABLE public.test_finance_decisions (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), payment_id uuid NOT NULL UNIQUE, outcome text NOT NULL CHECK (outcome IN ('returned','replacement')), replaces_id uuid);
+-- Transfers outside the provider that Finance has confirmed. The reference is a synthetic one.
+CREATE TABLE public.test_confirmed_transfers (payment_id uuid NOT NULL, amount_minor bigint NOT NULL CHECK (amount_minor>0), reference text NOT NULL);
+CREATE FUNCTION public.rab_confirmed_outside(p_payment uuid) RETURNS bigint LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+ SELECT coalesce(sum(amount_minor),0)::bigint FROM public.test_confirmed_transfers WHERE payment_id=p_payment $$;
 CREATE FUNCTION public.rab_finance_obligation(p_booking uuid) RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
  SELECT jsonb_build_object('obligation',id,'change',change_id,'service_minor',service_minor,'refund_minor',refund_minor,'currency',currency,'counted',coalesce(to_jsonb(counted),'[]'))
  FROM public.test_finance_obligations WHERE booking_id=p_booking ORDER BY as_of DESC LIMIT 1 $$;
@@ -30,3 +34,5 @@ BEGIN
  EXECUTE replace(position_,then_,'CASE WHEN unknown OR public.rab_credit_waits(p) THEN greatest(net,0) ELSE least(');
  EXECUTE replace(with_,net_,' SELECT public.rab_paid_by_another(p)+c.net_minor-(');
 END $rules$;
+-- As Finance has it: nobody calls this directly, not even the server.
+REVOKE ALL ON FUNCTION public.rab_confirmed_outside(uuid) FROM PUBLIC,anon,authenticated,service_role;

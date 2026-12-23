@@ -7,6 +7,7 @@ import type { TaxProvider } from "../TaxProvider.js";
 import type { BookingPartyEligibility } from "../../../lib/rentBuddyIdentityEligibility.js";
 import type { ObligationRecords } from "./changeObligation.js";
 import type { ChangeRecords } from "./changeRecords.js";
+import type { ConfirmedTransfers } from "./confirmedTransfers.js";
 import type { DuplicateDecisions } from "./duplicateDecisions.js";
 import type { BookingForPayment, BookingPaymentStore, Read } from "./model.js";
 import type { PaymentLedgerPort } from "./ledgerPostings.js";
@@ -38,6 +39,8 @@ export interface PaymentSliceDeps {
   readonly changes?: ChangeRecords;
   /** Finance's decisions about second payments (duplicateDecisions.ts). Absent until their table exists: then nothing is decided, and such a booking waits. */
   readonly duplicates?: DuplicateDecisions;
+  /** Bank transfers that Finance confirmed in place of a failed refund (confirmedTransfers.ts). Absent until their records exist: then none is. */
+  readonly transfers?: ConfirmedTransfers;
   /** What a changed booking still has to pay, for the capture side to read (changeObligation.ts). Absent until its table exists. */
   readonly obligations?: ObligationRecords;
   readonly newId: () => string;

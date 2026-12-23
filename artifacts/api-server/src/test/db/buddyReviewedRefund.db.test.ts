@@ -191,6 +191,15 @@ describe("a reviewed refund returns the fee Finance approved", { skip: !HAVE_DB 
     const failed = await turnedDown();
     assert.deepEqual([await listed(failed.id), await planned()], [[["refund_failed_not_repeated", 3080]], []]);
     assert.equal((await failed.giveUp(3080, 3080))["releasedMinor"], 3080);
-    assert.deepEqual([await listed(failed.id), await planned()], [[], [4385]]);
+    // Where Finance confirms bank transfers (the draft rabDuplicateDecisionsProposal), one that is only entered stays on the list.
+    const confirms = await w.one<string | null>("SELECT to_regprocedure('public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text)')::text");
+    assert.deepEqual([await listed(failed.id), await planned()], [confirms ? [["transfer_not_confirmed", 3080]] : [], [4385]]);
+    if (!confirms) return;
+    const sent = await w.one<Record<string, unknown>>("SELECT public.rab_confirm_transfer($1,$2,3080,'USD','REVIEW-CASE-7',(now() AT TIME ZONE 'UTC')::date,'Arrived at her bank')", [finance, failed.id]);
+    assert.deepEqual([sent["confirmedMinor"], await listed(failed.id)], [3080, []]);
+    // Maya keeps what she keeps when the refund goes through. This worker does not know of transfers, so the database lets no payout leave with the old amount.
+    const kept = await w.one<number>("SELECT public.rab_kept_for_transfers($1)::int", [payment]), [plan] = await w.all<{ id: string }>("SELECT id FROM public.rent_buddy_monthly_payouts");
+    const left = (await worker.call("buddy", "execute", [[plan!.id]], new Date(Date.now() + 40 * 86_400_000).toISOString())).body;
+    assert.deepEqual([4385 - kept, (left.results as Array<{ result: string }>)[0]!.result, await w.all("SELECT state, payout_ref FROM public.rent_buddy_monthly_payouts")], [SETTLED.processor.maya, "transfer_not_counted", [{ state: "planned", payout_ref: null }]]);
   });
 });

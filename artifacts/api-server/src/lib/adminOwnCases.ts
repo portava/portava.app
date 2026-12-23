@@ -157,6 +157,47 @@ export async function ownBookingsOr500(req: any, res: any, sc: any, adminId: str
   } catch (err) { return unreadable(req, res, adminId, "rent_buddy_bookings", err); }
 }
 
+// ── Decisions (owner, 2026-12-22: "Block administrators from all other decisions on their own bookings") ──
+
+const OWN_DECISION = { error: "own_booking", message: "This is about a booking of your own. Another administrator has to decide it. Nothing was changed." };
+/** Always true: it answered. */
+export function refuseOwnDecision(res: any): true { res.status(403).json(OWN_DECISION); return true; }
+/** Always true: it answered. Whose booking it is stays unknown, so nobody decides. */
+function undecided(req: any, res: any, adminId: string, table: string, err: unknown): true {
+  req.log?.error?.({ err: (err as any)?.cause ?? err, adminId, table }, "whether a decision is about an administrator's own booking could not be read: it is refused");
+  sendError(res, "db_error", "Whether this is about a booking of your own could not be read. Nothing was changed. Please try again.", { exposeDetail: true });
+  return true;
+}
+
+/** For a decision about one booking: true after it answered, because the administrator is on it or that is unknown. */
+export async function refusedOwnDecision(req: any, res: any, sc: any, adminId: string, bookingId: unknown): Promise<boolean> {
+  try {
+    const own = (await bookingsOf(sc, adminId)).bookings.some((b) => String(b.id).toLowerCase() === String(bookingId).toLowerCase());
+    return own && refuseOwnDecision(res);
+  } catch (err) { return undecided(req, res, adminId, "rent_buddy_bookings", err); }
+}
+
+/** The same for a decision about a row that names a booking. A row that does not exist is the route's own to answer. */
+export async function refusedOwnRow(req: any, res: any, sc: any, adminId: string, table: "rent_buddy_reviews" | "rent_buddy_payouts", id: unknown): Promise<boolean> {
+  const { data, error } = await (table === "rent_buddy_reviews" ? sc.from("rent_buddy_reviews").select("id, booking_id") : sc.from("rent_buddy_payouts").select("id, booking_id")).eq("id", id).maybeSingle();
+  if (error) return undecided(req, res, adminId, table, error);
+  return data?.booking_id ? refusedOwnDecision(req, res, sc, adminId, data.booking_id) : false;
+}
+
+/** What of the money is this administrator's: the payments of their bookings, whom those pay, and their own account, which can owe something without a booking. */
+export interface OwnMoney { bookings: Set<string>; payments: Set<string>; paid: Set<string>; self: Set<string> }
+/** For a decision about money: null after it answered that this could not be read. */
+export async function ownMoneyOr500(req: any, res: any, sc: any, adminId: string): Promise<OwnMoney | null> {
+  try {
+    const [{ bookings }, accounts] = await Promise.all([bookingsOf(sc, adminId), everyRow("the administrator's payment account", () => sc.from("payment_parties").select("id, profile_id").eq("profile_id", adminId))]);
+    const rows = await inChunks("the payments of the administrator's bookings", bookings.map((b) => b.id as string), (chunk) =>
+      sc.from("rent_buddy_booking_payments").select("id, booking_id, recipient_party_id").in("booking_id", chunk));
+    const ids = (values: unknown[]) => new Set(unique(values).map((v) => v.toLowerCase()));
+    return { bookings: ids(bookings.map((b) => b.id)), payments: ids(rows.map((p) => p.id)), paid: ids(rows.map((p) => p.recipient_party_id)),
+      self: ids(accounts.filter((a) => a.profile_id === adminId).map((a) => a.id)) };
+  } catch (err) { undecided(req, res, adminId, "rent_buddy_booking_payments", err); return null; }
+}
+
 /**
  * For a Finance route about one booking: true after it answered. A booking of the
  * administrator's own answers 404 whether or not Finance has a case on it, because

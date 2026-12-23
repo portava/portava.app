@@ -1,10 +1,56 @@
 # Payment contract: outstanding amounts, superseded attempts and replacement payments
 
-2026-12-22. Draft 27, replaces Drafts 1 to 26. (Draft 4 reported payments to the booking side; that is gone.) For Chat 01 (authorization and capture), Chat 02 (Finance) and Chat 05 (bookings).
+2026-12-22. Draft 34, replaces Drafts 1 to 33. (Draft 4 reported payments to the booking side; that is gone.) For Chat 01 (authorization and capture), Chat 02 (Finance) and Chat 05 (bookings).
 Nothing here is numbered, installed, registered or reachable from a route. Trail migration 4395 is not touched by it.
 
 Versions that belong together, as named in review: Chat 01 `2fc4e0de4`, Finance `7ffbcfd6f`, Chat 05 `a59ca8d9e`. The joint tests
-are `261acb455`, and `acdead983` with two more. The six drafts go in together or not at all, and hosted CI has not run with them.
+are `261acb455`, and `acdead983` with two more. For confirmed bank transfers, not reviewed yet: Finance `1b2896674`, joint tests `3013ded87`. The six drafts go in together or not at all, and hosted CI has not run with them.
+
+## The owner's decisions of 2026-12-22, after those versions
+
+In the owner's words, as they were given to Chat 01 on 2026-12-22:
+
+> * Bank transfer: Count it as a refund once the transfer is confirmed, with a transaction reference and audit trail.
+> * Later payment: Automatically reverse the earlier write-off up to the amount received. Preserve the original write-off history.
+> * Double payments: Require explicit payment selection before issuing a refund. Show payment date, method, amount and remaining refundable balance.
+> * Trail: Keep it disabled until its intended behavior and acceptance criteria are confirmed.
+> * Tax: Keep live tax processing disabled until the provider is configured and validated. Never silently default to zero tax when calculation fails.
+>
+> Proceed with the first three. Keep Trail and live tax integration gated
+
+On the same day the owner also decided: "Block administrators from refunding their own bookings". An administrator who is the traveller, the
+group lead or the Buddy of a booking can neither refund it as an administrator nor repeat a refund of it that failed; another administrator can
+(`claude/rc-booking-refund-choice`). As the traveller or the Buddy they keep the rights that everyone has.
+
+And then, word for word: "Block administrators from all other decisions on their own bookings". The same people do not settle or give up a
+refund, settle, hold, release or send a payout with a booking of theirs in it (among several, the others are sent), settle a dispute, write a debt off or take that back, or decide
+about a review or its appeal. A Buddy never decides about their own debt or payout. The server answers 403 `own_booking` and changes nothing.
+When it cannot be read whose booking it is, nobody decides. New Finance operations follow the same rule. The database functions themselves
+do not check it.
+
+What they settle of the open points (question numbers from Finance's contract):
+
+| Point | Now |
+| --- | --- |
+| Question 7(a), a second payment repaid by transfer | Settled: it counts once confirmed |
+| Question 7(b), a payment that took a lost one's place and was repaid by transfer | Not named by the owner. Finance reads it the same way, so the Buddy is not paid for it, and tells the owner so |
+| Question 7, who takes the difference back from the Buddy | Open |
+| Question 8, a write-off and a later payment | Settled: taken back in the same step |
+| S112, delivered in full although the change was declined or expired | Open, not named |
+| S116, a second payment of another amount | Open as to whether it may take the first one's place. That it can be refunded is not in question |
+
+Who does what: the first two are Finance's rules, and the third is `claude/rc-booking-refund-choice`. Both sides use one rule for money that went
+back outside the provider: `rab_confirmed_outside(payment)`, agreed with Finance. It is asked each time and its answer is not stored. The
+installation of this part refuses to go in without that function. Nobody may call it directly, not even the server, so every function of this
+part that leads to it and that the server may call runs with the rights of its owner. `rab_counted_payment` did not in the accepted version: the
+server was refused there for a booking with a replaced payment. Finance has not committed its version yet, so this one has run with the test
+stand-in only.
+
+An amount that was entered as paid outside before this, without a confirmation, is not turned into a confirmed one. It counts for nothing here until
+Finance confirms it. A replacement that relied on such an amount does not hold then, and its payment stays out of payouts. The accepted draft counted
+those amounts; under this decision that was a fault. No draft is installed in production, so there is no such replacement there.
+Such entries have to be settled before this part is installed anywhere: `rab_replacement_undone` reads "not returned" as "the money is with us",
+and for an old entry it only means that nothing proves the transfer.
 
 ## Who decides what
 
@@ -186,7 +232,7 @@ it does, it stops with 503 at that payment and plans nobody after it. The same r
 
 `rab_record_replacement(payment)` records Finance's decision when both payments match (booking, amount, currency, recipient,
 purpose), the replacement is whole, and all of the replaced payment went back by the provider's own total. A refund made by hand at
-the provider counts, unless a refund recorded here did not succeed and is not closed: the total could still include that one. When Finance closes a failed refund (`rab_close_failed_refund`, 4393), what it recorded as paid outside the provider counts as gone back; what it only gave up does not. The class stays `duplicate`. A first payment that the payer got back through a dispute at their bank counts as returned as well, once Finance's decision names
+the provider counts, unless a refund recorded here did not succeed and is not closed: the total could still include that one. When Finance closes a failed refund (`rab_close_failed_refund`, 4393), what was only entered as paid outside the provider does not count, and neither does what it gave up. A transfer counts once Finance has confirmed it with its reference (`rab_confirmed_outside`; owner, 2026-12-22). The class stays `duplicate`. A first payment that the payer got back through a dispute at their bank counts as returned as well, once Finance's decision names
 it (owner, 2026-12-22). The dispute has to be recorded as lost, with no other report open or contradicting it, and what was lost
 together with any refunds has to be at least the whole payment. Lost for a part only is not enough.
 
@@ -223,12 +269,19 @@ Nor can a second capture under another authorization of the same change: it can 
 **A third payment**, after the one in the first one's place went back too, takes the place of the second and not of the first
 (`already_decided` or `replacement_already_recorded`). Where `returned` is on record for the second, the first needs `returned` as well.
 This does not hold once a loss was written off for that booking: Finance refuses the third then (`loss_written_off`), and it is refunded.
-Whether that stays so is question 8 in Finance's contract.
+The owner has decided question 8 in Finance's contract: approving a later payment takes the write-off back in the same step, up to what that
+payment brings, and the write-off stays on record. That is Finance's to build. Until it is in, the refusal stands.
 
-**Repaying a double payment** (the same words as in Finance's contract): until a route names the payment, the second payment is refunded at
-Stripe and the fee is returned with it, before and after the payout. Never by bank transfer. The app's support refund is not used for this: it
-takes the first payment of the booking, and every other refund reason gives both back.
-The route that names the payment has to exist before double payments are handled in ordinary use.
+**Repaying a double payment** (owner, 2026-12-22): support names the payment (`claude/rc-booking-refund-choice`, on top of Finance's
+`7ffbcfd6f`, not reviewed yet). It is shown the time, the method, the amount and what is left of each payment, and without a choice nothing is
+refunded, also where only one payment can be refunded at that moment. The same request cannot be repeated for another payment. It says what was shown as left, and is refused when that is another sum now,
+before it is recorded and again right before it is sent. A method that cannot be read is shown as not known.
+A refund without a definite answer is kept on the device before it is sent, and until it is answered only that one can be asked about, under the
+same key. A failed refund that nobody has decided about is shown with what was refunded on the other payments since, and has to have been seen
+before another refund is made. Money entered as repaid another way is shown apart from what is confirmed. The second payment can be refunded so also after the first one was paid
+out. Every other reason still gives back all payments. Until that is in, the second payment is refunded at Stripe and the fee is returned with
+it. A bank transfer is for a refund that cannot reach the traveller, and counts only once it is confirmed.
+For a refund made by hand at Stripe:
 Tried on the simulator, before the payout by Finance and after it here: the fee goes back once, also when Stripe was not told to return it and
 the Buddy had been paid. Before the payout nobody returns it then, and the Buddy is short of it.
 

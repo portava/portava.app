@@ -152,8 +152,8 @@ vocabulary admits three of `09` §3's eight states and can never produce `payabl
 | `routes/creatorEconomy.ts` | 3 creator-own reads, e.g. `artifacts/api-server/src/routes/creatorEconomy.ts:64#asyncHandler(async` | `requireUser` + the flag; payout eligibility **deliberately not served** |
 | `routes/adminCreatorLedger.ts` | 5: audit read, hold, release, recompute, `artifacts/api-server/src/routes/adminCreatorLedger.ts:104#asyncHandler(async` | `artifacts/api-server/src/routes/adminCreatorLedger.ts:88#requireAdmin(req,` + the flag re-checked in every service function |
 | `routes/rentABuddy.ts` pay | `pay-deposit` / `pay-full`, both **503**, no side effects (`artifacts/api-server/src/routes/rentABuddy.ts:2539#async`) | none needed — constant responses |
-| `routes/rentABuddy.ts` refund | `refund-eligibility`, **501** (`artifacts/api-server/src/routes/rentABuddy.ts:5070#async`) | none |
-| `routes/rentABuddySpec.ts` payouts | hold (`artifacts/api-server/src/routes/rentABuddySpec.ts:2455#asyncHandler(async`), release (`:2504#asyncHandler(async`) | `requireAdmin`; now **compare-and-swap** (§3) |
+| `routes/rentABuddy.ts` refund | `refund-eligibility`, **501** (`artifacts/api-server/src/routes/rentABuddy.ts:5074#async`) | none |
+| `routes/rentABuddySpec.ts` payouts | hold (`artifacts/api-server/src/routes/rentABuddySpec.ts:2456#asyncHandler(async`), release (`:2506#asyncHandler(async`) | `requireAdmin`; now **compare-and-swap** (§3) |
 | `routes/verification.ts` | session create, status, webhook | rate-limited, signature-enforced, key-mode-gated |
 
 **Three independent locks hold the creator ledger closed**, all currently shut:
@@ -305,7 +305,7 @@ compare-and-swap (§3).
 
 ### D5 Refunds — "full refund when the provider cancels, the service is unavailable, or a safety issue is upheld… don't promise fees or deposits are non-refundable" → **ABSENT**
 
-`refund-eligibility` is 501 (`artifacts/api-server/src/routes/rentABuddy.ts:5070#async`) and there
+`refund-eligibility` is 501 (`artifacts/api-server/src/routes/rentABuddy.ts:5074#async`) and there
 is **no refund-execution route at all**. What exists is ledger **reversal** — a different thing,
 correctly distinguished: `POST /admin/creator-ledger/transactions/reverse` appends negating entries
 and never edits or deletes. Two residual hazards, both pre-existing: seeded support-template text
@@ -330,7 +330,7 @@ has never fired.
 Verified in §3.3. No provider, no interface, no rate table, no per-country configuration, no
 withholding. `tax_withheld` exists only as a reserved doc concept and is **not** in the ledger's
 account CHECK. The single tax-adjacent artifact is a hardcoded disclaimer shown to buddies
-(`artifacts/api-server/src/routes/rentABuddy.ts:8743#documents`) — which is honest, and is the whole
+(`artifacts/api-server/src/routes/rentABuddy.ts:8749#documents`) — which is honest, and is the whole
 of it.
 
 ### D8 Identity — "no unverified bookings; identity and payment-provider verification before offering or booking; Sumsub behind a provider interface, with per-country availability checks" → **PARTIAL**
@@ -429,7 +429,7 @@ Every `stripe` code hit in the tree is **Stripe *Identity***, a KYC product, con
 Zero hits worktree-wide for `avalara`, `taxjar`, `stripe tax`, `sovos`, `quaderno`, `taxProvider`,
 `TaxProvider`, `tax_provider`, `calculateTax`, `taxRate`, `sales_tax`, `tax_document`,
 `taxDocument`, and `vat` / `gst` / `1099` at word boundaries. `withholding` matches only
-privacy-language. The only tax artifact is the disclaimer string at `artifacts/api-server/src/routes/rentABuddy.ts:8743#documents`.
+privacy-language. The only tax artifact is the disclaimer string at `artifacts/api-server/src/routes/rentABuddy.ts:8749#documents`.
 
 ### 3.4 No payout scheduler — proved by enumeration
 
@@ -471,7 +471,7 @@ about §1 and §11's framing, not new defects:
 
 1. **Payout hold/release are no longer unguarded transitions.** Both are now compare-and-swap with
    the predicate in the same statement as the write
-   (`artifacts/api-server/src/routes/rentABuddySpec.ts:2412#PAYOUT_NOT_HOLDABLE_FROM`), answering
+   (`artifacts/api-server/src/routes/rentABuddySpec.ts:2413#PAYOUT_NOT_HOLDABLE_FROM`), answering
    404/409 on zero rows and writing the audit row only when a transition happened. The predicates
    are a denylist rather than an allowlist because `status` is still free text.
 2. **The tip path is no longer three non-transactional writes with an overwriting upsert.** It is
@@ -612,7 +612,7 @@ OD-INPUT-4, OD-TRUST-2/3/5, OD-TRIP-1) and the hash-verified `docs/specs/discove
 |---|---|---|
 | OD-PAY-1/2 provider interface, buddy is the seller | direct charge on the buddy's account, commission as a separate platform fee; a market without direct charges is **refused**, never silently made a destination charge | `artifacts/api-server/src/services/payments/bookingPayments/checkout.ts:237#const model = selectChargeModel(deps.provider.capabilities(), market, "refuse");` |
 | OD-PAY-3 10 % on the pre-tax price, shown first, none on tips, no deposit | 1000 bps, versioned, by product and market (no market rule decided, none configured); the quote shows the commission as taken FROM the price | `artifacts/api-server/src/services/payments/bookingPayments/commissionPolicy.ts:54#bps: 1000,`, `artifacts/api-server/src/services/payments/bookingPayments/bookingQuote.ts:110#const commission = commissionMinor(input.serviceMinor, rule.bps);` |
-| OD-PAY-4 monthly, finalised, completed, verified; carry forward | plan / hold / release / execute; finalised = dispute window closed; a currency with **no configured minimum pays nothing** (the owner named no number) | `artifacts/api-server/src/services/payments/bookingPayments/payouts.ts:425#const carryReason = minimum === undefined` |
+| OD-PAY-4 monthly, finalised, completed, verified; carry forward | plan / hold / release / execute; finalised = dispute window closed; a currency with **no configured minimum pays nothing** (the owner named no number) | `artifacts/api-server/src/services/payments/bookingPayments/payouts.ts:439#const carryReason = minimum === undefined` |
 | OD-PAY-5 refunds | the owner's table; fees returned in proportion; an uncaptured payment is cancelled, not refunded | `artifacts/api-server/src/services/payments/bookingPayments/refunds.ts:86#case "cancelled_before_service": {` |
 | OD-PAY-6 original currency and conversion | stored as charged and as the provider reports settlement; **local-currency pricing is NOT built** — prices are stored only as `total_usd` | `artifacts/api-server/src/migrations/3931_rent_buddy_payments.sql:141#amount_minor                 bigint      NOT NULL CHECK (amount_minor > 0),` |
 | OD-PAY-7 tax configured per market before checkout | checkout refuses where the registered tax provider has not configured the market | `artifacts/api-server/src/services/payments/bookingPayments/bookingQuote.ts:100#return r.reason === "tax_not_configured"` |

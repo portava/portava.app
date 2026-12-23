@@ -25,9 +25,12 @@ import pg from "pg";
 import { _setTestServiceClient } from "../../lib/supabase.ts";
 import { createRentABuddyPaymentsRouter } from "../../routes/rentABuddyPayments.ts";
 import { quoteBookingCharge } from "../../services/payments/bookingPayments/bookingQuote.ts";
+import { supabaseDuplicateDecisions, supabaseDuplicateFinance } from "./fixtures/changeStore.ts";
 import { confirmBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
 import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/deps.ts";
 import { settleDispute, supabaseDisputeFinance, writeOffDebt } from "../../services/payments/bookingPayments/disputeReconciliation.ts";
+import type { DuplicateDecision } from "../../services/payments/bookingPayments/duplicateDecisions.ts";
+import { resolveDuplicatePayment } from "../../services/payments/bookingPayments/duplicateResolution.ts";
 import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/ledgerAdapter.ts";
 import { creationOf } from "../../services/payments/bookingPayments/openAttempts.ts";
 import { reconcilePayout, supabasePayoutFinance, type PayoutFinance } from "../../services/payments/bookingPayments/payoutReconciliation.ts";
@@ -1296,6 +1299,21 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
   }
   const paidOut = async (b: Earned) => (await atStripe(b.recipient)).map((x) => [x["amount"], x["status"]]);
 
+  /** Whether Finance's proposal for such decisions is in this database (fixtures/rabDuplicateDecisionsProposal.sql). The release is tested without it and with it. */
+  const recorded = () => w.one<boolean>("SELECT to_regprocedure('public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb)') IS NOT NULL");
+  /** What the server is told Finance decided, although no table holds it. */
+  const told = (b: Earned, decision: Omit<DuplicateDecision, "id">) => { deps = { ...deps, duplicates: { forBooking: async (id) => ({ ok: true, value: id === b.booking ? [{ id: randomUUID(), ...decision }] : [] }) } }; };
+  /** Finance decides. Where the proposal is installed that is a real decision, by the real command. Where it is not, no table can hold it: this is what would be written. */
+  async function decide(b: Earned, decision: Omit<DuplicateDecision, "id">): Promise<void> {
+    if (!(await recorded())) return told(b, decision);
+    const r = await resolveDuplicatePayment(deps, supabaseDuplicateFinance(bridge.client), { paymentId: decision.paymentId, replacesId: decision.replacesId, operatorUserId: fin, reason: WHY });
+    assert.deepEqual([r.httpStatus, r.body["outcome"]], [200, `duplicate_${decision.outcome}`], JSON.stringify(r.body));
+    deps = { ...deps, duplicates: supabaseDuplicateDecisions(bridge.client) };
+    const read = await deps.duplicates!.forBooking(b.booking);
+    assert.ok(read.ok);
+    assert.deepEqual(read.value.map(({ id: _, ...d }) => d), [decision], "what the database holds is what the server would have been told");
+  }
+
   it("a booking paid twice: neither payment is paid out until one went back and Finance decided it, and the Buddy is paid for it once", async () => {
     const b = await earned("paid_twice"), other = await booked(b), late = await stillOpen(b);
     await late.goesThrough();
@@ -1306,9 +1324,8 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     assert.ok(back.httpStatus < 300, JSON.stringify(back.body));
     await deliver();
     assert.deepEqual([await planning(1, b.payment, late.id), await named(b.booking), await named(late.id), await heldBy(b)], [["booking_paid_twice", null], [], ["second_payment_unresolved"], null], "the refund alone settles nothing");
-    // The decision has no table yet: this is what Finance would have written.
     const before = deps;
-    deps = { ...before, duplicates: { forBooking: async (id) => ({ ok: true, value: id === b.booking ? [{ id: randomUUID(), paymentId: late.id, outcome: "returned", replacesId: null, lost: [], stays: [b.payment] }] : [] }) } };
+    await decide(b, { paymentId: late.id, outcome: "returned", replacesId: null, lost: [], stays: [b.payment] });
     assert.deepEqual(await planning(1, b.payment, late.id), [null, null]);
     const once = (await heldBy(b))!;
     assert.deepEqual([(await row(once))["amount"], (await send(once))["result"]], [NET, "requested"]);
@@ -1316,6 +1333,21 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     for (const p of [others, once]) sim.control.payPayout((await row(p))["payout_ref"]);
     await deliver();
     assert.deepEqual([await paidOut(b), (await books({ ...b, payout: once })).payable], [[[NET, "paid"], [NET, "paid"]], 0], "two bookings, two payouts, and nothing is left");
+  });
+
+  it("the server is told of a decision that no table holds: where decisions are recorded, the database lets no payout leave for it", async () => {
+    const b = await earned("only_told"), late = await stillOpen(b), before = deps;
+    await late.goesThrough();
+    const back = await requestBookingRefund(deps, { bookingId: b.booking, paymentId: late.id, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor: 4400 });
+    assert.ok(back.httpStatus < 300, JSON.stringify(back.body));
+    await deliver();
+    try {
+      told(b, { paymentId: late.id, outcome: "returned", replacesId: null, lost: [], stays: [b.payment] });
+      assert.deepEqual(await planning(1, b.payment), [null]);
+      const payout = (await heldBy(b))!, refused = await recorded();
+      assert.equal((await send(payout))["result"], refused ? "second_payment_undecided" : "requested");
+      assert.deepEqual([(await atStripe(b.recipient)).length, (await row(payout))["payout_ref"] === null, await heldBy(b)], refused ? [0, true, null] : [1, false, payout]);
+    } finally { deps = before; }
   });
 
   /** The payer disputes the payment. `closes`: Stripe closes the dispute, and says so. */
@@ -1329,12 +1361,12 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
       assert.equal((await hear(sim.control.sign(JSON.stringify(event), "connect"))).httpStatus, 200);
     } };
   }
-  /** Finance approved `second` in the place of a payment that was lost in this dispute. The decision has no table yet: this is what would be written, with the dispute as the database has it. */
+  /** Finance approved `second` in the place of a payment that was lost in this dispute, with the dispute as the database has it. */
   async function approve(b: Earned, second: string, dispute: string): Promise<void> {
     const read = await deps.store.readDisputeEvidence(b.payment); assert.ok(read.ok);
     const lost = Object.entries(read.value).flatMap(([disputeRef, { accepted }]) => (accepted?.state === "lost" ? [{ disputeRef, amountMinor: accepted.amountMinor, updatedAt: accepted.updatedAt }] : []));
     assert.deepEqual(lost.map((l) => [l.disputeRef, l.amountMinor]), [[dispute, 4400]]);
-    deps = { ...deps, duplicates: { forBooking: async (id) => ({ ok: true, value: id === b.booking ? [{ id: randomUUID(), paymentId: second, outcome: "replacement", replacesId: b.payment, lost, stays: [second] }] : [] }) } };
+    await decide(b, { paymentId: second, outcome: "replacement", replacesId: b.payment, lost, stays: [second] });
   }
 
   it("a payment lost in a dispute and paid again: the second one is paid out once Finance approved it in its place, and the case is Finance's again when the dispute turns", async () => {

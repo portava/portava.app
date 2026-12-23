@@ -324,12 +324,12 @@ describe("debts and lost fares", () => {
 describe("the four routes", () => {
   const ROLES: Record<string, string> = { [OPERATOR]: "admin", [ADMIN]: "admin", "traveler-1": "user" };
   let server: http.Server, base: string;
-  /** Sign-in and profiles: all that these routes read themselves. A token is the person's id. */
+  /** Sign-in, profiles, and lists that are empty: nobody here is on a booking (adminOwnBookingDecisions.test.ts). A token is the person's id. */
   const client = {
     auth: { getUser: async (token: string) => (ROLES[token] ? { data: { user: { id: token } }, error: null } : { data: { user: null }, error: { message: "invalid token" } }) },
     from: () => {
       let id = "";
-      const q: Json = { select: () => q, eq: (c: string, v: string) => { if (c === "id") id = v; return q; }, maybeSingle: async () => ({ data: { id, role: ROLES[id] ?? "user", account_status: null }, error: null }) };
+      const q: Json = { select: () => q, in: () => q, order: () => q, limit: async () => ({ data: [], error: null }), eq: (c: string, v: string) => { if (c === "id") id = v; return q; }, maybeSingle: async () => ({ data: { id, role: ROLES[id] ?? "user", account_status: null }, error: null }) };
       return q;
     },
   };

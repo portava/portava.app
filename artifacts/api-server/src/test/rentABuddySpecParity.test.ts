@@ -278,6 +278,7 @@ function makeDispClient() {
       eq(col: string, val: any) { this._filters.push(["eq", col, val]); return this; },
       in(col: string, vals: any[]) { this._inFilters.push(["in", col, vals]); return this; },
       order() { return this; },
+      limit() { return this; },
       maybeSingle() { this._isSingle = true; return this; },
       single() { this._isSingle = true; return this; },
 
@@ -343,7 +344,8 @@ function makeDispClient() {
         if (t === "rent_buddy_profiles") {
           const eqId = this._filters.find(([, col]) => col === "id");
           if (eqId && this._isSingle) return { data: dstate.buddyProfiles[eqId[2]] ?? null, error: null };
-          return { data: Object.values(dstate.buddyProfiles), error: null };
+          const eqUser = this._filters.find(([, col]) => col === "user_id");
+          return { data: Object.values(dstate.buddyProfiles).filter((p: any) => !eqUser || p.user_id === eqUser[2]), error: null };
         }
 
         if (t === "rent_buddy_bookings") {

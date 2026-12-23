@@ -1,0 +1,218 @@
+/**
+ * Owner, 2026-12-22: "Block administrators from all other decisions on their own bookings".
+ *
+ * Every decision about a booking, its money or its reviews, tried by an administrator who is the traveller, the group lead or
+ * the Buddy of it, by a colleague who is not, and while it cannot be read whose booking it is. Refunds are in
+ * rentBuddyPaymentRoutes.test.ts. Cases that say somebody reported something answer 404 instead (lib/adminOwnCases.ts).
+ *
+ * Run: node --import tsx/esm --test src/test/adminOwnBookingDecisions.test.ts
+ */
+import { after, before, beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import express from "express";
+import { _setTestClient } from "../lib/http.js";
+import { _setTestServiceClient } from "../lib/supabase.js";
+import rentABuddyRouter from "../routes/rentABuddy.js";
+import rentABuddySpecRouter from "../routes/rentABuddySpec.js";
+import { createRentABuddyPaymentsRouter } from "../routes/rentABuddyPayments.js";
+
+type Row = Record<string, any>;
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ME = id(1), COLLEAGUE = id(2), STRANGER = id(3), PROFILE = id(4), BOOKING = id(5), PAYMENT = id(6), PARTY = id(7), PAYOUT = id(8), REFUND = id(9), REVIEW = id(10), APPEAL = id(11),
+  OTHER_PAYMENT = id(12), OTHER_BOOKING = id(13), OLD_PAYOUT = id(14), MONTH = id(15), OTHER_PROFILE = id(16), OTHER_PARTY = id(17), OTHER_MONTH = id(18);
+const WHY = "a reason that is long enough";
+
+let tables: Record<string, Row[]>;
+let unreadable: Set<string>;
+/** Whatever was changed, or handed to the code that decides. */
+let done: string[];
+
+function client() {
+  const from = (table: string) => {
+    const keep: Array<(r: Row) => boolean> = [];
+    let write: string | null = null;
+    const rows = () => (tables[table] ?? []).filter((r) => keep.every((k) => k(r)));
+    const answer = (one: boolean) => {
+      if (write) { done.push(`${write} ${table}`); return { data: one ? rows()[0] ?? null : rows(), error: null }; }
+      return unreadable.has(table) ? { data: null, error: { message: "stub" } } : { data: one ? rows()[0] ?? null : rows(), error: null };
+    };
+    const q: any = {
+      select: () => q, order: () => q, limit: () => q, or: () => q, is: () => q,
+      eq: (c: string, v: unknown) => { keep.push((r) => r[c] === v); return q; },
+      neq: (c: string, v: unknown) => { keep.push((r) => r[c] !== v); return q; },
+      in: (c: string, v: unknown[]) => { keep.push((r) => v.includes(r[c])); return q; },
+      gt: (c: string, v: string) => { keep.push((r) => r[c] > v); return q; },
+      insert: () => { write = "insert"; return q; }, update: () => { write = "update"; return q; }, upsert: () => { write = "upsert"; return q; },
+      maybeSingle: async () => answer(true), single: async () => answer(true),
+      then: (ok: any, no: any) => Promise.resolve(answer(false)).then(ok, no),
+    };
+    return q;
+  };
+  return {
+    from, rpc: async (name: string) => { done.push(`rpc ${name}`); return { data: null, error: null }; },
+    auth: { getUser: async (token: string) => ({ data: { user: { id: token } }, error: null }) },
+  };
+}
+
+const ok = <T,>(value: T) => ({ ok: true as const, value }), failed = { ok: false as const, reason: "stub" };
+/** "once <what>": only the next read of it fails. */
+const read = <T,>(what: string, value: T) => (unreadable.has(what) || unreadable.delete(`once ${what}`) ? failed : ok(value));
+/** Not an operator: that is asked after the check of the booking, so it shows that this one let the person through. */
+const operator = { isOperator: async () => { done.push("asked for the operator"); return ok(false); } };
+const payouts: Record<string, Row> = {
+  [MONTH]: { id: MONTH, provider: "fake", recipientPartyId: PARTY, bookingPaymentIds: [OTHER_PAYMENT, PAYMENT], state: "planned", payoutRef: null, failureCode: null },
+  [OTHER_MONTH]: { id: OTHER_MONTH, provider: "fake", recipientPartyId: OTHER_PARTY, bookingPaymentIds: [OTHER_PAYMENT], state: "planned", payoutRef: null, failureCode: null },
+};
+const deps = {
+  provider: { id: "fake" }, now: () => new Date("2026-12-22T12:00:00.000Z"),
+  store: { getPayout: async (p: string) => read("payout", payouts[p] ?? null), transitionPayout: async () => { done.push("payout changed"); return ok(null); } },
+} as any;
+const refundFinance = { ...operator, load: async (r: string) => read("refund", r === REFUND ? { refund: { id: REFUND, provider: "fake" }, payment: { bookingId: BOOKING.toUpperCase(), provider: "fake" } } : null) } as any;
+
+let server: http.Server, base = "";
+before(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/api", createRentABuddyPaymentsRouter(() => deps, () => refundFinance, () => operator as any, () => ({}) as any), rentABuddyRouter, rentABuddySpecRouter);
+  await new Promise<void>((up) => { server = app.listen(0, "127.0.0.1", () => up()); });
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+});
+after(() => { server.close(); _setTestClient(null as never, false); _setTestServiceClient(null); });
+
+const AS = {
+  traveller: { traveler_id: ME, group_lead_id: null, buddy_id: OTHER_PROFILE }, "group lead": { traveler_id: STRANGER, group_lead_id: ME, buddy_id: OTHER_PROFILE }, Buddy: { traveler_id: STRANGER, group_lead_id: null, buddy_id: PROFILE },
+};
+function world(as: keyof typeof AS): void {
+  unreadable = new Set();
+  done = [];
+  tables = {
+    profiles: [ME, COLLEAGUE].map((p) => ({ id: p, role: "admin", account_status: null })),
+    feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
+    rent_buddy_profiles: [{ id: PROFILE, user_id: ME }, { id: OTHER_PROFILE, user_id: STRANGER }],
+    rent_buddy_bookings: [{ id: BOOKING, status: "disputed", ...AS[as] }, { id: OTHER_BOOKING, status: "disputed", traveler_id: STRANGER, group_lead_id: null, buddy_id: OTHER_PROFILE }],
+    rent_buddy_booking_payments: [{ id: PAYMENT, booking_id: BOOKING, recipient_party_id: PARTY }, { id: OTHER_PAYMENT, booking_id: OTHER_BOOKING, recipient_party_id: PARTY }],
+    payment_parties: [{ id: as === "Buddy" ? PARTY : id(21), profile_id: ME }],
+    rent_buddy_disputes: [{ id: id(20), booking_id: BOOKING, status: "open", raised_by: STRANGER, reason: "quality" }],
+    rent_buddy_payouts: [{ id: OLD_PAYOUT, booking_id: BOOKING, status: "pending" }],
+    rent_buddy_reviews: [{ id: REVIEW, booking_id: BOOKING, reviewee_id: STRANGER }],
+    rab_review_appeals: [{ id: APPEAL, review_id: REVIEW }],
+  };
+  const c = client();
+  _setTestClient(c as never, true);
+  _setTestServiceClient(c as never);
+}
+beforeEach(() => world("traveller"));
+
+async function post(as: string, path: string, body: Row): Promise<{ status: number; error: unknown; message: string }> {
+  const r = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${as}` }, body: JSON.stringify(body) });
+  const b = (await r.json().catch(() => null) ?? {}) as Row;
+  return { status: r.status, error: b["error"], message: String(b["message"] ?? "") };
+}
+
+/** The decision, what is sent with it, and what says whose booking it is besides the list of bookings. */
+const DECISIONS: Record<string, [string, Row, string]> = {
+  "settle a refund": [`/admin/rent-a-buddy/refunds/${REFUND}/reconcile`, { reason: WHY }, "refund"],
+  "give a failed refund up": [`/admin/rent-a-buddy/refunds/${REFUND}/give-up`, { reason: WHY, amountMinor: 1, paidOutsideMinor: 0 }, "refund"],
+  "settle a payout": [`/admin/rent-a-buddy/payouts/${MONTH}/reconcile`, { reason: WHY }, "payout"],
+  "hold a payout": [`/admin/rent-a-buddy/payouts/${MONTH}/hold`, { reason: WHY }, "payout"],
+  "release a payout": [`/admin/rent-a-buddy/payouts/${MONTH}/release`, { reason: WHY }, "rent_buddy_booking_payments"],
+  "settle a dispute of the bank": [`/admin/rent-a-buddy/payments/${PAYMENT}/disputes/dp_1/settle`, { reason: WHY }, "rent_buddy_booking_payments"],
+  "write a debt off": [`/admin/rent-a-buddy/debts/${PARTY}/USD/write-off`, { reason: WHY, paymentId: PAYMENT, amountMinor: 1, seenMinor: 1 }, "rent_buddy_booking_payments"],
+  "take a write-off back": [`/admin/rent-a-buddy/debts/${PARTY}/USD/write-off`, { reason: WHY, takeBack: true, seenMinor: 1 }, "rent_buddy_booking_payments"],
+  "resolve the dispute of a booking": [`/rent-a-buddy/admin/bookings/${BOOKING}/resolve-dispute`, { resolution: "resolved" }, "rent_buddy_profiles"],
+  "hold a payout of the older kind": [`/rent-a-buddy/admin/payouts/${OLD_PAYOUT}/hold`, { reason: WHY }, "rent_buddy_payouts"],
+  "release a payout of the older kind": [`/rent-a-buddy/admin/payouts/${OLD_PAYOUT}/release`, { notes: WHY }, "rent_buddy_payouts"],
+  "approve a review": [`/rent-a-buddy/admin/reviews/${REVIEW}/approve`, {}, "rent_buddy_reviews"],
+  "reject a review": [`/rent-a-buddy/admin/reviews/${REVIEW}/reject`, { reason: WHY }, "rent_buddy_reviews"],
+  "hold a review": [`/rent-a-buddy/admin/reviews/${REVIEW}/eligibility-hold`, { basis: "eligibility", reason: WHY }, "rent_buddy_reviews"],
+  "decide the appeal about a review": [`/rent-a-buddy/admin/review-appeals/${APPEAL}`, { uphold: true, reason: WHY }, "rab_review_appeals"],
+};
+
+for (const [what, [path, body, names]] of Object.entries(DECISIONS)) describe(what, () => {
+  for (const as of Object.keys(AS) as Array<keyof typeof AS>) it(`is refused to the ${as} of the booking, and nothing is changed`, async () => {
+    world(as);
+    const r = await post(ME, path, body);
+    assert.deepEqual([r.status, r.error, done], [403, "own_booking", []], r.message);
+    assert.match(r.message, /Another administrator has to decide it\. Nothing was changed\./);
+  });
+  it("is open to a colleague who is not on the booking", async () => {
+    const r = await post(COLLEAGUE, path, body);
+    assert.notEqual(r.error, "own_booking");
+    // The payout's own code asks the provider first, and there is none here.
+    if (what === "settle a payout") assert.equal(r.error, "capability_not_supported");
+    else if (what === "give a failed refund up") assert.equal(r.error, "not_a_finance_operator");
+    else assert.notEqual(done.length, 0, `${r.status} ${String(r.error)}: it never got as far as deciding`);
+  });
+  for (const table of ["rent_buddy_bookings", names]) it(`is refused while ${table} cannot be read`, async () => {
+    unreadable.add(table);
+    const r = await post(ME, path, body);
+    assert.deepEqual([r.status >= 500, done], [true, []], `${r.status} ${String(r.error)}`);
+  });
+});
+
+it("one read that fails is enough: whose it is, is not taken from a later one", async () => {
+  for (const what of ["settle a refund", "settle a payout", "hold a payout"]) {
+    const [path, body, names] = DECISIONS[what]!;
+    unreadable.add(`once ${names}`);
+    const r = await post(ME, path, body);
+    assert.deepEqual([r.status, r.error, unreadable.size, done], [503, "degraded_unavailable", 0, []], what);
+  }
+});
+
+describe("send payouts", () => {
+  const send = async (as: string, ...payoutIds: string[]) => {
+    const r = await fetch(`${base}/admin/rent-a-buddy/payouts/execute`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${as}` }, body: JSON.stringify({ payoutIds }) });
+    return { status: r.status, results: Object.fromEntries(((await r.json() as Row)["results"] ?? []).map((x: Row) => [x["payoutId"], x["result"]])) as Row };
+  };
+  // Marked as possibly sent: "outcome_unknown" is said by the code that sends, before it needs a provider.
+  before(() => { for (const p of Object.values(payouts)) p["failureCode"] = "no_answer_recorded"; });
+  after(() => { for (const p of Object.values(payouts)) p["failureCode"] = null; });
+  for (const as of Object.keys(AS) as Array<keyof typeof AS>) it(`one of the ${as}'s own among several is not sent, and the others are`, async () => {
+    world(as);
+    assert.deepEqual(await send(ME, MONTH, OTHER_MONTH), { status: 200, results: { [MONTH]: "own_booking", [OTHER_MONTH]: "outcome_unknown" } });
+    assert.deepEqual(await send(ME, MONTH), { status: 200, results: { [MONTH]: "own_booking" } });
+    assert.deepEqual((await send(COLLEAGUE, MONTH)).results, { [MONTH]: "outcome_unknown" });
+  });
+  it("nothing is sent while it cannot be read whose it is", async () => {
+    unreadable.add("once payout");
+    assert.deepEqual((await send(ME, MONTH)).results, { [MONTH]: "unreadable" });
+    for (const table of ["rent_buddy_bookings", "rent_buddy_booking_payments", "payment_parties"]) {
+      unreadable = new Set([table]);
+      assert.deepEqual(await send(ME, MONTH, OTHER_MONTH), { status: 500, results: {} }, table);
+    }
+  });
+});
+
+describe("what is not their own", () => {
+  it("a traveller still decides about another booking of the same Buddy, and about a payout without a booking of theirs", async () => {
+    const off = await post(ME, `/admin/rent-a-buddy/debts/${PARTY}/USD/write-off`, { reason: WHY, paymentId: OTHER_PAYMENT, amountMinor: 1, seenMinor: 1 });
+    assert.deepEqual([off.error, done], ["not_a_finance_operator", ["asked for the operator"]]);
+    const held = await post(ME, `/admin/rent-a-buddy/payouts/${OTHER_MONTH}/hold`, { reason: WHY });
+    assert.deepEqual([held.status, done.at(-1)], [200, "payout changed"]);
+  });
+  it("a Buddy never decides about a debt or a payout of their own, whichever booking it is named with", async () => {
+    world("Buddy");
+    const off = await post(ME, `/admin/rent-a-buddy/debts/${PARTY.toUpperCase()}/USD/write-off`, { reason: WHY, paymentId: OTHER_PAYMENT, amountMinor: 1, seenMinor: 1 });
+    payouts[MONTH]!["bookingPaymentIds"] = [];
+    try {
+      const held = await post(ME, `/admin/rent-a-buddy/payouts/${MONTH}/hold`, { reason: WHY });
+      assert.deepEqual([off.error, held.error, done], ["own_booking", "own_booking", []]);
+    } finally { payouts[MONTH]!["bookingPaymentIds"] = [OTHER_PAYMENT, PAYMENT]; }
+  });
+  it("whoever owes something without any booking does not decide about it", async () => {
+    tables["rent_buddy_bookings"] = [];
+    const off = await post(ME, `/admin/rent-a-buddy/debts/${id(21)}/USD/write-off`, { reason: WHY, paymentId: OTHER_PAYMENT, amountMinor: 1, seenMinor: 1 });
+    unreadable.add("payment_parties");
+    const unread = await post(ME, `/admin/rent-a-buddy/debts/${id(21)}/USD/write-off`, { reason: WHY, paymentId: OTHER_PAYMENT, amountMinor: 1, seenMinor: 1 });
+    assert.deepEqual([off.error, unread.status, done], ["own_booking", 500, []]);
+  });
+  it("what does not exist is answered as before", async () => {
+    const NONE = id(99);
+    for (const path of [`/admin/rent-a-buddy/payouts/${NONE}/hold`, `/rent-a-buddy/admin/reviews/${NONE}/approve`, `/rent-a-buddy/admin/bookings/${NONE}/resolve-dispute`]) {
+      assert.equal((await post(ME, path, { reason: WHY, resolution: "resolved" })).status, 404, path);
+    }
+    assert.deepEqual(done, []);
+  });
+});

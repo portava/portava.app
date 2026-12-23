@@ -42,6 +42,8 @@ BEGIN
    OR NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)') AND prosrc LIKE '%rab_payment_was_for%')
    OR NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.rab_payment_was_for(public.rent_buddy_booking_payments)') AND prosrc LIKE '%rab_payment_made_for%')
  THEN RAISE EXCEPTION 'supplementary_capture_prerequisite_missing' USING HINT='rab_paid_for_the_same has to know what a payment was taken for, also once it counts for nothing.'; END IF;
+ IF to_regprocedure('public.rab_confirmed_outside(uuid)') IS NULL THEN
+  RAISE EXCEPTION 'supplementary_capture_prerequisite_missing' USING HINT='Finance has to say which transfers outside the provider are confirmed with a reference.'; END IF;
  IF to_regclass('public.rab_duplicate_capture_reports') IS NOT NULL THEN RAISE EXCEPTION 'capture_rehearsal_present'; END IF;
 END $pre$;
 
@@ -110,8 +112,8 @@ GRANT SELECT ON public.rab_payment_replacements TO service_role;
 CREATE UNIQUE INDEX rbbp_one_original ON public.rent_buddy_booking_payments(booking_id) WHERE capture_class='original';
 CREATE UNIQUE INDEX rbbp_one_supplementary ON public.rent_buddy_booking_payments(supplementary_charge_id) WHERE capture_class='supplementary';
 
--- Did all of this payment go back? By refunds, on the provider's own total; by what Finance recorded as paid outside the
--- provider when it gave a failed refund up (4393); or by a dispute the payer won at their bank (`reversed`), alone or with
+-- Did all of this payment go back? By refunds, on the provider's own total; by transfers outside the provider that Finance has
+-- confirmed with their reference (owner, 2026-12-22), and not by what was only entered when a failed refund was given up (4393); or by a dispute the payer won at their bank (`reversed`), alone or with
 -- those. More than all of it is all of it. A refund made by hand at the provider is on no record here: it counts, unless a
 -- refund recorded here did not succeed and Finance has not closed it, because the total could then still include that one.
 -- A loss that later evidence contradicts, or another dispute that is still open, is not a return.
@@ -123,7 +125,7 @@ CREATE FUNCTION public.rab_payment_returned(p_payment uuid) RETURNS boolean
     ELSE false END
   FROM public.rent_buddy_booking_payments o
   CROSS JOIN LATERAL (SELECT coalesce(sum(coalesce(f.amount_minor,o.amount_captured_minor)) FILTER (WHERE f.state='succeeded'),0) AS back,
-    count(*) FILTER (WHERE f.state<>'succeeded' AND f.not_repeated_by IS NULL) AS undone,coalesce(sum(f.paid_outside_minor),0) AS outside
+    count(*) FILTER (WHERE f.state<>'succeeded' AND f.not_repeated_by IS NULL) AS undone,public.rab_confirmed_outside(o.id) AS outside
    FROM public.rab_refund_attempts(o.id) f) r
   CROSS JOIN LATERAL (SELECT coalesce(sum((x.value->'accepted'->>'amountMinor')::bigint),0) AS lost FROM jsonb_each(o.disputes) x
     WHERE x.value->'accepted'->>'state'='lost' AND x.value->'accepted'->>'currency'=o.currency) l
@@ -161,8 +163,9 @@ CREATE FUNCTION public.rab_payment_payout_refusal(p_payment uuid) RETURNS text
  FROM public.rent_buddy_booking_payments p WHERE p.id=p_payment $refusal$;
 
 -- The payment that pays for the booking itself: its original, or the last one that Finance put in its place.
+-- The server may ask it, and what it reads it may not: Finance's rules and the ones above are nobody's to call.
 CREATE FUNCTION public.rab_counted_payment(p_booking uuid) RETURNS uuid
- LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $counted$
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $counted$
  WITH RECURSIVE t(id,n) AS (
   SELECT id,0 FROM public.rent_buddy_booking_payments WHERE booking_id=p_booking AND capture_class='original'
   UNION ALL SELECT r.payment_id,t.n+1 FROM t JOIN public.rab_payment_replacements r ON r.replaces_id=t.id WHERE NOT public.rab_replacement_undone(t.id))

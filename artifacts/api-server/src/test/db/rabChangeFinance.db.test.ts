@@ -502,7 +502,7 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.deepEqual([off.httpStatus, off.body["error"]], [409, "payment_replaced"]);
   });
 
-  it("a loss of the further charge that was written off is no loss of the booking's own price: a second payment for that one does not take its place, although both are 40.00", async () => {
+  it("a loss of the further charge that was written off is no loss of the booking's own price: a second payment for that one does not take its place, although both are 40.00, and the write-off stays", async () => {
     const b = await paid("other_thing"), change = await accepted(b, 8000);
     await done(b);
     const more = await paysMore(b, change);
@@ -517,7 +517,8 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.deepEqual([await writtenOff(b, more, NET), await balance(b)], [[200, undefined], 0]);
     await closes("won", 2);
     assert.equal((await settleDispute(deps, supabaseDisputeFinance(f.bridge.client), { paymentId: late.id, disputeRef: dispute, operatorUserId: fin, reason: WHY, acceptFeeLossMinor: 800 })).httpStatus, 200);
-    assert.deepEqual([await said(late.id, more), await w.one("SELECT public.rab_second_payment_waits($1)", [b.booking])], [[409, "loss_written_off"], true]);
+    assert.deepEqual([await said(late.id, more), await w.one("SELECT public.rab_second_payment_waits($1)", [b.booking])], [[409, "replacement_does_not_match"], true]);
+    assert.deepEqual([await balance(b), await w.one("SELECT count(*)::int FROM public.rab_finance_decisions WHERE payment_id=$1 AND kind='write_off_taken_back'", [more])], [0, 0]);
   });
 
   // ── money that went back for something else, and refunds that Finance closed ─
@@ -578,7 +579,7 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.notEqual(await raised(w.db.query("DELETE FROM public.rab_refund_covers WHERE id=$1", [last])), "allowed");
   });
 
-  it("the refund of a lower price failed and Finance paid Ana by bank transfer: the change is settled and 5.00 more can be charged, but the Buddy waits, whose balance still has the 9.00", async () => {
+  it("the refund of a lower price failed and Finance paid Ana by bank transfer: once she has it by a confirmed transfer, 5.00 more can be charged and the Buddy is paid for the lower price. Until then both wait", async () => {
     const b = await paid("closed_outside");
     await opened(b, 3000);
     await done(b);
@@ -589,11 +590,20 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.deepEqual([await settle(b), await workOut(b), await owes(b)], ["held:refund_failed_before", "answered", [500, 1100]]);
     const closed = await w.one<Json>("SELECT public.rab_close_failed_refund($1,$2,1100,1100,$3)", [fin, r!["id"], WHY]);
     assert.equal(closed["refused"], undefined, JSON.stringify(closed));
-    assert.deepEqual([await settle(b), await workOut(b), await owes(b), (await charges(b))[0]!["back"]], ["settled", "answered", [500, 0], 0]);
-    await paysMore(b, change);
+    assert.deepEqual([await settle(b), await workOut(b), await owes(b), (await charges(b))[0]!["back"]], ["settled", "answered", [500, 1100], 0], "entered, and not confirmed: it is on its way");
+    const sent = await f.transfer(r!["id"], 1100);
+    assert.deepEqual([sent.httpStatus, await owes(b)], [200, "out_of_date"]);
+    assert.deepEqual([await settle(b), await workOut(b), await owes(b), (await charges(b))[0]!["back"], (await refunds(b)).length], ["settled", "answered", [500, 0], 0, 1], "nothing is sent for it again");
+    const more = await paysMore(b, change);
     await done(b);
     await given(b);
-    assert.deepEqual(await f.planning(2, [b.payment], deps), ["change_money_kept"]);
+    // The bank sends it back: Ana is owed it again, and that payment waits. The further charge has nothing to do with it.
+    await f.transferBack(String(sent.body["decisionId"]));
+    assert.deepEqual([await f.planning(1, [b.payment, more], deps), await owes(b)], [["change_money_kept", null], [0, 1100]]);
+    assert.equal((await f.transfer(r!["id"], 1100)).httpStatus, 200);
+    await done(b);
+    // 30.00 and 5.00 less 10% commission. The 11.00 on the Buddy's balance are not in it.
+    assert.deepEqual([await payout(b), (await f.payoutRow((await f.payoutOf(more))!))["amount"]], [2700, 450]);
   });
 
   /** What the change gives back is on record, and then the database is down before the refund's own row is written. */

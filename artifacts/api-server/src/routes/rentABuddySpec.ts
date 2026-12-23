@@ -2,7 +2,7 @@ import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500 } from "../lib/adminOwnCases.js";
+import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500, refusedOwnDecision, refusedOwnRow } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 // requireRentBuddyEnabled is the lane's ONE master-switch guard, defined in
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
@@ -1860,6 +1860,7 @@ router.post("/rent-a-buddy/admin/bookings/:bookingId/resolve-dispute", asyncHand
   if (!resolution) {
     return res.status(400).json({ error: "invalid_payload", message: "resolution is required." });
   }
+  if (await refusedOwnDecision(req, res, serviceClient, auth.user.id, bookingId)) return;
 
   // Fetch booking to get traveler_id and buddy_id for counter logic
   const { data: booking } = await serviceClient
@@ -2461,6 +2462,7 @@ router.post("/rent-a-buddy/admin/payouts/:payoutId/hold", asyncHandler(async (re
 
   const { payoutId } = req.params;
   const { reason } = req.body ?? {};
+  if (await refusedOwnRow(req, res, serviceClient, auth.user.id, "rent_buddy_payouts", payoutId)) return;
 
   // Compare-and-swap: the status predicates ride in the SAME statement as the
   // write, so no second admin can slip a transition in between the check and
@@ -2510,6 +2512,7 @@ router.post("/rent-a-buddy/admin/payouts/:payoutId/release", asyncHandler(async 
 
   const { payoutId } = req.params;
   const { notes } = req.body ?? {};
+  if (await refusedOwnRow(req, res, serviceClient, auth.user.id, "rent_buddy_payouts", payoutId)) return;
 
   // Compare-and-swap. A release may only be applied to a payout that is
   // currently on hold — releasing an already-released one is the exact silent

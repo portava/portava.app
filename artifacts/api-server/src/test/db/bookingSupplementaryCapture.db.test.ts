@@ -1199,7 +1199,11 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
   const lostAtBank = (id: string, minor = 4400) => w.db.query(`UPDATE ${PAYMENTS} SET state='reversed',disputes=$2 WHERE id=$1`, [id, JSON.stringify({ [`dp_${id}`]: { accepted: { state: "lost", amountMinor: minor, currency: "USD", updatedAt: new Date().toISOString() }, reconcile: null } })]);
   const wonAfterAll = (id: string) => w.db.query(`UPDATE ${PAYMENTS} SET state='succeeded',disputes=$2 WHERE id=$1`, [id, JSON.stringify({ [`dp_${id}`]: { accepted: { state: "won", amountMinor: 4400, currency: "USD", updatedAt: new Date().toISOString() }, reconcile: null } })]);
   const redecide = async (id: string, outcome: "returned" | "replacement", replaces: string | null = null) => { await w.db.query("DELETE FROM public.test_finance_decisions WHERE payment_id=$1", [id]); await c.decide(id, outcome, replaces); };
-  const counted = (b: Buddy) => w.one("SELECT public.rab_counted_payment($1)", [b.booking]);
+  /** As the server asks it, not as the owner of the database. */
+  const counted = async (b: Buddy) => {
+    await w.db.query("SET ROLE service_role");
+    try { return await w.one("SELECT public.rab_counted_payment($1)", [b.booking]); } finally { await w.db.query("RESET ROLE"); }
+  };
 
   it("P15c the first payment's money comes back after all: once the second has gone back by Finance's decision, the first counts again", async () => {
     const { b, first, extra } = await twice("p15u");
@@ -1287,7 +1291,7 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     await w.db.query("INSERT INTO public.rab_finance_operators(user_id,granted_by) VALUES($1,'synthetic test') ON CONFLICT DO NOTHING", [finance]);
     return finance;
   }
-  it("P15g the first payment's refund fails at the bank and Finance closes it: gone when the money was given back another way, and only then", async () => {
+  it("P15g the first payment's refund fails at the bank and Finance closes it: gone once a transfer of all of it is confirmed with a reference, and not by the amount that was entered", async () => {
     const finance = await financePerson();
     const failed = async (name: string) => {
       const t = await twice(name);
@@ -1302,6 +1306,11 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     // By bank transfer, all of it.
     const paid = await failed("p15ga"), said = await paid.close(4400, 4400);
     assert.equal(said["replayed"], false, JSON.stringify(said));
+    const transfer = (payment: string, minor: number) => w.db.query("INSERT INTO public.test_confirmed_transfers VALUES($1,$2,'synthetic-reference')", [payment, minor]);
+    assert.deepEqual(await replace(paid.extra), { refused: "replaced_payment_not_returned" }, "entered, and not confirmed");
+    await transfer(paid.first, 4300);
+    assert.deepEqual(await replace(paid.extra), { refused: "replaced_payment_not_returned" }, "confirmed in part");
+    await transfer(paid.first, 100);
     assert.deepEqual(await replace(paid.extra), { payment: paid.extra, replaces: paid.first });
     assert.doesNotMatch(await payoutOf(paid.extra), HELD);
     assert.match(await payoutOf(paid.first), HELD);
@@ -1375,9 +1384,13 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     // Finance's decision ends before the payout is sent.
     await w.db.query("DELETE FROM public.test_finance_decisions WHERE payment_id=$1", [extra]);
     assert.notEqual(await run(), "requested");
-    assert.equal(await w.one("SELECT state FROM public.rent_buddy_monthly_payouts WHERE id=$1", [plan]), "planned");
+    // It waits as it was planned, or Finance's newer program has taken the plan back and let the payment go: then it is planned anew.
+    const state = await w.one<string>("SELECT state FROM public.rent_buddy_monthly_payouts WHERE id=$1", [plan]), kept = state === "planned";
+    assert.deepEqual([state, await w.one(`SELECT payout_id FROM ${PAYMENTS} WHERE id=$1`, [extra])], kept ? ["planned", plan] : ["carried_forward", null]);
     await c.decide(extra, "replacement", first);
-    assert.equal(await run(), "requested", "the same payout, once the replacement holds again");
+    // The newer program asks Finance itself, and here a table stands in for Finance. bookingPaymentDraftsTogether.db.test.ts sends it with the real one.
+    if (kept) assert.equal(await run(), "requested", "the same payout, once the replacement holds again");
+    else assert.equal(await tie(extra, await payout("planned", [extra], "2026-04")), "accepted", "a new plan, once the replacement holds again");
     // The first payment is replaced. It is not planned, but a payout that did leave with it is a fact.
     assert.match(await tie(first, await payout("planned", [first], "2026-02")), HELD);
     assert.equal(await tie(first, await payout("paid", [first], "2026-03")), "accepted");
@@ -1451,7 +1464,8 @@ describe("the installation meets payments from before, and can be taken back", {
       ["the credit", "ALTER FUNCTION public.rab_credit_waits(public.rent_buddy_booking_payments) RENAME TO not_there"], ["its hold", body(POSITION, " OR public.rab_credit_waits(p)", "")],
       ["the other payment", "ALTER FUNCTION public.rab_paid_by_another(public.rent_buddy_booking_payments) RENAME TO not_there"], ["its use", body(WITH, "public.rab_paid_by_another(p)+", "")],
       ["what it was for", `ALTER FUNCTION ${WAS} RENAME TO not_there`], ["asked of the others", body(SAME, "public.rab_payment_was_for(o)=public.rab_payment_was_for(p)", "true")],
-      ["what it was made for", "ALTER FUNCTION public.rab_payment_made_for(public.rent_buddy_booking_payments) RENAME TO not_there"], ["and its use", body(WAS, "public.rab_payment_made_for(p)", "NULL::text")]] as const) {
+      ["what it was made for", "ALTER FUNCTION public.rab_payment_made_for(public.rent_buddy_booking_payments) RENAME TO not_there"], ["and its use", body(WAS, "public.rab_payment_made_for(p)", "NULL::text")],
+      ["the confirmed transfers", "ALTER FUNCTION public.rab_confirmed_outside(uuid) RENAME TO not_there"]] as const) {
       await w.db.query(`BEGIN; ${without}`);
       assert.equal(await c.raised(fixture("bookingSupplementaryCaptureProposal").replace("BEGIN;\nSET LOCAL", "SET LOCAL")), "supplementary_capture_prerequisite_missing", name);
       await w.db.query("ROLLBACK");

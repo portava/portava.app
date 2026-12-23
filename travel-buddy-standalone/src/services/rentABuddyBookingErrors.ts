@@ -224,6 +224,7 @@ const BOOKING_FAILURE_COPY: Record<string, string> = {
   booking_addons_payment_pending: 'Check the existing payment before adding paid extras.',
   booking_addons_changed: 'Refresh the booking before adding extras.',
   booking_price_change_unrecorded: 'Request a change to the agreed price before continuing.',
+  own_booking: "This is about a booking of your own. Another administrator has to decide it. Nothing was changed.",
   age_verification_unavailable:
     "We couldn't check your age just now, so the booking wasn't sent. Please try again in a moment.",
   appointment_review_required: 'This needs a reviewed offer with the time and price agreed. Request a new offer to continue.',

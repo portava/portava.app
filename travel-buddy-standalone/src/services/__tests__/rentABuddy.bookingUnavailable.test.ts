@@ -150,3 +150,10 @@ describe('booking changes and saved reports', () => {
     assert.equal(bookingFailureCode(null, 503), 'HTTP 503');
   });
 });
+
+it('an administrator who may not decide about a booking of their own reads why, also where the screen has a sentence of its own', () => {
+  for (const copy of [bookingErrorCopy('own_booking'), bookingErrorCopy('own_booking', 'Please try again.')]) assert.match(copy, /booking of your own\. Another administrator has to decide it\. Nothing was changed\./);
+  // The review screen gets the server's sentence instead of the code.
+  const sentence = 'This is about a booking of your own. Another administrator has to decide it. Nothing was changed.';
+  assert.equal(bookingErrorCopy(sentence, 'Please try again.'), sentence);
+});

@@ -123,6 +123,7 @@ function makeClient() {
       eq(col: string, val: any)          { this._filters.push(["eq", col, val]); return this; },
       in(col: string, vals: any[])       { this._inFilters.push(["in", col, vals]); return this; },
       order()                { return this; },
+      limit()                { return this; },
       maybeSingle()          { this._isSingle = true; return this; },
       single()               { this._isSingle = true; return this; },
 

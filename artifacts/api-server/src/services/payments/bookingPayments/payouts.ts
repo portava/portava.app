@@ -48,6 +48,7 @@ import type { UnavailableReason } from "../PaymentProvider.js";
 import { bothAgreed } from "./changeAccounting.js";
 import { workOutObligation } from "./changeObligation.js";
 import { agreedSupplements, changesHold, readChanges } from "./changeRecords.js";
+import { transfersOf, type ConfirmedTransfers } from "./confirmedTransfers.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { duplicateStanding } from "./duplicateDecisions.js";
 import type { DisputeEvidence } from "./disputeEvidence.js";
@@ -130,10 +131,10 @@ const KEY_KEPT_MS = 23 * 3_600_000;
 
 /**
  * Why the database did not let this run write its mark (4394). Nothing was marked and nothing is sent: the owner has not
- * enabled payouts, an earlier payout of this Buddy is closed without proof, this server's clock runs behind, or the journal
- * owes this Buddy less than the payout.
+ * enabled payouts, an earlier payout of this Buddy is closed without proof, this server's clock runs behind, the journal
+ * owes this Buddy less than the payout, or Finance confirmed a transfer meanwhile, so that less of a payment is theirs.
  */
-const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout"]);
+const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout", "transfer_not_counted"]);
 /** The same, for one booking in the payout only: it was paid twice and Finance has not decided about it, or it was changed and nobody could work out what that means. That can last, and the others do not wait for it. */
 const OF_ONE_BOOKING: ReadonlySet<string> = new Set(["finance_answer_required", "second_payment_undecided", "duplicate_capture_reconciliation_required"]);
 
@@ -161,12 +162,24 @@ function availableMinor(p: BookingPaymentRecord, evidence: DisputeEvidence): num
   return Math.max(0, net) - heldMinor(evidence, p.amount.currency, net);
 }
 
-async function available(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<number | null> {
+async function beforeTransfers(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<number | null> {
   if (p.state === "succeeded" || p.state === "partially_refunded") return netForRecipientMinor(p);
   if (p.state !== "disputed" && p.state !== "reversed") return 0;
   const evidence = await deps.store.readDisputeEvidence(p.id);
   if (!evidence.ok) return null;
   return Object.keys(evidence.value).length ? availableMinor(p, evidence.value) : 0;
+}
+
+/**
+ * What this payment has for the Buddy now. Where Portava paid the traveller by a confirmed transfer, that part is not theirs,
+ * although their balance at the provider still has it. Without the records of such transfers this is the rule of before.
+ */
+const available = (deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<number | null> => (deps.transfers ? withoutTransfers(deps.transfers, p.id, beforeTransfers(deps, p)) : beforeTransfers(deps, p));
+async function withoutTransfers(transfers: ConfirmedTransfers, paymentId: string, before: Promise<number | null>): Promise<number | null> {
+  const amount = await before;
+  if (amount === null || amount <= 0) return amount;
+  const kept = await transfers.keptMinor(paymentId);
+  return kept.ok ? Math.max(0, amount - kept.value) : null;
 }
 
 /**
@@ -188,9 +201,10 @@ async function bookingPaidTwice(deps: PaymentSliceDeps, p: BookingPaymentRecord)
   const taken = all.value.filter((o) => o.amountCapturedMinor > 0), beside = (o: BookingPaymentRecord) => o.id === p.id || bothAgreed(p, o, supplements);
   if (taken.length > 1) {
     const decisions = deps.duplicates ? await deps.duplicates.forBooking(p.bookingId) : { ok: true as const, value: [] };
-    if (!decisions.ok) return "unreadable";
+    const transfers = await transfersOf(deps, p.bookingId);
+    if (!decisions.ok || !transfers.ok) return "unreadable";
     for (const o of taken) {
-      const standing = await duplicateStanding(deps.store, (id) => deps.store.listRefundsForPayment(id), o, all.value, decisions.value);
+      const standing = await duplicateStanding(deps.store, (id) => deps.store.listRefundsForPayment(id), o, all.value, decisions.value, transfers.value);
       if (standing === "unreadable") return standing;
       if (standing === "reopened" || (standing === "undecided" && !beside(o))) return "booking_paid_twice";
     }

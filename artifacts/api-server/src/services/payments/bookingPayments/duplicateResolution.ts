@@ -6,7 +6,9 @@
  * checks the operator again, locks the booking, its payments and the Buddy's payouts, and writes the decision.
  *
  * NOTHING IS REFUNDED, RELEASED OR PAID from here, and no payment is changed by the decision. It only lets the planner see
- * one payment where it saw two. Running it again answers with the decision that is on record.
+ * one payment where it saw two. Where the Buddy's loss on the first payment had been written off, the database takes that
+ * back in the same step, up to what the payment that stays brings (owner, 2026-12-22). The write-off itself stays as it was
+ * written. Running it again answers with the decision that is on record.
  */
 import { intentHandle } from "../PaymentProvider.js";
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
@@ -47,14 +49,14 @@ const REFUSED: Record<string, readonly [number, string]> = {
   evidence_differs: [409, "What the provider answered does not match this payment. Nothing was changed."],
   not_conclusive: [409, "The provider was read too long ago. Run this again."],
   not_booked_yet: [409, "The provider reports other amounts than the books have. Run this again shortly."],
-  refund_open: [409, "A refund of this payment is still under way, owed or unclear. Wait for it. One that failed is repeated, or closed as not repeated. Say then what was paid outside Stripe, as it was. Nothing is owed and nothing was paid outside only where all of it has gone back in Stripe since. Repay a double payment by a refund in Stripe and return Portava's fee with it, or the Buddy pays that fee. Never repay it by bank transfer: Finance cannot decide about it after that."],
+  refund_open: [409, "A refund of this payment is still under way, owed or unclear. Wait for it. One that failed is repeated, or closed as not repeated. Say then what was paid outside Stripe, as it was. Nothing is owed and nothing was paid outside only where all of it has gone back in Stripe since. Repay a double payment by a refund in Stripe and return Portava's fee with it, or the Buddy pays that fee. Repay it by bank transfer only where that refund has failed: close it with the amount then, and confirm the transfer."],
   dispute_open: [409, "A dispute about this payment is still open or contradicts itself. Settle it first."],
-  money_not_back: [409, "Some of this payment's money has not gone back in Stripe. If the traveller has not been repaid, refund it there and return Portava's fee with it, or the Buddy pays that fee. Never repay it by bank transfer. If it was repaid another way, do not repay it again: that money does not count here, and the booking stays held."],
+  money_not_back: [409, "Some of this payment's money has not gone back in Stripe. If the traveller has not been repaid, refund it there and return Portava's fee with it, or the Buddy pays that fee. If it was repaid by bank transfer, do not repay it again. That counts only for a refund that had failed: close that refund with the amount, and confirm the transfer."],
+  transfer_not_confirmed: [409, "Some of this payment's money went back by bank transfer, and Finance has not confirmed that transfer yet. Confirm it first, with the bank's reference."],
   payout_not_settled: [409, "This payment is in a payout that may have left. Settle the payout first."],
   replaced_payment_not_returned: [409, "The payment that would be replaced is still in a payout, or not all of its money has gone back."],
   replacement_does_not_match: [409, "The two payments do not pay for the same thing, so one cannot take the place of the other."],
   replacement_already_recorded: [409, "Another replacement of one of these payments is already on record."],
-  loss_written_off: [409, "Finance wrote off a loss of this booking, and the Buddy would be paid for it twice. Where that write-off covers nothing any more, take it back first. Otherwise the payment that would stay is refunded."],
 };
 
 const refused = (why: string, extra: Record<string, unknown> = {}): SliceOutcome => {
