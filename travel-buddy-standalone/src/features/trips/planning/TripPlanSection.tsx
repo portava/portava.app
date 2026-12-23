@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Alert, View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, Platform, findNodeHandle, Animated, Modal,
 } from 'react-native';
@@ -334,13 +334,26 @@ export function TripPlanSection({
     setItems([]);
     setCanEdit(false);
     setDetailItem(null);
+    // The route builder keeps its own copy of the stops.
+    setRouteBuilderOpen(false);
+    setAddSheetOpen(false);
+    setSettingsOpen(false);
     setAccessDenied(denied && !isOwner);
     setReadFailed(!denied || isOwner);
   }, [isOwner, scope, editBuffer]);
 
   const reconcileEdit = useCallback((result: TripPlanResult, reopening: boolean) => {
     const pending = editBuffer?.current ?? (reopening ? null : savingStop.current);
-    if (!pending || !editBuffer) return;
+    if (!editBuffer) return;
+    if (!pending) {
+      // Nothing is being edited: an open stop shows what the plan now allows, or closes with its row.
+      setDetailItem(open => {
+        if (!open) return open;
+        const row = result.items.find(item => item.id === open.id) ?? null;
+        return row && planItemEqual(open, row) ? open : row;
+      });
+      return;
+    }
     const stop = result.items.find(row => row.id === pending.id);
     if (!result.canEdit || !stop || stop.tripId !== tripId || pending.tripId !== tripId ||
         pending.viewer !== currentUserId || (!isOwner && stop.creatorId !== currentUserId) ||
@@ -499,6 +512,8 @@ export function TripPlanSection({
   }, [safeReturn.refresh]);
 
   const handleItemPress = useCallback((item: TripPlanItem) => {
+    // A refresh can close a stop without its close button: its suggestion must not follow another stop.
+    setSafeReturnSetupItem(null);
     setDetailStartInEditMode(false);
     setDetailItem(item);
     // Check Safe Return suggestion in the background (best-effort)
@@ -512,12 +527,14 @@ export function TripPlanSection({
   }, []);
 
   const handleEditPress = useCallback((item: TripPlanItem) => {
+    setSafeReturnSetupItem(null);
     setDetailStartInEditMode(true);
     setDetailItem(item);
   }, []);
 
-  // Apply day + category + warnings filters to items
-  const filteredItems = items.filter((item) => {
+  // Apply day + category + warnings filters to items. Kept between renders, so a refresh that changed
+  // nothing hands the timeline the same rows while a stop is being dragged.
+  const filteredItems = useMemo(() => items.filter((item) => {
     const dayOk = activeDay === 'all'
       ? true
       : activeDay === '__unscheduled__'
@@ -526,12 +543,12 @@ export function TripPlanSection({
     const catOk = activeCat === 'all' || item.category === activeCat;
     const warnOk = !showWarningsOnly || (item.warnings && item.warnings.length > 0);
     return dayOk && catOk && warnOk;
-  });
+  }), [items, activeDay, activeCat, showWarningsOnly]);
 
   // Build day buckets from ALL items (for the chip bar) and filtered items (for rendering)
-  const allBuckets = buildBuckets(items, tripStartDate, tripEndDate);
+  const allBuckets = useMemo(() => buildBuckets(items, tripStartDate, tripEndDate), [items, tripStartDate, tripEndDate]);
 
-  const visibleBuckets = (() => {
+  const visibleBuckets = useMemo(() => {
     if (activeDay === 'all' && activeCat === 'all' && !showWarningsOnly) return allBuckets;
     if (activeDay !== 'all') {
       // Single-day view: return exactly one bucket so no empty date-range days appear
@@ -539,7 +556,7 @@ export function TripPlanSection({
     }
     // Category-only or warnings-only filter — keep full date range structure
     return buildBuckets(filteredItems, tripStartDate, tripEndDate);
-  })();
+  }, [activeDay, activeCat, showWarningsOnly, allBuckets, filteredItems, tripStartDate, tripEndDate]);
 
   const hasContent = items.length > 0;
 
@@ -749,6 +766,8 @@ export function TripPlanSection({
           setRevision(null);
           if (editBuffer) editBuffer.current = null;
           setResume(null);
+          // Or the next refresh of this stop would open the form again.
+          setDetailStartInEditMode(false);
         }}
         item={detailItem}
         tripId={tripId}
@@ -766,7 +785,8 @@ export function TripPlanSection({
         }}
         onUpdated={(updated) => {
           setItems((prev) => prev.map((i) => i.id === updated.id ? updated : i));
-          setDetailItem(updated);
+          // A late answer must not open a stop that was closed, or withdrawn, meanwhile.
+          setDetailItem((open) => (open?.id === updated.id ? updated : open));
           setDetailStartInEditMode(false);
         }}
         onRemoved={(id) => {

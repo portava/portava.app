@@ -1,6 +1,7 @@
 /**
  * Safety History screen — private, shows the user's own Safe Return sessions.
  * Accessible from Settings → Safety → Safe Return history.
+ * `setup=1` opens the setup at once, for a person sent here by a call for help.
  */
 import React, { useState, useRef, useCallback } from 'react';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
@@ -8,7 +9,7 @@ import {
   View, Text, ScrollView, StyleSheet, Pressable,
   ActivityIndicator, RefreshControl,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Shield, CheckCircle, AlertCircle, Clock, X, ChevronLeft } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { color, space, radius, type as t, avatar } from '../src/theme/tokens';
@@ -157,6 +158,10 @@ function SessionRow({ session }: { session: SafeReturnSession }) {
 export default function SafetyHistoryScreen() {
   const { isAuthed, configured, userId } = useSession();
   const scope = usePrivateSurfaceKey();
+  const params = useLocalSearchParams<{ setup?: string }>();
+  // Kept above the history, which starts over when the session changes.
+  const [setupRequested, setSetupRequested] = useState(params.setup === '1');
+  const endSetupRequest = useCallback(() => setSetupRequested(false), []);
   if (!configured || !isAuthed || !userId) {
     return (
       <View style={styles.root}>
@@ -167,10 +172,12 @@ export default function SafetyHistoryScreen() {
       </View>
     );
   }
-  return <PrivateHistory key={JSON.stringify([scope, userId])} userId={userId} />;
+  return <PrivateHistory key={JSON.stringify([scope, userId])} userId={userId} setupRequested={setupRequested} onSetupRequestEnded={endSetupRequest} />;
 }
 
-function PrivateHistory({ userId }: { userId: string }) {
+function PrivateHistory({ userId, setupRequested, onSetupRequestEnded }: {
+  userId: string; setupRequested: boolean; onSetupRequestEnded: () => void;
+}) {
   const navBarScrollHandler = useNavBarScrollHandler();
   const [sessions, setSessions] = useState<SafeReturnSession[]>([]);
   const [loading, setLoading] = useState(true);
@@ -223,8 +230,8 @@ function PrivateHistory({ userId }: { userId: string }) {
 
   const onRefresh = useCallback(() => load(true), [load]);
 
-  const handleSetupClose = useCallback(() => setSetupVisible(false), []);
-  const handleSetupStarted = useCallback(() => { setSetupVisible(false); load(); }, [load]);
+  const handleSetupClose = useCallback(() => { onSetupRequestEnded(); setSetupVisible(false); }, [onSetupRequestEnded]);
+  const handleSetupStarted = useCallback(() => { handleSetupClose(); load(); }, [handleSetupClose, load]);
 
   return (
     <View style={styles.root}>
@@ -302,7 +309,7 @@ function PrivateHistory({ userId }: { userId: string }) {
       )}
 
       <SafeReturnSetupSheet
-        visible={setupVisible && !loading}
+        visible={(setupRequested && featureEnabled) || (setupVisible && !loading)}
         onClose={handleSetupClose}
         onStarted={handleSetupStarted}
       />

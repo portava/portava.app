@@ -20,8 +20,14 @@ jest.mock('../../src/hooks/useNavBarCollapse', () => ({ useNavBarScrollHandler: 
 jest.mock('../../src/components/ui/AppHeader', () => ({ AppHeader: () => null }));
 // NOTE: intentionally exhaustive — avoid live setup and record visibility.
 jest.mock('../../src/components/safeReturn/SafeReturnSetupSheet', () => ({
-  SafeReturnSetupSheet: ({ visible }: { visible: boolean }) => visible ? <mockSheet.Text>Setup open</mockSheet.Text> : null,
+  SafeReturnSetupSheet: ({ visible, onClose }: { visible: boolean; onClose: () => void }) => {
+    mockClose = onClose;
+    return visible ? <mockSheet.Text>Setup open</mockSheet.Text> : null;
+  },
 }));
+let mockClose: () => void;
+let mockParams: { setup?: string } = {};
+jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), useLocalSearchParams: () => mockParams }));
 const mockSheet = require('react-native');
 const first = '11111111-1111-4111-8111-111111111111';
 const second = '22222222-2222-4222-8222-222222222222';
@@ -35,6 +41,7 @@ function wire(value: unknown, status = 200) { return { ok: status === 200, statu
 let response: () => unknown;
 beforeEach(() => {
   jest.clearAllMocks();
+  mockParams = {};
   mockUser = first;
   mockToken = observedOwnerAccessToken(first, 'one');
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
@@ -61,6 +68,27 @@ async function replace(kind: string) {
     emitObservedAuthEvent(mockUser ? 'SIGNED_IN' : 'SIGNED_OUT', mockUser ? observedOwnerSession(mockUser, 'new') : null);
   });
 }
+
+it.each(['asked for', 'not asked for'])('opens setup at once only when it was %s, even while the history is unread', async how => {
+  mockParams = how === 'asked for' ? { setup: '1' } : {};
+  response = () => new Promise(() => {});
+  const view = await render(<SafetyHistory />);
+  if (how === 'asked for') expect(screen.getByText('Setup open')).toBeTruthy();
+  else expect(screen.queryByText('Setup open')).toBeNull();
+  if (how !== 'asked for') return;
+  await act(async () => { mockClose(); });
+  await replace('scope');
+  await view.rerender(<SafetyHistory />);
+  expect(screen.queryByText('Setup open')).toBeNull();
+});
+
+it('says that Safe Return is not available instead of opening setup when it is off', async () => {
+  mockParams = { setup: '1' };
+  response = () => wire({ sessions: [], featureEnabled: false });
+  await render(<SafetyHistory />);
+  await screen.findByText("Safe Return isn't available yet");
+  expect(screen.queryByText('Setup open')).toBeNull();
+});
 
 it.each(['logout', 'switch', 'session', 'scope'])('retires private history and event counts on %s', async kind => {
   const view = await render(<SafetyHistory />);

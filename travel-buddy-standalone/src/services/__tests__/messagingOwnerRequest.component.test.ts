@@ -5,8 +5,8 @@ import { supabase } from '../../lib/supabase.ts';
 import { realCryptoPort } from '../../lib/e2ee/realPort.ts';
 import { openDirectThread, postOutboxEntry, sendMessage, getMyMessageSettings, updateMyMessageSettings } from '../messaging.ts';
 import { shareObjectIntoThread, resolveShareProjections } from '../../features/telegraph/sharing/shareApi.ts';
-import { captureMessagingOwnerRequest, initializeMessagingOwnerObserver, disposeMessagingOwnerObserver } from '../messagingOwnerRequest.ts';
-import { currentDiscoveryScope, invalidateDiscoveryCaches, setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest, initializeMessagingOwnerObserver, disposeMessagingOwnerObserver } from '../messagingOwnerRequest.ts';
+import { currentDiscoveryScope, invalidateDiscoveryCaches, openDiscoveryLease, setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
 
 jest.mock('@supabase/supabase-js', () => {
   const listeners = new Set<AuthCallback>();
@@ -138,6 +138,20 @@ afterEach(() => {
 });
 
 describe('messaging owner observer', () => {
+  it('keeps the login available while a failed token refresh has made Discovery anonymous', () => {
+    openDiscoveryLease(null);
+    const login = captureMessagingLogin();
+    expect(login?.ownerId).toBe('owner-A');
+    expect(login?.isCurrent()).toBe(true);
+    expect(captureMessagingOwnerRequest()).toBeNull();
+    emit('SIGNED_OUT', null);
+    expect(login?.isCurrent()).toBe(false);
+    expect(captureMessagingLogin()).toBeNull();
+  });
+  it('never takes the observed login for another account', () => {
+    setDiscoveryViewerFromSession('owner-B');
+    expect(captureMessagingLogin()).toBeNull();
+  });
   it('does not bind an uninitialized intent to a later initial session', async () => {
     disposeMessagingOwnerObserver();
     initializeMessagingOwnerObserver();

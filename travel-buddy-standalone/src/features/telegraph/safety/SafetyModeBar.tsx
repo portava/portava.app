@@ -19,13 +19,16 @@
  * is raised keeps the raised bar on screen — the last thing measured — rather
  * than clearing it. Only a successful NORMAL answer takes it down. A first read
  * that fails draws nothing, because nothing was ever measured; the screen's
- * ordinary safety controls (header call, the safety sheet) are untouched.
+ * ordinary safety controls (header call, the safety sheet) are untouched. The
+ * one thing NORMAL does not take down is the notice that the person's own call
+ * for help failed.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { showAlert } from '../../../lib/showAlert.ts';
 import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
 import { sendTypedMessage } from '../kinds/kindsApi.ts';
 import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelpSheet.tsx';
@@ -81,7 +84,7 @@ function ConversationSafetyBar({
   const [data, setData] = useState<SafetyModeResponse | null>(initialResponse);
   const [helpOpen, setHelpOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
-  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<{ text: string; help: boolean } | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
   const generation = useRef(0);
   const active = useRef(false);
@@ -150,14 +153,15 @@ function ConversationSafetyBar({
         // thread's details in another conversation or offering an automatic retry.
         if (!active.current || !visible.current || !focused.current) {
           if (kind === 'need_help' && login) {
-            Alert.alert('Request for help', result.error === 'not_sent'
-              ? 'Your request for help was not sent. Return to the earlier conversation to try again.'
-              : 'We could not confirm your request for help. Check the earlier conversation before sending it again.');
+            // Only 'unconfirmed' may have gone out. Every other answer is a refusal, given before anything was stored.
+            showAlert('Request for help', result.error === 'unconfirmed'
+              ? 'We could not confirm your request for help. Check the earlier conversation before sending it again.'
+              : 'Your request for help was not sent. Return to the earlier conversation to try again.');
           }
           return;
         }
         const message = result.message ?? 'Your status was not sent.';
-        setStatusError(message);
+        setStatusError({ text: message, help: kind === 'need_help' });
         if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
       } finally {
         posting.current = false;
@@ -167,7 +171,24 @@ function ConversationSafetyBar({
     [threadId, initialResponse, load],
   );
 
-  if (!data || !raised) return null;
+  const failure = statusError ? (
+    <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.reason} testID="telegraph-safety-status-error">
+      {statusError.text}
+    </Text>
+  ) : null;
+
+  if (!data || !raised) {
+    // A call for help that did not go out stays said after the bar goes, until it is dismissed.
+    if (!statusError?.help) return null;
+    return (
+      <View style={styles.wrap}>
+        {failure}
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={() => setStatusError(null)} style={[styles.chip, styles.dismiss]}>
+          <Text style={styles.chipText}>Dismiss</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   const controls: React.ReactNode[] = [];
   for (const id of data.affordances.promoted) {
@@ -217,11 +238,7 @@ function ConversationSafetyBar({
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.reason}>{data.reason}</Text>
       <View style={styles.row}>{controls}</View>
-      {statusError ? (
-        <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.reason} testID="telegraph-safety-status-error">
-          {statusError}
-        </Text>
-      ) : null}
+      {failure}
       <EmergencyHelpSheet
         visible={helpOpen}
         onClose={() => setHelpOpen(false)}
@@ -287,6 +304,7 @@ function makeStyles(p: TelegraphPalette) {
     reason: { ...t.small, color: p.mute },
     row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
     chip: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: p.chipFill },
+    dismiss: { alignSelf: 'flex-start' },
     chipAttention: { backgroundColor: p.attention },
     chipText: { ...t.small, color: p.recvText },
     chipTextAttention: { color: p.attentionOn, fontWeight: '700' },

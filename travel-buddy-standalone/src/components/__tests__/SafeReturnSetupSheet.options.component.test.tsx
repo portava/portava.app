@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeReturnSetupSheet } from '../safeReturn/SafeReturnSetupSheet.tsx';
-import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { openDiscoveryLease, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 
 jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
@@ -69,6 +69,20 @@ test('Notify me only withdraws every grant including previously selected people'
   await press('Start Safe Return');
   expect(drafts[0]).toMatchObject(privateOnly);
   expect(started).toHaveBeenCalledWith('timer-a');
+});
+
+test.each(['a failed token refresh', 'a sign-out'])('opens only for somebody signed in, after %s', async why => {
+  openDiscoveryLease(null);
+  if (why === 'a sign-out') disposeObservedOwnerSession();
+  await render(sheet());
+  if (why === 'a sign-out') {
+    expect(Alert.alert).toHaveBeenCalledWith('Sign in required', expect.any(String));
+    expect(close).toHaveBeenCalledTimes(1);
+    return;
+  }
+  await press('Start Safe Return');
+  expect(started).toHaveBeenCalledWith('timer-a');
+  expect(Alert.alert).not.toHaveBeenCalled();
 });
 
 test('alert only keeps selected people and removes hidden location and trip permissions', async () => {

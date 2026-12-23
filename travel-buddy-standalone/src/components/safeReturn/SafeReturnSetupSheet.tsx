@@ -26,7 +26,7 @@ import {
 import { startCheckedOpenEffect, type OpenEffectResult } from './SafeReturnSetupSheet.openEffect';
 import { SafeReturnPendingReview } from './SafeReturnPendingReview.tsx';
 import { runHandleStart } from './SafeReturnSetupSheet.handleStart';
-import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { runContactLoad } from './SafeReturnSetupSheet.contactLoad';
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -105,7 +105,8 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   const byPlanEnd = timerMinutes !== null && typeof timerMinutes === 'object';
   const [escalationLevel, setEscalationLevel] = useState<0 | 1 | 2 | 3>(0);
   const trustedCircleEnabled = escalationLevel >= 1;
-  const [owner] = useState(captureMessagingOwnerRequest);
+  // A failed token refresh makes Discovery anonymous, not the person: only a real sign-out refuses the setup.
+  const [owner] = useState(() => captureMessagingOwnerRequest() ?? captureMessagingLogin());
   const mounted = useRef(true);
   React.useLayoutEffect(() => {
     mounted.current = true;

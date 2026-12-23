@@ -58,7 +58,35 @@ type ScreenState =
   | 'ended'
   | 'ok';
 
+/**
+ * Holds Safe Return apart from the screen's states: a result of the host alert can
+ * ask for it after the screen changed state, was covered or was left.
+ */
 export default function CirclePresenceScreen() {
+  const [safeReturnOpen, setSafeReturnOpen] = useState(false);
+  const focused = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+      return () => { focused.current = false; };
+    }, []),
+  );
+  const openSafeReturn = useCallback(() => {
+    if (focused.current) setSafeReturnOpen(true);
+    else router.push({ pathname: '/safety-history' as any, params: { setup: '1' } });
+  }, []);
+  return (
+    <>
+      <CirclePresence onNeedHelp={openSafeReturn} />
+      <SafeReturnSetupSheet
+        visible={safeReturnOpen}
+        onClose={() => setSafeReturnOpen(false)}
+      />
+    </>
+  );
+}
+
+function CirclePresence({ onNeedHelp }: { onNeedHelp: () => void }) {
   const bottomInset = usePlainBottomInset();
   const { userId } = useSession();
   const params = useLocalSearchParams<{
@@ -82,7 +110,6 @@ export default function CirclePresenceScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [globalPaused, setGlobalPaused] = useState(false);
   const [contextPaused, setContextPaused] = useState(false);
-  const [safeReturnOpen, setSafeReturnOpen] = useState(false);
   const [locationPermBanner, setLocationPermBanner] = useState(false);
 
   const loadingRef = useRef(false);
@@ -437,7 +464,7 @@ export default function CirclePresenceScreen() {
           contextId={contextId}
           disabled={globalPaused || contextPaused}
           onCheckInComplete={handleCheckInComplete}
-          onNeedHelp={() => setSafeReturnOpen(true)}
+          onNeedHelp={onNeedHelp}
           isHost={isHostParam}
           onHostAlerted={() => { void load(true); }}
         />
@@ -473,11 +500,6 @@ export default function CirclePresenceScreen() {
         }
         contentContainerStyle={{ paddingBottom: bottomInset }}
         ItemSeparatorComponent={() => <View style={g.separator} />}
-      />
-
-      <SafeReturnSetupSheet
-        visible={safeReturnOpen}
-        onClose={() => setSafeReturnOpen(false)}
       />
     </View>
   );

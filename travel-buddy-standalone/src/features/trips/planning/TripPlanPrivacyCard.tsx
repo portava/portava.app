@@ -12,8 +12,10 @@
  * read is "not known", never "Trip crew". "Saved" is shown only on the
  * server's answer, and the scope then drawn is the one the server returned. A
  * refusal is shown with its message. A lost reply triggers a fresh read
- * because a write may already have succeeded. A plan read that failed is said,
- * not drawn as a trip with no plans.
+ * because a write may already have succeeded. While that read does not show the
+ * change, the write may still be running: the audience is "not known" until a
+ * second read a few seconds later. A plan read that failed is said, not drawn
+ * as a trip with no plans.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
@@ -37,7 +39,11 @@ interface Props {
   setScope?: typeof setPlanItemPrivacyScope;
 }
 
-type Change = { scope: TripPlanPrivacyScope; result: ScopeWrite | 'pending' };
+/** `settling`: the reply was lost, and only the read straight after it has been made. */
+type Change = { scope: TripPlanPrivacyScope; result: ScopeWrite | 'pending'; settling?: boolean };
+
+/** How long a write whose reply was lost gets before its scope is read once more. */
+const SETTLE_MS = 5_000;
 
 export function TripPlanPrivacyCard(props: Props) {
   // A retry or a save can finish after a different viewer or trip takes over.
@@ -61,13 +67,28 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
   );
   // A manual retry and a refreshed shared loader compete for the same list.
   const beginRead = useLatestRead();
+  const readsUnderWay = React.useRef(0);
   const reload = useCallback(() => {
     const current = beginRead();
+    readsUnderWay.current += 1;
     return readScopes().then(result => { if (current()) setRead(result); }, () => {
       if (current()) setRead({ state: 'unavailable', detail: 'Please check your connection.' });
-    });
+    }).finally(() => { readsUnderWay.current -= 1; });
   }, [beginRead, readScopes]);
   useEffect(() => { void reload(); }, [reload]);
+
+  const isSettling = (item: OwnPlanItem) => {
+    const change = changes[item.id];
+    return change?.settling === true && change.scope !== item.scope;
+  };
+  const settling = read?.state === 'ok' ? read.data.filter(isSettling).map((item) => item.id).join(',') : '';
+  const endSettling = useCallback((ids?: string[]) => setChanges((c) => Object.fromEntries(Object.entries(c).map(
+    ([id, change]) => [id, !ids || ids.includes(id) ? { ...change, settling: false } : change]))), []);
+  useEffect(() => {
+    if (!settling) return;
+    const timer = setTimeout(() => { void reload().then(() => endSettling(settling.split(','))); }, SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [settling, reload, endSettling]);
 
   const choose = useCallback(async (itemId: string, scope: TripPlanPrivacyScope) => {
     setChanges((c) => ({ ...c, [itemId]: { scope, result: 'pending' } }));
@@ -78,7 +99,7 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
       result = { state: 'unavailable', detail: 'No reply received.' };
     }
     if (!mounted.current) return;
-    setChanges((c) => ({ ...c, [itemId]: { scope, result } }));
+    setChanges((c) => ({ ...c, [itemId]: { scope, result, settling: result.state === 'unavailable' } }));
     if (result.state === 'unavailable') {
       setRead(undefined);
       void reload();
@@ -87,6 +108,8 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
       setRead((r) => (r?.state === 'ok'
         ? { state: 'ok', data: r.data.map((it) => (it.id === itemId ? { ...it, scope: result.scope } : it)) }
         : r));
+      // A read that left before this save may still bring the audience from before it.
+      if (readsUnderWay.current > 0) void reload();
     }
   }, [tripId, setScope, reload]);
 
@@ -98,7 +121,9 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
           <Text style={s.title}>Who can see your plans</Text>
           {unconfirmed ? (
             <Text accessibilityRole="alert" style={[s.detail, { color: color.signalStrong }]}>
-              We could not confirm your change. {read?.state === 'ok'
+              We could not confirm your change. {settling
+                ? 'It may still take effect. We are checking again.'
+                : read?.state === 'ok'
                 ? 'The current settings are shown below.'
                 : 'Check who can see your plans before changing them again.'}
             </Text>
@@ -110,7 +135,7 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
               <Text style={[s.detail, { color: color.signalStrong }]}>
                 Couldn&apos;t read this trip&apos;s plan — {read.state === 'off' ? 'not signed in' : read.detail}
               </Text>
-              <Pressable onPress={() => { setRead(undefined); void reload(); }} style={s.button} testID="plan-privacy-reread" accessibilityRole="button" accessibilityLabel="Read your plans again">
+              <Pressable onPress={() => { endSettling(); setRead(undefined); void reload(); }} style={s.button} testID="plan-privacy-reread" accessibilityRole="button" accessibilityLabel="Read your plans again">
                 <Text style={s.buttonText}>Try again</Text>
               </Pressable>
             </View>
@@ -120,15 +145,16 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
             const change = changes[item.id];
             const res = change && change.result !== 'pending' ? change.result : null;
             const pending = change?.result === 'pending';
+            const known = isSettling(item) ? null : item.scope;
             return (
               <View key={item.id} style={s.item} testID={`plan-privacy-${item.id}`}>
                 <Text style={s.itemTitle} numberOfLines={1}>{item.title || 'Untitled plan'}</Text>
                 <Text style={s.detail} testID={`plan-privacy-scope-${item.id}`}>
-                  Seen by: {item.scope ? PRIVACY_SCOPE_LABEL[item.scope] : 'not known'}
+                  Seen by: {known ? PRIVACY_SCOPE_LABEL[known] : 'not known'}
                 </Text>
                 <View style={s.buttons}>
                   {OFFERED_PRIVACY_SCOPES.map((scope) => {
-                    const on = item.scope === scope;
+                    const on = known === scope;
                     return (
                       <Pressable
                         key={scope}

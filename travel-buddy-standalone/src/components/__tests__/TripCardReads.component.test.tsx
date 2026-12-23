@@ -8,6 +8,13 @@ import { TripPlanSection } from '../../features/trips/planning/TripPlanSection.t
 import { TripPlanPrivacyCard } from '../../features/trips/planning/TripPlanPrivacyCard.tsx';
 import { TripPlanAttendanceCard } from '../../features/trips/plans/TripPlanAttendanceCard.tsx';
 import { shareCardRead } from '../../features/trips/planning/shareCardRead.ts';
+import * as safeReturnApi from '../../services/safeReturn.ts';
+
+const mockSetup = jest.fn((_props: { visible: boolean; planItemId?: string }) => null);
+// NOTE: intentional stub — records for which stop the setup is opened; the sheet has its own tests.
+jest.mock('../safeReturn/SafeReturnSetupSheet.tsx', () => ({
+  SafeReturnSetupSheet: (props: { visible: boolean; planItemId?: string }) => mockSetup(props),
+}));
 
 it('shares sibling reads only within one trip and mounted viewer scope', async () => {
   const load = jest.fn(async (id: string) => id);
@@ -184,6 +191,119 @@ describe('a plan refresh while editing', () => {
       move.mockRestore();
       alert.mockRestore();
     }
+  });
+
+  it.each(['the same plan', 'a new title', 'a new order'])('a drag held while a refresh brings %s', async brings => {
+    const stops = { canEdit: true, items: ['Museum', 'Cafe'].map((title, i) => ({
+      ...plan.items[0], title, id: String(i), tripId: 'trip', dayDate: '2030-05-01',
+      startsAt: '2030-05-01T12:00:00Z', sortOrder: i, updatedAt: '2030-01-01T00:00:00Z',
+    })) };
+    const move = jest.spyOn(planApi, 'reorderTimelineStops').mockResolvedValue([0, 1]);
+    try {
+      const view = await render(section(jest.fn().mockResolvedValue(stops), true));
+      const firstHandle = async () => (await screen.findAllByTestId('plan-item-drag-handle'))[0]!.props;
+      let y = 0, time = 0;
+      const touch = (to: number) => {
+        const event = { nativeEvent: {}, touchHistory: { numberActiveTouches: 1, indexOfSingleActiveTouch: 0, mostRecentTimeStamp: ++time,
+          touchBank: [{ touchActive: true, startPageX: 0, startPageY: 0, startTimeStamp: 1, currentPageX: 0, currentPageY: to, currentTimeStamp: time,
+            previousPageX: 0, previousPageY: y, previousTimeStamp: time - 1 }] } };
+        y = to;
+        return event;
+      };
+      const start = await firstHandle();
+      await act(async () => { start.onResponderGrant(touch(0)); start.onResponderMove(touch(80)); });
+      const items = brings === 'a new order' ? [{ ...stops.items[1]!, sortOrder: 0 }, { ...stops.items[0]!, sortOrder: 1 }]
+        : brings === 'a new title' ? [stops.items[0]!, { ...stops.items[1]!, title: 'Bakery', updatedAt: '2030-01-02T00:00:00Z' }]
+        : stops.items.map(stop => ({ ...stop }));
+      const reload = jest.fn().mockResolvedValue({ canEdit: true, items });
+      await view.rerender(section(reload, true));
+      expect(reload).toHaveBeenCalledTimes(1);
+      // The finger goes on from where it was, by less than half a card.
+      await act(async () => { (await firstHandle()).onResponderMove(touch(85)); });
+      await act(async () => { (await firstHandle()).onResponderRelease(touch(85)); });
+      if (brings === 'a new order') expect(move).not.toHaveBeenCalled();
+      else expect(move.mock.calls).toEqual([['trip', ['1', '0']]]);
+    } finally { move.mockRestore(); }
+  });
+
+  const place = { ...versioned.items[0], creatorId: 'ann', locationName: 'Secret garden', notes: 'Side door' };
+  async function openDetails(item: typeof place & { creatorId: string } = place) {
+    const view = await render(section(jest.fn().mockResolvedValue({ canEdit: true, items: [item] }), false, { current: null }));
+    await fireEvent.press(await screen.findByText('Museum'));
+    expect(await screen.findByLabelText('Close plan item')).toBeTruthy();
+    return view;
+  }
+  it.each(['withheld', 'hidden', 'renamed'])('an open stop follows the refreshed plan when it is %s', async change => {
+    const view = await openDetails();
+    expect(screen.getByText('Side door')).toBeTruthy();
+    const items = change === 'hidden' ? [] : [{ ...place, updatedAt: '2030-01-02T00:00:00Z',
+      ...(change === 'withheld' ? { title: 'Private plan', locationName: null, notes: null } : { title: 'Gallery' }) }];
+    await view.rerender(section(jest.fn().mockResolvedValue({ canEdit: true, items }), false, { current: null }));
+    for (const detail of ['Side door', 'Secret garden']) expect(screen.queryAllByText(detail).length > 0).toBe(change === 'renamed');
+    expect(screen.queryByLabelText('Close plan item') === null).toBe(change === 'hidden');
+    if (change !== 'hidden') expect(screen.getAllByText(change === 'withheld' ? 'Private plan' : 'Gallery')).toHaveLength(2);
+  });
+
+  it('a refresh after a cancelled edit shows the stop, it does not open the form again', async () => {
+    const mine = { ...versioned.items[0]!, notes: 'Side door' };
+    const view = await render(section(jest.fn().mockResolvedValue({ canEdit: true, items: [mine] }), false, { current: null }));
+    await fireEvent.press(await screen.findByLabelText('Options for Museum'));
+    await fireEvent.press(await screen.findByText('Edit / Reschedule'));
+    await fireEvent.press(await screen.findByLabelText('Cancel item editing'));
+    expect(screen.queryByLabelText('Save changes')).toBeNull();
+    const revised = { ...mine, title: 'Gallery', updatedAt: '2030-01-02T00:00:00Z' };
+    await view.rerender(section(jest.fn().mockResolvedValue({ canEdit: true, items: [revised] }), false, { current: null }));
+    expect(screen.getAllByText('Gallery')).toHaveLength(2);
+    expect(screen.queryByLabelText('Save changes')).toBeNull();
+  });
+
+  it('a Safe Return suggestion ends with the stop it was for', async () => {
+    const suggest = jest.spyOn(safeReturnApi, 'getSuggestion')
+      .mockImplementation(async id => ({ suggest: id === 'stop' }) as never);
+    try {
+      const other = { ...place, id: 'other', title: 'Cafe' };
+      const view = await openDetails();
+      await view.rerender(section(jest.fn().mockResolvedValue({ canEdit: true, items: [other] }), false, { current: null }));
+      expect(screen.queryByLabelText('Close plan item')).toBeNull();
+      await fireEvent.press(await screen.findByText('Cafe'));
+      await fireEvent.press(await screen.findByLabelText('Close plan item'));
+      expect(mockSetup.mock.calls.some(([props]) => props.visible)).toBe(false);
+    } finally { suggest.mockRestore(); }
+  });
+
+  it('a refused refresh takes down the open route builder with its stops', async () => {
+    const located = { canEdit: true, items: [{ ...place, lat: 1, lng: 2 }] };
+    const view = await render(section(jest.fn().mockResolvedValue(located)));
+    await fireEvent.press(await screen.findByText('Route'));
+    expect((await screen.findAllByText('Museum')).length).toBeGreaterThan(1);
+    await view.rerender(section(jest.fn().mockRejectedValue(new TripPlanReadError(403, null))));
+    await screen.findByText('Members-only');
+    expect(screen.queryByText('Museum')).toBeNull();
+  });
+
+  it.each(['form', 'status button'])('a save finished by the %s after access was refused does not open the stop again', async by => {
+    let finish!: (item: unknown) => void;
+    const save = jest.spyOn(planApi, 'updatePlanItem').mockImplementation(() => new Promise(resolve => { finish = resolve as never; }));
+    const mine = { ...place, creatorId: 'viewer' };
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      const view = await openDetails(mine);
+      if (by === 'form') {
+        await fireEvent.press(screen.getByText('Edit'));
+        await fireEvent.press(await screen.findByLabelText('Save changes'));
+      } else {
+        // The button waits for its own save, so a press through fireEvent would not return here.
+        let button = screen.getByText(/^Mark\s+Done$/).parent!;
+        while (!button.props.onClick) button = button.parent!;
+        await act(async () => { void button.props.onClick({ stopPropagation() {} }); });
+      }
+      expect(save).toHaveBeenCalledTimes(1);
+      await view.rerender(section(jest.fn().mockRejectedValue(new TripPlanReadError(403, null)), false, { current: null }));
+      await screen.findByText('Members-only');
+      await act(async () => { finish({ ...mine, status: 'done' }); });
+      expect(screen.queryByLabelText('Close plan item')).toBeNull();
+      expect(screen.queryByText('Museum')).toBeNull();
+    } finally { save.mockRestore(); alert.mockRestore(); }
   });
 
   it.each([503, 401, 403])('handles a %i after opening an item', async status => {

@@ -36,14 +36,16 @@ export function noteObservedLoginChange(): void {
  * Capture BEFORE any lazy import or token refresh. No SDK imports are needed
  * to read an already observed session. An uninitialized observer fails closed.
  *
- * `loginOnly` ends with the login alone. By default the snapshot also ends whenever
+ * `loginOnly` ends with the login alone, and is also given while a failed token refresh has
+ * made Discovery anonymous for the same account. By default the snapshot also ends whenever
  * Discovery answers go stale, such as after a block or a "Not interested".
  */
 export function captureObservedOwnerSnapshot(options?: { loginOnly?: boolean }): MessagingOwnerRequest | null {
   const observer = registry[observerKey];
   const identity = observer?.identity;
   const scope = Object.freeze(currentDiscoveryScope());
-  if (!observer?.active || !observer.observed || !identity || scope.viewer !== `u:${identity.ownerId}`) return null;
+  const viewer = options?.loginOnly === true ? currentAccountKey() : scope.viewer;
+  if (!observer?.active || !observer.observed || !identity || viewer !== `u:${identity.ownerId}`) return null;
   const revision = observer.revision;
   let valid = true;
   return Object.freeze({

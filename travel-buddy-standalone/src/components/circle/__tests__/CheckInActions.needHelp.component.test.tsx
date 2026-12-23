@@ -206,6 +206,34 @@ describe('CheckInActions — need help', () => {
     expect(buttons).toEqual(['Open Safe Return', 'Close']);
   });
 
+  it.each(['no_answer', 'delivery_uncertain', 'sign_in_unchecked', 'throw'])('tells the same person who signed in again how the alert ended (%s)', async outcome => {
+    setDiscoveryViewerFromSession('me');
+    circle.postNeedHelp.mockImplementationOnce(async () => {
+      current = false;
+      setDiscoveryViewerFromSession(null);
+      setDiscoveryViewerFromSession('me');
+      if (outcome === 'throw') throw new Error('offline');
+      return { ok: false, error: outcome };
+    });
+    const { title, body, buttons } = await press();
+    expect(title).toBe(outcome === 'sign_in_unchecked' ? 'Alert not sent' : 'Alert status unknown');
+    expect(body).toContain(EMERGENCY);
+    expect(buttons).toEqual(['Open Safe Return', 'Close']);
+  });
+
+  it('a pause of sharing turns off the check-ins, not the call for help', async () => {
+    circle.postNeedHelp.mockResolvedValue({ ok: true, data: { acknowledged: true } });
+    const view = await render(<CheckInActions contextType="trip" contextId="trip-1" disabled onCheckInComplete={() => {}} onNeedHelp={jest.fn()} />);
+    for (const label of ['I arrived', "I'm with the group", "I'm leaving", "I'm safe"]) await fireEvent.press(view.getByText(label));
+    expect(circle.postCheckIn).not.toHaveBeenCalled();
+    const help = view.getByTestId('circle-need-help');
+    expect(help.props.accessibilityState).toEqual({ busy: false, disabled: false });
+    await fireEvent.press(help);
+    expect(lastButtons(alertSpy).map(b => b.text)).toEqual(['Cancel', 'Alert the host', 'Open Safe Return']);
+    await act(async () => { lastButtons(alertSpy)[1]!.onPress!(); });
+    expect(circle.postNeedHelp).toHaveBeenCalledTimes(1);
+  });
+
   it('an alert that somebody else confirms after signing in is not sent', async () => {
     setDiscoveryViewerFromSession('me');
     circle.postNeedHelp.mockResolvedValue({ ok: false, error: 'not_sent', status: 200 });

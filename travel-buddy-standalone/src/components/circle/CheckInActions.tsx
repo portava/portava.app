@@ -51,6 +51,7 @@ const ACTIONS: ActionConfig[] = [
 interface Props {
   contextType: 'trip' | 'event';
   contextId: string;
+  /** Turns off the check-in buttons, as while sharing is paused. Never the call for help: it shares no location. */
   disabled?: boolean;
   onCheckInComplete: (checkinType: CheckinType) => void;
   /** Opens Safe Return setup. */
@@ -84,11 +85,11 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       showNeedHelpFailure(null, { reason: 'login_changed' });
       return;
     }
-    // Never reveal an earlier alert to a new account. After sign-out the
-    // person still needs an outcome and a way to open Safe Return.
+    // Never reveal an earlier alert to a new account. After signing out, or in
+    // again, the same person still needs an outcome and a way to open Safe Return.
     function endedLogin(unsent: boolean) {
       const viewer = currentAccountKey();
-      if (viewer === ANONYMOUS_VIEWER || viewer === undefined) {
+      if (viewer === account || viewer === ANONYMOUS_VIEWER || viewer === undefined) {
         showNeedHelpFailure(null, { reason: unsent ? 'login_changed' : 'no_answer' });
       }
     }
@@ -210,10 +211,10 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       <Pressable
         style={s.helpBtn}
         onPress={handleNeedHelp}
-        disabled={Boolean(disabled) || alerting}
+        disabled={alerting}
         accessibilityRole="button"
         accessibilityLabel={alerting ? 'Alerting the host' : 'I need help'}
-        accessibilityState={{ busy: alerting, disabled: Boolean(disabled) || alerting }}
+        accessibilityState={{ busy: alerting, disabled: alerting }}
         testID="circle-need-help"
       >
         {alerting ? <ActivityIndicator size="small" color="#B71C1C" /> : <AlertTriangle size={14} color="#B71C1C" />}

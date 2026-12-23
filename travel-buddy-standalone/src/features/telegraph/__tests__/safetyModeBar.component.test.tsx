@@ -311,6 +311,64 @@ describe('help results outlive a conversation only for the same login', () => {
     });
   }
 
+  it.each([['forbidden', 'was not sent'], ['rate_limited', 'was not sent'], ['429', 'was not sent'], ['unconfirmed', 'could not confirm']])(
+    'a %s answer after leaving says that the request %s', async (error, words) => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      let finish!: () => void;
+      mockedSend.mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ ok: false, error, message: 'Private server detail' });
+      }));
+      const view = await render(<SafetyModeBar threadId="first" initialResponse={resp()} />);
+      await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-help'));
+      await view.unmount();
+      await act(async () => { finish(); });
+      expect(alert).toHaveBeenCalledTimes(1);
+      const text = alert.mock.calls[0]!.join(' ');
+      expect(text).toContain(words);
+      expect(text).not.toContain('Private server detail');
+      if (error !== 'unconfirmed') expect(text).not.toMatch(/could not confirm/i);
+    });
+
+  it.each(['not_sent', 'unconfirmed', 'success', 'logout'])('on web, where Alert.alert shows nothing, a late %s is told by the browser', async outcome => {
+    const platform = Platform.OS;
+    const shown = jest.fn();
+    const before = (window as { alert?: unknown }).alert;
+    Object.assign(window, { alert: shown });
+    Platform.OS = 'web';
+    try {
+      let finish!: () => void;
+      mockedSend.mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve(outcome === 'success' ? { ok: true, data: { id: 's1', msgType: 'safety', subtype: null } }
+          : { ok: false, error: outcome === 'logout' ? 'not_sent' : outcome });
+      }));
+      const view = await render(<SafetyModeBar threadId="first" initialResponse={resp()} />);
+      await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-help'));
+      await view.unmount();
+      if (outcome === 'logout') mockSameLogin = false;
+      await act(async () => { finish(); });
+      expect(shown.mock.calls.flat().join(' ')).toMatch(outcome === 'not_sent' ? /was not sent/ : outcome === 'unconfirmed' ? /could not confirm/ : /^$/);
+    } finally {
+      Platform.OS = platform;
+      Object.assign(window, { alert: before });
+    }
+  });
+
+  it.each(['need_help', 'check_in'])('a failed %s when the conversation returns to NORMAL', async kind => {
+    mockedFetch.mockResolvedValueOnce({ ok: true, data: resp() });
+    mockedSend.mockResolvedValueOnce({ ok: false, error: 'not_sent', message: 'Your status was not sent.' });
+    const view = await render(<SafetyModeBar threadId="first" refreshKey="m1" />);
+    await fireEvent.press(await screen.findByTestId(`telegraph-safety-affordance-CURRENT_STATUS-${kind === 'need_help' ? 'help' : 'ok'}`));
+    expect(screen.getByText('Your status was not sent.')).toBeTruthy();
+    mockedFetch.mockResolvedValueOnce({ ok: true, data: resp({ mode: 'NORMAL', affordances: { promoted: [], deprioritized: [] } }) });
+    await view.rerender(<SafetyModeBar threadId="first" refreshKey="m2" />);
+    await waitFor(() => expect(screen.queryByTestId('telegraph-safety-mode-bar')).toBeNull());
+    expect(renderedAffordanceOrder()).toEqual([]);
+    if (kind === 'check_in') { expect(screen.queryByRole('alert')).toBeNull(); return; }
+    expect(screen.getByRole('alert')).toHaveTextContent('Your status was not sent.');
+    await fireEvent.press(screen.getByLabelText('Dismiss'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('announces a visible failure once on iOS', async () => {
     const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
     mockedSend.mockRejectedValueOnce(new Error('transport lost'));

@@ -126,7 +126,7 @@ function PlanItemCard({
     <>
       <View style={[ic.row, isDragging && ic.rowDragging]}>
         {canEdit && dragHandlers && (
-          <View style={ic.handle} {...dragHandlers}>
+          <View testID="plan-item-drag-handle" style={ic.handle} {...dragHandlers}>
             <GripVertical size={18} color={isDragging ? color.deep : color.faint} />
           </View>
         )}
@@ -314,9 +314,10 @@ function DraggableItemList({
     const incoming = items.map((i) => i.id);
     const dragging = activeIdxRef.current >= 0;
     if (dragging) {
-      // Don't disturb the in-flight gesture; remember the canonical order and
-      // reconcile to it when the drag is released/terminated.
-      pendingServerOrderRef.current = incoming;
+      // Don't disturb the in-flight gesture; remember a canonical order that differs
+      // and reconcile to it when the drag is released/terminated. A refresh with the
+      // same order must not cost the move.
+      pendingServerOrderRef.current = incoming.join(',') === order.join(',') ? null : incoming;
     } else {
       pendingServerOrderRef.current = null;
       if (incoming.join(',') !== order.join(',')) {
@@ -383,6 +384,10 @@ function DraggableItemList({
     }
   }, [allowed, itemMap, onItemsChanged, onOrderUncertain, order, sameTime, tripId]);
 
+  // Read through a ref: a responder replaced during its gesture loses the distance already dragged.
+  const latestDrag = useRef({ sameTime, commitReorder });
+  React.useLayoutEffect(() => { latestDrag.current = { sameTime, commitReorder }; }, [sameTime, commitReorder]);
+
   // Build one PanResponder per slot; recreate when order changes so index is correct.
   const panResponders = useMemo(() => {
     if (!allowed) return [];
@@ -415,7 +420,7 @@ function DraggableItemList({
               newSlot = k;
             }
           }
-          if (!sameTime(slotIdx, newSlot)) newSlot = slotIdx;
+          if (!latestDrag.current.sameTime(slotIdx, newSlot)) newSlot = slotIdx;
           if (newSlot !== currentDragIdx.current) {
             currentDragIdx.current = newSlot;
             forceUpdate((n) => n + 1);
@@ -432,7 +437,7 @@ function DraggableItemList({
           if (pendingServerOrderRef.current) {
             applyPendingOrder();
           } else if (from >= 0 && to >= 0) {
-            void commitReorder(from, to);
+            void latestDrag.current.commitReorder(from, to);
           }
           forceUpdate(n => n + 1);
         },
@@ -445,7 +450,7 @@ function DraggableItemList({
         },
       }),
     );
-  }, [order, allowed, activeAnim, applyPendingOrder, commitReorder, getEstimatedHeight, sameTime]);
+  }, [order, allowed, activeAnim, applyPendingOrder, getEstimatedHeight]);
 
   // Build the visual render list.
   // While dragging to a different slot we:
