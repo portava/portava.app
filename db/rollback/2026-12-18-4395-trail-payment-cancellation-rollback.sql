@@ -26,6 +26,8 @@
 -- And while a refund was asked for and has no answer, however recently: nothing would send it again. Let the
 -- sweep finish. If the processor never answers, close the case as an operator, which is possible an hour after the
 -- refund was asked for: then it is not sent again. Only after that look at the processor, and settle what it does not have.
+-- And while the processor has accepted a refund and has not said how it ended, however recently: if it failed, nobody would see that money still has to
+-- go back. Have the processor send its events again.
 -- While there are refunds that ended that way, trail_fare_late_credit stays installed: it books one that turns out to have gone
 -- through once 4395 is off, and records one that failed. Installing 4395 again replaces it.
 --
@@ -38,7 +40,7 @@ SET LOCAL lock_timeout = '3s';
 LOCK TABLE public.trail_fare_instructions, public.trail_fare_credit_requests, public.trail_fare_outside_returns IN ACCESS EXCLUSIVE MODE NOWAIT;
 
 DO $guard$
-DECLARE held bigint; taking bigint; paused bigint; open_cases bigint; unanswered bigint; owing bigint; by_hand bigint; item record;
+DECLARE held bigint; taking bigint; paused bigint; open_cases bigint; unanswered bigint; unfinished bigint; owing bigint; by_hand bigint; item record;
 BEGIN
   IF to_regprocedure('public.account_trail_payment_needs_operator(uuid)') IS NOT NULL THEN
     RAISE EXCEPTION '4395 rollback: 4411 is installed and still needs trail_fare_open_case(uuid)'
@@ -51,7 +53,7 @@ BEGIN
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '906b94b411889bbf4e834bb08e25a0f9063c6539f8b8a5fbf0b2a780c94390fa'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30'),
-    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', '48c1ef14d93d177049e708254be650e3322728ee4854396c87a438d7deafd817')
+    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', '3d6341b94ef9dd467940cdad0691999b758bd20e784fd19b4c2f4921054e6b3b')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
       RAISE EXCEPTION '4395 rollback: unexpected installed definition for %', item.owner;
@@ -80,6 +82,12 @@ BEGIN
     RAISE EXCEPTION '4395 rollback: Unanswered Trail fare refunds: % refund(s) were asked for and may never have been sent', unanswered
       USING HINT = 'Let the sweep send each one and read it back, or close its case as an operator.';
   END IF;
+  SELECT count(*) INTO unfinished FROM public.trail_fare_credit_requests c WHERE c.operation IS NOT NULL AND (c.no_effect_event IS NULL OR c.no_effect_event LIKE 'closed:%')
+   AND NOT EXISTS (SELECT FROM public.trail_posted_fare_movements m WHERE m.instruction = c.instruction AND m.kind = 'refund' AND m.operation = c.operation AND m.minor = c.amount_minor);
+  IF unfinished > 0 THEN
+    RAISE EXCEPTION '4395 rollback: Unfinished Trail fare refunds: the processor accepted % refund(s) and has not said how they ended', unfinished
+      USING HINT = 'Have the processor send its events for each one again, and read it back.';
+  END IF;
   SELECT count(*) INTO owing FROM public.trail_fare_instructions g WHERE public.trail_fare_settled(g.id) AND public.trail_fare_return_owed(g.id) > 0;
   IF owing > 0 THEN
     RAISE EXCEPTION '4395 rollback: Trail fares still to be returned: money of % payment(s) still has to go back', owing
@@ -102,6 +110,7 @@ DECLARE body text:=pg_get_functiondef('public.trail_fare_credit(uuid,uuid,uuid,j
 BEGIN
  FOR change IN SELECT * FROM (VALUES
   ($new$  IF NOT p?'operation' AND prior.no_effect_event IS NULL THEN
+   IF (SELECT b.undecided OR b.returned>0 FROM public.trail_fare_bank(g.id) b) THEN RETURN NULL; END IF;
    UPDATE public.trail_fare_credit_requests SET tried_at=statement_timestamp() WHERE instruction=g.id AND credit=prior.credit;
   END IF;
 $new$),
@@ -112,6 +121,7 @@ $new$),
    RETURN '{"state":"held"}';
   END IF;
  END IF;
+ IF (SELECT b.undecided OR b.returned>0 FROM public.trail_fare_bank(g.id) b) THEN RETURN NULL; END IF;
 $new$),
   ('+public.trail_fare_returned_outside(g.id)')
  ) AS v(added) LOOP
@@ -220,7 +230,7 @@ DROP FUNCTION public.trail_fare_operator_close(uuid,uuid,text,text,bigint);
 DROP FUNCTION public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_withdrawal_paused(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_operator_return(uuid,uuid,uuid,text,bigint,boolean,text);
-DROP FUNCTION public.trail_fare_operator_replaced(uuid,uuid,uuid,text,text,text);
+DROP FUNCTION public.trail_fare_operator_replaced(uuid,uuid,uuid,text,text,text,boolean);
 DROP FUNCTION public.trail_fare_operator_find(text);
 DROP FUNCTION public.trail_fare_operator_correct(uuid,uuid,text);
 DROP FUNCTION public.trail_fare_operator_returns(uuid);
@@ -240,7 +250,7 @@ DROP FUNCTION public.trail_fare_refunds(uuid);
 DROP FUNCTION public.trail_fare_left(uuid);
 DROP FUNCTION public.trail_fare_sent_for(uuid,text);
 DROP FUNCTION public.trail_fare_money(uuid);
-DROP FUNCTION public.trail_fare_credits(uuid);
+DROP FUNCTION public.trail_fare_sends(uuid,bigint,timestamptz);
 DROP FUNCTION public.trail_fare_operator_cancel(uuid,uuid,text);
 DROP FUNCTION public.trail_fare_pending_payers(uuid);
 DROP FUNCTION public.trail_fare_payer_told(uuid,uuid);
@@ -265,7 +275,8 @@ DROP FUNCTION public.trail_fare_terms_changed(uuid);
 DROP FUNCTION public.trail_fare_share_unsettled(uuid,uuid,integer);
 DROP FUNCTION public.trail_fare_share_ended(uuid,uuid,integer);
 DROP FUNCTION public.trail_fare_returned(uuid,boolean);
-DROP FUNCTION public.trail_fare_promised(uuid);
+DROP FUNCTION public.trail_fare_direct(uuid);
+DROP FUNCTION public.trail_fare_fall(uuid);
 DROP FUNCTION public.trail_fare_gone(uuid);
 DROP FUNCTION public.trail_fare_bank(uuid);
 DROP FUNCTION public.trail_fare_returned_outside(uuid);

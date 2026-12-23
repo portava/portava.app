@@ -68,7 +68,7 @@ expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statem
   ">     case_closed_ref text," \
   ">     case_closed_for jsonb," \
   ">     held_credits jsonb DEFAULT '{}'::jsonb NOT NULL," \
-  ">     case_by_hand bigint," \
+  ">     case_sends jsonb," \
   ">     waited_at timestamp with time zone," \
   "> COMMENT ON COLUMN public.trail_fare_instructions.cancel_requested_at IS 'When the payer or an operator first asked to cancel a payment already sent to the processor. A request, never an outcome.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.operator_case IS 'The operator''s opaque case reference. Never a name, a message or card details.';" \
@@ -83,7 +83,7 @@ expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statem
   "> COMMENT ON COLUMN public.trail_fare_instructions.case_closed_at IS 'When an operator last closed the case of this payment, which had been taken. Closing moves no money and allows no charge.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.case_closed_for IS 'What had to be settled when an operator last closed the case (trail_fare_to_settle). Anything beyond it is a case again.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.held_credits IS 'Credits of the carrier that came after an operator closed the case or recorded returned money, with the amount and when each was first seen.';" \
-  "> COMMENT ON COLUMN public.trail_fare_instructions.case_by_hand IS 'How much the operator who closed the case said that they send back by hand, with what was recorded since. It has to go back until it is on record as sent.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.case_sends IS 'What the operator who closed the case said that they send back by hand, and for which refunds and credits, with what was recorded since (trail_fare_sends).';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.waited_at IS 'When this share was put on hold while it could not be charged yet. Null: nothing stood in its way then.';" \
   "> CREATE TABLE public.trail_fare_outside_returns (" \
   ">     id uuid NOT NULL," \
@@ -92,10 +92,12 @@ expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statem
   ">     answer text NOT NULL," \
   ">     credit text," \
   ">     same_as text," \
+  ">     covers_minor bigint DEFAULT 0 NOT NULL," \
   ">     case_ref text NOT NULL," \
   ">     credits text[] NOT NULL," \
   ">     back_minor bigint NOT NULL," \
   ">     bank_minor bigint NOT NULL," \
+  ">     direct_minor bigint NOT NULL," \
   ">     recorded_by uuid NOT NULL," \
   ">     recorded_at timestamp with time zone DEFAULT statement_timestamp() NOT NULL," \
   ">     corrected_by uuid," \
@@ -103,9 +105,9 @@ expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statem
   ">     corrected_at timestamp with time zone," \
   ">     CONSTRAINT trail_fare_outside_returns_answer CHECK (" \
   "> CASE answer" \
-  ">     WHEN 'sent'::text THEN ((amount_minor > 0) AND (same_as IS NULL))" \
-  ">     WHEN 'nothing'::text THEN ((amount_minor = 0) AND (credit IS NOT NULL) AND (same_as IS NULL))" \
-  ">     WHEN 'same'::text THEN ((amount_minor = 0) AND (credit IS NOT NULL))" \
+  ">     WHEN 'sent'::text THEN ((amount_minor > 0) AND (same_as IS NULL) AND (covers_minor = 0))" \
+  ">     WHEN 'nothing'::text THEN ((amount_minor = 0) AND (credit IS NOT NULL) AND (same_as IS NULL) AND (covers_minor = 0))" \
+  ">     WHEN 'same'::text THEN ((amount_minor = 0) AND (credit IS NOT NULL) AND (covers_minor >= 0) AND ((covers_minor > 0) = (same_as IS NULL)))" \
   ">     ELSE false" \
   "> END)," \
   ">     CONSTRAINT trail_fare_outside_returns_corrected CHECK ((num_nonnulls(corrected_by, corrected_ref, corrected_at) = ANY (ARRAY[0, 3])))" \

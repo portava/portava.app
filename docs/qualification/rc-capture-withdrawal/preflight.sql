@@ -35,7 +35,7 @@ BEGIN
       CASE WHEN later THEN '906b94b411889bbf4e834bb08e25a0f9063c6539f8b8a5fbf0b2a780c94390fa' ELSE 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910' END),
     ('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)', true, true, '3d39bff6fe0bad9a5d49085a5193b01a2f9939692e521a23be1010ace83c879b'),
     ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', true, true,
-      CASE WHEN later THEN '48c1ef14d93d177049e708254be650e3322728ee4854396c87a438d7deafd817' ELSE '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844' END),
+      CASE WHEN later THEN '3d6341b94ef9dd467940cdad0691999b758bd20e784fd19b4c2f4921054e6b3b' ELSE '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844' END),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true,
       CASE WHEN later THEN 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30' ELSE '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695' END)
   ) AS v(owner, definer, service, body) LOOP
@@ -81,7 +81,7 @@ SELECT pid, state, now() - xact_start AS open_for FROM pg_stat_activity
  AND pid IN (SELECT pid FROM pg_locks WHERE relation IN ('public.trail_fare_instructions'::regclass, 'public.trail_fare_observations'::regclass));
 
 DO $$
-DECLARE open_claims bigint; unreleased bigint; standing bigint; paused bigint; cases bigint; unanswered bigint; owing bigint; item record;
+DECLARE open_claims bigint; unreleased bigint; standing bigint; paused bigint; cases bigint; unanswered bigint; unfinished bigint; owing bigint; item record;
 BEGIN
  SELECT count(*) INTO open_claims FROM public.trail_fare_instructions g JOIN public.trail_fare_intent_links l ON l.instruction = g.id
   WHERE g.claimed_at IS NOT NULL AND NOT EXISTS (SELECT FROM public.trail_fare_observations o
@@ -112,6 +112,10 @@ BEGIN
   -- Nothing would send these again. Let the sweep finish, or close the case, which ends them, and then settle it at the processor.
   SELECT count(*) INTO unanswered FROM public.trail_fare_credit_requests c WHERE c.operation IS NULL AND c.no_effect_event IS NULL;
   IF unanswered > 0 THEN RAISE EXCEPTION 'Not ready: % refund(s) were asked for and may never have been sent', unanswered; END IF;
+  -- If one of these failed, nobody would see that money still has to go back. Have the processor send its events again.
+  SELECT count(*) INTO unfinished FROM public.trail_fare_credit_requests c WHERE c.operation IS NOT NULL AND (c.no_effect_event IS NULL OR c.no_effect_event LIKE 'closed:%')
+   AND NOT EXISTS (SELECT FROM public.trail_posted_fare_movements m WHERE m.instruction = c.instruction AND m.kind = 'refund' AND m.operation = c.operation AND m.minor = c.amount_minor);
+  IF unfinished > 0 THEN RAISE EXCEPTION 'Not ready: the processor accepted % refund(s) and has not said how they ended', unfinished; END IF;
   -- Also when their case was closed. The operators' list has them, and without 4395 there is no such list.
   SELECT count(*) INTO owing FROM public.trail_fare_instructions g WHERE public.trail_fare_settled(g.id) AND public.trail_fare_return_owed(g.id) > 0;
   FOR item IN SELECT g.id, public.trail_fare_return_owed(g.id) AS minor FROM public.trail_fare_instructions g WHERE public.trail_fare_settled(g.id) AND public.trail_fare_return_owed(g.id) > 0 ORDER BY g.id LOOP

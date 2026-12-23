@@ -5,8 +5,10 @@
  *   GET  /admin/trail-payments/find?word=<payment or case> any payment, also one that has left the list
  *   POST /admin/trail-payments/:instruction/cancel        { case }  ask the processor to cancel one
  *   POST /admin/trail-payments/:instruction/close         { case, seen, by_hand_minor }  close the case of one that was taken. `seen` is from the list
- *   POST /admin/trail-payments/:instruction/returns       { case, entry, amount_minor, credit?, already_sent? }  record money sent back by hand, or 0: nothing was
- *   POST /admin/trail-payments/:instruction/replaced      { case, entry, credit, same_as }  one refund is the same money as another one
+ *   POST /admin/trail-payments/:instruction/returns       { case, entry, amount_minor, credit?, already_sent? }  record money sent back by hand, or 0: nothing was.
+ *                                                         `credit` says what for, and null: for none of the refunds and credits
+ *   POST /admin/trail-payments/:instruction/replaced      { case, entry, credit, same_as, smaller? }  one refund is the same money as another one, or, with null,
+ *                                                         as money that went back without a name
  *   GET  /admin/trail-payments/returns?before=<entry>     every such entry, fifty at a time, the newest first
  *   POST /admin/trail-payments/returns/:entry/correct     { case }  say that an entry was wrong
  *
@@ -23,7 +25,7 @@
  * names the first one. Whoever closes says how much they send back by hand (`by_hand_minor`). That is owed, and the payment is listed, until it is recorded.
  * What an operator sent back outside the processor is recorded, counts as returned, and is not refunded again. A credit of the carrier that comes after
  * that, or after a case was closed, waits until an operator said what it is: new money that the payer can take, money sent by hand for it, or the
- * same money as another refund. The caller chooses `entry`, so that the same request sent twice counts once.
+ * same money as another refund. So does a refund that still has to go back, when the payer's bank took money or the processor returned some that nobody asked for here. The caller chooses `entry`, so that the same request sent twice counts once.
  * A share whose payer asked to withdraw while somebody else was charged is listed too (`withdrawal_paused`).
  * Cancelling it lets the withdrawal go through. Until then the other payment's case cannot be closed. The carrier is not asked for this list:
  * whether its terms still stand goes by its last answer, and `carrier_answered_at` says when that was. Guarded by the shared `requireAdmin`. Every list read and every request, refused
@@ -89,6 +91,7 @@ router.post("/admin/trail-payments/:instruction/close", asyncHandler(async (req,
   if (result.error === "refund_waiting") return sendError(res, "conflict", "A refund for this payment was asked for less than an hour ago, or sent again a few minutes ago, and has no outcome yet. Do not send the money back yourself. Try again later, at the latest in an hour.");
   if (result.error === "dispute_open") return sendError(res, "conflict", "The payer's bank has not decided a dispute about this payment, so it may take the money back itself. Nothing was closed. Do not send any money before it has decided.");
   if (result.error === "too_much") return sendError(res, "conflict", "This is more than can still go back by hand. What the processor has accepted can still go back by itself: have the processor send its result again first. Nothing was closed.");
+  if (result.error === "unclear") return sendError(res, "conflict", "Money went back in another way, or the carrier changed an amount, and nobody has said yet what that means for a refund of this payment. Nothing was closed. Answer that first, or say that you send nothing.");
   if (result.error === "other_case") return sendError(res, "conflict", `Case ${result.case} said that it sends this money back, and that is not on record yet. Nothing was closed. Find out what was done, and record it or close under that case.`);
   if (result.error === "changed") return sendError(res, "conflict", "This payment changed since the list was read. Nothing was closed. Look at it again first.");
   if (result.error === "already_closed") return sendError(res, "conflict", `Somebody closed this case already, as ${result.case}. Do not send any money before you know what was done under that case.`);
@@ -115,19 +118,21 @@ router.post("/admin/trail-payments/:instruction/returns", asyncHandler(async (re
   res.set("Cache-Control", "private, no-store");
   if ("entry" in result) return res.json(result);
   if (result.error === "not_found") return sendError(res, "not_found");
-  if (result.error === "sent_for_it") return sendError(res, "conflict", "Money is on record as sent by hand for this credit, or for one that it stands for. Nothing was recorded. Send and record only what is missing, or say that it is the same money.");
+  if (result.error === "sent_for_it") return sendError(res, "conflict", "Money went back already for this credit, or for one that somebody called the same money before the carrier changed the amount. Nothing was recorded. Say which one it is the same money as. Then only what is missing still has to go back.");
   if (result.error === "dispute_open" && !input.data.amount_minor) return sendError(res, "conflict", "The payer's bank has not decided a dispute about this payment, so it may take the money back itself. Nothing was recorded, and the payer cannot take this credit yet.");
   if (result.error === "refund_waiting" && !input.data.amount_minor) return sendError(res, "conflict", "The processor has a refund whose case was closed, and this credit may be the same money. Nothing was recorded. Have the processor send its result again first.");
-  if (result.error === "refund_waiting" && input.data.already_sent) return sendError(res, "conflict", "The processor has not answered a refund for this payment, so it is sent again by itself. Close the case first, at the earliest an hour after the refund was asked for. Then record the money that has left.");
+  if (result.error === "refund_waiting" && input.data.already_sent) return sendError(res, "conflict", "The refund that this money is for was asked for less than an hour ago, or sent again a few minutes ago, and has no answer yet. Nothing was recorded. Record it again later, at the latest in an hour: that also ends the refund, so that it is not sent as well.");
   // The app asks after these whether the money has left already.
-  if (result.error === "refund_waiting") return askFirst(res, "A refund for this payment has no outcome yet, so the same money can still go back by itself. Nothing was recorded. If the processor accepted it, have the processor send its result again. If it never did, close the case first.");
+  if (result.error === "refund_waiting") return askFirst(res, "A refund for this payment has no outcome yet, so the same money can still go back by itself. Nothing was recorded. If the processor accepted it, have the processor send its result again. If it never did, close the case first. That is possible an hour after the refund was asked for.");
   if (result.error === "dispute_open") return askFirst(res, "The payer's bank has not decided a dispute about this payment, so it may take the same money back itself. Nothing was recorded.");
   if (result.error === "other_case") return askFirst(res, `Case ${result.case} already stands for this money. Nothing was recorded. Find out what was done under that case first.`);
   if (result.error === "too_much") return input.data.already_sent
     ? sendError(res, "conflict", "This is more than was charged. Nothing was recorded.") : askFirst(res, "This is more than was charged and has not gone back yet. Nothing was recorded.");
-  if (result.error === "which_credit") return sendError(res, "conflict", "More than one credit waits for this answer. Say which one it is about. Nothing was recorded.");
-  if (result.error === "conflict") return sendError(res, "conflict", "No credit of the carrier waits for this answer. Nothing was recorded.");
-  sendError(res, "conflict", "This case already has another amount on record for this payment, or the entry was corrected. Correct the old entry, or use another case reference.");
+  if (result.error === "unclear") return askFirst(res, "Money went back in another way, or the carrier changed an amount, and nobody has said yet what that means for this refund. Nothing was recorded. Answer that first.");
+  if (result.error === "not_owed") return askFirst(res, "This is more than what still has to go back for this refund. Nothing was recorded.");
+  if (result.error === "which_credit") return sendError(res, "conflict", input.data.amount_minor ? "Say which refund or credit this money is for, or that it is for something else. Nothing was recorded." : "More than one credit waits for this answer. Say which one it is about. Nothing was recorded.");
+  if (result.error === "conflict") return sendError(res, "conflict", input.data.amount_minor ? "There is no such refund or credit any more. Nothing was recorded. Look at the payment again first." : "Nobody asks this about that refund or credit any more. Nothing was recorded. Look at the payment again first.");
+  sendError(res, "conflict", "This case already has another amount on record for this payment, or the entry was corrected. Correct the old entry, or use another case reference.", { reason: "other_entry" });
 }));
 
 /** One refund or credit is the same money as another one, so it does not have to go back as well. */
@@ -136,15 +141,16 @@ router.post("/admin/trail-payments/:instruction/replaced", asyncHandler(async (r
   if (!admin) return;
   const instruction = id.safeParse(req.params.instruction), input = operatorReplaced.safeParse(req.body);
   if (!instruction.success || !input.success) return sendError(res, "invalid_payload");
-  await logAdminAccess(getServiceClient(), admin.userId, "trip", `trail-payment:${instruction.data}`, "expand", `said that one refund stands for another, case ${input.data.case}`);
+  await logAdminAccess(getServiceClient(), admin.userId, "trip", `trail-payment:${instruction.data}`, "expand", `said that one refund stands for another${input.data.smaller ? ", and that the smaller amount is right" : ""}, case ${input.data.case}`);
   const result = await recordReplaced(admin.userId, instruction.data, input.data);
   res.set("Cache-Control", "private, no-store");
   if ("entry" in result) return res.json(result);
   if (result.error === "not_found") return sendError(res, "not_found");
   if (result.error === "refund_waiting") return sendError(res, "conflict", "This refund has no outcome yet, so nobody can say that another one stands for it. Nothing was recorded. Wait for it first.");
-  if (result.error === "other_entry") return sendError(res, "conflict", "This was recorded before and then corrected. Nothing was recorded. Load the list again and repeat it.");
-  if (result.error === "sent_for_it") return sendError(res, "conflict", "Money was sent by hand for the first one, and the payer could still take the other. Nothing was recorded. Say it the other way round: the other one is the same money as this one.");
-  sendError(res, "conflict", input.data.same_as === null ? "The money on record as sent by hand does not cover this credit as well. Nothing was recorded." : "The other refund is smaller, or it already stands for others. Nothing was recorded. If this is the same money as one of those, name that one.");
+  if (result.error === "other_entry") return sendError(res, "conflict", "This was recorded before and then corrected. Nothing was recorded. If it is right after all, say it once more.", { reason: "other_entry" });
+  // The app asks which amount is the right one.
+  if (result.error === "smaller") return sendError(res, "conflict", "The other refund is smaller than this one, or than all that it stands for. Nothing was recorded. Is its amount the right one? Then the rest does not go back.", { reason: "smaller" });
+  sendError(res, "conflict", input.data.same_as === null ? "No money went back without a name that is not spoken for already, or nobody asks this any more. Nothing was recorded." : "Somebody has said already what one of them is, or there is no such refund any more. Nothing was recorded. Look at the payment again first.");
 }));
 
 router.post("/admin/trail-payments/returns/:entry/correct", asyncHandler(async (req, res) => {

@@ -1762,7 +1762,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.equal((await replacedBy(id, id, second)).owed, 50); await stands(true, 'the second one was refused as well');
     assert.deepEqual(await replacedBy(id, second, id), { error: 'conflict' }); await closeCases(user); await stands(true, 'not in a ring');
     await unguarded(`INSERT INTO trail_fare_credit_requests(instruction,credit,amount_minor,command_key,operation) VALUES('${id}','${third}',49,'${third}','re_${third}')`);
-    assert.deepEqual(await replacedBy(id, second, third), { error: 'conflict' }); assert.equal(await needsOperator(user), true, 'less money does not stand for more');
+    assert.deepEqual(await replacedBy(id, second, third), { error: 'smaller' }); assert.equal(await needsOperator(user), true, 'less money does not stand for more');
     // The first 49 that the processor reports are the ones that are on their way.
     await wentBack(id, 98); assert.equal(await needsOperator(user), true, 'one unit is still owed'); await wentBack(id, 99, 2); assert.equal(await needsOperator(user), false, 'as much went back');
   });

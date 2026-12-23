@@ -210,7 +210,7 @@ describe("over HTTP", () => {
   const LISTED = { instruction: PAYMENT, trip: TRIP, request: OLD, payer: BEN, provider: "synthetic-desk", amount: 1200, currency: "USD", linked: true, over: false, capture_started_at: "2026-12-18T10:00:00Z", permission_ended_at: null,
     cancel_requested_at: null, operator_canceled_at: null, operator_case: null, release_tries: 0, release_tried_at: null, last_verified: null, carrier_answered_at: "2026-12-19T13:00:00Z", taken: false, others_unpaid: false, blocks_new_fare: false, share_waiting: true, earlier_payment: null,
     withdrawal_paused: false, withdrawal_requested_at: null, others_withdrawing: false, case_closed_at: null, case_closed_ref: null, refund_refused: false, refund_unanswered: false, refund_accepted: false, refund_after_close: false, credit_held: false, credit_short: false, refund_waiting: false, case_open: false, seen: "c".repeat(64), returned_twice: false, return_owed: 0, returned_outside: 0,
-    dispute_open: false, bank_after_return: false, return_corrected: false, refund_undone: false, by_hand: 0, payer_can_take: 0, with_processor: 0, case_by_hand: 0, left: 1200, bank_returned: 0, maybe_replaced: ["credit-1"], refunds: [{ credit: "credit-1", amount: 500, state: "refused" }, { credit: "credit-2", amount: 500, state: "held" }] };
+    dispute_open: false, bank_after_return: false, refund_after_return: false, return_corrected: false, refund_undone: false, by_hand: 0, payer_can_take: 0, with_processor: 0, case_by_hand: 0, promise_void: 0, left: 1200, bank_returned: 0, refunded_directly: 0, maybe_replaced: ["credit-1"], refunds: [{ credit: "credit-1", amount: 500, state: "refused", sent: 0, owes: 500, same_as: null, asks: null }, { credit: "credit-2", amount: 500, state: "held", sent: 0, owes: 500, same_as: null, asks: "new" }] };
   const cancel = `/admin/trail-payments/${PAYMENT}/cancel`, close = `/admin/trail-payments/${PAYMENT}/close`;
   const ENTRY = uid(90), record = `/admin/trail-payments/${PAYMENT}/returns`, correct = `/admin/trail-payments/returns/${ENTRY}/correct`, BY_HAND = { case: "CASE-1", entry: ENTRY, amount_minor: 600 }, CLOSE = { case: "CASE-1", seen: "c".repeat(64), by_hand_minor: 500 }, find = "/admin/trail-payments/find?word=CASE-1", replaced = `/admin/trail-payments/${PAYMENT}/replaced`, SAME = { case: "CASE-1", entry: ENTRY, credit: "credit-1", same_as: "credit-2" };
 
@@ -232,7 +232,7 @@ describe("over HTTP", () => {
     const answer = (data: unknown) => ({ trail_fare_operator_close: () => ok(data) });
     for (const bad of [{}, { ...CLOSE, case: "no spaces" }, { ...CLOSE, refund: true }, { case: "CASE-1" }, { ...CLOSE, seen: "c" }, { case: "CASE-1", seen: CLOSE.seen }, { ...CLOSE, by_hand_minor: -1 }]) assert.equal((await call(answer(null), ADMIN, "POST", close, bad)).status, 400, JSON.stringify(bad));
     for (const [data, status, says] of [[{ closed: true }, 200, null], [{ error: "not_found" }, 404, null], [{ error: "conflict" }, 409, null], [{ error: "refund_waiting" }, 409, /Do not send the money back yourself/],
-      [{ error: "dispute_open" }, 409, /bank has not decided.*Do not send any money/], [{ error: "too_much" }, 409, /more than can still go back/], [{ error: "other_case", case: "CASE-7" }, 409, /Case CASE-7 said that it sends this money back/], [{ error: "changed" }, 409, /changed since the list was read/], [{ error: "already_closed", case: "CASE-7" }, 409, /closed this case already, as CASE-7\. Do not send any money/]] as const) {
+      [{ error: "dispute_open" }, 409, /bank has not decided.*Do not send any money/], [{ error: "too_much" }, 409, /more than can still go back/], [{ error: "unclear" }, 409, /nobody has said yet what that means/], [{ error: "other_case", case: "CASE-7" }, 409, /Case CASE-7 said that it sends this money back/], [{ error: "changed" }, 409, /changed since the list was read/], [{ error: "already_closed", case: "CASE-7" }, 409, /closed this case already, as CASE-7\. Do not send any money/]] as const) {
       const r = await call(answer(data), ADMIN, "POST", close, CLOSE);
       if (says) assert.match(r.body.message, says);
       assert.deepEqual([r.status, r.logged, r.asked], [status, [[ADMIN, "trip", `trail-payment:${PAYMENT}`, "expand", "asked to close, case CASE-1, 500 by hand"]], [["trail_fare_operator_close", { operator: ADMIN, instruction_id: PAYMENT, case_ref: "CASE-1", seen: CLOSE.seen, by_hand: 500 }]]]);
@@ -244,19 +244,22 @@ describe("over HTTP", () => {
     for (const bad of [{}, { ...BY_HAND, case: "no spaces" }, { ...BY_HAND, entry: "1" }, { ...BY_HAND, amount_minor: -1 }, { ...BY_HAND, amount_minor: 1.5 }, { ...BY_HAND, amount_minor: "600" }, { ...BY_HAND, payer: BEN }, { ...BY_HAND, already_sent: "yes" }, { ...BY_HAND, credit: "" }])
       assert.deepEqual([(await call(answer(null), ADMIN, "POST", record, bad)).status], [400], JSON.stringify(bad));
     for (const [data, status, says] of [[{ entry: ENTRY, owed: 0 }, 200, null], [{ error: "not_found" }, 404, null], [{ error: "refund_waiting" }, 409, /can still go back by itself/], [{ error: "dispute_open" }, 409, /bank has not decided/],
-      [{ error: "other_case", case: "CASE-7" }, 409, /Case CASE-7 already stands for this money/], [{ error: "too_much" }, 409, /more than was charged and has not gone back/], [{ error: "which_credit" }, 409, /Say which one/], [{ error: "sent_for_it" }, 409, /on record as sent by hand/], [{ error: "other_entry" }, 409, /another amount on record/]] as const) {
+      [{ error: "other_case", case: "CASE-7" }, 409, /Case CASE-7 already stands for this money/], [{ error: "too_much" }, 409, /more than was charged and has not gone back/], [{ error: "unclear" }, 409, /Answer that first/], [{ error: "not_owed" }, 409, /more than what still has to go back for this refund/], [{ error: "conflict" }, 409, /no such refund or credit any more/],
+      [{ error: "which_credit" }, 409, /Say which refund or credit this money is for/], [{ error: "sent_for_it" }, 409, /Money went back already for this credit/], [{ error: "other_entry" }, 409, /another amount on record/]] as const) {
       const r = await call(answer(data), ADMIN, "POST", record, BY_HAND);
       assert.deepEqual([r.status, r.cache, r.logged, r.asked], [status, "private, no-store", [[ADMIN, "trip", `trail-payment:${PAYMENT}`, "expand", "recorded 600 as returned by hand, case CASE-1"]],
         [["trail_fare_operator_return", { operator: ADMIN, instruction_id: PAYMENT, entry: ENTRY, case_ref: "CASE-1", amount: 600, already_sent: false, about: null }]]]);
-      assert.equal(r.body.reason, ["refund_waiting", "dispute_open", "other_case", "too_much"].includes((data as any).error) ? "already_sent" : undefined, "whoever has sent the money already can say so");
+      assert.equal(r.body.reason, ["refund_waiting", "dispute_open", "other_case", "too_much", "unclear", "not_owed"].includes((data as any).error) ? "already_sent" : (data as any).error === "other_entry" ? "other_entry" : undefined, "whoever has sent the money already can say so");
       if (says) assert.match(r.body.message, says); else if (status === 200) assert.deepEqual(r.body, data);
     }
     const gone = await call(answer({ error: "too_much" }), ADMIN, "POST", record, { ...BY_HAND, credit: "credit-1", already_sent: true });
     assert.deepEqual([gone.status, gone.body.reason, gone.logged[0]![4], gone.asked], [409, undefined, "recorded 600 as returned by hand, sent already, case CASE-1",
       [["trail_fare_operator_return", { operator: ADMIN, instruction_id: PAYMENT, entry: ENTRY, case_ref: "CASE-1", amount: 600, already_sent: true, about: "credit-1" }]]]);
     const again = await call(answer({ error: "refund_waiting" }), ADMIN, "POST", record, { ...BY_HAND, already_sent: true });
-    assert.deepEqual([again.status, again.body.reason, /Close the case first/.test(again.body.message)], [409, undefined, true], "asking the same question once more would not help");
-    for (const [data, status, says] of [[{ entry: ENTRY, owed: 0 }, 200, null], [{ error: "conflict" }, 409, /No credit of the carrier waits/], [{ error: "refund_waiting" }, 409, /may be the same money/], [{ error: "dispute_open" }, 409, /cannot take this credit yet/]] as const) {
+    assert.deepEqual([again.status, again.body.reason, /at the latest in an hour/.test(again.body.message)], [409, undefined, true], "asking the same question once more would not help");
+    // For none of the refunds is something else than not to say.
+    const loose = await call(answer({ entry: ENTRY, owed: 0 }), ADMIN, "POST", record, { ...BY_HAND, credit: null }); assert.deepEqual([loose.status, loose.asked[0]![1].about], [200, ""]);
+    for (const [data, status, says] of [[{ entry: ENTRY, owed: 0 }, 200, null], [{ error: "conflict" }, 409, /Nobody asks this about that refund/], [{ error: "which_credit" }, 409, /Say which one it is about/], [{ error: "refund_waiting" }, 409, /may be the same money/], [{ error: "dispute_open" }, 409, /cannot take this credit yet/]] as const) {
       const r = await call(answer(data), ADMIN, "POST", record, { ...BY_HAND, amount_minor: 0 });
       assert.deepEqual([r.status, r.logged], [status, [[ADMIN, "trip", `trail-payment:${PAYMENT}`, "expand", "said that nothing was returned by hand, case CASE-1"]]]);
       assert.equal(r.body.reason, undefined);
@@ -267,7 +270,7 @@ describe("over HTTP", () => {
       assert.deepEqual([r.status, r.logged, r.asked], [status, [[ADMIN, "trip", `trail-return:${ENTRY}`, "expand", "corrected money returned by hand, case CASE-2"]], [["trail_fare_operator_correct", { operator: ADMIN, entry: ENTRY, case_ref: "CASE-2" }]]]);
       if (status === 200) assert.deepEqual(r.body, { leaving: false, ...data }, "an operator hears when the payer's account is on its way out");
     }
-    const row = { entry: ENTRY, instruction: PAYMENT, trip: TRIP, payer: BEN, provider: "synthetic-desk", amount: 600, currency: "USD", answer: "sent", credit: null, same_as: null, case: "CASE-1", recorded_at: "2026-12-22T10:00:00Z", corrected_at: null, corrected_case: null };
+    const row = { entry: ENTRY, instruction: PAYMENT, trip: TRIP, payer: BEN, provider: "synthetic-desk", amount: 600, currency: "USD", answer: "sent", credit: null, same_as: null, covers: 0, case: "CASE-1", recorded_at: "2026-12-22T10:00:00Z", corrected_at: null, corrected_case: null };
     const list = await call({ trail_fare_operator_returns: () => ok(Array(50).fill(row)) }, ADMIN, "GET", `/admin/trail-payments/returns?before=${ENTRY}`);
     assert.deepEqual([list.status, list.body.returns.length, list.body.next, list.asked, list.logged], [200, 50, ENTRY, [["trail_fare_operator_returns", { before: ENTRY }]], [[ADMIN, "trip", "list", "view", "trail money returned by hand"]]]);
   });
@@ -278,14 +281,17 @@ describe("over HTTP", () => {
     assert.deepEqual([r.status, r.cache, r.body, r.asked, r.logged], [200, "private, no-store", { payments: [LISTED] }, [["trail_fare_operator_find", { word: "CASE-1" }]], [[ADMIN, "trip", "list", "view", "looked for a trail payment"]]]);
     for (const bad of ["", "?word=", "?word=ab", `?word=${"a".repeat(129)}`, "?word=CASE-1&word=CASE-2"]) assert.equal((await call(some, ADMIN, "GET", `/admin/trail-payments/find${bad}`)).status, 400, bad);
     const answer = (data: unknown) => ({ trail_fare_operator_replaced: () => ok(data) });
-    for (const bad of [{}, { ...SAME, case: "no spaces" }, { ...SAME, credit: "" }, { case: "CASE-1", entry: ENTRY, credit: "credit-1" }, { ...SAME, amount_minor: 1 }]) assert.equal((await call(answer(null), ADMIN, "POST", replaced, bad)).status, 400, JSON.stringify(bad));
+    for (const bad of [{}, { ...SAME, case: "no spaces" }, { ...SAME, credit: "" }, { case: "CASE-1", entry: ENTRY, credit: "credit-1" }, { ...SAME, amount_minor: 1 }, { ...SAME, smaller: "yes" }]) assert.equal((await call(answer(null), ADMIN, "POST", replaced, bad)).status, 400, JSON.stringify(bad));
     for (const [same, data, status, says] of [["credit-2", { entry: ENTRY, owed: 0 }, 200, null], [null, { entry: ENTRY, owed: 0 }, 200, null], ["credit-2", { error: "not_found" }, 404, null], ["credit-2", { error: "refund_waiting" }, 409, /no outcome yet/],
-      ["credit-2", { error: "other_entry" }, 409, /then corrected/], ["credit-2", { error: "conflict" }, 409, /smaller, or it already stands for others\..* name that one\./], ["credit-2", { error: "sent_for_it" }, 409, /the other way round/], [null, { error: "conflict" }, 409, /does not cover this credit/]] as const) {
+      ["credit-2", { error: "other_entry" }, 409, /then corrected/], ["credit-2", { error: "conflict" }, 409, /Somebody has said already what one of them is/], ["credit-2", { error: "smaller" }, 409, /Is its amount the right one\?/], [null, { error: "conflict" }, 409, /No money went back without a name/]] as const) {
       const x = await call(answer(data), ADMIN, "POST", replaced, { ...SAME, same_as: same });
       assert.deepEqual([x.status, x.logged, x.asked], [status, [[ADMIN, "trip", `trail-payment:${PAYMENT}`, "expand", "said that one refund stands for another, case CASE-1"]],
-        [["trail_fare_operator_replaced", { operator: ADMIN, instruction_id: PAYMENT, entry: ENTRY, case_ref: "CASE-1", refused: "credit-1", instead: same }]]]);
+        [["trail_fare_operator_replaced", { operator: ADMIN, instruction_id: PAYMENT, entry: ENTRY, case_ref: "CASE-1", refused: "credit-1", instead: same, smaller: false }]]]);
+      assert.equal(x.body.reason, ["smaller", "other_entry"].includes((data as any).error) ? (data as any).error : undefined);
       if (says) assert.match(x.body.message, says); else if (status === 200) assert.deepEqual(x.body, data);
     }
+    const right = await call(answer({ entry: ENTRY, owed: 0 }), ADMIN, "POST", replaced, { ...SAME, smaller: true });
+    assert.deepEqual([right.status, right.logged[0]![4], (right.asked[0]![1] as any).smaller], [200, "said that one refund stands for another, and that the smaller amount is right, case CASE-1", true]);
   });
 
   it("an operator names a case; what they are told is never more than what the processor said", async () => {
