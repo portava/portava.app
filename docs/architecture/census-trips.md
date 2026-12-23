@@ -6131,7 +6131,7 @@ same rule rather than waiting for the flag.
   it does not have. An empty header is no key; a key held for another item
   does not replay this one; a log that cannot be read replays nothing (the
   write happens, once more, rather than being guessed away).
-- **Pinned** (`artifacts/api-server/src/test/tripPlan.test.ts:917#the plan-item PATCH's flag-off twin is held to §3.3`):
+- **Pinned** (`artifacts/api-server/src/test/tripPlan.test.ts:919#the plan-item PATCH's flag-off twin is held to §3.3`):
   the three arrows refused with the exact body and nothing written; the
   audit row's fields and their order; the replay answering with the first
   body, the second never written, a fresh key writing again. Four mutations
@@ -10137,7 +10137,7 @@ an OFF flag. The lead re-verifies before any row moves.
   cannot be computed never matches (`artifacts/api-server/src/routes/dailyBrief.ts:87#if (current === UNREAD_ACCESS_KEY) return false;`).
   `tripPrivateAnchorReaders.test.ts` daily-brief 8 and 9, each mutation-proven.
 - **R4 — `POST /trips/:tripId/plan/reorder` had no Trust gate.** It now has §84's
-  (`artifacts/api-server/src/routes/trips.ts:2544#if (!reorderAuth.allowed)`); door `plan-reorder-batch`.
+  (`artifacts/api-server/src/routes/trips.ts:2545#if (!reorderAuth.allowed)`); door `plan-reorder-batch`.
 - **R5 — "retained record only" restricted nothing.** The one solo/group reader now reads the actor's restored access
   (`artifacts/api-server/src/lib/tripTrustGate.ts:105#export async function readTripShape(`) and every Trips door and
   lane L's Compass gate refuse a retained-record-only member with `trip_record_read_only`

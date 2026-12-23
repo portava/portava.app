@@ -60,6 +60,7 @@ interface Trip   { id: string; owner_id: string; plan_edit_permission?: string;
                    start_date?: string | null; end_date?: string | null }
 
 interface State {
+  beforePlanUpdate?: () => string | undefined;
   users:           Record<string, { id: string } | null>;
   trips:           Trip[];
   trip_members:    TM[];
@@ -198,10 +199,11 @@ function makeFakeClient(state: State) {
     }
 
     async function resolveUpdate() {
-      for (const row of getSource()) {
-        if (filters.every((f) => f(row))) Object.assign(row, _updatePayload);
-      }
-      return { data: null, error: null };
+      const failure = table === "trip_plan_items" && state.beforePlanUpdate?.();
+      if (failure) return { data: null, error: { message: failure } };
+      const changed = getSource().filter((row: any) => filters.every(f => f(row)));
+      for (const row of changed) Object.assign(row, _updatePayload);
+      return { data: _selectCols ? changed : null, error: null };
     }
 
     async function resolveDelete() {
@@ -990,6 +992,31 @@ describe("the plan-item PATCH's flag-off twin is held to §3.3: refused arrows, 
 });
 
 describe("Timeline manual order", () => {
+  for (const scenario of ["failure", "throw", "conflict", "restore race"]) {
+    it("timeline compensates earlier writes on " + scenario, async () => {
+      const s = stateWithThreeItems({ [ALICE_ID]: "owner" });
+      s.trip_plan_items.forEach((row, i) => { row.sort_order = i; });
+      let writes = 0;
+      s.beforePlanUpdate = () => {
+        if (++writes !== 2) return;
+        if (scenario === "throw") throw new Error("interrupted");
+        if (scenario === "conflict") { s.trip_plan_items[0].sort_order = 8; return; }
+        if (scenario === "restore race") s.trip_plan_items[2].updated_at = "2026-12-20T01:00:00Z";
+        return "write failed";
+      };
+      const { port, close } = await startServer(s);
+      try {
+        const result = await post(port, `/api/trips/${TRIP_ID}/plan/reorder`, "alice-tok", {
+          orderedItemIds: [ITEM_ID_3, ITEM_ID_1, ITEM_ID_2], timeline: true,
+        });
+        assert.equal(result.status, scenario === "conflict" ? 409 : 503);
+        assert.equal(writes, 3);
+        assert.deepEqual(s.trip_plan_items.map(row => row.sort_order),
+          [scenario === "conflict" ? 8 : 0, 1, scenario === "restore race" ? 0 : 2]);
+      } finally { await close(); }
+    });
+  }
+
   it("timeline splits ties, keeps unlisted positions and refuses a time change", async () => {
     const s = stateWithThreeItems({ [ALICE_ID]: "owner" });
     const [first, second, third] = s.trip_plan_items;

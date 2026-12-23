@@ -722,6 +722,18 @@ describe("trip_kernel_enabled = true: plan-item writes are commands", () => {
     await srv.close();
   });
 
+  it("timeline sends the trip version even without an If-Match header", async () => {
+    const { port, state } = srv;
+    try {
+      state.trips[0].version = 7;
+      const result = await call(port, "POST", `/api/trips/${TRIP_ID}/plan/reorder`, "alice-tok", {
+        orderedItemIds: [ITEM_B, ITEM_A], timeline: true,
+      });
+      assert.equal(result.status, 200);
+      assert.equal(state.rpcCalls[0].args.p_command.expected_trip_version, 7);
+    } finally { await srv.close(); }
+  });
+
   it("batch reorder is ONE command and ONE event; an all-in-place order issues no command", async () => {
     const { port, state } = srv;
     const swap = await call(port, "POST", `/api/trips/${TRIP_ID}/plan/reorder`, "alice-tok", { orderedItemIds: [ITEM_B, ITEM_A] });

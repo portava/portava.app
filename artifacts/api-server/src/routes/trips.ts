@@ -2533,21 +2533,22 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
   // `error` bound for the same reason as the first `trips` read in this file:
   // unreadable is not absent, and "Trip not found" is not a thing a failed read
   // may say.
-  const { data: trip, error: tripErr } = await client.from("trips").select("owner_id").eq("id", tripId).maybeSingle();
+  const timelineKernel = parsed.data.timeline ? await tripKernel() : null;
+  const { data: trip, error: tripErr } = await client.from("trips").select(timelineKernel ? "owner_id, version" : "owner_id").eq("id", tripId).maybeSingle<{ owner_id: string; version?: number }>();
   if (tripErr) {
     req.log.error({ err: tripErr }, "bulk reorder: trip unreadable");
     sendError(res, "degraded_unavailable", "We could not read this trip right now. Please try again shortly.");
     return;
   }
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
-  const reorderAuth = await canEditTrip(client, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: (trip as { owner_id: string }).owner_id } });
+  const reorderAuth = await canEditTrip(client, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: trip.owner_id } });
   if (!reorderAuth.allowed) { sendTripRefusal(res, "forbidden", reorderAuth.reason, "Only the trip owner can reorder plan items"); return; } if (await refuseTripActionIfRestricted(res, getServiceClient() ?? client, tripId, user.id, "change_shared_plan")) return; // census-trips §85 (verifier R4): the batch reorder is the same act as the single-item one
 
   // Current sort_order of exactly the requested items, scoped to this trip and
   // excluding soft-deleted rows.
   const { data: rows, error: readErr } = await client
     .from("trip_plan_items")
-    .select("id, sort_order, day_date, starts_at")
+    .select("id, sort_order, day_date, starts_at, updated_at")
     .in("id", orderedItemIds)
     .eq("trip_id", tripId)
     .is("removed_at", null);
@@ -2588,10 +2589,15 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
   // Trip Kernel path (REORDER_PLAN, whole set): one command, one event, one
   // version bump for the accepted order. Items already in their slot are not
   // sent; an all-in-place order issues no command at all (nothing changed).
-  const kernel = await tripKernel();
+  const kernel = parsed.data.timeline ? timelineKernel : await tripKernel();
   if (kernel) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
+    // Sampled before the slot read so the command rejects an intervening edit.
+    const version = trip.version;
+    if (timelineKernel && !Number.isSafeInteger(version)) {
+      sendError(res, "degraded_unavailable", "Reload the trip before changing the timeline."); return;
+    }
     const kernelStamp = new Date().toISOString();
     const items: Array<{ item_id: string; sort_order: number }> = [];
     for (let i = 0; i < orderedItemIds.length; i += 1) {
@@ -2608,7 +2614,7 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
       commandId: randomUUID(),
       tripId,
       actorUserId: user.id,
-      expectedTripVersion: env.expectedTripVersion,
+      expectedTripVersion: env.expectedTripVersion ?? (timelineKernel ? version! : null),
       idempotencyKey: env.idempotencyKey,
       type: "REORDER_PLAN",
       payload: { items, updated_at: kernelStamp },
@@ -2616,6 +2622,17 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
     res.json({ status: "reordered", count: items.length, order: orderedItemIds, ...receipt });
+    return;
+  }
+
+  if (parsed.data.timeline) {
+    const stamps = new Map((rows ?? []).map(row => [row.id, row.updated_at] as const));
+    const changed = orderedItemIds.flatMap((id, i) => found.get(id) === slots[i] ? [] :
+      [{ id, before: found.get(id)!, after: slots[i], stamp: stamps.get(id) }]);
+    const result = await writeTimeline(client, tripId, changed);
+    if (result === "conflict") { sendError(res, "conflict", "The timeline changed. Reload it and try again."); return; }
+    if (result !== "ok") { sendError(res, "degraded_unavailable", "We could not confirm the order. Reload the timeline."); return; }
+    res.json({ status: "reordered", count: changed.length, order: orderedItemIds, ...receipt });
     return;
   }
 
@@ -2649,4 +2666,37 @@ function invitationIdentity(tripId: string, userId: string, invitedAt: unknown):
   const at = typeof invitedAt === "string" ? Date.parse(invitedAt) : NaN;
   if (!Number.isFinite(at)) return { causalEventId: tripMemberEventId(tripId, userId, "invited") };
   return { causalEventId: tripMemberEventId(tripId, userId, `invited:${at}`), dedupNotBefore: new Date(at).toISOString() };
+}
+
+// The legacy client cannot transact across rows. Compensate confirmed writes
+// in reverse order, leaving a subsequent editor's changes intact.
+async function writeTimeline(client: SupabaseClient, tripId: string,
+  changes: Array<{ id: string; before: number; after: number; stamp: string }>) {
+  const stamp = new Date().toISOString();
+  async function move(id: string, from: number, to: number, expected: string) {
+    try {
+      // trip-kernel:legacy-path — timeline reorder and compensation.
+      const { data, error } = await client.from("trip_plan_items")
+        .update({ sort_order: to, updated_at: stamp })
+        .eq("trip_id", tripId).eq("id", id).eq("sort_order", from)
+        .eq("updated_at", expected).is("removed_at", null).select("id");
+      if (error || !data) return "failed";
+      return data.length === 1 ? "ok" : "conflict";
+    } catch {
+      return "failed";
+    }
+  }
+  const applied: typeof changes = [];
+  for (const row of changes) {
+    const result = await move(row.id, row.before, row.after, row.stamp);
+    if (result !== "ok") {
+      let restored = true;
+      for (const prior of applied.reverse()) {
+        if (await move(prior.id, prior.after, prior.before, stamp) !== "ok") restored = false;
+      }
+      return restored ? result : "failed";
+    }
+    applied.push(row);
+  }
+  return "ok";
 }
