@@ -155,7 +155,7 @@ describe('stages, legs, commitments and goals, added through the kernel', () => 
   it('the trip screen mounts the composer and the plan-privacy card for a signed-in member', () => {
     const screen = readFileSync(join(HERE, '..', '..', '..', '..', '..', 'app', 'trip', '[id].tsx'), 'utf8');
     assert.match(screen, /\{live && trip\.id \? <TripStructureComposer tripId=\{trip\.id\} loadDecisions=\{cardReads\?\.decisions\} tripTimezone=\{tripTimezoneOf\(realTrip\)\} onAdded=/);
-    assert.match(screen, /\{live && trip\.id && userId \? <TripPlanPrivacyCard tripId=\{trip\.id\} currentUserId=\{userId\} \/> : null\}/);
+    assert.match(screen, /\{live && trip\.id && userId \? <TripPlanPrivacyCard tripId=\{trip\.id\} currentUserId=\{userId\} loadPlans=\{cardReads\?\.plan\} \/> : null\}/);
     // a stage, leg or commitment re-reads the spine; a goal re-reads the decisions board
     assert.match(screen, /kind === 'goal' \? setDecisionsKey\(\(k\) => k \+ 1\) : setStagesKey\(\(k\) => k \+ 1\)/);
     assert.match(screen, /<React\.Fragment key=\{`stages-\$\{stagesKey\}`\}><TripStageSpineCard tripId=\{trip\.id\} \/><\/React\.Fragment>/);

@@ -8,6 +8,10 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripPlanPrivacyCard } from '../TripPlanPrivacyCard.tsx';
+import { TripPlanAttendanceCard } from '../../plans/TripPlanAttendanceCard.tsx';
+import { shareCardRead } from '../shareCardRead.ts';
+import { TripPlanReadError } from '../../shared/tripApi.ts';
+import type { TripPlanResult } from '../tripPlan.ts';
 
 const own = { state: 'ok' as const, data: [
   { id: 'p1', title: 'Dinner at Ramiro', scope: 'crew' as const },
@@ -73,4 +77,39 @@ it('a plan read that failed is said, not drawn as no plans; Try again re-reads; 
   expect(screen.queryByTestId('plan-privacy-empty')).toBeNull();
   await fireEvent.press(screen.getByTestId('plan-privacy-reread'));
   await waitFor(() => screen.getByTestId('plan-privacy-empty'));
+});
+
+const planAnswer = { canEdit: true, items: [
+  { id: 'p1', creatorId: 'me', title: 'Dinner at Ramiro', privacyScope: 'crew', status: 'planned' },
+  { id: 'p2', creatorId: 'someone', title: 'Their hike', privacyScope: 'crew', status: 'planned' },
+] } as unknown as TripPlanResult;
+
+it('takes the plan read its neighbour already started, and lists only the viewer\'s own plans', async () => {
+  const fetchPlan = jest.fn().mockResolvedValue(planAnswer);
+  const shared = shareCardRead<TripPlanResult>(fetchPlan);
+  await render(<>
+    <TripPlanPrivacyCard tripId="t1" currentUserId="me" loadPlans={shared} />
+    <TripPlanAttendanceCard tripId="t1" currentUserId="me" loadPlans={shared} loadStructure={jest.fn().mockResolvedValue({ state: 'off' })} />
+  </>);
+  await waitFor(() => screen.getByTestId('plan-privacy-p1'));
+  expect(screen.queryByTestId('plan-privacy-p2')).toBeNull();
+  expect(fetchPlan).toHaveBeenCalledTimes(1);
+});
+
+it('a shared read that failed keeps the server\'s words, and Try again asks the server again', async () => {
+  const fetchPlan = jest.fn()
+    .mockRejectedValueOnce(new TripPlanReadError(503, { message: 'The plan is busy' }))
+    .mockResolvedValue(planAnswer);
+  await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" loadPlans={shareCardRead<TripPlanResult>(fetchPlan)} />);
+  await waitFor(() => screen.getByText(/Couldn.t read this trip.s plan — The plan is busy/));
+  await fireEvent.press(screen.getByTestId('plan-privacy-reread'));
+  await waitFor(() => screen.getByTestId('plan-privacy-p1'));
+  expect(fetchPlan).toHaveBeenCalledTimes(2);
+});
+
+it('a shared answer without the plan list is a failed read, never "no plans"', async () => {
+  const loadPlans = jest.fn().mockResolvedValue({ canEdit: false, items: undefined });
+  await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" loadPlans={loadPlans} />);
+  await waitFor(() => screen.getByTestId('plan-privacy-read-failed'));
+  expect(screen.queryByTestId('plan-privacy-empty')).toBeNull();
 });

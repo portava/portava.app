@@ -42,7 +42,7 @@
  * name and is shown, never swallowed. A 503 (for example a database without
  * 2770) is `unavailable`: nothing was changed, and the same write may be retried.
  */
-import { readTripJson, sendTripWrite, type ApiRead } from '../shared/tripApi.ts';
+import { readTripJson, sendTripWrite, TripPlanReadError, type ApiRead } from '../shared/tripApi.ts'; import type { TripPlanResult } from './tripPlan.ts';
 
 /** §6.3's six, in 2770's order — the server's TRIP_PLAN_PRIVACY_SCOPES, character for character. */
 export const TRIP_PLAN_PRIVACY_SCOPES = ['private', 'selected_participants', 'crew', 'friends_nearby', 'trip', 'public'] as const;
@@ -86,8 +86,8 @@ function field(item: unknown, key: string): unknown {
  * own: anyone else may only narrow a plan's audience, and this surface does not
  * offer that.
  */
-export async function readOwnPlanScopes(tripId: string, viewerId: string): Promise<ApiRead<OwnPlanItem[]>> {
-  const r = await readTripJson<{ items: unknown[] }>(
+export async function readOwnPlanScopes(tripId: string, viewerId: string, loadPlans?: SharedPlanRead): Promise<ApiRead<OwnPlanItem[]>> {
+  const r = loadPlans ? await readSharedPlan(loadPlans, tripId) : await readTripJson<{ items: unknown[] }>(
     `/api/trips/${tripId}/plan`,
     (b) => Boolean(b) && typeof b === 'object' && Array.isArray((b as { items?: unknown }).items),
   );
@@ -115,4 +115,19 @@ export async function setPlanItemPrivacyScope(tripId: string, itemId: string, sc
   const w = await sendTripWrite<unknown>('PATCH', `/api/trips/${tripId}/plan/items/${itemId}`, { privacyScope: scope });
   if (w.state === 'done') return { state: 'saved', scope: readPrivacyScope(w.data) };
   return w;
+}
+
+/** The plan read a screen's cards share, so `/plan` is asked for once. */
+export type SharedPlanRead = (tripId: string) => Promise<TripPlanResult>;
+
+async function readSharedPlan(loadPlans: SharedPlanRead, tripId: string): Promise<ApiRead<{ items: unknown[] }>> {
+  try {
+    const { items } = await loadPlans(tripId);
+    // A body without the list is a failed read, not a trip with no plans.
+    if (!Array.isArray(items)) return { state: 'unavailable', detail: 'unreadable response' };
+    return { state: 'ok', data: { items } };
+  } catch (e: unknown) {
+    if (e instanceof TripPlanReadError) return { state: 'unavailable', detail: e.detail, status: e.status };
+    return { state: 'unavailable', detail: e instanceof Error ? e.message : 'network error' };
+  }
 }

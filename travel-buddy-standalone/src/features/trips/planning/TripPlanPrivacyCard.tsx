@@ -23,12 +23,14 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import type { ApiRead } from '../shared/tripApi.ts';
 import {
   readOwnPlanScopes, setPlanItemPrivacyScope, OFFERED_PRIVACY_SCOPES, PRIVACY_SCOPE_LABEL,
-  type OwnPlanItem, type ScopeWrite, type TripPlanPrivacyScope,
+  type OwnPlanItem, type ScopeWrite, type SharedPlanRead, type TripPlanPrivacyScope,
 } from './tripPlanPrivacy.ts';
 
 interface Props {
   tripId: string;
   currentUserId: string;
+  /** The screen's shared plan read; without it the card reads the plan itself. */
+  loadPlans?: SharedPlanRead;
   /** Test seams. */
   load?: typeof readOwnPlanScopes;
   setScope?: typeof setPlanItemPrivacyScope;
@@ -36,19 +38,23 @@ interface Props {
 
 type Change = { scope: TripPlanPrivacyScope; result: ScopeWrite | 'pending' };
 
-export function TripPlanPrivacyCard({ tripId, currentUserId, load = readOwnPlanScopes, setScope = setPlanItemPrivacyScope }: Props) {
+export function TripPlanPrivacyCard({ tripId, currentUserId, loadPlans, load = readOwnPlanScopes, setScope = setPlanItemPrivacyScope }: Props) {
   const [read, setRead] = useState<ApiRead<OwnPlanItem[]> | undefined>(undefined);
   const [changes, setChanges] = useState<Record<string, Change>>({});
 
+  const readScopes = useCallback(
+    () => (loadPlans ? load(tripId, currentUserId, loadPlans) : load(tripId, currentUserId)),
+    [tripId, currentUserId, loadPlans, load],
+  );
   useEffect(() => {
     let current = true;
-    void load(tripId, currentUserId).then((r) => { if (current) setRead(r); });
+    void readScopes().then((r) => { if (current) setRead(r); });
     return () => { current = false; };
-  }, [tripId, currentUserId, load]);
+  }, [readScopes]);
   const reload = useCallback(async () => {
     setRead(undefined);
-    setRead(await load(tripId, currentUserId));
-  }, [tripId, currentUserId, load]);
+    setRead(await readScopes());
+  }, [readScopes]);
 
   const choose = useCallback(async (itemId: string, scope: TripPlanPrivacyScope) => {
     setChanges((c) => ({ ...c, [itemId]: { scope, result: 'pending' } }));
