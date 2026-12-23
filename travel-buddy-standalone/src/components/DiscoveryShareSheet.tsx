@@ -28,12 +28,12 @@ import {
   PlusCircle,
   Search,
 } from 'lucide-react-native';
-import { closeThenNavigate } from '../lib/deferredNavigate.ts';
+import { router } from 'expo-router'; import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { getMyThreads, openDirectThread } from '../services/messaging.ts';
 import type { ThreadSummary } from '../services/messaging.ts';
-import { sendSharedCard } from '../features/telegraph/sharing/sendSharedCard.ts';
+import { sendSharedCard, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts';
 import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -252,7 +252,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
       if (!isCurrentAction()) return;
       if (sent.state === 'sent' || sent.state === 'waiting') handleClose();
       if (sent.state === 'sent') Alert.alert('Sent!', 'Discovery place shared to your chat.');
-      else Alert.alert(sent.title, sent.message);
+      else tellNotSent(sent, threadId);
     } catch {
       if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {
@@ -298,7 +298,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
       if (!isCurrentAction()) return;
       if (sent.state === 'sent' || sent.state === 'waiting') handleClose();
       if (sent.state === 'sent') Alert.alert('Sent!', 'Discovery place shared to your chat.');
-      else Alert.alert(sent.title, sent.message);
+      else tellNotSent(sent, selectedId);
     } catch {
       if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {
@@ -632,3 +632,12 @@ const s = StyleSheet.create({
   sendBtnDisabled: { opacity: 0.45 },
   sendLabel: { ...t.bodyStrong, color: color.onInk, fontWeight: '700', fontSize: 15 },
 });
+
+/** A waiting card is sent only by its open chat, so that chat is offered. The sheet is closed by then. */
+function tellNotSent(sent: Exclude<SharedCardSend, { state: 'sent' }>, threadId: string) {
+  if (sent.state !== 'waiting') { Alert.alert(sent.title, sent.message); return; }
+  Alert.alert(sent.title, sent.message, [
+    { text: 'Not now', style: 'cancel' },
+    { text: 'Open chat', onPress: () => router.push(`/messages/${threadId}` as any) },
+  ]);
+}

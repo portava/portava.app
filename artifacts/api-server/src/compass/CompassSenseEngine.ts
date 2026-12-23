@@ -47,7 +47,7 @@ import { NotificationService } from "../services/notifications/NotificationServi
 import { freeGapFromPlan } from "../domain/trips/invariants/TripFreedomEngine.js"; import { buildTripCompassDayPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime.js";
-import { resolveCurrentTrip } from "./CompassCurrentTrip.js";
+import { resolveCurrentTrip } from "./CompassCurrentTrip.js"; import { readMeetupTripPeople } from "../lib/meetupTripAccess.js";
 import { compassPolicyContract, type CompassPolicy } from "../lib/compassPolicy.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -441,12 +441,12 @@ async function evalCirclePlanChange(
     const sinceIso = new Date(nowMs - CIRCLE_CHANGE_WINDOW_MS).toISOString();
     const { data: meetups, error: meetupsErr } = await sc
       .from("meetups")
-      .select("id, title, status, updated_at, starts_at") // starts_at: the confirmed time is the change's identity (T397)
+      .select("id, title, status, updated_at, starts_at, trip_id") // starts_at: the confirmed time is the change's identity (T397)
       .in("id", ids)
       .gte("updated_at", sinceIso);
 
-    return senseRows("meetups", meetups, meetupsErr)
-      .filter((m) => ["cancelled", "confirmed"].includes(String(m.status ?? "")))
+    const changed = senseRows("meetups", meetups, meetupsErr).filter((m) => ["cancelled", "confirmed"].includes(String(m.status ?? ""))); const people = await readMeetupTripPeople(sc, changed.map((m) => m.trip_id as string | null), [userId]);
+    if (!people.readable) throw new SenseReadError("trip_members", "who is on the meetup's trip could not be read"); return changed.filter((m) => people.admits(m.trip_id as string | null, userId))
       .map((m) => ({
         type: "circle_plan_change" as const,
         category: "circle" as const,

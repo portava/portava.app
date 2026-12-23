@@ -9,8 +9,11 @@
 -- that sends, so a request whose reply was lost counts as sent. Requests that were sent or refused, their parties,
 -- places and receipts, and every Buddy booking and payment stay as they are.
 --
--- Run it in the paused window of the rollout, after 4343, 4363, 4369 and 4391 and before Roam is resumed. Nothing dates
--- an approval: run later, it would also end valid new ones. It needs the pause only if there is something to end.
+-- Run it in the paused window of the rollout, before Roam is resumed. Order: 4343, 4363, 4369, 4391,
+-- trailPairedReapprovalProposal.sql, this file, roamFreshHandoverProposal.sql. That last step ends handovers and leaves
+-- no trace of them: if it ran first, the bookers are asked to approve again but not told to ask for the places again.
+-- Nothing dates an approval: run later, this file would also end valid new ones. It needs the pause only if there is
+-- something to end.
 -- Stop the Roam workers first, not only the flag, and wait 30 seconds for their leases. If this file ends with a lock
 -- timeout or a deadlock, nothing was changed. Look for the open transaction and run the file again.
 --

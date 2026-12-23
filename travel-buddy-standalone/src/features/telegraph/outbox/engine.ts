@@ -1,5 +1,5 @@
 import type { OutboxEntry, OutboxScope, OutboxStorage } from './types.ts';
-export interface OutboxResult<T> { ok: boolean; data: T | null; errorKind?: string; message?: string; retryable?: boolean; retryAfterSeconds?: number | null }
+export interface OutboxResult<T> { ok: boolean; data: T | null; errorKind?: string; message?: string; reason?: string; retryable?: boolean; retryAfterSeconds?: number | null }
 export interface OutboxOwner extends OutboxScope { isCurrent(): boolean }
 const stale = <T>(): OutboxResult<T> => ({ ok: false, data: null, errorKind: 'unauthenticated', retryable: false });
 const unavailable = <T>(): OutboxResult<T> => ({ ok: false, data: null, errorKind: 'db_error', retryable: false, message: 'This device could not securely save the pending message. It was not sent. Try again.' });
@@ -9,7 +9,7 @@ export class MessageOutbox<T> {
   private readonly inFlight = new Map<string, Promise<OutboxResult<T>>>();
   private readonly cancellations = new Map<string, number>();
   private readonly controllers = new Map<string, { ownerId: string; controller: AbortController }>();
-  private readonly generations = new Map<string, number>();
+  private readonly generations = new Map<string, number>(); private readonly confirmed = new Set<string>();
   constructor(private readonly storage: OutboxStorage, private readonly now: () => number = Date.now) {}
   private key(owner: OutboxScope, clientId: string) { return JSON.stringify([owner.ownerId, owner.sessionId, clientId]); }
   private active(owner: OutboxOwner, clientId?: string) {
@@ -70,7 +70,7 @@ export class MessageOutbox<T> {
     finally { if (this.controllers.get(key)?.controller === controller) this.controllers.delete(key); }
     if (controller.signal.aborted && owner.isCurrent() && current()) return { ok: false, data: null, errorKind: 'cancelled', retryable: false };
     if (!current()) return stale();
-    if (result.ok && result.data) {
+    if (result.ok && result.data) { this.confirmed.add(key);
       // Save the acknowledgement before cleanup. A cleanup failure must never
       // turn a server-accepted message back into an automatic resend.
       try { await this.storage.put({ ...entry, state: 'accepted', serverMessage: result.data }, true); await this.storage.remove(owner, entry.clientId); } catch { /* server idempotency still covers a lost local acknowledgement */ }
@@ -79,7 +79,7 @@ export class MessageOutbox<T> {
     const attempts = entry.attempts + 1;
     const retryable = result.retryable === true || result.errorKind === 'network_unreachable';
     const delay = Math.max(result.retryAfterSeconds ?? 0, Math.min(300, 2 ** Math.min(attempts, 8)));
-    try { await this.storage.put({ ...entry, attempts, state: retryable ? 'retryable' : 'blocked', nextAttemptAt: retryable ? this.now() + delay * 1000 : 0, failure: result.message ?? 'Message was not sent.' }, true); } catch { /* the immutable queued payload remains recoverable */ }
+    try { await this.storage.put({ ...entry, attempts, state: retryable ? 'retryable' : 'blocked', nextAttemptAt: retryable ? this.now() + delay * 1000 : 0, failure: result.message ?? 'Message was not sent.', failureReason: retryable ? undefined : result.reason }, true); } catch { /* the immutable queued payload remains recoverable */ }
     return result;
   }
   async replay(owner: OutboxOwner, send: (entry: OutboxEntry, signal: AbortSignal) => Promise<OutboxResult<T>>, threadId?: string): Promise<number> {
@@ -109,4 +109,8 @@ export class MessageOutbox<T> {
     for (const item of this.controllers.values()) if (item.ownerId === ownerId) item.controller.abort();
     await this.storage.clearOwner(ownerId);
   }
+  /** A request for this entry is on its way, whoever started it. */
+  isSending(owner: OutboxScope, clientId: string): boolean { return this.inFlight.has(this.key(owner, clientId)); }
+  /** The server took this message, so its entry is gone for a good reason. */
+  isConfirmed(owner: OutboxScope, clientId: string): boolean { return this.confirmed.has(this.key(owner, clientId)); }
 }

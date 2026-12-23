@@ -6,10 +6,15 @@
 -- trip chat (3763, 4329), Roam consent (4343), Trail and group reviews (4269, 4267), opportunities (4319), private
 -- places (3972) and the plan audience (3727). Payments are not touched.
 --
+-- The person's invitations to the trip's open meetups are deleted, with their votes on the times. Not declined: that
+-- would be an answer they did not give, and after a return the organizer can invite them again. Meetups they created
+-- stay. Their id leaves the live positions other people share with chosen members, so a return does not reopen one.
+--
 -- trail_fare_over (4395) asks only for the payer's role, which was enough while a place always ended by deleting the
 -- row. It now asks for an accepted place, so a payment of somebody who left stands as one of somebody removed does.
 --
--- The server that filters on the accepted status must be running before this is installed. 4399 must be installed: the
+-- The server that filters on the accepted status (commit 1d72c0f8c or later) must be running before this is installed,
+-- and no older one may run while a 'left' row exists: tripLeaveOlderServerProposal.sql. 4399 must be installed: the
 -- older policy on trips asks only for the role and would show a private trip to somebody who left.
 -- Undo this before 4395, 4343, 4329 or 4328 is undone.
 BEGIN;
@@ -24,6 +29,10 @@ BEGIN
   -- The function body names these only when it runs, so each is asked for here.
   SELECT string_agg(need.part||' ('||need.migration||')',', ' ORDER BY need.migration,need.part) INTO missing FROM (VALUES
     ('trip_crew_location_sessions.stopped_at','baseline'),('trip_crew_location_sessions.status','baseline'),
+    ('trip_crew_location_sessions.allowed_member_ids','baseline'),('trip_members.joined_at','baseline'),
+    ('meetups.trip_id','baseline'),('meetups.status','baseline'),('meetups.starts_at','baseline'),('meetups.ends_at','baseline'),
+    ('meetup_invites.meetup_id','baseline'),('meetup_invites.user_id','baseline'),('meetup_time_options.meetup_id','baseline'),
+    ('meetup_time_votes.option_id','baseline'),('meetup_time_votes.user_id','baseline'),
     ('trip_presence.user_id','2763'),('trip_plan_participants.attendance_state','2771'),('trip_plan_items.status','0010'),
     ('trip_subgroups.trip_id','2780'),('trip_subgroup_members.left_at','2780'),
     ('trip_meeting_checkpoints.status','2794'),('trip_meeting_checkpoint_participants.arrival_state','2794'),
@@ -51,6 +60,8 @@ DECLARE
   t public.trips%ROWTYPE;
   m public.trip_members%ROWTYPE;
   stamp timestamptz;
+  zone text;
+  meetups_over timestamptz;
 BEGIN
   -- The order of every membership write: trip, then member.
   SELECT * INTO t FROM public.trips WHERE id=p_trip FOR UPDATE;
@@ -66,19 +77,24 @@ BEGIN
   IF m.status='left' THEN
     RETURN jsonb_build_object('ok',true,'duplicate',true,'role',m.role,'status','left'); END IF;
   -- The same end rule as trip_open_return_invite (4328).
+  zone:=coalesce((SELECT name FROM pg_catalog.pg_timezone_names WHERE name=t.timezone),'UTC');
   IF t.status::text IN ('completed','archived','cancelled')
-     OR t.end_date < (clock_timestamp() AT TIME ZONE coalesce(
-          (SELECT name FROM pg_catalog.pg_timezone_names WHERE name=t.timezone),'UTC'))::date THEN
+     OR t.end_date < (clock_timestamp() AT TIME ZONE zone)::date THEN
     RETURN jsonb_build_object('ok',false,'reason','TRIP_LIFECYCLE_ENDED'); END IF;
 
   stamp:=clock_timestamp();
-  UPDATE public.trip_members SET status='left',permissions_version=permissions_version+1,updated_at=stamp
+  -- joined_at is never empty after a departure. That tells it from a return invitation that was declined, which 4328
+  -- also keeps as 'left', with the time of the invitation as created_at: nobody departed then.
+  UPDATE public.trip_members SET status='left',permissions_version=permissions_version+1,updated_at=stamp,
+    joined_at=coalesce(joined_at,created_at)
     WHERE trip_id=p_trip AND user_id=p_person;
   IF NOT FOUND THEN RAISE EXCEPTION 'Departure was not saved'; END IF;
 
   -- What the crew sees of the person ends with the place.
   UPDATE public.trip_crew_location_sessions SET status='stopped',stopped_at=stamp
     WHERE trip_id=p_trip AND user_id=p_person AND status='active';
+  UPDATE public.trip_crew_location_sessions SET allowed_member_ids=array_remove(allowed_member_ids,p_person)
+    WHERE trip_id=p_trip AND status='active' AND p_person=ANY(allowed_member_ids);
   DELETE FROM public.trip_presence WHERE trip_id=p_trip AND user_id=p_person;
   UPDATE public.trip_subgroup_members s SET left_at=stamp FROM public.trip_subgroups g
     WHERE g.id=s.subgroup_id AND g.trip_id=p_trip AND s.user_id=p_person AND s.left_at IS NULL;
@@ -93,6 +109,15 @@ BEGIN
   DELETE FROM public.trip_meeting_checkpoint_participants a USING public.trip_meeting_checkpoints c
     WHERE c.id=a.checkpoint_id AND c.trip_id=p_trip AND c.status='open' AND a.user_id=p_person
       AND a.arrival_state IN ('pending','en_route','late');
+  -- A confirmed time is stored as the local hour marked UTC (routes/meetups.ts), others as the real moment. A meetup is
+  -- over when both readings say so. Without a time it is open.
+  meetups_over:=least(stamp,(stamp AT TIME ZONE zone) AT TIME ZONE 'UTC');
+  DELETE FROM public.meetup_time_votes v USING public.meetup_time_options o,public.meetups e
+    WHERE o.id=v.option_id AND e.id=o.meetup_id AND e.trip_id=p_trip AND v.user_id=p_person AND e.status<>'cancelled'
+      AND coalesce(e.ends_at,e.starts_at,'infinity')>=meetups_over;
+  DELETE FROM public.meetup_invites a USING public.meetups e
+    WHERE e.id=a.meetup_id AND e.trip_id=p_trip AND a.user_id=p_person AND e.status<>'cancelled'
+      AND coalesce(e.ends_at,e.starts_at,'infinity')>=meetups_over;
   DELETE FROM public.trip_organizer_offers WHERE trip=p_trip AND successor=p_person;
 
   RETURN jsonb_build_object('ok',true,'duplicate',false,'role',m.role,'status','left');
@@ -146,13 +171,24 @@ BEGIN
   IF length(body)-length(replace(body,seat,''))<>length(seat) THEN RAISE EXCEPTION 'Unexpected trail_fare_over'; END IF;
   EXECUTE replace(body,seat,seat||$f$ AND m.status = 'accepted'$f$);
 
-  -- The snapshot fold names the event. The rollback keeps this name, because the events stay in the ledger.
+  -- The snapshot fold takes the event as trip_apply_departure writes it: off the crew, off the plans that are not done.
+  -- The rollback keeps this, because the events stay in the ledger. A removal leaves plan attendance as it is, in the
+  -- table and in the fold.
   body:=pg_get_functiondef('public.trip_snapshot_fold(jsonb,jsonb)'::regprocedure);
   IF position('''trip.participant_left''' IN body)=0 THEN
     IF length(body)-length(replace(body,arm,''))<>length(arm) THEN
       RAISE EXCEPTION 'Unexpected trip_snapshot_fold'; END IF;
     EXECUTE replace(body,arm,
-      $f$WHEN t IN ('trip.participant_removed','trip.participant_declined','trip.participant_left') THEN$f$);
+      $f$WHEN t = 'trip.participant_left' THEN
+      s := jsonb_set(s, '{crew_summary}', (s->'crew_summary') - (res->>'user_id'));
+      s := jsonb_set(s, '{attendance}', coalesce((
+             SELECT jsonb_object_agg(a.key, CASE WHEN a.ends AND a.state IN ('going','maybe') THEN to_jsonb('left'::text) ELSE a.value END)
+               FROM (SELECT e.key, e.value, coalesce(e.value#>>'{}','') AS state,
+                            split_part(e.key,'/',2) = res->>'user_id'
+                              AND s->'plans'->split_part(e.key,'/',1)->>'status' IS DISTINCT FROM 'done' AS ends
+                       FROM jsonb_each(s->'attendance') e) a
+              WHERE NOT (a.ends AND a.state = 'interested')), '{}'::jsonb));
+    $f$||arm);
   END IF;
 END
 $patch$;
@@ -160,9 +196,11 @@ $patch$;
 DO $post$
 DECLARE s jsonb;
 BEGIN
-  s:=public.trip_snapshot_fold('{"stages":{},"plans":{},"crew_summary":{"u1":{"role":"member"}}}'::jsonb,
+  s:=public.trip_snapshot_fold('{"stages":{},"plans":{"p3":{"status":"done"}},"crew_summary":{"u1":{"role":"member"}},
+      "attendance":{"p1/u1":"going","p2/u1":"interested","p3/u1":"maybe","p1/u2":"going"}}'::jsonb,
     '{"type":"trip.participant_left","aggregate_version":1,"payload_json":{"payload":{},"result":{"user_id":"u1"}}}'::jsonb);
-  IF s ? 'unfolded' OR (s->'crew_summary') ? 'u1' THEN RAISE EXCEPTION 'The snapshot fold does not take a departure'; END IF;
+  IF s ? 'unfolded' OR (s->'crew_summary') ? 'u1'
+     OR s->'attendance' IS DISTINCT FROM '{"p1/u1":"left","p3/u1":"maybe","p1/u2":"going"}'::jsonb THEN RAISE EXCEPTION 'The snapshot fold does not take a departure'; END IF;
   IF has_function_privilege('anon','public.trip_apply_departure(uuid,uuid,timestamptz)','EXECUTE')
      OR has_function_privilege('authenticated','public.trip_apply_departure(uuid,uuid,timestamptz)','EXECUTE') THEN
     RAISE EXCEPTION 'trip_apply_departure must not be callable by a client'; END IF;

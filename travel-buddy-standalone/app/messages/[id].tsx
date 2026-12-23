@@ -99,7 +99,7 @@ import { MentionInput, type MentionInputHandle } from '../../src/components/Ment
 import { MentionSuggestionList } from '../../src/components/MentionSuggestionList';
 import type { AnyMentionSuggestion } from '../../src/services/tagging';
 import { RichText } from '../../src/components/RichText';
-import { CompassTelegraphTray } from '../../src/components/CompassTelegraphTray'; import { sendSharedCard } from '../../src/features/telegraph/sharing/sendSharedCard.ts'; import { compassShareRef } from '../../src/features/telegraph/sharing/shareApi.ts';
+import { CompassTelegraphTray } from '../../src/components/CompassTelegraphTray'; import { sendSharedCard } from '../../src/features/telegraph/sharing/sendSharedCard.ts'; import { FailedCardControls } from '../../src/features/telegraph/outbox/FailedCardControls.tsx'; import { compassShareRef } from '../../src/features/telegraph/sharing/shareApi.ts';
 import { checkCompassTelegraphAvailable, type CompassTelegraphCard } from '../../src/services/compass';
 import { CompassCardMessage } from '../../src/components/CompassCardMessage';
 import { CircleStatusCardMessage } from '../../src/components/CircleStatusCardMessage';
@@ -863,13 +863,13 @@ function MessageBubble({
   const timestamp = <MessageMetadata createdAt={item.createdAt} editedAt={item.editedAt} status={mine ? receiptState : null} isGroup={isGroupThread} />;
 
   const metadata = (
-    <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: mine ? 'flex-end' : 'flex-start' }}>
-      {timestamp}{mine && deliveryStatus === 'failed' && <>{onRetry && <Pressable accessibilityRole="button" accessibilityLabel="Not sent. Try again" onPress={onRetry} style={styles.deliveryRow} hitSlop={8}><Text style={styles.deliveryFailed}>{failedSendCopy(sendFailure)}</Text></Pressable>}{onCancelPending && <Pressable accessibilityRole="button" accessibilityLabel="Stop retrying this message" onPress={onCancelPending} style={styles.deliveryRow} hitSlop={8}><Text style={styles.deliveryFailed}>Stop retrying</Text></Pressable>}</>}
+    <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start' }}>{mine && deliveryStatus === 'failed' && <FailedCardControls sendFailure={sendFailure} onRetry={onRetry} onCancelPending={onCancelPending} textStyle={styles.deliveryFailed} />}<View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: mine ? 'flex-end' : 'flex-start' }}>
+      {timestamp}{mine && deliveryStatus === 'sending' && <Text style={styles.deliverySending}>Sending…</Text>}
       {openActions && <Pressable ref={actionsRef} accessibilityRole="button" accessibilityLabel="Message actions"
         style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} onPress={onLongPress}>
         <MoreVertical size={16} color={palette.mute} />
       </Pressable>}
-    </View>
+    </View></View>
   );
 
   // A canonical link pasted into plaintext chat uses the same revocable source as a typed share.
@@ -2745,7 +2745,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
               description: card.description,
               imageUrl:    card.imageUrl,
             });
-            const sent = await sendSharedCard(id, payload, { msgType: 'system', subtype: 'compass_card' }); if (sent.state !== 'sent') Alert.alert(sent.title, sent.message);
+            const sent = await sendSharedCard(id, payload, { msgType: 'system', subtype: 'compass_card' }, { chatOpen: true }); if (sent.state !== 'sent') Alert.alert(sent.title, sent.message);
             reload();
           }}
         />

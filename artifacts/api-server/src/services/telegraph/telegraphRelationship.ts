@@ -17,7 +17,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { canMessage } from "../../lib/messagingPermissions.js";
+import { canMessage } from "../../lib/messagingPermissions.js"; import { readMeetupTripPeople } from "../../lib/meetupTripAccess.js";
 import { getRestrictionState } from "../trust/TrustRestrictionService.js";
 import { deriveTelegraphRelationship, type TelegraphRelationship } from "../../domain/telegraph/contracts/telegraphRelationship.js";
 
@@ -101,7 +101,7 @@ export async function readTelegraphRelationship(
     }
   }
 
-  // PLAN — a meetup both are IN: its creator, or an invitee whose answer is "going" (meetup_invites_status_check: pending | going | maybe | declined | cancelled).
+  // PLAN — a meetup both are IN: its creator, or an invitee whose answer is "going" (meetup_invites_status_check: pending | going | maybe | declined | cancelled); a trip's meetup counts only while both are on that trip.
   const participatingIn = async (userId: string): Promise<Set<string> | null> => {
     const [{ data: inv, error: iErr }, { data: own, error: oErr }] = await Promise.all([
       sc.from("meetup_invites").select("meetup_id").eq("user_id", userId).eq("status", "going").limit(SCAN_CAP),
@@ -119,10 +119,10 @@ export async function readTelegraphRelationship(
   const sharedPlans = [...mine].filter((id) => theirs.has(id));
   const plans = { live: 0, ended: 0 };
   if (sharedPlans.length > 0) {
-    const { data: ms, error: mErr } = await sc.from("meetups").select("id, status, starts_at, ends_at").in("id", sharedPlans);
-    if (mErr) return DEGRADED;
-    for (const m of (ms as Array<{ status?: string; starts_at?: string | null; ends_at?: string | null }> | null) ?? []) {
-      if (m.status === "cancelled") continue; // a cancelled plan was never a connection
+    const { data: ms, error: mErr } = await sc.from("meetups").select("id, status, starts_at, ends_at, trip_id").in("id", sharedPlans); const people = await readMeetupTripPeople(sc, ((ms as Array<{ trip_id?: string | null }> | null) ?? []).map((m) => m.trip_id), [viewerId, otherId]);
+    if (mErr || !people.readable) return DEGRADED;
+    for (const m of (ms as Array<{ status?: string; starts_at?: string | null; ends_at?: string | null; trip_id?: string | null }> | null) ?? []) {
+      if (m.status === "cancelled" || ![viewerId, otherId].every((id) => people.admits(m.trip_id, id))) continue; // a cancelled plan was never a connection
       const end = Date.parse(String(m.ends_at ?? m.starts_at ?? ""));
       if (!Number.isNaN(end) && end <= nowMs) plans.ended++;
       else plans.live++;

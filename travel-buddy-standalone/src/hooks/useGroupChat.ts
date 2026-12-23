@@ -12,7 +12,7 @@ import { useConversationTyping } from '../features/telegraph/lifecycle/useConver
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState } from 'react-native';
 import { useThreadOutbox } from '../features/telegraph/outbox/useThreadOutbox.ts';
-import { mergePendingMessages } from '../features/telegraph/outbox/pendingMessages.ts';
+import { mergePendingMessages, recoverPendingMessages, withoutPendingMessages } from '../features/telegraph/outbox/pendingMessages.ts'; import { takeBackIfRefused } from '../features/telegraph/outbox/refusedCard.ts';
 import {
   getTripChat,
   getCircleChat,
@@ -246,8 +246,8 @@ export function useGroupChat(
   }, [closeAccess]);
 
   useThreadOutbox(canAct() ? thread?.id ?? null : null, userId, (pending) => {
-    if (canAct()) setMessages(previous => mergePendingMessages(previous, pending));
-  }, () => { if (canAct()) void silentRefresh(); }, message => { if (canAct()) setErrorMessage(message); }, ids => { if (canAct()) setMessages(previous => previous.filter((message) => !message.clientId || !ids.includes(message.clientId))); });
+    if (canAct()) setMessages(previous => recoverPendingMessages(previous, pending));
+  }, () => { if (canAct()) void silentRefresh(); }, message => { if (canAct()) setErrorMessage(message); }, ids => { if (canAct()) setMessages(previous => withoutPendingMessages(previous, ids)); });
 
   // TEL-F10 — a member who was offline or backgrounded catches up on return.
   // See useReconnectCatchUp for why this is a re-read and not the owner-only
@@ -364,7 +364,7 @@ export function useGroupChat(
         const withoutOptimistic = prev.filter((m) => m.clientId !== clientId);
         return withoutOptimistic.some((message) => message.id === res.data?.id) ? withoutOptimistic : [...withoutOptimistic, { ...(res.data as Message), deliveryStatus: 'sent' as const }];
       });
-    } else {
+    } else if (!takeBackIfRefused(clientId, res, (ids) => setMessages((prev) => withoutPendingMessages(prev, ids)))) {
       setMessages((prev) =>
         prev.map((m) =>
           m.clientId === clientId ? { ...m, deliveryStatus: 'failed' as const, sendFailure: sendFailureFrom(res) } : m,

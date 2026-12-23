@@ -22,7 +22,7 @@ import { Avatar } from '../ui.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 
 interface Props {
-  meetup: Pick<MeetupDetail, 'id' | 'isCreator' | 'status' | 'tripId' | 'circleOwnerId' | 'creatorId'>;
+  meetup: Pick<MeetupDetail, 'id' | 'isCreator' | 'canManage' | 'status' | 'tripId' | 'circleOwnerId' | 'creatorId'>;
   /** Called after invites were sent so the screen can refresh its counts. */
   onInvited?: () => void;
 }

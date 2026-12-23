@@ -31,7 +31,7 @@ import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger.js";
 
 const briefLogger = rootLogger.child({ route: "dailyBrief" });
-import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js";
+import { requireUser, sendError, isAcceptedTripMember, TripAccessUnavailableError } from "../lib/http.js"; import { readMeetupTripPeople } from "../lib/meetupTripAccess.js";
 import { resolveContext } from "../lib/privacyResolver.js";
 import {
   buildDailyBrief,
@@ -668,18 +668,18 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
 
   const meetups = meetupsResult.data ?? [];
 
-  // Derive per-meetup attendee counts from meetup_invites (status "going") —
+  // Derive per-meetup attendee counts from meetup_invites (status "going", people still on the trip) —
   // the meetups table has no attendee_count column.
   const meetupIds = meetups.map((m: any) => m.id as string).filter(Boolean);
   const countByMeetup = new Map<string, number>();
   if (meetupIds.length > 0) {
-    const { data: inviteRows } = await client
+    const [{ data: inviteRows, error: invitesErr }, people] = await Promise.all([client
       .from("meetup_invites")
-      .select("meetup_id")
+      .select("meetup_id, user_id")
       .in("meetup_id", meetupIds)
-      .eq("status", "going");
+      .eq("status", "going"), readMeetupTripPeople(client, [tripId])]); if (invitesErr || !people.readable) throw new TripAccessUnavailableError("trip_members", "meetup attendance unreadable");
     for (const row of inviteRows ?? []) {
-      const id = row.meetup_id as string;
+      const id = row.meetup_id as string; if (!people.admits(tripId, row.user_id)) continue;
       countByMeetup.set(id, (countByMeetup.get(id) ?? 0) + 1);
     }
   }

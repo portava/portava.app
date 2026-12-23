@@ -141,7 +141,7 @@ export async function syncTripChatMembers(
   // as removal that wrongly does.
   const { data: activeMembers, error: activeMembersErr } = await sc
     .from('message_thread_members')
-    .select('user_id, role')
+    .select('user_id, role, joined_at')
     .eq('thread_id', threadId)
     .is('left_at', null);
 
@@ -194,7 +194,7 @@ export async function syncTripChatMembers(
     .from('message_thread_members')
     .select('user_id, role, left_at')
     .eq('thread_id', threadId);
-  if (priorErr) throw new Error(`syncTripChatMembers: thread roster read failed: ${priorErr.message}`);
+  if (priorErr) throw new Error(`syncTripChatMembers: thread roster read from message_thread_members failed: ${priorErr.message}`);
   const prior = new Map((priorMembers ?? []).map(m => [m.user_id, m]));
   const additions = [...acceptedIds].filter(id => !prior.has(id)).map(userId => ({
     thread_id: threadId, user_id: userId, role: threadRoleOf.get(userId) ?? 'member',
@@ -228,17 +228,17 @@ export async function syncTripChatMembers(
     if (error) throw new Error(`syncTripChatMembers: role update failed: ${error.message}`);
   }
 
-  // Mark any thread members no longer in the accepted set as left.
+  // Mark any thread members no longer in the accepted set as left, on the row that was read: a return since then has a new joined_at.
   const toRemove = ((activeMembers ?? []) as any[])
-    .filter((m) => !(tripErr && m.role === 'admin')).map((m) => m.user_id as string) // fix to #803: with trips.owner_id unreadable (tripErr) the owner is UNKNOWN, not absent — the sync still runs, but never evicts a thread admin, the only row the owner can hold
-    .filter((id) => !acceptedIds.has(id));
+    .filter((m) => !(tripErr && m.role === 'admin')) // fix to #803: with trips.owner_id unreadable (tripErr) the owner is UNKNOWN, not absent — the sync still runs, but never evicts a thread admin, the only row the owner can hold
+    .filter((m) => !acceptedIds.has(m.user_id));
 
-  if (toRemove.length > 0) {
+  for (const m of toRemove) {
     const { error: removeErr } = await sc
       .from('message_thread_members')
       .update({ left_at: now })
       .eq('thread_id', threadId)
-      .in('user_id', toRemove)
+      .eq('user_id', m.user_id).eq('joined_at', m.joined_at)
       .is('left_at',null);
     if (removeErr) throw new Error(`syncTripChatMembers: member removal failed for trip ${tripId}: ${removeErr.message}`);
   }

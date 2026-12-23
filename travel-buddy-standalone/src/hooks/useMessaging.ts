@@ -14,7 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
 import { useSocialVersion, currentSocialVersion } from './useSocialVersion.ts';
 import { useThreadOutbox } from '../features/telegraph/outbox/useThreadOutbox.ts';
-import { mergePendingMessages } from '../features/telegraph/outbox/pendingMessages.ts';
+import { mergePendingMessages, recoverPendingMessages, withoutPendingMessages } from '../features/telegraph/outbox/pendingMessages.ts'; import { takeBackIfRefused } from '../features/telegraph/outbox/refusedCard.ts';
 import { cursorOf, mergeResumed, resumeFromCursor } from '../features/telegraph/connection/sequenceResume.ts'; import { useCompactPlaybackSource, isAccessLoss } from '../features/telegraph/media/useCompactPlaybackSource.ts'; // §6.3 T62 — on this line so no cited line moves
 import { noteThreadCursor } from '../features/telegraph/connection/sequenceCursorStore.ts';
 import { AppState, type AppStateStatus } from 'react-native';
@@ -483,7 +483,7 @@ export function useThreadMessages(threadId: string | null) {
     });
   }, [threadId, userId, denyHistory, accessLost, saveSnapshot, clearRetries, sessionRevision]);
 
-  useThreadOutbox(accessLost ? null : threadId, userId, (pending) => setMessages((previous) => mergePendingMessages(previous, pending)), () => { void reload(); }, setError, (ids) => setMessages((previous) => previous.filter((message) => !message.clientId || !ids.includes(message.clientId))));
+  useThreadOutbox(accessLost ? null : threadId, userId, (pending) => setMessages((previous) => recoverPendingMessages(previous, pending)), () => { void reload(); }, setError, (ids) => setMessages((previous) => withoutPendingMessages(previous, ids)));
 
   // T233 (§17.2): catch up from the last acknowledged sequence before the ordinary poll, so a gap longer
   // than one page is closed instead of skipped. No cursor (server capability OFF) ⇒ no request at all.
@@ -607,7 +607,7 @@ export function useThreadMessages(threadId: string | null) {
           if (withoutTemp.some((m) => m.id === server.id)) return withoutTemp;
           return [...withoutTemp, { ...server, deliveryStatus: 'sent' as const }];
         });
-      } else {
+      } else if (!takeBackIfRefused(clientId, res, (ids) => setMessages((prev) => withoutPendingMessages(prev, ids)))) {
         setMessages((prev) =>
           prev.map((m) =>
             m.clientId === clientId ? { ...m, deliveryStatus: 'failed' as const, sendFailure: sendFailureFrom(res) } : m,
@@ -656,7 +656,7 @@ export function useThreadMessages(threadId: string | null) {
           if (withoutTemp.some((m) => m.id === server.id)) return withoutTemp;
           return [...withoutTemp, { ...server, deliveryStatus: 'sent' as const }];
         });
-      } else {
+      } else if (!takeBackIfRefused(clientId, res, (ids) => setMessages((prev) => withoutPendingMessages(prev, ids)))) {
         setMessages((prev) =>
           prev.map((m) =>
             m.clientId === clientId ? { ...m, deliveryStatus: 'failed' as const, sendFailure: sendFailureFrom(res) } : m,

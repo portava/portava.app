@@ -43,7 +43,7 @@
  * expected to OMIT the field rather than send a number — "we do not know" is
  * renderable (show nothing), and a wrong number is not recoverable.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { readMeetupTripPeople } from "../../../lib/meetupTripAccess.js";
 
 export type NeedsActionReason = "rsvp_pending" | "time_vote_pending";
 
@@ -90,14 +90,14 @@ export async function resolveNeedsAction(
   //    whatever status they had.
   const meetupsRes = await sc
     .from("meetups")
-    .select("id, chat_thread_id, status")
+    .select("id, chat_thread_id, status, trip_id")
     .in("chat_thread_id", threadIds)
     .neq("status", "cancelled");
   if (meetupsRes.error) return { byThread: new Map(), degraded: true };
 
-  const threadOfMeetup = new Map<string, string>();
+  const threadOfMeetup = new Map<string, string>(); const people = await readMeetupTripPeople(sc, ((meetupsRes.data ?? []) as any[]).map((row) => row?.trip_id), [viewerId]); if (!people.readable) return { byThread: new Map(), degraded: true };
   for (const row of (meetupsRes.data ?? []) as any[]) {
-    if (row?.id && row?.chat_thread_id) threadOfMeetup.set(row.id as string, row.chat_thread_id as string);
+    if (row?.id && row?.chat_thread_id && people.admits(row.trip_id, viewerId)) threadOfMeetup.set(row.id as string, row.chat_thread_id as string);
   }
   const meetupIds = Array.from(threadOfMeetup.keys());
   if (meetupIds.length === 0) return EMPTY;

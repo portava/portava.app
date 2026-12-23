@@ -7,9 +7,9 @@ SET LOCAL lock_timeout = '3s';
 DO $guard$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.resume_trip_chat_after_removal()'))
-       IS DISTINCT FROM '718c1103d75b5070ac8e034dcac5d05e'
+       IS DISTINCT FROM '4b0884c908fc3be9f4fc9fab210ab424'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.resume_removed_trip_chats_after_protection()'))
-       IS DISTINCT FROM '9982606e14d4844219932a56951536d5'
+       IS DISTINCT FROM 'f60801f81fcda03364e5d8a37027a2d8'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.trip_members_end_thread_membership()'))
        IS DISTINCT FROM '216c37c60034df89e2fca89934b27e63' THEN
     RAISE EXCEPTION 'the trip chat return after a removal is not the proposed one';

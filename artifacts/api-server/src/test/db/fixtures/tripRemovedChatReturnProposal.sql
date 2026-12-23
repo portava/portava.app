@@ -11,18 +11,19 @@
 -- The chat opens with the next new membership, with a new interval that starts inside that transaction. When that
 -- membership itself came from a reviewed return invitation, 4329 alone decides, as before. An older return invitation
 -- does not count: the traveler may have been removed since. Like 4329 this needs telegraph_history_bound_enabled.
--- Turning that on later opens the chats that waited, from that moment on.
+-- Turning that on later opens the chats that waited, from that moment on, also for somebody who has become the organizer
+-- meanwhile. An acceptance while it is off leaves its time on the closed chat row, because a membership that was turned
+-- back into an invitation keeps its old creation time and would look as if it had never been accepted again. That time
+-- counts for this membership only: after a later reviewed return invitation 4329 decides alone again.
 --
 -- Turning the protection on: an acceptance and the switch that are both still being saved do not see each other, and
 -- that chat stays closed. After switching, wait until open transactions ended, then repeat
 --      UPDATE public.feature_flags SET enabled=true WHERE flag='telegraph_history_bound_enabled';
--- Repeating it is safe: it changes no chat that is already open. An invitation whose transaction began before the
--- removal, and waited for it, has a creation time before the mark. Its acceptance opens the chat as usual, but the
--- switch does not.
+-- Repeating it is safe: it changes no chat that is already open.
 --
 -- Two limits. Removed from a trip that has no chat yet: nothing can be marked, and a chat made later has no start for
 -- them; with telegraph_history_bound_enabled on, the API still limits them by the new acceptance. And a membership that
--- was turned back into an invitation, and accepted again while the switch was off, is not opened by the switch.
+-- was turned back into an invitation, and accepted again before this file was installed, is not opened by the switch.
 --
 -- Needs 4329. Independent of tripReturnChatRecoveryProposal.sql: either order. Undo this before 4329 is undone; the
 -- 4329 rollback refuses while the changed trigger function is installed.
@@ -117,6 +118,15 @@ BEGIN
         AND m.left_at=m.trip_access_ended_at AND m.removed_at IS NULL
         AND NOT (by_4329 AND EXISTS (SELECT FROM public.trip_return_invitations r
           WHERE r.trip_id=NEW.trip_id AND r.traveler_id=NEW.user_id AND r.invited_at=NEW.created_at));
+  ELSE
+    -- The chat stays closed. A start after its end tells resume_removed_trip_chats_after_protection that they are back.
+    UPDATE public.message_thread_members m SET visible_from_at=stamp,trip_return_from_at=stamp
+      FROM public.message_threads t
+      WHERE m.thread_id=t.id AND t.trip_id=NEW.trip_id AND t.thread_type='trip'
+        AND m.user_id=NEW.user_id AND m.trip_access_ended_at IS NOT NULL
+        AND m.left_at=m.trip_access_ended_at AND m.removed_at IS NULL
+        AND NOT (by_4329 AND EXISTS (SELECT FROM public.trip_return_invitations r
+          WHERE r.trip_id=NEW.trip_id AND r.traveler_id=NEW.user_id AND r.invited_at=NEW.created_at));
   END IF;
   RETURN NULL;
 END;
@@ -130,34 +140,38 @@ CREATE FUNCTION public.resume_removed_trip_chats_after_protection()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
 DECLARE
   item record;
+  host uuid;
   stamp timestamptz;
 BEGIN
   FOR item IN
-    SELECT m.thread_id, m.user_id, t.trip_id, m.trip_access_ended_at AS ended_at
+    SELECT m.thread_id, m.user_id, t.trip_id, m.trip_access_ended_at AS ended_at,
+           m.trip_return_from_at AS back_at
       FROM public.message_thread_members m
       JOIN public.message_threads t ON t.id=m.thread_id AND t.thread_type='trip'
       JOIN public.trip_members c ON c.trip_id=t.trip_id AND c.user_id=m.user_id
      WHERE m.trip_access_ended_at IS NOT NULL AND m.left_at=m.trip_access_ended_at AND m.removed_at IS NULL
-       AND c.role='member' AND c.status='accepted' AND c.created_at>m.trip_access_ended_at
+       AND c.role IN ('member','owner') AND c.status='accepted'
        AND c.permissions->>'access' IS DISTINCT FROM 'retained_record_only'
-       AND NOT EXISTS (SELECT FROM public.trip_return_invitations r
-         WHERE r.trip_id=t.trip_id AND r.traveler_id=m.user_id AND r.invited_at=c.created_at)
+       AND (m.trip_return_from_at>greatest(m.trip_access_ended_at,c.created_at) OR (c.created_at>m.trip_access_ended_at
+         AND NOT EXISTS (SELECT FROM public.trip_return_invitations r
+           WHERE r.trip_id=t.trip_id AND r.traveler_id=m.user_id AND r.invited_at=c.created_at)))
      ORDER BY t.trip_id, m.user_id, m.thread_id
   LOOP
     -- The order of every membership write: trip, then member, then chat row. Read the membership again after the wait.
-    PERFORM 1 FROM public.trips WHERE id=item.trip_id FOR SHARE;
+    SELECT owner_id INTO host FROM public.trips WHERE id=item.trip_id FOR SHARE;
     CONTINUE WHEN NOT FOUND;
     PERFORM 1 FROM public.trip_members c
-      WHERE c.trip_id=item.trip_id AND c.user_id=item.user_id AND c.role='member' AND c.status='accepted'
-        AND c.created_at>item.ended_at AND c.permissions->>'access' IS DISTINCT FROM 'retained_record_only'
-        AND NOT EXISTS (SELECT FROM public.trip_return_invitations r
-          WHERE r.trip_id=c.trip_id AND r.traveler_id=c.user_id AND r.invited_at=c.created_at)
+      WHERE c.trip_id=item.trip_id AND c.user_id=item.user_id AND c.role IN ('member','owner') AND c.status='accepted'
+        AND c.permissions->>'access' IS DISTINCT FROM 'retained_record_only'
+        AND (item.back_at>greatest(item.ended_at,c.created_at) OR (c.created_at>item.ended_at
+          AND NOT EXISTS (SELECT FROM public.trip_return_invitations r
+            WHERE r.trip_id=c.trip_id AND r.traveler_id=c.user_id AND r.invited_at=c.created_at)))
       FOR SHARE OF c;
     CONTINUE WHEN NOT FOUND;
     stamp:=clock_timestamp();
-    -- Somebody who chose to leave the chat meanwhile has no marker left and stays out.
+    -- Somebody who chose to leave the chat meanwhile has no marker left and stays out. An organizer is the chat's admin.
     UPDATE public.message_thread_members m SET left_at=NULL,trip_access_ended_at=NULL,
-        role='member',joined_at=stamp,visible_from_at=stamp,trip_return_from_at=stamp
+        role=CASE WHEN m.user_id=host THEN 'admin' ELSE 'member' END,joined_at=stamp,visible_from_at=stamp,trip_return_from_at=stamp
       WHERE m.thread_id=item.thread_id AND m.user_id=item.user_id
         AND m.trip_access_ended_at=item.ended_at AND m.left_at=m.trip_access_ended_at AND m.removed_at IS NULL;
   END LOOP;

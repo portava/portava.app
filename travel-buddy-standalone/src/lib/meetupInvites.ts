@@ -33,9 +33,9 @@ export function inviteCandidateSource(m: { tripId: string | null; circleOwnerId:
   return 'friends';
 }
 
-/** The server lets only the creator invite, and never to a cancelled meetup. */
-export function canInviteMore(m: { isCreator: boolean; status: string }): boolean {
-  return m.isCreator && m.status !== 'cancelled';
+/** The server lets only the person who manages the meetup invite, and never to a cancelled meetup. */
+export function canInviteMore(m: { isCreator: boolean; canManage?: boolean; status: string }): boolean {
+  return canManageMeetup(m) && m.status !== 'cancelled';
 }
 
 /**
@@ -50,4 +50,9 @@ export function splitMeetupInbox<T extends { kind: 'invite' | 'confirmation' }>(
     pending: invites.filter((i) => i.kind === 'invite'),
     confirmations: invites.filter((i) => i.kind === 'confirmation'),
   };
+}
+
+/** Who sees the controls that change a meetup. The server decides; one that does not say yet means the creator. */
+export function canManageMeetup(m: { isCreator: boolean; canManage?: boolean }): boolean {
+  return m.canManage ?? m.isCreator;
 }

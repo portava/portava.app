@@ -946,7 +946,7 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
   );
 
   if (share === "refused") { sendError(res, "conflict", "This session or contact changed, so sharing did not start."); return; } if (!share) {
-    sendError(res, "db_error", "Failed to start live share", { exposeDetail: true }); return;
+    sendError(res, "db_error", "We could not confirm that sharing started. Check your live shares.", { exposeDetail: true }); return;
   }
   if (reviewed !== undefined && (share.sessionId !== session.id || share.userId !== user.id ||
       share.recipientContactId !== parsed.data.recipientContactId || share.recipientUserId !== reviewed)) {
@@ -1351,25 +1351,32 @@ import { prepareLayoverSafeReturn, bindLayoverSafeReturn, guardLayoverSafeReturn
 /**
  * The session and the contact were read before the share was inserted, so either
  * can have been closed or withdrawn since. Read the whole grant again before the
- * traveller or the contact hears of it. A share that is no longer allowed, or
- * cannot be confirmed, is stopped and nobody is notified.
+ * traveller or the contact hears of it. A share that is no longer allowed is
+ * stopped and nobody is notified. A stop that found nothing active means that it
+ * was ended or replaced from another device, so a newer share may be open.
  *
- * Starting a share may already have ended the earlier one to the same contact.
- * One failed read is therefore no reason to stop the new one as well: read a few
- * times first. A stop that found nothing active means that the share was ended or
- * replaced from another device, so a newer share may be open.
+ * No answer is not a refusal. Starting a share may already have ended the earlier
+ * one to the same contact, so this one can be all they have: it stays open, and
+ * the traveller hears that it is not confirmed and that the contact was not told.
+ * It shows nobody more than it may, because each look at it reads the grant again.
  */
 async function confirmStartedShare(db: any, req: any, res: any, share: { id: string; userId: string; sessionId: string }): Promise<boolean> {
-  let grant = await readCurrentGrant(db, share.id, share.userId);
+  const read = () => readCurrentGrant(db, share.id, share.userId).catch(() => ({ error: "unavailable" as const }));
+  let grant = await read();
   for (const wait of [100, 300]) {
     if (!("error" in grant) || grant.error !== "unavailable") break;
     await new Promise((resolve) => setTimeout(resolve, wait));
-    grant = await readCurrentGrant(db, share.id, share.userId);
+    grant = await read();
   }
   if (!("error" in grant)) return true;
+  if (grant.error === "unavailable") {
+    req.log.warn({ shareId: share.id }, "safe-return live-share start: the share could not be read back; it stays open");
+    sendError(res, "degraded_unavailable", "We could not confirm that sharing started. It may be on, but your contact has not been told. Your earlier share may have ended too. Check your live shares.");
+    return false;
+  }
   const stopped = await stopShareSettled(db, share.id, share.userId, share.sessionId);
   req.log.warn({ shareId: share.id, reason: grant.error, stop: stopped.outcome }, "safe-return live-share start: grant not current after insert");
-  if (grant.error === "unavailable" || stopped.outcome !== "ok") {
+  if (stopped.outcome !== "ok") {
     sendError(res, "degraded_unavailable", "We could not confirm that sharing started. Your earlier share may have ended too. Check your live shares.");
   } else {
     sendError(res, "conflict", "This session or contact changed, so sharing did not start.");

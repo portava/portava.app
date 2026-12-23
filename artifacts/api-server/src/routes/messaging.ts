@@ -36,7 +36,7 @@ import { emitSafetyReported } from '../lib/telegraphEvents.js';
 // Telegraph §22 — the send step's adaptive rate limit (T279's missing half).
 import { checkSendRateLimit } from '../domain/telegraph/policies/sendRateLimit.js'; import { parseIdempotencyKey, idempotentSendEnabled, findIdempotentReplay, isIdempotencyConflict, replayDecision, replayResponseBody, openSequenceRead, dropBlockedSenders, resumeSummary, RESUME_PAGE_MAX, type ReplayRow } from '../services/telegraphReliability.js'; import { publishMessageCreated, publishMessageMutation } from '../lib/telegraphOutboxDrainScheduler.js'; // census-telegraph T231/T233/T376 (migration 3654), T154 (3655)
 // Telegraph §19 — "12 unread · 1 needs action". The second half.
-import { resolveNeedsAction } from '../domain/telegraph/policies/needsAction.js';
+import { resolveNeedsAction } from '../domain/telegraph/policies/needsAction.js'; import { readMeetupTripPeople } from '../lib/meetupTripAccess.js';
 // Telegraph §22 — restricted moderation storage for reported content.
 import { captureMessageEvidence, captureThreadEvidence } from '../services/telegraphReportEvidence.js';  import { refuseUnlessReporterSees } from '../lib/reportTargetAccess.js';  // a conversation report needs a reporter who can see it
 // Telegraph §22 — why a stranger is reaching out, and whether we can prove it.
@@ -1380,24 +1380,24 @@ router.get('/me/unread-counts', async (req, res) => {
     // the field still says 0 for an older client, and `degraded` names it so a
     // newer one keeps what it last measured rather than drawing a false zero.
     // (TELEGRAPH lane 2026-10-03; it used to be reported as a plain zero.)
+    const { data: mine, error: inviteErr } = await sc.from('meetup_invites').select('meetup_id').eq('user_id', user.id).in('status', ['going', 'maybe']);
+    if (inviteErr) { req.log.warn({ err: inviteErr }, 'unread-counts: meetup invites unreadable — named in degraded'); return null; } if (!mine?.length) return 0;
     const { data: upcoming, error: upcomingErr } = await sc
-      .from('meetups')
-      .select('id')
-      .eq('status', 'confirmed')
-      .gt('starts_at', now);
+      .from('meetups').select('id, trip_id').in('id', mine.map((i: any) => i.meetup_id as string))
+      .eq('status', 'confirmed').gt('starts_at', now);
     if (upcomingErr) {
       req.log.warn({ err: upcomingErr }, 'unread-counts: meetups unreadable — badge under-reports');
       return null;
     }
-    const ids = (upcoming ?? []).map((m: any) => m.id as string);
-    if (ids.length === 0) return 0;
-    const { count, error: inviteErr } = await (sc as any)
-      .from('meetup_invites')
-      .select('meetup_id', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-      .in('status', ['going', 'maybe'])
-      .in('meetup_id', ids);
-    if (inviteErr) { req.log.warn({ err: inviteErr }, 'unread-counts: meetup invites unreadable — named in degraded'); return null; } return count ?? 0;
+    // A meetup of a trip counts only while the caller is on that trip.
+    const rows = (upcoming ?? []) as Array<{ trip_id: string | null }>;
+    const people = await readMeetupTripPeople(sc, rows.map((m) => m.trip_id), [user.id]);
+    if (!people.readable) {
+      req.log.warn('unread-counts: trip membership unreadable — meetups named in degraded');
+      return null;
+    }
+    return rows.filter((m) => people.admits(m.trip_id, user.id)).length;
+
   })();
 
   const [frResult, ciResult, tiResult, mrResult, anResult] = await Promise.all([

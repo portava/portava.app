@@ -114,3 +114,12 @@ it('does not dispatch an entry cancelled while a prior replay was in flight', as
   await engine.cancel(owner, 'second'); release({ ok: true, data: { id: 'first-server' } });
   await work; expect(send).toHaveBeenCalledTimes(1); expect(f.rows.size).toBe(0);
 });
+
+it('keeps the reason of a refusal with the blocked entry, and none while a retry is still possible', async () => {
+  const f = fixture(); const engine = new MessageOutbox(f.storage, f.now);
+  await engine.submit(owner, input, prepare, async () => ({ ...offline, reason: 'busy' }));
+  expect((await engine.pending(owner))[0]).toMatchObject({ state: 'retryable', failureReason: undefined });
+  f.advance();
+  await engine.replay(owner, async () => ({ ok: false, data: null, errorKind: 'invalid_payload', retryable: false, reason: 'card_source_required' }));
+  expect((await new MessageOutbox(f.storage).pending(owner))[0]).toMatchObject({ state: 'blocked', failureReason: 'card_source_required' });
+});

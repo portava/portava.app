@@ -205,6 +205,44 @@ describe("PROPOSED: the trip chat of a traveler who was removed and came back", 
     assert.equal(seat(t), was);
   });
 
+  const back = (t: Trip) => { exec(`UPDATE public.trip_members SET role='invited' WHERE ${t.row}`); exec(`UPDATE public.trip_members SET role='member' WHERE ${t.row}`); };
+
+  it("turned back into an invitation and accepted again while the protection is off: the switch opens it, but not one that is still an invitation", () => {
+    protect(false);
+    const t = crew(), kept = crew(), waiting = crew();
+    depart(kept); inviteAgain(kept); accept(kept, "kernel");
+    for (const x of [t, kept]) { back(x); assert.equal(open(x), false); }
+    back(waiting); exec(`UPDATE public.trip_members SET role='invited' WHERE ${waiting.row}`);
+    const away = say(t);
+    protect(true);
+    for (const x of [t, kept]) fresh(x);
+    assert.deepEqual([reads(t, t.earlier), reads(t, away), reads(t)], ["false", "false", "true"]);
+    assert.equal(open(waiting), false);
+    exec(`UPDATE public.trip_members SET role='member' WHERE ${waiting.row}`);
+    fresh(waiting);
+  });
+
+  it("the switch opens it for somebody who became the organizer meanwhile, as the chat's admin", () => {
+    protect(false);
+    const t = crew(), again = crew(), ended = crew();
+    for (const x of [t, ended]) { remove(x, "kernel"); invite(x); accept(x, "kernel"); }
+    back(again);
+    for (const x of [t, again]) exec(`UPDATE public.trip_members SET role=(CASE WHEN user_id='${x.guest}' THEN 'owner' ELSE 'member' END)::public.member_role WHERE trip_id='${x.trip}' AND user_id IN ('${x.guest}','${x.host}');
+      UPDATE public.trips SET owner_id='${x.guest}' WHERE id='${x.trip}'`);
+    protect(true);
+    for (const x of [t, again]) assert.equal(scalar(`SELECT left_at IS NULL AND trip_access_ended_at IS NULL AND role::text='admin' AND joined_at=visible_from_at AND visible_from_at=trip_return_from_at FROM public.message_thread_members WHERE ${x.chat}`), "t");
+    fresh(ended);
+  });
+
+  it("an earlier acceptance does not count for a later reviewed return: with the protection off, 4329 decides that one alone", () => {
+    protect(false);
+    const t = crew();
+    remove(t, "kernel"); invite(t); accept(t, "kernel");
+    depart(t); inviteAgain(t); accept(t, "kernel");
+    protect(true);
+    assert.equal(open(t), false);
+  });
+
   it("an acceptance still being saved while the protection is switched on: the documented repeat opens it", async () => {
     protect(false);
     const t = crew(), repeat = /^--\s+(UPDATE public\.feature_flags SET enabled=true [^\n]*;)$/m.exec(LAYER)![1]!;

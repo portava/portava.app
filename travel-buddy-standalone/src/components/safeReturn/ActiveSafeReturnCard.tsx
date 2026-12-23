@@ -250,7 +250,7 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
         return;
       }
       if (!result.ok) {
-        Alert.alert('Sharing unconfirmed', 'Check your location shares before trying again. Sharing may already be active, and an earlier share to this contact may have ended.');
+        Alert.alert('Sharing unconfirmed', 'Check your location shares before trying again. Sharing may already be active, and an earlier share to this contact may have ended. They may not have been told.');
         return;
       }
       const notice = liveShareNoticeCopy(result, contact.contactName ?? 'Your contact');

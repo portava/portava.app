@@ -23,7 +23,7 @@ import {
   cancelMeetup, updateMeetup,
   type MeetupDetail, type TimeOptionVotes, type VoteValue, type RsvpStatus, type TimeBlock,
 } from '../../src/services/meetups';
-import { DatePickerField } from '../../src/components/DateTimePickerField'; import { MeetupInviteMoreCard } from '../../src/components/meetups/MeetupInviteMoreCard.tsx';
+import { DatePickerField } from '../../src/components/DateTimePickerField'; import { MeetupInviteMoreCard } from '../../src/components/meetups/MeetupInviteMoreCard.tsx'; import { canManageMeetup } from '../../src/lib/meetupInvites.ts';
 import { useSession } from '../../src/context/SessionContext';
 import { usePlanPicker } from '../../src/components/PlanPickerController';
 import { RichText } from '../../src/components/RichText';
@@ -331,7 +331,7 @@ export default function MeetupScreen() {
       return {
         ...prev,
         counts:         res.data!.counts,
-        myRsvp:         res.data!.myRsvp ?? prev.myRsvp,
+        myRsvp:         res.data!.myRsvp ?? prev.myRsvp, canManage: res.data!.canManage,
         timeOptions:    res.data!.timeOptions ?? prev.timeOptions,
         goingAttendees: res.data!.goingAttendees ?? prev.goingAttendees,
         totalGoing:     res.data!.totalGoing ?? prev.totalGoing,
@@ -511,7 +511,7 @@ export default function MeetupScreen() {
               : <Text style={s.editSaveBtnText}>Save</Text>
             }
           </Pressable>
-        ) : meetup.isCreator && !isCancelled ? (
+        ) : canManageMeetup(meetup) && !isCancelled ? (
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Pressable style={s.editChip} onPress={() => startEdit()}>
               <Pencil size={13} color={color.ink} />
@@ -691,7 +691,7 @@ export default function MeetupScreen() {
                 <MapPin size={14} color={color.mute} />
                 <Text style={s.metaText}>{meetup.locationName}</Text>
               </View>
-            ) : meetup.isCreator && meetup.status === 'confirmed' && !isCancelled ? (
+            ) : canManageMeetup(meetup) && meetup.status === 'confirmed' && !isCancelled ? (
               <View style={s.noDateRow}>
                 <MapPin size={14} color={color.faint} />
                 <Text style={s.noDateText}>No location set</Text>
@@ -699,7 +699,7 @@ export default function MeetupScreen() {
                   <Text style={s.noDateChipText}>Add one?</Text>
                 </Pressable>
               </View>
-            ) : !meetup.isCreator ? (
+            ) : !canManageMeetup(meetup) ? (
               <View style={s.metaRow}>
                 <MapPin size={14} color={color.faint} />
                 <Text style={s.locTbdText}>Location TBD</Text>
@@ -720,7 +720,7 @@ export default function MeetupScreen() {
                   }
                 </Text>
               </View>
-            ) : meetup.isCreator && !isCancelled ? (
+            ) : canManageMeetup(meetup) && !isCancelled ? (
               <View style={s.noDateRow}>
                 <CalendarClock size={14} color={color.faint} />
                 <Text style={s.noDateText}>No date set</Text>
@@ -810,7 +810,7 @@ export default function MeetupScreen() {
               {meetup.timeOptions[0].label ? <Text style={s.optionLabel}>{meetup.timeOptions[0].label}</Text> : null}
               <Text style={s.voteHint}>Use the RSVP section above to confirm attendance</Text>
             </View>
-            {meetup.isCreator && (
+            {canManageMeetup(meetup) && (
               <Pressable
                 style={[s.confirmBtn, { alignSelf: 'flex-end', marginTop: 4 }]}
                 onPress={() => handleConfirmTime(meetup.timeOptions[0].id)}
@@ -866,7 +866,7 @@ export default function MeetupScreen() {
                         </Pressable>
                       );
                     })}
-                    {meetup.isCreator && (
+                    {canManageMeetup(meetup) && (
                       <Pressable
                         style={s.confirmBtn}
                         onPress={() => handleConfirmTime(opt.id)}

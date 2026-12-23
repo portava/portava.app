@@ -238,7 +238,7 @@ export const TELEGRAPH_SHARE_PRODUCERS: readonly ShareProducerDeclaration[] = [
     authorizedBy: null,
     note: "A reply to a Highlight the sender could already see. Declared AUDIENCE_SCOPED because a private Highlight's reply must not become a share of the Highlight. census-telegraph T409 (wave 5): the row now carries its reference in the body and resolves through §5's HIGHLIGHT family per viewer (sharedCardTruth.ts highlightReplyCard), so a viewer the Highlight is not visible to is served it as unavailable; the dynamic `subtype: id` declaration that stood for the §29 finding is removed with the code it recorded." },
   { literal: "discovery_card", column: "subtype", family: "PUBLIC", sourceDomain: "discovery", authorizedBy: null,
-    note: "Place / gem card. Public discovery surface. The send door refuses one that names no object the chat can open (legacyCardWrite.ts legacyCardSendRefusal)." },
+    note: "Place / gem card. Public discovery surface. The send door refuses one that names no object the chat can open, a withheld place included (legacyCardWrite.ts legacyCardSendRefusal)." },
   { literal: "post_card", column: "subtype", family: "PUBLIC", sourceDomain: "posts", authorizedBy: null,
     note: "Public post." },
   { literal: "compass_card", column: "subtype", family: "PUBLIC", sourceDomain: "compass", authorizedBy: null,

@@ -42,9 +42,10 @@ async function storeNotices(db: SupabaseClient, tripId: string, payers: PendingP
     /** Theirs is there already: stored by another process, or before one stopped. Only known with 4395. */
     const kept = async () => since ? !!(await db.from("notifications").select("id").eq("user_id", userId).eq("event_type", EVENT).eq("source_id", tripId).gte("created_at", since).limit(1)).data?.length : false;
     const before = await kept();
-    // Not passed as the notice's trip: that would withhold it from a removed member, who is one of those to tell.
+    // Neither the notice's trip nor its source is "trips": that would withhold it, or its repeated push, from a person
+    // whose place on the trip ended, who is one of those to tell.
     const stored = before ? null : await notices.createDetailed({ userId, eventType: EVENT, category: "trips", priority: "important", channels: ["in_app", "push"],
-      ...said, sourceType: "trips", sourceId: tripId, essential: true,
+      ...said, sourceType: "trail_payment", sourceId: tripId, essential: true,
       // An earlier notice is about another payment, also when it is only minutes old.
       ...(since ? { dedupNotBefore: since } : {}) }).catch((err: unknown) => ({ row: null, refusal: "insert_failed" as const, err }));
     const there = before || !!stored?.row || await kept();

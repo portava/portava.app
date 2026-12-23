@@ -16,6 +16,14 @@ import { _resetRateLimit } from "../lib/rateLimit.js";
 import { _setTestFetch } from "../lib/push.js";
 import { _resetTripPushBudget } from "../domain/trips/policies/tripPush.js";
 import { noticeTripId } from "../services/notifications/noticeAudience.js";
+import { randomUUID } from "node:crypto";
+import { logger } from "../lib/logger.js";
+import { subscribe } from "../lib/telegraphEvents.js";
+import { captureCacheBuild, getCachedFeed, setCachedFeed } from "../compass/CompassCacheEngine.js";
+import { admitCrewPresence } from "../domain/trips/services/TripCrewLocationService.js";
+import { buildCrewCard } from "../domain/trips/services/tripCrewLocation.js";
+import { presenceFusion } from "../presence/fusion/store.js";
+import { makeClient } from "./highlightRouteHarness.js";
 
 const ANA = "aaaaaaaa-0000-4000-8000-000000000001", BEN = "bbbbbbbb-0000-4000-8000-000000000002", TRIP = "11111111-0000-4000-8000-000000000001";
 const JOINED = "2026-10-01T10:00:00.123456+00:00";
@@ -146,6 +154,16 @@ describe("POST: the departure", () => {
     }
   });
 
+  it("a late request after a declined return invitation tells the organizer of no departure: the invitation was never joined", async () => {
+    // 4328 closes the invitation as `left`, with the time of the invitation as created_at and joined_at empty.
+    Object.assign(members[0]!, { status: "left", created_at: "2026-11-01T10:00:00+00:00", updated_at: new Date().toISOString(), joined_at: null });
+    assert.equal((await ask("POST")).status, 200);
+    assert.deepEqual(did, ["withdraw true again", "payment"]);
+    did = []; members[0]!.joined_at = JOINED;
+    await ask("POST");
+    assert.deepEqual(did, ["withdraw true again", "payment", "organizer 2026-11-01T10:00:00+00:00"], "a departure always has it");
+  });
+
   it("somebody who left cannot repeat it without limit", async () => {
     members[0]!.status = "left";
     for (let i = 0; i < 10; i++) assert.equal((await ask("POST")).status, 200);
@@ -240,11 +258,12 @@ describe("POST: the departure", () => {
 
 describe("the organizer's notice, stored by the real notification service", () => {
   const CAM = "cccccccc-0000-4000-8000-000000000003", trip = { owner_id: ANA, status: "planning", end_date: null, timezone: "UTC", title: "Porto" };
-  let stored: Row[], pushed: Row[];
+  let stored: Row[], pushed: Row[], down: (path: string, method: string) => boolean;
   /** A ledger that applies the filters the duplicate rules send. The guarded insert is not installed here. */
   const ledger = () => createClient("http://supabase.test", "key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (async (input: any, init: any = {}) => {
     const url = new URL(String(input?.url ?? input)), one = /vnd\.pgrst\.object/.test(new Headers(init.headers).get("accept") ?? "");
     const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (down(url.pathname, init.method ?? "GET")) return json(500, { code: "57P01", message: "terminating connection" });
     if (url.pathname.includes("/rpc/")) return json(404, { code: "PGRST202", message: "Could not find the function" });
     if (url.pathname.endsWith("/profiles")) {
       const id = url.searchParams.get("id")?.slice(3), row = { id, handle: id === BEN ? "ben" : "cam", display_name: null, expo_push_token: id === ANA ? "ExponentPushToken[ana]" : null };
@@ -263,7 +282,7 @@ describe("the organizer's notice, stored by the real notification service", () =
     })));
   }) as typeof fetch } });
   beforeEach(() => {
-    stored = []; pushed = []; _resetTripPushBudget();
+    stored = []; pushed = []; down = () => false; leaveEffects.retryAfterMs = [1, 1]; _resetTripPushBudget();
     _setTestFetch((async (_url: string, init: any) => { pushed.push(...[JSON.parse(init.body)].flat()); return { ok: true, status: 200, json: async () => ({ data: [{ status: "ok", id: "t" }] }) }; }) as never);
   });
   afterEach(() => { _setTestFetch(null as never); });
@@ -276,8 +295,150 @@ describe("the organizer's notice, stored by the real notification service", () =
     assert.deepEqual(pushed.map((p) => [p.to, p.data.actionUrl]), stored.map(() => ["ExponentPushToken[ana]", `/trip/${TRIP}`]), "each one reaches the organizer's phone and opens the trip");
   });
 
+  const tellBen = () => originals.tellOrganizer(ledger() as never, trip, TRIP, BEN, JOINED);
+  const errors = (t: any) => { const said: any[][] = []; t.mock.method(logger as any, "error", (...a: any[]) => { said.push(a); }); return () => said.filter(([, text]) => /the organizer was not told/.test(text)).map(([about]) => [about.tripId, about.userId, !!about.err]); };
+
+  for (const [what, breaks] of [
+    ["the notice cannot be stored", (path: string, method: string) => path.endsWith("/notifications") && method === "POST"],
+    ["the earlier notices cannot be read", (path: string, method: string) => path.endsWith("/notifications") && method === "GET"],
+    ["the traveler's name cannot be read", (path: string) => path.endsWith("/profiles")],
+    ["nothing answers", () => true],
+  ] as [string, (path: string, method: string) => boolean][]) it(`${what}: it is tried again until the organizer has one notice and one push`, async (t) => {
+    const failed = errors(t);
+    down = breaks;
+    leaveEffects.retryAfterMs = [1, 30, 30];
+    const telling = tellBen();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.deepEqual([stored, pushed], [[], []]);
+    down = () => false;
+    await telling;
+    assert.deepEqual([stored.length, `${stored[0]!.title} ${stored[0]!.body}`.includes("@ben"), pushed.length, failed()], [1, true, 1, []]);
+  });
+
+  it("gives up after the last try, and names the trip", async (t) => {
+    const failed = errors(t);
+    let tries = 0;
+    down = (path, method) => path.endsWith("/notifications") && method === "POST" && ++tries > 0;
+    await tellBen();
+    assert.equal(tries, 3);
+    assert.deepEqual([stored, pushed, failed()], [[], [], [[TRIP, BEN, true]]]);
+  });
+
+  it("two requests for one departure do not tell it twice while the first still tries", async () => {
+    await Promise.all([tellBen(), tellBen()]);
+    assert.deepEqual([stored.length, pushed.length], [1, 1]);
+  });
+
+  it("the waits end while a stored notice is still recognized", () => {
+    assert.ok(originals.retryAfterMs.length > 0 && originals.retryAfterMs.reduce((a, b) => a + b, 0) < 60 * 60_000);
+  });
+
   it("the notice still belongs to its trip for the audience and digest rules", () => {
     assert.equal(noticeTripId("trip_departure", `${TRIP}:${BEN}:1`), TRIP);
     assert.deepEqual([noticeTripId("trips", TRIP), noticeTripId("trips", null), noticeTripId("trip_departure", ""), noticeTripId("post", "x")], [TRIP, null, null, undefined]);
+  });
+});
+
+describe("what the server withdraws after a departure, by the real services", () => {
+  const CAM = "cccccccc-0000-4000-8000-000000000003", OTHER = "22222222-0000-4000-8000-000000000001", soon = new Date(Date.now() + 1_800_000).toISOString();
+  type Broken = (table: string, method: string, payload: any) => boolean;
+  /** Each part still open, as if the transaction had ended only the membership. `leaver` is new each time: Compass remembers per person. */
+  async function world(broken: Broken = () => false) {
+    const leaver = randomUUID();
+    const share = (id: string, trip: string, user: string, allowed: string[] | null) => ({ id, trip_id: trip, user_id: user, status: "active", allowed_member_ids: allowed, expires_at: soon });
+    const db: any = makeClient({
+      feature_flags: [{ flag: "trip_kernel_enabled", enabled: false }],
+      trips: [{ id: TRIP, owner_id: ANA, status: "planning", end_date: "2999-01-01", timezone: "UTC", title: "Porto" }],
+      trip_members: [[ANA, "owner"], [leaver, "member"], [CAM, "member"]].map(([user_id, role]) => ({ trip_id: TRIP, user_id, role, status: "accepted", permissions: {}, created_at: JOINED })),
+      message_threads: [{ id: "chat", trip_id: TRIP, thread_type: "trip", title: "Porto" }],
+      message_thread_members: [[ANA, "admin"], [leaver, "member"], [CAM, "member"]].map(([user_id, role]) => ({ thread_id: "chat", user_id, role, joined_at: JOINED, left_at: null })),
+      trip_crew_location_sessions: [share("own", TRIP, leaver, [CAM]), share("cam", TRIP, CAM, [ANA, leaver]), share("other", OTHER, CAM, [leaver])],
+      trip_private_anchor_shares: [["to", leaver, CAM, TRIP], ["by", CAM, leaver, TRIP], ["none", CAM, ANA, TRIP], ["elsewhere", leaver, CAM, OTHER]].map(([id, member_id, owner_id, trip_id]) => ({ id, member_id, owner_id, trip_id })),
+      call_sessions: [{ id: "call", call_type: "group_voice", context_type: "trip_crew", context_id: TRIP, room_name: "room", status: "active", started_at: JOINED }],
+      call_participants: [leaver, CAM].map((user_id) => ({ call_id: "call", user_id, role: "member", status: "joined", join_id: "j" })),
+      compass_feed_cache: [],
+    });
+    const { from } = db;
+    db.from = (table: string) => {
+      const q = from(table);
+      return new Proxy(q, { get: (_t, method: string) => ["select", "insert", "update", "delete", "upsert"].includes(method) && broken(table, method, null) ? () => refusing
+        : method === "update" ? (payload: any) => broken(table, "update to", payload) ? refusing : q.update(payload) : q[method] });
+    };
+    const refusing: any = new Proxy({}, { get: (_t, key) => {
+      const answer = { data: null, error: { code: "08006", message: "down" }, count: null };
+      return key === "then" ? (ok: any) => Promise.resolve(answer).then(ok) : key === "maybeSingle" || key === "single" ? async () => answer : () => refusing;
+    } });
+    const row = () => db._store.trip_members.find((m: Row) => m.user_id === leaver);
+    db.rpc = async (fn: string, args: any) => {
+      if (fn === "end_empty_group_call") return { data: false, error: null };
+      if (fn !== "trip_apply_departure" || args.p_trip !== TRIP) return NO_FUNCTION;
+      row().status = "left";
+      return { data: { ok: true, duplicate: false }, error: null };
+    };
+    presenceFusion.clear();
+    const now = Date.now(), at = new Date(now - 60_000).toISOString();
+    const raw: any = { userId: leaver, name: "Ben", handle: "ben", avatarUrl: null, prefs: { defaultVisibility: "neighborhood", ghostModeEnabled: false, shareArrivalStatus: true, shareSafeReturnStatus: false },
+      locationState: { city: "Porto", district: "Baixa", country: "PT", updatedAt: at, lastKnownAt: at, source: "gps", accuracyMeters: 20, lat: 41.1, lng: -8.6 },
+      hotelBlurEnabled: false, checkInStatus: null, hasSafeReturnActive: false, liveShare: { id: "own", visibilityLevel: "nearby", expiresAt: soon } };
+    admitCrewPresence(buildCrewCard(raw, now), raw, now, TRIP);
+    assert.equal(presenceFusion.size, 1);
+    await setCachedFeed(null, leaver, captureCacheBuild(leaver), "feed", "feed", { plans: ["Porto"] });
+    assert.ok(await getCachedFeed(null, leaver, "feed", "feed"));
+    const t = db._store, find = (table: string, key: string, value: string) => t[table].find((r: Row) => r[key] === value);
+    /** Which parts are withdrawn. */
+    const ended = async () => ({
+      chat: find("message_thread_members", "user_id", leaver).left_at !== null,
+      own_location: presenceFusion.size === 0 && find("trip_crew_location_sessions", "id", "own").status === "stopped",
+      crew_locations: !find("trip_crew_location_sessions", "id", "cam").allowed_member_ids.includes(leaver),
+      private_places: !t.trip_private_anchor_shares.some((r: Row) => r.id === "to" || r.id === "by"),
+      call: find("call_participants", "user_id", leaver).status === "left",
+      suggestions: (await getCachedFeed(null, leaver, "feed", "feed")) === null,
+    });
+    /** What belongs to somebody else or to another trip. */
+    const others = () => [find("message_thread_members", "user_id", CAM).left_at, find("trip_crew_location_sessions", "id", "cam").status, find("trip_crew_location_sessions", "id", "cam").allowed_member_ids.includes(ANA),
+      find("trip_crew_location_sessions", "id", "other").allowed_member_ids, t.trip_private_anchor_shares.map((r: Row) => r.id).filter((id: string) => id === "none" || id === "elsewhere"), find("call_participants", "user_id", CAM).status];
+    const untouched = [null, "active", true, [leaver], ["none", "elsewhere"], "joined"];
+    return { db, leaver, row, ended, others, untouched };
+  }
+  type World = Awaited<ReturnType<typeof world>>;
+  const ALL = { chat: true, own_location: true, crew_locations: true, private_places: true, call: true, suggestions: true };
+  async function leaves(w: World, t: any) {
+    const said: string[] = [];
+    t.mock.method(logger as any, "error", (about: any, text: string) => { if (/this part was not withdrawn/.test(text)) said.push(about.part); });
+    t.mock.method(console, "error", () => {});
+    leaveEffects.withdraw = originals.withdraw;
+    w.db.auth = { getUser: async () => ({ data: { user: { id: w.leaver } }, error: null }) };
+    _setTestClient(w.db, true); _setTestServiceClient(w.db);
+    const r = await ask("POST");
+    return { status: r.status, body: r.body, failed: said.sort() };
+  }
+
+  it("ends every part, tells the open chats once, and touches nobody else", async (t) => {
+    const w = await world(), heard: string[] = [], stop = [CAM, w.leaver].map((who) => subscribe(who, (e: any) => { if (e.type === "member.left") heard.push(`${who === CAM ? "crew" : "leaver"} ${e.payload.userId === w.leaver}`); }));
+    try {
+      assert.deepEqual(await leaves(w, t), { status: 200, body: { status: "left", tripId: TRIP }, failed: [] });
+      assert.deepEqual(await w.ended(), ALL);
+      assert.deepEqual(w.others(), w.untouched);
+      assert.deepEqual(heard, ["crew true"]);
+      assert.deepEqual(await leaves(w, t), { status: 200, body: { status: "left", tripId: TRIP, idempotent: true }, failed: [] }, "repeating it is safe");
+      assert.deepEqual([await w.ended(), w.others(), heard], [ALL, w.untouched, ["crew true"]]);
+    } finally { stop.forEach((end) => end()); }
+  });
+
+  for (const [part, broken, logged = [part]] of [
+    ["chat", (table) => table === "message_threads"],
+    ["own_location", (table, method, payload) => table === "trip_crew_location_sessions" && method === "update to" && payload.status === "stopped"],
+    ["crew_locations", (table, method) => table === "trip_crew_location_sessions" && method === "select"],
+    ["private_places", (table) => table === "trip_private_anchor_shares"],
+    ["call", (table) => table === "call_sessions"],
+    // Nothing is logged here: the person is shown no stored suggestions until a later try succeeds.
+    ["suggestions", (table) => table === "compass_feed_cache", []],
+  ] as [keyof typeof ALL, Broken, string[]?][]) it(`${part} fails alone: the rest is withdrawn, and the person has left`, async (t) => {
+    const w = await world(broken);
+    assert.deepEqual(await leaves(w, t), { status: 200, body: { status: "left", tripId: TRIP }, failed: logged });
+    assert.equal(w.row().status, "left");
+    assert.deepEqual(await w.ended(), { ...ALL, [part]: part === "suggestions" });
+    assert.deepEqual(w.others(), w.untouched);
+    if (part === "own_location") assert.equal(presenceFusion.size, 0, "the position in memory is gone all the same");
   });
 });

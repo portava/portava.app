@@ -1,5 +1,11 @@
 -- PROPOSAL for review (D18-2): undo of tripLeaveProposal.sql. Loaded only into disposable databases.
 -- People who left stay 'left': 4328 and 4329 understand those rows, and the organizer can still invite them again.
+-- This undoes the database only. While a 'left' row exists, no server may run that is older than the one that filters on
+-- the accepted status (commits 0baec10df and 1d72c0f8c, or a merge that holds them): an older one asks only for the role
+-- and shows the trip again to everybody who left. These rows also come from a declined return invitation (4328). Count:
+--      SELECT count(*) FROM public.trip_members WHERE status='left';
+-- To start an older server all the same, run this file, then tripLeaveOlderServerProposal.sql. It keeps the rows in a
+-- table of their own and takes them off trip_members. tripLeaveOlderServerUndoProposal.sql puts them back.
 -- Events and receipts stay. The snapshot fold keeps the event name, so replays stay exact.
 -- Afterwards the server answers that leaving is not available and writes nothing.
 -- Do not run it while people who left still have an unfinished Trail payment: trail_fare_over then counts them as
@@ -14,7 +20,7 @@ BEGIN
     RAISE EXCEPTION 'trip_apply_departure is not installed';
   END IF;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_apply_departure(uuid,uuid,timestamptz)'::regprocedure)
-     IS DISTINCT FROM '835fa4a5a1aee602e1a8b7d330dc9c01' THEN RAISE EXCEPTION 'trip_apply_departure is not the reviewed body'; END IF;
+     IS DISTINCT FROM '3ab774e9202821a9257df3d143e2c4db' THEN RAISE EXCEPTION 'trip_apply_departure is not the reviewed body'; END IF;
   IF EXISTS (SELECT FROM public.trail_fare_instructions g JOIN public.trip_members m ON m.trip_id=g.trip_id AND m.user_id=g.payer
              WHERE m.status='left' AND g.claimed_at IS NOT NULL AND NOT public.trail_fare_settled(g.id) AND NOT public.trail_fare_payment_ended(g.id)) THEN
     RAISE EXCEPTION 'Somebody who left still has an unfinished Trail payment. Settle it before rollback'; END IF;

@@ -71,14 +71,14 @@ jest.mock('../../../src/services/calendar', () => ({
   addMeetupToCalendar: jest.fn().mockResolvedValue({ ok: false }),
 }));
 
-let mockIsCreator = true;
+let mockIsCreator = true; let mockCanManage: boolean | undefined;
 // NOTE: partial stub — only getMeetup is read on mount; the rest are no-ops.
 jest.mock('../../../src/services/meetups', () => ({
   getMeetup: jest.fn(async () => ({
     ok: true,
     data: {
       id: 'meetup-invite-1', creatorId: 'u1', title: 'Coffee', status: 'active', locationName: null, description: null,
-      startsAt: null, approximateDate: null, timeBlock: 'afternoon', isCreator: mockIsCreator, myRsvp: null,
+      startsAt: null, approximateDate: null, timeBlock: 'afternoon', isCreator: mockIsCreator, canManage: mockCanManage, myRsvp: null,
       counts: { going: 0, maybe: 0, declined: 0, pending: 1 }, totalGoing: 0, timeOptions: [], goingAttendees: [],
       ageLimitEnabled: false, minAge: null, maxAge: null, tripId: null, circleOwnerId: null,
     },
@@ -100,5 +100,23 @@ describe('Meetup detail — invite more', () => {
     const view = await render(<MeetupScreen />);
     await act(async () => {});
     await waitFor(() => expect(view.getByText('marker:invite-more:meetup-invite-1:true')).toBeTruthy());
+  });
+});
+
+describe('Meetup detail — who sees the controls that change it', () => {
+  async function controls(isCreator: boolean, canManage: boolean | undefined) {
+    mockIsCreator = isCreator; mockCanManage = canManage;
+    const view = await render(<MeetupScreen />);
+    await waitFor(() => expect(view.getAllByText('Coffee').length).toBeGreaterThan(0));
+    const edit = Boolean(view.queryByText('Edit'));
+    expect(Boolean(view.queryByText('Cancel'))).toBe(edit);
+    await view.unmount();
+    return edit;
+  }
+  it('the organizer who manages it after its creator left the trip', async () => { expect(await controls(false, true)).toBe(true); });
+  it('not a creator the server says no longer manages it', async () => { expect(await controls(true, false)).toBe(false); });
+  it('with an older server, the creator only', async () => {
+    expect(await controls(true, undefined)).toBe(true);
+    expect(await controls(false, undefined)).toBe(false);
   });
 });

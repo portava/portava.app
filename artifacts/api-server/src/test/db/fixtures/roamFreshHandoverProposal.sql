@@ -8,11 +8,15 @@
 -- nothing, with or without a queued job, through the installed owner. Each member's approval is kept. Requests that were
 -- sent, their receipts, seats and retired reviews are not touched.
 --
--- Order: 4343, 4363, 4369, 4391, trailPairedReapprovalProposal.sql, then this step. A paired Trail stop whose handover is
--- ended can only be sent again with that proposal, so the step refuses when it would end one without it.
+-- Order: 4343, 4363, 4369, 4391, trailPairedReapprovalProposal.sql, roamApprovalRestartProposal.sql, then this step.
+-- A paired Trail stop whose handover is ended can only be sent again with the paired proposal, so the step refuses when
+-- it would end one without it. The approval restart comes first because it tells each booker whose handover it ends to
+-- ask for the places again. This step tells nobody: run before it, that sentence is missing from the bookers' notices.
+-- For the crew nothing else changes. The step also has to work in a database without the restart, so it warns and does
+-- not refuse.
 -- Run it once, while Roam is still paused and the workers are drained. Nothing dates a grant:
 -- run later, it would also end handovers made under the current rules. A second run changes nothing. There is no
--- rollback: the booker hands over again. Members removed and restored before 4343 are not asked again here (D13-2, open).
+-- rollback: the booker hands over again. Members removed and restored before 4343 are not asked again here; the restart asks them (D13-2).
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $handover$
@@ -53,6 +57,9 @@ BEGIN
     RAISE EXCEPTION 'An unsent handover is left';
   END IF;
   RAISE NOTICE 'unsent handovers ended: %',ended;
+  IF ended>0 AND to_regclass('public.roam_approval_restarts') IS NULL THEN
+    RAISE WARNING 'roamApprovalRestartProposal.sql did not run before this step: the bookers of these reviews are not told to ask for the places again';
+  END IF;
 END
 $handover$;
 COMMIT;

@@ -494,12 +494,25 @@ describe("starting a share", () => {
   }
 
   const rereadsGrant: Match = (s) => s.table === "safe_return_live_shares" && s.kind === "select";
-  it("a grant that cannot be read back is stopped, not announced", async () => {
+  it("a grant that cannot be read back is not confirmed and not announced; it stays open, and can be found and stopped", async () => {
     store.fail(rereadsGrant);
     const r = await app.startShare();
     assert.equal(r.status, 503, r.text);
-    assert.deepEqual(shares().map((s) => s.status), ["stopped"]);
+    assert.match(r.body.message, /could not confirm that sharing started\. It may be on, but your contact has not been told/);
+    assert.deepEqual(shares().map((s) => s.status), ["active"]);
     assert.equal(store.rows("notifications").length, 0);
+    store.heal();
+    const listed = await app.request("GET", `/me/safe-return/sessions/${SESSION}/live-shares`, SHARER);
+    assert.deepEqual(listed.body.shares.map((s: { id: string }) => s.id), [shares()[0]!.id]);
+    assert.equal((await app.stopShare(shares()[0]!.id)).status, 200);
+    assertWithheld(await app.view(RECIPIENT, shares()[0]!.id));
+  });
+
+  it("a grant that cannot be read back shows nothing once the session is closed", async () => {
+    store.fail(rereadsGrant);
+    assert.equal((await during(() => { Object.assign(theSession(), { status: "safe", closed_at: iso(T0) }); })).status, 503);
+    store.heal();
+    assertWithheld(await app.view(RECIPIENT, shares()[0]!.id));
   });
 
   it("one failed read back does not end a share that started: it is read again", async () => {
@@ -513,7 +526,7 @@ describe("starting a share", () => {
     }
   });
 
-  it("D42-8: the earlier share ended with the insert and the read back never works: both are closed, and the answer says so", async () => {
+  it("D42-8: the earlier share ended with the insert and the read back never works: the new one stays, and the old link leads to it", async () => {
     store.rows("safe_return_live_shares").push(share());
     const gate = store.pause(writing("safe_return_live_shares", "insert"), "after");
     store.fail(rereadsGrant);
@@ -524,8 +537,10 @@ describe("starting a share", () => {
     const r = await starting;
     assert.equal(r.status, 503, r.text);
     assert.match(r.body.message, /Your earlier share may have ended too\. Check your live shares\./);
-    assert.deepEqual(shares().map((s) => s.status), ["stopped", "stopped"]);
+    assert.deepEqual(shares().map((s) => s.status), ["stopped", "active"]);
     assert.equal(store.rows("notifications").length, 0);
+    store.heal();
+    assert.equal((await app.view()).body.newerShareId, shares()[1]!.id);
   });
 
   it("D42-8: a start the database refused under lock is a conflict, with no row and no notice; another refusal is not", async () => {
@@ -572,7 +587,59 @@ describe("starting a share", () => {
     const r = await app.startShare();
     assert.equal(r.status, 201, r.text);
     assert.equal(r.body.recipientNotified, false, "and the sharer is told the contact does not know");
+    assert.equal(r.body.recipientNoticeReason, "notice_failed");
     assert.equal(shares()[0]!.status, "active");
+  });
+
+  const notices = () => store.rows("notifications");
+  const stores: Match = writing("notifications", "insert");
+  const looksUp: Match = (s) => s.table === "notifications" && s.kind === "select";
+  for (const [name, breakIt] of [
+    ["was not stored twice", () => store.fail(stores, { times: 2 })],
+    ["was stored, but the answer was lost", () => store.fail(stores, { afterCommit: true })],
+    ["was stored, the answer was lost and the list of notices cannot be read for a moment", () => {
+      store.fail(stores, { afterCommit: true });
+      store.fail((s) => looksUp(s) && notices().length > 0, { times: 2 });
+    }],
+    ["was held up by a list of notices or a privacy setting that could not be read", () => {
+      store.fail(looksUp, { times: 2 });
+      store.fail(touching("location_preferences"), { times: 1 });
+    }],
+    ["was held up by a block list that could not be read", () => store.fail(touching("blocks"), { times: 1 })],
+  ] as Array<[string, () => void]>) {
+    it(`a notice that ${name}: the contact is told once, and the sharer hears that they were`, async () => {
+      breakIt();
+      const r = await app.startShare();
+      assert.equal(r.status, 201, r.text);
+      assert.deepEqual([r.body.recipientNotified, notices().map((n) => [n.user_id, n.action_url])],
+        [true, [[RECIPIENT, `/safe-return/${r.body.share.id}`]]]);
+    });
+  }
+
+  it("a replacing share whose notice cannot be stored: the sharer hears that the contact was not told", async () => {
+    store.rows("safe_return_live_shares").push(share());
+    const gate = store.pause(writing("safe_return_live_shares", "insert"), "after");
+    store.fail(stores);
+    const starting = app.startShare();
+    await gate.reached;
+    theShare().status = "stopped"; // what the database rule does in the transaction of the insert
+    gate.release();
+    const r = await starting;
+    assert.deepEqual([r.status, r.body.recipientNotified, notices().length], [201, false, 0], r.text);
+  });
+
+  it("a hidden sharer or a blocked contact: the answer never claims a notice that does not exist", async () => {
+    for (const hide of [
+      () => store.rows("location_preferences").push({ user_id: SHARER, location_mode: "off" }),
+      () => store.rows("blocks").push({ blocker_id: RECIPIENT, blocked_id: SHARER }),
+    ]) {
+      await use(seed({ safe_return_live_shares: [] }));
+      hide();
+      const r = await app.startShare();
+      assert.equal(r.status, 201, r.text);
+      assert.equal(r.body.recipientNotified, notices().length === 1, r.text);
+    }
+    assert.equal(notices().length, 0, "nobody is told across a block");
   });
 });
 

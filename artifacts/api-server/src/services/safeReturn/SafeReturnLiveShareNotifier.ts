@@ -20,7 +20,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isBlockedBetween } from "../../lib/blockGuard.js";
 import { nameVisibilitySet, presentedName } from "../../lib/publicIdentity.js";
-import { NotificationService } from "../notifications/NotificationService.js";
+import { NotificationService, rowToDto, type CreateNotificationInput, type NotificationRow } from "../notifications/NotificationService.js";
 import { NotificationRouter } from "../notifications/NotificationRouter.js";
 import { logger } from "../../lib/logger.js";
 
@@ -30,7 +30,7 @@ export const LIVE_SHARE_NOTICE_SOURCE_TYPE = "safe_return_live_share";
 export type LiveShareNoticeReason =
   | "recipient_not_on_portava"
   | "blocked"
-  | "suppressed";
+  | "suppressed" | "notice_failed";
 
 export interface LiveShareNoticeInput {
   shareId: string;
@@ -55,10 +55,10 @@ export async function notifyLiveShareRecipient(
 ): Promise<{ notified: boolean; reason?: LiveShareNoticeReason }> {
   const { shareId, sharerId, recipientUserId, expiresAt } = input;
   if (!recipientUserId) return { notified: false, reason: "recipient_not_on_portava" };
-  if (await isBlockedBetween(db, sharerId, recipientUserId)) return { notified: false, reason: "blocked" };
+  if (await isBlockedBetween(db, sharerId, recipientUserId) && (await fetchBlockedSet(db, sharerId))?.has(recipientUserId) !== false) return { notified: false, reason: "blocked" }; // an unreadable list also says "blocked", so ask once more
 
   const actor = await sharerLabel(db, sharerId);
-  const row = await new NotificationService(db).create({
+  const row = await storeNotice(db, { idempotentId: digestId(JSON.stringify([LIVE_SHARE_NOTICE_EVENT_TYPE, shareId, recipientUserId])),
     userId: recipientUserId,
     eventType: LIVE_SHARE_NOTICE_EVENT_TYPE,
     params: { actor, shareId },
@@ -70,7 +70,7 @@ export async function notifyLiveShareRecipient(
     metadata: { shareId },
     ...(expiresAt ? { expiresAt } : {}),
   });
-  if (!row) return { notified: false, reason: "suppressed" };
+  if (typeof row === "string") return { notified: false, reason: row };
 
   // The in-app row exists from here on; push is best-effort and never unsays it.
   try {
@@ -79,4 +79,33 @@ export async function notifyLiveShareRecipient(
     logger.warn({ err, shareId }, "live-share notice: push routing failed (in-app notice stands)");
   }
   return { notified: true };
+}
+
+import { fetchBlockedSet } from "../../lib/blocks.js";
+import { digestId } from "../notifications/buddySafetyAlertNotifier.js";
+
+/**
+ * Stores the notice, and tries again when nothing was stored or the answer was lost: a share that replaced another one
+ * is the contact's only open share, and this notice names it. Every try has the same id, so there is never a second
+ * notice. "Already told" is also what an unreadable list of notices answers, so only the stored row itself counts.
+ */
+async function storeNotice(
+  db: SupabaseClient,
+  notice: CreateNotificationInput & { idempotentId: string },
+): Promise<NotificationRow | "suppressed" | "notice_failed"> {
+  for (const wait of [0, 100, 300]) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    try {
+      const made = await new NotificationService(db).createDetailed(notice);
+      if (made.row) return made.row;
+      if (made.refusal === "privacy_blocked") return "suppressed";
+      const { data, error } = await db.from("notifications").select("*")
+        .eq("id", notice.idempotentId).eq("user_id", notice.userId).maybeSingle();
+      if (data && !error) return rowToDto(data);
+    } catch (err) {
+      logger.warn({ err, shareId: notice.sourceId }, "live-share notice: storing it failed");
+    }
+  }
+  logger.error({ shareId: notice.sourceId }, "live-share notice: NOT stored, the contact was not told");
+  return "notice_failed";
 }

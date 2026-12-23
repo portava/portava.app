@@ -767,11 +767,11 @@ describe("F — Feedback events + ranking + privacy", () => {
       { id: "m2", title: "Museum walk", starts_at: "2026-07-02T10:00:00Z", status: "active", trip_id: TRIP_ID },
     ];
     const inviteRows = [
-      { meetup_id: "m1", status: "going" },
-      { meetup_id: "m1", status: "going" },
-      { meetup_id: "m1", status: "invited" },
-      { meetup_id: "m2", status: "declined" },
-      { meetup_id: "other", status: "going" },
+      { meetup_id: "m1", user_id: OWNER_ID, status: "going" },
+      { meetup_id: "m1", user_id: MEMBER_ID, status: "going" }, { meetup_id: "m1", user_id: "left-1", status: "going" }, { meetup_id: "m1", user_id: "removed-1", status: "going" },
+      { meetup_id: "m1", user_id: "asked-1", status: "invited" },
+      { meetup_id: "m2", user_id: MEMBER_ID, status: "declined" },
+      { meetup_id: "other", user_id: MEMBER_ID, status: "going" },
     ];
     const fakeClient = {
       from(table: string) {
@@ -785,7 +785,7 @@ describe("F — Feedback events + ranking + privacy", () => {
             let source: any[] = [];
             if (table === "meetups") source = meetupRows;
             else if (table === "meetup_invites") source = inviteRows;
-            else if (table === "trip_plan_items") source = [];
+            else if (table === "trips") source = [{ id: TRIP_ID, owner_id: OWNER_ID }]; else if (table === "trip_members") source = [MEMBER_ID, "left-1", "removed-1"].map((user_id) => ({ trip_id: TRIP_ID, user_id, role: "member", status: user_id === MEMBER_ID ? "accepted" : user_id.split("-")[0] }));
             return Promise.resolve({ data: source.filter((r) => filters.every((f) => f(r))), error: null }).then(onF, onR);
           },
         };
@@ -794,7 +794,7 @@ describe("F — Feedback events + ranking + privacy", () => {
     };
     const { meetups } = await fetchBriefData(fakeClient, TRIP_ID);
     const byId = new Map(meetups.map((m: any) => [m.id, m.attendee_count]));
-    assert.equal(byId.get("m1"), 2, "only 'going' invites for m1 count");
+    assert.equal(byId.get("m1"), 2, "only 'going' invites for m1 count, and only of people still on the trip");
     assert.equal(byId.get("m2"), 0, "declined invites don't count");
 
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");

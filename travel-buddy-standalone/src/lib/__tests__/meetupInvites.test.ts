@@ -44,6 +44,11 @@ describe('canInviteMore', () => {
     assert.equal(canInviteMore({ isCreator: true, status: 'cancelled' }), false);
     assert.equal(canInviteMore({ isCreator: false, status: 'active' }), false);
   });
+  it('the server names who manages it: the organizer once the creator has left the trip', () => {
+    assert.equal(canInviteMore({ isCreator: false, canManage: true, status: 'active' }), true);
+    assert.equal(canInviteMore({ isCreator: true, canManage: false, status: 'active' }), false);
+    assert.equal(canInviteMore({ isCreator: false, canManage: true, status: 'cancelled' }), false);
+  });
 });
 
 describe('splitMeetupInbox', () => {

@@ -1,7 +1,7 @@
 import { mayShowCollectedStamps } from "../passport/PassportPrivacyGuard.js";
 import { readSharedPostSource } from "../sharedPostSource.js";
 import { postMediaStorageRef } from "../../lib/media/postMediaModerationHold.js";
-import { decodeObjectReference } from "./objectReference.js";
+import { decodeObjectReference } from "./objectReference.js"; import { readMeetupTripPeople } from "../../lib/meetupTripAccess.js";
 /**
  * Telegraph §5 — the one share contract, §5.3's revocation, and §606's sixth
  * capability (search behaviour, see `TelegraphShareable` below).
@@ -479,11 +479,11 @@ const loadEvent: Loader = async (client, id, viewerId) => {
   };
 };
 
-/** Travel — a meetup. Only invitees and the creator may see one. */
+/** Travel — a meetup. Only invitees and the creator may see one, and a trip's meetup only while on that trip. */
 const loadMeetup: Loader = async (client, id, viewerId) => {
   const { data, error } = await client
     .from("meetups")
-    .select("id, creator_id, title, location_name, starts_at, status, visibility, updated_at")
+    .select("id, creator_id, title, location_name, starts_at, status, visibility, updated_at, trip_id")
     .eq("id", id)
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
@@ -501,7 +501,7 @@ const loadMeetup: Loader = async (client, id, viewerId) => {
     if (!inv || (inv as Row).status === "cancelled") {
       return { state: UNAVAILABLE("unauthorized"), projection: null };
     }
-  }
+  } const people = await readMeetupTripPeople(client, [r.trip_id as string | null], [viewerId]); if (!people.admits(r.trip_id as string | null, viewerId)) return { state: UNAVAILABLE(people.readable ? "unauthorized" : "unknown"), projection: null };
   return {
     state: AVAILABLE(String(r.status)),
     projection: proj(

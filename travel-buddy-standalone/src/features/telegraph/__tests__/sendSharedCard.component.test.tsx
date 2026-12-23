@@ -34,9 +34,12 @@ jest.mock('../../../services/messaging.ts', () => ({
 }));
 // NOTE: intentional stub — no traveler search in this test.
 jest.mock('../../../services/follows.ts', () => ({ searchUsers: jest.fn() }));
+// NOTE: intentional stub — only the address that is opened matters.
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 // NOTE: intentional stub — no account session.
 jest.mock('../../../lib/supabase.ts', () => ({ supabase: null, isSupabaseConfigured: false }));
 
+import { router } from 'expo-router';
 import { DiscoveryShareSheet } from '../../../components/DiscoveryShareSheet.tsx';
 import { sendSharedCard } from '../sharing/sendSharedCard.ts';
 
@@ -45,7 +48,7 @@ const OFFLINE = { ok: false, data: null, errorKind: 'network_unreachable', retry
 const UNCHECKED = { ok: false, data: null, errorKind: 'db_error', retryable: true };
 const BLOCKED = { ok: false, data: null, errorKind: 'forbidden', retryable: false };
 
-beforeEach(() => { mockEntries = []; mockPost.mockReset(); now = 1_000_000; });
+beforeEach(() => { mockEntries = []; mockPost.mockReset(); jest.mocked(router.push).mockReset(); now = 1_000_000; });
 
 it('a refused card is removed from the device and the reason is said', async () => {
   mockPost.mockResolvedValue(REFUSED);
@@ -83,7 +86,23 @@ it.each([
     item={{ sourceId: '00000000-0000-4000-8000-000000000001', sourceType: 'event', title: 'Walk', category: 'event', city: 'Cebu' }} />);
   await fireEvent.press(await screen.findByText('Cebu crew'));
   await fireEvent.press(screen.getByRole('button', { name: /send/i }));
-  await waitFor(() => expect(alert).toHaveBeenCalledWith(title, message));
+  await waitFor(() => expect(alert.mock.calls[0]?.slice(0, 2)).toEqual([title, message]));
+  const open = alert.mock.calls[0]![2]?.find((button) => button.text === 'Open chat');
+  expect(Boolean(open)).toBe(closes);
+  open?.onPress?.();
+  expect(jest.mocked(router.push).mock.calls).toEqual(closes ? [['/messages/chat']] : []);
   expect(onClose).toHaveBeenCalledTimes(closes ? 1 : 0);
   alert.mockRestore();
+});
+
+it.each([
+  ['no connection', OFFLINE, 'The connection was interrupted. It is saved on this device. Open the chat once you are connected and it will try again.', 'Keep this chat open and it will try again once you are connected.'],
+  ['a pause of four minutes', { ok: false, data: null, errorKind: 'rate_limited', retryable: true, retryAfterSeconds: 200 }, 'You are sending too fast. It is saved on this device. Open the chat in about 4 min and it will try again.', 'Keep this chat open and it will try again in about 4 min.'],
+  ['a pause of unknown length', { ok: false, data: null, errorKind: 'rate_limited', retryable: true, retryAfterSeconds: null }, 'You are sending too fast. It is saved on this device. Open the chat in a minute and it will try again.', 'Keep this chat open and it will try again in a minute.'],
+  ['a server that could not answer', UNCHECKED, 'Portava could not send it right now. It is saved on this device. Open the chat in a little while and it will try again.', 'Keep this chat open and it will try again in a little while.'],
+])('%s: the words are true for the cause and say that the chat has to be open', async (_name, failure, elsewhere, inChat) => {
+  mockPost.mockResolvedValue(failure);
+  const kind = { msgType: 'system', subtype: 'discovery_card' } as const;
+  expect(await sendSharedCard('chat', '{}', kind)).toEqual({ state: 'waiting', title: 'Not sent yet', message: `${elsewhere} You don't need to share it again.` });
+  expect(await sendSharedCard('chat', '{}', kind, { chatOpen: true })).toMatchObject({ message: expect.stringContaining(inChat) });
 });

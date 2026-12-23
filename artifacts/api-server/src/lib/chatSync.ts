@@ -111,7 +111,7 @@ export async function syncTripChatMembers(
   // with nothing said. Same refusal as above.
   const { data: currentMembers, error: currentErr } = await sc
     .from('message_thread_members')
-    .select('user_id, left_at, role')
+    .select('user_id, left_at, role, joined_at')
     .eq('thread_id', threadId);
 
   if (currentErr) {
@@ -205,14 +205,14 @@ export async function syncTripChatMembers(
     }
   }
 
-  // 5. Set left_at for members no longer accepted.
+  // 5. Set left_at for members no longer accepted, on the row that was read: a return since then has a new joined_at.
   for (const [user_id, m] of currentById.entries()) {
     if (!acceptedIds.has(user_id) && m.left_at === null) {
       const { error: leaveErr } = await sc
         .from('message_thread_members')
         .update({ left_at: now })
         .eq('thread_id', threadId)
-        .eq('user_id', user_id)
+        .eq('user_id', user_id).eq('joined_at', m.joined_at)
         .is('left_at', null);
       if (leaveErr) {
         console.error(`syncTripChatMembers: member removal failed for trip ${tripId}: ${leaveErr.message}`);

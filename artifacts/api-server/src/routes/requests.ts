@@ -1,7 +1,7 @@
 import { invitationRevision, replayInvitation, reviewedInvitation, respondLegacyInvitation, declineHost, closeOwnJoinRequest } from "../domain/trips/commands/tripInviteResponse.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readBlockExclusions, isExcluded } from "../lib/exclusionSet.js";
-import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
+import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js"; import { invitesStillAdmitting } from "../lib/meetupTripAccess.js";
 /**
  * Unified Request Inbox
  *
@@ -257,15 +257,15 @@ router.get("/me/requests/count", async (req, res) => {
     sc.from("friend_requests").select("id").eq("recipient_id", user.id).eq("status", "pending"),
     sc.from("circle_invites").select("id").eq("recipient_id", user.id).eq("status", "pending"),
     sc.from("trip_members").select("trip_id, created_at, role, status").eq("user_id", user.id).eq("role", "invited"),
-    sc.from("meetup_invites").select("id").eq("user_id", user.id).eq("status", "pending"),
+    sc.from("meetup_invites").select("meetup_id").eq("user_id", user.id).eq("status", "pending"),
   ]);
 
   if (frRowsErr || ciRowsErr || tiRowsErr || miRowsErr || !frRows || !ciRows || !tiRows || !miRows) {
     sendError(res,"degraded_unavailable","Could not count requests."); return;
   }
-  const visible = await visibleTripRequests(sc,user.id,tiRows.filter(isPendingTripInvite));
-  if (!visible) { sendError(res,"degraded_unavailable","Could not check trip invitations."); return; }
-  const count = frRows.length + ciRows.length + visible.received.length + miRows.length;
+  const [visible, meetupInvites] = await Promise.all([visibleTripRequests(sc,user.id,tiRows.filter(isPendingTripInvite)), invitesStillAdmitting(sc, miRows, user.id)]);
+  if (!visible || !meetupInvites) { sendError(res,"degraded_unavailable",visible ? "Could not check meetup invitations." : "Could not check trip invitations."); return; }
+  const count = frRows.length + ciRows.length + visible.received.length + meetupInvites.length;
   res.status(200).json({ count });
 });
 

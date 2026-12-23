@@ -25,6 +25,8 @@ import { closeFareCase, releaseDueHolds } from "../services/payments/trailFareAu
 import { createFakePaymentProvider } from "../services/payments/FakePaymentProvider.js";
 import { makeRulesDb } from "./helpers/fakeTrailRulesDb.js";
 import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
+import { noticeAudienceAllowed } from "../services/notifications/noticeAudience.js";
+import { makeClient } from "./highlightRouteHarness.js";
 
 const uid = (n: number) => `af000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ADMIN = uid(1), ANA = uid(2), BEN = uid(3), TRIP = uid(4), OLD = uid(5), NEW = uid(6), PAYMENT = uid(7), SESSION = uid(8);
@@ -80,6 +82,17 @@ describe("ending a trip while a Trail payment has no outcome", () => {
     assert.deepEqual(await ended(due(BEN)), { told: null, stored: [BEN], pushed: [HIS] }, "somebody else's payment is not the owner's to hear about");
     assert.deepEqual(await ended(due(ANA, BEN)), { told: "pending", stored: [ANA, BEN], pushed: [HIS] });
     assert.deepEqual(await ended(ok([])), { told: null, stored: [], pushed: [] });
+  });
+
+  it("a push sent again still reaches the payer whose place ended, and no other trip notice does", async () => {
+    const { db } = world({ trail_fare_pending_payers: () => due(BEN) });
+    await tellMemberLeft(db, TRIP, BEN);
+    const row = notices[0], people = (status: string) => makeClient({ profiles: [{ id: BEN, role: "user", account_status: "active" }], blocks: [], trips: [{ id: TRIP, owner_id: ANA }], trip_members: [{ trip_id: TRIP, user_id: BEN, role: "member", status }] }) as never;
+    // As the retry asks it: only what the stored notice says.
+    const allowed = (status: string, source_type = row.source_type) => noticeAudienceAllowed(people(status), { userId: row.user_id, actorId: null, category: row.category, sourceType: source_type, sourceId: row.source_id }, {});
+    assert.deepEqual([row.event_type, row.source_id, await allowed("left"), await allowed("accepted")], ["trip.payment_pending", TRIP, true, true]);
+    assert.deepEqual([await allowed("left", "trips"), await allowed("accepted", "trips")], [false, true], "an ordinary notice of the trip");
+    await settled();
   });
 
   it("says that it could not check when it could not", async () => {
