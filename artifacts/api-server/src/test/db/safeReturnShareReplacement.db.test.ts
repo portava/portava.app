@@ -3,6 +3,7 @@
  * (fixtures/safeReturnShareReplacementProposal.sql, on top of 0167), in a throwaway clone.
  * The control starts two shares on 0167 alone and must see both stand.
  */
+import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { Pool, types } from "pg";
@@ -16,12 +17,15 @@ import { readCurrentGrant, startShare } from "../../services/safeReturn/SafeRetu
 types.setTypeParser(1184, (v) => v);
 
 const LAYER = fixture("safeReturnShareReplacementProposal"), UNDO = fixture("safeReturnShareReplacementRollbackProposal");
+const RECEIPTS = fixture("safeReturnShareReceiptProposal"), DROP_RECEIPTS = fixture("safeReturnShareReceiptRollbackProposal");
+const COMMAND = "public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid)";
 const CATALOG = `SELECT jsonb_build_object(
   'functions',(SELECT jsonb_agg(jsonb_build_array(proname,md5(prosrc),prosecdef,proconfig,proacl::text)) FROM pg_proc WHERE oid=to_regprocedure('public.start_safe_return_share()')),
   'triggers',(SELECT jsonb_agg(pg_get_triggerdef(oid)||tgenabled::text ORDER BY tgname) FROM pg_trigger
      WHERE tgrelid='public.safe_return_live_shares'::regclass AND NOT tgisinternal)) v`;
 
 it("the rollback names the md5 of the proposed function", () => {
+  assert.ok(DROP_RECEIPTS.includes(`IS DISTINCT FROM '${md5(bodyOf(RECEIPTS, "safe_return_start_live_share"))}'`));
   assert.ok(UNDO.includes(`IS DISTINCT FROM '${md5(bodyOf(LAYER, "start_safe_return_share"))}'`));
 });
 
@@ -214,5 +218,96 @@ describe("PROPOSED: one live share per contact", { skip: !HAVE_DB }, () => {
     assert.equal(active(s), `${kept},${beside}`, "installing changes no stored share");
     const last = start(s);
     assert.equal(active(s), last);
+  });
+
+  // Exercise the combined receipt + replacement path last in this disposable clone.
+  const issue = (s: Seat, key: string, minutes = 30) =>
+    `SELECT outcome,(share).id::text id,(share).expires_at::text expiry FROM public.safe_return_start_live_share(
+      '${s.session}','${s.traveler}','${s.contact}',${minutes},${s.friend ? `'${s.friend}'` : "NULL"},'${key}')`;
+  type Result = { outcome: string; id: string | null; expiry: string | null };
+
+  it("installs the receipt command for service callers only and keeps the original replacement trigger", async () => {
+    const prior = await w.root.one(CATALOG);
+    await w.root.all(RECEIPTS);
+    assert.deepEqual(await w.root.one(CATALOG), prior);
+    for (const role of ["anon", "authenticated", "service_role"]) {
+      assert.equal(await w.root.one("SELECT has_function_privilege($1::name,$2::text,'EXECUTE')", [role, COMMAND]), role === "service_role");
+    }
+    exec("INSERT INTO public.feature_flags(flag,enabled) VALUES ('safe_return_enabled',true),('safe_return_live_share_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
+  });
+
+  it("two simultaneous attempts with the same request produce one grant and exactly one start receipt", async () => {
+    const s = open(), key = randomUUID(), sql = issue(s, key);
+    const { first, second } = await behind(sql, sql);
+    assert.equal(first[0].outcome, "ok");
+    assert.ok(first[0].id && first[0].expiry);
+    assert.deepEqual(second.r, [{ ...first[0], outcome: "replayed" }]);
+    assert.equal(rows(s), "1/1");
+    const db = await w.session();
+    assert.equal(await db.one(issue(s, key, 60)), "request_changed");
+    assert.equal(await db.one(issue({ ...s, contact: contact(s.session, s.friend) }, key)), "request_changed");
+    assert.equal(active(s), first[0].id);
+    assert.equal(rows(s), "1/1");
+  });
+
+  it("a new request through another contact for the same person replaces once and a late retry cannot undo it", async () => {
+    const s = open(), db = await w.session(), previous = issue(s, randomUUID());
+    const first = (await db.all<Result>(previous))[0]!;
+    assert.equal(first.outcome, "ok");
+    const next = issue({ ...s, contact: contact(s.session, s.friend) }, randomUUID());
+    const [second] = await db.all<Result>(next);
+    assert.equal(second!.outcome, "ok");
+    assert.notEqual(first.id, second!.id);
+    assert.equal(await db.one(previous), "ended");
+    assert.deepEqual(await db.all(next), [{ ...second, outcome: "replayed" }]);
+    assert.equal(active(s), second!.id);
+    assert.equal(state(first.id!), "stopped/true");
+    assert.equal(rows(s), "2/3");
+  });
+
+  it("an off-app retry cannot renew an expired grant or override revoked consent", async () => {
+    const s = open(false), db = await w.session(), sql = issue(s, randomUUID());
+    assert.equal(await db.one(sql), "ok");
+    assert.equal(await db.one(sql), "replayed");
+    exec(`UPDATE public.safe_return_contacts SET can_receive_live_location=false WHERE id='${s.contact}'`);
+    assert.equal(await db.one(sql), "not_permitted");
+    exec(`UPDATE public.safe_return_contacts SET can_receive_live_location=true WHERE id='${s.contact}';
+          UPDATE public.safe_return_live_shares SET started_at=now()-interval '31 minutes', expires_at=now()-interval '1 minute' WHERE session_id='${s.session}'`);
+    assert.equal(await db.one(sql), "ended");
+    assert.equal(rows(s), "1/1");
+  });
+
+  it("a missing receipt rolls back the replacement and the original share stays current", async () => {
+    const s = open(), db = await w.session(), first = issue(s, randomUUID()), next = issue(s, randomUUID());
+    assert.equal(await db.one(first), "ok");
+    const original = active(s);
+    exec(`CREATE FUNCTION public.rehearsal_skip_receipt() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END';
+      CREATE TRIGGER rehearsal_skip_receipt BEFORE INSERT ON public.safe_return_events
+      FOR EACH ROW WHEN (NEW.event_type='live_share_started') EXECUTE FUNCTION public.rehearsal_skip_receipt()`);
+    try {
+      await assert.rejects(db.all(next), /Missing start receipt/);
+    } finally {
+      exec("DROP TRIGGER rehearsal_skip_receipt ON public.safe_return_events; DROP FUNCTION public.rehearsal_skip_receipt()");
+    }
+    assert.equal(active(s), original);
+    assert.equal(rows(s), "1/1");
+    assert.equal(await db.one(first), "replayed");
+    assert.equal(await db.one(next), "ok");
+    assert.equal(rows(s), "2/3");
+  });
+
+  it("rollback preserves receipts, and a legacy replacement survives reinstallation and a delayed retry", async () => {
+    const s = open(), db = await w.session(), sql = issue(s, randomUUID());
+    assert.equal(await db.one(sql), "ok");
+    await w.root.all(DROP_RECEIPTS);
+    assert.equal(rows(s), "1/1");
+    const legacy = start(s);
+    await w.root.all(RECEIPTS);
+    assert.equal(await db.one(sql), "ended");
+    assert.equal(active(s), legacy);
+    assert.equal(rows(s), "2/2");
+    await w.root.all(DROP_RECEIPTS);
+    await w.root.all(UNDO);
+    await refused(RECEIPTS, /Install Safe Return replacement first/);
   });
 });

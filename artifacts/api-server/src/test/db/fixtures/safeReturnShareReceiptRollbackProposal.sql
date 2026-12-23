@@ -1,0 +1,14 @@
+-- Drain receipt callers before rollback. Keep the existing events and grant states.
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+DO $guard$
+BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid)'))
+     IS DISTINCT FROM 'debc8f56f7afe5f8feae127171f69b8c' THEN
+    RAISE EXCEPTION 'Safe Return receipt command is not the proposed body';
+  END IF;
+END
+$guard$;
+DROP FUNCTION public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid);
+DROP INDEX public.sre_live_share_start_request;
+COMMIT;
