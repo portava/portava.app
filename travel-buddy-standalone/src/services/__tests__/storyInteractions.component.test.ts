@@ -205,11 +205,26 @@ describe('sendStoryReply', () => {
 
   it('a chat that cannot be opened is reported, not "sent"', async () => {
     responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } });
-    mockOpen.mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', message: 'This person is not accepting messages' });
+    mockOpen.mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', refused: true, message: 'Cannot message this user' });
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
-    expect(r).toEqual({ ok: false, message: 'This person is not accepting messages' });
+    // The app's own words, the same for every "no": they do not say that somebody was blocked.
+    expect(r).toEqual({ ok: false, message: "You can't send direct messages to this person, so nothing was sent." });
     expect(mockSend).not.toHaveBeenCalled();
   });
+
+  it('an author who takes a message request first: the way is named, not the API path', async () => {
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } });
+    mockOpen.mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', refused: true, message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+    const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
+    expect(r).toEqual({ ok: false, message: 'This person takes a message request before a chat, so nothing was sent. You can send one from their profile.' });
+  });
+
+  it.each([['the connection failed', { errorKind: 'network_unreachable' }], ['the database failed', { errorKind: 'db_error', message: 'relation "x" does not exist' }]])(
+    'CONTROL: another try is offered when %s', async (_name, failure) => {
+      responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } });
+      mockOpen.mockResolvedValue({ ok: false, data: null, ...failure });
+      expect(await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' })).toEqual({ ok: false, message: 'Could not open a chat with this person. Please try again.' });
+    });
 
   it('an empty reply is refused locally', async () => {
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: '   ' });

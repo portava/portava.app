@@ -116,6 +116,7 @@ it('a refused repetition does not turn the first, unknown try into a failure', a
 
 it.each([
   ['with the reason of the server', answer(403, { error: 'forbidden', message: 'You cannot share this object' }), ['Could not send', 'You cannot share this object']],
+  ['while messaging is switched off, which another try does not change', answer(404, { error: 'feature_disabled', message: 'Messaging is temporarily disabled' }), ['Could not send', 'Messaging is temporarily disabled']],
   ['that was made before anything was written', answer(503, { error: 'degraded_unavailable' }), ['Could not send', 'Something went wrong. Please try again.']],
 ])('CONTROL: a definite refusal %s is one', async (_name, result, words) => {
   answers = [result];

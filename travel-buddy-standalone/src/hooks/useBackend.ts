@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useState, useCallback } from 'reac
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { getSessionUserId, onAuthChange } from '../services/auth.ts';
 import type { OwnedApiContext } from '../services/ownedApiRequest.ts'; import { onInvitationAnswered } from '../services/tripInvitationResponse.ts';
-import { onTripSaved, listMyTrips, getTrip, type TripRow, getPendingTripInvites, type TripInvite } from '../services/trips.ts';
+import { onTripSaved, listMyTrips, getTrip, type TripRecheck, type TripRow, getPendingTripInvites, type TripInvite } from '../services/trips.ts';
 
 export function useSession() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -30,20 +30,26 @@ export function useSession() {
 function useTripRead<T>(
   enabled: boolean,
   tripId: string | undefined,
-  read: (context: OwnedApiContext) => Promise<T>,
+  read: (context: OwnedApiContext, recheck?: TripRecheck) => Promise<T>,
 ) {
   const viewer = usePrivateSurfaceKey();
   const scope = useMemo(() => ({
     owner: enabled ? captureMessagingOwnerRequest() : null, focused: false, sequence: 0,
   }), [viewer, enabled, tripId]);
-  const [saved, setSaved] = useState<{ scope: typeof scope; revision?: number; data?: T; error?: string }>();
+  const [saved, setSaved] = useState<{ scope: typeof scope; revision?: number; refreshDelayed?: boolean; data?: T; error?: string }>();
   const refresh = useCallback(async (background: boolean) => {
     if (!enabled || !scope.focused || !scope.owner?.isCurrent()) return;
     const ticket = ++scope.sequence;
     const current = () => scope.focused && scope.sequence === ticket && !!scope.owner?.isCurrent();
     if (!background) setSaved(undefined);
     try {
-      const data = await read({ owner: scope.owner, isCurrent: current });
+      const context = { owner: scope.owner, isCurrent: current };
+      const data = background && tripId ? await read(context, {
+        current,
+        delayed: () => {
+          if (current()) setSaved(last => last?.scope === scope ? { ...last, refreshDelayed: true } : last);
+        },
+      }) : await read(context);
       if (current()) setSaved({ scope, data, revision: ticket });
     } catch {
       if (current()) setSaved({ scope, error: 'Could not load trip information.' });
@@ -82,6 +88,7 @@ function useTripRead<T>(
   }, [visible, scope, refresh]);
   return {
     accessRevision: visible?.revision,
+    refreshDelayed: visible?.refreshDelayed === true,
     data: visible?.data,
     loading: authorized && !visible,
     error: enabled && !authorized ? 'Reopen your trip after signing in.' : visible?.error ?? null,
@@ -98,9 +105,9 @@ export function useMyTrips({ enabled = true }: { enabled?: boolean } = {}) {
 }
 
 export function useTrip(id: string | undefined) {
-  const read = useCallback(async () => {
+  const read = useCallback(async (_context: OwnedApiContext, recheck?: TripRecheck) => {
     if (!id) return null;
-    const row = await getTrip(id);
+    const row = recheck ? await getTrip(id, recheck) : await getTrip(id);
     if (row && row.id !== id) throw new Error('Trip response did not match the request.');
     return row;
   }, [id]);

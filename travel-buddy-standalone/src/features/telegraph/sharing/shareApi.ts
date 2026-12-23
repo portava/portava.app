@@ -15,7 +15,7 @@ import { stampPlaceLiveInformation } from './placeLiveInformation.ts';
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from '../../../services/ownedApiRequest.ts';
-import type { TelegraphAction, TelegraphObjectType as ContextObjectType } from '../sharedContext/types.ts'; import { shareProjectionHeaders } from '../negotiation/clientCapabilities.ts'; // census-telegraph T431
+import { isFinalRefusal } from '../../../services/finalRefusal.ts'; import type { TelegraphAction, TelegraphObjectType as ContextObjectType } from '../sharedContext/types.ts'; import { shareProjectionHeaders } from '../negotiation/clientCapabilities.ts'; // census-telegraph T431
 
 type TelegraphObjectType = ContextObjectType | 'MEDIA';
 
@@ -84,7 +84,7 @@ async function post<T>(path: string, body: object, owner: MessagingOwnerRequest,
       const parsed = await res.json().catch(() => ({}) as any);
       if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };
       const denied = res.status === 401 || res.status === 403;
-      return { ok: false, error: denied && path.endsWith('/share-projections') ? 'forbidden' : String(parsed?.error ?? res.status), ...(res.status === 403 && typeof parsed?.message === 'string' ? { message: parsed.message } : {}), ...(mayHaveRun(res.status, parsed?.error) ? lost : {}) };
+      return { ok: false, error: denied && path.endsWith('/share-projections') ? 'forbidden' : String(parsed?.error ?? res.status), ...(isFinalRefusal(res.status, parsed) && typeof parsed.message === 'string' ? { message: parsed.message } : {}), ...(mayHaveRun(res.status, parsed?.error) ? lost : {}) };
     }
     const data = (await res.json()) as T;
     if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };

@@ -34,6 +34,7 @@ import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { getMyThreads, openDirectThread } from '../services/messaging.ts';
 import type { ThreadSummary } from '../services/messaging.ts';
 import { sendSharedCard } from '../features/telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { encryptedShareText } from '../features/telegraph/sharing/encryptedShareText.ts'; import { chatShareRef } from '../features/telegraph/sharing/shareApi.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
+import { chatNotOpened } from '../features/telegraph/sharing/chatNotOpened.ts'; import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
 import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -214,6 +215,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   function findPeople(text: string) {
     if (!text.trim()) return;
     setSearchingUsers(true);
+    setUserSearchFailed(false);
     scheduler.schedule(async (request) => {
       const isCurrentRequest = () => isCurrent() && request.isCurrent();
       if (!isCurrentRequest()) return;
@@ -244,8 +246,8 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   }
 
   /** An encrypted chat gets the place as an encrypted link: the server refuses a card there, and would have read it by then. */
-  const forChat = (threadId: string, payload: DiscoverySharePayload & { caption?: string }) => ({
-    encrypted: threads.find((thread) => thread.id === threadId)?.isE2ee,
+  const forChat = (encrypted: boolean | undefined, payload: DiscoverySharePayload & { caption?: string }) => ({
+    encrypted,
     encryptedText: () => encryptedShareText(chatShareRef(payload), payload.title, payload.caption),
   });
 
@@ -257,11 +259,11 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     try {
       const threadRes = await openDirectThread(user.id);
       if (!isCurrentAction()) {
-        if (opening.stillHere() && !isCurrentDiscoveryScope(context.scope)) Alert.alert('Could not send', 'Nothing was sent. Please try again.');
+        if (opening.stillHere()) Alert.alert('Could not send', 'Nothing was sent. Please try again.');
         return;
       }
       if (!threadRes.ok || !threadRes.data) {
-        Alert.alert('Could not send', 'Could not open a chat with this user. Please try again.');
+        Alert.alert('Could not send', chatNotOpened(threadRes));
         return;
       }
       const threadId = threadRes.data.threadId;
@@ -276,7 +278,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         priceLevel: item.priceLevel,
         caption: caption.trim() || undefined,
       };
-      const sent = await sendSharedCard(threadId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(threadId, payload));
+      const sent = await sendSharedCard(threadId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(undefined, payload)); // the list may be from before this chat was encrypted
       const here = opening.stillHere();
       if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
       if (sent.state !== 'sent') tellNotSent(sent, threadId); // also after the sheet was closed
@@ -307,7 +309,8 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   const isSearchActive = threadSearch.trim().length > 0;
 
   async function handleSend() {
-    if (!selectedId || !item || !isCurrentAction() || sendingRef.current || !threads.some(thread => thread.id === selectedId)) return;
+    const thread = threads.find(({ id }) => id === selectedId);
+    if (!selectedId || !item || !isCurrentAction() || sendingRef.current || !thread) return;
     sendingRef.current = true;
     setSending(true);
     const endSend = opening.beginSend();
@@ -323,7 +326,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         priceLevel: item.priceLevel,
         caption: caption.trim() || undefined,
       };
-      const sent = await sendSharedCard(selectedId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(selectedId, payload));
+      const sent = await sendSharedCard(selectedId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(listedEncryption(thread), payload));
       const here = opening.stillHere();
       if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
       if (sent.state !== 'sent') tellNotSent(sent, selectedId); // also after the sheet was closed

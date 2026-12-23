@@ -265,7 +265,7 @@ import {
   E2EE_WELCOME_SUBTYPE,
   type CryptoPort,
 } from '../lib/e2ee/threadCrypto.ts';
-import { realCryptoPort } from '../lib/e2ee/realPort.ts'; import { parseRetryAfterSeconds } from '../features/telegraph/lifecycle/readState.ts';
+import { realCryptoPort } from '../lib/e2ee/realPort.ts'; import { isFinalRefusal } from './finalRefusal.ts'; import { parseRetryAfterSeconds } from '../features/telegraph/lifecycle/readState.ts';
 
 export interface MsgResult<T> {
   ok: boolean;
@@ -291,7 +291,7 @@ function mapApiError<T>(status: number, body: any, retryAfter?: string | null): 
     data: null,
     errorKind: known.includes(code) ? code : 'db_error',
     retryable: status >= 500 || status === 429,
-    message: body?.message ?? `API ${status}`, ...(body?.message && (status === 403 || code as string === 'feature_disabled') ? { refused: true as const } : {}), ...(typeof body?.reason === 'string' ? { reason: body.reason } : {}), ...(code === 'rate_limited' ? { retryAfterSeconds: parseRetryAfterSeconds(retryAfter) } : {}),
+    message: body?.message ?? `API ${status}`, ...(isFinalRefusal(status, body) ? { refused: true as const } : {}), ...(typeof body?.reason === 'string' ? { reason: body.reason } : {}), ...(code === 'rate_limited' ? { retryAfterSeconds: parseRetryAfterSeconds(retryAfter) } : {}),
   };
 }
 

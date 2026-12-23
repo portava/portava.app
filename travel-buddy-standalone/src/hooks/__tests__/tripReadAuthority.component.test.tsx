@@ -192,6 +192,60 @@ describe('continuous foreground membership', () => {
   afterEach(() => { jest.useRealTimers(); });
   const minute = () => act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
 
+  it.each([0, 502, 503, 504])('keeps the mounted detail for one transient background failure (%i)', async status => {
+    const view = await renderHook(() => useTrip('one'));
+    const prior = view.result.current;
+    mockRead.mockResolvedValueOnce({ status, data: null, error: { message: 'unavailable' } });
+    await minute();
+    expect(view.result.current.data).toBe(prior.data);
+    expect(view.result.current.accessRevision).toBe(prior.accessRevision);
+    expect(view.result.current.refreshDelayed).toBe(true);
+    await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+    expect(mockRead).toHaveBeenCalledTimes(3);
+    expect(view.result.current.data?.id).toBe('one');
+    expect(view.result.current.refreshDelayed).toBe(false);
+    expect(view.result.current.accessRevision).not.toBe(prior.accessRevision);
+  });
+
+  it.each([401, 403, 404])('drops refused background data immediately on %i', async status => {
+    const view = await renderHook(() => useTrip('one'));
+    mockRead.mockResolvedValueOnce({ status, data: null, error: { message: 'refused' } });
+    await minute();
+    expect(view.result.current.data).toBeNull();
+    await minute();
+    expect(mockRead).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a coded refusal wrapped in a gateway error', async () => {
+    const view = await renderHook(() => useTrip('one'));
+    mockRead.mockResolvedValueOnce({ status: 503, data: null, error: { code: '42501' } });
+    await minute();
+    expect(view.result.current.data).toBeNull();
+    expect(view.result.current.refreshDelayed).toBe(false);
+  });
+
+  it('never extends the original recheck deadline when the retry hangs', async () => {
+    const view = await renderHook(() => useTrip('one'));
+    const hanging = deferred();
+    mockRead.mockResolvedValueOnce({ status: 0, data: null, error: { message: 'offline' } }).mockReturnValueOnce(hanging.promise);
+    await minute();
+    expect(view.result.current.refreshDelayed).toBe(true);
+    await act(async () => { await jest.advanceTimersByTimeAsync(15_001); });
+    expect(view.result.current.data).toBeNull();
+    await act(async () => { hanging.finish(reply(row('one', 'Expired'))); });
+    expect(view.result.current.data).toBeNull();
+  });
+
+  it('drops the open plan when a retry confirms removal', async () => {
+    const view = await renderHook(() => useTrip('one'));
+    mockRead.mockResolvedValueOnce({ status: 503, data: null, error: {} }).mockResolvedValueOnce(reply(null));
+    await minute();
+    expect(view.result.current.refreshDelayed).toBe(true);
+    await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+    expect(view.result.current.data).toBeNull();
+    expect(view.result.current.refreshDelayed).toBe(false);
+  });
+
   it('retires a removed trip in detail and list without navigation and stops polling empty views', async () => {
     const view = await renderHook(() => ({ detail: useTrip('one'), list: useMyTrips() }));
     expect(view.result.current.detail.data?.id).toBe('one');

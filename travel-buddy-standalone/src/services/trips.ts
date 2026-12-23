@@ -220,10 +220,21 @@ async function tripsFromResponse(res: Pick<Response, 'ok' | 'status' | 'json'>):
  * been deleted", so its own "Couldn't load this trip / Try again" branch was
  * unreachable. `.maybeSingle()` keeps "no row" out of `error`.
  */
-export async function getTrip(id: string): Promise<TripRow | null> {
+export type TripRecheck = { current: () => boolean; delayed: () => void };
+export async function getTrip(id: string, recheck?: TripRecheck): Promise<TripRow | null> {
   return withServiceRequest<TripRow | null>(async (request) => {
     if (!isSupabaseConfigured) return null;
-    const { data, error } = await request.wait(() => supabase.from('trips').select(TRIP_ROW_COLUMNS).eq('id', id).maybeSingle());
+    const load = () => request.wait(() => supabase.from('trips').select(TRIP_ROW_COLUMNS).eq('id', id).maybeSingle());
+    let answer = await load();
+    // Retry only a transient background read within the original request deadline.
+    if (answer.error && recheck?.current() && [0, 502, 503, 504].includes(answer.status)
+      && !answer.error.code) {
+      recheck.delayed();
+      await request.wait(() => new Promise<void>(resolve => setTimeout(resolve, 2_000)));
+      if (!recheck.current() || request.signal.aborted) throw new TripsReadUnavailableError('This trip', null);
+      answer = await load();
+    }
+    const { data, error } = answer;
     if (error) throw new TripsReadUnavailableError('This trip', null);
     if (!data) return null;
     return mapTrip(data);

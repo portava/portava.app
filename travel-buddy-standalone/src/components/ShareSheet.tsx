@@ -64,6 +64,7 @@ import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInpu
 import { createInputRequestScheduler } from '../platform/input-assistance/services/inputRequestScheduler.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
 import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
+import { chatNotOpened } from '../features/telegraph/sharing/chatNotOpened.ts'; import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
 import { PostSaveDestinationPanel } from './PostSaveDestinationPanel.tsx';
 
 export type ShareTarget = 'external' | 'copy_link' | 'dm' | 'group_chat' | 'trip_crew' | 'circle';
@@ -272,6 +273,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     const query = text.trim().replace(/^@/, '').trim();
     if (!query) return;
     setSearchingUsers(true);
+    setUserSearchFailed(false);
     scheduler.schedule(async (request) => {
       const isCurrentRequest = () => isCurrentPicker() && request.isCurrent();
       if (!isCurrentRequest()) return;
@@ -301,11 +303,9 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     setSelectedId(thread.id);
   }
 
-  /** True, and told, when Discovery changed before anything went out. The sheet is still open with its choice. */
-  function stoppedBeforeSending(): boolean {
-    if (!opening.stillHere() || isCurrentDiscoveryScope(context.scope)) return false;
-    Alert.alert('Could not send', 'Nothing was sent. Please try again.');
-    return true;
+  /** Search and Back are locked during a send, so while the sheet is open nothing the person did explains the stop: a mute elsewhere, or a sign-in that could not be renewed. */
+  function stoppedBeforeSending() {
+    if (opening.stillHere()) Alert.alert('Could not send', 'Nothing was sent. Please try again.');
   }
 
   async function sendToChat(threadId: string, knownEncryption: boolean | undefined, source: ReturnType<typeof prepareShare>): Promise<SharedCardSend> {
@@ -341,11 +341,11 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       const threadRes = await openDirectThread(user.id);
       if (!isCurrentAction() || !source.current()) { stoppedBeforeSending(); return; }
       if (!threadRes.ok || !threadRes.data) {
-        Alert.alert('Could not send', 'Could not open a chat with this user. Please try again.');
+        Alert.alert('Could not send', chatNotOpened(threadRes));
         return;
       }
       const threadId = threadRes.data.threadId;
-      const msgRes = await sendToChat(threadId, threads.find(t => t.id === threadId)?.isE2ee, source);
+      const msgRes = await sendToChat(threadId, undefined, source); // the list may be from before this chat was encrypted
       const here = opening.stillHere();
       if (here && msgRes.state === 'sent') {
         onShareSuccess?.('dm');
@@ -445,7 +445,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     const endSend = opening.beginSend();
     try {
       const source = prepareShare();
-      const res = await sendToChat(selectedId, thread.isE2ee, source);
+      const res = await sendToChat(selectedId, listedEncryption(thread), source);
       const here = opening.stillHere();
       if (here && res.state === 'sent') {
         onShareSuccess?.(targetForThread(thread.threadType));

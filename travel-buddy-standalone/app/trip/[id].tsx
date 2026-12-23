@@ -96,7 +96,7 @@ function TripDetailScreen() {
   const live = configured && isAuthed;
   // §17.2's mode as the Today card last read it; §17.3's entry mounts under it when not NORMAL.
   const [attentionMode, setAttentionMode] = useState<string | null>(null); const [canonicalTripPlace, setCanonicalTripPlace] = useState<CanonicalPlace | null>(null);
-  const { data: realTrip, accessRevision, loading, error: tripError, reload: reloadTrip } = useTrip(live ? id : undefined); const { todayDate, windowEnded, displayStatus } = useTripClock(realTrip);
+  const { data: realTrip, accessRevision, refreshDelayed, loading, error: tripError, reload: reloadTrip } = useTrip(live ? id : undefined); const { todayDate, windowEnded, displayStatus } = useTripClock(realTrip);
   const cardReads = React.useMemo(() => live && userId ? {
     feasibility: shareCardRead(fetchTripFeasibility),
     decisions: shareCardRead(fetchTripDecisions),
@@ -480,7 +480,7 @@ function TripDetailScreen() {
           <RefreshControl refreshing={pageRefreshing} onRefresh={handlePageRefresh} />
         }
       >
-        {/* Back nav + action bar — scrolls with page content */}
+        {refreshDelayed ? <Text accessibilityRole="alert" style={{ ...t.bodyStrong, color: color.ink }}>Could not refresh this trip. Retrying…</Text> : null}
         <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
           <Pressable style={styles.backBtn} onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
             <ChevronLeft size={22} color={color.signal} />
