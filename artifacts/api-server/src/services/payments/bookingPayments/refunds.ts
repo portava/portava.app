@@ -40,6 +40,7 @@
  */
 import type { CancelReason, RefundReason, UnavailableReason } from "../PaymentProvider.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
+import { transfersOf } from "./confirmedTransfers.js";
 import { agreedFee, refundFeeInAllMinor, refundFeeMinor } from "./lossShare.js";
 import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, RefundCasKey, RefundRecord } from "./model.js";
 import { endBookingAttempts, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
@@ -366,6 +367,20 @@ const inFlight = (row: RefundRecord, now: Date): boolean =>
 /** Finance decided that this failed refund is not asked for again (4393). */
 const GIVEN_UP = refusal(409, "refund_given_up", "Finance decided that this refund is not asked for again. Nothing was refunded. A new decision needs a new request.");
 const IN_PROGRESS = refusal(409, "refund_in_progress", "A refund for this booking is already being processed. Nothing else was refunded.");
+/** It was made after all, and Finance found that the traveller has the money by bank transfer as well. Then it failed again. */
+const hadTwice = (minor: number): SliceOutcome =>
+  refusal(409, "refund_had_twice", "The traveller already has money of this refund by bank transfer. Nothing was sent again. Finance closes the refund with that amount, and opens it again if the money came back.", { hadMinor: minor });
+
+/** The refunds of a payment, with what the traveller has of them by a transfer already. Read together before anything is sent. */
+async function refundsOf(deps: PaymentSliceDeps, payment: Pick<BookingPaymentRecord, "id" | "bookingId">): ReturnType<PaymentSliceDeps["store"]["listRefundsForPayment"]> {
+  const rows = await deps.store.listRefundsForPayment(payment.id);
+  if (!rows.ok || !rows.value.some((r) => r.state === "succeeded" || (ended(r) && !r.notRepeatedBy))) return rows;
+  const had = await transfersOf(deps, payment.bookingId);
+  if (!had.ok) return had;
+  const of = new Map(had.value.filter((t) => t.twice).map((t) => [t.refundId, t.amountMinor]));
+  return of.size === 0 ? rows : { ...rows, value: rows.value.map((r) => (of.has(r.id) ? { ...r, hadTwiceMinor: of.get(r.id)! } : r)) };
+}
+
 /** For a worker: a person decides first. */
 const UNDECIDED = refusal(409, "refund_failed_before", "A refund of this charge failed at the payment provider. Somebody decides first whether it is asked for again. Nothing was refunded.");
 
@@ -515,7 +530,7 @@ async function refundCharge(deps: PaymentSliceDeps, req: RefundRequest, { bookin
   if (!decision.ok) return refusal(decision.httpStatus, decision.error, decision.message);
   if (!captured.intentRef) return READ_FAILED;
 
-  const prior = await deps.store.listRefundsForPayment(captured.id);
+  const prior = await refundsOf(deps, captured);
   if (!prior.ok) return READ_FAILED;
   // One FULL refund per trigger per payment: a retried request is the same refund, not a second one.
   // A support refund is keyed by the caller's request key when there is one, also when it is all that is left: a
@@ -523,6 +538,7 @@ async function refundCharge(deps: PaymentSliceDeps, req: RefundRequest, { bookin
   const full = terms.amount === "full", seq = full ? "full" : req.requestKey ? `req:${req.requestKey}` : String(prior.value.length + 1);
   const base = asked?.original.idempotencyKey ?? `rab-refund:${captured.id}:${req.trigger}:${seq}`;
   const { key: idempotencyKey, row: existing, failed } = currentAttempt(prior.value, base, captured);
+  if (failed?.hadTwiceMinor) return hadTwice(failed.hadTwiceMinor);
   if (existing) {
     // Recorded under this key after the lookup above, or a full refund whose amount the provider has not stated yet.
     const original = prior.value.find((x) => x.idempotencyKey === base) ?? existing;
@@ -681,7 +697,7 @@ async function dispatch(deps: PaymentSliceDeps, bookingId: string, recorded: Ref
       if (!a.ok) return close(unread);
       approved = a.value;
     }
-    const rows = await deps.store.listRefundsForPayment(payment.id);
+    const rows = await refundsOf(deps, payment);
     if (!rows.ok) return close(unread);
     const waits = worker && undecidedFailures(payment, rows.value).length > 0, { remaining, left } = leftToRefund(payment, rows.value.filter((x) => x.id !== row.id));
     const checked = !first ? await priorPayoutRefusal(deps, payment, row, true) : waits ? UNDECIDED : await recheck(deps, payment, row, rows.value, approved);
@@ -819,9 +835,10 @@ function fullAmount(failed: RefundRecord | undefined, left: number, remaining: n
  */
 export async function repeatRefund(deps: PaymentSliceDeps, payment: BookingPaymentRecord, row: RefundRecord): Promise<SliceOutcome> {
   const { request } = attemptOf(row.idempotencyKey), reviewed = request === `rab-refund:${payment.id}:support_decision:req:${reviewKey(payment.bookingId)}` || row.reason === "price_reduced";
-  const rows = await deps.store.listRefundsForPayment(payment.id);
+  const rows = await refundsOf(deps, payment);
   if (!rows.ok) return READ_FAILED;
   const { key, row: current, failed } = currentAttempt(rows.value, request, payment);
+  if (failed?.hadTwiceMinor) return hadTwice(failed.hadTwiceMinor);
   if (current && givenUp(current)) return GIVEN_UP;
   if (current && attemptOf(current.idempotencyKey).n === 1) return refusal(409, "refund_not_failed", "This refund has not failed at the payment provider. Nothing was refunded.", { state: current.state });
   if (current?.refundRef) return receipt(deps, payment, current, reviewed);

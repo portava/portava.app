@@ -10,7 +10,7 @@
  * it no booking has changes, and everything that asks here behaves as it did before.
  */
 import { disputeHolds, planCancellation, planPriceChanges, readInstructions, type Checked, supplementsOf, walkPrices, waitsByItself, priceRefundKey, type AdjustmentInstruction, type AdjustmentPart, type ChangeInput, type DeliveredPay, type DeliveryDecision, type Held, type HeldReason, type Outstanding, type SupplementLink } from "./changeAccounting.js";
-import { confirmedMinor, transfersOf, type ConfirmedTransfer } from "./confirmedTransfers.js";
+import { confirmedMinor, hadTwiceMinor, transfersOf, type ConfirmedTransfer } from "./confirmedTransfers.js";
 import type { PaymentSliceDeps } from "./deps.js";
 import { duplicateStanding } from "./duplicateDecisions.js";
 import type { BookingPaymentRecord, Read, RefundRecord, Write } from "./model.js";
@@ -148,7 +148,7 @@ const lostOn = (c: Pick<BookingPaymentRecord, "id">, view: ChangeView): number =
 /** Everything the charge took is with the traveller, by whatever refund, by a lost dispute or outside the provider, and no refund of it is open. */
 const allGone = (c: BookingPaymentRecord, view: ChangeView): boolean => {
   const own = refundsOf(view, c.id);
-  return c.amountRefundedMinor + lostOn(c, view) + paidOutsideMinor(own) >= c.amountCapturedMinor && refundHold(c, own) === null;
+  return c.amountRefundedMinor + lostOn(c, view) + paidOutsideMinor(own) + hadTwiceMinor(view.transfers, own) >= c.amountCapturedMinor && refundHold(c, own) === null;
 };
 
 /** Nothing of this charge goes back any more: all of it is gone, or Finance closed the refund of everything. */
@@ -293,7 +293,7 @@ export async function bookingMoney(deps: Pick<PaymentSliceDeps, "tax">, view: Ch
     // A bank transfer counts as a refund once Finance has confirmed it, and as one that is on its way before that.
     const outside = paidOutsideMinor(own), confirmed = Math.min(outside, confirmedMinor(view.transfers, { paymentId: c.id }));
     capturedMinor += c.amountCapturedMinor; refundedMinor += gone - onItsWay + lostOn(c, view) + confirmed; refundOnItsWayMinor += onItsWay + outside - confirmed;
-    const left = Math.max(0, c.amountCapturedMinor - outside - lostOn(c, view) - gone);
+    const left = Math.max(0, c.amountCapturedMinor - outside - hadTwiceMinor(view.transfers, own) - lostOn(c, view) - gone);
     if (cancelled.value) refundOwedMinor += cancelled.value.disputed.includes(c.id) || chargeClosed(c, view) ? 0 : left;
     else {
       // Every refund that failed and that nobody closed is owed, one of support as well as one for a lower price.

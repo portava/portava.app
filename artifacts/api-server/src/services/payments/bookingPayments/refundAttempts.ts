@@ -137,9 +137,10 @@ export const paidOutsideMinor = (refunds: readonly RefundRecord[]): number => re
 
 /**
  * How much of a charge no refund sends because of such entries. An entry whose refund was made after all counts here as well:
- * the traveller may have that money twice, until Finance has looked (rab_settle_made_refund). 4393's guard holds the same back.
+ * the traveller may have that money twice, until Finance has looked (rab_settle_made_refund). So does what Finance found then: it is
+ * given back already, and only what is missing beside it is sent. The database's guard holds the same back.
  */
-export const heldForOutsideMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (r.paidOutsideMinor ?? 0), 0);
+export const heldForOutsideMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (r.paidOutsideMinor ?? 0) + (r.hadTwiceMinor ?? 0), 0);
 
 /** Finance gave a refund of everything up. Nobody asks for everything on this charge again; support can still decide an amount. */
 export const fullRefundGivenUp = (refunds: readonly RefundRecord[]): boolean => refunds.some((r) => !!r.notRepeatedBy && attemptOf(r.idempotencyKey).request.endsWith(":full"));

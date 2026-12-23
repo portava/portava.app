@@ -16,10 +16,14 @@
  * it is Finance's again.
  *
  * And the provider can report after all that the refund was made. Then that refund counts, the transfer does not, and the traveller
- * may have the money twice. The report lists it (closed_refund_made) until Finance has looked: settleMadeRefund.
+ * may have the money twice. The report lists it (closed_refund_made) until Finance has looked: settleMadeRefund. What they have twice
+ * counts as given back already, so a later refund sends only what is missing (owner, 2026-12-23). When the bank turns
+ * that refund down once more, the traveller has the money by the transfer: it is not sent again, and the report lists it
+ * (failed_refund_had_twice) until Finance has closed the refund with that transfer.
  */
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
-import { readOk, type Read } from "./model.js";
+import { readOk, type Read, type RefundRecord } from "./model.js";
+import { ended } from "./refundAttempts.js";
 import { admitOperator, financeRead, isFinanceOperator } from "./refundReconciliation.js";
 
 /** A confirmation that stands. */
@@ -28,6 +32,8 @@ export interface ConfirmedTransfer {
   /** The failed refund whose money this was. */
   readonly refundId: string;
   readonly amountMinor: number;
+  /** No confirmation: the refund was made after all, and the traveller has this much of it by a transfer as well (rab_had_twice). */
+  readonly twice?: boolean;
 }
 
 export interface ConfirmedTransfers {
@@ -43,7 +49,11 @@ export const transfersOf = (deps: Pick<PaymentSliceDeps, "transfers">, bookingId
 
 /** How much of this payment, or by this refund of it, came back so. */
 export const confirmedMinor = (transfers: readonly ConfirmedTransfer[], of: { readonly paymentId: string } | { readonly refundId: string }): number =>
-  transfers.reduce((n, t) => n + (("paymentId" in of ? t.paymentId === of.paymentId : t.refundId === of.refundId) ? t.amountMinor : 0), 0);
+  transfers.reduce((n, t) => n + (!t.twice && ("paymentId" in of ? t.paymentId === of.paymentId : t.refundId === of.refundId) ? t.amountMinor : 0), 0);
+
+/** How much of these refunds, which were made, the traveller has by a transfer as well. For the question whether all of a payment is back. */
+export const hadTwiceMinor = (transfers: readonly ConfirmedTransfer[], refunds: readonly RefundRecord[]): number =>
+  transfers.reduce((n, t) => n + (t.twice && refunds.some((r) => r.id === t.refundId && !ended(r)) ? t.amountMinor : 0), 0);
 
 export interface TransferFinance {
   isOperator(userId: string): Promise<Read<boolean>>;

@@ -48,6 +48,37 @@ function parts(f: () => FinanceWorld) {
   return { shape, run, same };
 }
 
+describe("taking it back beside a bank transfer that was entered by mistake", { skip: !HAVE_DB }, () => {
+  const NAME = "rabDuplicateDecisionsProposal";
+  let f: FinanceWorld;
+  const { run } = parts(() => f);
+  before(async () => { f = await financeProposalWorld([text(NAME)]); });
+  after(async () => { await f?.close(); });
+  afterEach(() => f.checked());
+
+  it("11.00 go back by hand, and 4393 still counts the entry, so a later refund of the rest stops at 22.00. Installed again, Finance opens the refund, and all of it goes back", async () => {
+    const { duplicates: _, transfers: __, ...older } = f.deps, on = (yes: boolean) => f.w.one(`SELECT public.rab_${yes ? "enable" : "disable"}_payouts('database owner','Taking the file back')`);
+    const b = await f.completed(await f.paid("entered_by_mistake"));
+    await f.refunded(b, b.payment, 1100);
+    const r = await f.w.one<{ id: string; ref: string; intent: string }>("SELECT jsonb_build_object('id',r.id,'ref',r.refund_ref,'intent',p.intent_ref) FROM public.rent_buddy_payment_refunds r JOIN public.rent_buddy_booking_payments p ON p.id=r.booking_payment_id WHERE p.id=$1", [b.payment]);
+    f.sim.control.settleRefund(r.ref, "failed");
+    await f.deliver();
+    assert.equal((await f.w.one<Record<string, unknown>>("SELECT public.rab_close_failed_refund($1,$2,1100,1100,$3)", [f.fin, r.id, WHY]))["refused"], undefined);
+    await on(false);
+    assert.equal(await run(undo(NAME)), "allowed");
+    f.sim.control.refundByHand(r.intent, 1100);
+    await f.deliver(older);
+    // A refund that is asked for in the second of one by hand could be the same one: the provider's side refuses it.
+    await new Promise((next) => setTimeout(next, 1100));
+    const most = await f.refund(b, b.payment, 3300, older);
+    assert.deepEqual([most.httpStatus, most.body["leftMinor"]], [409, 2200], JSON.stringify(most.body));
+    assert.equal(await run(NAME), "allowed");
+    assert.equal((await f.reopened(r.id)).httpStatus, 200);
+    await f.refunded(b, b.payment, 3300);
+    assert.equal(await f.w.one("SELECT amount_refunded_minor::int FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]), 4400);
+  });
+});
+
 describe("taking back Finance's decisions about second payments", { skip: !HAVE_DB }, () => {
   const NAME = "rabDuplicateDecisionsProposal";
   let f: FinanceWorld;

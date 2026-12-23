@@ -371,6 +371,21 @@ describe("a change that the traveller declined, or that expired", () => {
     assert.deepEqual([changes.adjustments.reduce((n, a) => n + a.refundMinor, 0), changes.adjustments[1]!.reason, sent.length], [4900, "material_change_declined", 2]);
   });
 
+  it("the refund of a lower price was made after all, and Ana had the bank transfer as well. Then the change is declined: only what Ana has not got yet goes back, and after that nothing is open", async () => {
+    for (const twiceMinor of [1100, 400, 0]) {
+      world(); await paid(4000, 0);
+      agree(4000, 3000); await settle(); await deliver();
+      const back = [...store.refunds.values()][0]!;
+      // It had failed, was made after all, and Finance has settled that: the entry is over, and this much is on record as had twice.
+      if (twiceMinor) transfers.push({ paymentId: back.bookingPaymentId, refundId: back.id, amountMinor: twiceMinor, twice: true });
+      decline(3000);
+      assert.deepEqual(await money(), [4400, 1100, 0, 3300 - twiceMinor, 0], "and that much is owed, before it is sent");
+      await settle(); await deliver();
+      const rest = [...store.refunds.values()].at(-1)!;
+      assert.deepEqual([await settle(), rest.id === back.id, rest.amountMinor, await money()], [NOTHING_WAITS, false, 3300 - twiceMinor, [4400, 4400 - twiceMinor, 0, 0, 0]], `${twiceMinor}`);
+    }
+  });
+
   it("the sweep of cancelled bookings, or the traveller, asks at the same moment: one refund, whoever is said to have cancelled", async () => {
     for (const status of ["cancelled_by_buddy", "cancelled", "cancelled_by_traveler"] as const) for (let gap = 0; gap < 40; gap += 4) {
       world();
