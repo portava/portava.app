@@ -29,6 +29,8 @@ import { runHandleStart } from './SafeReturnSetupSheet.handleStart';
 import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { runContactLoad } from './SafeReturnSetupSheet.contactLoad';
+import { showAlert } from '../../lib/showAlert.ts';
+import { NEED_HELP_EMERGENCY } from '../circle/needHelpCopy.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -170,6 +172,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
       onStarted: id => { if (isCurrent()) onStarted?.(id); },
       onClose: () => { if (isCurrent()) onClose(); },
       getActiveSession: () => getActiveSession(context),
+      onSwitchedOff: () => { if (isCurrent()) showAlert('Safe Return is not available', `Safe Return is switched off right now, so no timer was set up.\n\n${NEED_HELP_EMERGENCY}`); },
       onModalShouldOpen: openForm,
       onTimeout: () => {
         if (!isCurrent()) return;

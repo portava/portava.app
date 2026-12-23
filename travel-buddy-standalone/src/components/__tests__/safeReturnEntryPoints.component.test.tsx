@@ -189,6 +189,17 @@ describe.each(Object.keys(PLACES))('Safe Return from %s', name => {
     expect(screen.getAllByText(/^Checking/)).not.toHaveLength(0);
   });
 
+  it('says that Safe Return is switched off instead of opening a form that cannot work', async () => {
+    await openWithCheckRunning();
+    await answerCheck({ session: null, featureEnabled: false });
+    expect(screen.queryByText(/^Checking/)).toBeNull();
+    expect(screen.queryByText('Start Safe Return')).toBeNull();
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0].slice(0, 2)).toEqual(['Safe Return is not available', expect.stringMatching(/no timer was set up[^]*emergency services/)]);
+    expect(mockTimer.createSession).not.toHaveBeenCalled();
+    expect(button()).toBeEnabled();
+  });
+
   // iOS can refuse the form while another sheet is open. The button can only be pressed when no form covers it.
   it('starts a new check when the form should be open but the button can still be pressed', async () => {
     await openWithCheckRunning();
