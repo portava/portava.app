@@ -191,7 +191,7 @@ function AnchorSharePicker({
     const w = allowed === 'grant' ? await grant(tripId, place.id, memberId) : await revoke(tripId, place.id, memberId);
     const after = sharesAfter(w);
     if (after) setShares({ state: 'ok', data: after });
-    else if (mayBeStored(w)) { setFailure(writeFailureText(w)); setShares(await loadShares(tripId, place.id)); }
+    else if (w.state !== 'done' && mayBeStored(w)) { setFailure(writeFailureText(w)); setShares(await loadShares(tripId, place.id)); }
     else setFailure(w.state === 'done' ? 'The answer could not be read. Open this list again to see who can see it.' : writeFailureText(w));
     setBusy(null);
   };
