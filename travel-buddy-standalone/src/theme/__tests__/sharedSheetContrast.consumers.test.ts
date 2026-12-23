@@ -442,7 +442,7 @@ function tokenAdopters(): TokenAdopter[] {
     pairs: [{ id: 'tripNearby.action', fg: color.signalStrong, on: 'sheetPaperRaised', kind: 'text',
       at: [[nearbyCard, 'action:{...t.bodyStrong,color:color.signalStrong},'], [nearbyCard, /card:\{[^}]*backgroundColor:color\.paperRaised/], [nearbyCard, '<Text style={s.action}>']],
       component: nearbyCard, consumer: 'intrinsic' }],
-  }, itineraryPasteAdopter(), ...tripsCardAdopters()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
+  }, itineraryPasteAdopter(), crewSharesAdopter(), ...tripsCardAdopters()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
 }
 
 test('every new-token adopter outside §33 is enumerated, anchored, and clears AA on its own ground', () => {
@@ -539,10 +539,10 @@ function itineraryPasteAdopter(): TokenAdopter {
 // `warn` text (3.08:1) is not §33's and has no AA token; the first test above admits no new one.
 
 /** Grounds the trips cards paint that the shared lists do not name. */
-type TripsGround = 'tripsChipActive' | 'tripsBadgeSignalStrong11' | 'tripsBadgeSignal11' | 'tripsBadgeMute11' | 'tripsBadgeFaint11';
+type TripsGround = 'tripsChipActive' | 'tripsBadgeSignalStrong11' | 'tripsBadgeSignal11' | 'tripsBadgeMute11' | 'tripsBadgeFaint11' | 'settingsCard';
 function tripsGrounds(): Record<TripsGround, readonly string[]> {
   return {
-    tripsChipActive: ['#FFF5F5'], // CrewMapSection: the chosen visibility chip (vs.chipActive)
+    settingsCard: ['#FFFDF7'], tripsChipActive: ['#FFF5F5'], // CrewMapSection: the chosen visibility chip (vs.chipActive)
     // CrewMemberCard: the status badge is `status.color + '11'` over the paperRaised list card, now and before.
     tripsBadgeSignalStrong11: [color.paperRaised, hexA(color.signalStrong, '11')],
     tripsBadgeSignal11: [color.paperRaised, hexA(color.signal, '11')],
@@ -890,3 +890,13 @@ test('wave-5 D: an adopter ground the shared lists do not name must be one trips
   assert.throws(() => adopterGround('sheetNoSuchGround' as SheetSurface), /no ground named sheetNoSuchGround/);
   assert.deepEqual(adopterGround('sheetPaperRaised'), ALL_SHEET_SURFACES.sheetPaperRaised);
 });
+
+/** The crew shares that are in view again after a pause (CrewSharesInView) paint no ground: they stand on the settings card. */
+function crewSharesAdopter(): TokenAdopter {
+  const f = 'src/features/trips/crew/CrewSharesInView.tsx', screen = 'app/profile/edit/location.tsx', card = 'src/components/settings/SettingsUI.tsx';
+  return { file: f, draws: /<CrewSharesInView\b/, consumers: [screen], pairs: [{
+    id: 'crewSharesInView.stop', fg: color.signalStrong, on: 'settingsCard', kind: 'text', component: f, consumer: screen,
+    at: [[f, "buttonText: { ...t.small, fontWeight: '800', color: color.signalStrong },"], [f, '<Text style={s.buttonText}>'], [screen, /<CrewSharesInView shares=\{sharesInView\} \/>\s*<\/SettingsSection>/],
+      [card, '<View style={st.sectionCard}>{children}</View>'], [card, /sectionCard: \{\s*backgroundColor: '#FFFDF7',/]],
+  }] };
+}
