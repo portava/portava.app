@@ -520,6 +520,35 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.deepEqual(missing(box.ids, walk.seen), [box.ids[40]]);
   });
 
+  it("P6c disabling grace on one current API loses an offset row but preserves cursor continuity", async () => {
+    const index = children.length;
+    const off = await startWorker("new-zero", { env: { NOTIFICATION_LEGACY_OFFSET_GRACE_SECONDS: "0" } });
+    try {
+      // The same deployment serves both pages. Only its setting changes.
+      const mixed = (page: number) => page === 0 ? G1 : off;
+      const legacy = inbox("zerooffset");
+      const offset = await offsetWalk(inboxRead(legacy.phone, mixed), 20, async page => {
+        if (page === 1) assert.equal(await dismiss(G2, legacy.tablet, legacy.ids[0]!), 200);
+      });
+      assert.deepEqual(offset.totals, [45, 44, 44]);
+      assert.deepEqual(offset.lengths, [20, 20, 4]);
+      assert.deepEqual(missing(legacy.ids, offset.seen), [legacy.ids[20]]);
+      assert.equal(offset.repeated, 0);
+
+      const current = inbox("zerocursor");
+      const cursor = await cursorWalk(inboxRead(current.phone, mixed), 20, async page => {
+        if (page === 1) assert.equal(await dismiss(G2, current.tablet, current.ids[0]!), 200);
+      });
+      assert.deepEqual(cursor.lengths, [20, 20, 5]);
+      assert.deepEqual(missing(current.ids, cursor.seen), []);
+      assert.equal(cursor.usedOffset, false);
+      assert.equal(cursor.refused, 0);
+    } finally {
+      children[index]!.kill("SIGKILL");
+      await off.exited;
+    }
+  });
+
   it("P7 a dismissal whose reply is lost is confirmed once by the retry", async () => {
     const box = inbox("receipt");
     G1.arm("receipt", "lose-reply");

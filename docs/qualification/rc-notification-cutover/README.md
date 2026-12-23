@@ -1141,6 +1141,10 @@ Only later offset pages count recently retired positions in `total`. They omit
 the retired notices, so a page can be short or empty. A prior dismissal or a
 new arrival can cause a repeat. A position aging out mid-walk or an expiry
 sweep can still cause a skip. P6b simulates aging by moving the timestamp.
+P6c sends the first page to a default API process and subsequent pages to
+the same build with grace explicitly disabled. It checks that a concurrent
+dismissal costs the offset client row 21 while the cursor client retains
+all 45 rows. Keep grace consistent across processes during rollout.
 First pages and cursor requests keep their existing counts.
 
 ## Reconcile a stranded send
