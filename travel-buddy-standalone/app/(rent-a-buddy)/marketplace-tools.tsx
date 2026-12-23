@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { uuid } from 'expo-modules-core';
 import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/services/rentABuddy'; import { isTemporaryFailure } from '../../src/lib/refreshFailure';
+import { bookingErrorCopy } from '../../src/services/rentABuddyBookingErrors';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProductTerms } from '../../src/components/rentabuddy/ProductTerms';
 import { color, space, radius } from '../../src/theme/tokens';
@@ -198,7 +199,7 @@ export default function MarketplaceTools() {
   };
   const request = async (path: string, body?: unknown) => {
     const r = await rabProduct<any>(path, body);
-    if (!r.ok) throw new Error(r.error);
+    if (!r.ok) throw new Error(r.error === 'own_buddy_profile' ? bookingErrorCopy(r.error) : r.error);
     return r.data.data;
   };
   const perform = async (fn: () => Promise<void>) => {

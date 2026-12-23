@@ -143,11 +143,11 @@ export async function reviewApplication(
   return res.ok ? { ok: true } : { ok: false, error: res.error };
 }
 
-export async function limitApplication(appId: string): Promise<{ ok: boolean }> {
+export async function limitApplication(appId: string): Promise<{ ok: boolean; error?: string }> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/applications/${appId}`, {
     adminStatus: 'limited',
   });
-  return res.ok ? { ok: true } : { ok: false };
+  return res.ok ? { ok: true } : { ok: false, error: res.error };
 }
 
 // ── Buddies ────────────────────────────────────────────────────────────────────
@@ -277,21 +277,21 @@ export async function escalateFlag(
   return res.ok ? { ok: true } : { ok: false, error: res.error };
 }
 
-export async function suspendApplication(appId: string): Promise<{ ok: boolean }> {
+export async function suspendApplication(appId: string): Promise<{ ok: boolean; error?: string }> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/applications/${appId}`, {
     adminStatus: 'suspended',
   });
-  return res.ok ? { ok: true } : { ok: false };
+  return res.ok ? { ok: true } : { ok: false, error: res.error };
 }
 
-export async function setBuddyLevel(buddyId: string, level: 'standard' | 'pro' | 'elite'): Promise<{ ok: boolean }> {
+export async function setBuddyLevel(buddyId: string, level: 'standard' | 'pro' | 'elite'): Promise<{ ok: boolean; error?: string }> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/buddies/${buddyId}/level`, { level });
-  return res.ok ? { ok: true } : { ok: false };
+  return res.ok ? { ok: true } : { ok: false, error: res.error };
 }
 
-export async function updateBuddyCategories(buddyId: string, categories: string[]): Promise<{ ok: boolean }> {
+export async function updateBuddyCategories(buddyId: string, categories: string[]): Promise<{ ok: boolean; error?: string }> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/buddies/${buddyId}/categories`, { categories });
-  return res.ok ? { ok: true } : { ok: false };
+  return res.ok ? { ok: true } : { ok: false, error: res.error };
 }
 
 // ── Compliance: support reports ────────────────────────────────────────────────

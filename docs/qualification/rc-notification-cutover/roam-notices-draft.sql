@@ -94,13 +94,14 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
 $$;
 REVOKE ALL ON FUNCTION public.roam_notice_addressed(text,uuid,uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
--- A later coordinator or host change can end approvals after expiry.
+-- A meeting move or withdrawn approval after expiry also invalidates a retry.
 -- Keep the recorded reason intact. Only advise a retry while everyone agrees.
 CREATE FUNCTION public.roam_notice_current_topic(stored text,link_id uuid)
 RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
  SELECT CASE WHEN stored='request_expired' AND NOT EXISTS(
-   SELECT FROM public.roam_trip_links l WHERE l.id=link_id AND l.people <@ l.consented
- ) THEN 'request_revoked' ELSE stored END
+   SELECT FROM public.roam_trip_links l JOIN public.roam_occurrences o ON o.id=l.outing_id
+   WHERE l.id=link_id AND l.checkpoint=o.checkpoint AND l.people <@ l.consented
+ ) THEN 'request_unfinished' ELSE stored END
 $$;
 REVOKE ALL ON FUNCTION public.roam_notice_current_topic(text,uuid) FROM PUBLIC,anon,authenticated,service_role;
 

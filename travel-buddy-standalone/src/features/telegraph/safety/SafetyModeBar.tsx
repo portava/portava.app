@@ -23,7 +23,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
@@ -116,6 +116,11 @@ function ConversationSafetyBar({
     onModeChangeRef.current?.({ raised, deprioritizeEntertainment: deprioritize });
   }, [raised, deprioritize]);
 
+  const focused = useRef(false);
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    return () => { focused.current = false; };
+  }, []));
   const visible = useRef(raised);
   React.useLayoutEffect(() => { visible.current = raised; }, [raised]);
   const posting = useRef(false);
@@ -143,7 +148,7 @@ function ConversationSafetyBar({
         }
         // A late failure must reach the sender without exposing the previous
         // thread's details in another conversation or offering an automatic retry.
-        if (!active.current || !visible.current) {
+        if (!active.current || !visible.current || !focused.current) {
           if (kind === 'need_help' && login) {
             Alert.alert('Request for help', result.error === 'not_sent'
               ? 'Your request for help was not sent. Return to the earlier conversation to try again.'

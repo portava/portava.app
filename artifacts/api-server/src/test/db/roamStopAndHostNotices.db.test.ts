@@ -172,7 +172,7 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
     assert.deepEqual(await seenBy(s), { booker: ["request_revoked"], guest: ["group_request_stopped"], outsider: [] });
   });
 
-  for (const change of ["coordinator", "hosts"]) {
+  for (const change of ["coordinator", "hosts", "meeting", "guest", "booker"]) {
     it("rechecks approvals after expiry followed by changed " + change, async () => {
       await flag(true);
       const s = await r.stop();
@@ -180,10 +180,15 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
       assert.notEqual(await dispatch(s), "submitted");
       assert.deepEqual((await seenBy(s)).booker, ["request_expired"]);
       if (change === "coordinator") await w.root.all("DELETE FROM public.roam_trip_coordinators WHERE trip=$1", [s.trip]);
-      else await cohosts(s).add(s.outsider);
-      assert.deepEqual((await s.durable()).consented, []);
+      else if (change === "hosts") await cohosts(s).add(s.outsider);
+      else if (change === "meeting") {
+        const move = await s.hostAction("move", { meeting: "North gate",
+          meetUntil: new Date(Date.now() + 64 * 60_000).toISOString(), checkpoint: await cohosts(s).checkpoint() });
+        assert.equal(move.outcome, "moved", JSON.stringify(move));
+      } else await withdraws(s, change === "guest" ? s.guest : s.booker);
+      if (change === "coordinator" || change === "hosts") assert.deepEqual((await s.durable()).consented, []);
       assert.deepEqual(await written(s), ["booker:request_expired", "guest:group_request_stopped"]);
-      assert.deepEqual(await seenBy(s), { booker: ["request_revoked"], guest: ["group_request_stopped"], outsider: [] });
+      assert.deepEqual(await seenBy(s), { booker: ["request_unfinished"], guest: ["group_request_stopped"], outsider: [] });
     });
   }
 

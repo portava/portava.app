@@ -2,7 +2,7 @@ import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500, refusedOwnDecision, refusedOwnRow } from "../lib/adminOwnCases.js";
+import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500, refusedOwnDecision, refusedOwnRow, refusedOwnBuddy } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 // requireRentBuddyEnabled is the lane's ONE master-switch guard, defined in
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
@@ -218,7 +218,7 @@ router.delete("/me/buddy-services/:serviceId", asyncHandler(async (req, res) => 
 router.post("/admin/rent-a-buddy/services/:serviceId/approve", asyncHandler(async (req, res) => {
   const adminCtx = await requireAdmin(req, res);
   if (!adminCtx) return;
-  const { sc: serviceClient } = adminCtx;
+  const { sc: serviceClient } = adminCtx; if (await refusedOwnBuddy(req, res, serviceClient, adminCtx.userId, "buddy_services", req.params.serviceId)) return;
 
   const now = new Date().toISOString();
   const { data, error } = await serviceClient
@@ -235,7 +235,7 @@ router.post("/admin/rent-a-buddy/services/:serviceId/approve", asyncHandler(asyn
 router.post("/admin/rent-a-buddy/services/:serviceId/disable", asyncHandler(async (req, res) => {
   const adminCtx = await requireAdmin(req, res);
   if (!adminCtx) return;
-  const { sc: serviceClient } = adminCtx;
+  const { sc: serviceClient } = adminCtx; if (await refusedOwnBuddy(req, res, serviceClient, adminCtx.userId, "buddy_services", req.params.serviceId)) return;
 
   const now = new Date().toISOString();
   const { data, error } = await serviceClient
@@ -1077,7 +1077,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/approve", asyncHandler(async (
   // administrator is refused here as on every other administrator's route, and
   // an account that cannot be read is refused too.
   const mayAdminister = await isAdmin(serviceClient, auth.user.id);
-  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" }); if (await refusedOwnBuddy(req, res, serviceClient, auth.user.id, "rent_buddy_profiles", req.params.buddyId)) return;
 
   const { buddyId } = req.params;
   const { note } = req.body ?? {};
@@ -1169,7 +1169,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reject", asyncHandler(async (r
   // administrator is refused here as on every other administrator's route, and
   // an account that cannot be read is refused too.
   const mayAdminister = await isAdmin(serviceClient, auth.user.id);
-  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" }); if (await refusedOwnBuddy(req, res, serviceClient, auth.user.id, "rent_buddy_profiles", req.params.buddyId)) return;
 
   const { buddyId } = req.params;
   const { reason } = req.body ?? {};
@@ -1211,7 +1211,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/unsuspend", asyncHandler(async
   // administrator is refused here as on every other administrator's route, and
   // an account that cannot be read is refused too.
   const mayAdminister = await isAdmin(serviceClient, auth.user.id);
-  if (!mayAdminister) return res.status(403).json({ error: "forbidden" });
+  if (!mayAdminister) return res.status(403).json({ error: "forbidden" }); if (await refusedOwnBuddy(req, res, serviceClient, auth.user.id, "rent_buddy_profiles", req.params.buddyId)) return;
 
   const { buddyId } = req.params;
   const { note } = req.body ?? {};

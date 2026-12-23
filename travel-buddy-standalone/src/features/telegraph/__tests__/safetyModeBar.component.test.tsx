@@ -14,7 +14,14 @@ import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-
 
 // NOTE: intentional stub — expo-router's navigator is not mounted under jest;
 // the test asserts WHERE the bar sends a person.
-jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+let mockBlur: (() => void) | undefined;
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn() },
+  useFocusEffect: (focus: () => () => void) => require('react').useEffect(() => {
+    mockBlur = focus();
+    return mockBlur;
+  }, [focus]),
+}));
 
 // NOTE: intentional stub — kindsApi reaches lib/supabase at import time.
 jest.mock('../kinds/kindsApi.ts', () => ({
@@ -264,7 +271,7 @@ jest.mock('../../../services/observedOwnerSnapshot.ts', () => ({
 describe('help results outlive a conversation only for the same login', () => {
   afterEach(() => { mockSameLogin = true; jest.restoreAllMocks(); });
 
-  for (const change of ['unmount', 'switch', 'normal', 'logout'] as const) {
+  for (const change of ['unmount', 'switch', 'normal', 'logout', 'covered'] as const) {
     it.each(['not_sent', 'unconfirmed', 'throw', 'success'])('%s after ' + change, async (outcome) => {
       const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
       const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
@@ -286,6 +293,7 @@ describe('help results outlive a conversation only for the same login', () => {
       } else if (change === 'switch') {
         await view.rerender(<SafetyModeBar threadId="second" initialResponse={resp()} />);
       } else if (change === 'logout') mockSameLogin = false;
+      else if (change === 'covered') await act(async () => { mockBlur?.(); });
       else await view.unmount();
       mockedFetch.mockResolvedValue({ ok: true, data: resp({ mode: 'NORMAL' }) });
       await act(async () => { finish(); });

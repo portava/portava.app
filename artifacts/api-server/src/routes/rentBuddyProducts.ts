@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { requireUser } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
-import { requireAdmin } from '../lib/requireAdmin.js';
+import { requireAdmin } from '../lib/requireAdmin.js'; import { refusedOwnBuddy } from '../lib/adminOwnCases.js';
 import { canMessage } from '../lib/messagingPermissions.js';
 import { fetchBlockedSet } from '../lib/blocks.js';
 import { requireBuddyPaymentReadyToPublish } from '../services/payments/bookingPayments/recipientReadiness.js';
@@ -167,16 +167,18 @@ router.post(
       .strict()
       .parse(req.body);
     if (x.action === 'return' && !x.note) throw new Error('edition_changed');
+    const ed = await read(
+      db
+        .from('rab_experience_editions')
+        .select('buddy_id')
+        .eq('series', x.series)
+        .eq('edition', x.edition)
+        .maybeSingle(),
+    );
+    // Approving one publishes a package of that Buddy: nobody decides about their own, either way.
+    if (ed && (await refusedOwnBuddy(req, res, db, actor, 'rent_buddy_profiles', ed.buddy_id))) return;
     if (x.action === 'approve') {
-      const ed =
-        (await read(
-          db
-            .from('rab_experience_editions')
-            .select('buddy_id')
-            .eq('series', x.series)
-            .eq('edition', x.edition)
-            .maybeSingle(),
-        )) ?? noResource();
+      if (!ed) return noResource();
       const b = await read(db.from('rent_buddy_profiles').select('user_id').eq('id', ed.buddy_id).single());
       const pub = await read(
         db

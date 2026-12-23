@@ -108,7 +108,7 @@ import {
 } from "../lib/buddyMapRead.js";
 
 import { flagsForAdministrators } from "../lib/rentBuddyOffAppCases.js";
-import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking, refusedOwnRow } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
+import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking, refusedOwnRow, refusedOwnAccount, refusedOwnBuddy } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
@@ -6342,7 +6342,7 @@ router.get("/rent-a-buddy/admin/applications", async (req, res) => {
 router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId } = admin;
+  const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_applications", req.params.appId)) return;
 
   const { appId } = req.params;
   const { status, reviewNotes, approvedCategories } = req.body ?? {};
@@ -6469,7 +6469,7 @@ router.get("/rent-a-buddy/admin/buddies", async (req, res) => {
 router.post("/rent-a-buddy/admin/buddies/:buddyId/suspend", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId } = admin;
+  const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_profiles", req.params.buddyId)) return;
   const { buddyId } = req.params;
   const { reason } = req.body ?? {};
   const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id, user_id").eq("id", buddyId).maybeSingle();
@@ -6484,7 +6484,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/suspend", async (req, res) => 
 router.post("/rent-a-buddy/admin/buddies/:buddyId/reactivate", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId } = admin;
+  const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_profiles", req.params.buddyId)) return;
   const { buddyId } = req.params;
   const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id,user_id").eq("id", buddyId).maybeSingle();
   if (!buddy) return res.status(404).json({ error: "not_found" });
@@ -6496,7 +6496,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reactivate", async (req, res) 
 router.post("/rent-a-buddy/admin/buddies/:buddyId/feature", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId } = admin;
+  const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_profiles", req.params.buddyId)) return;
   const { buddyId } = req.params;
   const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id").eq("id", buddyId).maybeSingle();
   if (!buddy) return res.status(404).json({ error: "not_found" });
@@ -6508,7 +6508,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/feature", async (req, res) => 
 router.post("/rent-a-buddy/admin/buddies/:buddyId/unfeature", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId } = admin;
+  const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_profiles", req.params.buddyId)) return;
   const { buddyId } = req.params;
   const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id").eq("id", buddyId).maybeSingle();
   if (!buddy) return res.status(404).json({ error: "not_found" });
@@ -6520,13 +6520,13 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/unfeature", async (req, res) =
 router.patch("/rent-a-buddy/admin/buddies/:buddyId/level", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId } = admin;
+  const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_profiles", req.params.buddyId)) return;
   const { buddyId } = req.params;
   const { level } = req.body as { level: string };
   if (!['standard', 'pro', 'elite'].includes(level)) return res.status(400).json({ error: "invalid_level" });
-  const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id").eq("id", buddyId).maybeSingle();
-  if (!buddy) return res.status(404).json({ error: "not_found" });
-  await serviceClient.from("rent_buddy_profiles").update({ buddy_level: level, updated_at: new Date().toISOString() }).eq("id", buddyId);
+  const saved = await serviceClient.from("rent_buddy_profiles").update({ buddy_level: level, updated_at: new Date().toISOString() }).eq("id", buddyId).select("id");
+  if (saved.error || !saved.data) return res.status(503).json({ error: "update_unconfirmed", message: "We could not confirm the level change. Refresh the profile." });
+  if (saved.data.length !== 1) return res.status(404).json({ error: "not_found" });
   await serviceClient.from("rent_buddy_admin_actions").insert({ admin_id: userId, target_type: "buddy", target_id: buddyId, action: `level_set_${level}`, notes: null });
   return res.json({ ok: true });
 });
@@ -6534,24 +6534,24 @@ router.patch("/rent-a-buddy/admin/buddies/:buddyId/level", async (req, res) => {
 router.patch("/rent-a-buddy/admin/buddies/:buddyId/categories", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId } = admin;
+  const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_profiles", req.params.buddyId)) return;
   const { buddyId } = req.params;
   const { categories } = req.body as { categories: string[] };
   if (!Array.isArray(categories)) return res.status(400).json({ error: "invalid_payload" });
-  const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id").eq("id", buddyId).maybeSingle();
+  const { data: buddy, error: readError } = await serviceClient.from("rent_buddy_profiles").select("id, user_id").eq("id", buddyId).maybeSingle();
+  if (readError) return res.status(503).json({ error: "degraded_unavailable" });
   if (!buddy) return res.status(404).json({ error: "not_found" });
-  if(!await requireLayoverSpecialistDeclaration(serviceClient,res,buddy.user_id,categories))return;await serviceClient.from("rent_buddy_profiles").update({ categories, updated_at: new Date().toISOString() }).eq("id", buddyId);
+  if (!await requireLayoverSpecialistDeclaration(serviceClient, res, buddy.user_id, categories)) return;
+  const saved = await serviceClient.from("rent_buddy_profiles").update({ categories, updated_at: new Date().toISOString() }).eq("id", buddyId).eq("user_id", buddy.user_id).select("id");
+  if (saved.error || !saved.data) return res.status(503).json({ error: "update_unconfirmed", message: "We could not confirm the category change. Refresh the profile." });
+  if (saved.data.length !== 1) return res.status(409).json({ error: "profile_changed" });
   await serviceClient.from("rent_buddy_admin_actions").insert({ admin_id: userId, target_type: "buddy", target_id: buddyId, action: "categories_updated", notes: JSON.stringify(categories) });
   return res.json({ ok: true });
 });
 
-// Released-review effects: the reviewer's trust event and the reviewee's
-// top_rated_buddy stamp. Disclosure is the database's decision, whichever path
-// made it (blind-period timer, cleared pair, resolved hold or appeal), so the
-// effects are delivered from the receipt rab_claim_review_effects hands out,
-// which re-reads eligibility at every claim. Each stage is acknowledged on its
-// own; anything else defers with backoff, so no authorized effect is lost and
-// none is applied twice (trust_events_rab_review_once, the stamp idempotency key).
+// rab_claim_review_effects rechecks eligibility and tracks trust and stamp
+// effects independently. Both effects have stable deduplication keys.
+// A failed stage retries with backoff without repeating a completed stage.
 export interface ReleasedReviewClaim {
   reviewId: string; bookingId: string; role: string; reviewerId: string; revieweeId: string | null;
   rating: number; submittedAt: string; trustDone: boolean; passportDone: boolean;
@@ -7115,7 +7115,7 @@ router.get("/rent-a-buddy/admin/safety/events", async (req, res) => {
 router.post("/rent-a-buddy/admin/users/:userId/limits", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId: adminId } = admin;
+  const { sc: serviceClient, userId: adminId } = admin; if (refusedOwnAccount(res, adminId, req.params.userId)) return;
 
   const { userId } = req.params;
   const {
@@ -7164,7 +7164,7 @@ router.post("/rent-a-buddy/admin/users/:userId/limits", async (req, res) => {
 router.patch("/rent-a-buddy/admin/users/:userId/limits", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId: adminId } = admin;
+  const { sc: serviceClient, userId: adminId } = admin; if (refusedOwnAccount(res, adminId, req.params.userId)) return;
 
   const { userId } = req.params;
   const body = req.body ?? {};
@@ -7978,7 +7978,7 @@ router.get("/rent-a-buddy/admin/risk-review", async (req, res) => {
 router.post("/rent-a-buddy/admin/users/:userId/risk-status", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId: adminId } = admin;
+  const { sc: serviceClient, userId: adminId } = admin; if (refusedOwnAccount(res, adminId, req.params.userId)) return;
 
   const { userId } = req.params;
   const { status, note } = req.body ?? {};
@@ -8249,7 +8249,7 @@ router.post("/rent-a-buddy/me/training-checklist/:itemKey", async (req, res) => 
 router.post("/rent-a-buddy/admin/buddies/:buddyId/nightlife-approve", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId: adminId } = admin;
+  const { sc: serviceClient, userId: adminId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, adminId, "rent_buddy_profiles", req.params.buddyId)) return;
 
   const { buddyId } = req.params;
   const { approved, note } = req.body ?? {};
@@ -8352,7 +8352,7 @@ router.get("/rent-a-buddy/admin/bookings/:bookingId/sensitive", async (req, res)
 router.patch("/rent-a-buddy/admin/users/:userId/verification", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: serviceClient, userId: adminId } = admin;
+  const { sc: serviceClient, userId: adminId } = admin; if (refusedOwnAccount(res, adminId, req.params.userId)) return;
 
   const { userId } = req.params;
   const { idVerified, phoneVerified, ageVerified, dateOfBirth, note } = req.body ?? {};

@@ -90,7 +90,7 @@ function ApplicationRow({
           <X size={14} color='#EF4444' />
           <Text style={[row.btnText, { color: '#EF4444' }]}>Reject</Text>
         </Pressable>
-        <Pressable style={[row.btn, { backgroundColor: color.haze }]}
+        <Pressable style={[row.btn, { backgroundColor: color.haze }]} accessibilityRole="button" accessibilityLabel="View application"
           onPress={() => onView(item)}>
           <Eye size={14} color={color.mute} />
         </Pressable>
@@ -181,8 +181,9 @@ export default function AdminApplicationsScreen() {
       {
         text: 'Limit', style: 'destructive', onPress: async () => {
           setLimiting(true);
-          await limitApplication(id);
+          const res = await limitApplication(id);
           setLimiting(false);
+          if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error, 'Failed to update')); return; }
           setSelected(null);
           load(1);
         },
@@ -332,7 +333,8 @@ export default function AdminApplicationsScreen() {
                   </Pressable>
                   <Pressable style={[detail.btn, { backgroundColor: '#EF444420' }]}
                     onPress={async () => {
-                      await suspendApplication(selected.id);
+                      const res = await suspendApplication(selected.id);
+                      if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error, 'Failed to update')); return; }
                       setSelected(null);
                       load(1);
                     }} disabled={limiting || saving}>

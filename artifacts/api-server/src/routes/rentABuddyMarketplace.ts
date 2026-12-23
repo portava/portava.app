@@ -130,7 +130,7 @@ import {
 // The ONE bidirectional, fail-closed block resolver — the same one the map
 // reader and POST /rent-a-buddy/search consume.
 import { fetchBlockedSet } from "../lib/blocks.js";
-import { requireAdmin } from "../lib/requireAdmin.js"; import { FLAG_PEOPLE, isOwnCase, ownCasesOr500 } from "../lib/adminOwnCases.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { FLAG_PEOPLE, isOwnCase, ownCasesOr500, refusedOwnAccount, refusedOwnAmong, refusedOwnBuddy } from "../lib/adminOwnCases.js";
 
 import { getDisplayTrustScores, getTrustProfileResult } from "../services/trust/TrustScoreService.js";
 import products from "./rentBuddyProducts.js";
@@ -396,7 +396,7 @@ router.post("/rent-a-buddy/admin/turnover-policy", async (req, res) => {
       (value) => Number.isSafeInteger(value) && value >= 0 && value <= 2147483647,
     )
   )
-    return res.status(400).json({ error: "invalid_turnover" });
+    return res.status(400).json({ error: "invalid_turnover" }); if (await refusedOwnBuddy(req, res, admin.sc, admin.userId, "rent_buddy_profiles", buddyId)) return;
   const { error } = await admin.sc.rpc("rab_set_turnover", {
     p_buddy: buddyId,
     p_version: sourceVersion,
@@ -429,7 +429,7 @@ router.post("/rent-a-buddy/admin/provider-evidence", async (req, res) => {
   if (!admin) return;
   const parsed = providerPublication.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "invalid_provider_evidence" });
-  const s = parsed.data;
+  const s = parsed.data; if (await refusedOwnBuddy(req, res, admin.sc, admin.userId, "rent_buddy_profiles", s.buddyId)) return;
   const { error } = await admin.sc.rpc("rab_publish_provider", {
     p_buddy: s.buddyId,
     p_version: s.sourceVersion,
@@ -447,7 +447,7 @@ router.post("/rent-a-buddy/admin/appointment-inventory", async (req, res) => {
   if (!admin) return;
   const parsed = inventoryPublication.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "invalid_inventory" });
-  const s = parsed.data;
+  const s = parsed.data; if (await refusedOwnAmong(req, res, admin.sc, admin.userId, s.candidates.map((c) => c.id))) return;
   const digest = requestDigest(s.appointment);
   const { error } = await admin.sc.rpc("rab_ingest_inventory", {
     p_viewer: s.viewerId,
@@ -2796,7 +2796,7 @@ router.get("/rent-a-buddy/admin/marketplace/cities", async (req, res) => {
 router.post("/rent-a-buddy/admin/profiles/:id/feature", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_profiles", req.params.id)) return;
 
   const { error } = await svc
     .from("rent_buddy_profiles")
@@ -2820,7 +2820,7 @@ router.post("/rent-a-buddy/admin/profiles/:id/feature", async (req, res) => {
 router.delete("/rent-a-buddy/admin/profiles/:id/feature", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_profiles", req.params.id)) return;
 
   const { error: unfeatureErr } = await svc.from("rent_buddy_profiles")
     .update({ featured: false, featured_at: null, updated_at: new Date().toISOString() })
@@ -2838,7 +2838,7 @@ router.delete("/rent-a-buddy/admin/profiles/:id/feature", async (req, res) => {
 router.post("/rent-a-buddy/admin/profiles/:id/city-ambassador", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_profiles", req.params.id)) return;
 
   const enable = req.body?.enable !== false;
   const { error: ambassadorErr } = await svc.from("rent_buddy_profiles")
@@ -2863,7 +2863,7 @@ router.post("/rent-a-buddy/admin/profiles/:id/city-ambassador", async (req, res)
 router.post("/rent-a-buddy/admin/packages/:id/approve", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_packages", req.params.id)) return;
 
   const { error: approveErr } = await svc.from("rent_buddy_packages")
     .update({
@@ -2896,7 +2896,7 @@ router.post("/rent-a-buddy/admin/packages/:id/approve", async (req, res) => {
 router.post("/rent-a-buddy/admin/packages/:id/disable", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_packages", req.params.id)) return;
 
   const { error: disableErr } = await svc.from("rent_buddy_packages")
     .update({
@@ -3064,7 +3064,7 @@ router.patch("/rent-a-buddy/admin/fee-rules", async (req, res) => {
 router.post("/rent-a-buddy/admin/users/:userId/force-public-meetup", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (refusedOwnAccount(res, admin.userId, req.params.userId)) return;
 
   const { error: limitErr } = await svc.from("rent_buddy_user_limits").upsert({
     user_id: req.params.userId,
@@ -3086,7 +3086,7 @@ router.post("/rent-a-buddy/admin/users/:userId/force-public-meetup", async (req,
 router.post("/rent-a-buddy/admin/users/:userId/force-full-in-app", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (refusedOwnAccount(res, admin.userId, req.params.userId)) return;
 
   const { error: limitErr } = await svc.from("rent_buddy_user_limits").upsert({
     user_id: req.params.userId,

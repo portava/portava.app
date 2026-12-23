@@ -159,3 +159,11 @@ it('a poll that gets no answer keeps the open replacement requests until they ex
     expect(screen.queryByText(/Public station/)).toBeNull();
   } finally { jest.useRealTimers(); }
 });
+
+it('an administrator may not publish an experience of their own, and reads why', async () => {
+  mockParams = { mode: 'moderation' };
+  call.mockImplementation(async (_path, body) => body ? { ok: false, error: 'own_buddy_profile' } : ok([{ series: 's', edition: 1, content: { title: 'Synthetic' } }]));
+  await render(<Tools />);
+  await fireEvent.press(await screen.findByText('Approve and publish'));
+  await screen.findByText(/your own Buddy profile or account\. Another administrator has to decide it\. Nothing was changed\./);
+});

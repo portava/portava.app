@@ -19,7 +19,7 @@ export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: stri
 export interface AdminRefusal { status: number; code: string; unresolved: boolean }
 
 export interface AdminRequestOptions {
-  /** Map an HTTP 403 to the sentinel error string 'forbidden'; without `session`, a booking of the administrator's own stays 'own_booking'. */
+  /** Map an HTTP 403 to the sentinel error string 'forbidden'; without `session`, a booking or Buddy profile of the administrator's own, and a refused layover category, keep their code. */
   treat403AsForbidden?: boolean;
   /** Sent as `Idempotency-Key`: the same key again is the same request. Not used with `session`. */
   requestKey?: string;
@@ -77,7 +77,8 @@ async function request<T>(
     const res = await fetch(`${apiBase()}${path}`, fetchOpts);
     if (opts?.treat403AsForbidden && res.status === 403) {
       // They are an administrator, but this one is for another: trying again, or signing in again, does not help.
-      const code = (await res.json().catch(() => null) as { error?: unknown } | null)?.error === 'own_booking' ? 'own_booking' : 'forbidden';
+      const said = (await res.json().catch(() => null) as { error?: unknown } | null)?.error;
+      const code = typeof said === 'string' && /^(own_booking|own_buddy_profile|layover_\w+)$/.test(said) ? said : 'forbidden';
       return { ok: false, error: code, ...(opts.requestKey && { refusal: { status: 403, code, unresolved: false } }) };
     }
     if (!res.ok) {

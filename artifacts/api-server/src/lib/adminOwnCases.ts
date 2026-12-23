@@ -163,9 +163,9 @@ const OWN_DECISION = { error: "own_booking", message: "This is about a booking o
 /** Always true: it answered. */
 export function refuseOwnDecision(res: any): true { res.status(403).json(OWN_DECISION); return true; }
 /** Always true: it answered. Whose booking it is stays unknown, so nobody decides. */
-function undecided(req: any, res: any, adminId: string, table: string, err: unknown): true {
-  req.log?.error?.({ err: (err as any)?.cause ?? err, adminId, table }, "whether a decision is about an administrator's own booking could not be read: it is refused");
-  sendError(res, "db_error", "Whether this is about a booking of your own could not be read. Nothing was changed. Please try again.", { exposeDetail: true });
+function undecided(req: any, res: any, adminId: string, table: string, err: unknown, own = "a booking of your own"): true {
+  req.log?.error?.({ err: (err as any)?.cause ?? err, adminId, table }, "whether a decision is about an administrator's own booking or Buddy profile could not be read: it is refused");
+  sendError(res, "db_error", `Whether this is about ${own} could not be read. Nothing was changed. Please try again.`, { exposeDetail: true });
   return true;
 }
 
@@ -202,6 +202,53 @@ export async function refusedOwnGeneralReview(req: any, res: any, sc: any, admin
   const { data, error } = await sc.from("reviews").select("id, entity_type, entity_id").eq("id", reviewId).maybeSingle();
   if (error) return undecided(req, res, adminId, "reviews", error);
   return data?.entity_type === "rent_buddy_booking" && refusedAsOwn(req, res, sc, adminId, data.entity_id);
+}
+
+// ── Decisions about a Buddy (owner, 2026-12-23: "Block administrators from decisions on their own Buddy profile") ──
+
+const OWN_BUDDY = { error: "own_buddy_profile", message: "This is about your own Buddy profile or account. Another administrator has to decide it. Nothing was changed." };
+/** One uuid can be written in several ways that PostgreSQL all reads. */
+const bareId = (id: unknown) => { const bare = String(id).replace(/[{}-]/g, "").toLowerCase(); return /^[0-9a-f]{32}$/.test(bare) ? bare : String(id); };
+
+/** For a decision about a person of Rent a Buddy, by the account id in its address: true after it answered, because that is the administrator. */
+export function refusedOwnAccount(res: any, adminId: string, userId: unknown): boolean {
+  if (bareId(userId) !== bareId(adminId)) return false;
+  res.status(403).json(OWN_BUDDY);
+  return true;
+}
+
+// Keep each projection visible to the production schema scanner.
+function buddyRow(sc: any, table: BuddyTable) {
+  switch (table) {
+    case "rent_buddy_profiles": return sc.from("rent_buddy_profiles").select("id, user_id");
+    case "rent_buddy_applications": return sc.from("rent_buddy_applications").select("id, user_id");
+    case "rent_buddy_packages": return sc.from("rent_buddy_packages").select("id, buddy_id");
+    case "buddy_services": return sc.from("buddy_services").select("id, buddy_id");
+  }
+}
+export type BuddyTable = "rent_buddy_profiles" | "rent_buddy_applications" | "rent_buddy_packages" | "buddy_services";
+
+/**
+ * The same for a decision about a Buddy profile, an application to be a Buddy, or
+ * what a Buddy offers. Compared is whose row the database found, so it does not
+ * matter how the id in the address is written. True also after it answered that
+ * this could not be read. A row that does not exist, or an id that is none, is the
+ * route's own to answer.
+ */
+export async function refusedOwnBuddy(req: any, res: any, sc: any, adminId: string, table: BuddyTable, id: unknown): Promise<boolean> {
+  const { data, error } = await buddyRow(sc, table).eq("id", id).maybeSingle();
+  if (error?.code === "22P02") return false; // not a uuid: the route finds nothing with it either
+  if (error) return undecided(req, res, adminId, table, error, "your own Buddy profile");
+  if (!data) return false;
+  return data.buddy_id ? refusedOwnBuddy(req, res, sc, adminId, "rent_buddy_profiles", data.buddy_id) : refusedOwnAccount(res, adminId, data.user_id);
+}
+
+/** The same for one decision about many Buddies: true when the administrator is one of them. */
+export async function refusedOwnAmong(req: any, res: any, sc: any, adminId: string, buddyIds: readonly unknown[]): Promise<boolean> {
+  const { data, error } = await sc.from("rent_buddy_profiles").select("id, user_id").eq("user_id", adminId);
+  if (error || !Array.isArray(data)) return undecided(req, res, adminId, "rent_buddy_profiles", error ?? "not a row list", "your own Buddy profile");
+  const own = new Set(data.map((p: Row) => bareId(p.id)));
+  return buddyIds.some((id) => own.has(bareId(id))) && refusedOwnAccount(res, adminId, adminId);
 }
 
 /** What of the money is this administrator's: the payments of their bookings, whom those pay, and their own account, which can owe something without a booking. */

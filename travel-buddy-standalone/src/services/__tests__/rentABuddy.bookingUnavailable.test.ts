@@ -157,3 +157,7 @@ it('an administrator who may not decide about a booking of their own reads why, 
   const sentence = 'This is about a booking of your own. Another administrator has to decide it. Nothing was changed.';
   assert.equal(bookingErrorCopy(sentence, 'Please try again.'), sentence);
 });
+
+it('an administrator who may not decide about their own Buddy profile reads why', () => {
+  for (const copy of [bookingErrorCopy('own_buddy_profile'), bookingErrorCopy('own_buddy_profile', 'Failed')]) assert.match(copy, /your own Buddy profile or account\. Another administrator has to decide it\. Nothing was changed\./);
+});

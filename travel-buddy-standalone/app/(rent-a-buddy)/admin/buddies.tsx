@@ -153,6 +153,12 @@ export default function AdminBuddiesScreen() {
     setRefreshing(false);
   }, [load]);
 
+  /** Also in the list: opened again from an old row, the next change would store what this one took away. */
+  function showChanged(b: AdminBuddy) {
+    setSelected(b);
+    setItems(prev => prev.map(i => (i.id === b.id ? b : i)));
+  }
+
   async function handleAction(action: 'suspend' | 'reactivate' | 'feature' | 'unfeature') {
     if (!selected) return;
     setActing(true);
@@ -276,9 +282,10 @@ export default function AdminBuddiesScreen() {
                           style={[detail.btn, active && { backgroundColor: '#3B82F620', borderColor: '#3B82F6' }]}
                           onPress={async () => {
                             setActing(true);
-                            await setBuddyLevel(selected.id, lvl);
+                            const res = await setBuddyLevel(selected.id, lvl);
                             setActing(false);
-                            setSelected({ ...selected, buddyLevel: lvl });
+                            if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error, 'Failed')); return; }
+                            showChanged({ ...selected, buddyLevel: lvl });
                           }}>
                           <Text style={[detail.btnText, active && { color: '#3B82F6' }]}>{lvl}</Text>
                         </Pressable>
@@ -293,9 +300,10 @@ export default function AdminBuddiesScreen() {
                         onPress={async () => {
                           setActing(true);
                           const next = selected.categories.filter(c => c !== cat);
-                          await updateBuddyCategories(selected.id, next);
+                          const res = await updateBuddyCategories(selected.id, next);
                           setActing(false);
-                          setSelected({ ...selected, categories: next });
+                          if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error, 'Failed')); return; }
+                          showChanged({ ...selected, categories: next });
                         }}>
                         <Text style={[detail.btnText, { color: '#10B981' }]}>{cat} ✕</Text>
                       </Pressable>
