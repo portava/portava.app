@@ -5101,7 +5101,7 @@
         "artifacts/api-server/src/test/db/fixtures/rollbackOrderGuardsProposal.sql": "c4940b0a24ba2c535da452a1c9500987eb44df1e",
         "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "6a3876efd63aad5c2867e1d713abbf0c7465d070",
         "artifacts/api-server/src/test/db/fixtures/roamFreshHandoverProposal.sql": "13ef7531c3711fd7fc2abe821b05f52122fa257a",
-        "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts": "6e23261836b85c80a8a30e4b6460973c1760fb18",
+        "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts": "59ab6ce078678d975c958701a7a8c4987bc43a7c",
         "artifacts/api-server/src/test/db/bookingOwnerRoam.db.test.ts": "0cd3665ce0856cc9c44ca5c50b50f600d9b6561d",
         "artifacts/api-server/src/test/db/bookingOwnerRoamWorld.ts": "107b79bf2d5f4538a25a465729c17af6d23c7c22",
         "artifacts/api-server/src/test/db/bookingOwnerRelease.db.test.ts": "4cce8e77c3eba77ef5a3fc434d78d2099f106214",

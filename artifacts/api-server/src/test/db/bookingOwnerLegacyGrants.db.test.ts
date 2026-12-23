@@ -187,3 +187,102 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await s.submitted.durable(), made);
   });
 });
+
+/** Full 4343 reapply, including its closing repair. Test data and the
+ * historical membership transition exist only in this disposable clone. */
+describe("Roam trip access across the 4343 cutover", { skip: !HAVE_DB }, () => {
+  let w: World, r: RoamWorld;
+  const down = file("db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql");
+  const up = file("artifacts/api-server/src/migrations/4343_roam_trip_access.sql");
+  before(async () => { w = await bookingOwnerWorld("access4343"); r = await roamWorld(w); });
+  afterEach(async () => { await w?.sweep(); });
+  after(async () => { await w?.close(); });
+
+  const pause = (value: boolean) => w.root.all("UPDATE public.feature_flags SET enabled=$1 WHERE flag='shared_moments_enabled'", [!value]);
+  const revision = (s: Stop) => w.root.one<string | null>("SELECT roster_revision FROM public.roam_trip_links WHERE id=$1", [s.link]);
+  const restrict = (s: Stop, retained: boolean) => w.root.all(
+    "UPDATE public.trip_members SET permissions=$3::jsonb WHERE trip_id=$1 AND user_id=$2 RETURNING user_id",
+    [s.trip,s.guest,retained ? {access:"retained_record_only"} : {}]);
+  async function verifyPrivateHelpers() {
+    const signatures = [
+      "public.roam_forget_member_consent(uuid,uuid)", "public.roam_revoke_member()",
+      "public.trail_dispatch_current(uuid,uuid,uuid,uuid,text)",
+      "public.trail_dispatch_digest(public.trail_mixed_recoveries,text,jsonb,jsonb)",
+    ];
+    for (const signature of signatures) {
+      const grants = await w.root.all(`SELECT p.prosecdef AS definer,
+        has_function_privilege('anon',p.oid,'EXECUTE') AS anon,
+        has_function_privilege('authenticated',p.oid,'EXECUTE') AS app,
+        has_function_privilege('service_role',p.oid,'EXECUTE') AS service,
+        EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+          WHERE a.grantee=0 AND a.privilege_type='EXECUTE') AS everyone
+        FROM pg_proc p WHERE p.oid=to_regprocedure($1)`, [signature]);
+      assert.deepEqual(grants,[{definer:signature==="public.roam_revoke_member()",anon:false,app:false,service:false,everyone:false}],signature);
+    }
+  }
+  it("the roster and paired dispatch helpers stay private to their owners", verifyPrivateHelpers);
+
+  it("history-only access ends the guest's approval and the coordinator grant even if access returns", async () => {
+    const s = await r.stop();
+    const before = await s.durable();
+    assert.equal(before.delegations,1);
+    assert.equal((await restrict(s,true)).length,1);
+    const restricted = await s.durable();
+    assert.deepEqual([restricted.consented,restricted.delegations,restricted.seats],[[s.booker],0,0]);
+    assert.ok(await revision(s));
+    assert.equal(await w.root.one("SELECT public.trip_reservation_participant($1,$2)",[s.guest,s.trip]),false);
+    await restrict(s,false);
+    assert.equal(await w.root.one("SELECT public.trip_reservation_participant($1,$2)",[s.guest,s.trip]),true);
+    assert.deepEqual((await s.durable()).consented,[s.booker]);
+    assert.equal(await (await r.worker(s)).run(),"needs_review");
+    assert.equal(await s.request(),null);
+  });
+
+  it("a paused rollback preserves work and reapply removes only the inaccessible outstanding grant", async () => {
+    const restricted = await r.stop(), queued = await r.stop(), sent = await r.stop();
+    assert.equal(await (await r.worker(sent)).run(),"submitted");
+    const sentBefore = await sent.durable(), queuedBefore = await queued.durable();
+    assert.ok(sentBefore.jobs[0]!.receipt);
+    assert.equal(queuedBefore.jobs[0]!.state,"queued");
+    await assert.rejects(w.script(down), /Pause the Roam owner/);
+    await w.script("ROLLBACK");
+    await pause(true);
+    await w.script(HOLD_ROLLBACK);
+    await w.script(ROLLBACK);
+    await w.script(down);
+
+    // Reproduce a pre-4343 record in the isolated historical fixture. The
+    // trigger is restored before the migration and no worker runs while paused.
+    await w.script("BEGIN; ALTER TABLE public.trip_members DISABLE TRIGGER roam_revoke_member");
+    try {
+      assert.equal((await restrict(restricted,true)).length,1);
+      await w.script("ALTER TABLE public.trip_members ENABLE TRIGGER roam_revoke_member; COMMIT");
+    } catch (error) { await w.script("ROLLBACK"); throw error; }
+    const count = () => w.root.one<number>(`SELECT count(*)::int FROM public.roam_trip_links l
+      JOIN public.trip_plan_items p ON p.id=l.stop_id
+      WHERE l.id=ANY($1::uuid[]) AND EXISTS (SELECT FROM unnest(l.consented) person
+        WHERE NOT public.trip_reservation_participant(person,p.trip_id))`,[[restricted.link,queued.link,sent.link]]);
+    assert.equal(await count(),1);
+    assert.equal(await revision(restricted),null);
+    assert.equal((await restricted.durable()).delegations,1);
+    assert.deepEqual((await queued.durable()).jobs,queuedBefore.jobs);
+    assert.deepEqual((await sent.durable()).jobs,sentBefore.jobs);
+    await w.script(up);
+    assert.equal(await count(),0);
+    assert.ok(await revision(restricted));
+    const repaired = await restricted.durable();
+    assert.deepEqual([repaired.consented,repaired.delegations],[[restricted.booker],0]);
+    await w.script(MIGRATION);
+    await w.script(HOLD_MIGRATION);
+    await verifyPrivateHelpers();
+    await pause(false);
+    assert.deepEqual(await sent.durable(),sentBefore);
+    assert.deepEqual(await queued.durable(),queuedBefore);
+    assert.equal(await (await r.worker(sent)).run(),"idle");
+    assert.equal(await (await r.worker(restricted)).run(),"needs_review");
+    assert.equal(await restricted.request(),null);
+    assert.equal(await (await r.worker(queued)).run(),"submitted");
+    assert.equal(await (await r.worker(queued)).run(),"idle");
+    assert.equal((await queued.request())?.outcome.outcome,"pending");
+  });
+});
