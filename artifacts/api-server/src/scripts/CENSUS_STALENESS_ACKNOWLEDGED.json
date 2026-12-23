@@ -6503,7 +6503,7 @@
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "b898301819351f92d322aadfdad8d8127a413aeb",
         "artifacts/api-server/src/routes/events.ts": "b7ba551721c6d90f2683df8e795164f55f8d8739",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
-        "artifacts/api-server/src/test/eventFailedReads.test.ts": "3b2c19f50d6355a676257cc63981c9bd13b7299b",
+        "artifacts/api-server/src/test/eventFailedReads.test.ts": "6639ec90720d833fb46be1b76485239e085c6d0f",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "a4704108011b9ae4d3a1b61da12858ac3e31c0d9",
         "artifacts/api-server/src/test/eventsWaitlistFreedSeatToQueue.test.ts": "95ee73c9538f8c2e370c423d5294d14cd1f3c189",
         "artifacts/api-server/src/test/eventsWaitlistHeldSeatAndOfferNotice.test.ts": "30b6b505184a6d354d2812d433660149672f1306",

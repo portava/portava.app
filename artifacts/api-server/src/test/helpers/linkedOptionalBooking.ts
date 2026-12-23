@@ -7,6 +7,7 @@ import {readTrailFundedOptions} from '../../lib/masterRanking/wholeTrail.js';
 type Context={
   db:{query<T extends Record<string,unknown>=Record<string,unknown>>(sql:string,args?:unknown[]):Promise<{rows:T[]}>;
     exec(sql:string):Promise<unknown>};
+  undoBooking:string; inspectPlan:boolean;
   key:(i:number)=>string; clock:number; now:number; stamp:string; viewer:string; host:string; device:string; trip:string;
   session:string; trail:string; origin:string; place:string; second:string; ids:string[]; token:string; people:string[];
   base:string; layoutPath:string; ownerPath:string; farePath:string; headers:Record<string,string>;
@@ -96,6 +97,8 @@ export async function linkedOptionalBooking(c:Context) {
   assert.deepEqual(snapshot.credits.map(x=>[x.quote,x.receipt,x.line,x.amount]),[[quote,ticket.receipt,3,150]]);
   // The second Trail ends its first service at the museum. The already
   // booked visit fits there exactly, without changing the next paid leg.
+  await verifyBookingReader(c,extra,priorQuote,version);
+  assert.deepEqual(await read(),snapshot,'rolling back the rehearsal restores the same funded options');
   const compare=async(selected:string,over:boolean)=>{
     const refresh=async()=> (await db.query<{job:Record<string,unknown>}>(
       'SELECT ready_whole_trail($1,$2,$3,$4,$5,true,true) job',[viewer,c.device,c.trail,selected,c.now])).rows[0]?.job;
@@ -151,4 +154,49 @@ export async function linkedOptionalBooking(c:Context) {
   await post(path,token,{action:'withdraw_amount',expected:(await get(path,token)).body.revision});
   assert.equal(await read(),undefined);
   assert.deepEqual(await ledger(),before);
+}
+
+// Inspect the populated fixture before withdrawal. The outer transaction and
+// caller role must survive both the plan sample and the real rollback script.
+async function verifyBookingReader(c:Context,review:string,quote:string,version:string) {
+  const {db}=c;
+  const signature='public.reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)';
+  const history=async()=> (await db.query<{review:unknown;answers:unknown[];invoice:unknown}>(`
+    SELECT to_jsonb(r) AS review,
+      (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.person) FROM public.trip_group_review_responses a WHERE a.request=r.id) AS answers,
+      to_jsonb(b) AS invoice
+    FROM public.trip_group_review_requests r CROSS JOIN public.trail_fare_bookings b
+    WHERE r.id=$1 AND b.trip_id=$2 AND b.quote_id=$3 AND b.line_index=3`,[review,c.trip,quote])).rows;
+  await db.exec('SAVEPOINT populated_reader; RESET ROLE');
+  try {
+    const before=await history();
+    assert.equal(before.length,1);
+    assert.ok(before[0]!.review && before[0]!.invoice && before[0]!.answers.length>=2);
+    if(c.inspectPlan) {
+      // EXPLAIN on a SECURITY DEFINER call hides its inner plan. Bind the
+      // installed SQL body's five parameters and execute it as the fixture owner.
+      const body=(await db.query<{source:string}>(`SELECT prosrc AS source FROM pg_proc WHERE oid=$1::regprocedure`,[signature])).rows[0]!.source;
+      const parameters:Record<string,string>={actor:'$1::uuid',device:'$2::uuid',item:'$3::uuid',version_id:'$4::uuid',t:'$5::bigint'};
+      const sql=body.replace(/\b(actor|device|item|version_id|t)\b/g,name=>parameters[name]!);
+      await db.exec(`INSERT INTO public.trail_fare_bookings(issuer,booking,binding,quote_id,line_index,trip_id,invoice)
+        SELECT 'fixture-museum','plan-'||n,'{}',gen_random_uuid(),3,gen_random_uuid(),'{}'
+        FROM generate_series(1,4096) n;
+        ANALYZE public.trail_fare_bookings`);
+      const plan=(await db.query(`EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) ${sql}`,
+        [c.viewer,c.device,c.trail,version,c.now])).rows[0]!['QUERY PLAN'];
+      type Node={Plans?:Node[];'Index Name'?:string;'Actual Rows'?:number;'Actual Loops'?:number};
+      const usesTripIndex=(n:Node):boolean=>(n['Index Name']==='trail_fare_bookings_by_trip' &&
+        Number(n['Actual Loops'])>0 && Number(n['Actual Rows'])>0) || (n.Plans??[]).some(usesTripIndex);
+      assert.ok(usesTripIndex((plan as {Plan:Node}[])[0]!.Plan),'4342 must find the matching invoice via the trip index');
+    }
+    assert.equal(c.undoBooking.match(/^BEGIN;$/gm)?.length,1);
+    assert.equal(c.undoBooking.match(/^COMMIT;$/gm)?.length,1);
+    await db.exec(c.undoBooking.replace(/^BEGIN;$/m,'').replace(/^COMMIT;$/m,''));
+    assert.deepEqual((await db.query(`SELECT to_regprocedure('${signature}') IS NULL AS gone,
+      to_regprocedure('public.reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)') IS NOT NULL AS retained`)).rows,
+      [{gone:true,retained:true}]);
+    assert.deepEqual(await history(),before);
+  } finally {
+    await db.exec('ROLLBACK TO SAVEPOINT populated_reader; RELEASE SAVEPOINT populated_reader');
+  }
 }

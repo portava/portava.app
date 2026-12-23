@@ -1701,7 +1701,8 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     await db.exec(reviewedOptionsSql);
     const bookingSql=migration('4342_trail_option_bookings');
     await db.exec(bookingSql);
-    await db.exec(readFileSync(join(SRC,'../../../db/rollback/2026-12-16-4342-trail-option-bookings-rollback.sql'),'utf8'));
+    const undoBooking=readFileSync(join(SRC,'../../../db/rollback/2026-12-16-4342-trail-option-bookings-rollback.sql'),'utf8');
+    await db.exec(undoBooking);
     assert.deepEqual((await db.query(`SELECT to_regprocedure('public.reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)') IS NULL gone,
       to_regprocedure('public.reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)') IS NOT NULL original`)).rows,[{gone:true,original:true}]);
     await db.exec(bookingSql);
@@ -4426,9 +4427,10 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           if (!serviceKind) {
             await db.exec('SAVEPOINT linked_optional');
             try {
-              await linkedOptionalBooking({db,key,clock,now:evaluation,stamp,viewer:VIEWER,host:HOST,device:FIXTURE_SESSION,
+              await linkedOptionalBooking({db,key,clock,undoBooking,inspectPlan:Boolean(native),now:evaluation,stamp,viewer:VIEWER,host:HOST,device:FIXTURE_SESSION,
                 trip:TRIP,session:context,trail,origin,place,second,ids,token:scopedViewer,people,base,layoutPath,ownerPath,farePath,
                 headers,visit,facts:f,personal,request:requestBody,legs,allocations,post,get:(path,token)=>call('GET',path,token)});
+              t.diagnostic(surface+' 4342 populated rollback preserved review, responses and invoice'+(native?' and the live query used the trip index':''));
               t.diagnostic(surface+' linked the booked visit at the exact limit, refused one unit over and retained the invoice after withdrawal');
             } finally {
               await db.exec('ROLLBACK TO SAVEPOINT linked_optional; RELEASE SAVEPOINT linked_optional');
