@@ -9,7 +9,7 @@
  *
  * Run: node --import tsx/esm --test src/test/trailFundingServiceEvidence.test.ts
  */
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -24,8 +24,11 @@ async function migrationFunction(file: string, name: string): Promise<string> {
   return sql.slice(start, end + 'END; $$;'.length);
 }
 
-async function open() {
-  const db = new PGlite();
+// Keep one WASM instance for this file. Run 51239637962 crashed in V8
+// unregistering WASM code between the second and third instance.
+const db = new PGlite();
+after(async () => { await db.close(); });
+before(async () => {
   await db.exec(`CREATE ROLE service_role; CREATE ROLE anon; CREATE ROLE authenticated;
     CREATE TABLE trail_itinerary_requests(id uuid PRIMARY KEY,active boolean,binding jsonb);
     CREATE TABLE trail_itinerary_quotes(id uuid PRIMARY KEY,request uuid,current boolean);
@@ -46,7 +49,19 @@ async function open() {
     LANGUAGE sql AS $f$ SELECT jsonb_build_object('known',coalesce(sum(known),0)::text,'selected',coalesce(sum(selected),0)::text)
       FROM fixture_service_exposure WHERE payer=actor AND currency=c $f$;`);
   await db.exec(await migrationFunction('4305_trail_private_fares.sql', 'trail_claim_funded_fare'));
-  return db;
+});
+
+// Node runs these top-level tests serially. Roll back even a failed assertion,
+// and check isolation independently of the randomly generated payer IDs.
+async function isolated(run: () => Promise<void>) {
+  await db.exec('BEGIN');
+  try {
+    const dirty = await db.query('SELECT 1 FROM trail_party_funding UNION ALL SELECT 1 FROM fixture_service_exposure LIMIT 1');
+    assert.equal(dirty.rows.length, 0, 'a prior case left funding or service evidence behind');
+    await run();
+  } finally {
+    await db.exec('ROLLBACK');
+  }
 }
 
 async function request(db: PGlite, payer: string, cost: number) {
@@ -69,9 +84,7 @@ const claim = async (db: PGlite, payer: string, trip: string, r: { request: stri
   (await db.query<{ v: Record<string, unknown> }>('SELECT trail_claim_funded_fare($1,$2,$3,$4,$5,$6) v',
     [payer, trip, r.request, { version: r.version, generation: 1 }, r.plan, { [payer]: b }])).rows[0]!.v;
 
-test('a service booked after the budget was read makes the claim stale, and the fresh budget counts it', async () => {
-  const db = await open();
-  try {
+test('a service booked after the budget was read makes the claim stale, and the fresh budget counts it', () => isolated(async () => {
     const payer = randomUUID(), trip = randomUUID();
     const r = await request(db, payer, 80);
     const before = budget(1000, 80, { known: 0, selected: 0 });
@@ -83,12 +96,9 @@ test('a service booked after the budget was read makes the claim stale, and the 
     assert.equal(after.remaining, '470');
     const ok = await claim(db, payer, trip, r, after);
     assert.equal(ok.reserved, true, JSON.stringify(ok));
-  } finally { await db.close(); }
-});
+}));
 
-test('service exposure that leaves too little for the payer\'s other open claims refuses with budget', async () => {
-  const db = await open();
-  try {
+test('service exposure that leaves too little for the payer\'s other open claims refuses with budget', () => isolated(async () => {
     const payer = randomUUID(), trip = randomUUID();
     const first = await request(db, payer, 300);
     assert.equal((await claim(db, payer, trip, first, budget(1000, 300, { known: 0, selected: 0 }))).reserved, true);
@@ -109,12 +119,9 @@ test('service exposure that leaves too little for the payer\'s other open claims
     assert.equal(await open(), '500', 'the refused claims reserved nothing');
     assert.equal((await claim(db, payer, trip, await request(db, payer, 200), budget(1000, 200, { known: 300, selected: 0 }))).reserved, true, '1000 - 300 - 200 = 500 covers exactly 500');
     assert.equal(await open(), '700');
-  } finally { await db.close(); }
-});
+}));
 
-test('credit already selected against a booked service is returned to the budget, not double counted', async () => {
-  const db = await open();
-  try {
+test('credit already selected against a booked service is returned to the budget, not double counted', () => isolated(async () => {
     const payer = randomUUID(), trip = randomUUID();
     const held = await request(db, payer, 400);
     assert.equal((await claim(db, payer, trip, held, budget(1000, 400, { known: 0, selected: 0 }))).reserved, true);
@@ -128,5 +135,4 @@ test('credit already selected against a booked service is returned to the budget
     const wrong = { ...b, service: { known: '600', selected: '0' } };
     const third = await request(db, payer, 10);
     assert.deepEqual(await claim(db, payer, trip, third, { ...wrong, extra: '10' }), { error: 'stale' }, 'a budget that ignores the selected credit is not the current evidence');
-  } finally { await db.close(); }
-});
+}));
