@@ -174,3 +174,15 @@ export function paginate(
   const nextOff = off + lim;
   return { page, nextCursor: nextOff < results.length ? String(nextOff) : null };
 }
+
+/** A projected gem may be missing or show only a neighbourhood centroid.
+ * Never reuse a raw ranking distance or join by position after filtering. */
+export function visibleGemDistanceKm(
+  gem: { lat: number | null; lng: number | null; coordsPrecision: string },
+  lat: number, lng: number,
+): number | null {
+  if (gem.coordsPrecision !== "exact" && gem.coordsPrecision !== "approximate") return null;
+  if (gem.lat == null || gem.lng == null) return null;
+  const km = haversineKm(lat, lng, gem.lat, gem.lng);
+  return Number.isFinite(km) ? km : null;
+}

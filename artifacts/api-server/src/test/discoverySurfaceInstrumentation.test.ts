@@ -429,3 +429,35 @@ for (const visible of [true, false]) {
     }
   });
 }
+
+for (const path of ["/hidden-gems/nearby", "/map/search", "/map/projection"]) {
+  it(`visible gem distance on ${path} uses only the surviving, viewer-visible point`, {timeout:10000}, async () => {
+    const {default: router} = path === "/map/search" ? await import("../routes/mapSearch.js")
+      : path === "/map/projection" ? await import("../routes/mapProjection.js") : await import("../routes/hiddenGems.js");
+    const handler = router.stack.find(l => l.route?.path === path)?.route?.stack[0]?.handle;
+    assert.ok(handler);
+    const missing = gemRow(1, {canonical_place_id:"90000000-0000-4000-8000-000000000003"});
+    const kept = gemRow(2, {sensitivity_level:"approximate",approx_latitude:LAT+0.03,approx_longitude:LNG});
+    const f = makeClient({gems:[missing,kept],flags:{...ALL_ON,map_projection_enabled:true}});
+    _setTestClient(f.client,true);
+    const req = {method:"GET",headers:{authorization:"Bearer alice-token"},
+      query:{lat:LAT,lng:LNG,radiusKm:25,types:"gem",kinds:"hidden_gem",zoom:17,
+        bbox:[LNG-0.05,LAT-0.05,LNG+0.05,LAT+0.05].join(",")},
+      log:{info(){},warn(){},error(){},debug(){}}};
+    try {
+      const body = await new Promise<any>((resolve,reject) => {
+        const res = {status(){return this;}, setHeader(){}, json:resolve};
+        Promise.resolve(handler(req as unknown as express.Request,res as unknown as express.Response,reject)).catch(reject);
+      });
+      const rows = body.gems ?? body.results ?? body.objects;
+      assert.equal(rows?.length,1,JSON.stringify(body));
+      assert.equal(rows[0].id,path === "/map/projection" ? "gem:"+kept.id : kept.id);
+      assert.ok(Math.abs(rows[0].distanceKm-3.336)<0.01,`received ${rows[0].distanceKm} km`);
+      if (path === "/map/search") assert.equal(rows[0].rankingReason,"3.3 km away");
+      await quiesce();
+    } finally {
+      _setTestClient(null as any,false);
+      invalidateServeLogFlagCache();
+    }
+  });
+}

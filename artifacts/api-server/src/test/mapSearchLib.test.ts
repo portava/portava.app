@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeTraveler, normalizeGem, normalizeEvent,
-  rankResults, filterByQuery, paginate, decodeCursor, haversineKm,
+  rankResults, filterByQuery, paginate, decodeCursor, haversineKm, visibleGemDistanceKm,
 } from "../lib/mapSearch.js";
 
 describe("normalizers", () => {
@@ -107,5 +107,23 @@ describe("haversineKm", () => {
   it("is ~0 for identical points and positive otherwise", () => {
     assert.ok(haversineKm(10, 20, 10, 20) < 0.001);
     assert.ok(haversineKm(0, 0, 0, 1) > 100);
+  });
+});
+
+describe("distance after gem visibility filtering", () => {
+  it("withholds distances for hidden, incomplete or unrecognized projections", () => {
+    for (const coordsPrecision of ["hidden", "unknown", ""]) {
+      assert.equal(visibleGemDistanceKm({lat: 1, lng: 2, coordsPrecision}, 0, 0), null);
+    }
+    assert.equal(visibleGemDistanceKm({lat: null, lng: 2, coordsPrecision: "approximate"}, 0, 0), null);
+    assert.equal(visibleGemDistanceKm({lat: 1, lng: null, coordsPrecision: "exact"}, 0, 0), null);
+  });
+
+  it("uses the projected point, including zero-valued coordinates", () => {
+    for (const coordsPrecision of ["approximate", "exact"]) {
+      const point = {lat: 0, lng: 0, coordsPrecision, latitude: 11, longitude: 12};
+      assert.equal(visibleGemDistanceKm(point, 0, 0), 0);
+      assert.equal(visibleGemDistanceKm(point, 0, 1), haversineKm(0, 1, 0, 0));
+    }
   });
 });

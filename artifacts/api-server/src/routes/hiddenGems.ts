@@ -87,7 +87,7 @@ import {
   batchDeriveGemProjections,
   deriveGemProjection,
 } from "../services/hiddenGems/HiddenGemContributionService.js";
-import { GEM_CONTRIBUTION_TYPES } from "../lib/hiddenGemState.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
+import { visibleGemDistanceKm } from "../lib/mapSearch.js"; import { GEM_CONTRIBUTION_TYPES } from "../lib/hiddenGemState.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { logDiscoveryServe, DiscoveryServePoint } from "../lib/discoveryServeLog.js";  import { stampServedRecommendations, exposureForResponse, serveClockOf } from "../lib/discoveryRecommendationRecord.js";  // census-discovery §48 — serve point 11's response carries the ids its serve-log rows do
 
 import { isAdmin, RoleUnreadableError } from "../lib/requireAdmin.js";  import { layoverGemWindow, gemsUnderLayoverMode, certifiedWindowKeys, LAYOVER_WINDOW_UNREADABLE_MESSAGE } from "../lib/discoveryLayoverGems.js";  // census-discovery §56 (A13/A14): the layover window is the certified snapshot's
@@ -735,13 +735,13 @@ router.get("/hidden-gems/nearby", async (req, res) => {
 
     const projections = await batchDeriveGemProjections(sc, ranked.map((r) => r.gem));
     const projected = await Promise.all(
-      ranked.map(async ({ gem, distanceKm }) => {
+      ranked.map(async ({ gem }) => {
         const safe = await applyGemPrivacy(gem, sc, user.id);
         if (!safe) return null;
         const p = projections.get((gem as any).id);
         return {
           ...safe,
-          distanceKm,
+          distanceKm: visibleGemDistanceKm(safe, parsed.data.lat, parsed.data.lng),
           ...(p ? { gemState: p.gemState, gemConfidence: p.gemConfidence } : {}),
         };
       }),

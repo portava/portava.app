@@ -124,7 +124,7 @@ import { foldDiscoveryCandidates, refusedDiscoveryCandidates, selectDiscoveryCan
 import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js";
 import { applyGemPrivacyBatch } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 import { readLiveClaims, toLiveClaimEnvelope } from "../lib/liveClaimRead.js";
-import { loadNearbyEvents } from "./mapSearch.js";
+import { visibleGemDistanceKm } from "../lib/mapSearch.js"; import { loadNearbyEvents } from "./mapSearch.js";
 import { aggregateForViewport, bboxContains, deriveCrowdFlow, type BBox } from "../lib/mapAggregation.js";
 import { applyProtection, classifyAgainstProtected, type ProtectedZone } from "../lib/protectedLocations.js";
 import { recordProtectionPass } from "../lib/mapProtectionTelemetry.js";
@@ -634,8 +634,8 @@ router.get(
             user.id,
           ).catch(() => null);
           if (safe === null) return;
-          safe.forEach((g: any, i: number) =>
-            collected.push(projectGem(g, notBlocked[i]?.distanceKm ?? null)),
+          safe.forEach((g: any) =>
+            collected.push(projectGem(g, visibleGemDistanceKm(g, lat, lng))),
           );
           sources.push("gems");
         })(),

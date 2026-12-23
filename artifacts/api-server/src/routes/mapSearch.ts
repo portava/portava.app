@@ -24,7 +24,7 @@ import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService
 import { applyGemPrivacyBatch } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 import { checkEventEligibility } from "./events.js";
 import {
-  normalizeTraveler, normalizeGem, normalizeEvent,
+  normalizeTraveler, normalizeGem, normalizeEvent, visibleGemDistanceKm,
   filterByQuery, rankResults, paginate, type MapSearchResult,
 } from "../lib/mapSearch.js";
 import {
@@ -240,7 +240,7 @@ router.get("/map/search", asyncHandler(async (req, res) => {
     // The privacy batch failing is NOT "no gems". Reporting it separately keeps
     // a privacy-filter outage from reading as a quiet neighbourhood.
     if (safe === null) { sources.gem = { refusal: "gem_privacy_unavailable", collected: 0 }; return; }
-    safe.forEach((g: any, i: number) => results.push(normalizeGem(g, notBlocked[i]?.distanceKm ?? null)));
+    safe.forEach((g: any) => results.push(normalizeGem(g, visibleGemDistanceKm(g, lat, lng))));
     sources.gem = { refusal: null, collected: safe.length };
   })());
 
