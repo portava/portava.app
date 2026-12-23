@@ -3,6 +3,7 @@
  * still being created, and another one is open by the time the answer arrives.
  * The caller mocks services/meetups.ts and services/friends.ts, and shows the screen.
  */
+import { expect, jest } from '@jest/globals';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { createMeetup } from '../../services/meetups.ts';
 
