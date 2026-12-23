@@ -1,3 +1,4 @@
+import * as meetupTime from '../../lib/meetupTime.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -34,6 +35,7 @@ function fixture(kind: keyof typeof sources, oldNamespaceImport = false) {
       FileSystemUploadType: { BINARY_CONTENT: 0 }, EncodingType: { Base64: 'base64' },
       createUploadTask() { return { async uploadAsync() { calls.uploads++; return { status: 200 }; }, async cancelAsync() {} }; },
     },
+    '../lib/meetupTime.ts': meetupTime,
     'expo-calendar': {
       EntityTypes: { EVENT: 'event' }, async requestCalendarPermissionsAsync() { return { status: 'granted' }; },
       async getCalendarsAsync() { return [{ id: 'primary', allowsModifications: true, isPrimary: true }]; },

@@ -1,7 +1,9 @@
 import React from 'react';
 import { TripPlanReadError } from '../../features/trips/shared/tripApi.ts';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import * as planApi from '../../features/trips/planning/tripPlan.ts';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { TripPlanSection } from '../../features/trips/planning/TripPlanSection.tsx';
 import { TripPlanPrivacyCard } from '../../features/trips/planning/TripPlanPrivacyCard.tsx';
 import { TripPlanAttendanceCard } from '../../features/trips/plans/TripPlanAttendanceCard.tsx';
@@ -63,14 +65,44 @@ it('opens all three plan views with one read and makes another request on manual
 describe('a plan refresh while editing', () => {
   const plan = { canEdit: true, items: [{ id: 'stop', title: 'Museum', creatorId: 'viewer', category: 'activity', status: 'planned', warnings: [] }] };
   const safeReturn = { session: null, asking: false, update: jest.fn(), dismiss: jest.fn(), refresh: jest.fn() };
-  const section = (loadPlans: jest.Mock) => (
+  const section = (loadPlans: jest.Mock, owner = false) => (
     <SafeAreaProvider initialMetrics={{
       frame: { x: 0, y: 0, width: 390, height: 844 },
       insets: { top: 44, bottom: 34, left: 0, right: 0 },
     }}>
-      <TripPlanSection tripId="trip" currentUserId="viewer" isOwner={false} safeReturn={safeReturn} loadPlans={loadPlans} />
+      <TripPlanSection tripId="trip" currentUserId="viewer" isOwner={owner} safeReturn={safeReturn} loadPlans={loadPlans} />
     </SafeAreaProvider>
   );
+  it('reports an unconfirmed move once even when a new shared read is pending', async () => {
+    const stops = { canEdit: true, items: ['Museum', 'Cafe'].map((title, i) => ({
+      ...plan.items[0], title, id: String(i), tripId: 'trip', dayDate: '2030-05-01',
+      startsAt: '2030-05-01T12:00:00Z', sortOrder: i,
+    })) };
+    let rejectMove!: (reason: Error) => void;
+    let resolveRead!: (value: typeof stops) => void;
+    const move = jest.spyOn(planApi, 'reorderTimelineStops').mockImplementation(() =>
+      new Promise((_, reject) => { rejectMove = reject; }));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      const view = await render(section(jest.fn().mockResolvedValue(stops), true));
+      await fireEvent.press(await screen.findByLabelText('Options for Museum'));
+      await fireEvent.press(await screen.findByText('Move later'));
+      expect(move).toHaveBeenCalledWith('trip', ['1', '0']);
+      const reload = jest.fn().mockImplementationOnce(() =>
+        new Promise(resolve => { resolveRead = resolve; })).mockResolvedValue(stops);
+      await view.rerender(section(reload, true));
+      await act(async () => { rejectMove(new Error('lost response')); });
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(alert).toHaveBeenCalledWith('Order not confirmed', expect.any(String));
+      expect(reload).toHaveBeenCalledTimes(2);
+      await act(async () => { resolveRead({ ...stops, items: [] }); });
+      expect(screen.getByText('Museum')).toBeTruthy();
+    } finally {
+      move.mockRestore();
+      alert.mockRestore();
+    }
+  });
+
   it.each([503, 401, 403])('handles a %i after opening an item', async status => {
     const view = await render(section(jest.fn().mockResolvedValue(plan)));
     await fireEvent.press(await screen.findByLabelText('Options for Museum'));

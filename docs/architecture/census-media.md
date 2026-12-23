@@ -11464,7 +11464,7 @@ showed.
   - AvatarImage always draws white initials, so the initials read 1.26:1.
   - Every other AvatarImage caller keeps the component's `deep` default.
 - **MediaAttachmentTray's upload track is a dark wash**
-  (`travel-buddy-standalone/src/components/ui/MediaAttachmentTray.tsx:620#rgba(17,17,15,0.4)`),
+  (`travel-buddy-standalone/src/components/ui/MediaAttachmentTray.tsx:622#rgba(17,17,15,0.4)`),
   where it was a 0.35 white wash on the 0.55 scrim.
   - Over a bright photo, the white progress fill read 2.50:1 on the old
     track, and it now floors at 8.64.

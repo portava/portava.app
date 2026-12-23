@@ -270,11 +270,12 @@ export function TripPlanSection({
   pageScrollRef?: React.RefObject<ScrollView | null>;
 }) {
   const [items, setItems] = useState<TripPlanItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [reading, setReading] = useState<'initial' | 'refresh' | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const loadId = useRef(0);
   const loadedFor = useRef<string | null>(null);
   const scope = JSON.stringify([tripId, currentUserId]);
+  const loading = reading === 'initial';
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
@@ -326,7 +327,7 @@ export function TripPlanSection({
 
   const load = useCallback(async () => {
     const request = ++loadId.current;
-    setLoading(true);
+    setReading(loadedFor.current === scope ? 'refresh' : 'initial');
     try {
       const result = await loadPlans(tripId);
       if (request !== loadId.current) return;
@@ -334,14 +335,19 @@ export function TripPlanSection({
       setRefreshFailed(false);
       setAccessDenied(false);
       setReadFailed(false);
-      setItems(result.items);
+      setItems(previous => mergePlanItems(previous, result.items).merged);
       setCanEdit(result.canEdit);
     } catch (error) {
       if (request === loadId.current) handleReadFailure(error);
     } finally {
-      if (request === loadId.current) setLoading(false);
+      if (request === loadId.current) setReading(null);
     }
   }, [tripId, loadPlans, handleReadFailure, scope]);
+
+  // A failed move may finish after a background refresh changed the loader.
+  const latestLoad = useRef(load);
+  React.useLayoutEffect(() => { latestLoad.current = load; }, [load]);
+  const refreshOrder = useCallback(() => latestLoad.current(), []);
 
   useFocusEffect(useCallback(() => {
     void load();
@@ -377,7 +383,7 @@ export function TripPlanSection({
   }, [showUpdatedToast]);
 
   usePlanSync(tripId, {
-    enabled: !accessDenied && !loading && !readFailed,
+    enabled: !accessDenied && !reading && !readFailed,
     onError: error => {
       if (/\b(401|403|forbidden|unauthorized)\b/i.test(String(error))) handleReadFailure(error);
     },
@@ -632,7 +638,7 @@ export function TripPlanSection({
         <TimelineView
           buckets={visibleBuckets}
           categoryFiltered={activeCat !== 'all'}
-          onOrderUncertain={load}
+          onOrderUncertain={refreshOrder}
           tripStartDate={tripStartDate}
           tripId={tripId}
           currentUserId={currentUserId}

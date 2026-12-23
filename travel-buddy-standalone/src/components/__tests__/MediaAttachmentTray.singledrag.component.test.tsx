@@ -133,3 +133,54 @@ describe('attachment order without dragging', () => {
     expect(view.queryByLabelText(/Move (earlier|later)/)).toBeNull();
   });
 });
+
+// NOTE: intentional stub — drive the native gesture callbacks in sequence,
+// including a pan that finalizes without ever moving or activating.
+type DragHandlers = {
+  start: () => void;
+  update: (e: { translationX: number }) => void;
+  end: () => void;
+  finalize: () => void;
+};
+const mockGestures: DragHandlers[] = [];
+jest.mock('react-native-gesture-handler', () => ({
+  ...jest.requireActual('react-native-gesture-handler'),
+  GestureDetector: ({ children }: { children: React.ReactNode }) => children,
+  Gesture: {
+    LongPress: () => ({
+      minDuration() { return this; },
+      onStart(start: DragHandlers['start']) { return { start }; },
+    }),
+    Pan: () => {
+      const callbacks: Partial<DragHandlers> = {};
+      return {
+        onUpdate(fn: DragHandlers['update']) { callbacks.update = fn; return this; },
+        onEnd(fn: DragHandlers['end']) { callbacks.end = fn; return this; },
+        onFinalize(fn: DragHandlers['finalize']) { callbacks.finalize = fn; return callbacks; },
+      };
+    },
+    Simultaneous: (press: Pick<DragHandlers, 'start'>, pan: Omit<DragHandlers, 'start'>) => {
+      mockGestures.push({ ...press, ...pan });
+    },
+  },
+}));
+
+it.each([false, true])('restores scrolling and move buttons after a long press (pan ended = %s)', async ended => {
+  const reorder = jest.fn();
+  mockGestures.length = 0;
+  const view = await render(<MediaAttachmentTray composer={makeComposer([makeItem('a'), makeItem('b')], reorder)} />);
+  const gesture = mockGestures.at(-2)!;
+  await act(async () => { gesture.start(); });
+  expect(view.getByTestId('move-later-a')).toBeDisabled();
+  expect(view.getByTestId('media-attachment-tray').props.scrollEnabled).toBe(false);
+  await act(async () => {
+    if (ended) {
+      gesture.update({ translationX: 180 });
+      gesture.end();
+    }
+    gesture.finalize();
+  });
+  expect(view.getByTestId('move-later-a')).toBeEnabled();
+  expect(view.getByTestId('media-attachment-tray').props.scrollEnabled).toBe(true);
+  expect(reorder.mock.calls).toEqual(ended ? [[0, 1]] : []);
+});

@@ -375,10 +375,12 @@ function DraggableMediaCard({
       })
       .onFinalize(() => {
         'worklet';
-        // Ensure state is reset even if gesture is cancelled
-        if (drag.fromIndex.value >= 0) {
+        // A stationary long press skips onEnd. Release the React controls
+        // as well as the animation, without committing a cancelled move.
+        if (drag.fromIndex.value === index) {
           drag.fromIndex.value = -1;
           drag.offsetX.value = 0;
+          runOnJS(onDragEnd)(index, index);
         }
       }),
   );
