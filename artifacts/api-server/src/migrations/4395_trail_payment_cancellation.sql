@@ -280,7 +280,7 @@ $$;
 
 -- The last time that the processor reported less as refunded than before: when, and how much it had reported until then. No row: it never did.
 CREATE FUNCTION public.trail_fare_fall(instruction_id uuid) RETURNS TABLE (at timestamptz, minor bigint)
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ROWS 1 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
  SELECT x.provider_time,x.before FROM (SELECT o.provider_time,o.refunded,lag(o.refunded) OVER (ORDER BY o.provider_time,o.refunded,o.captured,o.state_rank,o.capturable,o.state) AS before
   FROM public.trail_fare_observations o WHERE o.instruction = $1) x WHERE x.refunded < x.before ORDER BY x.provider_time DESC LIMIT 1;
 $$;
@@ -291,7 +291,7 @@ $$;
 -- That is at least what is in the books and belongs to no refund of ours, and what an operator has spoken about, unless the processor took something back since. One in the books that is
 -- as much as a refund without an answer can be that refund.
 CREATE FUNCTION public.trail_fare_shown(instruction_id uuid) RETURNS TABLE (direct bigint, pending bigint)
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ROWS 1 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
  WITH RECURSIVE m AS MATERIALIZED (SELECT x.operation,x.minor FROM public.trail_posted_fare_movements x WHERE x.instruction = $1 AND x.kind = 'refund'),
  c AS MATERIALIZED (SELECT q.credit,q.amount_minor AS minor,q.operation,q.no_effect_event,q.no_effect_event IS NULL OR q.no_effect_event LIKE 'closed:%' AS stands,
    EXISTS (SELECT FROM m WHERE m.operation = q.operation AND m.minor = q.amount_minor) AS booked FROM public.trail_fare_credit_requests q WHERE q.instruction = $1),
@@ -344,7 +344,7 @@ $$;
 -- `guess`: the processor took a refund back and did not say which, and it may have been another one.
 CREATE FUNCTION public.trail_fare_refunds(instruction_id uuid) RETURNS TABLE (credit text, minor bigint, state text, late boolean, since timestamptz, sent bigint,
  same_as text, stands_for text, owes bigint, over bigint, asks text, doubt boolean, guess boolean)
-ROWS 8 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ROWS 8 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit=off AS $$
  WITH RECURSIVE g AS MATERIALIZED (SELECT i.held_credits,i.case_closed_at FROM public.trail_fare_instructions i WHERE i.id = $1),
  e AS MATERIALIZED (SELECT * FROM public.trail_fare_outside_returns x WHERE x.instruction = $1 AND x.corrected_at IS NULL),
  c AS MATERIALIZED (SELECT q.credit,q.amount_minor AS minor,(g.held_credits->q.credit->>'at')::timestamptz AS stated,q.asked_at AS since,q.asked_at <= statement_timestamp()-interval '1 hour' AS late,
@@ -412,7 +412,7 @@ $$;
 --             by what that case sends for a credit that came after they said it too, and while somebody has to say what such a credit is, it is not asked for as well
 --   void      what of it is not needed any more, or not certain, because the money went back in another way, the payer can take it, or a credit came that can be the same
 CREATE FUNCTION public.trail_fare_money(instruction_id uuid) RETURNS TABLE (owed bigint, by_hand bigint, offered bigint, held bigint, way bigint, promised bigint, void bigint, other bigint)
-ROWS 1 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ROWS 1 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit=off AS $$
  WITH r AS MATERIALIZED (SELECT * FROM public.trail_fare_refunds($1)),
  g AS MATERIALIZED (SELECT i.case_sends AS sends,i.case_closed_at,i.case_closed_ref FROM public.trail_fare_instructions i WHERE i.id = $1),
  a AS MATERIALIZED (SELECT x.stands_for,coalesce(bool_or(g.sends->'for' ? x.credit),false) AS meant,sum(x.owes) AS owes,coalesce(bool_or(x.state = 'offered'),false) AS offered,max(x.asks) AS asks FROM r x CROSS JOIN g GROUP BY x.stands_for),
@@ -673,7 +673,7 @@ $$;
 --   refund_undone        the processor had reported more as refunded, in one of its reports, than it does now, and that was not sent by hand since. `at` is the last time that this happened, so that one more is another case
 -- The last two not while that money is owed anyway. They end once it went back, in whatever way. Empty: nothing.
 CREATE FUNCTION public.trail_fare_to_settle(instruction_id uuid) RETURNS jsonb
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit=off AS $$
  WITH r AS MATERIALIZED (SELECT * FROM public.trail_fare_refunds($1)), m AS MATERIALIZED (SELECT * FROM public.trail_fare_money($1)),
  e AS MATERIALIZED (SELECT * FROM public.trail_fare_outside_returns x WHERE x.instruction = $1),
  s AS MATERIALIZED (SELECT o.captured,o.refunded,public.trail_fare_gone($1) AS gone,(SELECT b.returned FROM public.trail_fare_bank($1) b) AS bank,public.trail_fare_direct($1) AS direct,
@@ -1083,7 +1083,7 @@ $$;
 -- `linked` false means that the processor's reference has not come back yet. `over` goes by the carrier's last
 -- answer about the terms, and nobody asks it again for this: `carrier_answered_at` says how old that one is.
 CREATE FUNCTION public.trail_fare_operator_row(instruction_id uuid) RETURNS jsonb
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit=off AS $$
  WITH r AS MATERIALIZED (SELECT * FROM public.trail_fare_refunds($1))
  SELECT jsonb_build_object('instruction',g.id,'trip',g.trip_id,'request',g.request_id,'payer',g.payer,'provider',g.issuer,
   'amount',g.material->'amount_minor','currency',g.material->'currency','linked',l.instruction IS NOT NULL,'over',public.trail_fare_over(g.id),
@@ -1115,7 +1115,7 @@ $$;
 -- Inspect at most fifty instructions, even across long stretches of closed
 -- cases. The extra key says whether another window exists. It is not evaluated.
 CREATE FUNCTION public.trail_fare_payment_window(after_id uuid) RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog SET jit=off AS $$
  WITH keys AS MATERIALIZED (
    SELECT id FROM public.trail_fare_instructions
    WHERE id >= coalesce($1,'00000000-0000-0000-0000-000000000000'::uuid)

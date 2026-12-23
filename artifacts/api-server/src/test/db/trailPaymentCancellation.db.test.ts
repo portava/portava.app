@@ -3186,6 +3186,23 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     assert.equal(await w.one("SELECT public.trail_fare_end_permission($1,$2,$3)", [w.id.ben, p.trip, p.booking.request]).then(() => p.pending()), true, "ending permissions leaves a started capture alone");
   });
 
+  it("T84 keeps one-row fare reads bounded and avoids per-payment JIT in the operator list", async () => {
+    // Check the installed procedures by signature. A missing function must fail too.
+    const estimate = ["bank", "fall", "shown", "money"];
+    const noJit = ["refunds", "money", "to_settle", "operator_row", "payment_window"];
+    const names = [...new Set([...estimate, ...noJit])];
+    const result = await w.db.query(
+      `SELECT f.name, p.prorows::integer AS estimate, p.proconfig AS settings
+       FROM unnest($1::text[]) AS f(name)
+       JOIN pg_catalog.pg_proc p ON p.oid =
+         ('public.trail_fare_' || f.name || '(uuid)')::regprocedure`, [names]);
+    assert.equal(result.rows.length, names.length);
+    for (const row of result.rows) {
+      if (estimate.includes(row.name)) assert.equal(row.estimate, 1, row.name);
+      if (noJit.includes(row.name)) assert.ok(row.settings?.includes("jit=off"), row.name);
+    }
+  });
+
   it("T72-T74 reaches open payments after 1,000 settled fares with bounded work per page", async (t) => {
     const key = (i: number) => "ffffffff-ffff-4fff-bfff-" + String(i).padStart(12, "0");
     const db = await w.session();
