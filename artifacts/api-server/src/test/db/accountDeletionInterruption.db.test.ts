@@ -43,7 +43,7 @@ import type { Stop } from '../helpers/erasureWorker.js'; import { DELETION_SWITC
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
 
 /** A stopped case fails by name instead of holding the whole job. */
-const it = (name: string, run: () => Promise<void>) => test(name, { timeout: 120_000 }, run);
+const it = (name: string, run: (context: import("node:test").TestContext) => Promise<void>) => test(name, { timeout: 120_000 }, run);
 
 type ReconciliationOutcome = Awaited<ReturnType<typeof reconcileAccountDeletion>>;
 
@@ -1610,6 +1610,40 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   const openCase = async (id: string) => (await db.query<Row>(`SELECT trail_fare_open_case('${id}') AS open`))[0].open as boolean;
   /** The money went back, as the processor reports it: a later report, with the whole amount. */
   const wentBack = (id: string, minor = 100, hours = 1) => unguarded(`INSERT INTO trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) VALUES('${id}',now()+interval '${hours} hours',${minor},100,1,0,'succeeded')`);
+  it('T74 checks ten settled fares within five seconds per operator question and trigger', async (t) => {
+    const user = await stranger();
+    for (let n = 0; n < 10; n++) await fare(user, { seen: 'captured', shared: [] });
+    const asked = await auth.connect();
+    try {
+      await asked.query('BEGIN');
+      // Isolate the installed trigger function from unrelated erasure checks.
+      // The worker and trigger-removal cases below cover the actual request table.
+      await asked.query(`
+        CREATE TEMP TABLE deletion_probe(user_id uuid, status text, execution_subject_id uuid) ON COMMIT DROP;
+        INSERT INTO deletion_probe VALUES ('${user}', 'scheduled', NULL);
+        CREATE TRIGGER check_claim BEFORE UPDATE OF status ON deletion_probe
+          FOR EACH ROW EXECUTE FUNCTION public.refuse_deletion_while_operator_needed();
+        CREATE TRIGGER check_dispatch BEFORE UPDATE OF execution_subject_id ON deletion_probe
+          FOR EACH ROW EXECUTE FUNCTION public.refuse_deletion_while_operator_needed();
+        SET LOCAL statement_timeout='5s';
+      `);
+      for (const jit of ['on', 'off']) {
+        await asked.query('SET LOCAL jit = ' + jit);
+        await asked.query('SAVEPOINT before_claim');
+        const started = Date.now();
+        const question = await asked.query('SELECT public.account_trail_payment_needs_operator($1) AS needed', [user]);
+        assert.equal(question.rows[0].needed, false);
+        const claim = Date.now();
+        assert.equal((await asked.query("UPDATE deletion_probe SET status='executing'")).rowCount, 1);
+        const dispatch = Date.now();
+        assert.equal((await asked.query('UPDATE deletion_probe SET execution_subject_id=user_id')).rowCount, 1);
+        t.diagnostic(`jit=${jit} operator=${claim-started}ms claim=${dispatch-claim}ms dispatch=${Date.now()-dispatch}ms`);
+        await asked.query('ROLLBACK TO before_claim');
+      }
+    } finally {
+      try { await asked.query('ROLLBACK'); } finally { asked.release(); }
+    }
+  });
   it('a taken Trail payment needs an operator while the other share cannot follow, or while a granted refund did not arrive', async () => {
     const other = await stranger(); await fare(other, { seen: 'captured', shared: true });
     for (const [told, shape, needs] of [['a permission that was never sent', { claimed: false }, false], ['sent, with no word back', {}, false], ['authorised only', { seen: 'requires_capture' }, false], ['captured', { seen: 'captured' }, false], ['cancelled', { seen: 'canceled' }, false],
