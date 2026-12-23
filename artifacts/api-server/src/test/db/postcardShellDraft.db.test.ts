@@ -1,5 +1,6 @@
 /**
- * PROPOSED (D27-2): the keyed postcard shell keeps the draft fields the route sends
+ * D27-2 retired the keyed route. Rehearse the current operation ID path without
+ * the old function. Keep the earlier draft proposal as historical coverage
  * (fixtures/postcardShellDraftProposal.sql, on top of 4338), in a throwaway clone.
  * The control runs the same request on 4338 alone and must see it answer "published" while private.
  */
@@ -16,7 +17,7 @@ const LAYER = fixture("postcardShellDraftProposal"), UNDO = fixture("postcardShe
 const CATALOG = `SELECT jsonb_build_array(md5(prosrc),prosecdef,proconfig,proacl::text,proowner) v
   FROM pg_proc WHERE oid='public.create_postcard_once(text,text,jsonb)'::regprocedure`;
 
-describe("PROPOSED: a keyed postcard shell is a draft", { skip: !HAVE_DB }, () => {
+describe("Postcard operation receipts and historical keyed shell compatibility", { skip: !HAVE_DB }, () => {
   let w: World, api: Awaited<ReturnType<World["session"]>>, author: string, original: any;
   before(async () => {
     w = await bookingOwnerWorld("postcard_shell");
@@ -26,7 +27,7 @@ describe("PROPOSED: a keyed postcard shell is a draft", { skip: !HAVE_DB }, () =
   });
   after(async () => { await w?.close(); });
 
-  /** What routes/postcards.ts sends for a public postcard. */
+  /** Synthetic input for the historical keyed draft prototype. */
   const payload = (over: Record<string, unknown> = {}) => ({
     author_id: author, content: "Synthetic caption", visibility: "private", add_to_passport: true, post_status: "draft",
     postcard_draft_state: "draft", postcard_requested_visibility: "public", postcard_draft_operation_id: null,
@@ -47,6 +48,45 @@ describe("PROPOSED: a keyed postcard shell is a draft", { skip: !HAVE_DB }, () =
     assert.equal((await publish(id)).ok, true);
     assert.deepEqual(await row(id), { visibility: "private", post_status: "published", state: null, requested: null, auto: false });
     assert.equal((await cancel(id)).error, "not_a_draft");
+  });
+
+  it("current operation receipts survive retiring the unused writer and rolling that retirement back", async () => {
+    // This is a transaction on this suite's disposable clone. Never discard
+    // earlier receipts or change the 4338 migration on the release branch.
+    const operation = randomUUID();
+    const legacy = await create("legacy_retirement_01");
+    const existing = "SELECT post_id FROM public.postcard_shell_receipts WHERE author_id=$1 AND request_key=$2";
+    const args = [author, "legacy_retirement_01"];
+    const insert = `INSERT INTO public.posts(author_id,content,visibility,post_status,postcard_draft_state,
+      postcard_requested_visibility,postcard_draft_operation_id,postcard_publish_on_complete,
+      add_to_passport,created_by,updated_by,source,primary_media_type,media_count,has_video,media_urls,status)
+      VALUES($1,'Synthetic caption','private','draft','draft','public',$2,false,
+        true,$1,$1,'api_server','none',0,false,'{}','active') RETURNING id`;
+    const match = "SELECT id,postcard_draft_state AS state FROM public.posts WHERE author_id=$1 AND postcard_draft_operation_id=$2";
+    const id = await api.one<string>(insert, [author, operation]);
+    assert.equal(await w.root.one(existing, args), legacy.id);
+    await w.root.all("BEGIN");
+    try {
+      await w.root.all("DROP FUNCTION public.create_postcard_once(text,text,jsonb) RESTRICT");
+      assert.equal(await w.root.one("SELECT to_regprocedure('public.create_postcard_once(text,text,jsonb)')"), null);
+      assert.equal(await w.root.one(existing, args), legacy.id);
+      await w.root.all("SET LOCAL ROLE service_role");
+      await w.root.all("SAVEPOINT duplicate_create");
+      await assert.rejects(w.root.all(insert, [author, operation]), { code: "23505", constraint: "posts_postcard_draft_operation_idx" });
+      await w.root.all("ROLLBACK TO SAVEPOINT duplicate_create");
+      assert.deepEqual(await w.root.all(match, [author, operation]), [{ id, state: "draft" }]);
+      const fresh = randomUUID();
+      const newer = await w.root.one<string>(insert, [author, fresh]);
+      assert.notEqual(newer, id);
+      assert.deepEqual(await w.root.all(match, [author, fresh]), [{ id: newer, state: "draft" }]);
+    } finally {
+      await w.root.all("ROLLBACK");
+    }
+    assert.deepEqual(await w.root.one(CATALOG), original);
+    assert.equal(await w.root.one(existing, args), legacy.id);
+    assert.deepEqual(await api.all(match, [author, operation]), [{ id, state: "draft" }]);
+    assert.equal((await cancel(id)).ok, true);
+    assert.deepEqual(await api.all(match, [author, operation]), [{ id, state: "cancelled" }]);
   });
 
   it("installs once, changes only the function body, and refuses an unknown body", async () => {
