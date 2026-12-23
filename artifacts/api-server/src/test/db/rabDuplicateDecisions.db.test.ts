@@ -640,7 +640,14 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     const net = (over: Json) => { const p = { ...r!["p"], ...over }; return p.amount_captured_minor - p.platform_fee_collected_minor - p.amount_refunded_minor + p.platform_fee_refunded_minor; };
     // [refunded before, fee returned before] and what is then left for the Buddy.
     const left = []; for (const [amount_refunded_minor, platform_fee_refunded_minor] of [[0, 200], [0, 0], [1100, 200], [1100, 0], [1100, 400]] as const) { const over = { amount_refunded_minor, platform_fee_refunded_minor }; left.push(net(over) - (await kept(over))); }
-    assert.deepEqual(left, [2700, 2700, 1800, 1600, 1800]);
+    assert.deepEqual(left, [2700, 2700, 1600, 1600, 1800], "nothing here refunded the 11.00 that went back before: Portava returns no part of its fee for those");
+    // Support refunds 11.00 for something else. That is a refund of ours, and it has its part of the fee beside the transfer's.
+    const more = await requestBookingRefund(deps, { bookingId: b.booking, paymentId: b.payment, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100, requestKey: "something-else" });
+    assert.equal(more.httpStatus, 202, JSON.stringify(more.body));
+    await deliver();
+    const [now] = await w.all<Json>("SELECT amount_refunded_minor::int AS amount_refunded_minor, platform_fee_refunded_minor::int AS platform_fee_refunded_minor FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]);
+    const then = []; for (const over of [now!, { amount_refunded_minor: 1100, platform_fee_refunded_minor: 0 }, { amount_refunded_minor: 1100, platform_fee_refunded_minor: 400 }]) then.push(net(over) - (await kept(over)));
+    assert.deepEqual([now, then], [{ amount_refunded_minor: 1100, platform_fee_refunded_minor: 200 }, [1800, 1600, 1800]]);
   });
 
   if (all) it("the same booking with a lower price: its refund is due, it is settled once the transfer is confirmed, and the refund is due again when that came back or was never sent", async () => {

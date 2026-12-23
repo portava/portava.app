@@ -77,7 +77,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 $$;
 -- What of this payment is not the Buddy's because of them. The money is still on their balance at the provider, and Portava paid
 -- the traveller. So it is as much as a refund there would have taken from the Buddy, with Portava's part of the fee returned
--- where that is not back already (it stays with the Buddy when a refund fails), and Portava's share of a lost dispute as it
+-- where that is not back already (it stays with the Buddy when a refund fails; and none goes back for what somebody refunded by
+-- hand beside ours, as refundDecidedMinor in refundAttempts.ts has it), and Portava's share of a lost dispute as it
 -- would be then. A transfer that was taken back is still owed to the traveller, so its part stays kept back until another one is
 -- confirmed, or the refund is opened again: then 4393 holds it.
 CREATE FUNCTION public.rab_transfer_held(p public.rent_buddy_booking_payments) RETURNS bigint
@@ -86,8 +87,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=o
   FROM (SELECT coalesce(sum(least(c.minor,coalesce(r.paid_outside_minor,0))),0)::bigint AS minor FROM (SELECT x.refund_id,sum(x.amount_minor) AS minor FROM public.rab_transfers(p.id) x WHERE x.refund_failed GROUP BY 1) c
      JOIN public.rent_buddy_payment_refunds r ON r.id=c.refund_id) t
    CROSS JOIN LATERAL public.rab_loss_share(p) x
-   CROSS JOIN LATERAL jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',p.amount_refunded_minor+t.minor)) q CROSS JOIN LATERAL public.rab_loss_share(q) y
-   CROSS JOIN LATERAL (SELECT greatest(0,y.fee_target_minor-greatest(x.fee_target_minor,p.platform_fee_refunded_minor)) AS minor) fee
+   CROSS JOIN LATERAL jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',p.amount_refunded_minor+t.minor)) q
+   CROSS JOIN LATERAL (SELECT greatest(0,o.fee_target_minor-greatest(n.fee_target_minor,p.platform_fee_refunded_minor)) AS minor
+     FROM (SELECT least(p.amount_refunded_minor,coalesce(sum(coalesce(a.amount_minor,p.amount_captured_minor)) FILTER(WHERE a.not_repeated_by IS NULL AND a.state='succeeded'),0))::bigint AS minor FROM public.rab_refund_attempts(p.id) a) ours
+      CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',ours.minor))) n
+      CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',ours.minor+t.minor))) o) fee
    CROSS JOIN LATERAL jsonb_populate_record(q,jsonb_build_object('platform_fee_refunded_minor',p.platform_fee_refunded_minor+fee.minor)) s
    CROSS JOIN LATERAL public.rab_loss_share(s) z WHERE t.minor>0),0)::bigint
 $$;
