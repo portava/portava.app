@@ -598,7 +598,7 @@ async function writeEventState(
   }
   const { data, error } = await sc
     .from("events")
-    .update({ state: to, updated_at: new Date().toISOString(), ...extraPatch })
+    .update({ state: to, updated_at: isCapacityMove(decision) ? undefined : new Date().toISOString(), ...extraPatch })
     .eq("id", eventId)
     .eq("state", decision.from)
     .select("id");
@@ -2788,7 +2788,7 @@ router.patch("/events/:id", async (req, res) => {
   if (b.category        !== undefined) patch.category         = b.category;
   if (b.city               !== undefined) patch.city                = b.city;
   if (b.country            !== undefined) patch.country             = b.country;
-  if (b.showHeaderPublicly !== undefined) patch.show_header_publicly = b.showHeaderPublicly; if (b.safetyNotes !== undefined) patch.safety_notes = b.safetyNotes?.trim() || null;
+  if (b.showHeaderPublicly !== undefined) patch.show_header_publicly = b.showHeaderPublicly; if (b.safetyNotes !== undefined) patch.safety_notes = b.safetyNotes?.trim() || null; if (isCapacityOnlyEdit(b, patch)) delete patch.updated_at; // D12-1: capacity alone does not make an open card stale
 
   const visGuard: HostVisibilityGuard | null = visTo !== null ? { from: (current as any).visibility, ...(stateChanges ? {} : { updatedAt: (current as any).updated_at }) } : null; const { data: updated, error } = await guardHostVisibilityWrite(sc // a visibility change is conditional on what was read: a moderator's hide (it stamps updated_at) landing since the hold read wins
     .from("events").update(patch).eq("id", id), visGuard).select("*").single();
@@ -4620,7 +4620,7 @@ async function createEventChatThread(sc: any, eventId: string, title: string, ho
     // returned (the winner); the loser gets an empty array.
     const { data: claimed } = await sc
       .from("events")
-      .update({ chat_thread_id: candidateId, updated_at: new Date().toISOString() })
+      .update({ chat_thread_id: candidateId }) // never updated_at: the first person to join creates the chat, and open cards are bound to it (D12-1)
       .eq("id", eventId)
       .is("chat_thread_id", null)
       .select("chat_thread_id");
@@ -4657,7 +4657,7 @@ async function createEventChatThread(sc: any, eventId: string, title: string, ho
       // a rollback the database refused looked exactly like one that worked.
       const { error: rbErr } = await sc
         .from("events")
-        .update({ chat_thread_id: null, updated_at: new Date().toISOString() })
+        .update({ chat_thread_id: null })
         .eq("id", eventId)
         .eq("chat_thread_id", candidateId);
       if (rbErr) {
@@ -8009,3 +8009,21 @@ async function writeRsvpClosed(sc: any, eventId: string, closed: boolean, res: P
 
 /** The served event list no longer matches the event (or this session): the action needs a fresh list, not a different person. */
 const EVENT_LIST_STALE = "This event changed since you opened it. Refresh the list and try again.";
+
+/** D12-1: the states capacity alone moves an event between. Such a move is not a change to the event itself. */
+const CAPACITY_STATES: readonly string[] = ["open", "full", "waitlist"];
+
+/**
+ * True when an event only fills up or frees a seat. events.updated_at is the version that open event lists and source
+ * reviews are bound to, so such a move leaves it alone. Publishing, starting, postponing, cancelling and archiving still
+ * move it. Seats and state are read live wherever they decide something.
+ */
+function isCapacityMove(move: { from: string; to: string }): boolean {
+  return CAPACITY_STATES.includes(move.from) && CAPACITY_STATES.includes(move.to);
+}
+
+/** True when a host's edit sends the attendee limit and nothing else. Any other field, or a state, is a content change. */
+function isCapacityOnlyEdit(body: { state?: unknown }, patch: Record<string, unknown>): boolean {
+  const sent = Object.keys(patch).filter((k) => k !== "updated_at");
+  return body.state === undefined && sent.length === 1 && sent[0] === "max_attendees";
+}

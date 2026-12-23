@@ -161,13 +161,13 @@ export async function listPendingRestorations(
   const eventAppeals = appeals.filter((a) => a.target_type === "event_membership");
 
   // ── trip_members presence ────────────────────────────────────────────────
-  const tripMembers = new Map<string, { role: string | null; permissions: unknown }>();
+  const tripMembers = new Map<string, { role: string | null; status: string | null; permissions: unknown }>();
   if (tripAppeals.length > 0) {
     const tripIds = [...new Set(tripAppeals.map((a) => a.target_id))];
     const userIds = [...new Set(tripAppeals.map((a) => a.appellant_id))];
     const { data, error } = await sc
       .from("trip_members")
-      .select("trip_id, user_id, role, permissions")
+      .select("trip_id, user_id, role, status, permissions")
       .in("trip_id", tripIds)
       .in("user_id", userIds);
     if (error) {
@@ -175,7 +175,7 @@ export async function listPendingRestorations(
       return { ok: false, reason: `trip_members read failed: ${error.message ?? error}` };
     }
     for (const r of ((data as any[]) ?? [])) {
-      tripMembers.set(pairKey(r.trip_id, r.user_id), { role: r.role ?? null, permissions: r.permissions ?? null });
+      tripMembers.set(pairKey(r.trip_id, r.user_id), { role: r.role ?? null, status: r.status ?? null, permissions: r.permissions ?? null });
     }
   }
 
@@ -218,7 +218,7 @@ export async function listPendingRestorations(
       reason:          owed.reason,
       requiredCommand: owed.requiredCommand,
       blockedOn:       owed.blockedOn,
-      retry:           a.target_type === "trip_membership" ? { method: "POST", path: restorationRetryPath(a.id) } : null,
+      retry:           a.target_type === "trip_membership" && owed.requiredCommand ? { method: "POST", path: restorationRetryPath(a.id) } : null,
     });
   }
 

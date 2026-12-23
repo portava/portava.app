@@ -127,7 +127,14 @@ BEGIN
         v_event_type := 'trip.participant_left';
 
       WHEN 'ACCEPT_INVITE' THEN
-        -- v_member is the actor's own 'invited' row, locked by the capability check.$new$)
+        -- v_member is the actor's own 'invited' row, locked by the capability check.$new$),
+    ($old$        v_role := v_member.role::text;
+        IF v_role = 'co_host' AND v_actor IS DISTINCT FROM v_trip.owner_id THEN$old$,
+     $new$        IF v_member.status = 'left' THEN -- leave trip: a role is given to somebody who is on it
+          RETURN jsonb_build_object('ok', false, 'reason', 'TRIP_PARTICIPANT_NOT_FOUND', 'contract_version', 2);
+        END IF;
+        v_role := v_member.role::text;
+        IF v_role = 'co_host' AND v_actor IS DISTINCT FROM v_trip.owner_id THEN$new$)
   ) edits(needle,replacement) LOOP
     IF length(body)-length(replace(body,part.needle,''))<>length(part.needle) THEN
       RAISE EXCEPTION 'Unexpected Trips kernel near %',left(part.needle,80); END IF;

@@ -70,7 +70,7 @@ import type { HealthReason, TripHealthLevel } from "../services/TripHealth.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
-import { readTripStageAnchors, chooseTodayStage } from "../services/tripStageAnchors.js";
+import { readTripStageAnchors, chooseTodayStage } from "../services/tripStageAnchors.js"; import { isEndedMembership } from "../invariants/tripMembership.js";
 
 const log = logger.child({ mod: "tripTodayProjection" });
 
@@ -190,7 +190,7 @@ export const TODAY_ANSWERS = {
  */
 async function readCrewSummary(sc: any, tripId: string, viewerId: string, memberRows: any[], nowMs: number): Promise<TodayCrewSummary> {
   const crewSummary: TodayCrewSummary = {
-    total: memberRows.length,
+    total: memberRows.filter((m) => !isEndedMembership(m)).length, // a place that ended keeps its row
     accepted: memberRows.filter((m) => m.status == null || m.status === "accepted").length,
     invited: memberRows.filter((m) => m.status === "invited").length,
     featureEnabled: false, liveSharing: null, safeReturnActive: null, withLocation: null, detail: null,

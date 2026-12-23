@@ -67,6 +67,15 @@ describe("TR5 — the trip context a conversation may consume", () => {
     assert.equal(p.reading, TELEGRAPH_CONTEXT_READING);
   });
 
+  it("somebody who left the trip is counted as off it, and an invited person is listed as invited", async () => {
+    for (const [status, listed] of [["left", false], ["invited", true]] as const) {
+      const all = tables() as any; all.trip_members = all.trip_members.map((m: any) => m.user_id === MEMBER_ID ? { ...m, status } : m);
+      const r = await buildTripTelegraphProjection(makeClient(all) as any, TRIP_ID, OWNER_ID, [OWNER_ID, MEMBER_ID], { now: NOW });
+      assert.ok(r.ok, JSON.stringify(r));
+      assert.deepEqual([r.projection.participants.find((p) => p.userId === MEMBER_ID)?.membershipStatus, r.projection.nonParticipantCount], listed ? [status, 0] : [undefined, 1]);
+    }
+  });
+
   it("names nobody when the caller named nobody — a thread whose membership was not stated has no participants", async () => {
     const r = await buildTripTelegraphProjection(makeClient(tables()) as any, TRIP_ID, OWNER_ID, [], { now: NOW });
     assert.ok(r.ok);

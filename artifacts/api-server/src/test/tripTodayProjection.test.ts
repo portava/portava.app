@@ -360,3 +360,14 @@ describe("§11.3 regroup on Today (2794, TR198)", () => {
     assert.ok(p.sensing.reasons.includes("SAFETY_EVENT_MODE"));
   });
 });
+
+describe("D18-2 — the crew total after somebody left", () => {
+  it("crewSummary counts an invited person in the total and not somebody who left", async () => {
+    const tables = base(), crew = (status: string) => ({ trip_id: TRIP_ID, user_id: OTHER_ID, role: "member", status });
+    const count = async (status: string) => {
+      const r = await buildTripTodayProjection(makeClient({ ...tables, trip_members: [...tables.trip_members, crew(status)] }) as any, TRIP_ID, OWNER_ID, { now: new Date(T("09:00")) });
+      assert.ok(r.ok, JSON.stringify(r)); const { total, accepted, invited } = r.projection.crewSummary; return [total, accepted, invited];
+    };
+    assert.deepEqual([await count("invited"), await count("left")], [[3, 2, 1], [2, 2, 0]]);
+  });
+});

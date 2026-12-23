@@ -18,6 +18,12 @@ export interface AudienceNotice {
   sourceType?: string | null;
   sourceId?: string | null;
 }
+/** The trip a notice's source names. Undefined: it names none. Null: it should, and does not. */
+export function noticeTripId(sourceType?: string | null, sourceId?: string | null): string | null | undefined {
+  // "trip_departure" is `<trip>:<person>:<time>`: one source for each departure (routes/tripLeave.ts).
+  return sourceType === "trips" ? sourceId || null : sourceType === "trip_departure" ? sourceId?.split(":")[0] || null : undefined;
+}
+
 /** What the producer said at send time. A retry no longer has it and passes {}. */
 export interface AudienceContext { senderId?: string; tripId?: string }
 
@@ -28,10 +34,9 @@ export async function noticeAudienceAllowed(db: SupabaseClient, notice: Audience
   const actors = new Set([notice.actorId, context.senderId].filter((id): id is string => !!id));
   const trips = new Set<string>();
   if (context.tripId && (notice.category === "trips" || notice.category === "plans")) trips.add(context.tripId);
-  if (notice.sourceType === "trips") {
-    if (!notice.sourceId) return false;
-    trips.add(notice.sourceId);
-  }
+  const about = noticeTripId(notice.sourceType, notice.sourceId);
+  if (about === null) return false;
+  if (about) trips.add(about);
   const [account, blocks, membership] = await Promise.all([
     parts.account === false
       ? { state: "ok" as const, accountStatus: "active", restriction: { kind: "none" as const } }

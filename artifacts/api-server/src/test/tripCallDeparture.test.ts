@@ -5,6 +5,8 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { endTripCallSeat } from "../lib/calls/tripCallDeparture.js";
+import { makeCallStore } from "../lib/calls/callStoreAdapter.js";
+import { makeClient } from "./highlightRouteHarness.js";
 
 const NOW = "2026-12-22T10:00:00.000Z";
 function world(seat: { status: string; joinId?: string | null } | null, { open = true, others = 1 } = {}) {
@@ -56,4 +58,10 @@ it("the last one out closes the call", async () => {
   const w = world({ status: "joined", joinId: "j1" }, { others: 0 });
   assert.equal(await end(w), "ended");
   assert.ok(w.log.includes("endRoom"));
+});
+it("who has a place on the trip: accepted people and the organizer, and an unreadable answer is an error", async () => {
+  const rows = { trips: [{ id: "t1", owner_id: "ana" }], trip_members: [["ben", "member", "accepted"], ["cam", "member", "left"], ["dee", "invited", "accepted"], ["eve", "viewer", "accepted"]].map(([user_id, role, status]) => ({ trip_id: "t1", user_id, role, status })) };
+  const read = (opts?: object) => makeCallStore(makeClient(rows, opts) as never).readTripPlaces!("t1", ["ana", "ben", "cam", "dee", "eve", "zed"]);
+  assert.deepEqual([...await read()].sort(), ["ana", "ben", "eve"]);
+  for (const table of ["trips", "trip_members"]) await assert.rejects(read({ errors: { [table]: { message: "down" } } }));
 });

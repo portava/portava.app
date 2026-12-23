@@ -243,6 +243,16 @@ describe("listPendingRestorations — the restorations an approved appeal still 
     assert.match(r.pending[0].reason, /does not cover/);
   });
 
+  it("D18-2: a row that ended after a later return stays owed, with no command and no retry that could never work", async () => {
+    const row = { trip_id: TRIP, user_id: APPELLANT, role: "member", status: "left" };
+    const r = await listPendingRestorations(makeClient(spec({ appeals: [appealRow()], trip_members: [row] })));
+    assert.ok(r.ok);
+    assert.deepEqual(r.pending.map((p) => [p.requiredCommand, p.retry]), [[null, null]]);
+    assert.match(r.pending[0].reason, /only a new invitation/);
+    const done = await listPendingRestorations(makeClient(spec({ appeals: [appealRow()], trip_members: [{ ...row, permissions: { restored_by_appeal: APPEAL } }] })));
+    assert.deepEqual(done.ok && done.pending, [], "this appeal did bring the person back; leaving afterwards was their own act");
+  });
+
   it("census-trips §91: a co_host row the kernel restored FOR THIS APPEAL clears the entry; one stamped by another appeal does not", async () => {
     const mine = spec({
       appeals: [appealRow()],

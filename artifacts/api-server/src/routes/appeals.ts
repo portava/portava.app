@@ -400,7 +400,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       // be reassured by a personal note was the one who never learned the
       // removal had not actually been undone.
       body:              restorationDeferred
-        ? `Your appeal was approved.${resolutionNote ? ` ${resolutionNote}` : ""} ${pendingOf(reversal)?.appellantMessage ?? RESTORATION_PENDING_SENTENCE}`
+        ? `Your appeal was approved.${resolutionNote ? ` ${resolutionNote}` : ""} ${pendingOf(reversal)?.appellantMessage ?? (reversal as { appellantMessage?: string }).appellantMessage ?? RESTORATION_PENDING_SENTENCE}`
         : (resolutionNote
             ? `Your appeal was approved. ${resolutionNote}${reversal!.action === "event_visibility_restored_state_kept" ? " Your event is visible again. Its status was not changed." : ""}`
             : (reversal!.action === "event_visibility_restored_state_kept" ? "Your appeal was approved and your event is visible again. Its status was not changed." : "Your appeal was approved and the action has been reversed.")), // a KEPT state (wave 5): the hide was reversed, the event's own state stands, so it is not "the action has been reversed"

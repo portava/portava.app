@@ -254,8 +254,8 @@ function TripDetailScreen() {
     if (!visibleTripId) { setRoleRead(null); return; }
     let current = true;
     getTripMemberRole(visibleTripId).then(async role => { const read = { tripId: visibleTripId, viewer: userId, revision: accessRevision };
-      if (current) setRoleRead({ ...read, role, canLeave: false }); const place = current && role !== null && role !== 'invited' ? await readTripPlace(visibleTripId) : null; if (current && place?.state === 'ok') setRoleRead({ ...read, role: place.data.member ? role : null, canLeave: place.data.canLeave }); // the row of somebody who left keeps its role; only the server may read that it ended, and without its answer the role stands
-    }).catch(() => { if (current) setRoleRead(null); });
+      if (current) setRoleRead(prev => ({ ...read, role, canLeave: role !== null && role !== 'invited' && prev?.tripId === visibleTripId && prev.viewer === userId && prev.canLeave })); const place = current && role !== null && role !== 'invited' ? await readTripPlace(visibleTripId) : null; if (current && place?.state === 'ok') setRoleRead({ ...read, role: place.data.member ? role : null, canLeave: place.data.canLeave }); // the row of somebody who left keeps its role; only the server may read that it ended, and without its answer the role and the last answer stand
+    }).catch(() => { if (current) setRoleRead(prev => prev?.tripId === visibleTripId && prev.viewer === userId ? { ...prev, role: null } : null); });
     return () => { current = false; };
   }, [visibleTripId, userId, accessRevision]);
 
@@ -913,7 +913,7 @@ function TripDetailScreen() {
         {live && isAuthed ? (
           <TripLifecycleCard
             tripId={trip.id}
-            isOwner={realTrip.ownerId === userId} canLeave={memberRole !== null && !!roleRead?.canLeave && !windowEnded}
+            isOwner={realTrip.ownerId === userId} canLeave={!!roleRead?.canLeave && roleRead.tripId === id && roleRead.viewer === userId && !windowEnded /* not memberRole: it is unread for a moment on every refresh, and the button must not come and go */}
             storedStatus={realTrip.status}
             exclude={['complete']}
             onChanged={(action) => { // after leaving it does not go back: the screen before may be the trip's chat

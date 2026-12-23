@@ -150,12 +150,12 @@ export const TRIP_PUSH_EVENT_PROFILES: Readonly<Record<string, Omit<AttentionEve
   trip_invite_accepted:       { significance: "high",   affectsViewer: true,  actionable: false },
   trip_invite_declined:       { significance: "high",   affectsViewer: true,  actionable: false },
   trip_join_approved:         { significance: "high",   affectsViewer: true,  actionable: false },
-  trip_join_declined:         { significance: "high",   affectsViewer: true,  actionable: false },
+  trip_join_declined:         { significance: "high",   affectsViewer: true,  actionable: false }, trip_member_left: { significance: "high", affectsViewer: true, actionable: false }, // the organizer's crew is smaller
   // Changes the recipient's plans.
   trip_cancelled:             { significance: "critical", affectsViewer: true, actionable: false }, trail_payment_pending: { significance: "critical", affectsViewer: true, actionable: true, unbudgeted: true }, // money they may still be charged after the trip, or their place on it, ended
   trip_24h_reminder:          { significance: "high",   affectsViewer: true,  actionable: true },
   // Informational; the trip's own surfaces carry it. §21.3: not screen time.
-  trip_archived:              { significance: "medium", affectsViewer: true,  actionable: false }, trip_member_left: { significance: "medium", affectsViewer: true, actionable: false },
+  trip_archived:              { significance: "medium", affectsViewer: true,  actionable: false },
   review_prompt:              { significance: "medium", affectsViewer: true,  actionable: true },
   // §16 / §13.3, when the pulse or the opportunity engine asks.
   opportunity_added:          { significance: "medium", affectsViewer: true,  actionable: true },

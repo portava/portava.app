@@ -8,6 +8,7 @@
  *   callHistoryLine() formatter (mirrors emitBookingMilestone).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isAcceptedMembership } from "../http.js";
 import type { CallStore } from "./callReconciler";
 import { callHistoryLine, groupCallEndLine } from "./callStateMachine";
 import type { CallModerationAction, CallParticipant, CallSession, CallStatus } from "./callTypes";
@@ -409,7 +410,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         throw new Error("Hand update unconfirmed");
     },
 
-    hasModerationAction: (callId, targetId, action) => readModerationAction(sc, callId, targetId, action), listRemovedParticipants: (callIds) => readRemovedParticipants(sc, callIds), async logModerationAction(entry) {
+    hasModerationAction: (callId, targetId, action) => readModerationAction(sc, callId, targetId, action), listRemovedParticipants: (callIds) => readRemovedParticipants(sc, callIds), readTripPlaces: (tripId, userIds) => readTripPlaces(sc, tripId, userIds), async logModerationAction(entry) {
       const { error } = await sc.from("call_moderation_actions").insert({
         call_id: entry.callId,
         actor_id: entry.actorId,
@@ -457,4 +458,18 @@ async function readRemovedParticipants(sc: SupabaseClient, callIds: string[]): P
   const { data, error } = await sc.from("call_participants").select("call_id, user_id").in("call_id", callIds).eq("status", "removed");
   if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
   return data.map((r: any) => ({ callId: r.call_id, userId: r.user_id }));
+}
+
+/** The rule of requireTripMember with status "accepted", for several people at once. Throws when it could not be read. */
+async function readTripPlaces(sc: SupabaseClient, tripId: string, userIds: string[]): Promise<Set<string>> {
+  const [members, trip] = await Promise.all([
+    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", userIds),
+    sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
+  ]);
+  if (members.error || !Array.isArray(members.data) || trip.error) throw new RoomReadUnavailable();
+  const rows = members.data as Array<{ user_id: string; role: string; status: string | null }>;
+  const places = new Set(rows.filter(isAcceptedMembership).map((r) => r.user_id));
+  const owner = (trip.data as { owner_id?: string | null } | null)?.owner_id;
+  if (owner && userIds.includes(owner) && !rows.some((r) => r.user_id === owner)) places.add(owner);
+  return places;
 }

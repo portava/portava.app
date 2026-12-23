@@ -39,7 +39,7 @@ import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProj
 import { ok, unread, type Layer } from "./TripMapProjection.js";
 import { readTripAttention } from "../policies/TripAttentionFilter.js";
 import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { isEndedMembership } from "../invariants/tripMembership.js";
 
 const log = logger.child({ mod: "tripTelegraphProjection" });
 
@@ -148,8 +148,8 @@ export async function buildTripTelegraphProjection(
   }
 
   const named = new Set(conversationUserIds.map(String));
-  const onTrip = new Set(rows.map((r) => String(r.user_id)));
-  const participants: TelegraphParticipant[] = rows
+  const crew = rows.filter((r) => !isEndedMembership(r)), onTrip = new Set(crew.map((r) => String(r.user_id))); // invited people are listed as such; a place that ended is not one
+  const participants: TelegraphParticipant[] = crew
     .filter((r) => named.has(String(r.user_id)))
     .slice(0, TELEGRAPH_PARTICIPANT_CAP)
     .map((r) => ({ userId: String(r.user_id), role: String(r.role ?? "member"), membershipStatus: r.status ?? null }));

@@ -216,7 +216,7 @@ describe("TripCompassMembershipProjection — memberships by role, and Trips' on
     });
   }
 
-  it("member trips: the fallback feed's unfiltered, capped join — typed embeds, a null embed is no trip, a malformed one is unavailable", async () => {
+  it("member trips: the fallback feed's capped join over places that have not ended — typed embeds, a null embed is no trip, a malformed one is unavailable", async () => {
     const rows = [
       { trip_id: TRIP, role: "member", status: "invited", trips: trip() },
       { trip_id: TRIP2, role: "member", status: "accepted", trips: null },
@@ -227,7 +227,7 @@ describe("TripCompassMembershipProjection — memberships by role, and Trips' on
     if (!built.ok) return;
     assert.deepEqual(built.projection.memberTrips.map((m) => [m.tripId, m.status, m.trip?.destinationCity ?? null]), [[TRIP, "invited", "Cebu"], [TRIP2, "accepted", null]]);
     assert.deepEqual(built.projection.sources.map((s) => [s.tripId, s.sourceTripVersion]), [[TRIP, 7]]);
-    assert.deepEqual(calls[0]!.ops, ["eq:user_id", "limit:5"], "no role or status filter: the feed's own question");
+    assert.deepEqual(calls[0]!.ops, ["eq:user_id", "in:status", "limit:5"], "a place that ended is left out before the limit");
     assert.match(calls[0]!.select!, /trips\(/);
     const malformed = await buildTripCompassMemberTripsProjection(fake({}, { bodies: { trip_members: [{ trip_id: TRIP, role: "member", status: null, trips: trip({ title: 9 }) }] } }).client, VIEWER, { limit: 5 });
     assert.deepEqual(malformed, { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE" });

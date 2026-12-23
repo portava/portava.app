@@ -35,6 +35,10 @@ BEGIN
         v_result := jsonb_build_object('trip_id',v_trip_id,'user_id',v_actor,'role',v_result->>'role','status','left');
         v_event_type := 'trip.participant_left';
 
+$new$,$old$$old$),
+    ($new$        IF v_member.status = 'left' THEN -- leave trip: a role is given to somebody who is on it
+          RETURN jsonb_build_object('ok', false, 'reason', 'TRIP_PARTICIPANT_NOT_FOUND', 'contract_version', 2);
+        END IF;
 $new$,$old$$old$)
   ) edits(needle,replacement) LOOP
     IF length(body)-length(replace(body,part.needle,''))<>length(part.needle) THEN

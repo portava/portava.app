@@ -27,7 +27,7 @@ it("the rollback asks for the reviewed body and puts back each text the proposal
   assert.equal(guardOf(UNDO), md5(bodyOf(LAYER, "trip_apply_departure")));
   const pairs = (sql: string, a: string, b: string) => [...sql.matchAll(new RegExp(`\\(\\$${a}\\$([\\s\\S]*?)\\$${a}\\$,\\s*\\$${b}\\$([\\s\\S]*?)\\$${b}\\$\\)`, "g"))].map((m) => [m[1]!, m[2]!]);
   const forward = pairs(LAYER, "old", "new"), back = pairs(UNDO, "new", "old");
-  assert.deepEqual([forward.length, back.length], [2, 2]);
+  assert.deepEqual([forward.length, back.length], [3, 3]);
   forward.forEach(([was, now], i) => {
     assert.equal(now!.split(back[i]![0]!).length, 2, "the rollback finds what was written once");
     assert.equal(now!.replace(back[i]![0]!, () => back[i]![1]!), was);
@@ -131,6 +131,17 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     assert.deepEqual(direct(t, at), { ok: true, duplicate: true, role: "member", status: "left" });
   });
 
+  it("gives no role to somebody who left: neither a crew role nor an invitation in place of a real one", () => {
+    const t = crew(), was = scalar(`SELECT role FROM public.trip_members WHERE ${t.at}`);
+    ok(leave(t));
+    const before = ledger(t);
+    for (const role of ["member", "viewer", "invited"])
+      assert.equal(issue(t.trip, "SET_PARTICIPANT_ROLE", t.host, { user_id: t.ben, role }).reason, "TRIP_PARTICIPANT_NOT_FOUND", role);
+    assert.equal(ledger(t), before);
+    assert.equal(row(t).role, was);
+    ok(issue(t.trip, "SET_PARTICIPANT_ROLE", t.host, { user_id: t.cam, role: "viewer" }));
+  });
+
   it("the key of another command answers as a duplicate and ends nothing: the server never sends one", () => {
     const t = crew(), key = randomUUID();
     ok(issue(t.trip, "ADD_PLAN", t.ben, { title: "Lunch" }, { idempotency_key: key }));
@@ -177,7 +188,7 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     // The same person is on the other trip too.
     exec(`SET session_replication_role='replica'; INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ('${u.trip}','${t.ben}','member','accepted');
       ${[t, u].flatMap((x) => [t.ben, x.cam].map((p) => `INSERT INTO public.trip_crew_location_sessions(trip_id,user_id,expires_at) VALUES ('${x.trip}','${p}',now()+interval '1 hour');
-        INSERT INTO public.trip_presence(trip_id,user_id,presence_state,observed_at,expires_at) VALUES ('${x.trip}','${p}','here',now(),now()+interval '1 hour');`)).join("\n")}`);
+        INSERT INTO public.trip_presence(trip_id,user_id,presence_state,observed_at,expires_at) VALUES ('${x.trip}','${p}','at_plan',now(),now()+interval '1 hour');`)).join("\n")}`);
     ok(leave(t));
     const shares = (trip: string, who: string) => scalar(`SELECT status||'/'||(stopped_at IS NOT NULL)||'/'||(SELECT count(*) FROM public.trip_presence p WHERE p.trip_id=s.trip_id AND p.user_id=s.user_id) FROM public.trip_crew_location_sessions s WHERE trip_id='${trip}' AND user_id='${who}'`);
     assert.deepEqual([shares(t.trip, t.ben), shares(t.trip, t.cam), shares(u.trip, t.ben), shares(u.trip, u.cam)], ["stopped/true/0", "active/false/1", "active/false/1", "active/false/1"]);
@@ -295,11 +306,17 @@ describe("PROPOSED: a Trail payment of somebody who left", { skip: !HAVE_DB }, (
     try {
       const worker = await w.worker(), over = (id: string) => w.one<boolean>("SELECT public.trail_fare_over($1)", [id]);
       const old = await heldPayment(w, worker, "Before");
-      await w.db.query("BEGIN");
-      await w.db.query("UPDATE public.trip_members SET status='left' WHERE trip_id=$1 AND user_id=$2", [old.trip, w.id.ben]);
-      assert.equal((await w.db.query("SELECT public.trail_fare_over($1) v", [old.instruction])).rows[0].v, false, "CONTROL: the installed rule still counts the payer as a traveler");
-      await w.db.query("ROLLBACK");
+      /** The payer's row alone says `left`. Without the triggers, which close the whole review and hide what the fare rule itself says. */
+      const rowOnly = async () => {
+        await w.db.query("BEGIN; SET LOCAL session_replication_role='replica'");
+        try {
+          await w.db.query("UPDATE public.trip_members SET status='left' WHERE trip_id=$1 AND user_id=$2", [old.trip, w.id.ben]);
+          return (await w.db.query("SELECT public.trail_fare_over($1) v", [old.instruction])).rows[0].v;
+        } finally { await w.db.query("ROLLBACK"); }
+      };
+      assert.equal(await rowOnly(), false, "CONTROL: the installed rule still counts the payer as a traveler");
       await w.db.query(LAYER);
+      assert.equal(await rowOnly(), true, "the new rule does not");
       assert.equal(await over(old.instruction), false, "nobody left yet");
       const left = (await w.db.query("SELECT public.trip_apply_departure($1,$2,(SELECT created_at FROM public.trip_members WHERE trip_id=$1 AND user_id=$2)) v", [old.trip, w.id.ben])).rows[0].v;
       assert.equal(left.ok, true, JSON.stringify(left));

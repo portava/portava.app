@@ -11,6 +11,11 @@ import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import { leaveEffects, tripLeave } from "../routes/tripLeave.js";
+import { createClient } from "@supabase/supabase-js";
+import { _resetRateLimit } from "../lib/rateLimit.js";
+import { _setTestFetch } from "../lib/push.js";
+import { _resetTripPushBudget } from "../domain/trips/policies/tripPush.js";
+import { noticeTripId } from "../services/notifications/noticeAudience.js";
 
 const ANA = "aaaaaaaa-0000-4000-8000-000000000001", BEN = "bbbbbbbb-0000-4000-8000-000000000002", TRIP = "11111111-0000-4000-8000-000000000001";
 const JOINED = "2026-10-01T10:00:00.123456+00:00";
@@ -50,8 +55,8 @@ const kernelSays = (reason: string) => (fn: string, args: any): Answer => fn ===
 beforeEach(() => {
   trips = [{ id: TRIP, owner_id: ANA, status: "planning", end_date: "2999-01-01", timezone: "UTC", title: "Porto" }];
   members = [{ trip_id: TRIP, user_id: BEN, role: "member", status: "accepted", permissions: {}, created_at: JOINED }];
-  kernelOn = true; failing = new Set(); sent = []; did = []; rpc = installed;
-  leaveEffects.withdraw = async (_sc, trip, user) => { did.push(`withdraw ${trip === TRIP && user === BEN}`); };
+  _resetRateLimit(); kernelOn = true; failing = new Set(); sent = []; did = []; rpc = installed;
+  leaveEffects.withdraw = async (_sc, trip, user, first) => { did.push(`withdraw ${trip === TRIP && user === BEN}${first ? "" : " again"}`); };
   leaveEffects.tellOwnDeparture = async (res) => { did.push("payment"); res.setHeader("X-Trail-Payment", "pending"); };
   leaveEffects.tellOrganizer = async (_sc, _trip, _id, _user, joined) => { did.push(`organizer ${joined}`); };
   _setTestClient(client, true); _setTestServiceClient(client);
@@ -96,6 +101,12 @@ describe("GET: whether this person is on the trip and may leave it", () => {
     change();
     assert.deepEqual((await ask("GET")).body, expected);
   });
+  it("a database that does not answer is 503, not \"leaving is not possible\"", async () => {
+    rpc = () => ({ data: null, error: { code: "57014", message: "timeout" } });
+    assert.equal((await ask("GET")).status, 503);
+    rpc = () => { throw new Error("socket closed"); };
+    assert.equal((await ask("GET")).status, 503);
+  });
   for (const table of ["trips", "trip_members"]) it(`an unreadable ${table} is 503, not "not on this trip"`, async () => {
     failing.add(table);
     assert.equal((await ask("GET")).status, 503);
@@ -120,11 +131,27 @@ describe("POST: the departure", () => {
     } else assert.deepEqual(sent[0], { fn: "trip_apply_departure", args: { p_trip: TRIP, p_person: BEN, p_joined: JOINED } });
   });
 
-  it("asked again after a lost answer: still left, withdrawn again, and the organizer is not told twice", async () => {
-    members[0]!.status = "left";
+  it("asked again soon: withdrawn again, and an organizer the first request did not reach is told", async () => {
+    Object.assign(members[0]!, { status: "left", updated_at: new Date(Date.now() - 60_000).toISOString() });
     const r = await ask("POST");
     assert.deepEqual([r.status, r.body], [200, { status: "left", tripId: TRIP, idempotent: true }]);
-    assert.deepEqual([did, sent], [["withdraw true", "payment"], []]);
+    assert.deepEqual([did, sent], [["withdraw true again", "payment", `organizer ${JOINED}`], []]);
+  });
+
+  it("asked again days later, or with no known time: nobody is told, because the notice can no longer be compared", async () => {
+    for (const updated_at of [new Date(Date.now() - 24 * 3_600_000).toISOString(), null]) {
+      did = []; Object.assign(members[0]!, { status: "left", updated_at });
+      assert.equal((await ask("POST")).status, 200);
+      assert.deepEqual(did, ["withdraw true again", "payment"]);
+    }
+  });
+
+  it("somebody who left cannot repeat it without limit", async () => {
+    members[0]!.status = "left";
+    for (let i = 0; i < 10; i++) assert.equal((await ask("POST")).status, 200);
+    did = [];
+    const r = await ask("POST");
+    assert.deepEqual([r.status, r.body.error, did], [429, "rate_limited", []]);
   });
 
   it("the kernel key is the same for a retry and different after a return, for another person's key and for another key", async () => {
@@ -183,12 +210,74 @@ describe("POST: the departure", () => {
     assert.match(open.body.message, /couldn't confirm that you left/);
     rpc = (fn, args) => { if (fn === "trip_kernel_execute") { members[0]!.status = "left"; return { data: null, error: { code: "57014" } }; } return installed(fn, args); };
     const saved = await ask("POST");
-    assert.deepEqual([saved.status, saved.body.idempotent], [200, true]);
-    assert.equal(did[0], "withdraw true");
+    assert.deepEqual([saved.status, saved.body], [200, { status: "left", tripId: TRIP }]);
+    assert.deepEqual(did, ["withdraw true", "payment", `organizer ${JOINED}`], "this request ended the place, so the organizer hears of it");
+  });
+
+  it("a departure that was saved is never answered with \"nothing was changed\" when the connection stays down", async () => {
+    rpc = (fn) => { if (fn === "trip_kernel_execute") members[0]!.status = "left"; return { data: null, error: { code: "08006", message: "down" } }; };
+    const saved = await ask("POST");
+    assert.deepEqual([saved.status, did[0]], [200, "withdraw true"]);
+    members[0]!.status = "accepted"; did = [];
+    rpc = (fn) => { if (fn === "trip_kernel_execute") { members[0]!.status = "left"; failing.add("trip_members"); } return { data: null, error: { code: "08006", message: "down" } }; };
+    const unknown = await ask("POST");
+    assert.equal(unknown.status, 503);
+    assert.match(unknown.body.message, /couldn't confirm that you left/);
+  });
+
+  it("a kernel that fails where the function is missing says that leaving is not available", async () => {
+    rpc = (fn) => fn === "trip_kernel_execute" ? { data: null, error: { code: "57014", message: "lost" } } : NO_FUNCTION;
+    const r = await ask("POST");
+    assert.deepEqual([r.status, did], [503, []]);
+    assert.match(r.body.message, /isn't available right now\. Nothing was changed/);
   });
 
   it("an organizer who cannot be told does not undo the departure", async () => {
     leaveEffects.tellOrganizer = async () => { throw new Error("push is down"); };
     assert.equal((await ask("POST")).status, 200);
+  });
+});
+
+describe("the organizer's notice, stored by the real notification service", () => {
+  const CAM = "cccccccc-0000-4000-8000-000000000003", trip = { owner_id: ANA, status: "planning", end_date: null, timezone: "UTC", title: "Porto" };
+  let stored: Row[], pushed: Row[];
+  /** A ledger that applies the filters the duplicate rules send. The guarded insert is not installed here. */
+  const ledger = () => createClient("http://supabase.test", "key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (async (input: any, init: any = {}) => {
+    const url = new URL(String(input?.url ?? input)), one = /vnd\.pgrst\.object/.test(new Headers(init.headers).get("accept") ?? "");
+    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (url.pathname.includes("/rpc/")) return json(404, { code: "PGRST202", message: "Could not find the function" });
+    if (url.pathname.endsWith("/profiles")) {
+      const id = url.searchParams.get("id")?.slice(3), row = { id, handle: id === BEN ? "ben" : "cam", display_name: null, expo_push_token: id === ANA ? "ExponentPushToken[ana]" : null };
+      return json(200, one ? row : [row]);
+    }
+    if (url.pathname.endsWith("/feature_flags")) { const on = { flag: "push_notifications_enabled", enabled: true }; return json(200, one ? on : [on]); }
+    if (!url.pathname.endsWith("/notifications")) return json(200, one ? null : []);
+    if (init.method === "POST") {
+      const row = { ...JSON.parse(String(init.body)), id: `n${stored.length}`, created_at: new Date().toISOString() };
+      stored.push(row); return json(201, one ? row : [row]);
+    }
+    const value = (r: Row, column: string) => column.split("->>").reduce<any>((at, key) => at?.[key], r);
+    return json(200, stored.filter((r) => [...url.searchParams].every(([column, test]) => {
+      const [, op, want] = /^(eq|gt)\.(.*)$/.exec(test) ?? [];
+      return !op || (op === "eq" ? String(value(r, column)) === want : String(value(r, column)) > want!);
+    })));
+  }) as typeof fetch } });
+  beforeEach(() => {
+    stored = []; pushed = []; _resetTripPushBudget();
+    _setTestFetch((async (_url: string, init: any) => { pushed.push(...[JSON.parse(init.body)].flat()); return { ok: true, status: 200, json: async () => ({ data: [{ status: "ok", id: "t" }] }) }; }) as never);
+  });
+  afterEach(() => { _setTestFetch(null as never); });
+
+  it("each departure is told once: two travelers in the same minute, and one who came back and left again", async () => {
+    const sc = ledger() as never, tell = (who: string, joined = JOINED) => originals.tellOrganizer(sc, trip, TRIP, who, joined);
+    await tell(BEN); await tell(CAM); await tell(BEN); await tell(BEN, "2026-11-01T10:00:00+00:00");
+    assert.deepEqual(stored.map((r) => r.source_id), [`${TRIP}:${BEN}:${Date.parse(JOINED)}`, `${TRIP}:${CAM}:${Date.parse(JOINED)}`, `${TRIP}:${BEN}:${Date.parse("2026-11-01T10:00:00+00:00")}`]);
+    assert.deepEqual([...new Set(stored.map((r) => [r.user_id, r.event_type, r.source_type].join()))], [`${ANA},trip.member_left,trip_departure`]);
+    assert.deepEqual(pushed.map((p) => [p.to, p.data.actionUrl]), stored.map(() => ["ExponentPushToken[ana]", `/trip/${TRIP}`]), "each one reaches the organizer's phone and opens the trip");
+  });
+
+  it("the notice still belongs to its trip for the audience and digest rules", () => {
+    assert.equal(noticeTripId("trip_departure", `${TRIP}:${BEN}:1`), TRIP);
+    assert.deepEqual([noticeTripId("trips", TRIP), noticeTripId("trips", null), noticeTripId("trip_departure", ""), noticeTripId("post", "x")], [TRIP, null, null, undefined]);
   });
 });

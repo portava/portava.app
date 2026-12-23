@@ -374,6 +374,37 @@ describe('reconciler', () => {
     assert.equal(session.status, 'ended'); // second delivery: no-op, no corruption
   });
 
+  it('D18-2: a token used after leaving the trip does not keep anybody in the crew call, and an unread place removes nobody', async () => {
+    const { store, session } = makeStore({
+      id: 'c1', roomName: 'room', status: 'active', callType: 'group_voice', contextType: 'trip_crew',
+      contextId: 't', threadId: null, startedBy: 'ana', startedAt: ISO, connectedAt: ISO, endedAt: null,
+    });
+    // Ben left the trip. Cam's connection dropped, so the seat says "left" too, and Cam is still on the trip.
+    const seats = [['ana', 'joined'], ['ben', 'left'], ['cam', 'left']] as const;
+    const seat = (userId: string, status: any) => ({ callId: 'c1', userId, role: 'speaker' as const, status, invitedAt: null, joinedAt: ISO, leftAt: null });
+    store.getParticipants = async () => seats.map(([id, status]) => seat(id, status));
+    store.getParticipant = async (_, id) => { const s = seats.find(([who]) => who === id); return s ? seat(s[0], s[1]) : null; };
+    let readable = true, places = new Set(['ana', 'cam']), asked = 0;
+    store.readTripPlaces = async (trip, ids) => { assert.equal(trip, 't'); if (!readable) throw new Error('unread'); return new Set(ids.filter(id => places.has(id))); };
+    const out: string[] = [];
+    const rooms = { ...admin, listParticipantIds: async () => { asked++; return ['ana', 'ben', 'cam']; }, removeParticipant: async (_: string, id: string) => { out.push(id); } };
+    const joins = (identity: string) => reconcileWebhookEvent(store, rooms, { event: 'participant_joined', room: { name: 'room' }, participant: { identity } }, ISO);
+    await joins('ana'); await joins('cam');
+    assert.deepEqual(out, []);
+    await joins('ben');
+    assert.deepEqual(out, ['ben']);
+    readable = false;
+    await assert.rejects(joins('ana'), /unread/);
+    await sweepOpenSessions(store, rooms, NOW);
+    assert.deepEqual([out, asked], [['ben'], 0]);
+    readable = true;
+    await sweepOpenSessions(store, rooms, NOW);
+    assert.deepEqual([out, asked], [['ben', 'ben'], 1]);
+    places = new Set(['ana', 'ben', 'cam']);
+    await sweepOpenSessions(store, rooms, NOW);
+    assert.deepEqual([out.length, asked, session.status], [2, 1, 'active'], 'the provider is asked only when somebody is off the trip');
+  });
+
   it('retries missed demotions without revoking a promoted speaker or a quiet listener', async () => {
     const { store } = makeStore({
       id: 'c1', roomName: 'room', status: 'active', callType: 'group_voice', contextType: 'event',

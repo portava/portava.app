@@ -27,6 +27,8 @@ export interface CallStore {
   getParticipants?(callId: string): Promise<CallParticipant[]>;
   getParticipant?(callId: string, userId: string): Promise<CallParticipant | null>;
   /** Everybody a moderator removed from these calls (for sweeps). */ listRemovedParticipants?(callIds: string[]): Promise<Array<{ callId: string; userId: string }>>;
+  /** Which of these people have an accepted place on the trip. Throws when that could not be read: unread is not "not on it". */
+  readTripPlaces?(tripId: string, userIds: string[]): Promise<Set<string>>;
   listOpenSessions(): Promise<Array<CallSession & { roomName: string }>>;
   /** Write the contextual system message for a terminal outcome (spec §17). */
   writeCallHistoryMessage(session: CallSession & { roomName: string }): Promise<void>;
@@ -102,7 +104,9 @@ export async function reconcileWebhookEvent(
       if (session.callType === 'group_voice') {
         if (!userId) return;
         const row = await store.getParticipant?.(session.id, userId);
-        if (row?.status === 'removed') {
+        // A token outlives the place on the trip it was given for. An unread place throws, and the provider sends the signal again.
+        const offTrip = session.contextType === 'trip_crew' && !!store.readTripPlaces && !(await store.readTripPlaces(session.contextId, [userId])).has(userId);
+        if (row?.status === 'removed' || offTrip) {
           if (!admin.removeParticipant) throw new Error('Room removal unavailable');
           await admin.removeParticipant(roomName, userId);
         } else if (row?.role === 'listener' && evt.participant?.permission?.canPublish) await admin.revokeParticipantPublish?.(roomName, userId); // a speaker's token outlives the demotion
@@ -178,6 +182,7 @@ export async function sweepOpenSessions(
     } else if (session.callType === 'group_voice' && session.status === 'active') liveGroups.push(session);
   }
   await disconnectRemoved(store, admin, liveGroups);
+  await disconnectOffTrip(store, admin, liveGroups);
   await reconcileListeners(store, admin, liveGroups);
   return { missed, capped, ghosted };
 }
@@ -232,6 +237,30 @@ async function disconnectRemoved(
     }
   } catch (err) {
     logger.warn({ err }, 'removed call participants could not be read; the next sweep tries again');
+  }
+}
+
+/**
+ * Somebody whose place on the trip ended does not stay in its crew call, whatever their seat says: they may have connected
+ * afterwards with a token they already held. The seat is not `removed`, so a real return can join again. The provider is
+ * asked only about a room with such a seat, and nobody is disconnected while the places cannot be read.
+ */
+async function disconnectOffTrip(
+  store: CallStore, admin: RoomAdminPort, sessions: Array<CallSession & { roomName: string }>,
+): Promise<void> {
+  if (!store.getParticipants || !store.readTripPlaces || !admin.listParticipantIds || !admin.removeParticipant) return;
+  for (const session of sessions) {
+    if (session.contextType !== 'trip_crew') continue;
+    try {
+      const seats = (await store.getParticipants(session.id)).filter((p) => p.status !== 'removed').map((p) => p.userId);
+      if (seats.length === 0) continue;
+      const places = await store.readTripPlaces(session.contextId, seats), gone = seats.filter((id) => !places.has(id));
+      if (gone.length === 0) continue;
+      const present = new Set(await admin.listParticipantIds(session.roomName));
+      for (const userId of gone) if (present.has(userId)) await admin.removeParticipant(session.roomName, userId);
+    } catch (err) {
+      logger.warn({ err, callId: session.id }, 'people no longer on the trip were not disconnected; the next sweep tries again');
+    }
   }
 }
 

@@ -232,18 +232,18 @@ describe("CT02 tomorrow day count through actual /compass/ask", () => {
         const store = fixture();
         store.trips[0]!.owner_id = role === "owner" ? VIEWER : OTHER;
         store.trip_members[0]!.role = role;
-        store.trip_members[0]!.status = "left";
+        if (role === "owner") store.trip_members[0]!.status = "left"; // a member who left has no trip here at all (next test)
         store.trip_members[1]!.role = role === "owner" ? "member" : "owner";
         store.feature_flags.push({ flag: "trip_plan_selected_participants_enabled", enabled: true });
         store.trip_plan_items.push(plan(1, { privacy_scope: "selected_participants" }));
         store.trip_plan_item_audience = [{ trip_id: TRIP, plan_item_id: itemId(1), member_id: VIEWER }];
         const control = await ask(structuredClone(store));
-        assert.match(control.prompt, /Tomorrow: 1 planned item/);
+        assert.match(control.prompt, role === "owner" ? /Tomorrow: 1 planned item/ : /Tomorrow: 2 planned item/);
         let tomorrowRead = false;
         const { prompt } = await ask(store, (url) => {
           if (isDayCountRead(url)) tomorrowRead = true;
           if (!tomorrowRead || !url.pathname.endsWith("/trip_members") || url.searchParams.get("select") !== "user_id,status,role") return undefined;
-          const departed = store.trip_members[0]!;
+          const departed = { ...store.trip_members[0]!, status: "left" };
           const accepted = { ...departed, status: "accepted" };
           return json([store.trip_members[1], ...(order === "accepted-first" ? [accepted, departed] : [departed, accepted])]);
         });
@@ -304,5 +304,14 @@ describe("CT02 tomorrow day count through actual /compass/ask", () => {
     const lines = await buildTripContextLines(client, VIEWER);
     assert.equal(lines.length, 1);
     assert.ok(lines.join("\n").length < 1200);
+  });
+
+  it("D18-2: a member who left the trip gets nothing of it, although the row is kept", async () => {
+    const store = fixture();
+    store.trips[0]!.owner_id = OTHER;
+    Object.assign(store.trip_members[0]!, { role: "member", status: "accepted" });
+    assertTodayPreserved((await ask(structuredClone(store))).prompt);
+    store.trip_members[0]!.status = "left";
+    assert.doesNotMatch((await ask(store)).prompt, /Active trip:|Tomorrow:|Today's safe walk/);
   });
 });

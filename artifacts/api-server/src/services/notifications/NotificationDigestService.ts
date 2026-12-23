@@ -37,7 +37,7 @@ import { NotificationRouter } from "./NotificationRouter.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { isDigestible } from "../../domain/telegraph/policies/attentionLadder.js";
 import { readAcceptedTripIds } from "../../lib/http.js";
-import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js";
+import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js"; import { noticeTripId } from "./noticeAudience.js";
 
 interface DigestSource {
   title: string;
@@ -239,7 +239,7 @@ export class NotificationDigestService {
   private async stillDeliverable(userId: string, rows: DigestSource[]): Promise<DigestSource[] | null> {
     if (!rows.length) return [];
     const actors = rows.flatMap(row => row.actor_id ? [row.actor_id] : []);
-    const tripIds = rows.flatMap(row => row.source_type === "trips" && row.source_id ? [row.source_id] : []);
+    const tripIds = rows.flatMap(row => noticeTripId(row.source_type, row.source_id) ?? []);
     const [blocked, trips] = await Promise.all([
       readBlockExclusions(this.db, userId, { among: [...new Set(actors)] }),
       readAcceptedTripIds(this.db, tripIds, userId, { liveAudience: true }),
@@ -248,7 +248,7 @@ export class NotificationDigestService {
     const now = Date.now();
     return rows.filter(row =>
       (!row.actor_id || !isExcluded(blocked, row.actor_id))
-      && (row.source_type !== "trips" || (!!row.source_id && trips.accepted.has(row.source_id)))
+      && [noticeTripId(row.source_type, row.source_id)].every(trip => trip === undefined || (trip !== null && trips.accepted.has(trip)))
       && (row.expires_at == null || Date.parse(row.expires_at) > now)
     );
   }

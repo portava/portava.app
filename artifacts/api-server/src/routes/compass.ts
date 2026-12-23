@@ -4654,13 +4654,13 @@ router.get("/compass/recommendations", async (req, res) => {
       // authored by or attended by a trip member (surface them first in the ranked list).
       if (tripId) {
         try {
-          // census-compass CT-02: the trip's member ids from Trips' projection — every
-          // membership row, as this signal always read them; unread is no signal.
+          // census-compass CT-02: the trip's accepted member ids from Trips' projection
+          // (somebody who left keeps a row and is no signal); unread is no signal.
           const members = privacy.settings.use_trip_data ? await buildTripCompassTripMemberIdsProjection(sc, tripId) : null;
           const memberSet = new Set<string>(
             members?.ok && acceptTripProjection(members.projection, {
               acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassTripMemberIdsProjection",
-            }).accepted ? members.projection.memberIds : [],
+            }).accepted ? members.projection.acceptedMemberIds : [],
           );
 
           if (memberSet.size > 0) {

@@ -655,4 +655,16 @@ describe("Event Chat — lazy thread creation", () => {
       );
     });
   });
+
+  // D12-1: open event cards are bound to events.updated_at. The first person to join creates the chat.
+  for (const [what, fail] of [["is created", []], ["could not be created", [{ table: "message_threads", op: "insert" }]]] as Array<[string, FailSpec[]]>)
+    it(`a chat that ${what} is not a change to the event itself`, async () => {
+      const client = makeFakeClient({ events: [{ ...BASE_EVENT_ROW }] }, ATTENDER_TOKEN, ATTENDER_ID, fail);
+      _setTestClient(client, true);
+      const res = await apiReq("POST", `/api/events/${EVENT_ID}/rsvp`, { status: "going" }, port, ATTENDER_TOKEN);
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      const event = client.__state.events[0];
+      assert.deepEqual([event.chat_thread_id === null, client.__state.message_threads.length], fail.length ? [true, 0] : [false, 1]);
+      assert.equal(event.updated_at, BASE_EVENT_ROW.updated_at);
+    });
 });

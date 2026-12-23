@@ -73,7 +73,7 @@ import { buildLiveRollingContext } from "../compass/CompassLiveEngine.js";
 import { executeCompassTool } from "../compass/CompassTools.js";
 import { buildFallbackFeed } from "../compass/CompassFallbackFeedBuilder.js";
 import { getCompassProfile, clearCompassProfileCache } from "../compass/CompassProfileService.js";
-import { resolveMemberTripIds } from "../compass/CompassCurrentTrip.js";
+import { resolveMemberTripIds, resolveUserTrips } from "../compass/CompassCurrentTrip.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = (rel: string) => readFileSync(resolve(HERE, "..", rel), "utf8");
@@ -606,6 +606,25 @@ describe("CT-02 F — the membership union is read in ONE module, and the diverg
     assert.deepEqual(wide.status === "ok" ? wide.tripIds : null, [TRIP], "the default must be the wider answer resolveUserTrips has always given");
     const narrow = await resolveMemberTripIds(makeClient(store) as any, USER, { roles: ["owner", "member"], acceptedOnly: true });
     assert.deepEqual(narrow.status === "ok" ? narrow.tripIds : null, []);
+  });
+
+  it("D18-2: a trip the person left is not theirs any more — not current, not in the profile, not in the fallback feed", async () => {
+    for (const [status, mine] of [["accepted", true], ["left", false]] as const) {
+      const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+      const trips = [{ id: TRIP, owner_id: MATE, title: "Lisbon", destination_city: "Lisbon", destination_country: "PT", start_date: day(-1), end_date: day(3), status: "active", timezone: null, visibility: "private" }];
+      const trip_members = [{ trip_id: TRIP, user_id: USER, role: "member", status, trips: trips[0] }];
+      const sc = makeClient(socialStore({ trips, trip_members })) as any;
+      const own = await resolveUserTrips(sc, USER);
+      assert.deepEqual(own.status === "ok" ? own.trips.map((t) => t.id) : own, mine ? [TRIP] : [], status);
+      const told = JSON.stringify(await executeCompassTool(sc, USER, null, "get_current_trip", {}));
+      assert.equal(/Lisbon/.test(told), mine, `${status}: ${told}`);
+      clearCompassProfileCache();
+      const profile = await getCompassProfile(makeClient(profileStore({ trips, trip_members })) as any, USER);
+      assert.deepEqual([profile.tripStateUnread, profile.hasActiveTrip], [false, mine], status);
+      clearCompassProfileCache();
+      const feed = JSON.stringify(await buildFallbackFeed(sc, USER, null, "x"));
+      assert.equal(feed.includes(TRIP), mine, `${status}: the feed`);
+    }
   });
 
   it("the three modules that each had their own copy now consume the seam", () => {

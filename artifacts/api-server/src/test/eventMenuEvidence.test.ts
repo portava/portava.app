@@ -262,3 +262,45 @@ test('qualified community signals use actual event receipts across both shadow m
   const { verifyQualifiedSignals } = await import('./helpers/eventMenuSignals.js');
   await verifyQualifiedSignals();
 });
+
+test('D12-1: an open card still saves, adds and hides after the event only filled up or freed a seat', async t => {
+  const db = new PGlite(), host = id(31);
+  try {
+    await db.exec(eventMenuOwnerSchema + discoveryMenuOwnerSchema);
+    for (const file of ['4260_event_menu_owner_read','4261_event_menu_publication','4262_event_menu_session_editor',
+      '4263_event_menu_legacy_evidence','4336_event_menu_audience'])
+      await db.exec(readFileSync(new URL('../migrations/' + file + '.sql', import.meta.url), 'utf8'));
+    await db.exec(`INSERT INTO profiles(id) VALUES ('${actor}'),('${host}');
+      INSERT INTO event_menu_evidence_actors VALUES ('${actor}',true);
+      INSERT INTO trips VALUES ('${trip}','Tokyo');
+      INSERT INTO trip_members VALUES ('${trip}','${actor}','accepted','member');
+      INSERT INTO events(id,host_id,visibility,state,updated_at,max_attendees,going_count) VALUES ('${first}','${host}','public','open',now(),10,9);`);
+    const set = (to: string) => `UPDATE events SET ${to} WHERE id='${first}';`;
+    const capacity = { full: set("state='full'"), waitlist: set("state='waitlist'"), 'full and open again': set("state='full'") + set("state='open'"), limit: set('going_count=10,max_attendees=12') };
+    const changed = { 'full, and edited': set("state='full',updated_at=updated_at+interval '1 microsecond'"), cancelled: set("state='cancelled'") };
+    for (const surface of ['pulse','trip_planning']) for (const [label, change] of Object.entries({ ...capacity, ...changed })) await t.test(surface + ' ' + label, async () => {
+      await db.exec('BEGIN; SET LOCAL ROLE service_role');
+      try {
+        const page = (await db.query<{page:{items:string[];response:string}}>('SELECT event_menu_legacy_list($1,$2,$3,$4,$5,$6) page',
+          [actor,device,surface,surface==='pulse'?null:trip,'Tokyo',[first]])).rows[0]!.page;
+        const act = async (kind: string) => (await db.query<{s:string}>('SELECT event_menu_legacy_action($1,$2,$3,$4,$5,NULL,NULL,NULL) s',[actor,device,page.response,first,kind])).rows[0]!.s;
+        assert.equal(await act('visible_impression'),'accepted');
+        await db.exec('RESET ROLE; ' + change + ' SET LOCAL ROLE service_role');
+        const save = () => db.query<{s:string}>('SELECT event_menu_owned_save($1,$2,$3,$4) s',[actor,device,page.response,first]);
+        const count = async (table: string) => (await db.query(`SELECT 1 FROM ${table}`)).rows.length;
+        if (label in changed) {
+          await db.exec('SAVEPOINT s'); await assert.rejects(save(),/unavailable/); await db.exec('ROLLBACK TO s');
+          assert.equal(await count('event_saves'),0);
+          assert.equal(await act('hide'),'refused');
+          return;
+        }
+        await save();
+        assert.equal(await count('event_saves'),1);
+        await db.query('SELECT event_menu_legacy_add($1,$2,$3,now(),$4)',
+          [actor,device,page.response,JSON.stringify({trip_id:trip,source_id:first,source_type:'event',title:'Quiz'})]);
+        assert.equal(await count('trip_plan_items'),1);
+        assert.equal(await act('hide'),'accepted');
+      } finally { await db.exec('ROLLBACK'); }
+    });
+  } finally { await db.close(); }
+});

@@ -17,6 +17,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
+import { checkRateLimit } from "../lib/rateLimit.js";
 import { logger } from "../lib/logger.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { publishToThread } from "../lib/telegraphEvents.js";
@@ -42,14 +43,14 @@ const NOT_INSTALLED = new Set(["TRIP_COMMAND_UNKNOWN_TYPE", "SCHEMA_MISSING", "S
 const LEAVES = new Set(["member", "co_host", "viewer"]);
 
 type Trip = { owner_id: string | null; status: string | null; end_date: string | null; timezone: string | null; title: string | null };
-type Seat = { role: string; status: string | null; permissions: { access?: string } | null; created_at: string };
+type Seat = { role: string; status: string | null; permissions: { access?: string } | null; created_at: string; updated_at: string | null };
 type Place = { trip: Trip | null; seat: Seat | null };
 
 /** Null: it could not be read, which is never "not on this trip". */
 async function readPlace(sc: SupabaseClient, tripId: string, userId: string): Promise<Place | null> {
   const [trip, seat] = await Promise.all([
     sc.from("trips").select("owner_id, status, end_date, timezone, title").eq("id", tripId).maybeSingle(),
-    sc.from("trip_members").select("role, status, permissions, created_at").eq("trip_id", tripId).eq("user_id", userId).maybeSingle(),
+    sc.from("trip_members").select("role, status, permissions, created_at, updated_at").eq("trip_id", tripId).eq("user_id", userId).maybeSingle(),
   ]);
   if (trip.error || seat.error) { logger.error({ err: trip.error ?? seat.error, tripId }, "leave trip: the place could not be read"); return null; }
   return { trip: trip.data as Trip | null, seat: seat.data as Seat | null };
@@ -59,10 +60,15 @@ const organizes = ({ trip, seat }: Place, userId: string) => isTripOwner(trip, {
 const retained = (seat: Seat) => seat.permissions?.access === "retained_record_only";
 const onTrip = (seat: Seat | null): seat is Seat => !!seat && seat.role !== "invited" && isAcceptedStatus(seat);
 
-/** Asks about a trip that cannot exist. The function reads one row, finds none and writes nothing. */
-async function installed(sc: SupabaseClient): Promise<boolean> {
-  const { data, error } = await sc.rpc("trip_apply_departure", { p_trip: NOBODY, p_person: NOBODY, p_joined: new Date(0).toISOString() });
-  return !error && (data as { reason?: string } | null)?.reason === "TRIP_NOT_FOUND";
+/**
+ * Asks about a trip that cannot exist. The function reads one row, finds none and writes nothing.
+ * Null: the database gave no answer. That is not "missing", and never a reason to say that nothing was changed.
+ */
+async function installed(sc: SupabaseClient): Promise<boolean | null> {
+  const { data, error } = await Promise.resolve(sc.rpc("trip_apply_departure", { p_trip: NOBODY, p_person: NOBODY, p_joined: new Date(0).toISOString() }))
+    .catch((err: unknown) => ({ data: null, error: err as { code?: string } }));
+  if (error) return NOT_INSTALLED.has(String(error.code ?? "")) ? false : null;
+  return (data as { reason?: string } | null)?.reason === "TRIP_NOT_FOUND";
 }
 
 const refusals = {
@@ -76,11 +82,11 @@ const notFound = (res: Response) => sendError(res, "not_found", "Trip not found"
 const unread = (res: Response) => sendError(res, "degraded_unavailable", "We could not read this trip right now, so nothing was changed. Please try again shortly.");
 
 /** What the transaction cannot reach. Each part fails alone, can be repeated, and never undoes the departure. */
-async function withdraw(sc: SupabaseClient, tripId: string, userId: string): Promise<void> {
+async function withdraw(sc: SupabaseClient, tripId: string, userId: string, first: boolean): Promise<void> {
   const parts: Record<string, () => Promise<unknown>> = {
     chat: async () => {
       const thread = await syncTripChatMembers(tripId, sc);
-      if (thread) await publishToThread(sc, thread, { type: "member.left", payload: { userId } }, { excludeUserId: userId });
+      if (thread && first) await publishToThread(sc, thread, { type: "member.left", payload: { userId } }, { excludeUserId: userId });
     },
     // The transaction stopped the share. This ends the position kept in memory, which it cannot reach.
     own_location: async () => { const stopped = await stopLiveShare(sc, tripId, userId); if (!stopped.ok) throw new Error(stopped.error); },
@@ -93,7 +99,10 @@ async function withdraw(sc: SupabaseClient, tripId: string, userId: string): Pro
     logger.error({ err, tripId, userId, part }, "leave trip: left, but this part was not withdrawn"))));
 }
 
-/** The organizer hears of it once for each departure. A second departure after a return is a new one. */
+/**
+ * The organizer hears of it once for each departure. A second departure after a return is a new one. The source names the
+ * departure and not only the trip: the general duplicate rule compares sources, and would drop the next person's.
+ */
 async function tellOrganizer(sc: SupabaseClient, trip: Trip, tripId: string, userId: string, joined: string): Promise<void> {
   if (!trip.owner_id) return;
   const [{ data: person }, { data: owner }, named] = await Promise.all([
@@ -104,15 +113,18 @@ async function tellOrganizer(sc: SupabaseClient, trip: Trip, tripId: string, use
   const p = person as { display_name?: string; handle?: string } | null, handle = p?.handle ? `@${p.handle}` : "Someone";
   const name = truncateDisplayName(named ? p?.display_name ?? handle : handle);
   const row = await new NotificationService(sc).create({
-    userId: trip.owner_id, eventType: "trip.member_left", sourceType: "trips", sourceId: tripId,
+    userId: trip.owner_id, eventType: "trip.member_left", sourceType: "trip_departure", sourceId: `${tripId}:${userId}:${Date.parse(joined)}`,
     causalEventId: tripMemberEventId(tripId, userId, `left:${Date.parse(joined)}`), params: { actor: name, tripId },
   });
   if (row) await sendTripPush(sc, { userId: trip.owner_id, tokens: [(owner as { expo_push_token?: string } | null)?.expo_push_token] }, {
-    title: trip.title ?? "Your trip", body: `${name} left your trip.`, data: { type: "trip_member_left", tripId, notificationId: row.id },
+    title: trip.title ?? "Your trip", body: `${name} left your trip.`, data: { type: "trip_member_left", tripId, notificationId: row.id, actionUrl: `/trip/${tripId}` },
   });
 }
 
 export const leaveEffects = { withdraw, tellOrganizer, tellOwnDeparture };
+
+/** The notice's causal id is compared for 24 hours. A repeat inside this time cannot tell the organizer twice; a later one tells nobody. */
+const RETOLD_MS = 23 * 60 * 60 * 1000;
 
 export const tripLeave = Router({ mergeParams: true });
 
@@ -136,7 +148,9 @@ tripLeave.get("/", asyncHandler(async (_req, res) => {
   if (!place.trip) return void res.json({ member: false, canLeave: false });
   const owner = organizes(place, userId), member = owner || onTrip(place.seat);
   const may = !owner && onTrip(place.seat) && LEAVES.has(place.seat.role) && !retained(place.seat) && !tripHasEnded(place.trip as never);
-  res.json({ member, canLeave: may && await installed(sc) });
+  const ready = may && await installed(sc);
+  if (ready === null) return unread(res);
+  res.json({ member, canLeave: ready });
 }));
 
 tripLeave.post("/", asyncHandler(async (req, res) => {
@@ -151,14 +165,18 @@ tripLeave.post("/", asyncHandler(async (req, res) => {
   if (isPendingTripInvite(seat)) return refuse(res, "invitation_pending");
 
   const left = async (first: boolean) => {
-    await leaveEffects.withdraw(sc, tripId, userId);
+    await leaveEffects.withdraw(sc, tripId, userId, first);
     await leaveEffects.tellOwnDeparture(res, sc, tripId, userId);
-    if (first) void leaveEffects.tellOrganizer(sc, trip, tripId, userId, seat.created_at)
+    if (first || Date.now() - Date.parse(seat.updated_at ?? "") < RETOLD_MS) void leaveEffects.tellOrganizer(sc, trip, tripId, userId, seat.created_at)
       .catch((err: unknown) => logger.warn({ err, tripId }, "leave trip: the organizer was not told"));
     res.json({ status: "left", tripId, ...(first ? {} : { idempotent: true }) });
   };
-  // The answer was lost, or another device was first. What was withdrawn is withdrawn again.
-  if (seat.status === "left") return left(false);
+  // The answer was lost, the server stopped, or another device was first. What was withdrawn is withdrawn again, and an
+  // organizer who was not told yet is told. Nobody needs this often.
+  if (seat.status === "left") {
+    if (!checkRateLimit("trip_leave_again", `${tripId}:${userId}`, 10, 60_000).allowed) return sendError(res, "rate_limited", "You already left this trip.");
+    return left(false);
+  }
   if (!onTrip(seat) || !LEAVES.has(seat.role) || retained(seat)) return notFound(res);
   if (tripHasEnded(trip as never)) return refuse(res, "trip_ended");
 
@@ -172,7 +190,8 @@ tripLeave.post("/", asyncHandler(async (req, res) => {
   const refused = async (reason: string) => {
     if (NOT_INSTALLED.has(reason)) return sendError(res, "degraded_unavailable", "Leaving a trip isn't available right now. Nothing was changed. Please try again later.");
     const state = await now();
-    if (state === "left") return left(false);
+    // This request saw the place standing, and now sees the same one ended: its own answer was lost, or another was first.
+    if (state === "left") return left(true);
     if (state === "gone") return notFound(res);
     if (reason === "TRIP_PARTICIPANT_IS_OWNER") return refuse(res, "organizer_must_stay");
     if (reason === "TRIP_LIFECYCLE_ENDED") return refuse(res, "trip_ended");
@@ -188,16 +207,16 @@ tripLeave.post("/", asyncHandler(async (req, res) => {
       expectedTripVersion: envelope.expectedTripVersion, idempotencyKey, payload: { created_at: seat.created_at } });
     if (!done.ok) {
       if (done.reason === "TRIP_VERSION_CONFLICT" && (await now()) !== "left") return sendKernelRejection(res, done, req.log);
-      if (done.reason === "TRIP_KERNEL_UNAVAILABLE" && !(await installed(sc))) return refused("SCHEMA_MISSING");
+      if (done.reason === "TRIP_KERNEL_UNAVAILABLE" && (await installed(sc)) === false) return refused("SCHEMA_MISSING");
       return refused(done.reason);
     }
     if (done.duplicate && (await now()) !== "left") return refuse(res, "membership_changed");
     setTripVersionHeader(res, done.version);
-    return left(!done.duplicate);
+    return left(true);
   }
   const { data, error } = await Promise.resolve(sc.rpc("trip_apply_departure", { p_trip: tripId, p_person: userId, p_joined: seat.created_at }))
     .catch((err: unknown) => ({ data: null, error: err as { code?: string } }));
   const answer = data as { ok?: boolean; duplicate?: boolean; reason?: string } | null;
-  if (!error && answer?.ok === true) return left(answer.duplicate !== true);
+  if (!error && answer?.ok === true) return left(true);
   return refused(error ? String(error.code ?? "") : String(answer?.reason ?? ""));
 }));

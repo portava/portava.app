@@ -272,6 +272,33 @@ describe('Trip Detail — WP-10 surfaces', () => {
     } finally { jest.useRealTimers(); }
   });
 
+  it('Leave trip stays while the trip refreshes, and goes only when the server says so', async () => {
+    mockTripOwner = 'somebody-else';
+    mockGetTripMemberRole.mockResolvedValue('member');
+    mockReadTripPlace.mockResolvedValue({ state: 'ok', data: { member: true, canLeave: true } });
+    jest.useFakeTimers({ now: new Date('2026-08-20T12:00:00Z'), doNotFake: ['setTimeout', 'setInterval', 'setImmediate', 'nextTick', 'queueMicrotask', 'clearTimeout', 'clearInterval', 'clearImmediate', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    try {
+      await render(<TripDetail />);
+      const offered = () => props('wp10-lifecycle').canLeave;
+      expect(offered()).toBe(true);
+      let role!: (value: unknown) => void, place!: (value: unknown) => void;
+      mockGetTripMemberRole.mockReturnValueOnce(new Promise(resolve => { role = resolve; }));
+      mockReadTripPlace.mockReturnValueOnce(new Promise(resolve => { place = resolve; }));
+      await deliverTripRead();
+      expect(offered()).toBe(true);
+      await act(async () => { role('member'); });
+      expect(offered()).toBe(true);
+      await act(async () => { place({ state: 'unavailable', detail: 'HTTP 503' }); });
+      expect(offered()).toBe(true);
+      mockGetTripMemberRole.mockRejectedValueOnce(new Error('offline'));
+      await deliverTripRead();
+      expect(offered()).toBe(true);
+      mockReadTripPlace.mockResolvedValue({ state: 'ok', data: { member: true, canLeave: false } });
+      await deliverTripRead();
+      expect(offered()).toBe(false);
+    } finally { jest.useRealTimers(); }
+  });
+
   it('a co-host who left is no co-host any more, and one the server could not answer for still is', async () => {
     mockTripOwner = 'somebody-else';
     mockGetTripMemberRole.mockResolvedValue('co_host');

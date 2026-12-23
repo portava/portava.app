@@ -302,4 +302,19 @@ describe("events capacity — a cut withdraws the live offers it leaves without 
     assert.deepEqual(claim(ev).sort(), [`${users.w1}|claimed`, `${users.w1}|superseded`]);
     assert.deepEqual(claim(ev), []);
   });
+
+  it("V1 — D12-1: nothing in the database moves events.updated_at when only seats, state or the chat change", () => {
+    const ev = scene(2, [users.a1!], [], "open"), version = () => scalar(`SELECT updated_at::text FROM public.events WHERE id = '${ev}';`), before = version();
+    const write = (set: string) => exec(`SET LOCAL ROLE service_role;\nUPDATE public.events SET ${set} WHERE id = '${ev}';`, { single: true });
+    for (const set of ["state = 'full'", "state = 'waitlist'", "state = 'open'", "max_attendees = 5", "max_attendees = 1", "max_attendees = NULL", "waitlist_count = 0", "going_count = 1"]) {
+      write(set);
+      assert.equal(version(), before, set);
+    }
+    const thread = scalar("INSERT INTO public.message_threads (thread_type, title) VALUES ('direct', 'capacity cut') RETURNING id;")!;
+    try {
+      write(`chat_thread_id = '${thread}'`);
+      write("chat_thread_id = NULL");
+      assert.equal(version(), before, "chat_thread_id");
+    } finally { exec(`DELETE FROM public.message_threads WHERE id = '${thread}';`); }
+  });
 });

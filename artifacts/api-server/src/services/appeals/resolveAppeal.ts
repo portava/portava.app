@@ -8,7 +8,7 @@
 
 import { randomUUID } from "node:crypto";
 import { recordTrustEvent } from "../trust/TrustEventService.js";
-import { executeTripCommand, tripKernelClient } from "../../domain/trips/commands/tripKernel.js"; import { reverseModeratedEventOnAppeal } from "../../lib/eventModerationClaim.js"; // the event case: through the transition authority (wave 5, honesty 3)
+import { executeTripCommand, tripKernelClient } from "../../domain/trips/commands/tripKernel.js"; import { reverseModeratedEventOnAppeal } from "../../lib/eventModerationClaim.js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js"; // the event case: through the transition authority (wave 5, honesty 3)
 
 export interface Appeal {
   id: string;
@@ -36,7 +36,7 @@ export interface ReversalDeferred {
   ok: true;
   action: "restore_requires_policy" | "restore_pending_crew_full"; // the second: owner ruling 2026-10-12, a full crew keeps the restore pending
   restored: false;
-  reason: string; /** Set when the restore is pending on a cause that can clear (a full crew) and an operator can re-drive it. */ pending?: RestorationPending;
+  reason: string; /** Set when the restore is pending on a cause that can clear (a full crew) and an operator can re-drive it. */ pending?: RestorationPending; /** What the appellant is told instead of the general sentence, where a moderator cannot do it by hand. */ appellantMessage?: string;
   /** What an operator needs to act on this by hand. */
   evidence: { appealId: string; targetType: string; targetId: string; userId: string };
 }
@@ -118,7 +118,7 @@ export interface RestorationOwed {
   /** The command that would carry it — named only where one has been named. */
   requiredCommand: "ADMIN_RESTORE_PARTICIPANT" | null;
   /** The owner decision that must land first, where the block IS a decision. */
-  blockedOn: typeof RESTORE_SEMANTICS_DECISION | null;
+  blockedOn: typeof RESTORE_SEMANTICS_DECISION | null; appellantMessage?: string;
 }
 
 export type RestorationClassification = { owed: false } | RestorationOwed;
@@ -137,7 +137,7 @@ export type RestorationClassification = { owed: false } | RestorationOwed;
  *   role 'member'       nothing was removed and nothing is owed.
  */
 export function classifyTripMembershipRestoration(
-  memberRow: { role?: string | null; permissions?: unknown } | null | undefined, appealId?: string,
+  memberRow: { role?: string | null; status?: string | null; permissions?: unknown } | null | undefined, appealId?: string,
 ): RestorationClassification {
   if (memberRow == null) {
     return {
@@ -149,7 +149,7 @@ export function classifyTripMembershipRestoration(
         `restores it (${RESTORE_SEMANTICS_DECISION}, decided 2026-10-04: the role at removal), and it has not restored this member`,
     };
   }
-  const role = memberRow.role ?? null; if (appealId && restoredByAppeal(memberRow) === appealId) return { owed: false };
+  const role = memberRow.role ?? null; if (appealId && restoredByAppeal(memberRow) === appealId) return { owed: false }; if (isEndedMembership(memberRow)) return placeEnded(memberRow.status);
   if (role !== "member") {
     return {
       owed: true,
@@ -400,7 +400,7 @@ export async function resolveAppeal(
         // ratchet's last ungated writer, and on a row that already said
         // 'member' it changed nothing.)
         const classified = classifyTripMembershipRestoration(memberRow as any, appeal.id);
-        if (classified.owed) return deferRestoration(appeal, classified.reason);
+        if (classified.owed) return { ...deferRestoration(appeal, classified.reason), appellantMessage: classified.appellantMessage };
         return { ok: true, action: "trip_membership_already_present" };
       }
 
@@ -621,8 +621,8 @@ async function restoreTripMembershipOnAppeal(sc: any, appeal: Appeal): Promise<R
   if (r.reason === "TRIP_PARTICIPANT_ALREADY_EXISTS") {
     // A row appeared between the read and the command. Nothing was written;
     // judge the row the kernel saw exactly as a row read above is judged.
-    const classified = classifyTripMembershipRestoration({ role: (r as { currentRole?: string }).currentRole ?? null }, appeal.id);
-    if (classified.owed) return deferRestoration(appeal, classified.reason);
+    const { data: now, error: nowErr } = await sc.from("trip_members").select("role, status, permissions").eq("trip_id", target_id).eq("user_id", appellant_id).maybeSingle(); const classified = classifyTripMembershipRestoration(!nowErr && now ? now as any : { role: (r as { currentRole?: string }).currentRole ?? null }, appeal.id);
+    if (classified.owed) return { ...deferRestoration(appeal, classified.reason), appellantMessage: classified.appellantMessage };
     return { ok: true, action: "trip_membership_already_present" };
   }
   const detail = (r as { detail?: string }).detail;
@@ -691,5 +691,14 @@ function crewFullPending(appeal: Appeal): ReversalDeferred {
         "a moderator will restore your place once one frees up.",
       retry,
     },
+  };
+}
+
+/** The row of a place that ended is kept (`left`), so no restore command can insert it. The organizer can invite the person again. */
+function placeEnded(status: string | null | undefined): RestorationOwed {
+  return {
+    owed: true, requiredCommand: null, blockedOn: null,
+    reason: `trip_members row present but ended (status '${status}'): a later end of the place is not the removal this appeal contests, and only a new invitation brings the person back`,
+    appellantMessage: "Your place on this trip has ended since, and an appeal cannot bring it back. The organizer can invite you again.",
   };
 }

@@ -142,8 +142,8 @@ export async function buildTripCompassMembershipProjection(
 
 /**
  * The user's membership rows, each joined to its trip — the fallback feed's
- * read, kept exactly as it asked it: no role or status filter, capped at
- * `limit` membership rows, in read order. Which of these a surface shows (a
+ * read: memberships in any role that have not ended (those keep a row), capped
+ * at `limit` of them, in read order. Which of these a surface shows (a
  * status, a date) is the surface's filter over the typed rows.
  */
 export async function buildTripCompassMemberTripsProjection(
@@ -154,7 +154,7 @@ export async function buildTripCompassMemberTripsProjection(
   try {
     const { data, error } = await sc.from("trip_members")
       .select("trip_id, role, status, trips(id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, visibility, created_at, version)")
-      .eq("user_id", userId)
+      .eq("user_id", userId).in("status", ["accepted", "invited"])
       .limit(opts.limit);
     if (error || !Array.isArray(data) || data.length > opts.limit) return UNAVAILABLE;
     const now = opts.now ?? new Date();
