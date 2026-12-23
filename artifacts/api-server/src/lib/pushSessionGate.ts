@@ -118,3 +118,12 @@ export function registeringSessionColumns(accessToken: string | null, registered
 
 /** True when a registration upsert failed only because this database has no session columns yet: the caller repeats it without them. */
 export function sessionColumnsAbsent(error: unknown): boolean { return isMissingColumnError(error); }
+
+/**
+ * Run a registration's upsert with the session columns; on a database that has no such columns, once more without
+ * them. Any other failure is answered as it is, with no second write.
+ */
+export async function registerWithSession<T extends { error: unknown }>(upsert: (session: Record<string, unknown>) => PromiseLike<T>, accessToken: string | null, registeredAt: string): Promise<T> {
+  const first = await upsert(registeringSessionColumns(accessToken, registeredAt));
+  return first.error && sessionColumnsAbsent(first.error) ? await upsert({}) : first;
+}

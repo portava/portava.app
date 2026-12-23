@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http.js";
 import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../lib/accountStateGate.js";
-import { bearerToken } from "../lib/deviceRevocation.js"; import { registeringSessionColumns, sessionColumnsAbsent } from "../lib/pushSessionGate.js"; import { pushRemovalKey, removeRegistrationByKey, removalAttemptAllowed } from "../lib/pushDeviceRemoval.js";
+import { bearerToken } from "../lib/deviceRevocation.js"; import { registerWithSession } from "../lib/pushSessionGate.js"; import { pushRemovalKey, removeRegistrationByKey, removalAttemptAllowed } from "../lib/pushDeviceRemoval.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
@@ -341,7 +341,7 @@ router.post('/me/devices', async (req, res) => {
       last_used_at: registeredAt, ...session,
     }, { onConflict: 'user_id,push_token' })
     .select('id')
-    .single(); let { data, error } = await registration(registeringSessionColumns(bearerToken(req.headers.authorization), registeredAt)); if (error && sessionColumnsAbsent(error)) ({ data, error } = await registration({}));
+    .single(); const { data, error } = await registerWithSession(registration, bearerToken(req.headers.authorization), registeredAt);
 
   if (error) { sendError(res, 'db_error', error.message); return; }
 

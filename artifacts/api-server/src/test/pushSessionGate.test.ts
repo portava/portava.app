@@ -11,7 +11,7 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { endedSessionAddresses, endedSessionAddressesOf, registeringSessionColumns, sessionColumnsAbsent, _resetPushSessionGate } from "../lib/pushSessionGate.js";
+import { endedSessionAddresses, endedSessionAddressesOf, registeringSessionColumns, sessionColumnsAbsent, registerWithSession, _resetPushSessionGate } from "../lib/pushSessionGate.js";
 import { sendPushWithRetry } from "../lib/pushWithRetry.js";
 import { _setTestFetch } from "../lib/push.js";
 import { registeredDestinations } from "../lib/pushRetryQueue.js";
@@ -208,5 +208,24 @@ describe("a registration writes its session with its address (D38-1)", () => {
     assert.equal(sessionColumnsAbsent({ code: "42703", message: 'column "auth_session_id" does not exist' }), true);
     assert.equal(sessionColumnsAbsent({ code: "57014", message: "canceling statement due to statement timeout" }), false);
     assert.equal(sessionColumnsAbsent(null), false);
+  });
+
+  it("a database without the columns gets exactly one repeat without them; any other error gets none; a success gets none", async () => {
+    const run = async (answers: Array<{ data: unknown; error: unknown }>) => {
+      const writes: Array<Record<string, unknown>> = [];
+      const out = await registerWithSession(async (session) => { writes.push(session); return answers[writes.length - 1]!; }, jwt({ session_id: S_PHONE }), AT);
+      return { writes, out };
+    };
+    const missing = { code: "PGRST204", message: "Could not find the 'auth_session_id' column of 'notification_devices' in the schema cache" };
+    const old = await run([{ data: null, error: missing }, { data: { id: "d1" }, error: null }]);
+    assert.deepEqual([old.writes, old.out], [[{ auth_session_id: S_PHONE, auth_session_at: AT }, {}], { data: { id: "d1" }, error: null }]);
+    // Still missing on the repeat: no third write, and the error is answered.
+    const twice = await run([{ data: null, error: missing }, { data: null, error: missing }, { data: { id: "never" }, error: null }]);
+    assert.deepEqual([twice.writes.length, twice.out.error], [2, missing]);
+    const timeout = { code: "57014", message: "canceling statement due to statement timeout" };
+    const other = await run([{ data: null, error: timeout }, { data: { id: "never" }, error: null }]);
+    assert.deepEqual([other.writes.length, other.out.error], [1, timeout]);
+    const fine = await run([{ data: { id: "d1" }, error: null }]);
+    assert.deepEqual([fine.writes, fine.out.data], [[{ auth_session_id: S_PHONE, auth_session_at: AT }], { id: "d1" }]);
   });
 });
