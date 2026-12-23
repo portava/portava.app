@@ -164,13 +164,13 @@ router.post("/route-plans", asyncHandler(async (req, res) => {
     signals: { hourUtc, safeReturnActive: false },
   } as CompassContext);
 
-  const optimized = optimizeRoute(candidates, {
+  const planned = await planItemStopsAllowed(req, res, client, stops, tripId ?? null, user.id); if (!planned) return; // last before the write, so the answer is as recent as it can be
+  const optimized = optimizeRoute(candidates.map((c) => ({ ...c, ...(c.sourceType === "plan_item" && c.sourceId ? planned.get(c.sourceId.toLowerCase()) : undefined) })), {
     style: routeStyle as RouteStyle,
     startLocation: startLocation ?? null,
     endLocation: endLocation ?? null,
     intentMode: compassIntentMode.primary,
   });
-  if (!(await planItemStopsAllowed(req, res, client, stops, tripId ?? null, user.id))) return; // last before the write, so the answer is as recent as it can be
   const { data: plan, error: planErr } = await client
     .from("route_plans")
     .insert({
@@ -1001,18 +1001,23 @@ async function savedRouteResponse(client: Parameters<typeof fetchFullPlan>[0], p
   return { plan: { ...toCamel(stored), tripAccommodationLocation: null }, stops: [], legs: [] };
 }
 
+/** The title and place of a plan item, as the plan has them. */
+type PlannedStop = { title: string; lat: number; lng: number };
+
 /**
  * A plan item as a stop carries its title and coordinates, and the caller's copy
  * may be older than the plan. So: does the plan read (GET /trips/:tripId/plan)
- * show the caller every item these stops name, place included, right now?
+ * show the caller every item these stops name, place included, right now? If so,
+ * what is stored is the plan's title and place (by item id), not the caller's.
  * `unread` when that cannot be decided. An item is looked up on `tripId`, or on
  * its own trip when the request names none.
  */
-async function planItemStopsVisible(
+async function planItemStopsNow(
   client: import("@supabase/supabase-js").SupabaseClient, stops: ReadonlyArray<{ sourceType?: string; sourceId?: string }>, tripId: string | null, userId: string,
-): Promise<"yes" | "no" | "unread"> {
+): Promise<ReadonlyMap<string, PlannedStop> | "no" | "unread"> {
   const wanted = new Set(stops.flatMap((s) => (s.sourceType === "plan_item" && s.sourceId ? [s.sourceId.toLowerCase()] : [])));
-  if (wanted.size === 0) return "yes";
+  const planned = new Map<string, PlannedStop>();
+  if (wanted.size === 0) return planned;
   if ([...wanted].some((id) => !UUID.test(id))) return "no";
   try {
     let tripIds = tripId ? [tripId] : [];
@@ -1026,24 +1031,31 @@ async function planItemStopsVisible(
       if (!tripId && !(await isAcceptedTripMember(client, id, userId))) return "no";
       const [{ data, error }, access] = await Promise.all([readPlanItemsInOrder(client, id, () => {}), planItemAccessFor(client, id, userId)]);
       if (error || !data) return "unread";
-      for (const row of data) if (canSeePlanItemLocation(access, row)) wanted.delete(String(row.id));
+      for (const row of data) {
+        if (!wanted.has(String(row.id)) || row.lat == null || row.lng == null || !canSeePlanItemLocation(access, row)) continue;
+        const now = { title: String(row.title), lat: Number(row.lat), lng: Number(row.lng) };
+        if (isValidRouteCoordinates(now)) planned.set(String(row.id), now);
+      }
       // A share or selection that could not be read admits nobody, but it is no answer either.
       if (access.status === "unread" || access.selectionUnread) undecided = true;
     }
-    return wanted.size === 0 ? "yes" : undecided ? "unread" : "no";
+    return planned.size === wanted.size ? planned : undecided ? "unread" : "no";
   } catch {
     return "unread";
   }
 }
 
-/** False when the request was refused. Neither refusal says which stop it is about, or why. */
-async function planItemStopsAllowed(req: import("express").Request, res: import("express").Response, ...asked: Parameters<typeof planItemStopsVisible>): Promise<boolean> {
-  const visible = await planItemStopsVisible(...asked);
-  if (visible === "unread") {
+/** Null when the request was refused. Neither refusal says which stop it is about, or why. */
+async function planItemStopsAllowed(req: import("express").Request, res: import("express").Response, ...asked: Parameters<typeof planItemStopsNow>): Promise<ReadonlyMap<string, PlannedStop> | null> {
+  const planned = await planItemStopsNow(...asked);
+  if (planned === "unread") {
     req.log.warn({ tripId: asked[2] }, "create route_plan: the plan items could not be checked");
     sendError(res, "degraded_unavailable", "We could not check your stops right now, so the route was not created. Please try again shortly.");
-  } else if (visible === "no") {
-    sendTripRefusal(res, "conflict", "TRIP_IDENTITY_STOP_NOT_IN_PLAN", "One or more stops are no longer available in the plan, so the route was not created. Check your stops and try again.");
+    return null;
   }
-  return visible === "yes";
+  if (planned === "no") {
+    sendTripRefusal(res, "conflict", "TRIP_IDENTITY_STOP_NOT_IN_PLAN", "One or more stops are no longer available in the plan, so the route was not created. Check your stops and try again.");
+    return null;
+  }
+  return planned;
 }

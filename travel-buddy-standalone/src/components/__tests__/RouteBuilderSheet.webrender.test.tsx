@@ -45,7 +45,7 @@ it('a screen reader is told that a stop was removed: the live region is there be
   expect(region?.textContent).toBe('');
   await show([stop('Cafe')]);
   expect(live()).toEqual([region]);
-  expect(region!.textContent).toBe('A stop was removed from this route because it is no longer available in the plan.');
+  expect(region!.textContent).toBe('A stop was removed from this route because it is not available in the plan right now. If it becomes available again, it goes back in its place.');
 });
 
 it('a refused route is told to the person', async () => {

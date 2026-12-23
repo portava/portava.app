@@ -644,7 +644,7 @@ describe("POST /route-plans: a stop made from a plan item is stored only while t
     _setTestClient(c as never, true);
     _setTestServiceClient(c as never);
     const r = await call(harness.base, "POST", "/route-plans", viewer, { ...(o.tripId === null ? {} : { tripId: o.tripId ?? TRIP }), stops: o.stops ?? [stop(), other] });
-    return { status: r.status, body: r.body as any, plans: c._store.route_plans.length - ALREADY.plans, stops: c._store.route_stops.length - ALREADY.stops };
+    return { status: r.status, body: r.body as any, plans: c._store.route_plans.length - ALREADY.plans, stops: c._store.route_stops.length - ALREADY.stops, stored: (c._store.route_stops as Rows).slice(ALREADY.stops) };
   }
   const refused = (r: Awaited<ReturnType<typeof create>>, why: string) => {
     assert.deepEqual([r.status, r.body.reason, r.plans, r.stops], [409, "TRIP_IDENTITY_STOP_NOT_IN_PLAN", 0, 0], `${why}: ${JSON.stringify(r.body)}`);
@@ -690,6 +690,23 @@ describe("POST /route-plans: a stop made from a plan item is stored only while t
     retry(await create(BEN, { mutate: gateOff, tripId: null, errors: { trip_plan_items: down } }), "the plan, no trip");
     retry(await create(BEN, { errors: { trip_plan_item_audience: down }, hotel: { location_is_private: false, privacy_scope: "selected_participants" },
       mutate: (db) => { gateOff(db); db.feature_flags.push({ flag: "trip_plan_selected_participants_enabled", enabled: true }); } }), "the selected people");
+  });
+  it("an item that was moved or renamed is stored as the plan has it, not as the request has it; other stops stay as sent", async () => {
+    const moved = { location_is_private: false, title: "Restaurant B", lat: 38.75, lng: -9.2 };
+    for (const tripId of [TRIP, null]) for (const sourceId of [HOTEL, HOTEL.toUpperCase()]) {
+      const r = await create(CLEO, { mutate: gateOff, tripId, hotel: moved, stops: [stop({ sourceId }), other] });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      const byType = (type: string) => r.stored.filter((row) => row.source_type === type).map((row) => [row.title, row.structured_location]);
+      assert.deepEqual(byType("plan_item"), [["Restaurant B", { label: "Restaurant B", lat: 38.75, lng: -9.2 }]]);
+      assert.deepEqual(byType("discovery"), [["Bakery", { label: "Bakery", lat: other.lat, lng: other.lng }]]);
+      assert.doesNotMatch(JSON.stringify([r.stored, r.body]), /Casa Segreta|38\.70417|-9\.13853/, "nothing of the older copy is kept");
+    }
+    const [leg] = (await create(CLEO, { mutate: gateOff, hotel: moved })).body.legs as Array<{ distanceMeters: number }>;
+    assert.ok(leg!.distanceMeters > 4000, `measured from the new place, not the old one (1.9 km): ${leg!.distanceMeters}`);
+  });
+  it("an item whose place was taken away is refused, and the place in the request is not stored", async () => {
+    refused(await create(CLEO, { mutate: gateOff, hotel: { location_is_private: false, lat: null, lng: null } }), "no place any more");
+    refused(await create(ANA, { mutate: gateOff, hotel: { lat: null, lng: null } }), "its own creator");
   });
   it("an app that sends no plan item id gets its route as before", async () => {
     const older = await create(CLEO, { mutate: gateOff, stops: [stop({ title: "Museum", sourceId: undefined }), other], errors: { trip_plan_items: { message: "unavailable", code: "57P01", ops: ["select"] } } });

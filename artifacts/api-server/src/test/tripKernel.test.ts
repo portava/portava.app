@@ -106,7 +106,7 @@ function baseState(kernelOn: boolean): State {
       { trip_id: TRIP_ID, user_id: DAVE_ID, role: "invited", status: "accepted" },
     ],
     trip_plan_items: [
-      { id: ITEM_A, trip_id: TRIP_ID, creator_id: ALICE_ID, title: "Dinner", category: "dining", status: "tentative",
+      { id: ITEM_A, trip_id: TRIP_ID, creator_id: ALICE_ID, title: "Dinner", category: "dining", status: "tentative", lat: 10.31, lng: 123.89,
         source_type: "manual", source_id: null, day_date: null, starts_at: null, ends_at: null, location_name: null,
         notes: null, sort_order: 0, visibility: "members", removed_at: null, created_at: "2026-01-01T00:00:00.000Z",
         updated_at: "2026-01-01T00:00:00.000Z", location_is_private: false, privacy_scope: "crew" }, // an open stop: a route plan may name it

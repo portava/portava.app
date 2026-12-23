@@ -229,6 +229,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       }
       const story = await confirmStoryPublication(item.input, owner);
       if (!current()) return;
+      if (story === 'no_answer') { setNotice('Couldn’t finish the check. Try again later.'); return; }
       if (!story || (item.stage === 'stamp' && item.storyId !== story.id)) {
         setNotice('No matching active story was confirmed. Check again later.');
         setRetryStamp(false);
@@ -321,7 +322,8 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         }
         setUploadProgress('Checking your published stories…');
         const receipt = await confirmStoryPublication(pending.input, session);
-        if (receipt) await published(receipt, pending);
+        if (receipt === 'no_answer') { if (current()) Alert.alert('Couldn’t finish the check. Try again later.'); }
+        else if (receipt) await published(receipt, pending);
         else if (current()) Alert.alert('No matching active story was confirmed. Check again later.');
         return;
       }
@@ -381,7 +383,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         if (!current()) return;
         setPending(null);
         Alert.alert('Could not post story', result.message ?? 'Please try again.');
-      }
+      } else if (result.notSent) Alert.alert('Couldn’t finish sharing', 'Check your connection and try again.');
     } catch {
       if (current()) Alert.alert('Couldn’t verify story progress', 'Try again when your device storage and connection are available.');
     } finally {

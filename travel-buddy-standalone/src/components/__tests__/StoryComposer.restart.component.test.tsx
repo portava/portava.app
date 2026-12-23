@@ -698,6 +698,46 @@ describe('sign-in that cannot be refreshed while offline', () => {
     expect([count('POST /api/stories'), saved()]).toEqual([0, 1]);
   });
 
+  it('says that the check in place failed, not that nothing was found, while nothing can be asked', async () => {
+    let release!: () => void;
+    server.faults['POST /api/media/upload'] = new Promise<void>(resolve => { release = resolve; });
+    await share();
+    disconnect();
+    await ui.act(async () => { release(); });
+    await settle();
+    alertSpy.mockClear();
+    await press('Check status');
+    expect(alertSpy.mock.calls).toEqual([['Couldn’t finish the check. Try again later.']]);
+    expect(sees(MAYBE)).toBe(true);
+    expect([count('GET /api/me/stories'), saved()]).toEqual([0, 1]);
+  });
+
+  it.each(['drop-before', 'drop-after'] as const)('says that the check failed when its request got no reply (%s)', async fault => {
+    server.faults['POST /api/stories'] = 'hang-after';
+    await share();
+    await restart();
+    server.faults['GET /api/me/stories'] = fault;
+    await press('Check status');
+    expect(sees('Couldn’t finish the check. Try again later.')).toBe(true);
+    await press('Check status');
+    expect(events.posted).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that the check failed when the connection ended in the middle of the reply', async () => {
+    server.faults['POST /api/stories'] = 'hang-after';
+    await share();
+    await restart();
+    const lost = Promise.reject(new Error('Network request failed'));
+    lost.catch(() => {});
+    server.answers['GET /api/me/stories'] = [200, lost];
+    await press('Check status');
+    expect(sees('Couldn’t finish the check. Try again later.')).toBe(true);
+    expect(saved()).toBe(1);
+    delete server.answers['GET /api/me/stories'];
+    await press('Check status');
+    expect(events.posted).toHaveBeenCalledTimes(1);
+  });
+
   it('finishes a camera story in place from its sealed upload, with one post and one stamp', async () => {
     let release!: () => void;
     server.faults['POST /api/stories'] = new Promise<void>(resolve => { release = resolve; });

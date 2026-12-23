@@ -57,24 +57,29 @@ const STYLE_OPTIONS: Array<{ value: RouteStyle; label: string; emoji: string; de
   { value: 'custom',       label: 'Custom',       emoji: '🗺️', desc: 'Nearest-neighbor, no adjustments' },
 ];
 
-/** Says that stops are gone, never which ones, where, or through whom. */
+/** Says that stops are gone, never which ones, where, or through whom. One read of the plan can miss a stop, so it does not say for good. */
 const withdrawnNotice = (count: number) => (count === 1
-  ? 'A stop was removed from this route because it is no longer available in the plan.'
-  : `${count} stops were removed from this route because they are no longer available in the plan.`);
+  ? 'A stop was removed from this route because it is not available in the plan right now. If it becomes available again, it goes back in its place.'
+  : `${count} stops were removed from this route because they are not available in the plan right now. Any that become available again go back in their places.`);
+
+const PLAN_REREAD_MS = 10_000;
+
+/** A plan stop keeps only its position here. What it is and where it is always comes from the plan above. */
+const arranged = (stop: RouteStopDraft): RouteStopDraft =>
+  (stop.sourceType === 'plan_item' ? { ...stop, title: '', lat: null, lng: null } : stop);
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialStops = [], tripId }: Props) {
   const insets = useSafeAreaInsets();
-  const [stops, setStops]           = useState<RouteStopDraft[]>(initialStops);
+  // The order the person arranged. It includes plan stops that are out of the route for now.
+  const [order, setOrder]           = useState<RouteStopDraft[]>(() => initialStops.map(arranged));
   const [routeStyle, setRouteStyle] = useState<RouteStyle>('custom');
   const [title, setTitle]           = useState('');
   const [generating, setGenerating] = useState(false);
 
   // Plan stops the server no longer shows this person, before the plan above has refreshed.
   const [notInPlan, setNotInPlan]   = useState<readonly string[]>([]);
-  // How many stops the plan took out since the sheet opened. The person's own removals do not count.
-  const [withdrawn, setWithdrawn]   = useState(0);
 
   const [startPin, setStartPin]         = useState<LocationPin | null>(null);
   const [endPin, setEndPin]             = useState<LocationPin | null>(null);
@@ -82,76 +87,97 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
   const [endPickerOpen, setEndPickerOpen]     = useState(false);
   const [addStopPickerOpen, setAddStopPickerOpen] = useState(false);
 
-  // `initialStops` is passed as a fresh array literal by callers (e.g.
-  // `[routeBuilderDraft]` in discovery.tsx), so its reference changes on
-  // every parent re-render — not just when the sheet opens. Depending on
-  // that reference directly caused this effect to refire on any incidental
-  // parent re-render while the sheet was still open (location polling,
-  // saved-count timers, etc.), silently wiping the user's in-progress stops/
-  // title/style back to the initial draft and re-disabling "Generate Route"
-  // with no visible feedback. Guard with a ref so the reset only happens on
-  // the closed → open transition.
-  const wasVisible = React.useRef(false);
-  React.useEffect(() => {
-    if (visible && !wasVisible.current) {
-      setStops(initialStops);
+  // `initialStops` is a fresh array on every parent re-render (location polling,
+  // saved-count timers, a plan refresh), not just when the sheet opens. So the
+  // reset happens only on the closed → open transition; otherwise any incidental
+  // re-render would wipe the person's stops, title and style.
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) {
+      setOrder(initialStops.map(arranged));
       setRouteStyle('custom');
       setTitle('');
       setStartPin(null);
       setEndPin(null);
       setNotInPlan([]);
-      setWithdrawn(0);
     } else {
-      // A plan stop the plan no longer offers (removed, or its place withheld) must not
-      // live on in this copy. Stops the person added, and the order, stay as they are,
-      // and so does the sheet: with too few stops left the person can add another one.
-      const offered = (s: RouteStopDraft) => s.sourceType !== 'plan_item'
-        || (initialStops.some((i) => i.id === s.id) && !notInPlan.includes(s.id));
-      const gone = stops.filter((s) => !offered(s)).length;
-      if (gone > 0) {
-        setStops((prev) => prev.filter(offered));
-        if (visible) setWithdrawn((count) => count + gone);
-      }
-    }
-    if (!visible && wasVisible.current) {
       // The sheet can be closed from outside while a place search is open above it.
       setStartPickerOpen(false);
       setEndPickerOpen(false);
       setAddStopPickerOpen(false);
     }
-    wasVisible.current = visible;
-  }, [visible, initialStops, stops, notInPlan]);
+  }
 
+  // The route as it is now. A plan stop is shown and sent as the plan has it at this moment,
+  // so a new title or place arrives here too. One the plan does not offer (removed, or its
+  // place withheld) is left out, and takes its old position when the plan offers it again.
+  // The sheet stays open: with too few stops left the person can add another one.
+  const stops = React.useMemo(() => {
+    const plan = new Map(initialStops.map((s) => [s.id, s]));
+    return order.flatMap((s) => {
+      if (s.sourceType !== 'plan_item') return [s];
+      const offered = notInPlan.includes(s.id) ? undefined : plan.get(s.id);
+      return offered ? [offered] : [];
+    });
+  }, [order, initialStops, notInPlan]);
+  // The person's own removals do not count.
+  const withdrawn = order.length - stops.length;
+
+  // By stop, not by number: one refresh can bring a stop back and take another one out.
+  const announced = React.useRef<readonly string[]>([]);
   React.useEffect(() => {
-    if (withdrawn === 0) return;
-    // Queued: an alert about the refused route may be being read out. A browser has no such call; there the line itself is a live region.
-    try { AccessibilityInfo.announceForAccessibilityWithOptions(withdrawnNotice(withdrawn), { queue: true }); } catch { /* not available */ }
-  }, [withdrawn]);
+    const out = order.filter((s) => !stops.some((kept) => kept.id === s.id)).map((s) => s.id);
+    if (out.some((id) => !announced.current.includes(id)) && visible) {
+      // Queued: an alert about the refused route may be being read out. A browser has no such call; there the line itself is a live region.
+      try { AccessibilityInfo.announceForAccessibilityWithOptions(withdrawnNotice(out.length), { queue: true }); } catch { /* not available */ }
+    }
+    announced.current = out;
+  }, [visible, order, stops]);
 
   // After a refusal: ask the plan which stops this person can still see. If it cannot be
   // read, the next refresh of the plan above takes the stop out.
-  const dropStopsNotInPlan = useCallback(async () => {
+  const readStopsInPlan = useCallback(async (then: (seen: ReadonlySet<string>) => void) => {
     if (!tripId) return;
     try {
       const { items } = await fetchTripPlan(tripId);
-      const seen = new Set(items.filter((i) => i.lat != null && i.lng != null && i.status !== 'cancelled').map((i) => i.id));
-      setNotInPlan(stops.filter((s) => s.sourceType === 'plan_item' && !seen.has(s.id)).map((s) => s.id));
+      then(new Set(items.filter((i) => i.lat != null && i.lng != null && i.status !== 'cancelled').map((i) => i.id)));
     } catch { /* the refusal has been shown */ }
-  }, [stops, tripId]);
+  }, [tripId]);
+  const dropStopsNotInPlan = useCallback(() => readStopsInPlan((seen) => {
+    const gone = stops.filter((s) => s.sourceType === 'plan_item' && !seen.has(s.id)).map((s) => s.id);
+    setNotInPlan((held) => [...held, ...gone]);
+  }), [stops, readStopsInPlan]);
+
+  // That one read can miss a stop as well. So while the plan above still offers a stop
+  // that is held back here, the plan is asked again until it shows it.
+  const holdsBack = visible && initialStops.some((s) => notInPlan.includes(s.id));
+  React.useEffect(() => {
+    if (!holdsBack) return;
+    const timer = setInterval(() => {
+      void readStopsInPlan((seen) => setNotInPlan((held) => held.filter((id) => !seen.has(id))));
+    }, PLAN_REREAD_MS);
+    return () => clearInterval(timer);
+  }, [holdsBack, readStopsInPlan]);
 
   const removeStop = useCallback((id: string) => {
-    setStops((prev) => prev.filter((s) => s.id !== id));
+    setOrder((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
   const moveStop = useCallback((fromIdx: number, dir: 'up' | 'down') => {
-    setStops((prev) => {
+    // The two stops the person sees next to each other; one that is left out may lie between them.
+    const moved = stops[fromIdx]?.id;
+    const other = stops[dir === 'up' ? fromIdx - 1 : fromIdx + 1]?.id;
+    if (!moved || !other) return;
+    setOrder((prev) => {
       const next = [...prev];
-      const toIdx = dir === 'up' ? fromIdx - 1 : fromIdx + 1;
-      if (toIdx < 0 || toIdx >= next.length) return next;
-      [next[fromIdx], next[toIdx]] = [next[toIdx]!, next[fromIdx]!];
+      const from = next.findIndex((s) => s.id === moved);
+      const to = next.findIndex((s) => s.id === other);
+      if (from < 0 || to < 0) return prev;
+      [next[from], next[to]] = [next[to]!, next[from]!];
       return next;
     });
-  }, []);
+  }, [stops]);
 
   const handleSelectStart = useCallback((place: Place) => {
     if (place.lat == null || place.lng == null) return;
@@ -174,7 +200,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
       sourceType: 'discovery',
       sourceId:   place.id ?? undefined,
     };
-    setStops((prev) => [...prev, draft]);
+    setOrder((prev) => [...prev, draft]);
     setAddStopPickerOpen(false);
   }, []);
 

@@ -33,7 +33,7 @@ const sheet = (initialStops: RouteStopDraft[], visible = true) => (
 );
 const held = () => screen.queryAllByLabelText(/^Remove stop \d+: /).map(button => button.props.accessibilityLabel.replace(/^.*: /, ''));
 const picker = (title: string) => mockPicker.mock.calls.map(([props]) => props).filter(props => props.title === title).at(-1)!;
-const ONE = 'A stop was removed from this route because it is no longer available in the plan.';
+const ONE = 'A stop was removed from this route because it is not available in the plan right now. If it becomes available again, it goes back in its place.';
 const notices = () => screen.queryAllByText(/removed from this route/).map(line => line.props.children);
 const announced = () => spoken.mock.calls.map(([message]) => message);
 
@@ -91,7 +91,7 @@ describe('a stop is withdrawn while the builder is open', () => {
     await view.rerender(sheet([{ ...cafe }, { ...park }]));
     expect(announced()).toEqual([ONE]);
     await view.rerender(sheet([park]));
-    const both = '2 stops were removed from this route because they are no longer available in the plan.';
+    const both = '2 stops were removed from this route because they are not available in the plan right now. Any that become available again go back in their places.';
     expect(notices()).toEqual([both]);
     expect(announced()).toEqual([ONE, both]);
     await view.rerender(sheet([park], false));
@@ -118,6 +118,70 @@ describe('a stop is withdrawn while the builder is open', () => {
     await view.rerender(sheet([cafe, park]));
     expect(held()).toEqual(['Cafe', 'Park']);
     expect(notices()).toEqual([]);
+  });
+});
+
+describe('the plan shows a stop again', () => {
+  it('puts it back in its old place, keeps the arrangement, and no longer says that one was removed', async () => {
+    const view = await render(sheet([museum, cafe, park]));
+    await arrange();
+    await view.rerender(sheet([museum, park]));
+    expect(held()).toEqual(['Museum', 'Park', 'Bakery']);
+    expect(notices()).toEqual([ONE]);
+    await view.rerender(sheet([museum, cafe, park]));
+    expect(held()).toEqual(['Museum', 'Cafe', 'Park', 'Bakery']);
+    expect(notices()).toEqual([]);
+    expect(announced()).toEqual([ONE]);
+    expectArrangementKept();
+  });
+
+  it('counts only the ones that are still out, and speaks again when one leaves again', async () => {
+    const view = await render(sheet([museum, cafe, park]));
+    await view.rerender(sheet([park]));
+    expect(announced()).toHaveLength(1);
+    await view.rerender(sheet([park, museum]));
+    expect(held()).toEqual(['Museum', 'Park']);
+    expect(notices()).toEqual([ONE]);
+    expect(announced()).toHaveLength(1);
+    await view.rerender(sheet([park]));
+    expect(announced()).toHaveLength(2);
+  });
+
+  it('speaks when another stop leaves in the same refresh that brings the first one back', async () => {
+    const view = await render(sheet([museum, cafe, park]));
+    await view.rerender(sheet([cafe, park]));
+    expect(announced()).toEqual([ONE]);
+    await view.rerender(sheet([museum, park]));
+    expect(held()).toEqual(['Museum', 'Park']);
+    expect(notices()).toEqual([ONE]);
+    expect(announced()).toEqual([ONE, ONE]);
+  });
+
+  it('keeps the order the person chose meanwhile, and never brings back a stop the person took out', async () => {
+    const view = await render(sheet([museum, cafe, park]));
+    await fireEvent.press(screen.getByLabelText('Remove stop 3: Park'));
+    await act(async () => { picker('Add a stop').onSelect({ id: 'p', name: 'Bakery', lat: 7, lng: 8 }); });
+    await view.rerender(sheet([museum]));
+    await fireEvent.press(screen.getByLabelText('Move stop 2, Bakery, up'));
+    expect(held()).toEqual(['Bakery', 'Museum']);
+    await view.rerender(sheet([museum, cafe, park]));
+    expect(held()).toEqual(['Bakery', 'Cafe', 'Museum']);
+  });
+});
+
+describe('the author changes a stop while the builder is open', () => {
+  it('shows and sends the new title and place, in the order the person chose', async () => {
+    post.mockResolvedValue({ ok: true, status: 201, json: async () => ({ plan: { id: 'route' }, stops: [], legs: [] }) });
+    const view = await render(sheet([museum, cafe]));
+    await arrange();
+    await fireEvent.press(screen.getByLabelText('Move stop 1, Museum, down'));
+    await view.rerender(sheet([{ ...museum, title: 'Gallery', lat: 40, lng: 41 }, cafe]));
+    expect(held()).toEqual(['Cafe', 'Gallery', 'Bakery']);
+    expectArrangementKept();
+    expect(notices()).toEqual([]);
+    await fireEvent.press(screen.getByLabelText('Generate Route'));
+    expect(post.mock.calls[0]![1].body.stops).toMatchObject([
+      { title: 'Cafe', lat: 1, lng: 1 }, { title: 'Gallery', lat: 40, lng: 41, sourceId: museum.id }, { title: 'Bakery', lat: 7, lng: 8 }]);
   });
 });
 
@@ -156,6 +220,38 @@ describe('the server refuses a stop when the route is created', () => {
     await view.rerender(sheet([cafe, park]));
     expect(held()).toEqual(['Cafe', 'Park']);
     expect(notices()).toEqual([ONE]);
+  });
+
+  it('asks the plan again while a stop is held back, and puts it back once the plan shows it', async () => {
+    jest.useFakeTimers();
+    try {
+      const plan = (...stops: RouteStopDraft[]) => ({ canEdit: true, items: stops.map(stop => ({ ...stop, status: 'planned' })) }) as never;
+      post.mockResolvedValue(refusal);
+      readPlan.mockResolvedValueOnce(plan(cafe, park)).mockResolvedValueOnce(plan(cafe, park)).mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue(plan(museum, cafe, park));
+      await render(sheet([museum, cafe, park]));
+      await generate();
+      expect(held()).toEqual(['Cafe', 'Park']);
+      const wait = () => act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+      await wait(); await wait();
+      expect(held()).toEqual(['Cafe', 'Park']);
+      expect(notices()).toEqual([ONE]);
+      await wait();
+      expect(held()).toEqual(['Museum', 'Cafe', 'Park']);
+      expect(notices()).toEqual([]);
+      await wait(); await wait();
+      expect(readPlan).toHaveBeenCalledTimes(4);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('a second refusal does not bring back the stop of the first', async () => {
+    const plan = (...stops: RouteStopDraft[]) => ({ canEdit: true, items: stops.map(stop => ({ ...stop, status: 'planned' })) }) as never;
+    post.mockResolvedValue(refusal);
+    readPlan.mockResolvedValueOnce(plan(cafe, park)).mockResolvedValueOnce(plan(park));
+    await render(sheet([museum, cafe, park]));
+    await generate();
+    await generate();
+    expect(held()).toEqual(['Park']);
   });
 
   it('does not read the plan for another failure', async () => {
