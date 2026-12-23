@@ -32,7 +32,7 @@ import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts';
 import { CompassWhySheet } from './CompassWhySheet.tsx';
 import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx';
 import { CompassFeedbackMenu } from './CompassFeedbackMenu.tsx';
-import { postCompassAnalyticsEvent, reportCompassViewed, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
+import { postCompassAnalyticsEvent, reportCompassViewed, reportCompassPlaceSaved, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
 import type { CompassFeedItem } from '../../services/compass.ts';
 import { resolveCompassTitle, formatCompassSubtitle, formatCompassContext, resolveCompassCategory, resolveCompassImageUrl } from '../../utils/compassFormat.ts';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
@@ -122,6 +122,8 @@ interface SaveProps {
   /** A reply may still be shown: mounted and current page. */
   live:    () => boolean;
   onTap:   () => void;
+  receipt?: string;
+  saveCredit: () => (() => void) | undefined;
 }
 
 /**
@@ -129,7 +131,7 @@ interface SaveProps {
  * card uses. Saved shows only after the server acknowledged the save, and a
  * second press removes it. It never opens anything.
  */
-function PickSaveButton({ placeId, title, viewer, readPlace, canAct, live, onTap }: SaveProps) {
+function PickSaveButton({ placeId, title, viewer, readPlace, canAct, live, onTap, receipt, saveCredit }: SaveProps) {
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState<'save' | 'remove' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -161,6 +163,7 @@ function PickSaveButton({ placeId, title, viewer, readPlace, canAct, live, onTap
     busy.current = true;
     const ticket = ++revision.current;
     const adding = !saved;
+    const credit = adding ? saveCredit() : undefined;
     setPending(adding ? 'save' : 'remove'); setFailure(null);
     onTap();
     let acknowledged = false;
@@ -172,6 +175,7 @@ function PickSaveButton({ placeId, title, viewer, readPlace, canAct, live, onTap
     setPending(null);
     if (acknowledged) {
       setSaved(adding);
+      credit?.();
       announce(adding ? `Saved ${title}` : `Removed ${title} from saved`);
       return;
     }
@@ -185,7 +189,7 @@ function PickSaveButton({ placeId, title, viewer, readPlace, canAct, live, onTap
   const words = pending === 'save' ? 'Saving…' : pending === 'remove' ? 'Removing…' : saved ? 'Saved' : 'Save';
   return (
     <>
-      <Pressable
+      <Pressable key={receipt}
         style={[s.actionBtn, saved && !pending ? s.actionBtnSaved : null]}
         onPress={() => { void press(); }}
         accessibilityRole="button"
@@ -437,6 +441,14 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
           canAct={canAct}
           live={live}
           onTap={recordTap}
+          receipt={item.recommendationToken}
+          saveCredit={() => {
+            const token = item.recommendationToken, session = page.session;
+            if (token && session && page.seen.has(item.id)) {
+              return () => reportCompassPlaceSaved(token, item.id, session);
+            }
+            return undefined;
+          }}
         />
       ) : (
         <Pressable
@@ -582,7 +594,9 @@ export function CompassPicksSection({
         >
           <MenuFocusScope order={displayItems.map(item => item.recommendationToken ?? item.id)} fallback={heading}>
           {displayItems.map(item => (
-            <VisibleRecommendation key={item.recommendationToken ?? item.id} surface="compass"
+            <VisibleRecommendation key={(item.type ?? 'place') === 'place'
+              ? JSON.stringify([page.session?.ownerId, page.session?.sessionId, item.id])
+              : item.recommendationToken ?? item.id} surface="compass"
               item={item.id} token={item.recommendationToken} page={page}
               onConfirmed={() => confirmed(item)}>
               <CompassPickCard

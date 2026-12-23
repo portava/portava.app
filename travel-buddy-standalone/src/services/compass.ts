@@ -2172,3 +2172,11 @@ export async function readCompassPlace(id: string, context: OwnedApiContext) {
     return place as import('./discovery.ts').DiscoveryPlace & { city?: string };
   } catch { return null; }
 }
+
+/** Only the visible pick that received an acknowledged Collections save can earn credit. */
+export function reportCompassPlaceSaved(recommendationId: string, itemId: string, session: MessagingOwnerRequest): void {
+  if (!session.isCurrent() || !recommendationId || !itemId || !isSupabaseConfigured || !apiBase()) return;
+  void fetchOwnedApi('/api/compass/outcomes', {
+    owner: session, method: 'POST', body: { recommendationId, itemId, stage: 'saved' },
+  }).catch(() => { /* The bookmark is already durable even when attribution fails. */ });
+}

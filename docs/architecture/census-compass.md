@@ -3246,14 +3246,11 @@ from the record, and tier B (`scripts/src/compass-eval-criteria.mjs:608#export f
 adjudicated four beside them. 61 cases pass. *"Run against every phase from Phase 1 on"* is
 history no code produces. **Stays W.**
 
-### 26.11 CPH-14 — every stage has a producer, and the pin says so
+### 26.11 CPH-14 — stage coverage and the place save path
 
-The row's evidence (*seven of the eight recordable stages have no producer*) is false at this head:
-`artifacts/api-server/src/test/compassOutcomeProducers.test.ts:30#function producers()` scans the routes and finds one for every stage,
-naming the two anchor caveats (`invited` on the recipient's profile id, `stayed` on a trip or
-postcard id). 12 cases. Mutations: removing the `saved` producer in `routes/saves.ts` stayed
-GREEN — a second route produces `saved`, so the pin is per STAGE, not per site, and that is what
-it claims; removing the only `made_memory` producer in `routes/memories.ts` was red. **Moves W → C.**
+The route scan at `artifacts/api-server/src/test/compassOutcomeProducers.test.ts:30#function producers()` finds calls for eight stages. It cannot prove that an item qualifies for credit. The original removal of one save call left the scan green because a second route also mentions the stage. Invitation uses the recipient profile and stay uses the trip or postcard.
+
+After 009056f5c an item-only place save correctly earned no credit, leaving the mobile producer missing. The December 23 rehearsal repairs that gap. CompassPicksSection reports a save only for a confirmed visible card after Collections acknowledges it on the same page. The mounted button suite checks acceptance, refusal, a replacement page and an unseen place. The API lineage suite separately verifies the receipt requirement. The earlier stage count alone was insufficient. Combined hosted verification remains open.
 
 ### 26.12 CM-02 — a plan compiler exists; it proposes, and it says what it did not verify
 
@@ -3327,7 +3324,7 @@ lowered 232 → 223.
 | CL-03 | N | **C** | one canonical snapshot behind a tool, certified record stripped (26.9) |
 | CL-04 | W | **W** | tools, OpportunityEvents and explanation pass; clarification not built (26.9) |
 | CPH-EVAL | W | **W** | four dimensions measured, four adjudicated; the per-phase history cannot be produced (26.10) |
-| CPH-14 | W | **C** | every stage has a producer, pinned per stage (26.11) |
+| CPH-14 | W | **C** | route coverage plus mounted place save and API lineage checks (26.11) |
 | CM-02 | N | **W** | compiler and tool built; Trail source refuses on production until 2910; feasibility declared unverified (26.12) |
 | CG-01 | W | **C** | client consumes the shared layer's starters; no engine of its own (26.13) |
 

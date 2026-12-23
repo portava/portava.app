@@ -138,6 +138,39 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+it.each(['accepted','refused','new serving'])('links only a confirmed visible place save to its original recommendation (%s)', async result => {
+  let visible!: () => void;
+  globalThis.IntersectionObserver = class {
+    constructor(private notify: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+    observe(target: Element) {
+      visible = () => this.notify([{target, isIntersecting: true, intersectionRatio: 0.8,
+        intersectionRect: {width: 20, height: 10} as DOMRectReadOnly}]);
+    }
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+  const receipt = deferred<boolean>();
+  save.mockReturnValueOnce(receipt.promise);
+  page([PLACE]);
+  const view = await render(<CompassPicksSection city="Paris" enabled />);
+  await act(async () => { visible(); });
+  expect(posted()).toContain('/api/rank-events/visible');
+  await fireEvent.press(button('Save Harbour Lookout'));
+  expect(posted()).not.toContain('/api/compass/outcomes');
+  if (result === 'new serving') {
+    page([{ ...PLACE, recommendationToken: 'x'.repeat(36) }]);
+    await view.rerender(<CompassPicksSection city="Paris" enabled />);
+    expect(screen.getByText('Saving…')).toBeTruthy();
+  }
+  await act(async () => receipt.resolve(result !== 'refused'));
+  const outcomes = post.mock.calls.filter(([path]) => path === '/api/compass/outcomes');
+  if (result === 'accepted') {
+    expect(outcomes).toEqual([['/api/compass/outcomes', expect.objectContaining({
+      owner: expect.objectContaining({sessionId: 'a1'}), body: {itemId: PLACE.id, recommendationId: PLACE.recommendationToken, stage: 'saved'},
+    })]]);
+  } else expect(outcomes).toHaveLength(0);
+  if (result !== 'refused') expect(button('Saved Harbour Lookout')).toBeTruthy();
+});
+
 describe('CompassPicksSection — a button that opens says where', () => {
   const OPENERS: Array<[string, Record<string, unknown>, string, string, string]> = [
     // [case, pick, button name, hint, destination]
@@ -297,7 +330,7 @@ describe('CompassPicksSection — a place pick saves', () => {
     const view = await render(<CompassPicksSection city="Paris" enabled />);
     await act(async () => {});
     await fireEvent.press(button('Saved Pier 0'));
-    page([...places]);
+    page(places.map((item,index) => ({ ...item, recommendationToken: 'r'.repeat(36) + index })));
     await view.rerender(<CompassPicksSection city="Paris" enabled />);
     expect(screen.getByText('Removing…')).toBeTruthy();
     await fireEvent.press(button('Saved Pier 0'));
