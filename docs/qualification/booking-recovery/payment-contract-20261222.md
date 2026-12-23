@@ -25,8 +25,8 @@ group lead or the Buddy of a booking can neither refund it as an administrator n
 And then, word for word: "Block administrators from all other decisions on their own bookings". The same people do not settle or give up a
 refund, settle, hold, release or send a payout with a booking of theirs in it (among several, the others are sent), settle a dispute, write a debt off or take that back, or decide
 about a review or its appeal. A Buddy never decides about their own debt or payout. The server answers 403 `own_booking` and changes nothing.
-When it cannot be read whose booking it is, nobody decides. New Finance operations follow the same rule. The database functions themselves
-do not check it.
+When it cannot be read whose booking it is, nobody decides. The database functions of 4392 to 4394 do not
+check it themselves; the new Finance operations check it in the database as well.
 
 What they settle of the open points (question numbers from Finance's contract):
 
