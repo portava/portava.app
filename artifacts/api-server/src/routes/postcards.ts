@@ -304,17 +304,17 @@ async function createPostcard(req: Request, res: ExpressResponse) {
     }
   }
 
+  // 4028 gives each author one draft per operation. Both requests may see
+  // an empty result before either inserts. Repeat the same scoped read on
+  // a unique violation and never repeat the write or its follow-up actions.
+  // Keep both lookups behind the trip and layover checks. A receipt alone
+  // cannot establish that the caller still belongs to this trip.
+  const replay = () => replyForPostcardOperation(sc, user.id, p, res);
+
+  if (p.operationId && await replay()) return;
+
   // Column mapping: provider place refs go to location_place_id (same column
   // the /api/posts flow writes — a bare `place_id` column does not exist).
-  if (p.operationId) {
-    const existing = await sc.from('posts').select('id,postcard_draft_state' as never).eq('author_id', user.id).eq('postcard_draft_operation_id' as never, p.operationId).maybeSingle();
-    if (existing.error) { sendError(res, 'db_error', 'Draft could not be read. Try again.'); return; }
-    const previous = existing.data as unknown as { id: string; postcard_draft_state: string } | null;
-    if (previous) {
-      if (previous.postcard_draft_state === 'cancelled') { res.status(409).json({ error: 'draft_cancelled' }); return; }
-      res.status(201).json({ id: previous.id }); return;
-    }
-  }
   const baseRow = {
     author_id:          user.id,
     content:            p.caption ?? '',
@@ -376,8 +376,8 @@ async function createPostcard(req: Request, res: ExpressResponse) {
   }
   const { data: post, error: postErr } = await insertPost(sc);
   if (postErr) {
-    // Full technical detail stays server-side; the client gets a readable
-    // sentence, never a raw database error string.
+    if (postErr.code === '23505' && p.operationId && await replay()) return;
+    // Keep the database detail on the server.
     req.log.error({ err: postErr }, 'postcards: failed to create post');
     sendError(
       res,
@@ -1984,3 +1984,36 @@ export function POSTCARD_MEDIA_PINNED_MESSAGE(): string {
   return "This photo or video is under review or was removed by moderation, so it can't be deleted here.";
 }
 import { toCanonicalModerationStatus } from '../lib/media/mediaAssetContract.js';
+
+
+/** Returns false only when the caller has no receipt for this operation. */
+async function replyForPostcardOperation(
+  db: NonNullable<ReturnType<typeof getServiceClient>>, author: string,
+  input: z.infer<typeof createPostcardSchema>, res: ExpressResponse,
+): Promise<boolean> {
+  if (!input.operationId) return false;
+  const { data, error } = await db.from('posts')
+    .select('id,status,deleted_at,trip_id,visibility,postcard_draft_state,postcard_requested_visibility,postcard_publish_on_complete' as never)
+    .eq('author_id', author).eq('postcard_draft_operation_id' as never, input.operationId).maybeSingle();
+  if (error) {
+    sendError(res, 'db_error', 'Draft could not be read. Try again.');
+    return true;
+  }
+  if (!data) return false;
+  const row = data as unknown as Record<string, unknown>;
+  const state = row.postcard_draft_state;
+  if (state === 'cancelled' || row.deleted_at != null || row.status !== 'active') {
+    res.status(409).json({ error: 'draft_cancelled' });
+    return true;
+  }
+  // Publication consumes requested_visibility and sets the actual audience.
+  const audience = state === 'published' ? row.visibility : row.postcard_requested_visibility;
+  if ((state !== 'draft' && state !== 'published') || typeof row.id !== 'string' || !isValidUuid(row.id) ||
+      (row.trip_id ?? null) !== (input.tripId?.toLowerCase() ?? null) || audience !== input.visibility ||
+      row.postcard_publish_on_complete !== !input.deferPublication) {
+    res.status(409).json({ error: 'draft_conflict', message: 'This upload belongs to a different postcard request.' });
+    return true;
+  }
+  res.status(201).json({ id: row.id });
+  return true;
+}

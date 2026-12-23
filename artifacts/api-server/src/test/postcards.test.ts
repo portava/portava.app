@@ -100,7 +100,7 @@ let allPrivacySettings: any[] = [];
 let allAccountStates: any[] = [];
 // One-shot failure injection for the next posts INSERT (simulates PostgREST
 // schema-cache errors like PGRST204). Consumed by builder.single().
-let failNextPostsInsert: { code: string; message: string } | null = null;
+let failNextPostsInsert: { code: string; message: string; concurrent?: Record<string, unknown> } | null = null;
 // One-shot failure injection for the next post_media UPDATE (simulates a
 // missing stamp_overlay column → PGRST204). Consumed by builder.then().
 let failNextMediaUpdate: { code: string; message: string } | null = null;
@@ -189,7 +189,8 @@ function buildFakeClient(tokenToId: Record<string, string>) {
       async single() {
         if (insertData !== null) {
           if (table === 'posts' && failNextPostsInsert) {
-            const error = failNextPostsInsert;
+            const { concurrent, ...error } = failNextPostsInsert;
+            if (concurrent) posts[POST_ID] = { ...insertData[0], id: POST_ID, ...concurrent };
             failNextPostsInsert = null; // one-shot: the retry succeeds
             return { data: null, error };
           }
@@ -2347,5 +2348,44 @@ describe('DELETE /api/postcards/:id/media/:mediaId — 2098 moderation pin (409,
     assert.equal(allPostMedia.length, 1, 'the now-flagged row survives');
     assert.deepEqual(removed, []);
     assert.equal(posts[POST_ID].media_count, 1);
+  });
+});
+
+
+describe('4028 operation retries on POST /postcards', () => {
+  const request = { operationId: '10000000-0000-4000-8000-000000000123', visibility: 'public', deferPublication: true };
+  function race(concurrent: Record<string, unknown>) {
+    failNextPostsInsert = { code: '23505', message: 'duplicate operation', concurrent };
+    return apiReq('POST', '/postcards', request, TOKEN_OWNER);
+  }
+  it('returns the winner of simultaneous creates and preserves a published receipt', async () => {
+    const created = await race({});
+    assert.equal(created.status, 201);
+    assert.equal(created.body.id, POST_ID);
+    Object.assign(posts[POST_ID], { postcard_draft_state: 'published', postcard_requested_visibility: null, visibility: 'public' });
+    const repeated = await apiReq('POST', '/postcards', request, TOKEN_OWNER);
+    assert.equal(repeated.status, 201);
+    assert.equal(repeated.body.id, POST_ID);
+    assert.equal(Object.keys(posts).length, 1);
+  });
+  for (const mismatch of [{ trip_id: MEDIA_ID }, { postcard_requested_visibility: 'private' }, { postcard_publish_on_complete: true }]) {
+    it('refuses a different ' + Object.keys(mismatch)[0], async () => {
+      const result = await race(mismatch);
+      assert.equal(result.status, 409);
+      assert.equal(result.body.error, 'draft_conflict');
+    });
+  }
+  for (const closed of [{ postcard_draft_state: 'cancelled' }, { deleted_at: '2026-12-23' }, { status: 'removed' }]) {
+    it('does not resume a closed operation with ' + Object.keys(closed)[0], async () => {
+      const result = await race(closed);
+      assert.equal(result.status, 409);
+      assert.equal(result.body.error, 'draft_cancelled');
+    });
+  }
+  it('does not return a different author’s operation or repeat the insert', async () => {
+    const result = await race({ author_id: OTHER_ID });
+    assert.equal(result.status, 500);
+    assert.equal(result.body.id, undefined);
+    assert.equal(Object.keys(posts).length, 1);
   });
 });
