@@ -2001,7 +2001,7 @@
         "docs/architecture/telegraph-phase0-inventory.md": "91cf0f2a63da7d6231f408e6b03ac7b5fa381f92",
         "travel-buddy-standalone/app/messages/[id].tsx": "e7bac8a9a612e8ef38e7478664dceeb9abbd1867",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "dbca2d26f12e94918f71e8253ff5ffd461f67c6d",
-        "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "931e5b5cccf35b691d20dc054a154aa0fb25ac51",
+        "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "2c0a5f6443e0c79281a533556cdbc25281ea968b",
         "artifacts/api-server/src/routes/notifications.ts": "7649d352435cd5f390c84c07860a9829a1cb11df",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "4d8dff774d314b73fe121e46cae549f50fe4a0d1",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "23d819870823d8511f468ea061a72095d52b2427",
@@ -2098,7 +2098,8 @@
       "review20261223ReplacementShare": "An ended share may direct its own recipient to notifications after confirming a newer grant. The old link returns no replacement identifier or location and does not grant chat access.",
       "review20261223ShareSource": "Discovery and Compass sends use the existing message outbox and display whether a send was accepted, queued or refused. A missing card source is terminal and the app requests removal from the outbox. This does not certify replay after a restart or change the recipient visibility policy.",
       "review20261223OutboxRefusal": "The added outbox component test checks removal of a refused shared card while keeping unrelated failed messages and continuing delivery. It adds no production routes, capabilities or visibility grants.",
-      "review20261223Chat15Departure": "The outbox now records refused cards separately and offers explicit recovery. The action policy checks trip membership before offering meetups. None of the added controls sends a card automatically or supplies a new read grant."
+      "review20261223Chat15Departure": "The outbox now records refused cards separately and offers explicit recovery. The action policy checks trip membership before offering meetups. None of the added controls sends a card automatically or supplies a new read grant.",
+      "review20261223SafetyStatus": "A pending status in one conversation no longer disables another conversation. A thrown send now announces the unconfirmed result and releases both status controls. Two regression cases cover both paths."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",

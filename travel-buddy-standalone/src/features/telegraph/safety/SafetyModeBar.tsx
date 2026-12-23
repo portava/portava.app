@@ -61,7 +61,11 @@ export interface SafetyModeBarProps {
   senderLabel?: (userId: string) => string | null;
 }
 
-export function SafetyModeBar({
+export function SafetyModeBar(props: SafetyModeBarProps) {
+  return <ConversationSafetyBar key={props.threadId} {...props} />;
+}
+
+function ConversationSafetyBar({
   threadId,
   refreshKey = null,
   initialResponse = null,
@@ -79,6 +83,11 @@ export function SafetyModeBar({
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
   const generation = useRef(0);
+  const active = useRef(false);
+  React.useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; ++generation.current; };
+  }, []);
 
   const load = useCallback(async () => {
     const mine = ++generation.current;
@@ -109,21 +118,27 @@ export function SafetyModeBar({
   const posting = useRef(false);
   const postStatus = useCallback(
     async (kind: 'check_in' | 'need_help') => {
-      if (posting.current) return;
+      if (posting.current || !active.current) return;
       posting.current = true;
       setStatusBusy(true);
-      const r = await sendTypedMessage(threadId, 'SAFETY', {
-        kind,
-        label: kind === 'check_in' ? "I'm OK" : 'I need help',
-      });
-      posting.current = false;
-      setStatusBusy(false);
-      if (!r.ok) {
-        setStatusError(r.message ?? 'Your status was not sent.');
-        return;
-      }
       setStatusError(null);
-      if (initialResponse === null) void load();
+      try {
+        const r = await sendTypedMessage(threadId, 'SAFETY', {
+          kind,
+          label: kind === 'check_in' ? "I'm OK" : 'I need help',
+        });
+        if (!active.current) return;
+        if (!r.ok) {
+          setStatusError(r.message ?? 'Your status was not sent.');
+          return;
+        }
+        if (initialResponse === null) void load();
+      } catch {
+        if (active.current) setStatusError('We could not confirm your status. Check the conversation before sending it again.');
+      } finally {
+        posting.current = false;
+        if (active.current) setStatusBusy(false);
+      }
     },
     [threadId, initialResponse, load],
   );
@@ -179,7 +194,7 @@ export function SafetyModeBar({
       <Text style={styles.reason}>{data.reason}</Text>
       <View style={styles.row}>{controls}</View>
       {statusError ? (
-        <Text style={styles.reason} testID="telegraph-safety-status-error">
+        <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.reason} testID="telegraph-safety-status-error">
           {statusError}
         </Text>
       ) : null}
@@ -221,6 +236,7 @@ function Chip({
       testID={`telegraph-safety-affordance-${id}`}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled, busy: disabled }}
       disabled={disabled}
       onPress={onPress}
       style={[styles.chip, attention ? styles.chipAttention : null]}

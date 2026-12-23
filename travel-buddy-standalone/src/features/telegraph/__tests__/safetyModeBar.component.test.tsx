@@ -9,7 +9,7 @@
  * failed REFRESH does not take a raised bar down.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 // NOTE: intentional stub — expo-router's navigator is not mounted under jest;
 // the test asserts WHERE the bar sends a person.
@@ -226,5 +226,30 @@ describe('the conversation screen mounts the bar above the rail and wires it', (
     expect(dm).not.toContain("lastSentMessage={lastSentMessage}");
     expect(dm).toMatch(/res\?\.ok && res\.data\?\.threadId === id && res\.data\.senderId === userId && !res\.data\.deleted\s*&& activeRoute\.current && canSuggest && telegraphHeader\.isCurrent\(\)\) \{\s*setSuggestionMessageId\(res\.data\.id\)/);
     expect(line.indexOf('<SafetyModeBar ')).toBeLessThan(line.indexOf('<SharedContextRail '));
+  });
+});
+
+describe('a status belongs to one conversation', () => {
+  it('does not carry a pending post or its late refusal into another thread', async () => {
+    let finish!: () => void;
+    mockedSend.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ ok: false, error: 'forbidden', message: 'Earlier conversation' } as Awaited<ReturnType<typeof sendTypedMessage>>);
+    }));
+    const view = await render(<SafetyModeBar threadId="first" initialResponse={resp()} />);
+    const button = () => screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-ok');
+    await fireEvent.press(button());
+    expect(button()).toBeDisabled();
+    await view.rerender(<SafetyModeBar threadId="second" initialResponse={resp()} />);
+    expect(button()).toBeEnabled();
+    await act(async () => { finish(); });
+    expect(screen.queryByText('Earlier conversation')).toBeNull();
+  });
+  it('releases the status controls and announces an uncertain reply on a thrown send', async () => {
+    mockedSend.mockRejectedValueOnce(new Error('transport lost'));
+    await render(<SafetyModeBar threadId="first" initialResponse={resp()} />);
+    const button = () => screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-help');
+    await fireEvent.press(button());
+    await waitFor(() => expect(button()).toBeEnabled());
+    expect(screen.getByRole('alert')).toHaveTextContent('We could not confirm your status. Check the conversation before sending it again.');
   });
 });
