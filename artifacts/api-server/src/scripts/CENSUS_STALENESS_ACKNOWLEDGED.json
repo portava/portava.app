@@ -5047,7 +5047,7 @@
         "artifacts/api-server/src/test/db/trailPairWorld.ts": "7733b99a19da2e0f4e16a4596c5f65e32536266f",
         "artifacts/api-server/src/test/db/trailPairedReapproval.db.test.ts": "0b6d52f324bf2c53bc9ef31d3ebeba25706b516f",
         "artifacts/api-server/src/test/db/trailTwoStopAdmission.db.test.ts": "9cd1ced2ae9f1061055c0869602e6578ac8ba090",
-        "artifacts/api-server/src/test/db/tripChatReturnFloor.db.test.ts": "d79ca7983e58912e5c3d13248364e32fcd0f7aab",
+        "artifacts/api-server/src/test/db/tripChatReturnFloor.db.test.ts": "6308a86b10ce33c93f5ca00a23867fdab4772e53",
         "artifacts/api-server/src/test/db/postcardShellDraft.db.test.ts": "0084307ef46beb270cb274115047181f93272bf3",
         "artifacts/api-server/src/test/db/eventManagerErasure.db.test.ts": "a529556e9a40d6a67dad76b401200cd9985332b1",
         "artifacts/api-server/src/test/db/fixtures/eventManagerErasureProposal.sql": "294c9ad91fe7057047ecc0a595375d86f5ee2d82",

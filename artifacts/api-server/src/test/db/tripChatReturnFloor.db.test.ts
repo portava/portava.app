@@ -32,6 +32,7 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
 
+  const protect = (on: boolean) => w.root.all("UPDATE public.feature_flags SET enabled=$1 WHERE flag='telegraph_history_bound_enabled'", [on]);
   const installed = () => w.root.one<boolean>("SELECT EXISTS(SELECT FROM pg_trigger WHERE tgname='guard_trip_chat_access')");
   const refused = async (sql: string, why: RegExp) => { await assert.rejects(w.root.all(sql), why); await w.root.all("ROLLBACK"); };
   /** A traveler left, a message followed, and the traveler accepted a reviewed return. They have never opened this chat. */
@@ -136,7 +137,6 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
   });
 
   it("the proposed rollback refuses while the chat recovery is installed or a returned traveler still waits for their chat", async () => {
-    const protect = (on: boolean) => w.root.all("UPDATE public.feature_flags SET enabled=$1 WHERE flag='telegraph_history_bound_enabled'", [on]);
     // This one was in the chat before they left, and accepted while the protection was off.
     const t = await returned(true, true);
     assert.notEqual((await t.row()).trip_access_ended_at, null);
@@ -167,42 +167,53 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
   });
 
   it("a trip departure leaves direct, circle and group chats alone and a lost departure marker stays closed", async () => {
-    const ids = [randomUUID(), randomUUID(), randomUUID()];
-    const unrelated = (guest: string) => w.root.all(`SELECT t.thread_type, m.left_at, m.trip_access_ended_at, m.trip_return_from_at
-      FROM public.message_thread_members m JOIN public.message_threads t ON t.id=m.thread_id
-      WHERE t.id=ANY($1::uuid[]) AND m.user_id=$2 ORDER BY t.thread_type`, [ids, guest]);
-    const open = ["circle","direct","group"].map(thread_type =>
-      ({thread_type, left_at:null, trip_access_ended_at:null, trip_return_from_at:null}));
-    let closed: string | undefined;
-    const t = await returned(true, true, {
-      async beforeLeave(host, guest) {
-        await w.root.all(`INSERT INTO public.message_threads(id,thread_type,circle_owner_id,status)
-          VALUES ($1,'direct',NULL,'active'),($2,'circle',$4,'active'),($3,'group',NULL,'active')`, [...ids,host]);
-        await w.root.all(`INSERT INTO public.message_thread_members(thread_id,user_id,role)
-          SELECT thread,person,'member' FROM unnest($1::uuid[]) thread CROSS JOIN unnest($2::uuid[]) person`, [ids,[guest,host]]);
-        assert.deepEqual(await unrelated(guest),open);
-      },
-      async afterLeave(thread, guest) {
-        assert.deepEqual(await unrelated(guest),open);
-        const interval = await w.root.one<Json>(`SELECT to_jsonb(m) FROM public.message_thread_members m
-          WHERE thread_id=$1 AND user_id=$2`, [thread,guest]);
-        assert.ok(interval.left_at);
-        assert.equal(interval.trip_access_ended_at,interval.left_at);
-        closed = interval.left_at;
-        await w.script(REVIEWED);
-        assert.equal(await installed(),false);
-        assert.equal(await w.root.one("SELECT left_at IS NOT NULL FROM public.message_thread_members WHERE thread_id=$1 AND user_id=$2", [thread,guest]),true);
-        await w.script(migration(4329));
-        assert.equal(await installed(),true);
-      },
-    });
-    const row = await t.row();
-    assert.equal(row.left_at,closed);
-    assert.equal(row.trip_access_ended_at,null);
-    assert.equal(await t.shown(),0);
-    await assert.rejects(w.root.all("UPDATE public.message_thread_members SET left_at=NULL WHERE thread_id=$1 AND user_id=$2",
-      [t.thread,t.guest]), /A chat exit cannot be reversed by synchronization/);
-    assert.equal((await t.row()).left_at,closed);
-    assert.deepEqual(await unrelated(t.guest),open);
+    await protect(true);
+    try {
+      // Prove the return actually reopens a chat when the marker survives.
+      const control = await returned(true, true);
+      const reopened = await control.row();
+      assert.deepEqual([reopened.left_at, reopened.trip_access_ended_at], [null, null]);
+      assert.ok(reopened.trip_return_from_at);
+      assert.equal(await control.shown(), 0);
+      const ids = [randomUUID(), randomUUID(), randomUUID()];
+      const unrelated = (guest: string) => w.root.all(`SELECT t.thread_type, m.left_at, m.trip_access_ended_at, m.trip_return_from_at
+        FROM public.message_thread_members m JOIN public.message_threads t ON t.id=m.thread_id
+        WHERE t.id=ANY($1::uuid[]) AND m.user_id=$2 ORDER BY t.thread_type`, [ids, guest]);
+      const open = ["circle","direct","group"].map(thread_type =>
+        ({thread_type, left_at:null, trip_access_ended_at:null, trip_return_from_at:null}));
+      let closed: string | undefined;
+      const t = await returned(true, true, {
+        async beforeLeave(host, guest) {
+          await w.root.all(`INSERT INTO public.message_threads(id,thread_type,circle_owner_id,status)
+            VALUES ($1,'direct',NULL,'active'),($2,'circle',$4,'active'),($3,'group',NULL,'active')`, [...ids,host]);
+          await w.root.all(`INSERT INTO public.message_thread_members(thread_id,user_id,role)
+            SELECT thread,person,'member' FROM unnest($1::uuid[]) thread CROSS JOIN unnest($2::uuid[]) person`, [ids,[guest,host]]);
+          assert.deepEqual(await unrelated(guest),open);
+        },
+        async afterLeave(thread, guest) {
+          assert.deepEqual(await unrelated(guest),open);
+          const interval = await w.root.one<Json>(`SELECT to_jsonb(m) FROM public.message_thread_members m
+            WHERE thread_id=$1 AND user_id=$2`, [thread,guest]);
+          assert.ok(interval.left_at);
+          assert.equal(interval.trip_access_ended_at,interval.left_at);
+          closed = interval.left_at;
+          await w.script(REVIEWED);
+          assert.equal(await installed(),false);
+          assert.equal(await w.root.one("SELECT left_at IS NOT NULL FROM public.message_thread_members WHERE thread_id=$1 AND user_id=$2", [thread,guest]),true);
+          await w.script(migration(4329));
+          assert.equal(await installed(),true);
+        },
+      });
+      assert.equal(await w.root.one("SELECT enabled FROM public.feature_flags WHERE flag='telegraph_history_bound_enabled'"), true);
+      const row = await t.row();
+      assert.equal(row.trip_return_from_at, null);
+      assert.equal(row.left_at,closed);
+      assert.equal(row.trip_access_ended_at,null);
+      assert.equal(await t.shown(),0);
+      await assert.rejects(w.root.all("UPDATE public.message_thread_members SET left_at=NULL WHERE thread_id=$1 AND user_id=$2",
+        [t.thread,t.guest]), /A chat exit cannot be reversed by synchronization/);
+      assert.equal((await t.row()).left_at,closed);
+      assert.deepEqual(await unrelated(t.guest),open);
+    } finally { await protect(false); }
   });
 });
