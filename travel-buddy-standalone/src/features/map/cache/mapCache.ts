@@ -644,7 +644,7 @@ export class MapCache {
   private purgedSuperseded = false;
   /** Writes and removals run in call order, so a purge also catches a write already under way. */
   private queue: Promise<unknown> = Promise.resolve();
-  /** The newest forgetPlaceIntel. Reads wait for it; nothing else holds a read back. */
+  /** A new purge also invalidates place snapshots already being read. */
   private purging: Promise<unknown> = Promise.resolve();
 
   constructor(options: MapCacheOptions) {
@@ -712,7 +712,9 @@ export class MapCache {
    * `expired: true` — §28's safety exemption.
    */
   async read(cacheClass: MapCacheClass, scope: string): Promise<RehydrateResult | null> {
-    await this.purging;
+    const barrier = this.purging;
+    await barrier;
+    const superseded = () => cacheClass === 'place_intel' && barrier !== this.purging;
     const key = cacheKey(cacheClass, scope);
     const now = this.clock();
     let raw: string | null = null;
@@ -721,7 +723,7 @@ export class MapCache {
     } catch {
       return null;
     }
-    if (!raw) return null;
+    if (!raw || superseded()) return null;
 
     let entry: MapCacheEntry | null = null;
     try {
@@ -749,15 +751,17 @@ export class MapCache {
       return null;
     }
 
-    // LRU touch.
-    const index = await this.loadIndex();
-    const row = index.rows.find((r) => r.key === key);
-    if (row) {
-      row.lastAccessedAt = now;
-      await this.saveIndex(index);
-    }
-
-    return rehydrate(entry, now);
+    // A late touch must not write an old index over a withdrawal or new viewport.
+    await this.inOrder(async () => {
+      if (superseded()) return;
+      const index = await this.loadIndex();
+      const row = index.rows.find((r) => r.key === key);
+      if (row && row.cachedAt === entry.cachedAt) {
+        row.lastAccessedAt = now;
+        await this.saveIndex(index);
+      }
+    });
+    return superseded() ? null : rehydrate(entry, now);
   }
 
   // — write —
@@ -1068,8 +1072,18 @@ export class MapCache {
       };
       const index = await this.loadIndex();
       const rows = new Map(index.rows.map(row => [row.key, row]));
-      const keys = new Set([...rows.keys(), ...((await this.storage.getAllKeys?.().catch(() => [])) ?? [])]);
-      const present = new Set(input.answer.map(o => o.id));
+      const keys = new Set([here, ...rows.keys(), ...((await this.storage.getAllKeys?.().catch(() => [])) ?? [])]);
+      // The same ID may now carry less precise geometry or a redacted payload.
+      // Do not retain that earlier version elsewhere or copy a new viewport's
+      // distance or recommendation token into an older one.
+      const visibleDetail = (o: MapObject) => {
+        const detail = { ...o };
+        delete detail.distanceKm;
+        delete detail.recommendation;
+        return JSON.stringify(detail);
+      };
+      const present = new Map(input.answer.filter(o => input.kinds.has(o.kind))
+        .map(o => [o.id, visibleDetail(o)]));
       const gone = new Set((await load(here))?.objects
         .filter(o => input.kinds.has(o.kind) && !present.has(o.id)).map(o => o.id));
       // Once this scope has expired, it no longer supplies IDs for comparison.
@@ -1079,16 +1093,17 @@ export class MapCache {
       const covered = box && [box.west, box.east, box.south, box.north].every(Number.isFinite)
         && box.west >= -180 && box.east <= 180 && box.west < box.east
         && box.south >= -90 && box.north <= 90 && box.south < box.north ? box : null;
-      if (!gone.size && !covered) return;
+      if (!gone.size && !covered && !present.size) return;
       const keep = (object: MapObject) => {
-        if (!input.kinds.has(object.kind) || present.has(object.id)) return true;
+        if (!input.kinds.has(object.kind)) return true;
+        if (present.has(object.id)) return present.get(object.id) === visibleDetail(object);
         if (gone.has(object.id)) return false;
         if (!covered || object.geometry?.type !== 'Point') return true;
         const [lng, lat] = object.geometry.coordinates;
         return !(lng >= covered.west && lng <= covered.east && lat >= covered.south && lat <= covered.north);
       };
       for (const key of keys) {
-        if (!key.startsWith(prefix) || key === here) continue;
+        if (!key.startsWith(prefix)) continue;
         try {
           const entry = await load(key);
           if (!entry) continue;
