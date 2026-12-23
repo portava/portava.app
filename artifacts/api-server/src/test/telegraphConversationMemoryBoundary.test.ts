@@ -1312,14 +1312,14 @@ describe("T366 hardening, round 5 (§67) — verification of 096e1bab4 (V-T3 F1,
 
 const w5mb = await import("../domain/telegraph/policies/conversationMemoryBoundary.js");
 
-/** Channels a history-reading unit writes: module state (by entry point) and device storage (by write statement). */
+/** Channels a history-reading unit writes: module state (by entry point) and device storage (by write statement). A same-file function it hands data to counts as the unit itself. */
 function writtenChannels(a: Analysis) {
   const stateOf = new Map(a.files.map((f) => [f, w5mb.moduleStateBindings(a.units.get(f)!)]));
   const moduleState = new Map<string, Set<string>>();
   const storage = new Map<string, Set<string>>();
   const put = (m: Map<string, Set<string>>, k: string, v: string) => { if (!m.has(k)) m.set(k, new Set()); m.get(k)!.add(v); };
-  for (const f of a.files) for (const u of a.units.get(f)!) {
-    if (!a.isReaderUnit(f, u)) continue;
+  const followed = (f: string, u: CodeUnit) => { const all = [u]; for (const v of all) for (const h of a.units.get(f)!) if (!all.includes(h) && h.declares.some((d) => w5mb.passesArguments(v.code, d))) all.push(h); return all; };
+  for (const f of a.files) for (const reader of a.units.get(f)!) for (const u of a.isReaderUnit(f, reader) ? followed(f, reader) : []) {
     if (w5mb.unitWritesState(u, stateOf.get(f)!)) put(moduleState, f, `self:${u.declares[0] ?? "default"}`);
     for (const w of w5mb.deviceStorageWrites(u.code)) put(storage, f, w);
     for (const i of a.linksOf(f).imports) {
@@ -1727,5 +1727,44 @@ describe("T366 CB94 — PIN for the reviewed StoryViewer unit: a Highlight gets 
       "a check that answers with content": [viewer, service, change(card, "Promise<boolean | null> {", "Promise<{ last: string } | null> {")],
     };
     for (const [name, sources] of Object.entries(mutants)) assert.notDeepEqual(storyViewerProblems(...sources), [], name);
+  });
+});
+
+describe("T366 — a conversation unit that hands data to a function of its own file", () => {
+  const cache = join(CLIENT, "src/lib/__t366_own_cache.ts");
+  const card = join(CLIENT, "src/components/__t366_own_Card.tsx");
+  const scan = (read: string, helper: string, call = "keep(r.data)") => writtenChannels(clientAnalysis(new Map([
+    [cache, "const last = new Map();\nexport function rememberLast(v) { last.set('last', v); }\nexport function peekLast(k) { return last.get(k); }"],
+    [card, [
+      "import { getThreadMessages } from '../services/messaging.ts';",
+      "import { getMyTrips } from '../services/trips.ts';",
+      "import { rememberLast, peekLast } from '../lib/__t366_own_cache.ts';",
+      "let own = null;",
+      helper,
+      `export default function Card({ id }) { useEffect(() => { void ${read}(id).then((r) => ${call}); }, []); return null; }`,
+    ].join("\n")],
+  ])));
+  const cached = (x: ReturnType<typeof writtenChannels>) => x.moduleState.find((m) => m.file === "src/lib/__t366_own_cache.ts")?.items;
+
+  it("is followed to module state, through one or more such functions", () => {
+    assert.deepEqual(cached(scan("getThreadMessages", "const keep = (v) => rememberLast(v);")), ["rememberLast"]);
+    assert.deepEqual(cached(scan("getThreadMessages", "function keep(v) { return hold(v); }\nfunction hold(v) { rememberLast(v); }")), ["rememberLast"]);
+  });
+
+  it("is followed to its own module state and to device storage", () => {
+    const x = scan("getThreadMessages", "function keep(v) { own = v; void AsyncStorage.setItem('last', String(v)); }");
+    assert.deepEqual(x.moduleState.find((m) => m.file === "src/components/__t366_own_Card.tsx")?.items, ["self:keep"]);
+    assert.deepEqual(x.storage.find((m) => m.file === "src/components/__t366_own_Card.tsx")?.items, ["AsyncStorage.setItem('last', String(v))"]);
+  });
+
+  it("CONTROL: a unit that reads no conversation, a function that gets no data, and one that only reads are not named", () => {
+    assert.equal(cached(scan("getMyTrips", "const keep = (v) => rememberLast(v);")), undefined);
+    assert.equal(cached(scan("getThreadMessages", "const keep = () => rememberLast(1);", "keep()")), undefined);
+    assert.equal(cached(scan("getThreadMessages", "const keep = (v) => peekLast(v);")), undefined);
+  });
+
+  it("an arrow after a name is not a write to it", () => {
+    assert.equal(w5mb.stateWriteRe("waits").test("const isWait = (why): why is keyof typeof waits=>why in waits;"), false);
+    assert.equal(w5mb.stateWriteRe("waits").test("waits=why"), true);
   });
 });
