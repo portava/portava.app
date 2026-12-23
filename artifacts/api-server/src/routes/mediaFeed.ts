@@ -86,7 +86,7 @@ import {
 import { recordMediaEvent } from "../lib/mediaAnalytics.js";
 import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 import { writeMediaViewReceipt } from "../lib/mediaViewReceipt.js";
-import { mayDiscloseGemIdentity, resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
+import { gemIdentityFilter, gemVisibleTo, mayDiscloseGemIdentity, resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
 
 const router = Router();
 
@@ -1002,7 +1002,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
         if (!current.length) return [];
         const {data,error}=await sc.from("hidden_gems").select(GEM_FEED_COLUMNS).in("id",current);
         if (error || !Array.isArray(data)) throw Error("Gem catalog unavailable.");
-        return currentGemRows(sc,data.filter(row=>mayDiscloseGemIdentity(row,user.id) && (row.visibility==="public" || row.submitted_by===user.id)));
+        return currentGemRows(sc,data.filter(row=>mayDiscloseGemIdentity(row,user.id)));
       }));
     } catch (err) {req.log.warn({err},"Gems catalog unavailable");sendError(res,"degraded_unavailable","Could not load this view.");return;}
   } else {
@@ -1045,7 +1045,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
   let q = (sc as any)
     .from("hidden_gems")
     .select(GEM_FEED_COLUMNS)
-    .eq("status", "active")
+    .eq("status", "active").or(gemIdentityFilter(user.id)) // in the query too: a gem left out only below used up the page and moved nextCursor, so the box answered for its exact point
     .not("canonical_place_id", "is", null)
     .or("source_type.is.null,source_type.neq.ai_generated_generic")
     .order("created_at", { ascending: false })
@@ -1116,7 +1116,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
       allRows = [];
     }
   }
-  allRows = allRows.filter(row => mayDiscloseGemIdentity(row,user.id) && (row.visibility === 'public' || row.submitted_by === user.id));
+  allRows = allRows.filter(row => mayDiscloseGemIdentity(row,user.id));
   try {
     allRows = await currentGemRows(sc, allRows);
   } catch (err) {
@@ -2443,11 +2443,11 @@ async function verifyMediaAccess(
   // ── Try hidden_gems ───────────────────────────────────────────────────────
   const { data: gemRow, error: gemReadErr } = await sc
     .from("hidden_gems")
-    .select("id, submitted_by, status")
+    .select("id, submitted_by, status, visibility")
     .eq("id", id)
     .maybeSingle(); if (gemReadErr) return "unreadable";
 
-  if (gemRow && (gemRow as any).status === "active") {
+  if (gemRow && (gemRow as any).status === "active" && gemVisibleTo(gemRow as any, viewerUserId)) {
     const submittedBy: string | null = (gemRow as any).submitted_by as string | null;
 
     // Block check for gems (only when submitted_by is set) — fail-closed on error.

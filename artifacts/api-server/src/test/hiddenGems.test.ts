@@ -152,6 +152,7 @@ function makeFakeClient(state: FakeState, userId: string) {
           const a = Number(rv), b = Number(raw);
           switch (op) {
             case "eq":  return String(rv) === raw;
+            case "in":  return raw.slice(1, -1).split(",").includes(String(rv));
             case "gte": return a >= b;
             case "lte": return a <= b;
             case "gt":  return a > b;
@@ -277,7 +278,7 @@ function makeActiveGem(overrides: Partial<any> = {}): any {
     best_time_to_go: "Sunset",
     layover_safe: false,
     minimum_layover_minutes: null,
-    sensitivity_level: "public",
+    visibility: "public", sensitivity_level: "public",
     verification_level: "community",
     status: "active",
     submitted_by: OTHER_ID,
@@ -875,12 +876,12 @@ describe("Hidden Gems — nearby endpoint", () => {
         featureFlags: { hidden_gems_enabled: true },
         gems: [
           makeActiveGem({
-            id: "approx", sensitivity_level: "approximate",
+            id: "approx", visibility: "public", sensitivity_level: "approximate",
             latitude: null, longitude: null,
             approx_latitude: 35.68, approx_longitude: 139.65,
           }),
           makeActiveGem({
-            id: "protected", sensitivity_level: "protected",
+            id: "protected", visibility: "public", sensitivity_level: "protected",
             latitude: null, longitude: null, approx_latitude: null, approx_longitude: null,
           }),
         ],

@@ -158,7 +158,7 @@ describe("0. strict code parsing and label sets", () => {
 
 // ── 1. Hidden Gems (service the route calls) ──────────────────────────────────
 function gem(id: string, city: string, country: string | null, extra: Row = {}): Row {
-  return { id, name: `Gem ${id}`, category: "food", city, country, status: "active", save_count: 0, visit_count: 0, report_count: 0, created_at: "2026-01-01T00:00:00Z", ...extra };
+  return { id, name: `Gem ${id}`, category: "food", city, country, status: "active", visibility: "public", save_count: 0, visit_count: 0, report_count: 0, created_at: "2026-01-01T00:00:00Z", ...extra };
 }
 describe("1. discoverGems country scope", () => {
   const db = {

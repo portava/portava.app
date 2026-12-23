@@ -9,7 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getUserTrustLevel, checkAndRecordSnapshot } from "../location/LocationSafetyService.js";
 import { recordTrustEvent, TRUST_EVENT_TYPES } from "../trust/TrustEventService.js";
 import { recomputeGuideAccuracy } from "./LocalGuideService.js";
-import { logger as rootLogger } from "../../lib/logger.js";
+import { logger as rootLogger } from "../../lib/logger.js"; import { gemPointFor, gemVisibleTo, resolveGemCoords, type GemCoordContext } from "./HiddenGemPrivacyGuard.js";
 
 const logger = rootLogger.child({ service: "HiddenGemVerificationService" });
 
@@ -41,31 +41,31 @@ export interface GpsCheckinResult {
 
 /**
  * Record a GPS check-in attempt for a gem.
- * Applies anti-spoofing; returns suspicious = true and writes review event for fake GPS.
+ * Applies anti-spoofing; returns suspicious = true and writes review event for fake GPS. The place is measured only for a caller who may see it exactly: the caller writes the position, so three distances (or "in range" asked step by step) give a hidden place away.
  */
 export async function recordGpsCheckin(
   db: SupabaseClient,
   gemId: string,
   userId: string,
   userLat: number,
-  userLng: number,
+  userLng: number, tripId?: string | null,
 ): Promise<GpsCheckinResult> {
   // Load gem coords
   const { data: gem, error: gemErr } = await db
     .from("hidden_gems")
-    .select("id, latitude, longitude, approx_latitude, approx_longitude, verification_level, status")
+    .select("id, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, submitted_by, verification_level, status")
     .eq("id", gemId)
     .maybeSingle();
 
-  if (gemErr || !gem) {
+  if (gemErr || !gem || !gemVisibleTo(gem as any, userId)) {
     return { ok: false, visitId: null, distanceM: null, withinRange: false, trustLevel: "unknown", isSuspicious: false, verificationUpgraded: false, error: "gem_not_found" };
   }
   if ((gem as any).status !== "active") {
     return { ok: false, visitId: null, distanceM: null, withinRange: false, trustLevel: "unknown", isSuspicious: false, verificationUpgraded: false, error: "gem_not_active" };
   }
 
-  const gemLat: number | null = (gem as any).latitude ?? (gem as any).approx_latitude;
-  const gemLng: number | null = (gem as any).longitude ?? (gem as any).approx_longitude;
+  const shown = await resolveGemCoords(gem as unknown as GemCoordContext, db, userId, (gem as any).submitted_by ?? null, tripId); const mayMeasure = shown.coordsPrecision === "exact"; // approximate or hidden: no distance and no visit, the same answer as for a gem without a point
+  const at = !mayMeasure ? null : shown.lat != null && shown.lng != null ? { lat: shown.lat, lng: shown.lng } : gemPointFor(gem as any, userId); const gemLat = at?.lat ?? null, gemLng = at?.lng ?? null;
 
   let distanceM: number | null = null;
   let withinRange = false;

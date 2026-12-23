@@ -21,7 +21,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js";
+import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { gemVisibleTo } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
   stampEntity,
@@ -175,11 +175,11 @@ async function verifyMediaStampAccess(
   // ── Fallback: hidden gems ────────────────────────────────────────────────────
   const { data: gemRow } = await sc
     .from("hidden_gems")
-    .select("id, submitted_by, status")
+    .select("id, submitted_by, status, visibility")
     .eq("id", mediaId)
     .maybeSingle();
 
-  if (gemRow && (gemRow as any).status === "active") {
+  if (gemRow && (gemRow as any).status === "active" && gemVisibleTo(gemRow as any, userId)) {
     const submittedBy: string | null = (gemRow as any).submitted_by as string | null;
     if (submittedBy && submittedBy !== userId) {
       // census-telegraph T220: the shared two-party gate — both directions in
@@ -222,9 +222,9 @@ async function verifyGemStampAccess(
   sc: NonNullable<ReturnType<typeof getServiceClient>>,
   viewerId: string, entityId: string, res: any,
 ): Promise<boolean> {
-  const { data, error } = await sc.from("hidden_gems").select("id, submitted_by").eq("id", entityId).maybeSingle();
+  const { data, error } = await sc.from("hidden_gems").select("id, submitted_by, visibility").eq("id", entityId).maybeSingle();
   if (error) { sendError(res, "db_error", error.message); return false; }
-  if (!data) { sendError(res, "not_found", "Gem not found"); return false; }
+  if (!data || !gemVisibleTo(data as any, viewerId)) { sendError(res, "not_found", "Gem not found"); return false; }
   const owner = (data as any).submitted_by as string | null;
   if (owner && owner !== viewerId && !(await noBlock(sc, viewerId, owner))) {
     sendError(res, "not_found", "Gem not found"); return false;

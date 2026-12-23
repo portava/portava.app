@@ -52,7 +52,6 @@
   "artifacts/api-server/src/routes/trust-admin.ts::S3": 1,
   "artifacts/api-server/src/scripts/seed-demo-profile.ts::S4": 1,
   "artifacts/api-server/src/services/hiddenGems/HiddenGemVerificationService.ts::S2": 1,
-  "artifacts/api-server/src/services/location/CompassLocationContext.ts::S2": 1,
   "artifacts/api-server/src/services/media/MediaActionResolver.ts::S2": 2,
   "artifacts/api-server/src/services/media/MediaProjectionService.ts::S2": 1,
   "artifacts/api-server/src/services/passport/PassportJourneyService.ts::S2": 1,

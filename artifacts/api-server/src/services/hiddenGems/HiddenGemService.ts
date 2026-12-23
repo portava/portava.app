@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { tripKernelClient, executeTripCommand } from "../../domain/trips/commands/tripKernel.js";
 import { recordTrustEvent } from "../trust/TrustEventService.js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { recordEntityMedia } from "../../lib/mediaAssets.js";
+import { recordEntityMedia } from "../../lib/mediaAssets.js"; import { gemVisibleTo, notBlockedGemFilter, onlyVisibleGems } from "./HiddenGemPrivacyGuard.js";
 
 const logger = rootLogger.child({ service: "HiddenGemService" });
 
@@ -15,7 +15,7 @@ const GEM_SELECT_COLS = `
   description, latitude, longitude, approx_latitude, approx_longitude,
   vibe_tags, price_range, safety_notes, best_time_to_go, local_etiquette,
   layover_safe, minimum_layover_minutes,
-  sensitivity_level, verification_level, status,
+  sensitivity_level, visibility, verification_level, status,
   submitted_by, guide_verified_by,
   save_count, visit_count, report_count,
   image_url, canonical_place_id, source_type, moderation_status,
@@ -59,7 +59,7 @@ export interface CreateGemInput {
   tripId?: string | null;
 }
 
-export interface GemListOptions {
+export interface GemListOptions { /** Who is asking; absent or null sees public gems only. */ viewerId?: string | null; /** Their block list, both directions. */ blockedIds?: ReadonlySet<string>;
   city?: string;
   neighborhood?: string;
   category?: string;
@@ -205,7 +205,7 @@ export async function submitGem(db: SupabaseClient, input: CreateGemInput) {
 export async function getGem(db: SupabaseClient, gemId: string, projection: "standard" | "submission" = "standard") {
   const { data, error } = await db
     .from("hidden_gems")
-    .select(projection === "submission" ? GEM_SELECT_COLS + ",visibility,crowd_level,accessibility,source_confirmation" : GEM_SELECT_COLS)
+    .select(projection === "submission" ? GEM_SELECT_COLS + ",crowd_level,accessibility,source_confirmation" : GEM_SELECT_COLS)
     .eq("id", gemId)
     .maybeSingle();
   if (error) throw error;
@@ -231,7 +231,7 @@ export async function listGems(db: SupabaseClient, opts: GemListOptions = {}) {
     .order("verification_level", { ascending: false })
     .order("updated_at", { ascending: false })
     .limit(opts.limit ?? 40);
-
+  q = onlyVisibleGems(q, opts.viewerId); const notBlocked = notBlockedGemFilter(opts.blockedIds); if (notBlocked) q = q.or(notBlocked);
   if (opts.city) q = q.ilike("city", opts.city);
   if (opts.neighborhood) q = q.ilike("neighborhood", opts.neighborhood);
   if (opts.category) q = q.eq("category", opts.category);
@@ -246,7 +246,7 @@ export async function listGems(db: SupabaseClient, opts: GemListOptions = {}) {
 
   const { data, error } = await q;
   if (error) throw error;
-  return data ?? [];
+  return (data ?? []).filter((gem: any) => gemVisibleTo(gem, opts.viewerId) && !(gem.submitted_by && opts.blockedIds?.has(gem.submitted_by)));
 }
 
 /** Shared patch builder. */
@@ -493,7 +493,7 @@ export async function hasSavedGem(
   return !!data;
 }
 
-/** List gems saved by a user. */
+/** List gems saved by a user. A saved id grants no read access: a gem that is not public is left out unless it is their own. */
 export async function listSavedGems(
   db: SupabaseClient,
   userId: string,
@@ -507,7 +507,7 @@ export async function listSavedGems(
     .limit(limit);
 
   if (error) throw error;
-  return (data ?? []).map((r: any) => ({
+  return (data ?? []).filter((r: any) => gemVisibleTo(r.hidden_gems, userId)).map((r: any) => ({
     savedAt: r.saved_at,
     ...(r.hidden_gems ?? {}),
   }));

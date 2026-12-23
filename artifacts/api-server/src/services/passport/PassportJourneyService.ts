@@ -706,7 +706,7 @@ async function loadTripRecommendations(
     const res = await sc
       .from("hidden_gems")
       .select(
-        "id, submitted_by, name, category, city, country, neighborhood, status, sensitivity_level, merged_into, created_at",
+        "id, submitted_by, name, category, city, country, neighborhood, status, sensitivity_level, visibility, merged_into, created_at",
       )
       .eq("submitted_by", ownerId);
     if ((res as any).error) return empty;

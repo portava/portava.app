@@ -724,7 +724,7 @@ export async function loadCandidates(
           .from("hidden_gems")
           .select("canonical_place_id, sensitivity_level, status")
           .in("canonical_place_id", placeIds.slice(0, 500))
-          .eq("status", "active"),
+          .eq("status", "active").eq("visibility", "public"), // "Only me" / "My circle" is no reason to show a place to others
       );
       for (const g of rows) {
         const pid = g.canonical_place_id ? String(g.canonical_place_id) : null;

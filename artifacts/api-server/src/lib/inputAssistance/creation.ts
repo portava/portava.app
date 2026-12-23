@@ -301,7 +301,7 @@ export async function buildCreationAssistance(
       if (gemName.length >= 2) {
         take(
           await scanDuplicateGems(
-            sc, { name: gemName, city, country, category, lat: dlat, lng: dlng }, { max },
+            sc, { name: gemName, city, country, category, lat: dlat, lng: dlng }, { max, viewerId: userId },
           ).catch(() => poolUnreadable('hidden_gems')),
           'hidden_gem',
         );

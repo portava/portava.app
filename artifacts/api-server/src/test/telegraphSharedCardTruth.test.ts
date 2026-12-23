@@ -96,8 +96,8 @@ function baseDb(): Record<string, any[]> {
   return {
     places,
     hidden_gems: [
-      { id: GEM_OK, name: "Quiet Alley Tea (now)", city: "Hue", neighborhood: "Citadel", category: "tea", status: "active", sensitivity_level: "public", merged_into: null, updated_at: null },
-      { id: GEM_PROTECTED, name: "Secret Spring", city: "Hue", neighborhood: "Hills", category: "nature", status: "active", sensitivity_level: "protected", merged_into: null, updated_at: null },
+      { id: GEM_OK, name: "Quiet Alley Tea (now)", city: "Hue", neighborhood: "Citadel", category: "tea", status: "active", visibility: "public", sensitivity_level: "public", merged_into: null, updated_at: null },
+      { id: GEM_PROTECTED, name: "Secret Spring", city: "Hue", neighborhood: "Hills", category: "nature", status: "active", visibility: "public", sensitivity_level: "protected", merged_into: null, updated_at: null },
     ],
     posts,
     profiles: [

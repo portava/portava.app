@@ -93,17 +93,17 @@ function db() {
     ],
     hidden_gems: [
       // Active + public, in the trip's city, inside the window.
-      { id: "g-public", submitted_by: OWNER, name: "Rooftop noodle stall", category: "food", city: "Da Nang", country: "Vietnam", neighborhood: "An Hai", status: "active", sensitivity_level: "public", merged_into: null, created_at: "2025-03-08T00:00:00Z" },
+      { id: "g-public", submitted_by: OWNER, name: "Rooftop noodle stall", category: "food", city: "Da Nang", country: "Vietnam", neighborhood: "An Hai", status: "active", visibility: "public", sensitivity_level: "public", merged_into: null, created_at: "2025-03-08T00:00:00Z" },
       // Same city + window, but still pending moderation — owner-only.
-      { id: "g-pending", submitted_by: OWNER, name: "Unreviewed alley bar", category: "nightlife", city: "Da Nang", country: "Vietnam", neighborhood: null, status: "pending", sensitivity_level: "public", merged_into: null, created_at: "2025-03-09T00:00:00Z" },
+      { id: "g-pending", submitted_by: OWNER, name: "Unreviewed alley bar", category: "nightlife", city: "Da Nang", country: "Vietnam", neighborhood: null, status: "pending", visibility: "public", sensitivity_level: "public", merged_into: null, created_at: "2025-03-09T00:00:00Z" },
       // Active but PROTECTED — the database's own policy says public readers never see it.
-      { id: "g-protected", submitted_by: OWNER, name: "Fragile lagoon", category: "nature", city: "Da Nang", country: "Vietnam", neighborhood: null, status: "active", sensitivity_level: "protected", merged_into: null, created_at: "2025-03-11T00:00:00Z" },
+      { id: "g-protected", submitted_by: OWNER, name: "Fragile lagoon", category: "nature", city: "Da Nang", country: "Vietnam", neighborhood: null, status: "active", visibility: "public", sensitivity_level: "protected", merged_into: null, created_at: "2025-03-11T00:00:00Z" },
       // Right city, wrong decade — outside the trip window.
-      { id: "g-oldwindow", submitted_by: OWNER, name: "Ancient find", category: "food", city: "Da Nang", country: "Vietnam", neighborhood: null, status: "active", sensitivity_level: "public", merged_into: null, created_at: "2019-01-01T00:00:00Z" },
+      { id: "g-oldwindow", submitted_by: OWNER, name: "Ancient find", category: "food", city: "Da Nang", country: "Vietnam", neighborhood: null, status: "active", visibility: "public", sensitivity_level: "public", merged_into: null, created_at: "2019-01-01T00:00:00Z" },
       // Right window, wrong city — belongs to no journey here.
-      { id: "g-othercity", submitted_by: OWNER, name: "Kyoto teahouse", category: "food", city: "Kyoto", country: "Japan", neighborhood: null, status: "active", sensitivity_level: "public", merged_into: null, created_at: "2025-03-12T00:00:00Z" },
+      { id: "g-othercity", submitted_by: OWNER, name: "Kyoto teahouse", category: "food", city: "Kyoto", country: "Japan", neighborhood: null, status: "active", visibility: "public", sensitivity_level: "public", merged_into: null, created_at: "2025-03-12T00:00:00Z" },
       // Merged away — no longer a gem anyone may be handed.
-      { id: "g-merged", submitted_by: OWNER, name: "Duplicate stall", category: "food", city: "Da Nang", country: "Vietnam", neighborhood: null, status: "active", sensitivity_level: "public", merged_into: "g-public", created_at: "2025-03-13T00:00:00Z" },
+      { id: "g-merged", submitted_by: OWNER, name: "Duplicate stall", category: "food", city: "Da Nang", country: "Vietnam", neighborhood: null, status: "active", visibility: "public", sensitivity_level: "public", merged_into: "g-public", created_at: "2025-03-13T00:00:00Z" },
     ],
   });
 }

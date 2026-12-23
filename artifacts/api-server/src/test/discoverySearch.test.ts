@@ -1315,7 +1315,7 @@ describe("GET /api/discovery/search — hidden gems submitter enforcement", () =
     const state = {
       profiles: [{ id: ALICE, handle: 'alice', name: 'Alice', is_private: false, account_status: 'active' }],
       hidden_gems: [GEM_OK, GEM_AGE].map(id => ({ id, name: 'Cebu market', category: 'food', city: 'Cebu', submitted_by: ALICE,
-        status: 'active', sensitivity_level: 'public', created_at: '2026-01-01T00:00:00Z' })),
+        status: 'active', visibility: "public", sensitivity_level: 'public', created_at: '2026-01-01T00:00:00Z' })),
       hidden_gem_saves: [{ user_id: ME, gem_id: GEM_OK }, { user_id: ALICE, gem_id: GEM_AGE }],
     };
     for (const type of ['hidden_gems', 'all']) {
@@ -1343,8 +1343,8 @@ describe("GET /api/discovery/search — hidden gems submitter enforcement", () =
       profile_privacy_settings: [],
       user_follows: [],
       hidden_gems: [
-        { id: GEM_OK,  name: "Secret Beach",    description: null, city: "Cebu", country: "PH", submitted_by: ALICE,    image_url: null, category: "nature", status: "active", sensitivity_level: "public", approx_latitude: 10.31, approx_longitude: 123.89, created_at: "2026-01-01T00:00:00Z" },
-        { id: GEM_AGE, name: "Adult Night Spot", description: null, city: "Cebu", country: "PH", submitted_by: AGE_DAVE, image_url: null, category: "nightlife", status: "active", sensitivity_level: "public", approx_latitude: 10.31, approx_longitude: 123.89, created_at: "2026-01-01T00:00:00Z" },
+        { id: GEM_OK,  name: "Secret Beach",    description: null, city: "Cebu", country: "PH", submitted_by: ALICE,    image_url: null, category: "nature", status: "active", visibility: "public", sensitivity_level: "public", approx_latitude: 10.31, approx_longitude: 123.89, created_at: "2026-01-01T00:00:00Z" },
+        { id: GEM_AGE, name: "Adult Night Spot", description: null, city: "Cebu", country: "PH", submitted_by: AGE_DAVE, image_url: null, category: "nightlife", status: "active", visibility: "public", sensitivity_level: "public", approx_latitude: 10.31, approx_longitude: 123.89, created_at: "2026-01-01T00:00:00Z" },
       ],
       user_privacy_settings: [
         { user_id: AGE_DAVE, age_restriction_enabled: true },
@@ -1369,8 +1369,8 @@ describe("GET /api/discovery/search — hidden gems submitter enforcement", () =
       profile_privacy_settings: [],
       user_follows: [],
       hidden_gems: [
-        { id: GEM_OK,   name: "Gem Cebu",  description: null, city: "Cebu", country: "PH", submitted_by: ALICE,     image_url: null, category: "nature", status: "active", sensitivity_level: "public", approx_latitude: 10.31, approx_longitude: 123.89, created_at: "2026-01-01T00:00:00Z" },
-        { id: GEM_SUSP, name: "Gem Cebu2", description: null, city: "Cebu", country: "PH", submitted_by: SUSP_USER, image_url: null, category: "nature", status: "active", sensitivity_level: "public", approx_latitude: 10.31, approx_longitude: 123.89, created_at: "2026-01-01T00:00:00Z" },
+        { id: GEM_OK,   name: "Gem Cebu",  description: null, city: "Cebu", country: "PH", submitted_by: ALICE,     image_url: null, category: "nature", status: "active", visibility: "public", sensitivity_level: "public", approx_latitude: 10.31, approx_longitude: 123.89, created_at: "2026-01-01T00:00:00Z" },
+        { id: GEM_SUSP, name: "Gem Cebu2", description: null, city: "Cebu", country: "PH", submitted_by: SUSP_USER, image_url: null, category: "nature", status: "active", visibility: "public", sensitivity_level: "public", approx_latitude: 10.31, approx_longitude: 123.89, created_at: "2026-01-01T00:00:00Z" },
       ],
       user_privacy_settings: [],
     });

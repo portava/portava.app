@@ -222,7 +222,7 @@ function hiddenGem(id: string, name: string, submittedBy: string, city = "Son Tr
     // reveal_after_acceptance|protected). "approved" was neither a label nor a
     // value any row can hold — Postgres rejects it with 22P02.
     id, name, city, country: "Vietnam", submitted_by: submittedBy,
-    category: "viewpoint", status: "active", sensitivity_level: "public",
+    category: "viewpoint", status: "active", visibility: "public", sensitivity_level: "public",
     created_at: "2026-01-01T00:00:00Z",
   };
 }

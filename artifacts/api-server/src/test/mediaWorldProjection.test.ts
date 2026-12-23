@@ -889,7 +889,7 @@ describe("MD294 — the result kinds this search actually produces", () => {
             canonical_place_id: GEM_PLACE,
             name: "Secret Cove",
             status: "active",
-            sensitivity_level: "public",
+            visibility: "public", sensitivity_level: "public",
             submitted_by: AUTHOR_B,
           },
         ],
@@ -921,7 +921,7 @@ describe("MD294 — the result kinds this search actually produces", () => {
             canonical_place_id: GEM_PLACE,
             name: "Truly Secret Cove",
             status: "active",
-            sensitivity_level: "protected",
+            visibility: "public", sensitivity_level: "protected",
             submitted_by: AUTHOR_B,
           },
         ],
@@ -944,7 +944,7 @@ describe("MD294 — the result kinds this search actually produces", () => {
             canonical_place_id: GEM_PLACE,
             name: "Closed Cove",
             status: "archived",
-            sensitivity_level: "public",
+            visibility: "public", sensitivity_level: "public",
             submitted_by: AUTHOR_B,
           },
         ],
@@ -1174,7 +1174,7 @@ describe("MD171 — an experience carries an ORDERED chain derived from observed
           canonical_place_id: P_B,
           name: "Secret Rooftop",
           status: "active",
-          sensitivity_level: "protected",
+          visibility: "public", sensitivity_level: "protected",
           submitted_by: AUTHOR_B,
         },
       ],
@@ -2070,7 +2070,7 @@ describe("MD288 — §38 'near X' is a radius resolved through the canonical Map
   it("a place the viewer may not be told about is never a radius result — a protected Hidden Gem's place (control: no gem)", async () => {
     const posts = [makePost({ id: uid(53), placeId: P_NEAR, content: "beach at the cove" })];
     const gem = {
-      id: "gem-1", canonical_place_id: P_NEAR, sensitivity_level: "protected", status: "active",
+      id: "gem-1", canonical_place_id: P_NEAR, visibility: "public", sensitivity_level: "protected", status: "active",
       latitude: C.lat + 0.0045, longitude: C.lng, approx_latitude: null, approx_longitude: null,
       name: "Secret cove", submitted_by: AUTHOR_B, city: "Da Nang",
     };

@@ -1,4 +1,4 @@
-import { mayDiscloseGemIdentity } from '../services/hiddenGems/HiddenGemPrivacyGuard.js';
+import { gemVisibleTo, mayDiscloseGemIdentity } from '../services/hiddenGems/HiddenGemPrivacyGuard.js';
 import { blockedAmong } from '../services/memory/memoryReadPolicy.js';
 import { excludePrivateAuthorPosts } from './privacyFilter.js';
 import { readCanonicalPlaceVisibility } from './places/placeGovernance.js';
@@ -13,7 +13,7 @@ export async function savedGemPreviews(sc: any, viewerId: string, ids: string[])
     .in('id', ids);
   if (error || !Array.isArray(data)) throw new Error('Gem visibility could not be checked');
   let rows = data.filter(r => r.status === 'active' && mayDiscloseGemIdentity(r, viewerId)
-    && (r.visibility === 'public' || r.submitted_by === viewerId)
+    && gemVisibleTo(r, viewerId)
     && (r.moderation_status == null || ['active', 'approved', 'visible'].includes(r.moderation_status)));
   const blocks = await blockedAmong(sc, viewerId, rows.map(r => r.submitted_by));
   if (!blocks.ok) throw new Error('Gem blocks could not be checked');

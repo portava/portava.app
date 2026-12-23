@@ -46,7 +46,7 @@ import {
   type ViewerResolved,
 } from "./MediaProjectionService.js";
 import { readVisibleMediaTrip, resolveExperience } from "./MediaExperienceResolver.js";
-import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
+import { gemIdentityFilter, mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { isBlockedBetween } from "../../lib/blockGuard.js";
 import { areSharedMomentsEnabled, momentRole, type MomentRole } from "../../lib/places/sharedMoments.js";
 import type { MediaCandidateRow } from "../../lib/media/mediaProjection.js";
 import { probeTrailReviewState } from "../../lib/media/trailReviewSchemaCapability.js"; // D-66 + 3977 through lib/capability: no door names trails.review_state before this answers "ready"
@@ -267,11 +267,11 @@ export async function resolveMediaEntities(
     try {
       const { data } = await (sc as any)
         .from("hidden_gems")
-        .select("id, name, status, sensitivity_level, submitted_by")
-        .eq("canonical_place_id", rawPlaceId)
+        .select("id, name, status, sensitivity_level, visibility, submitted_by")
+        .eq("canonical_place_id", rawPlaceId).or(gemIdentityFilter(viewer.viewerId))
         .maybeSingle();
       const g = data as any;
-      if (g && g.id && mayDiscloseGemIdentity(g, viewer.viewerId)) {
+      if (g && g.id && mayDiscloseGemIdentity(g, viewer.viewerId) && !(g.submitted_by && g.submitted_by !== viewer.viewerId && await isBlockedBetween(sc, viewer.viewerId, g.submitted_by))) {
         gemId = String(g.id);
         refs.push({ kind: "gem", id: gemId, label: typeof g.name === "string" ? g.name : placeLabel });
       }

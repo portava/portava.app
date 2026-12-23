@@ -479,7 +479,7 @@ describe("GET /media/:id/actions — resolveMediaActions", () => {
             id: GEM_1,
             name: "Quiet cove",
             status: "active",
-            sensitivity_level: "public",
+            visibility: "public", sensitivity_level: "public",
             canonical_place_id: PLACE_1,
             submitted_by: AUTHOR_A,
           },

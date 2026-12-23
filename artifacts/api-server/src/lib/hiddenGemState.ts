@@ -383,11 +383,11 @@ export interface GemRankingInput {
   crowd_level?: string | null;
   updated_at?: string | null;
   vibe_tags?: string[] | null;
-  // Coordinates already resolved by the caller (or raw, for proximity).
-  latitude?: number | null;
-  longitude?: number | null;
-  approx_latitude?: number | null;
-  approx_longitude?: number | null;
+  // No coordinate is read from the row: a score or a distance made from a point
+  // the viewer may not see gives that point away, by the order of the list alone.
+  // The caller passes the point this viewer may see in `RankingOptions.point`
+  // (HiddenGemPrivacyGuard.gemPointFor). Without one there is no proximity and
+  // no distance.
   // save_count / visit_count are intentionally NOT read by the ranker.
   [k: string]: unknown;
 }
@@ -395,7 +395,7 @@ export interface GemRankingInput {
 export interface RankingOptions {
   vibeTags?: string[];
   userLat?: number;
-  userLng?: number;
+  userLng?: number; /** Where THIS viewer may see the gem, never the raw row's point. */ point?: { lat: number; lng: number } | null;
   /** Injected for determinism/testability. Defaults to Date.now(). */
   nowMs?: number;
 }
@@ -444,10 +444,10 @@ export function scoreGemForRanking(
   let proximityBonus = 0;
   let distanceKm: number | null = null;
   if (opts.userLat != null && opts.userLng != null) {
-    const lat = gem.latitude ?? gem.approx_latitude;
-    const lng = gem.longitude ?? gem.approx_longitude;
+    const lat = opts.point?.lat;
+    const lng = opts.point?.lng;
     if (lat != null && lng != null) {
-      distanceKm = haversineKm(opts.userLat, opts.userLng, lat as number, lng as number);
+      distanceKm = haversineKm(opts.userLat, opts.userLng, lat, lng);
       proximityBonus = Math.max(0, 2 * (1 - distanceKm / 50));
     }
   }

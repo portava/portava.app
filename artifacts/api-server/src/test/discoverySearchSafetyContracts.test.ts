@@ -128,11 +128,11 @@ function world(): Partial<KitState> {
       hidden_gems: [
         ...NAMES.map((n) => ({
           id: owned("gem", n), name: `zork gem ${n}`, city: "Lisbon", country: "PT", submitted_by: CAST[n]!.id,
-          category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", sensitivity_level: "approximate",
+          category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", visibility: "public", sensitivity_level: "approximate",
           approx_latitude: 38.71, approx_longitude: -9.14,
         })),
         { id: "gem-alice-pending", name: "zork gem alice pending", city: "Lisbon", country: "PT", submitted_by: ALICE,
-          category: "food", status: "pending", created_at: "2026-01-01T00:00:00Z", sensitivity_level: "approximate",
+          category: "food", status: "pending", created_at: "2026-01-01T00:00:00Z", visibility: "public", sensitivity_level: "approximate",
           approx_latitude: 38.71, approx_longitude: -9.14 },
       ],
       posts: [
@@ -518,7 +518,7 @@ describe("what search never reads (C07, A12, B06, B09)", () => {
     const w = world();
     w.rows!.hidden_gems!.push({
       id: "gem-alice-protected", name: "zork gem alice protected", city: "Lisbon", country: "PT", submitted_by: ALICE,
-      category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", sensitivity_level: "protected",
+      category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", visibility: "public", sensitivity_level: "protected",
       approx_latitude: 38.71, approx_longitude: -9.14, latitude: 38.7123456, longitude: -9.1423456,
     });
     for (const g of w.rows!.hidden_gems!) Object.assign(g, { latitude: 38.7123456, longitude: -9.1423456 });

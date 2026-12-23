@@ -460,7 +460,7 @@ describe("5. D35-2 — a card that names nothing the chat can open is not sent",
   const GEM = "22222222-0000-4000-8000-000000000003";
   const withheld = {
     ...SOURCES, places: [{ ...SOURCES.places[0], moderation_status: "withheld", merged_into_place_id: null }],
-    hidden_gems: [{ id: GEM, name: "Hidden bar", city: "Cebu", neighborhood: null, category: "food", status: "active", sensitivity_level: "public", merged_into: null, canonical_place_id: PLACE, updated_at: "2026-05-01T00:00:00.000Z" }],
+    hidden_gems: [{ id: GEM, name: "Hidden bar", city: "Cebu", neighborhood: null, category: "food", status: "active", visibility: "public", sensitivity_level: "public", merged_into: null, canonical_place_id: PLACE, updated_at: "2026-05-01T00:00:00.000Z" }],
   };
   for (const [name, card] of [["a withheld place", placeCard(`db/${PLACE}`)], ["a gem at a withheld place", placeCard(GEM, "hidden_gem")]] as const) {
     it(`${name} is refused as a place that can't be shared, without a word about moderation, and nothing is written`, async () => {

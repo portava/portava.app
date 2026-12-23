@@ -623,7 +623,7 @@ router.get(
           // yield [] and still push "gems", so a viewer whose gem privacy could
           // not be resolved was told, authoritatively, that there are no gems
           // here — and the client then did not fall back.
-          const ranked = await findNearbyGems(sc, lat, lng, radiusKm, { limit: 100 }).catch(() => null);
+          const ranked = await findNearbyGems(sc, lat, lng, radiusKm, { limit: 100, viewerId: user.id, blockedIds: blockedSet }).catch(() => null);
           if (ranked === null) return;
           const notBlocked = ranked.filter(
             (r: any) => !r.gem?.submitted_by || !blockedSet.has(r.gem.submitted_by),

@@ -181,7 +181,7 @@ function gemDb(extra: Record<string, any[]> = {}, status = "active") {
   return makeFailClosedClient({
     rows: {
       feature_flags: [{ flag: "hidden_gems_enabled", enabled: true }],
-      hidden_gems: [{ id: GEM, name: "Quiet cove", status, sensitivity: "public", category: "nature", city: "Da Nang", country: "Vietnam", submitted_by: U(9) }],
+      hidden_gems: [{ id: GEM, name: "Quiet cove", status, sensitivity: "public", visibility: "public", category: "nature", city: "Da Nang", country: "Vietnam", submitted_by: U(9) }],
       hidden_gem_visits: [1, 2, 3].map((n) => ({ gem_id: GEM, user_id: U(n), visited_at: recent(0), is_suspicious: false })),
       hidden_gem_contributions: [1, 2, 3].map((n) => ({ gem_id: GEM, user_id: U(n), contribution_type: n === 3 ? "closed" : "still_worth_it", updated_at: recent(2) })),
       ...extra,
@@ -214,7 +214,7 @@ describe("GET /api/hidden-gems/:id — the §16.1 OUTCOME on the gem", () => {
     const db = makeFailClosedClient({
       rows: {
         feature_flags: [{ flag: "hidden_gems_enabled", enabled: true }],
-        hidden_gems: [{ id: GEM, name: "Quiet cove", status: "active", sensitivity: "public", category: "nature", city: "Da Nang", country: "Vietnam", submitted_by: U(9) }],
+        hidden_gems: [{ id: GEM, name: "Quiet cove", status: "active", sensitivity: "public", visibility: "public", category: "nature", city: "Da Nang", country: "Vietnam", submitted_by: U(9) }],
       },
       failOn: (ctx) => (ctx.table === "hidden_gem_visits" ? { message: "down", code: "57P01" } : null),
     });

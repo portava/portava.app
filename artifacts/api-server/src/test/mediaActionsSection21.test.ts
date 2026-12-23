@@ -321,7 +321,7 @@ describe("MD101 — Find Quieter / Cheaper reach Compass with the comparator it 
 
 describe("MD383 / MD400 — Update this gem, from the media, reaches the gem's own contribution endpoint", () => {
   const GEM = "66666666-6666-6666-6666-666666666666";
-  const gem = (o: Record<string, unknown> = {}) => ({ id: GEM, name: "Quiet cove", status: "active", sensitivity_level: "public", canonical_place_id: PLACE_1, submitted_by: AUTHOR_A, ...o });
+  const gem = (o: Record<string, unknown> = {}) => ({ id: GEM, name: "Quiet cove", status: "active", visibility: "public", sensitivity_level: "public", canonical_place_id: PLACE_1, submitted_by: AUTHOR_A, ...o });
 
   it("offered for a disclosable gem while hidden_gems_enabled, carrying the media id", async () => {
     const set = await actionsFor(baseData({ posts: [makePost()], hidden_gems: [gem()], feature_flags: [{ flag: "hidden_gems_enabled", enabled: true }] }));

@@ -28,7 +28,7 @@ import { readCanonicalPlaceVisibility } from "../places/placeGovernance.js";
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { searchKey, haversineKm } from '../canonicalLocations';
 import { nameSimilarity, isSamePlace, type PlaceLike } from '../places/placeResolve';
-import { escapeLikePattern, escapeOrValue } from '../postgrestFilter'; const safeOrIlikeValue = (v: string): string => escapeLikePattern(escapeOrValue(v)); // census-discovery §80 round 3: strip the .or() structure FIRST, then LIKE-escape — the shared helper's order strips the escapes it just added
+import { escapeLikePattern, escapeOrValue } from '../postgrestFilter'; import { gemPointFor, gemVisibleFilter, gemVisibleTo } from '../../services/hiddenGems/HiddenGemPrivacyGuard'; import { blockedAmong } from '../../services/memory/memoryReadPolicy'; const safeOrIlikeValue = (v: string): string => escapeLikePattern(escapeOrValue(v)); // census-discovery §80 round 3: strip the .or() structure FIRST, then LIKE-escape — the shared helper's order strips the escapes it just added
 
 // ── Canonical dedup entity (the shape both sides compare on) ───────────────────
 
@@ -177,7 +177,7 @@ interface GemRow {
   category: string | null;
   latitude: number | null;
   longitude: number | null;
-  status: string | null;
+  status: string | null; approx_latitude: number | null; approx_longitude: number | null; sensitivity_level: string | null; visibility: string | null; submitted_by: string | null;
 }
 
 /**
@@ -185,13 +185,13 @@ interface GemRow {
  * gems whose free-text city OR name loosely matches the input. Bounded + safe:
  * values are wildcard/structural-escaped for the `.or()` expression (the same
  * hazard postgrestFilter guards elsewhere). Fail-soft to [] (pre-launch empty is
- * normal). Deliberately does NOT read exact protected coordinates — it selects
- * only the coarse fields the dedup math needs.
+ * normal). Only gems the creator may see, and each compared at the point they may
+ * see (`gemRowToEntity`): the creator chooses the coordinates, so the exact one would answer "is it here?".
  */
 async function fetchGemCandidates(
   sc: SupabaseClient,
   input: DedupCandidateInput,
-  poolLimit: number,
+  poolLimit: number, viewerId: string | null,
 ): Promise<GemRow[] | null> {
   const preds: string[] = [];
   const nameVal = safeOrIlikeValue((input.name ?? '').trim());
@@ -203,7 +203,7 @@ async function fetchGemCandidates(
   try {
     const { data, error } = await sc
       .from('hidden_gems')
-      .select('id, name, city, country, category, latitude, longitude, status')
+      .select('id, name, city, country, category, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, submitted_by, status').or(gemVisibleFilter(viewerId))
       .or(preds.join(','))
       // "approved" is not a label of the `hidden_gem_status` enum (pending |
       // active | hidden | merged), so PostgREST rejected it 22P02 and this read
@@ -220,15 +220,15 @@ async function fetchGemCandidates(
   }
 }
 
-function gemRowToEntity(r: GemRow): DedupEntity {
-  return {
+function gemRowToEntity(r: GemRow, viewerId: string | null): DedupEntity {
+  const at = gemPointFor(r, viewerId); return {
     id: r.id,
     name: r.name ?? '',
     city: r.city,
     country: r.country,
     category: r.category,
-    lat: r.latitude ?? null,
-    lng: r.longitude ?? null,
+    lat: at?.lat ?? null,
+    lng: at?.lng ?? null,
   };
 }
 
@@ -242,7 +242,7 @@ function gemRowToEntity(r: GemRow): DedupEntity {
 export async function findDuplicateGems(
   sc: SupabaseClient,
   input: DedupCandidateInput,
-  opts: { max?: number; poolLimit?: number; selfId?: string } = {},
+  opts: { max?: number; poolLimit?: number; selfId?: string; viewerId?: string | null } = {},
 ): Promise<DuplicateMatch[]> {
   // D11 (swallowed-read inventory): the fail-soft ADAPTER. Its contract — []
   // and never throws — is depended on by callers and by an existing guard, so
@@ -358,17 +358,17 @@ const UNREADABLE_EVENTS: DuplicateScan = { ok: false, reason: 'candidate_pool_un
 export async function scanDuplicateGems(
   sc: SupabaseClient,
   input: DedupCandidateInput,
-  opts: { max?: number; poolLimit?: number; selfId?: string } = {},
+  opts: { max?: number; poolLimit?: number; selfId?: string; /** Who is creating; absent sees public gems only. */ viewerId?: string | null } = {},
 ): Promise<DuplicateScan> {
-  const max = opts.max ?? 3;
+  const max = opts.max ?? 3; const viewerId = opts.viewerId ?? null;
   if (!(input.name ?? '').trim() && !(input.city ?? '').trim()) return { ok: true, matches: [] };
 
-  const rows = await fetchGemCandidates(sc, input, opts.poolLimit ?? 50);
-  if (rows === null) return UNREADABLE_GEMS; // D11: not the same as an empty pool
+  const rows = (await fetchGemCandidates(sc, input, opts.poolLimit ?? 50, viewerId))?.filter((r) => gemVisibleTo(r, viewerId)) ?? null;
+  if (rows === null) return UNREADABLE_GEMS; const blocks = viewerId ? await blockedAmong(sc, viewerId, rows.map((r) => r.submitted_by ?? '').filter(Boolean)) : null; if (blocks && !blocks.ok) return UNREADABLE_GEMS; // D11: not the same as an empty pool, and nor is an unread block list
   const matches: DuplicateMatch[] = [];
   for (const r of rows) {
-    if (opts.selfId && r.id === opts.selfId) continue;
-    const entity = gemRowToEntity(r);
+    if ((opts.selfId && r.id === opts.selfId) || (blocks?.ok && r.submitted_by && blocks.blocked.has(r.submitted_by))) continue;
+    const entity = gemRowToEntity(r, viewerId);
     if (!entity.name) continue;
     const score = scoreGemDuplicate(input, entity);
     const m = toDuplicateMatch(input, entity, score);

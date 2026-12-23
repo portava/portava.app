@@ -226,7 +226,7 @@ function makeGem(overrides: Partial<any> = {}): any {
     submitted_by:      "other-user",
     visit_count:       3,
     save_count:        7,
-    sensitivity_level: "public",
+    visibility: "public", sensitivity_level: "public",
     created_at:        "2026-01-01T00:00:00Z",
     updated_at:        "2026-01-01T00:00:00Z",
     ...overrides,

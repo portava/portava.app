@@ -534,7 +534,7 @@ function wallWorld(opts: { posts: any[]; flags?: Record<string, boolean>; follow
   };
 }
 const gemAt = (placeId: string) => ({
-  id: `gem-${placeId}`, canonical_place_id: placeId, sensitivity_level: "public", verification_level: "community",
+  id: `gem-${placeId}`, canonical_place_id: placeId, visibility: "public", sensitivity_level: "public", verification_level: "community",
   status: "active", crowd_level: "quiet", save_count: 0, visit_count: 0, updated_at: minutesAgo(60),
   latitude: 16.1, longitude: 108.25, approx_latitude: 16.1, approx_longitude: 108.25, image_url: null,
 });

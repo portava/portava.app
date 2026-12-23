@@ -123,7 +123,7 @@ describe('Discovery current canonical moderation at public boundaries', () => {
 });
 
 describe('Hidden Gems and place activity respect linked-place holds', () => {
-  const gem = { id: id(10), canonical_place_id: id(1), sensitivity_level: 'public', latitude: 38.71, longitude: -9.13 };
+  const gem = { id: id(10), canonical_place_id: id(1), visibility: "public", sensitivity_level: 'public', latitude: 38.71, longitude: -9.13 };
   it('removes a linked gem from detail and saved/list responses, including its owner', async () => {
     const db = makeFakeClient({ places: [canonical(1, { moderation_status: 'withheld' })] });
     assert.equal(await applyGemPrivacy(gem, db as any, id(20)), null);
@@ -155,7 +155,7 @@ describe('Reviews/votes HTTP moderation admission and reads', () => {
       profiles: [{ id: id(20), account_status: 'active' }],
       places: [canonical(1, { moderation_status: 'withheld' })],
       discovery_places: [community(1)],
-      hidden_gems: [{ id: id(10), canonical_place_id: id(1) }],
+      hidden_gems: [{ id: id(10), canonical_place_id: id(1), visibility: 'public' }],
       reviews: [{ id: id(30), reviewer_id: id(20), entity_type: 'place', entity_id: id(1), state: 'published' }],
       place_votes: [{ user_id: id(20), entity_type: 'place', entity_id: id(1), vote: 'worth_it' },
         { user_id: id(21), entity_type: 'place', entity_id: id(1), vote: 'worth_it' }],
@@ -250,7 +250,7 @@ describe('Saved place collection previews use current catalog and moderation', (
   it('withdraws one linked place across Map, guide lists, Telegraph and Saved, then restores it', async () => {
     const gem = {
       id: id(10), name: 'Guide stop', submitted_by: id(20), status: 'active',
-      sensitivity_level: 'public', canonical_place_id: id(1), latitude: 38.71, longitude: -9.13,
+      visibility: "public", sensitivity_level: 'public', canonical_place_id: id(1), latitude: 38.71, longitude: -9.13,
     };
     const db = fixture({ hidden_gems: [gem] });
     const card = shareableFor(db as any, 'HIDDEN_GEM', gem.id)!;
@@ -278,7 +278,7 @@ describe('Saved place collection previews use current catalog and moderation', (
   });
   it('withholds linked Telegraph previews when moderation cannot be read', async () => {
     const db = fixture({ hidden_gems: [{
-      id: id(10), name: 'Guide stop', status: 'active', sensitivity_level: 'public', canonical_place_id: id(1),
+      id: id(10), name: 'Guide stop', status: 'active', visibility: "public", sensitivity_level: 'public', canonical_place_id: id(1),
     }] }, true);
     const card = shareableFor(db as any, 'HIDDEN_GEM', id(10))!;
     assert.equal((await card.getCurrentState(id(21))).reason, 'unknown');

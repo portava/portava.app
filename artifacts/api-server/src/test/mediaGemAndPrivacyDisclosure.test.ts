@@ -213,7 +213,7 @@ function gem(sensitivity: string, over: Record<string, any> = {}): any {
     id: GEM_1,
     name: "Quiet cove",
     status: "active",
-    sensitivity_level: sensitivity,
+    visibility: "public", sensitivity_level: sensitivity,
     canonical_place_id: PLACE_1,
     city: CITY,
     latitude: 16.0544,
@@ -259,7 +259,7 @@ describe("mayDiscloseGemIdentity — the gem NAME/ID gate (mirrors hidden_gems_p
   it("FAILS CLOSED on an absent / unrecognised sensitivity or status", () => {
     assert.equal(mayDiscloseGemIdentity({ id: GEM_1, status: "active" }, VIEWER), false, "undetermined sensitivity");
     assert.equal(mayDiscloseGemIdentity(gem("weird_new_level"), VIEWER), false, "unknown sensitivity");
-    assert.equal(mayDiscloseGemIdentity({ id: GEM_1, sensitivity_level: "public" }, VIEWER), false, "undetermined status");
+    assert.equal(mayDiscloseGemIdentity({ id: GEM_1, visibility: "public", sensitivity_level: "public" }, VIEWER), false, "undetermined status");
     assert.equal(mayDiscloseGemIdentity(null, VIEWER), false, "no gem row");
   });
 

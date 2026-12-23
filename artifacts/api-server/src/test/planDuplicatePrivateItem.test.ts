@@ -94,7 +94,7 @@ function seed(d: Door, ex: Existing): Record<string, Rows> {
     }],
     trip_private_anchor_shares: ex.shared ? [{ plan_item_id: EXISTING, trip_id: TRIP, owner_id: ex.creator, member_id: ANA, created_at: iso(-1) }] : [],
     events: [{ id: EVENT, host_id: BEN, state: "published", visibility: "public", title: "Fado night", starts_at: iso(6), ends_at: iso(8) }],
-    hidden_gems: [{ id: GEM, status: "active", title: "Gem", submitted_by: BEN, created_at: iso(-72) }],
+    hidden_gems: [{ id: GEM, status: "active", visibility: "public", title: "Gem", submitted_by: BEN, created_at: iso(-72) }],
     places: [{ id: PLACE, name: "Cafe", primary_category: "dining", city: "Lisbon", status: "active", latitude: 38.7, longitude: -9.1 }],
     discovery_places: [{ id: PLACE, name: "Cafe", category: "dining", city: "Lisbon", status: "active" }],
     meetups: [{ id: MEETUP, creator_id: ANA, title: "Meetup", starts_at: iso(4), trip_id: null }],

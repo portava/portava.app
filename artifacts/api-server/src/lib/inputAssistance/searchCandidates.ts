@@ -45,7 +45,7 @@ import {
   normalizeLocationName,
   type CanonicalRow,
 } from "../canonicalLocations";
-import type { SensitivityLevel } from "../../services/hiddenGems/HiddenGemPrivacyGuard.js";
+import { gemVisibleFilter, gemVisibleTo, type SensitivityLevel } from "../../services/hiddenGems/HiddenGemPrivacyGuard.js";
 import { nameVisibilitySet } from "../publicIdentity";
 import { buildListIdentityProjections } from "../../services/passport/PassportConsumerProjections.js";
 // The canonical author-side block rule for a `discovery_places` row. Shared with
@@ -1548,7 +1548,7 @@ async function searchHiddenGems(
       .from("hidden_gems")
       // sensitivity_level + approx_* feed gemSearchPosition. The EXACT pair
       // (latitude/longitude) is deliberately absent — see the §24 note above.
-      .select("id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude")
+      .select("id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude").or(gemVisibleFilter(userId)) // "Only me" / "My circle": the owner's own search only
       .or(`name.ilike.${pat},city.ilike.${pat}`)
       // `hidden_gem_status` is an ENUM: pending | active | hidden | merged.
       // "approved" is not one of its labels, and Postgres rejects an unknown
@@ -1569,7 +1569,7 @@ async function searchHiddenGems(
     if (!data) return [];
 
     const rows = (data as any[]).filter(
-      (g: any) => !blockedSet.has(g.submitted_by as string) && !ageRestrictedSet.has(g.submitted_by as string),
+      (g: any) => gemVisibleTo(g, userId) && !blockedSet.has(g.submitted_by as string) && !ageRestrictedSet.has(g.submitted_by as string),
     );
     if (rows.length === 0) return [];
 

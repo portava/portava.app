@@ -326,7 +326,7 @@ function gemRow(over: Record<string, any> = {}) {
     submitted_by: ALICE,
     category: "nature",
     status: "active",
-    sensitivity_level: "public",
+    visibility: "public", sensitivity_level: "public",
     latitude: GEM_EXACT_LAT,
     longitude: GEM_EXACT_LNG,
     approx_latitude: GEM_APPROX_LAT,
@@ -653,7 +653,7 @@ describe("discovery search — §24 hidden gem coordinate floor", () => {
     for (const level of levels) {
       const raw = {
         id: GEM_ID,
-        sensitivity_level: level,
+        visibility: "public", sensitivity_level: level,
         latitude: GEM_EXACT_LAT,
         longitude: GEM_EXACT_LNG,
         approx_latitude: GEM_APPROX_LAT,

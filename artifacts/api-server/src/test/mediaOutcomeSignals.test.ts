@@ -321,7 +321,7 @@ describe("wiring — the route plan routes and the invite route produce their si
     const sc = makeSc({
       feature_flags: [ANALYTICS_ON, { flag: "hidden_gems_enabled", enabled: true }],
       profiles: [{ id: VIEWER, account_status: "active" }],
-      hidden_gems: [{ id: GEM, status: "active", submitted_by: OTHER, canonical_place_id: PLACE }],
+      hidden_gems: [{ id: GEM, status: "active", visibility: "public", submitted_by: OTHER, canonical_place_id: PLACE }],
       hidden_gem_contributions: [],
       posts: [{ id: MEDIA, canonical_place_id: PLACE, status: "active" }],
     });

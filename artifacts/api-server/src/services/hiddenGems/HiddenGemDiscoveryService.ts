@@ -13,12 +13,18 @@
  * fragile overcrowded gem is now demoted rather than boosted by its saves.
  *
  * Proximity: haversine distance used to sort/filter by lat/lng radius.
- * Only public + approximate gems expose coordinates for proximity ranking.
- * Protected gems are never distance-ranked (no coords).
+ * Box, radius, distance and score all use the point THIS viewer may see
+ * (HiddenGemPrivacyGuard.gemPointFor). Protected gems have none for anybody but
+ * their owner, so they are never in a nearby result; they stay in the lists that
+ * do not ask for a place.
  */
 import { countryPatterns } from "../../lib/destinationScope.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { scoreGemForRanking } from "../../lib/hiddenGemState.js";
+import { logger as rootLogger } from "../../lib/logger.js";
+import { gemPointFor, gemVisibleTo, notBlockedGemFilter, onlyVisibleGems } from "./HiddenGemPrivacyGuard.js";
+
+const logger = rootLogger.child({ service: "HiddenGemDiscoveryService" });
 
 /**
  * Lat/lng bounding box for a radius around a point (mirrors lib/mapTravelers).
@@ -39,20 +45,40 @@ function radiusBoundingBox(lat: number, lng: number, radiusKm: number): {
   };
 }
 
+/** One bounding box as a PostgREST condition on a pair of columns. */
+function inBox(b: ReturnType<typeof radiusBoundingBox>, lat: string, lng: string): string {
+  return `${lat}.gte.${b.minLat},${lat}.lte.${b.maxLat},${lng}.gte.${b.minLng},${lng}.lte.${b.maxLng}`;
+}
+
+/** Newest saves looked at when a nearby list may use the exact point of a reveal_after_save gem. */
+const MAX_REVEALED_SAVES = 100;
+const SAFE_ID = /^[A-Za-z0-9_-]+$/;
+
 /**
- * Compute a single gem's discovery score (higher = better rank).
- * Delegates to the pure, popularity-free `scoreGemForRanking`.
+ * The gems this viewer has saved, which is what reveals a reveal_after_save gem.
+ * An unreadable list reveals nothing: those gems are then placed by their
+ * approximate point, as `resolveGemCoords` does with the same failure.
  */
-function scoreGem(
-  gem: any,
-  vibeTags: string[],
-  userLat?: number,
-  userLng?: number,
-): { score: number; distanceKm: number | null } {
-  return scoreGemForRanking(gem, { vibeTags, userLat, userLng });
+async function savedGemIdsOf(db: SupabaseClient, viewerId: string | null | undefined): Promise<Set<string>> {
+  if (!viewerId) return new Set();
+  const { data, error } = await db
+    .from("hidden_gem_saves")
+    .select("gem_id")
+    .eq("user_id", viewerId)
+    .order("saved_at", { ascending: false })
+    .limit(MAX_REVEALED_SAVES);
+  if (error) {
+    logger.warn({ err: error, code: "gem_saves_unreadable" }, "nearby gems: saves unreadable — reveal_after_save gems use their approximate point");
+    return new Set();
+  }
+  return new Set(((data ?? []) as Array<{ gem_id: string }>).map((r) => String(r.gem_id)).filter((id) => SAFE_ID.test(id)));
 }
 
 export interface DiscoverGemsOptions {
+  /** Who is asking. Absent or null: a signed-out reader, who sees public gems only. */
+  viewerId?: string | null;
+  /** The viewer's block list, both directions (lib/blocks.fetchBlockedSet). The caller refuses when it cannot be read. */
+  blockedIds?: ReadonlySet<string>;
   city?: string;
   /** ISO2, opt-in destination scope: matched on the free-text country column. */
   countryCode?: string;
@@ -78,7 +104,8 @@ export interface RankedGem {
 /**
  * Discover and rank active gems.
  * Proximity filtering applied when userLat/userLng + radiusKm provided.
- * Always excludes hidden/merged/pending gems.
+ * Always excludes hidden/merged/pending gems, gems whose visibility is not
+ * public (unless they are the viewer's own) and gems of blocked people.
  */
 export async function discoverGems(
   db: SupabaseClient,
@@ -88,13 +115,14 @@ export async function discoverGems(
   // active table and radius-filter in JS. Without this, a global /nearby query
   // fetched up to 300 status-only rows in unspecified order — which could BOTH
   // miss nearby gems (past the unordered cap) and over-fetch far ones. The box
-  // is matched against the gem's effective position — exact coords, or approx
-  // coords when exact is absent — so it never drops a gem the haversine pass
-  // would have kept. Gems with no coordinates at all (protected) fall outside
-  // both boxes and are excluded from proximity results, matching
-  // findNearbyGems' documented contract.
+  // is matched against the point the viewer may see, never against a stored
+  // exact point they may not: whether a gem falls inside a box the caller chose
+  // is that point in another form. So each arm names the sensitivity level it is
+  // for, and a gem the viewer may not place matches no arm. The row limit below
+  // then counts only rows matched on what the viewer may see.
   const proximityBounded =
     opts.userLat != null && opts.userLng != null && opts.radiusKm != null;
+  const savedGemIds = opts.userLat != null && opts.userLng != null ? await savedGemIdsOf(db, opts.viewerId) : undefined;
 
   // `crowd_level` drives the §16.2 overcrowding demotion in
   // lib/hiddenGemState.rankGem and the gem-state derivation in
@@ -112,7 +140,7 @@ export async function discoverGems(
       description, latitude, longitude, approx_latitude, approx_longitude,
       vibe_tags, price_range, safety_notes, best_time_to_go, local_etiquette,
       layover_safe, minimum_layover_minutes,
-      sensitivity_level, verification_level, status,
+      sensitivity_level, visibility, verification_level, status,
       crowd_level,
       submitted_by, guide_verified_by,
       save_count, visit_count, report_count,
@@ -120,13 +148,28 @@ export async function discoverGems(
       created_at, updated_at
     `)
     .eq("status", "active");
+  q = onlyVisibleGems(q, opts.viewerId);
+  const notBlocked = notBlockedGemFilter(opts.blockedIds);
+  if (notBlocked) q = q.or(notBlocked);
 
   if (proximityBounded) {
     const b = radiusBoundingBox(opts.userLat!, opts.userLng!, opts.radiusKm!);
-    q = q.or(
-      `and(latitude.gte.${b.minLat},latitude.lte.${b.maxLat},longitude.gte.${b.minLng},longitude.lte.${b.maxLng}),` +
-      `and(approx_latitude.gte.${b.minLat},approx_latitude.lte.${b.maxLat},approx_longitude.gte.${b.minLng},approx_longitude.lte.${b.maxLng})`,
-    );
+    const exact = inBox(b, "latitude", "longitude");
+    const approx = inBox(b, "approx_latitude", "approx_longitude");
+    // The arms of gemPointFor, in the same order.
+    const arms = [
+      `and(sensitivity_level.eq.public,${exact})`,
+      `and(sensitivity_level.eq.public,latitude.is.null,${approx})`,
+      `and(sensitivity_level.in.(approximate,reveal_after_save,reveal_after_acceptance),${approx})`,
+    ];
+    if (opts.viewerId && SAFE_ID.test(opts.viewerId)) {
+      arms.push(`and(submitted_by.eq.${opts.viewerId},${exact})`);
+      arms.push(`and(submitted_by.eq.${opts.viewerId},latitude.is.null,${approx})`);
+    }
+    if (savedGemIds?.size) {
+      arms.push(`and(sensitivity_level.eq.reveal_after_save,id.in.(${[...savedGemIds].join(",")}),${exact})`);
+    }
+    q = q.or(arms.join(","));
   }
 
   q = q.limit(Math.min((opts.limit ?? 60) * 3, 300)); // over-fetch for client-side ranking
@@ -143,17 +186,23 @@ export async function discoverGems(
   const { data, error } = await q;
   if (error) throw error;
 
-  const gems = data ?? [];
+  // The query narrowed; this refuses. A filter in a query string is lost
+  // silently by a later edit, and the block list is not always in the query.
+  const gems = (data ?? []).filter(
+    (gem) => gemVisibleTo(gem, opts.viewerId) && !(gem.submitted_by && opts.blockedIds?.has(gem.submitted_by)),
+  );
   const vibeTags = opts.vibeTags ?? [];
 
   // Score + optional proximity filter
   let ranked: RankedGem[] = gems.map((gem) => {
-    const { score, distanceKm } = scoreGem(gem, vibeTags, opts.userLat, opts.userLng);
+    const point = gemPointFor(gem, opts.viewerId, savedGemIds);
+    const { score, distanceKm } = scoreGemForRanking(gem, { vibeTags, userLat: opts.userLat, userLng: opts.userLng, point });
     return { gem, score, distanceKm };
   });
 
-  if (opts.userLat != null && opts.userLng != null && opts.radiusKm != null) {
-    ranked = ranked.filter((r) => r.distanceKm == null || r.distanceKm <= opts.radiusKm!);
+  if (proximityBounded) {
+    // No distance means no point this viewer may see: not a nearby result.
+    ranked = ranked.filter((r) => r.distanceKm != null && r.distanceKm <= opts.radiusKm!);
   }
 
   // Sort descending by score
@@ -165,15 +214,16 @@ export async function discoverGems(
 
 /**
  * Find gems near a lat/lng point within radiusKm.
- * Only gems with coords (exact or approx) are returned.
- * Protected gems (no coords ever) are excluded from proximity results.
+ * Only gems with a point this viewer may see are returned: a protected gem is
+ * near nobody but its owner, and a gem without an approximate point is near
+ * nobody who may see only that one.
  */
 export async function findNearbyGems(
   db: SupabaseClient,
   lat: number,
   lng: number,
   radiusKm: number,
-  opts: Pick<DiscoverGemsOptions, "city" | "category" | "limit"> = {},
+  opts: Pick<DiscoverGemsOptions, "city" | "category" | "limit" | "viewerId" | "blockedIds"> = {},
 ): Promise<RankedGem[]> {
   return discoverGems(db, {
     ...opts,
@@ -195,11 +245,12 @@ export async function getPersonalisedRecommendations(
   limit = 20,
 ): Promise<RankedGem[]> {
   // Collect user's vibe-tag preferences from saved/visited gems
-  const { data: savedRows } = await db
+  const { data: savedRows, error: savedErr } = await db
     .from("hidden_gem_saves")
     .select("gem_id, hidden_gems(vibe_tags)")
     .eq("user_id", userId)
     .limit(30);
+  if (savedErr) logger.warn({ err: savedErr, userId }, "getPersonalisedRecommendations: saves unreadable — ranking without vibe tags");
 
   const preferredTags = new Set<string>();
   for (const r of savedRows ?? []) {
@@ -208,6 +259,7 @@ export async function getPersonalisedRecommendations(
   }
 
   return discoverGems(db, {
+    viewerId: userId,
     city,
     vibeTags: Array.from(preferredTags),
     limit,

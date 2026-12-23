@@ -545,7 +545,7 @@ const loadPlace: Loader = async (client, id) => withPlaceLiveIntelligence(client
 const loadHiddenGem: Loader = async (client, id) => {
   const { data, error } = await client
     .from("hidden_gems")
-    .select("id, name, city, neighborhood, category, status, sensitivity_level, merged_into, canonical_place_id, updated_at")
+    .select("id, name, city, neighborhood, category, status, sensitivity_level, visibility, merged_into, canonical_place_id, updated_at")
     .eq("id", id)
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
@@ -576,7 +576,7 @@ const loadHiddenGem: Loader = async (client, id) => {
   // earned a reveal_after_save gem or may ever see a protected one. So the
   // bypass is kept out of this surface on purpose.
   if (!mayDiscloseGemIdentity(
-        { status: r.status as string, sensitivity_level: r.sensitivity_level as any, submitted_by: null },
+        { status: r.status as string, sensitivity_level: r.sensitivity_level as any, visibility: r.visibility as any, submitted_by: null },
         null)) {
     return { state: UNAVAILABLE("unauthorized"), projection: null };
   }

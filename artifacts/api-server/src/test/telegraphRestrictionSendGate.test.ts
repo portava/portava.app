@@ -157,7 +157,7 @@ function seed(over: Partial<Record<string, any[]>> = {}): Record<string, any[]> 
     rent_buddy_bookings: [{ id: BOOKING, telegraph_thread_id: DM_BOOKING, status: "confirmed" }],
     hidden_gems: [{
       id: GEM, name: "Rooftop", city: "Hue", neighborhood: "Old town", category: "bar", status: "active",
-      sensitivity_level: "public", merged_into: null, updated_at: "2026-05-02T00:00:00.000Z",
+      visibility: "public", sensitivity_level: "public", merged_into: null, updated_at: "2026-05-02T00:00:00.000Z",
     }],
     ...over,
   };

@@ -57,7 +57,7 @@ import {
 import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js"; import { openGemSubmission, replayGemSubmission } from "../services/hiddenGems/gemSubmissionReplay.js";
 import {
   applyGemPrivacy,
-  applyGemPrivacyBatch,
+  applyGemPrivacyBatch, gemVisibleTo, gemVisibleFilter, onlyVisibleGems, mayDiscloseGemIdentity,
 } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 import {
   recordGpsCheckin,
@@ -90,7 +90,7 @@ import {
 import { visibleGemDistanceKm } from "../lib/mapSearch.js"; import { GEM_CONTRIBUTION_TYPES } from "../lib/hiddenGemState.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { logDiscoveryServe, DiscoveryServePoint } from "../lib/discoveryServeLog.js";  import { stampServedRecommendations, exposureForResponse, serveClockOf } from "../lib/discoveryRecommendationRecord.js";  // census-discovery §48 — serve point 11's response carries the ids its serve-log rows do
 
-import { isAdmin, RoleUnreadableError } from "../lib/requireAdmin.js";  import { layoverGemWindow, gemsUnderLayoverMode, certifiedWindowKeys, LAYOVER_WINDOW_UNREADABLE_MESSAGE } from "../lib/discoveryLayoverGems.js";  // census-discovery §56 (A13/A14): the layover window is the certified snapshot's
+import { fetchBlockedSet } from "../lib/blocks.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js"; import { isAdmin, RoleUnreadableError } from "../lib/requireAdmin.js";  import { layoverGemWindow, gemsUnderLayoverMode, certifiedWindowKeys, LAYOVER_WINDOW_UNREADABLE_MESSAGE } from "../lib/discoveryLayoverGems.js";  // census-discovery §56 (A13/A14): the layover window is the certified snapshot's
 
 const router = Router();
 
@@ -484,16 +484,16 @@ router.get("/hidden-gems", async (req, res) => {
         .eq("trip_id", callerTripId)
         .eq("source_type", "hidden_gem"); if (planItemsErr) return sendError(res, "degraded_unavailable", "We could not read this trip's plan right now. Please try again shortly."); const planAccess = await planItemAccessFor(sc, callerTripId, user.id);
       const gemIdsForTrip = [...new Set(((planItems as any[]) ?? []).filter((p: any) => canSeePlanItemLocation(planAccess, p)).map((p: any) => p.source_id as string))];
-      const { data: tripGems } = gemIdsForTrip.length
+      const blocked = await callerBlocks(sc, user.id); if (!blocked) return sendError(res, "degraded_unavailable", BLOCKS_UNREADABLE); const { data: tripGems, error: tripGemsErr } = gemIdsForTrip.length
         ? await sc
             .from("hidden_gems")
             .select("*")
             .in("id", gemIdsForTrip)
-            .eq("status", "active")
+            .eq("status", "active").or(gemVisibleFilter(user.id))
             .order("created_at", { ascending: false })
             .limit(opts.limit)
-        : { data: [] as any[] };
-      const safe = await applyGemPrivacyBatch(tripGems ?? [], sc, user.id, callerTripId);
+        : { data: [] as any[], error: null }; if (tripGemsErr) return sendError(res, "db_error", tripGemsErr.message);
+      const safe = await applyGemPrivacyBatch(withoutBlocked(tripGems, blocked), sc, user.id, callerTripId);
       const gemIds = (safe as any[]).map((g: any) => g.id as string);
       const agg = await batchFetchGemAggregates(sc, gemIds);
       const enriched = (safe as any[]).map((g: any) => {
@@ -509,14 +509,14 @@ router.get("/hidden-gems", async (req, res) => {
   // submittedBy: return gems submitted by a specific user (public guide profile queries)
   if (opts.submittedBy) {
     try {
-      const { data: userGems } = await sc
+      const blocked = await callerBlocks(sc, callerId); if (!blocked) return sendError(res, "degraded_unavailable", BLOCKS_UNREADABLE); const { data: userGems, error: userGemsErr } = await onlyVisibleGems(sc
         .from("hidden_gems")
         .select("*")
         .eq("submitted_by", opts.submittedBy)
-        .eq("status", "active")
+        .eq("status", "active"), callerId)
         .order("created_at", { ascending: false })
-        .limit(opts.limit);
-      const safe = await applyGemPrivacyBatch(userGems ?? [], sc, callerId, callerTripId);
+        .limit(opts.limit); if (userGemsErr) return sendError(res, "db_error", userGemsErr.message);
+      const safe = await applyGemPrivacyBatch(withoutBlocked(userGems, blocked), sc, callerId, callerTripId);
       const gemIds2 = (safe as any[]).map((g: any) => g.id as string);
       const agg2 = await batchFetchGemAggregates(sc, gemIds2);
       const enriched2 = (safe as any[]).map((g: any) => {
@@ -532,7 +532,7 @@ router.get("/hidden-gems", async (req, res) => {
   try {
     // Use weighted discovery ranking (verif weight + saves + visits + vibe-tag match)
     const { discoverGems } = await import("../services/hiddenGems/HiddenGemDiscoveryService.js");
-    const ranked = await discoverGems(sc, {
+    const blocked = await callerBlocks(sc, callerId); if (!blocked) { sendError(res, "degraded_unavailable", BLOCKS_UNREADABLE); return; } const ranked = await discoverGems(sc, { viewerId: callerId, blockedIds: blocked,
       city: opts.city,
       countryCode: opts.countryCode,
       neighborhood: opts.neighborhood,
@@ -600,7 +600,7 @@ router.get("/hidden-gems/saved", async (req, res) => {
   }
 
   try {
-    const gems = await listSavedGems(sc, user.id);
+    const blocked = await callerBlocks(sc, user.id); if (!blocked) { sendError(res, "degraded_unavailable", BLOCKS_UNREADABLE); return; } const gems = withoutBlocked(await listSavedGems(sc, user.id), blocked);
     const safe = await applyGemPrivacyBatch(gems, sc, user.id);
     const gemIds = (safe as any[]).map((g: any) => g.id as string);
     const agg = await batchFetchGemAggregates(sc, gemIds);
@@ -640,7 +640,7 @@ router.get("/hidden-gems/layover-safe", async (req, res) => {
   const city = req.query.city as string | undefined;
   try {
     // A certified window with no usable minutes admits nothing — never "no filter", and never a 400 about the client.
-    const gems = availableMinutes < 1 ? [] : await listGems(sc, { city, layoverSafe: true, minLayoverMinutes: availableMinutes });
+    const blocked = await callerBlocks(sc, callerId); if (!blocked) { sendError(res, "degraded_unavailable", BLOCKS_UNREADABLE); return; } const gems = availableMinutes < 1 ? [] : await listGems(sc, { viewerId: callerId, blockedIds: blocked, city, layoverSafe: true, minLayoverMinutes: availableMinutes });
     const safe = await applyGemPrivacyBatch(gems, sc, callerId);
     const gated = await gemsUnderLayoverMode(sc, callerId, window, safe, "GET /hidden-gems/layover-safe"); if (!gated.ok) { sendError(res, "degraded_unavailable", gated.message); return; }
     res.json({ gems: gated.gems, total: gated.gems.length, availableMinutes, ...certifiedWindowKeys(window, gated.summary) });
@@ -684,7 +684,7 @@ router.get("/hidden-gems/trip-city/:tripId", async (req, res) => {
   }
 
   try {
-    const gems = await listGems(sc, { city, limit: 30 });
+    const blocked = await callerBlocks(sc, user.id); if (!blocked) { sendError(res, "degraded_unavailable", BLOCKS_UNREADABLE); return; } const gems = await listGems(sc, { viewerId: user.id, blockedIds: blocked, city, limit: 30 });
     const safe = await applyGemPrivacyBatch(gems, sc, user.id, tripId);
     const gemIds = (safe as any[]).map((g: any) => g.id as string);
     const agg = await batchFetchGemAggregates(sc, gemIds);
@@ -728,7 +728,7 @@ router.get("/hidden-gems/nearby", async (req, res) => {
   }
 
   try {
-    const ranked = await findNearbyGems(sc, parsed.data.lat, parsed.data.lng, parsed.data.radiusKm, {
+    const blocked = await callerBlocks(sc, user.id); if (!blocked) { sendError(res, "degraded_unavailable", BLOCKS_UNREADABLE); return; } const ranked = await findNearbyGems(sc, parsed.data.lat, parsed.data.lng, parsed.data.radiusKm, { viewerId: user.id, blockedIds: blocked, // read before ranking: a blocked person's gem is neither ranked, served nor logged
       category: parsed.data.category,
       limit: parsed.data.limit,
     });
@@ -781,8 +781,8 @@ router.get("/hidden-gems/:id", async (req, res) => {
   try {
     const gem = await getGem(sc, req.params.id);
     if (!gem) { sendError(res, "not_found", "Gem not found"); return; }
-    // Non-active gems (pending / hidden / merged) are only visible to owner or admin
-    if ((gem as any).status !== "active" && (gem as any).submitted_by !== callerId) {
+    let adminView = false; // Non-active gems (pending / hidden / merged) and gems that are not public ("Only me", "My circle") are only visible to owner or admin
+    if (((gem as any).status !== "active" || !gemVisibleTo(gem as any, callerId)) && (gem as any).submitted_by !== callerId) {
       // Renamed from `isAdmin` when the shared predicate arrived: a local
       // `const isAdmin` would shadow the import inside this block and make
       // its own initialiser a TDZ ReferenceError.
@@ -790,10 +790,10 @@ router.get("/hidden-gems/:id", async (req, res) => {
       // 404, not 403 — this branch is reached while composing a response for
       // a caller who may not know the gem exists, and saying "forbidden"
       // would confirm that it does.
-      if (!callerIsAdmin) { sendError(res, "not_found", "Gem not found"); return; }
+      if (!callerIsAdmin) { sendError(res, "not_found", "Gem not found"); return; } adminView = true;
     }
-
-    const safe = await applyGemPrivacy(gem, sc, callerId, callerTripId);
+    if (!adminView && await refuseHiddenGem(res, sc, gem, callerId)) return;
+    const safe = await applyGemPrivacy(gem, sc, callerId, callerTripId, { adminView });
     if (!safe) { sendError(res, "not_found", "Gem not found"); return; }
 
     // Derive the §16 semantic state + numeric confidence at read time from the
@@ -858,7 +858,7 @@ router.patch("/hidden-gems/:id", async (req, res) => {
 
     // Fetch gem to check ownership
     const existing = await getGem(sc, req.params.id);
-    if (!existing) { sendError(res, "not_found", "Gem not found"); return; }
+    if (!existing) { sendError(res, "not_found", "Gem not found"); return; } if (await refuseHiddenGem(res, sc, existing, user.id)) return;
     const isOwner = (existing as any).submitted_by === user.id;
 
     let updated: any;
@@ -913,7 +913,7 @@ router.post("/hidden-gems/:id/save", async (req, res) => {
   }
 
   try {
-    const result = await saveGem(sc, req.params.id, user.id);
+    const gem = await getGem(sc, req.params.id); if (!gem) { sendError(res, "not_found", "Gem not found"); return; } if (await refuseHiddenGem(res, sc, gem, user.id)) return; const result = await saveGem(sc, req.params.id, user.id); // a save reveals a reveal_after_save place, so it takes the detail screen's rule
     // `saveCountIncremented` is reported, not inferred. The save row is durable
     // either way (that is what `ok`/`alreadySaved` claim); the counter is a
     // separate fact, and a false here means hidden_gems.save_count is now
@@ -976,7 +976,7 @@ router.post("/hidden-gems/:id/verify-visit", async (req, res) => {
   const { latitude, longitude, tripId } = parsed.data;
 
   try {
-    const result = await recordGpsCheckin(sc, req.params.id, user.id, latitude, longitude);
+    const result = await recordGpsCheckin(sc, req.params.id, user.id, latitude, longitude, tripId);
 
     if (result.error === "gem_not_found") { sendError(res, "not_found", "Gem not found"); return; }
     if (result.error === "gem_not_active") { sendError(res, "invalid_payload", "Gem is not active"); return; } if (result.ok && !result.isSuspicious) recordGemArrivalIfAttributable(sc, { userId: user.id, gemId: req.params.id });
@@ -1058,7 +1058,7 @@ router.post("/hidden-gems/:id/verify-visit", async (req, res) => {
           if (!(pulseFlag as any)?.enabled) return;
 
           const gem = await getGem(sc, req.params.id);
-          if (!gem) return;
+          if (!gem || !mayDiscloseGemIdentity(gem as any, null)) return; // the post is public, so it names only a gem everybody may be told about: no owner exception
 
           // Insert a Pulse post tagged to the gem's city — no exact coords.
           //
@@ -1224,8 +1224,8 @@ router.post("/hidden-gems/:id/share-telegraph", async (req, res) => {
     // Enforce active-only for non-owners sharing gems
     if ((gem as any).status !== "active" && (gem as any).submitted_by !== user.id) {
       sendError(res, "not_found", "Gem not found"); return;
-    }
-
+    } if (await refuseHiddenGem(res, sc, gem, user.id)) return;
+    if (!gemVisibleTo(gem as any, null)) { sendError(res, "forbidden", "Only a public gem can be shared to a chat."); return; } // the card is read by the others in the chat, so the owner exception does not apply (services/telegraph/shareables.ts)
     // Run through the privacy guard — single choke-point for all coord/neighborhood disclosure
     const safe = await applyGemPrivacy(gem, sc, user.id);
     if (!safe) { sendError(res, "not_found", "Gem not found"); return; }
@@ -1297,7 +1297,7 @@ router.post("/hidden-gems/:id/plan", async (req, res) => {
 
   try {
     const gem = await getGem(sc, req.params.id);
-    if (!gem) { sendError(res, "not_found", "Gem not found"); return; }
+    if (!gem) { sendError(res, "not_found", "Gem not found"); return; } if (await refuseHiddenGem(res, sc, gem, user.id)) return;
 
     // Duplicate guard, mirroring routes/plan.ts. trip_plan_items_source_uniq
     // (trip_id, source_type, source_id) means a second tap raises 23505, which
@@ -1726,3 +1726,33 @@ router.post("/admin/local-guides/:userId/status", async (req, res) => {
 });
 
 export default router;
+
+// ── Who may see a gem: visibility and blocks, for every door above ────────────
+// The rule itself is HiddenGemPrivacyGuard.gemVisibleTo; blocks are both ways.
+// Declared down here because docs/architecture cites lines of this file.
+
+const BLOCKS_UNREADABLE = "We could not check your block list right now. Please try again shortly.";
+
+/** Everybody this caller blocked or was blocked by. Null: could not be read. Nobody, when signed out. */
+async function callerBlocks(sc: any, callerId: string | null): Promise<Set<string> | null> {
+  return callerId ? fetchBlockedSet(sc, callerId) : new Set<string>();
+}
+
+function withoutBlocked(gems: any[] | null | undefined, blocked: ReadonlySet<string>): any[] {
+  return (gems ?? []).filter((gem) => !gem.submitted_by || !blocked.has(gem.submitted_by));
+}
+
+/**
+ * Answer for one gem this caller may not see. True: the answer has been sent.
+ * 404 and not 403, so the answer does not confirm that the gem exists.
+ */
+async function refuseHiddenGem(res: any, sc: any, gem: any, callerId: string | null): Promise<boolean> {
+  if (!gemVisibleTo(gem, callerId)) { sendError(res, "not_found", "Gem not found"); return true; }
+  const owner: string | null = gem.submitted_by ?? null;
+  if (!callerId || !owner || owner === callerId) return false;
+  const pair = await readPairExclusion(sc, callerId, owner);
+  if (!pair.ok) { sendError(res, "degraded_unavailable", BLOCKS_UNREADABLE); return true; }
+  if (!isExcluded(pair, owner)) return false;
+  sendError(res, "not_found", "Gem not found");
+  return true;
+}

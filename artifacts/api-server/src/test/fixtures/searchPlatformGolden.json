@@ -1044,7 +1044,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "profiles",
@@ -1059,6 +1059,10 @@
         {
           "table": "blocks",
           "expr": "blocker_id.eq.aa000000-0000-4000-a000-000000000001,blocked_id.eq.aa000000-0000-4000-a000-000000000001"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -2911,7 +2915,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "hashtags",
@@ -3082,6 +3086,10 @@
         {
           "table": "discovery_places",
           "expr": "name.ilike.%zork%,city.ilike.%zork%,blurb.ilike.%zork%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -3365,7 +3373,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "hashtags",
@@ -3532,6 +3540,10 @@
         {
           "table": "discovery_places",
           "expr": "name.ilike.%zork%,city.ilike.%zork%,blurb.ilike.%zork%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -3723,7 +3735,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "hashtags",
@@ -3854,6 +3866,10 @@
         {
           "table": "discovery_places",
           "expr": "name.ilike.%zork\\_alice%,city.ilike.%zork\\_alice%,blurb.ilike.%zork\\_alice%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -4515,7 +4531,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "hashtags",
@@ -4666,6 +4682,10 @@
         {
           "table": "discovery_places",
           "expr": "name.ilike.%zork%,city.ilike.%zork%,blurb.ilike.%zork%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -5331,7 +5351,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "hashtags",
@@ -5502,6 +5522,10 @@
         {
           "table": "discovery_places",
           "expr": "name.ilike.%zork%,city.ilike.%zork%,blurb.ilike.%zork%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -6223,7 +6247,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "hashtags",
@@ -6394,6 +6418,10 @@
         {
           "table": "discovery_places",
           "expr": "name.ilike.%zork%,city.ilike.%zork%,blurb.ilike.%zork%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -7076,7 +7104,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "hashtags",
@@ -7247,6 +7275,10 @@
         {
           "table": "discovery_places",
           "expr": "name.ilike.%zork%,city.ilike.%zork%,blurb.ilike.%zork%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -8018,7 +8050,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "events",
@@ -8185,6 +8217,10 @@
         {
           "table": "profiles",
           "expr": "name.ilike.%zork%,handle.ilike.%zork%,username.ilike.%zork%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -8823,7 +8859,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "events",
@@ -8914,6 +8950,10 @@
         {
           "table": "profiles",
           "expr": "name.ilike.%lis%,handle.ilike.%lis%,username.ilike.%lis%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -9599,7 +9639,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "events",
@@ -9762,6 +9802,10 @@
         {
           "table": "profiles",
           "expr": "name.ilike.%zork%,handle.ilike.%zork%,username.ilike.%zork%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -10430,7 +10474,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "events",
@@ -10593,6 +10637,10 @@
         {
           "table": "profiles",
           "expr": "name.ilike.%zork%,handle.ilike.%zork%,username.ilike.%zork%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",
@@ -10964,7 +11012,7 @@
         },
         {
           "table": "hidden_gems",
-          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude"
+          "cols": "id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude"
         },
         {
           "table": "profiles",
@@ -11127,6 +11175,10 @@
         {
           "table": "discovery_places",
           "expr": "name.ilike.%zork%,city.ilike.%zork%,blurb.ilike.%zork%"
+        },
+        {
+          "table": "hidden_gems",
+          "expr": "visibility.eq.public,submitted_by.eq.aa000000-0000-4000-a000-000000000001"
         },
         {
           "table": "hidden_gems",

@@ -31,7 +31,7 @@
  *
  * 2026-12-18, Gem bookmark state (95f817eed). Six visible Gem pages
  * now make one scoped read each. Only those reads and the 13 returned
- * Gem action states changed. The other 35 cases retain their entire record.
+ * Gem action states changed. The other 35 cases retain their entire record. 2026-12-23 (CX2): the 13 cases that read hidden_gems select `visibility` and add the "public or the viewer's own" filter; statuses, bodies and every other read are the same in all 41.
  *
  * Date is frozen (node:test mock timers, Date only) so recency and "upcoming"
  * terms cannot drift the golden between runs.
@@ -125,7 +125,7 @@ function world(): Partial<KitState> {
       ],
       hidden_gems: CAST.map((c) => ({
         id: own("gem", c.key), name: `zork gem ${c.key}`, city: "Lisbon", country: "PT", submitted_by: c.id,
-        category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", sensitivity_level: "approximate",
+        category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", visibility: "public", sensitivity_level: "approximate",
         approx_latitude: 38.71, approx_longitude: -9.14,
       })),
       posts: CAST.map((c) => ({

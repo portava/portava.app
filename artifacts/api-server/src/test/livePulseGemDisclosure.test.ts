@@ -67,7 +67,7 @@ function gem(id: string, name: string, sensitivity: string, submittedBy: string 
     category: "cafe",
     save_count: 5,
     status: "active",
-    sensitivity_level: sensitivity,
+    visibility: "public", sensitivity_level: sensitivity,
     submitted_by: submittedBy,
     latitude: LAT,
     longitude: LNG,

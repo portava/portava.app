@@ -112,7 +112,7 @@ function seed(viewer: string, scenario: Scenario, hotelOver: Record<string, unkn
     trip_private_anchor_shares: [{ plan_item_id: HOTEL, trip_id: TRIP, owner_id: ANA, member_id: BEN, created_at: "2026-10-05T00:00:00Z" }],
     trip_stages: [{ id: STAGE, trip_id: TRIP, starts_at: iso(-30), ends_at: iso(70), timezone: "Europe/Lisbon", place_id: PORTO, title: "Porto" }],
     places: [{ id: PORTO, name: "Porto", latitude: 41.15, longitude: -8.61, lat: 41.15, lng: -8.61 }],
-    hidden_gems: [{ id: GEM, status: "active", title: "Segreta Gem", created_at: "2026-10-01T00:00:00Z" }],
+    hidden_gems: [{ id: GEM, status: "active", visibility: "public", title: "Segreta Gem", created_at: "2026-10-01T00:00:00Z" }],
     // verifier L4: a stored snapshot (2773's fold names each plan by its title).
     trip_snapshots: [{ id: "5c000000-0000-4000-8000-0000000000c1", trip_id: TRIP, aggregate_version: 3, created_at: "2026-10-02T00:00:00Z",
       engine_versions_json: { snapshot_fold: 1 },
@@ -431,7 +431,7 @@ describe("§81 daily-brief cache: a brief built while a grant held is not served
 });
 
 describe("§81 path gem-coords (a gem linked by a private plan item unlocks nothing for others)", () => {
-  const gem = { id: GEM, sensitivity_level: "reveal_after_acceptance", latitude: 10.7769, longitude: 106.7009, approx_latitude: 10.78, approx_longitude: 106.7 } as any;
+  const gem = { id: GEM, visibility: "public", sensitivity_level: "reveal_after_acceptance", latitude: 10.7769, longitude: 106.7009, approx_latitude: 10.78, approx_longitude: 106.7 } as any;
   const precise = async (viewer: string, scenario: Scenario) => {
     const c = makeFakeClient(seed(viewer, scenario), scenario === "unread" ? UNREAD_GRANTS : {});
     return (await resolveGemCoords(gem, c as never, viewer, GEM_AUTHOR, TRIP)).coordsPrecision === "exact";

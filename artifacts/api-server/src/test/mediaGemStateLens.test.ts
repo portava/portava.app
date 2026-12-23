@@ -88,7 +88,7 @@ function makeGem(o: GemOverrides = {}): Record<string, any> {
     country: "Vietnam",
     neighborhood: "An Thuong",
     vibe_tags: ["quiet"],
-    sensitivity_level: o.sensitivity_level ?? "public",
+    visibility: "public", sensitivity_level: o.sensitivity_level ?? "public",
     verification_level: o.verification_level ?? "unverified",
     status: o.status ?? "active",
     submitted_by: o.submitted_by === undefined ? STRANGER : o.submitted_by,

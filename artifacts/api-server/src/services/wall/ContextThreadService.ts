@@ -607,7 +607,7 @@ async function readHiddenGemCandidate(
           "latitude, longitude, approx_latitude, approx_longitude, image_url",
       )
       .eq("canonical_place_id", place.placeId)
-      .eq("status", "active")
+      .eq("status", "active").eq("visibility", "public")
       .limit(1)
       .maybeSingle();
     if (error || !data) return null;

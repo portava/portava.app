@@ -294,10 +294,10 @@ async function resolveGemResults(
     for (let start = 0; start < placeIds.length; start += MAX_LIMIT) {
       const places = placeIds.slice(start, start + MAX_LIMIT);
       const base = () => sc.from("hidden_gems")
-        .select("id, name, status, sensitivity_level, submitted_by, canonical_place_id:roam_gem_place_key", { count: "exact" })
+        .select("id, name, status, sensitivity_level, visibility, submitted_by, canonical_place_id:roam_gem_place_key", { count: "exact" })
         .in("roam_gem_place_key", places);
       const rows = await readWhole<{
-        id: string; name: string | null; status: string; sensitivity_level: string;
+        id: string; name: string | null; status: string; sensitivity_level: string; visibility: string;
         submitted_by: string | null; canonical_place_id: string;
       }>(
         (after, size) => afterKey(base().order("id").limit(size), "id", after),

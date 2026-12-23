@@ -22,7 +22,7 @@ import { requireUser, optionalUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isUuid } from "../lib/followDecisions.js";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
-import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { fetchBlockedSet } from "../lib/blocks.js";
+import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { fetchBlockedSet } from "../lib/blocks.js"; import { gemVisibleTo } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCache.js";
 import { evictOsmPlaceFromL1Cache } from "./discovery.js";
 
@@ -109,10 +109,10 @@ async function checkEligibility(
 
       const { data: gemRow } = await sc
         .from("hidden_gems")
-        .select("id")
+        .select("id, submitted_by, visibility")
         .eq("id", entityId)
         .maybeSingle();
-      return !!gemRow;
+      return gemVisibleTo(gemRow as any, userId);
     }
     case "trip": {
       const { data: membership } = await sc
@@ -792,10 +792,10 @@ router.post("/places/:id/votes", asyncHandler(async (req, res) => {
     if (entityType === "gem") {
       const { data: gemRow } = await sc
         .from("hidden_gems")
-        .select("id")
+        .select("id, submitted_by, visibility")
         .eq("id", id)
         .maybeSingle();
-      if (!gemRow) {
+      if (!gemVisibleTo(gemRow as any, auth.user.id)) {
         sendError(res, "not_found", "Gem not found");
         return;
       }

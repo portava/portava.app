@@ -56,7 +56,7 @@ export async function getCompassGemContext(
       .from("hidden_gems")
       .select("name, category, city, neighborhood, verification_level, price_range, vibe_tags")
       .eq("status", "active")
-      .eq("sensitivity_level", "public")          // STRICT: public only — never leak sensitive gems
+      .eq("sensitivity_level", "public").eq("visibility", "public")          // STRICT: public only — never leak sensitive gems, nor "Only me" / "My circle"
       .ilike("city", city)
       .in("verification_level", COMPASS_SAFE_VERIFICATION_LEVELS)
       .limit(5);

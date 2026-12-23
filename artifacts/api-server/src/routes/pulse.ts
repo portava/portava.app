@@ -49,7 +49,7 @@ import { getServiceClient } from "../lib/supabase"; import { readBlockDirections
 import { stampOverlayCol } from "../lib/postMediaOverlay";
 import { getDisplayTrustScores } from "../services/trust/TrustScoreService.js";
 import {
-  mayDiscloseGemIdentity,
+  gemIdentityFilter, mayDiscloseGemIdentity,
   resolveGemCoords,
 } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 
@@ -1670,8 +1670,8 @@ router.get("/pulse/live", async (req, res) => {
         // emitting one is not.
         const { data, error } = await sc
           .from("hidden_gems")
-          .select("id, name, city, category, save_count, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, status, submitted_by")
-          .eq("status", "active")
+          .select("id, name, city, category, save_count, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, status, submitted_by")
+          .eq("status", "active").or(gemIdentityFilter(user.id))
           .order("save_count", { ascending: false })
           .limit(100);
         if (error) {
@@ -1716,7 +1716,7 @@ router.get("/pulse/live", async (req, res) => {
         // ever widened (say to include `approximate`), the distance still
         // cannot be computed from coordinates the guard would not hand out.
         const disclosable = ((data as any[]) ?? []).filter((g: any) =>
-          mayDiscloseGemIdentity(g, user.id),
+          mayDiscloseGemIdentity(g, user.id) && !blockedSet.has(g.submitted_by),
         );
         const ranged: any[] = [];
         for (const g of disclosable) {
@@ -1734,8 +1734,8 @@ router.get("/pulse/live", async (req, res) => {
         if (gemCity) {
           const { data, error } = await sc
             .from("hidden_gems")
-            .select("id, name, city, category, save_count, sensitivity_level, status, submitted_by")
-            .eq("status", "active")
+            .select("id, name, city, category, save_count, sensitivity_level, visibility, status, submitted_by")
+            .eq("status", "active").or(gemIdentityFilter(user.id))
             .ilike("city", `%${gemCity}%`)
             .order("save_count", { ascending: false })
             .limit(12);
@@ -1751,7 +1751,7 @@ router.get("/pulse/live", async (req, res) => {
           // The fetch limit is raised above the display cap so the filter
           // trims disclosable gems rather than the query trimming them first.
           gems = ((data as any[]) ?? [])
-            .filter((g: any) => mayDiscloseGemIdentity(g, user.id))
+            .filter((g: any) => mayDiscloseGemIdentity(g, user.id) && !blockedSet.has(g.submitted_by))
             .slice(0, 3);
         }
       }
@@ -1808,8 +1808,8 @@ router.get("/pulse/live", async (req, res) => {
       for (const compassCity of uniqueCompassCities) {
         const { data: picks, error: picksError } = await sc
           .from("hidden_gems")
-          .select("id, name, city, category, save_count, sensitivity_level, status, submitted_by")
-          .eq("status", "active")
+          .select("id, name, city, category, save_count, sensitivity_level, visibility, status, submitted_by")
+          .eq("status", "active").or(gemIdentityFilter(user.id))
           .ilike("city", `%${compassCity}%`)
           .order("save_count", { ascending: false })
           .limit(8);
@@ -1823,7 +1823,7 @@ router.get("/pulse/live", async (req, res) => {
         // Identity gate again: a Compass pick names the gem. Fetch limit raised
         // above the display cap so the filter, not the query, does the trimming.
         const disclosablePicks = ((picks as any[]) ?? [])
-          .filter((g: any) => mayDiscloseGemIdentity(g, user.id))
+          .filter((g: any) => mayDiscloseGemIdentity(g, user.id) && !blockedSet.has(g.submitted_by))
           .slice(0, 2);
         for (const gem of disclosablePicks) {
           addItem({

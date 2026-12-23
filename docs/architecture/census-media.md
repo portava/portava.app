@@ -535,7 +535,7 @@ testable structure by §3 and §4.1. Narrative.
 | MD108 | `HiddenGemState` — the ten-value union | **C** | `lib/hiddenGemState.ts:37-50` is exactly the ten spec values, and `:13-18` makes the state **derived at read time, never stored** — *"It is NEVER a stored source of truth that can drift."* Client labels at `src/lib/gems/gemStateDisplay.ts`. |
 | MD109 | §16.1 DISCOVERY | **C** | `services/hiddenGems/HiddenGemDiscoveryService.ts`. |
 | MD110 | §16.1 SUBMISSION | **C** | `services/hiddenGems/HiddenGemService.ts:150`; `2057_hidden_gems_add_a_gem_cols.sql`; client `components/media/AddGemForm.tsx`. |
-| MD111 | §16.1 ENTITY RESOLUTION | **C** | `2044_hidden_gems_canonical_place_id.sql` bridges a gem to a canonical place id; `HiddenGemDiscoveryService.ts:98` documents the column. |
+| MD111 | §16.1 ENTITY RESOLUTION | **C** | `2044_hidden_gems_canonical_place_id.sql` bridges a gem to a canonical place id; `HiddenGemDiscoveryService.ts:147` documents the column. |
 | MD112 | §16.1 DUPLICATE CHECK | **N** | The only dedup in the tree is perceptual-hash **media** dedup (`lib/media/mediaDedupWorker.ts`, `pHashUtils.ts`, `media_dedup_groups`). No gem-level duplicate detection exists at submission or anywhere else. |
 | MD113 | §16.1 SENSITIVE LOCATION CHECK | **C** | `services/hiddenGems/HiddenGemPrivacyGuard.ts`; `2251_hidden_gem_place_protection_index.sql`; `lib/protectedLocations.ts` as the last serialization gate. |
 | MD114 | §16.1 MEDIA / PROVENANCE | **C** | `HiddenGemService.ts:150` records `media_assets` + `media_attachments(entityType='hidden_gem')`. |

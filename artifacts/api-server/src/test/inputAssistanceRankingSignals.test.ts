@@ -1025,10 +1025,10 @@ describe("§15 PrivacyRisk end-to-end (G103) — through POST /input-assistance/
         // Seeded FIRST so a missing term is visible as "input order won".
         { id: "g-protected", name: "Lantern Steps", city: "Hoi An", country: "Vietnam", submitted_by: HOST,
           category: "viewpoint", status: "active", created_at: "2026-01-02T00:00:00Z",
-          sensitivity_level: "protected", approx_latitude: 15.88, approx_longitude: 108.33 },
+          visibility: "public", sensitivity_level: "protected", approx_latitude: 15.88, approx_longitude: 108.33 },
         { id: "g-approx", name: "Lantern Stairs", city: "Hoi An", country: "Vietnam", submitted_by: HOST,
           category: "viewpoint", status: "active", created_at: "2026-01-01T00:00:00Z",
-          sensitivity_level: "approximate", approx_latitude: 15.87, approx_longitude: 108.32 },
+          visibility: "public", sensitivity_level: "approximate", approx_latitude: 15.87, approx_longitude: 108.32 },
       ],
       profiles: [{ id: HOST, account_status: "active" }],
       blocks: [], user_privacy_settings: [], canonical_locations: [],
@@ -1314,7 +1314,7 @@ describe("§28 distance where permitted (G176) — end to end through POST /inpu
       hidden_gems: [
         { id: "g-near", name: "Lantern Steps", city: "Hoi An", country: "Vietnam", submitted_by: HOST,
           category: "viewpoint", status: "active", created_at: "2026-01-02T00:00:00Z",
-          sensitivity_level: "approximate", approx_latitude: 15.8802, approx_longitude: 108.3381 },
+          visibility: "public", sensitivity_level: "approximate", approx_latitude: 15.8802, approx_longitude: 108.3381 },
       ],
       profiles: [{ id: HOST, account_status: "active" }],
       blocks: [], user_privacy_settings: [], canonical_locations: [],

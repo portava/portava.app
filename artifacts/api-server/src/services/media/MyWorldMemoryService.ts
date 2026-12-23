@@ -32,7 +32,7 @@
  * Pre-launch there is no data; every read degrades to an empty, well-formed
  * grouping rather than throwing. A single failing read never sinks the surface.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { gemVisibleFilter, gemVisibleTo } from "../hiddenGems/HiddenGemPrivacyGuard.js";
 import {
   buildDerivedMemory,
   loadSuppressions,
@@ -481,9 +481,9 @@ async function buildGemSignals(
     await safe(async () => {
       const { data } = await (sc as any)
         .from("hidden_gems")
-        .select("id, name, city, submitted_by")
+        .select("id, name, city, submitted_by, visibility").or(gemVisibleFilter(ownerId)) // a visit grants no read access: a gem that is not public keeps its line without its name
         .in("id", unknownIds);
-      for (const r of safeArr(data)) {
+      for (const r of safeArr(data)) { if (!gemVisibleTo(r as any, ownerId)) continue;
         gemMeta.set(String(r.id), {
           name: (r.name as string) ?? null,
           city: (r.city as string) ?? null,

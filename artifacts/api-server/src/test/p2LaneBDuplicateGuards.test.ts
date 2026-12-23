@@ -192,7 +192,7 @@ function gemRows(extra: Record<string, any[]> = {}) {
     feature_flags: [{ flag: "hidden_gems_enabled", enabled: true }],
     hidden_gems: [{
       id: GEM, name: "The Blue Door", city: "Lisbon", country: "PT", category: "food",
-      description: null, submitted_by: TARGET, sensitivity: "public", status: "approved",
+      description: null, submitted_by: TARGET, sensitivity: "public", visibility: "public", status: "approved",
     }],
     ...extra,
   });

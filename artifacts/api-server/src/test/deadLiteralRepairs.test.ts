@@ -45,7 +45,7 @@ function gem(id: string, status: string, name = "Hidden Waterfall"): Record<stri
   return {
     id, name, description: "Down the trail", city: "Da Nang", country: "VN",
     submitted_by: HOST, category: "nature", created_at: "2026-01-01T00:00:00Z",
-    latitude: 16.05, longitude: 108.24, sensitivity_level: null, report_count: 0,
+    latitude: 16.05, longitude: 108.24, visibility: "public", sensitivity_level: null, report_count: 0,
     status,
   };
 }

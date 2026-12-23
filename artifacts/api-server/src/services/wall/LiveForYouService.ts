@@ -385,7 +385,7 @@ export async function buildGemLiveCandidates(
           "save_count, visit_count, updated_at, latitude, longitude, approx_latitude, approx_longitude, image_url",
       )
       .in("canonical_place_id", [...byPlace.keys()])
-      .eq("status", "active");
+      .eq("status", "active").eq("visibility", "public");
     if (error || !Array.isArray(data)) return []; // D11: ruled — see LIVE_STRIP_EMPTINESS_RULING at the foot of this file
     const out: LiveForYouCandidate[] = [];
     for (const row of data as any[]) {

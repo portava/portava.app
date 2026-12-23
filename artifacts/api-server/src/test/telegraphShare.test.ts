@@ -121,8 +121,8 @@ function fixture(state: State): Record<string, any[]> {
     ],
     meetup_invites: [],
     hidden_gems: [
-      { id: GEM_PENDING, name: "Unreviewed gem", city: "Hue", neighborhood: null, category: "bar", status: "pending", sensitivity_level: "public", merged_into: null, updated_at: "2026-05-01T00:00:00.000Z" },
-      { id: GEM_ACTIVE, name: "Rooftop", city: "Hue", neighborhood: "Old town", category: "bar", status: "active", sensitivity_level: "public", merged_into: null, updated_at: "2026-05-02T00:00:00.000Z" },
+      { id: GEM_PENDING, name: "Unreviewed gem", city: "Hue", neighborhood: null, category: "bar", status: "pending", visibility: "public", sensitivity_level: "public", merged_into: null, updated_at: "2026-05-01T00:00:00.000Z" },
+      { id: GEM_ACTIVE, name: "Rooftop", city: "Hue", neighborhood: "Old town", category: "bar", status: "active", visibility: "public", sensitivity_level: "public", merged_into: null, updated_at: "2026-05-02T00:00:00.000Z" },
     ],
     places: [],
     memories: [

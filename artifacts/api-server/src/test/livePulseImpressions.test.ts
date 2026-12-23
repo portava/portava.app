@@ -560,8 +560,8 @@ const FULL_RAIL: FakeState = {
   // these telemetry cases pass or fail for a reason that has nothing to do with
   // telemetry.
   hidden_gems: [
-    { id: GEM_MNL_ID, name: "Secret Beach", city: "Manila", category: "nature", save_count: 40, status: "active", sensitivity_level: "public", submitted_by: null },
-    { id: GEM_CEB_ID, name: "Hidden Cave",  city: "Cebu",   category: "nature", save_count: 30, status: "active", sensitivity_level: "public", submitted_by: null },
+    { id: GEM_MNL_ID, name: "Secret Beach", city: "Manila", category: "nature", save_count: 40, status: "active", visibility: "public", sensitivity_level: "public", submitted_by: null },
+    { id: GEM_CEB_ID, name: "Hidden Cave",  city: "Cebu",   category: "nature", save_count: 30, status: "active", visibility: "public", sensitivity_level: "public", submitted_by: null },
   ],
   compass_user_profiles: [{ user_id: ALICE_ID, current_city: "Cebu", preferred_cities: [] }],
 };

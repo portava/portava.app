@@ -233,7 +233,7 @@ router.get("/map/search", asyncHandler(async (req, res) => {
 
   if (want("gem")) tasks.push((async () => {
     // Same gap as travelers: findNearbyGems returns a bare array.
-    const ranked = await findNearbyGems(sc, lat, lng, radiusKm, { limit: 60 }).catch(() => null);
+    const ranked = await findNearbyGems(sc, lat, lng, radiusKm, { limit: 60, viewerId: user.id, blockedIds: blockedSet }).catch(() => null);
     if (ranked === null) { sources.gem = { refusal: "gems_threw", collected: 0 }; return; }
     const notBlocked = ranked.filter((r: any) => !r.gem?.submitted_by || !blockedSet.has(r.gem.submitted_by));
     const safe = await applyGemPrivacyBatch(notBlocked.map((r: any) => r.gem), sc, user.id).catch(() => null);

@@ -189,7 +189,7 @@ async function gen(
 function gemRow(id: string, name: string, extra: Record<string, unknown> = {}) {
   return {
     id, name, category: "cafe", city: "Da Nang", country: "Vietnam",
-    latitude: 16.0678, longitude: 108.221, sensitivity_level: "public",
+    latitude: 16.0678, longitude: 108.221, visibility: "public", sensitivity_level: "public",
     status: "active", submitted_by: "zz000000-0000-4000-a000-000000000099",
     report_count: 0, created_at: "2026-01-01T00:00:00Z", ...extra,
   };

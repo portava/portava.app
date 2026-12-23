@@ -244,7 +244,7 @@ describe("§31.1 Hidden Gem Memory lines derive from real gem signals", () => {
   it("You discovered / confirmed twice / early contributor / visited before popular", async () => {
     const sc = makeSc({
       hidden_gems: [
-        { id: GEM_1, name: "Secret Cove", city: "Da Nang", status: "active", submitted_by: ALICE, created_at: iso(40) },
+        { id: GEM_1, name: "Secret Cove", city: "Da Nang", status: "active", visibility: "public", submitted_by: ALICE, created_at: iso(40) },
       ],
       // Alice visited twice (confirmed twice), and is the earliest visitor.
       hidden_gem_visits: [
@@ -272,7 +272,7 @@ describe("§31.1 Hidden Gem Memory lines derive from real gem signals", () => {
 
   it("'brought Trip Crew here' needs a visit AND a crew trip to the gem's city", async () => {
     const sc = makeSc({
-      hidden_gems: [{ id: GEM_2, name: "Crew Spot", city: "Bangkok", status: "active", submitted_by: OTHER }],
+      hidden_gems: [{ id: GEM_2, name: "Crew Spot", city: "Bangkok", status: "active", visibility: "public", submitted_by: OTHER }],
       hidden_gem_visits: [{ gem_id: GEM_2, user_id: ALICE, is_suspicious: false, visited_at: iso(5) }],
       // Alice is in a trip to Bangkok with a crew (2 accepted members).
       trip_members: [
@@ -288,7 +288,7 @@ describe("§31.1 Hidden Gem Memory lines derive from real gem signals", () => {
 
   it("no crew (solo trip) ⇒ NO 'brought Trip Crew' line", async () => {
     const sc = makeSc({
-      hidden_gems: [{ id: GEM_2, name: "Crew Spot", city: "Bangkok", status: "active", submitted_by: OTHER }],
+      hidden_gems: [{ id: GEM_2, name: "Crew Spot", city: "Bangkok", status: "active", visibility: "public", submitted_by: OTHER }],
       hidden_gem_visits: [{ gem_id: GEM_2, user_id: ALICE, is_suspicious: false, visited_at: iso(5) }],
       trip_members: [{ trip_id: TRIP_1, user_id: ALICE, status: "accepted" }], // only Alice → no crew
       trips: [{ id: TRIP_1, destination_city: "Bangkok" }],
@@ -376,8 +376,8 @@ describe("§30 My World buckets — correct counts", () => {
         { id: "mm2", owner_id: ALICE, state: "deleted" }, // excluded
       ],
       hidden_gems: [
-        { id: GEM_1, submitted_by: ALICE, status: "active", name: "G1", city: "Da Nang", created_at: iso(5) },
-        { id: GEM_2, submitted_by: ALICE, status: "rejected", name: "G2", city: "Da Nang" }, // excluded
+        { id: GEM_1, submitted_by: ALICE, status: "active", visibility: "public", name: "G1", city: "Da Nang", created_at: iso(5) },
+        { id: GEM_2, submitted_by: ALICE, status: "rejected", visibility: "public", name: "G2", city: "Da Nang" }, // excluded
       ],
       media_assets: [
         { id: "ma1", owner_user_id: ALICE },
@@ -447,8 +447,8 @@ describe("GET /media/me — session identity only", () => {
         { id: MALLORY, account_status: "active" },
       ],
       hidden_gems: [
-        { id: GEM_1, submitted_by: ALICE, status: "active", name: "Alice Gem", city: "Da Nang", created_at: iso(5) },
-        { id: GEM_2, submitted_by: MALLORY, status: "active", name: "Mallory Gem", city: "Bangkok", created_at: iso(5) },
+        { id: GEM_1, submitted_by: ALICE, status: "active", visibility: "public", name: "Alice Gem", city: "Da Nang", created_at: iso(5) },
+        { id: GEM_2, submitted_by: MALLORY, status: "active", visibility: "public", name: "Mallory Gem", city: "Bangkok", created_at: iso(5) },
       ],
       derived: [
         derivedRow({ __owner: ALICE, subject_id: "Da Nang", content: "Visited Da Nang (returned)" }),
