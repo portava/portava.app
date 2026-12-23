@@ -32,6 +32,8 @@ export function needHelpFailureCopy(
   const place = contextType === 'trip' ? 'trip' : 'event';
   const say = (title: string, text: string, retry = false): NeedHelpFailureCopy => ({ title, body: withEmergency(text), retry });
   switch (failure.reason) {
+    case 'sign_in_unchecked':
+      return say('Alert not sent', 'We could not verify your sign-in. Try again or contact your host directly.', true);
     case 'no_host':
       return say('Alert not sent', `There’s no host linked to this ${place}. Open Safe Return or contact someone you trust directly.`);
     case 'requester_is_host':

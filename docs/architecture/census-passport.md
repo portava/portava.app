@@ -2145,7 +2145,7 @@ person could not see a collection, how much of it they had earned, or what stamp
   served "0 of 2 earned" with a 200) and its healthy twin (one of two earned) was green; both are
   green now. Mutation: dropping `|| earnedRes.error` reddened the failure case again.
 - Client: `travel-buddy-standalone/app/__tests__/stamp-collections.component.test.tsx:47#it('the v2 flag being off is`
-  (5 cases) and `travel-buddy-standalone/src/services/__tests__/tmSocial.services.component.test.ts:148#describe('PASS-F09 stamp browse'`
+  (5 cases) and `travel-buddy-standalone/src/services/__tests__/tmSocial.services.component.test.ts:155#describe('PASS-F09 stamp browse'`
   (4 cases). Mutations: mapping the 503 to `disabled: false` reddened the service suite; turning the
   screen's error into an empty list reddened 2 of 5 screen cases. All restored by sha256.
 

@@ -6,6 +6,8 @@
  * No GPS or precise location is ever sent or received.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
+import { captureMessagingLogin } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi, RequestNotSentError } from './ownedApiRequest.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
 export type VisibilityMode = 'status_only' | 'approximate_area' | 'venue_checkin';
@@ -477,22 +479,34 @@ export async function postNeedHelp(
 ): Promise<ServiceResult<{ acknowledged: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'not_configured' };
   type Answer = ServiceResult<{ acknowledged: boolean }>;
-  const ask = async (): Promise<Answer> => {
+  const owner = captureMessagingLogin();
+  if (!owner) return {ok:false, error:'sign_in_unchecked'};
+  const end = Date.now() + NEED_HELP_ANSWER_LIMIT_MS;
+  const path = `/api/circle/contexts/${contextType}/${encodeURIComponent(contextId)}/need-help`;
+  const unsent: Answer = {ok:false, error:'sign_in_unchecked'};
+  // Keep one deadline across token lookup, both sends and the response body.
+  // A lost reply may follow a delivered alert and must never trigger a retry.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const remaining = end - Date.now();
+    if (remaining <= 0 || !owner.isCurrent()) return unsent;
     try {
-      const res = await authedFetch(`/api/circle/contexts/${contextType}/${contextId}/need-help`, {
-        method: 'POST',
-        body: JSON.stringify(note ? { note } : {}),
+      const res = await fetchOwnedApi(path, {
+        owner, timeoutMs:remaining, method:'POST', body:note ? {note} : {},
       });
-      const data: any = await res.json().catch(() => null);
-      if (res.ok && data?.acknowledged === true) return { ok: true, data: { acknowledged: true } };
-      if (res.ok) return { ok: false, error: typeof data?.reason === 'string' ? data.reason : 'unreadable_answer', status: res.status };
+      const data = await res.json().catch(() => null);
+      if (res.status === 503 && data?.error === 'degraded_unavailable' &&
+          data.reason === 'sign_in_unchecked' && data.retryable === true) {
+        if (attempt || end - Date.now() <= 500) return unsent;
+        await new Promise(resolve => setTimeout(resolve, 500));
+        continue;
+      }
+      if (res.ok && data?.acknowledged === true) return { ok:true, data:{acknowledged:true} };
+      if (res.ok) return {ok:false, error:typeof data?.reason === 'string' ? data.reason : 'unreadable_answer', status:res.status};
       const ours = res.status !== 502 && res.status !== 504 && typeof data?.error === 'string';
-      return { ok: false, error: ours ? data.error : 'unreadable_answer', status: res.status };
-    } catch {
-      return { ok: false, error: 'no_answer' };
+      return {ok:false, error:ours ? data.error : 'unreadable_answer', status:res.status};
+    } catch (error) {
+      return error instanceof RequestNotSentError ? unsent : {ok:false, error:'no_answer'};
     }
-  };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<Answer>((resolve) => { timer = setTimeout(() => resolve({ ok: false, error: 'no_answer' }), NEED_HELP_ANSWER_LIMIT_MS); });
-  try { return await Promise.race([ask(), late]); } finally { clearTimeout(timer); }
+  }
+  return unsent;
 }

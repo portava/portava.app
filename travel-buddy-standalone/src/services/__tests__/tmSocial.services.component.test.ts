@@ -9,7 +9,7 @@
  *
  * Run with: pnpm test:component
  */
-process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
+process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
 
 // NOTE: intentionally exhaustive — the real Supabase client pulls react-native
 // native internals that crash under jest-expo.
@@ -19,6 +19,13 @@ jest.mock('../apiToken', () => ({
   freshToken: jest.fn(async () => 'tok'),
 }));
 
+const mockLoginCurrent = jest.fn(() => true);
+const mockToken = jest.fn(async () => 'tok');
+jest.mock('../messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../messagingOwnerRequest.ts'),
+  captureMessagingLogin: () => ({isCurrent:mockLoginCurrent}),
+  messagingOwnerToken: () => mockToken(),
+}));
 const { postNeedHelp } = require('../circle.ts');
 const { removeCircleMember } = require('../friends.ts');
 const { toSaveStatus, getMySavedProfiles } = require('../saves.ts');
@@ -42,7 +49,7 @@ describe('MAP-F08 postNeedHelp', () => {
   it('POSTs to the context need-help route and is ok only on acknowledged', async () => {
     respond(200, { acknowledged: true, message: 'x' });
     await expect(postNeedHelp('event', 'ev-1')).resolves.toEqual({ ok: true, data: { acknowledged: true } });
-    expect(calls[0].url).toBe('http://api.test/api/circle/contexts/event/ev-1/need-help');
+    expect(calls[0].url).toBe('https://api.test/api/circle/contexts/event/ev-1/need-help');
     expect(calls[0].init.method).toBe('POST');
   });
   it('a 429 keeps its status', async () => {
@@ -110,7 +117,7 @@ describe('PLAT-F11 removeCircleMember', () => {
     respond(200, { status: 'removed', memberId: 'm-1' });
     const r = await removeCircleMember('o-1', 'm-1');
     expect(r).toEqual({ ok: true, data: { status: 'removed', memberId: 'm-1' } });
-    expect(calls[0].url).toBe('http://api.test/api/circles/o-1/members/m-1');
+    expect(calls[0].url).toBe('https://api.test/api/circles/o-1/members/m-1');
     expect(calls[0].init.method).toBe('DELETE');
   });
   it('a 404 is not_found, a 403 is forbidden — neither is a removal', async () => {
@@ -131,7 +138,7 @@ describe('PLAT-F16 saves', () => {
     respond(200, { saves: [{ id: 'a', handle: 'ann', name: null, avatarUrl: null, savedAt: '2026-01-01' }] });
     const r = await getMySavedProfiles();
     expect(r).toEqual({ ok: true, data: [{ id: 'a', handle: 'ann', name: null, avatarUrl: null, savedAt: '2026-01-01' }] });
-    expect(calls[0].url).toBe('http://api.test/api/me/saves');
+    expect(calls[0].url).toBe('https://api.test/api/me/saves');
   });
   it('a 503 (unreadable blocks) is an error, never an empty list', async () => {
     respond(503, { error: 'degraded_unavailable', message: 'Your block list could not be read' });
@@ -170,7 +177,7 @@ describe('PLAT-F37 addGemToPlan', () => {
   it('POSTs the trip id to /hidden-gems/:id/plan', async () => {
     respond(201, { ok: true, planItemId: 'pi-1' });
     await expect(addGemToPlan('g-1', 't-1')).resolves.toEqual({ ok: true, planItemId: 'pi-1' });
-    expect(calls[0].url).toBe('http://api.test/api/hidden-gems/g-1/plan');
+    expect(calls[0].url).toBe('https://api.test/api/hidden-gems/g-1/plan');
     expect(JSON.parse(String(calls[0].init.body))).toEqual({ tripId: 't-1' });
   });
   it.each([
@@ -201,6 +208,55 @@ describe('PLAT-F14 profile tabs', () => {
   it('getProfileTabPage strips @ and sends the cursor', async () => {
     respond(200, { items: [], nextCursor: null });
     await getProfileTabPage('circles', '@ann', 'cur');
-    expect(calls[0].url).toBe('http://api.test/api/users/ann/circles?limit=20&cursor=cur');
+    expect(calls[0].url).toBe('https://api.test/api/users/ann/circles?limit=20&cursor=cur');
+  });
+});
+
+describe('Circle host alerts and sign-in failures', () => {
+  const refused = {ok:false,status:503,json:async () => ({
+    error:'degraded_unavailable',reason:'sign_in_unchecked',retryable:true,
+  })};
+  beforeEach(() => { jest.useFakeTimers(); mockLoginCurrent.mockReturnValue(true); });
+  afterEach(() => { jest.useRealTimers(); mockLoginCurrent.mockReturnValue(true); });
+
+  it('retries only an explicit refusal before the host step', async () => {
+    const send = jest.fn().mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce({ok:true,status:200,json:async () => ({acknowledged:true})});
+    global.fetch = send;
+    const result = postNeedHelp('trip','t-1','please call');
+    await jest.advanceTimersByTimeAsync(500);
+    expect(await result).toEqual({ok:true,data:{acknowledged:true}});
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0][1].body).toBe(send.mock.calls[1][1].body);
+  });
+
+  it('does not dispatch after the sign-in deadline', async () => {
+    let finish!: (token:string) => void;
+    mockToken.mockReturnValueOnce(new Promise<string>(done => { finish = done; }));
+    global.fetch = jest.fn();
+    const result = postNeedHelp('trip','t-1');
+    await jest.advanceTimersByTimeAsync(10001);
+    expect(await result).toEqual({ok:false,error:'sign_in_unchecked'});
+    finish('tok');
+    await jest.advanceTimersByTimeAsync(1);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('cancels the retry if sign-in changed', async () => {
+    global.fetch = jest.fn().mockResolvedValue(refused);
+    const result = postNeedHelp('trip','t-1');
+    await jest.advanceTimersByTimeAsync(100);
+    mockLoginCurrent.mockReturnValue(false);
+    await jest.advanceTimersByTimeAsync(500);
+    expect(await result).toEqual({ok:false,error:'sign_in_unchecked'});
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not replay an ambiguous failure', async () => {
+    respond(503,{error:'degraded_unavailable',retryable:true});
+    const result = postNeedHelp('trip','t-1');
+    await jest.advanceTimersByTimeAsync(10000);
+    expect(await result).toMatchObject({ok:false,status:503});
+    expect(calls).toHaveLength(1);
   });
 });

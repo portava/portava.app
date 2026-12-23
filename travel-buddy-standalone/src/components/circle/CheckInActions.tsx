@@ -69,8 +69,10 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
   // TM-social MAP-F08 — POST /circle/contexts/:type/:id/need-help. The copy
   // says exactly what the server does: one alert to the HOST, no location, no
   // broadcast to members. A refusal is shown as a refusal, never as "sent".
+  const alertPending = React.useRef(false);
   async function alertHost() {
-    if (alerting) return;
+    if (alertPending.current) return;
+    alertPending.current = true;
     setAlerting(true);
     try {
       const res = await postNeedHelp(contextType, contextId);
@@ -88,6 +90,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       // No answer at all: the alert may or may not have been stored. "Alert status unknown".
       showNeedHelpFailure({ reason: 'no_answer' });
     } finally {
+      alertPending.current = false;
       setAlerting(false);
     }
   }

@@ -157,4 +157,12 @@ describe('CheckInActions — need help', () => {
     expect(onNeedHelp).toHaveBeenCalledTimes(1);
     expect(circle.postNeedHelp).not.toHaveBeenCalled();
   });
+  it('dispatches one alert when the same confirmation fires twice before render', async () => {
+    circle.postNeedHelp.mockResolvedValueOnce({ok:true,data:{acknowledged:true}});
+    const {onHostAlerted} = await mount();
+    const send = lastButtons(alertSpy).find(button => button.text === 'Alert the host')!.onPress!;
+    await act(async () => { send(); send(); });
+    expect(circle.postNeedHelp).toHaveBeenCalledTimes(1);
+    expect(onHostAlerted).toHaveBeenCalledTimes(1);
+  });
 });
