@@ -7,6 +7,7 @@ import {
   MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, ChevronRight,
 } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanItemStatus, TripPlanCategory, TripPlanLockType } from '../../types/models.ts';
+import type { PlanEditBuffer, PlanEditDraft } from '../../features/trips/planning/planEditBuffer.ts';
 import { updatePlanItem, removePlanItem } from '../../features/trips/planning/tripPlan.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
@@ -102,29 +103,42 @@ const CAT_OPTIONS: { value: TripPlanCategory; label: string }[] = [
 // ── Edit form ─────────────────────────────────────────────────────────────────
 
 function EditForm({
-  item, tripId, onSaved, onCancel,
+  item, tripId, onSaved, onCancel, editBuffer, resume, viewer,
 }: {
   item: TripPlanItem;
   tripId: string;
+  editBuffer?: PlanEditBuffer;
+  resume?: PlanEditDraft | null;
+  viewer: string;
   onSaved: (updated: TripPlanItem) => void;
   onCancel: () => void;
 }) {
-  const [title, setTitle] = useState(item.title);
-  const [category, setCategory] = useState<TripPlanCategory>(item.category);
+  const [title, setTitle] = useState(resume?.title ?? item.title);
+  const [category, setCategory] = useState<TripPlanCategory>(resume?.category ?? item.category);
   const [catPickerOpen, setCatPickerOpen] = useState(false);
   const [dayDate, setDayDate] = useState<Date | null>(
-    item.dayDate ? new Date(item.dayDate + 'T00:00:00') : null,
+    resume ? resume.dayDate : item.dayDate ? new Date(item.dayDate + 'T00:00:00') : null,
   );
   const [startsAt, setStartsAt] = useState<Date | null>(
-    item.startsAt ? new Date(item.startsAt) : null,
+    resume ? resume.startsAt : item.startsAt ? new Date(item.startsAt) : null,
   );
-  const [locationName, setLocationName] = useState(item.locationName ?? '');
+  const [locationName, setLocationName] = useState(resume?.locationName ?? item.locationName ?? '');
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
-  const [status, setStatus] = useState<TripPlanItemStatus>(item.status);
-  const [lockType, setLockType] = useState<TripPlanLockType>(item.lockType ?? 'flexible');
-  const [notes, setNotes] = useState(item.notes ?? '');
+  const [status, setStatus] = useState<TripPlanItemStatus>(resume?.status ?? item.status);
+  const [lockType, setLockType] = useState<TripPlanLockType>(resume?.lockType ?? item.lockType ?? 'flexible');
+  const [notes, setNotes] = useState(resume?.notes ?? item.notes ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState('');
+
+  React.useLayoutEffect(() => {
+    if (!editBuffer) return;
+    // A write in progress may have succeeded even if its reply is lost.
+    editBuffer.current = submitting || !viewer || !item.updatedAt ? null : {
+      id: item.id, tripId, viewer, updatedAt: item.updatedAt, title, category,
+      dayDate, startsAt, locationName, status, lockType, notes,
+    };
+  }, [editBuffer, submitting, viewer, item.id, item.updatedAt, tripId, title, category,
+      dayDate, startsAt, locationName, status, lockType, notes]);
 
   const selectedCat = CAT_OPTIONS.find((c) => c.value === category) ?? CAT_OPTIONS[0];
 
@@ -253,6 +267,9 @@ function EditForm({
 // ── Main sheet ────────────────────────────────────────────────────────────────
 
 export interface PlanItemSheetProps {
+  editBuffer?: PlanEditBuffer;
+  resume?: PlanEditDraft | null;
+  onDiscard?: () => void;
   item: TripPlanItem | null;
   tripId: string;
   currentUserId: string;
@@ -270,8 +287,9 @@ export interface PlanItemSheetProps {
 
 export function PlanItemSheet({
   item, tripId, currentUserId, isOwner, canEdit = true, startInEditMode,
-  onClose, onUpdated, onRemoved, onSetupSafeReturn,
+  onClose: close, onUpdated, onRemoved, onSetupSafeReturn, editBuffer, resume, onDiscard,
 }: PlanItemSheetProps) {
+  const onClose = () => { onDiscard?.(); close(); };
   const [editing, setEditing] = useState(false);
 
   // Enter edit mode automatically when the prop flips (e.g. context menu "Edit" tapped)
@@ -335,12 +353,16 @@ export function PlanItemSheet({
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
-            {editing ? (
+            {editing && canAct ? (
               <EditForm
+                key={item.id}
+                editBuffer={editBuffer}
+                resume={resume}
+                viewer={currentUserId}
                 item={item}
                 tripId={tripId}
-                onSaved={(updated) => { setEditing(false); onUpdated(updated); }}
-                onCancel={() => setEditing(false)}
+                onSaved={(updated) => { onDiscard?.(); setEditing(false); onUpdated(updated); }}
+                onCancel={() => { onDiscard?.(); setEditing(false); }}
               />
             ) : (
               <>

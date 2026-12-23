@@ -13,6 +13,7 @@ import { color, space, radius, type as t, avatar, dot } from '../../../theme/tok
 import { AddToPlanSheet } from '../../../components/AddToPlanSheet.tsx';
 import { TimelineView, type DayBucket } from '../../../components/itinerary/TimelineView.tsx';
 import { ItineraryMapView } from '../../../components/itinerary/MapView';
+import type { PlanEditBuffer, PlanEditDraft } from './planEditBuffer.ts';
 import { PlanItemSheet } from '../../../components/itinerary/PlanItemSheet.tsx';
 import { TripPlanSettingsSheet } from './TripPlanSettingsSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
@@ -249,6 +250,7 @@ function mergePlanItems(
 // ── Main section ──────────────────────────────────────────────────────────────
 
 export function TripPlanSection({
+  editBuffer,
   safeReturn,
   loadPlans = fetchTripPlan,
   tripId,
@@ -259,6 +261,7 @@ export function TripPlanSection({
   tripEndDate,
   pageScrollRef,
 }: {
+  editBuffer?: PlanEditBuffer;
   safeReturn: ReturnType<typeof import('./useTripSafeReturn').useTripSafeReturn>;
   loadPlans?: typeof fetchTripPlan;
   tripId: string;
@@ -285,6 +288,7 @@ export function TripPlanSection({
   const [activeCat, setActiveCat] = useState<TripPlanCategory | 'all'>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('timeline');
   const [showWarningsOnly, setShowWarningsOnly] = useState(false);
+  const [resume, setResume] = useState<PlanEditDraft | null>(null);
   const [detailItem, setDetailItem] = useState<TripPlanItem | null>(null);
   const [detailStartInEditMode, setDetailStartInEditMode] = useState(false);
   const [safeReturnSetupItem, setSafeReturnSetupItem] = useState<TripPlanItem | null>(null);
@@ -309,13 +313,15 @@ export function TripPlanSection({
     viewMode === 'map' && !accessDenied && !readFailed && !loading && !isPendingInvite, fetchTripPlanMap);
 
   const handleReadFailure = useCallback((error: unknown) => {
-    const denied = /\b(401|403|forbidden|unauthorized)\b/i.test(String(error));
+    const denied = /\b(401|403|404|forbidden|unauthorized)\b/i.test(String(error));
     // A background refresh must not discard an edit. A denial, first load,
     // or change of trip or viewer must never fall back to an earlier plan.
     if (!denied && loadedFor.current === scope) {
       setRefreshFailed(true);
       return;
     }
+    if (denied && editBuffer) editBuffer.current = null;
+    setResume(null);
     loadedFor.current = null;
     setRefreshFailed(false);
     setItems([]);
@@ -323,7 +329,25 @@ export function TripPlanSection({
     setDetailItem(null);
     setAccessDenied(denied && !isOwner);
     setReadFailed(!denied || isOwner);
-  }, [isOwner, scope]);
+  }, [isOwner, scope, editBuffer]);
+
+  const reconcileEdit = useCallback((result: TripPlanResult, reopening: boolean) => {
+    const pending = editBuffer?.current;
+    if (!pending || !editBuffer) return;
+    const stop = result.items.find(row => row.id === pending.id);
+    if (!result.canEdit || !stop || stop.tripId !== tripId || pending.tripId !== tripId ||
+        pending.viewer !== currentUserId || (!isOwner && stop.creatorId !== currentUserId) ||
+        !stop.updatedAt || stop.updatedAt !== pending.updatedAt || isPendingInvite) {
+      editBuffer.current = null;
+      setResume(null);
+      setDetailItem(null);
+      setDetailStartInEditMode(false);
+    } else if (reopening) {
+      setResume(pending);
+      setDetailItem(stop);
+      setDetailStartInEditMode(true);
+    }
+  }, [editBuffer, tripId, currentUserId, isOwner, isPendingInvite]);
 
   const load = useCallback(async () => {
     const request = ++loadId.current;
@@ -331,6 +355,7 @@ export function TripPlanSection({
     try {
       const result = await loadPlans(tripId);
       if (request !== loadId.current) return;
+      reconcileEdit(result, loadedFor.current !== scope);
       loadedFor.current = scope;
       setRefreshFailed(false);
       setAccessDenied(false);
@@ -342,7 +367,7 @@ export function TripPlanSection({
     } finally {
       if (request === loadId.current) setReading(null);
     }
-  }, [tripId, loadPlans, handleReadFailure, scope]);
+  }, [tripId, loadPlans, handleReadFailure, scope, reconcileEdit]);
 
   // A failed move may finish after a background refresh changed the loader.
   const latestLoad = useRef(load);
@@ -373,6 +398,7 @@ export function TripPlanSection({
   useEffect(() => () => { if (updatedHideTimer.current) clearTimeout(updatedHideTimer.current); }, []);
 
   const applyServerResult = useCallback((result: TripPlanResult) => {
+    reconcileEdit(result, false);
     setRefreshFailed(false);
     setCanEdit(result.canEdit);
     const { merged, changed } = mergePlanItems(itemsRef.current, result.items);
@@ -380,12 +406,12 @@ export function TripPlanSection({
     itemsRef.current = merged;
     setItems(merged);
     showUpdatedToast();
-  }, [showUpdatedToast]);
+  }, [showUpdatedToast, reconcileEdit]);
 
   usePlanSync(tripId, {
     enabled: !accessDenied && !reading && !readFailed,
     onError: error => {
-      if (/\b(401|403|forbidden|unauthorized)\b/i.test(String(error))) handleReadFailure(error);
+      if (/\b(401|403|404|forbidden|unauthorized)\b/i.test(String(error))) handleReadFailure(error);
     },
     intervalMs: 10_000,
     onResult: applyServerResult,
@@ -699,6 +725,9 @@ export function TripPlanSection({
 
       {/* Item detail sheet */}
       <PlanItemSheet
+        editBuffer={editBuffer}
+        resume={resume}
+        onDiscard={() => { if (editBuffer) editBuffer.current = null; setResume(null); }}
         item={detailItem}
         tripId={tripId}
         currentUserId={currentUserId}

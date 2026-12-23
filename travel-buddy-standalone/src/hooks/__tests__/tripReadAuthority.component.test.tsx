@@ -192,6 +192,40 @@ describe('continuous foreground membership', () => {
   afterEach(() => { jest.useRealTimers(); });
   const minute = () => act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
 
+  const edit = {
+    id: 'stop', tripId: 'one', viewer: 'a', updatedAt: '2030-01-01T00:00:00Z', title: 'Draft',
+    status: 'tentative', category: 'activity', dayDate: null, startsAt: null, locationName: '', lockType: 'flexible', notes: '',
+  } as const;
+
+  it('keeps only the draft through an outage until the same viewer retries', async () => {
+    const view = await renderHook(() => useTrip('one'));
+    view.result.current.editBuffer.current = edit;
+    mockRead.mockResolvedValueOnce({ status: 503, error: {} }).mockResolvedValueOnce({ status: 503, error: {} });
+    await minute();
+    await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+    expect(view.result.current.data).toBeNull();
+    expect(view.result.current.error).toBeTruthy();
+    await act(async () => { await view.result.current.reload(); });
+    expect(view.result.current.data?.id).toBe('one');
+    expect(view.result.current.editBuffer.current).toBe(edit);
+  });
+
+  it.each(['viewer', 'trip', 'blur', 'removed', 'refused'])('retires the draft on %s', async reason => {
+    const view = await renderHook(({id}: {id: string}) => useTrip(id), { initialProps: {id: 'one'} });
+    const buffer = view.result.current.editBuffer;
+    buffer.current = edit;
+    if (reason === 'removed' || reason === 'refused') {
+      mockRead.mockResolvedValueOnce(reason === 'removed' ? reply(null) : {status: 403, error: {code: '42501'}});
+      await minute();
+    } else {
+      if (reason === 'viewer') mockViewer = 'b';
+      if (reason === 'blur') mockFocused = false;
+      await view.rerender({id: reason === 'trip' ? 'two' : 'one'});
+    }
+    expect(buffer.current).toBeNull();
+    expect(view.result.current.editBuffer.current).toBeNull();
+  });
+
   it.each([0, 502, 503, 504])('keeps the mounted detail for one transient background failure (%i)', async status => {
     const view = await renderHook(() => useTrip('one'));
     const prior = view.result.current;

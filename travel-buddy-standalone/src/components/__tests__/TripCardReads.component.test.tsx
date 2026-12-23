@@ -65,14 +65,49 @@ it('opens all three plan views with one read and makes another request on manual
 describe('a plan refresh while editing', () => {
   const plan = { canEdit: true, items: [{ id: 'stop', title: 'Museum', creatorId: 'viewer', category: 'activity', status: 'planned', warnings: [] }] };
   const safeReturn = { session: null, asking: false, update: jest.fn(), dismiss: jest.fn(), refresh: jest.fn() };
-  const section = (loadPlans: jest.Mock, owner = false) => (
+  const section = (loadPlans: jest.Mock, owner = false, editBuffer?: { current: null }) => (
     <SafeAreaProvider initialMetrics={{
       frame: { x: 0, y: 0, width: 390, height: 844 },
       insets: { top: 44, bottom: 34, left: 0, right: 0 },
     }}>
-      <TripPlanSection tripId="trip" currentUserId="viewer" isOwner={owner} safeReturn={safeReturn} loadPlans={loadPlans} />
+      <TripPlanSection editBuffer={editBuffer} tripId="trip" currentUserId="viewer" isOwner={owner} safeReturn={safeReturn} loadPlans={loadPlans} />
     </SafeAreaProvider>
   );
+  const versioned = { ...plan, items: [{ ...plan.items[0], tripId: 'trip', updatedAt: '2030-01-01T00:00:00Z' }] };
+  async function interruptedEdit() {
+    const buffer = { current: null };
+    const view = await render(section(jest.fn().mockResolvedValue(versioned), false, buffer));
+    await fireEvent.press(await screen.findByLabelText('Options for Museum'));
+    await fireEvent.press(await screen.findByText('Edit / Reschedule'));
+    await fireEvent.changeText(await screen.findByLabelText('Title'), 'Museum at noon');
+    await fireEvent.changeText(screen.getByLabelText('Notes'), 'Meet outside');
+    await view.rerender(<></>);
+    expect(screen.queryByDisplayValue('Meet outside')).toBeNull();
+    expect(buffer.current).toBeTruthy();
+    return { view, buffer };
+  }
+  it('restores the unsaved stop only after a fresh plan read and clears it on cancel', async () => {
+    const { view, buffer } = await interruptedEdit();
+    let finish!: (value: typeof versioned) => void;
+    await view.rerender(section(jest.fn().mockImplementation(() => new Promise(resolve => { finish = resolve; })), false, buffer));
+    expect(screen.queryByDisplayValue('Meet outside')).toBeNull();
+    await act(async () => { finish(versioned); });
+    expect(await screen.findByDisplayValue('Museum at noon')).toBeTruthy();
+    expect(screen.getByDisplayValue('Meet outside')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Cancel item editing'));
+    expect(buffer.current).toBeNull();
+  });
+
+  it.each(['removed', 'revised', 'refused', 'read-only'])('discards an interrupted edit when the stop is %s', async reason => {
+    const { view, buffer } = await interruptedEdit();
+    const read = reason === 'refused' ? jest.fn().mockRejectedValue(new TripPlanReadError(403, null))
+      : jest.fn().mockResolvedValue({ canEdit: reason !== 'read-only', items: reason === 'removed' ? []
+        : [{ ...versioned.items[0], ...(reason === 'revised' ? { updatedAt: '2030-01-02T00:00:00Z' } : {}) }] });
+    await view.rerender(section(read, false, buffer));
+    expect(buffer.current).toBeNull();
+    expect(screen.queryByDisplayValue('Meet outside')).toBeNull();
+  });
+
   it('reports an unconfirmed move once even when a new shared read is pending', async () => {
     const stops = { canEdit: true, items: ['Museum', 'Cafe'].map((title, i) => ({
       ...plan.items[0], title, id: String(i), tripId: 'trip', dayDate: '2030-05-01',

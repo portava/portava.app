@@ -96,7 +96,7 @@ function TripDetailScreen() {
   const live = configured && isAuthed;
   // §17.2's mode as the Today card last read it; §17.3's entry mounts under it when not NORMAL.
   const [attentionMode, setAttentionMode] = useState<string | null>(null); const [canonicalTripPlace, setCanonicalTripPlace] = useState<CanonicalPlace | null>(null);
-  const { data: realTrip, accessRevision, refreshDelayed, loading, error: tripError, reload: reloadTrip } = useTrip(live ? id : undefined); const { todayDate, windowEnded, displayStatus } = useTripClock(realTrip);
+  const { data: realTrip, accessRevision, editBuffer, refreshDelayed, loading, error: tripError, reload: reloadTrip } = useTrip(live ? id : undefined); const { todayDate, windowEnded, displayStatus } = useTripClock(realTrip);
   const cardReads = React.useMemo(() => live && userId ? {
     feasibility: shareCardRead(fetchTripFeasibility),
     decisions: shareCardRead(fetchTripDecisions),
@@ -759,7 +759,7 @@ function TripDetailScreen() {
             scope={{surface:'trip_planning',tripId:trip.id,city:trip.destinationCity}} zone={realTrip.timezone}
             onPublished={()=>refreshEventMenu(n=>n+1)}/>}
           {live && userId && !isPendingInvite && <WholeTrailReviews key={trip.id + userId + eventOwnerEpoch} tripId={trip.id} zone={realTrip.timezone}/>}
-          <TripPlanSection key={JSON.stringify([trip.id, userId])}
+          <TripPlanSection editBuffer={editBuffer} key={JSON.stringify([trip.id, userId])}
             safeReturn={safeReturn}
             loadPlans={cardReads?.plan}
             tripId={trip.id}

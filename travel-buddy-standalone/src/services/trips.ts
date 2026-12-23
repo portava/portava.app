@@ -235,7 +235,7 @@ export async function getTrip(id: string, recheck?: TripRecheck): Promise<TripRo
       answer = await load();
     }
     const { data, error } = answer;
-    if (error) throw new TripsReadUnavailableError('This trip', null);
+    if (error) throw new TripsReadUnavailableError('This trip', error.code === '42501' ? 403 : answer.status ?? null);
     if (!data) return null;
     return mapTrip(data);
 

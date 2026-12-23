@@ -9720,6 +9720,9 @@ The trip page mounts the queue for a co-host
   A foreground trip's scheduled read can retry one transport, gateway or PostgREST connection failure (PGRST000–003 on 503 or 504)
   after two seconds within the original 15-second budget. The screen indicates the delay.
   A refusal, missing row, exhausted retry or deadline clears the previous trip.
+  Trip Detail keeps unsaved stop fields in memory while the same screen retries.
+  Reopening requires a fresh plan with the same item version and edit permission.
+  Leaving the screen, a refusal or a missing trip discards the draft.
   The edit screen no longer swallows the role read, so an outage is not "Only the trip owner can
   edit" to a co-host (`travel-buddy-standalone/app/trip/edit.tsx:117#const role = await getTripMemberRole(id);`).
 - The members sheet said "1 member · No members yet." and "No friends left to invite." out of failed

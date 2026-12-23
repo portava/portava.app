@@ -3,6 +3,7 @@
  * so screens can swap import source with minimal churn. When Supabase isn't
  * configured these return empty/false so the app still runs on mock screens.
  */
+import type { PlanEditBuffer } from '../features/trips/planning/planEditBuffer.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
 import { useEffect, useLayoutEffect, useMemo, useState, useCallback } from 'react';
@@ -34,6 +35,7 @@ function useTripRead<T>(
 ) {
   const viewer = usePrivateSurfaceKey();
   const scope = useMemo(() => ({
+    editBuffer: { current: null } as PlanEditBuffer,
     owner: enabled ? captureMessagingOwnerRequest() : null, focused: false, sequence: 0,
   }), [viewer, enabled, tripId]);
   const [saved, setSaved] = useState<{ scope: typeof scope; revision?: number; refreshDelayed?: boolean; data?: T; error?: string }>();
@@ -50,9 +52,14 @@ function useTripRead<T>(
           if (current()) setSaved(last => last?.scope === scope ? { ...last, refreshDelayed: true } : last);
         },
       }) : await read(context);
-      if (current()) setSaved({ scope, data, revision: ticket });
-    } catch {
-      if (current()) setSaved({ scope, error: 'Could not load trip information.' });
+      if (!current()) return;
+      if (!data) scope.editBuffer.current = null;
+      setSaved({ scope, data, revision: ticket });
+    } catch (failure) {
+      if (!current()) return;
+      const status = (failure as { status?: number } | null)?.status;
+      if (status === 401 || status === 403 || status === 404) scope.editBuffer.current = null;
+      setSaved({ scope, error: 'Could not load trip information.' });
     }
   }, [enabled, scope, read]);
 
@@ -70,6 +77,7 @@ function useTripRead<T>(
     return () => {
       scope.focused = false;
       scope.sequence++;
+      scope.editBuffer.current = null;
       unsubscribe?.();
       setSaved(undefined);
     };
@@ -87,6 +95,7 @@ function useTripRead<T>(
     return () => clearTimeout(timer);
   }, [visible, scope, refresh]);
   return {
+    editBuffer: scope.editBuffer,
     accessRevision: visible?.revision,
     refreshDelayed: visible?.refreshDelayed === true,
     data: visible?.data,
