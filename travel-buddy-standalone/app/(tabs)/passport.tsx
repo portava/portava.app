@@ -931,7 +931,7 @@ function PassportContent({
           // trips[] may still be loading (or have failed) — without the
           // profile count a shared card could say 0 trips.
           tripCount={profile.tripCount ?? trips.length}
-          stampCount={verifiedStamps}
+          stampCount={verifiedStamps === 0 && (sectionLoading?.stamps || stampsError === 'initial') ? null : verifiedStamps}
           tagline={profile.bio ?? null}
         />
       </View>

@@ -11,7 +11,8 @@ export interface PassportShareCardProps {
   username: string | null;
   avatarUrl: string | null;
   tripCount: number;
-  stampCount: number;
+  /** null while the stamps are unread: the picture then leaves them out instead of saying 0. */
+  stampCount: number | null;
   tagline?: string | null;
   /** When true, renders a verified stamp badge next to the display name. */
   verified?: boolean;
@@ -61,12 +62,16 @@ export const PassportShareCard = React.forwardRef<View, PassportShareCardProps>(
             <Text style={styles.statNum}>{tripCount}</Text>
             <Text style={styles.statLabel}>TRIPS</Text>
           </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Award size={16} color={color.onInkMute} />
-            <Text style={styles.statNum}>{stampCount}</Text>
-            <Text style={styles.statLabel}>STAMPS</Text>
-          </View>
+          {stampCount === null ? null : (
+            <>
+              <View style={styles.statDivider} />
+              <View style={styles.statItem}>
+                <Award size={16} color={color.onInkMute} />
+                <Text style={styles.statNum}>{stampCount}</Text>
+                <Text style={styles.statLabel}>STAMPS</Text>
+              </View>
+            </>
+          )}
         </View>
 
         {/* MRZ footer */}

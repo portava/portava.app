@@ -25,7 +25,7 @@ async function apiFetch(path: string, opts: RequestInit = {}): Promise<any> {
   if (token) headers['Authorization'] = `Bearer ${token}`;
   try {
     const res = await fetch(`${API_BASE}${path}`, { ...opts, headers });
-    return res.json();
+    return await res.json(); // awaited here, so an answer that is not JSON is a failure too
   } catch {
     return { error: 'network_error' };
   }
@@ -66,8 +66,8 @@ export async function listEmergencyContacts(context?: OwnedApiContext): Promise<
     return { contacts:[], error:'unavailable' };
   }
   const data = await apiFetch('/api/me/emergency-contacts');
-  if (data?.error) return { contacts: [], error: data.error };
-  return { contacts: data?.contacts ?? [] };
+  if (Array.isArray(data?.contacts)) return { contacts: data.contacts };
+  return { contacts: [], error: typeof data?.error === 'string' ? data.error : 'unavailable' };
 }
 
 export async function addEmergencyContact(

@@ -14,6 +14,7 @@ import { router } from 'expo-router';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { Phone, Mail, User, Plus, Trash2, Edit2, ShieldCheck, X } from 'lucide-react-native';
 import { AppHeader } from '../../../src/components/ui/AppHeader';
+import { ErrorState } from '../../../src/components/ui/ErrorState';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import {
   listEmergencyContacts,
@@ -246,6 +247,7 @@ export default function EmergencyContactsScreen() {
   const { isAuthed, configured } = useSession();
   const [contacts, setContacts] = useState<EmergencyContact[]>([]);
   const [loading, setLoading]   = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing]   = useState<EmergencyContact | null>(null);
   const [saving, setSaving]     = useState(false);
@@ -253,13 +255,17 @@ export default function EmergencyContactsScreen() {
   const navBarScrollHandler = useNavBarScrollHandler();
 
   const load = useCallback(async () => {
+    setLoading(true);
     const result = await listEmergencyContacts();
-    setContacts(result.contacts);
+    // A failed read used to say "No emergency contacts yet", as if they were gone.
+    if (!result.error) setContacts(result.contacts);
+    setLoadFailed(Boolean(result.error));
+    setLoading(false);
   }, []);
 
   useEffect(() => {
     if (!(configured && isAuthed)) { setLoading(false); return; }
-    load().then(() => setLoading(false));
+    void load();
   }, [configured, isAuthed, load]);
 
   function openAdd() {
@@ -310,7 +316,7 @@ export default function EmergencyContactsScreen() {
           setContacts((prev) => prev.map((c) => c.id === editing.id ? res.contact! : c));
           setModalOpen(false);
         } else {
-          Alert.alert('Error', res.error ?? 'Could not save contact. Try again.');
+          Alert.alert('Error', 'Could not save contact. Check the details and your connection, then try again.');
         }
       } else {
         const res = await addEmergencyContact({
@@ -325,7 +331,7 @@ export default function EmergencyContactsScreen() {
           setContacts((prev) => [...prev, res.contact!]);
           setModalOpen(false);
         } else {
-          Alert.alert('Error', res.error ?? 'Could not add contact. Try again.');
+          Alert.alert('Error', 'Could not add contact. Check the details and your connection, then try again.');
         }
       }
     } finally {
@@ -348,6 +354,10 @@ export default function EmergencyContactsScreen() {
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator color={color.deep} />
+        </View>
+      ) : loadFailed ? (
+        <View style={styles.center}>
+          <ErrorState message="Your emergency contacts could not be loaded. Nothing you saved was changed." onRetry={() => { void load(); }} />
         </View>
       ) : contacts.length === 0 ? (
         <EmptyState onAdd={openAdd} />

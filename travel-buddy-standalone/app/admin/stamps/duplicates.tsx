@@ -20,6 +20,7 @@ import { router } from 'expo-router';
 import { ArrowLeft, Copy, Merge } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
+import { ErrorState } from '../../../src/components/ui/ErrorState';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import {
   getStampDuplicates,
@@ -43,12 +44,14 @@ export default function StampDuplicatesScreen() {
 
   const [pairs, setPairs]           = useState<StampDuplicatePair[]>([]);
   const [loading, setLoading]       = useState(true);
+  const [failed, setFailed]         = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [busyKey, setBusyKey]       = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await getStampDuplicates();
     if (res.ok) setPairs(res.data.duplicates ?? []);
+    setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
   }, []);
@@ -157,7 +160,7 @@ export default function StampDuplicatesScreen() {
           renderItem={renderPair}
           contentContainerStyle={{ padding: space.md, paddingBottom: insets.bottom + space.xl }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          ListEmptyComponent={
+          ListEmptyComponent={failed ? <ErrorState message="The duplicate entries could not be loaded." onRetry={() => { void load(); }} /> :
             <View style={styles.emptyWrap}>
               <Copy size={28} color={color.mute} strokeWidth={1.5} />
               <Text style={styles.empty}>No duplicate pairs detected</Text>

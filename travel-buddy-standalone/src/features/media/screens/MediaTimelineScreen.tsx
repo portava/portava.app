@@ -80,9 +80,9 @@ export function MediaTimelineScreen({ placeId = null, label = null, onOpenMedia 
   return (
     <LensStateView
       status={state.status === 'idle' ? 'loading' : state.status}
-      title="No timeline yet"
+      title={state.status === 'error' ? undefined : 'No timeline yet'}
       message={
-        scopedPlace
+        state.status === 'error' ? undefined : scopedPlace
           ? 'Earlier, Now, Typical and Likely-Next fill in as this place gathers perspectives and intelligence.'
           : 'As perspectives are shared around you, the Earlier / Now rail fills in here.'
       }

@@ -137,8 +137,8 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
       ) : state.status !== 'ready' || !state.data ? (
         <LensStateView
           status={state.status === 'idle' ? 'loading' : state.status}
-          title="Your world is waiting"
-          message="Media you capture and are tagged in will gather here as your travel history."
+          title={state.status === 'error' ? undefined : 'Your world is waiting'}
+          message={state.status === 'error' ? undefined : 'Media you capture and are tagged in will gather here as your travel history.'}
           onRetry={reload}
         />
       ) : (

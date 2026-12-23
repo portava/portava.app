@@ -36,7 +36,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export interface MediaPlacesScreenProps {
   mode: PresentationMode;
   /** Neighbourhood/place entry points, from the World projection. */
-  zones: CityVisualZone[];
+  zones: CityVisualZone[]; /** How the reading of the World behind the zones went. */ world?: 'loading' | 'unread' | 'read'; onReload?: () => void;
   onOpenMedia?: (media: MediaProjection) => void;
   /**
    * §14 contextual open: tapping a perspective hands the whole Place Current
@@ -66,7 +66,7 @@ export function MediaPlacesScreen({
   city = null,
   center = null,
   onOpenCluster,
-  onContribute,
+  onContribute, world = 'read', onReload,
 }: MediaPlacesScreenProps) {
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
 
@@ -105,9 +105,9 @@ export function MediaPlacesScreen({
   if (zones.length === 0) {
     return (
       <LensStateView
-        status="empty"
-        title="No places around you yet"
-        message="Places fill in as the World lens learns what's near you."
+        status={world === 'loading' ? 'loading' : world === 'unread' ? 'error' : 'empty'} onRetry={world === 'unread' ? onReload : undefined}
+        title={world === 'unread' ? undefined : 'No places around you yet'}
+        message={world === 'unread' ? undefined : "Places fill in as the World lens learns what's near you."}
       />
     );
   }
@@ -260,8 +260,8 @@ function PlaceDetail({
       ) : state.status !== 'ready' || !view ? (
         <><LensStateView
           status={state.status === 'idle' ? 'loading' : state.status}
-          title="No current picture yet"
-          message="When people share perspectives from here, the current view appears."
+          title={state.status === 'error' ? undefined : 'No current picture yet'}
+          message={state.status === 'error' ? undefined : 'When people share perspectives from here, the current view appears.'}
           onRetry={reload}
         />{state.status === 'empty' ? <PlaceMissionPrompt placeId={placeId} placeName={placeName} city={city} consensus={null} onContribute={onContribute} /> : null}</>
       ) : (

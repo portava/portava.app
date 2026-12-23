@@ -38,6 +38,7 @@ import {
   XCircle,
 } from 'lucide-react-native';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
+import { ErrorState } from '../../../src/components/ui/ErrorState';
 import { color, radius, space, type as t } from '../../../src/theme/tokens';
 import {
   approvePlaceImage,
@@ -506,6 +507,7 @@ function PlaceImageReviewSheet({
 
 function ReportsTab() {
   const [reports, setReports] = useState<PlaceImageReport[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -514,6 +516,7 @@ function ReportsTab() {
     if (!isRefresh) setLoading(true);
     const res = await getPlaceImageReports({ status: 'pending', limit: 50 });
     if (res.ok) setReports(res.data.items);
+    setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
   }, []);
@@ -550,6 +553,10 @@ function ReportsTab() {
 
   if (loading) {
     return <ActivityIndicator color={color.ink} style={{ marginTop: 40 }} />;
+  }
+
+  if (failed && reports.length === 0) {
+    return <ErrorState message="The image reports could not be loaded." onRetry={() => { void load(); }} />;
   }
 
   if (reports.length === 0) {
@@ -634,6 +641,7 @@ export default function PlaceImagesAdminScreen() {
   // Queue state
   const [queueItems, setQueueItems] = useState<PlaceImageQueueItem[]>([]);
   const [queueLoading, setQueueLoading] = useState(true);
+  const [queueFailed, setQueueFailed] = useState(false);
   const [queueRefreshing, setQueueRefreshing] = useState(false);
   const [queueTotal, setQueueTotal] = useState(0);
 
@@ -654,7 +662,11 @@ export default function PlaceImagesAdminScreen() {
         : res.data.items;
       setQueueItems(items);
       setQueueTotal(chipDef.clientFilter ? items.length : res.data.pagination.total);
+    } else if (!isRefresh) { // the images on screen may belong to another filter
+      setQueueItems([]);
+      setQueueTotal(0);
     }
+    setQueueFailed(!res.ok);
     setQueueLoading(false);
     setQueueRefreshing(false);
   }, [activeChip]);
@@ -738,6 +750,8 @@ export default function PlaceImagesAdminScreen() {
 
           {queueLoading ? (
             <ActivityIndicator color={color.ink} style={{ marginTop: 40 }} />
+          ) : queueFailed && queueItems.length === 0 ? (
+            <ErrorState message="The image queue could not be loaded." onRetry={() => { void loadQueue(); }} />
           ) : queueItems.length === 0 ? (
             <View style={sc.emptyState}>
               <CheckCircle size={32} color={color.mute} />

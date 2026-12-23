@@ -56,7 +56,7 @@ export interface PassportQrSheetProps {
   /** The minimal, already-whitelisted projection (buildQrProjection output). */
   projection: MinimalQrProjection;
   /** Stats for the shared PassportShareCard (Share Link). Defaults to 0/0. */
-  stats?: { tripCount: number; stampCount: number; tagline?: string | null };
+  stats?: { tripCount: number; stampCount: number | null; tagline?: string | null };
   /** Fired once, only after the affirmative Bump confirmation. */
   onBumpConfirmed?: () => void;
   /** Preview affordances a scanner would use — optional callbacks. */
@@ -224,7 +224,7 @@ export function PassportQrSheet({
               username={projection.handle}
               avatarUrl={projection.avatarUrl}
               tripCount={stats?.tripCount ?? 0}
-              stampCount={stats?.stampCount ?? 0}
+              stampCount={stats ? stats.stampCount : 0}
               tagline={stats?.tagline ?? null}
               verified={projection.verified}
             />

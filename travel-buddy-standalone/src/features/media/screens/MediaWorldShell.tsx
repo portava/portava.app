@@ -105,7 +105,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
 
   const modes = modesForLens(nav.lens);
   const center = lat != null && lng != null ? { lat, lng } : null;
-  const experienceIds = useExperienceSources({ deepLinkedIds: linkedExperienceIds, center });
+  const { ids: experienceIds, sources, reload: reloadSources } = useExperienceSources({ deepLinkedIds: linkedExperienceIds, center });
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -152,7 +152,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
         {nav.lens === 'places' && (
           <MediaPlacesScreen
             mode={nav.mode}
-            zones={zones}
+            zones={zones} world={world || worldState.status === 'empty' ? 'read' : worldState.status === 'error' ? 'unread' : 'loading'} onReload={reload}
             onOpenMedia={openMediaViewer}
             onOpenPerspective={openPlacePerspectiveViewer}
             onCompassHandoff={(h) => router.push(compassHref(h) as never)}
@@ -171,7 +171,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
           // EVENT or TRIP entry context.
           <MediaExperiencesScreen
             mode={nav.mode}
-            experienceIds={experienceIds}
+            experienceIds={experienceIds} sources={sources} onReloadSources={reloadSources}
             onOpenExperience={(exp) => openExperiencePerspectives(exp)}
             city={cityName}
             center={center}

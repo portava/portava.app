@@ -16,6 +16,7 @@ import {
   SettingsScreen, SettingsSection, SaveBar, useUnsavedGuard, useSavedThenBack,
   FieldLabel, FieldHint, TextField, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
 
 interface FormState {
   homeCity: string;
@@ -27,6 +28,7 @@ export default function HomeBaseScreen() {
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState<FormState>({ homeCity: '', homeCountry: '', currentCity: '' });
   const [originalForm, setOriginalForm] = useState<FormState | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -47,6 +49,7 @@ export default function HomeBaseScreen() {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
     getMyProfile().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) {
@@ -62,7 +65,7 @@ export default function HomeBaseScreen() {
       setLoading(false);
     }).catch(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, []);
+  }, [attempt]);
 
   const fillHomeFromGps = useCallback(async () => {
     await runIdentityGpsFill({
@@ -177,6 +180,8 @@ export default function HomeBaseScreen() {
       </SettingsScreen>
     );
   }
+
+  if (!originalForm) return <SettingsLoadFailed title="Home Base" onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <SettingsScreen title="Home Base">

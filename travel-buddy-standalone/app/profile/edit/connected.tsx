@@ -25,6 +25,7 @@ import {
 import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
 } from '../../../src/components/settings/SettingsUI';
+import { ErrorState } from '../../../src/components/ui/ErrorState';
 import { PP } from '../../../src/theme/passportTokens';
 import { space, radius, type as t, icon, dot} from '../../../src/theme/tokens';
 import { useTelegraphSettings } from '../../../src/components/settings/TelegraphSettings.tsx';
@@ -91,6 +92,8 @@ function ViewerConnected({userId}: {userId:string | null}) {
 
   // Tag permission
   const [tagPermission, setTagPermission] = useState<TagPermission>('anyone');
+  const [tagUnread, setTagUnread] = useState(false);
+  const [tagAttempt, setTagAttempt] = useState(0);
   const [tagLoading, setTagLoading] = useState(true);
   const [tagBusy, setTagBusy] = useState(false);
   // census-discovery §95 (DV-76, §81.4 R3): "Ask me first" only when the server offers it.
@@ -124,9 +127,11 @@ function ViewerConnected({userId}: {userId:string | null}) {
 
   useEffect(() => {
     let alive = true;
+    setTagLoading(true);
     getTagPermission().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) setTagPermission(res.data.tagPermission);
+      setTagUnread(!res.ok || !res.data);
       setTagLoading(false);
     });
     fetchPendingTags().then((r) => {
@@ -135,7 +140,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
       setPendingTags(r.tags);
     });
     return () => { alive = false; };
-  }, []);
+  }, [tagAttempt]);
 
   const handleTagPermission = useCallback(async (next: TagPermission) => {
     if (next === tagPermission) return;
@@ -337,6 +342,8 @@ function ViewerConnected({userId}: {userId:string | null}) {
       >
         {tagLoading ? (
           <View style={styles.loadRow}><ActivityIndicator color={PP.ink} /></View>
+        ) : tagUnread ? (
+          <ErrorState message="Who can tag you could not be loaded, so no choice is shown here." onRetry={() => setTagAttempt((n) => n + 1)} />
         ) : (
           tagPermissionOptions(approvalAvailable, tagPermission).map((opt, i) => (
             <View key={opt.key}>

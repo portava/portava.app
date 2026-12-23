@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View, Text, FlatList, Pressable, StyleSheet,
   ActivityIndicator,
@@ -7,6 +7,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Users } from 'lucide-react-native';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { Avatar } from '../../src/components/ui/Avatar';
+import { ErrorState } from '../../src/components/ui/ErrorState';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { useSession } from '../../src/context/SessionContext';
@@ -28,25 +29,28 @@ export default function MutualConnectionsScreen() {
 function MutualList({ userId, currentUserId }: { userId?: string; currentUserId?: string | null }) {
   const [users, setUsers] = useState<MutualFollowUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const generation = useRef(0);
   const navBarScrollHandler = useNavBarScrollHandler();
 
+  const load = useCallback(async () => {
+    const request = ++generation.current;
+    setLoading(true);
+    const result = userId && currentUserId ? await getMutualFollows(userId) : [];
+    if (request !== generation.current) return;
+    setUsers(result ?? []);
+    setLoadFailed(result === null);
+    setLoading(false);
+  }, [userId, currentUserId]);
+
   usePrivateFocusEffect(useCallback(() => {
-    let active = true;
-    if (!userId || !currentUserId) setLoading(false);
-    else {
-      setLoading(true);
-      void getMutualFollows(userId).then(result => {
-        if (!active) return;
-        setUsers(result);
-        setLoading(false);
-      });
-    }
+    void load();
     return () => {
-      active = false;
+      generation.current++;
       setUsers([]);
       setLoading(true);
     };
-  }, [userId, currentUserId]));
+  }, [load]));
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
@@ -54,6 +58,10 @@ function MutualList({ userId, currentUserId }: { userId?: string; currentUserId?
       {loading ? (
         <View style={s.center}>
           <ActivityIndicator color={color.signal} />
+        </View>
+      ) : loadFailed ? (
+        <View style={s.center}>
+          <ErrorState message="Your mutual connections could not be loaded." onRetry={() => { void load(); }} />
         </View>
       ) : users.length === 0 ? (
         <View style={s.center}>

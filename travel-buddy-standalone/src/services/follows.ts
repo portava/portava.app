@@ -374,18 +374,19 @@ export interface MutualFollowUser {
 /**
  * Returns up to 20 users that both the current viewer and the target profile follow —
  * i.e. (viewer follows them) AND (they follow targetUserId).
- * Queries Supabase directly. Returns [] on any error / unauthenticated.
+ * Queries Supabase directly. Returns [] when there are none (or nobody is signed
+ * in) and null when that could not be read: a failed read is not an empty list.
  *
  * Names are the exception: they come from GET /api/me/following, which has
  * already applied the show_real_name opt-in. RLS lets people read only their
  * own setting, so this client cannot apply the rule itself. With no answer
  * from the API every name is withheld and the list still shows handles.
  */
-export async function getMutualFollows(targetUserId: string): Promise<MutualFollowUser[]> {
+export async function getMutualFollows(targetUserId: string): Promise<MutualFollowUser[] | null> {
   if (!isSupabaseConfigured) return [];
   try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return [];
+    const { data: { user }, error: e0 } = await supabase.auth.getUser();
+    if (!user) return e0 ? null : [];
     const viewerUserId = user.id;
     if (viewerUserId === targetUserId) return [];
 
@@ -399,7 +400,8 @@ export async function getMutualFollows(targetUserId: string): Promise<MutualFoll
       .eq('follower_id', viewerUserId)
       .order('created_at', { ascending: false }) // the same 200 /api/me/following names
       .limit(200);
-    if (e1 || !viewerFollowing || viewerFollowing.length === 0) return [];
+    if (e1 || !viewerFollowing) return null;
+    if (viewerFollowing.length === 0) return [];
 
     const viewerFollowingIds = viewerFollowing.map((r) => r.following_id as string);
 
@@ -410,7 +412,8 @@ export async function getMutualFollows(targetUserId: string): Promise<MutualFoll
       .eq('following_id', targetUserId)
       .in('follower_id', viewerFollowingIds)
       .limit(20);
-    if (e2 || !mutualRows || mutualRows.length === 0) return [];
+    if (e2 || !mutualRows) return null;
+    if (mutualRows.length === 0) return [];
 
     const mutualIds = mutualRows.map((r) => r.follower_id as string);
 
@@ -419,7 +422,7 @@ export async function getMutualFollows(targetUserId: string): Promise<MutualFoll
       supabase.from('profiles').select('id, handle, avatar_url, verified').in('id', mutualIds),
       getMyFollowing().catch(() => null),
     ]);
-    if (e3 || !profiles) return [];
+    if (e3 || !profiles) return null;
     const shownNames = new Map(following?.data?.map((u) => [u?.id, u?.name]));
 
     return profiles.map((p: any) => ({
@@ -430,7 +433,7 @@ export async function getMutualFollows(targetUserId: string): Promise<MutualFoll
       verified: (p.verified as boolean) ?? false,
     }));
   } catch {
-    return [];
+    return null;
   }
 }
 

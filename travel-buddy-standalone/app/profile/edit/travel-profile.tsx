@@ -12,6 +12,7 @@ import {
   SettingsScreen, SettingsSection, FieldLabel, ChipGrid, ToggleRow, SaveBar,
   useUnsavedGuard, useSavedThenBack, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
 import { PP } from '../../../src/theme/passportTokens';
 import { space } from '../../../src/theme/tokens';
 import { getMyProfile, updateMyProfile } from '../../../src/services/profile';
@@ -131,28 +132,31 @@ export default function TravelProfileScreen() {
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const savedThenBack = useSavedThenBack(setSaveState);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
     Promise.all([getMyProfile(), fetchPreferences()]).then(([pRes, prefRes]) => {
       if (!alive) return;
-      if (pRes.ok && pRes.data) {
-        const p = pRes.data as OwnProfile;
-        const initial: ProfileForm = {
-          travelPace: p.travelPace ?? null,
-          budgetStyle: p.budgetStyle ?? null,
-          comfortLevel: p.comfortLevel ?? null,
-          planningStyle: p.planningStyle ?? null,
-          lookingFor: p.lookingFor ?? [],
-          openToMeet: p.openToMeet ?? false,
-          travelGroupStyle: p.travelGroupStyle ?? [],
-          availabilityTags: p.availabilityTags ?? [],
-        };
-        setForm(initial);
-        setOriginalForm(initial);
-      }
+      // Both or nothing. Defaults in place of preferences that could not be read
+      // looked like the person's own, and the next save would have replaced theirs.
+      if (!pRes.ok || !pRes.data || !prefRes.ok) { setLoading(false); return; }
+      const p = pRes.data as OwnProfile;
+      const initial: ProfileForm = {
+        travelPace: p.travelPace ?? null,
+        budgetStyle: p.budgetStyle ?? null,
+        comfortLevel: p.comfortLevel ?? null,
+        planningStyle: p.planningStyle ?? null,
+        lookingFor: p.lookingFor ?? [],
+        openToMeet: p.openToMeet ?? false,
+        travelGroupStyle: p.travelGroupStyle ?? [],
+        availabilityTags: p.availabilityTags ?? [],
+      };
+      setForm(initial);
+      setOriginalForm(initial);
       // AI prefs load — mirrors settings/index loadPrefs()
-      const e = prefRes.ok && prefRes.data?.explicit ? prefRes.data.explicit : null;
+      const e = prefRes.data?.explicit ?? null;
       const initialAi: AIForm = {
         pace: e?.pace ?? 'balanced',
         groupStyle: e?.groupStyle ?? 'mixed',
@@ -166,7 +170,7 @@ export default function TravelProfileScreen() {
       setLoading(false);
     }).catch(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, []);
+  }, [attempt]);
 
   const profileDirty = !!form && !!originalForm && (
     form.travelPace !== originalForm.travelPace ||
@@ -281,6 +285,8 @@ export default function TravelProfileScreen() {
       setSaveError(e instanceof Error ? e.message : 'Failed to save. Try again.');
     }
   }, [form, ai, profileDirty, aiDirty, originalForm, originalAi]);
+
+  if (!loading && (!form || !ai)) return <SettingsLoadFailed title="Travel Profile" onRetry={() => setAttempt((n) => n + 1)} />;
 
   if (loading || !form || !ai) {
     return (

@@ -41,6 +41,7 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
+import { ErrorState } from '../../../src/components/ui/ErrorState';
 import { color, space, radius, type as t, dot} from '../../../src/theme/tokens';
 import {
   getVisualStats,
@@ -487,6 +488,9 @@ function OverviewTab({
     );
   }
 
+  // Zeros and switches that look off would be read as facts.
+  if (!stats) return <ErrorState message="The overview could not be loaded, so the switches cannot be shown." onRetry={onRefresh} />;
+
   return (
     <ScrollView
       contentContainerStyle={sc.overviewContent}
@@ -632,6 +636,7 @@ function PendingReviewTab({
   onSelect: (v: AdminVisual) => void;
 }) {
   const [visuals, setVisuals] = useState<AdminVisual[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [total, setTotal] = useState(0);
@@ -646,6 +651,7 @@ function PendingReviewTab({
       setTotal(res.data.total);
       setPage(p);
     }
+    setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
     setLoadingMore(false);
@@ -679,7 +685,7 @@ function PendingReviewTab({
       onEndReached={loadMore}
       onEndReachedThreshold={0.3}
       contentContainerStyle={{ paddingBottom: space.xl }}
-      ListEmptyComponent={
+      ListEmptyComponent={failed ? <ErrorState message="The visuals awaiting review could not be loaded." onRetry={() => { void load(1); }} /> :
         <View style={sc.empty}>
           <CheckCircle size={40} color="#10B981" />
           <Text style={sc.emptyText}>No visuals awaiting review</Text>
@@ -699,6 +705,7 @@ const STATUSES     = ['queued', 'generating', 'ready', 'failed', 'blocked', 'rep
 
 function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
   const [visuals, setVisuals]     = useState<AdminVisual[]>([]);
+  const [failed, setFailed]       = useState(false);
   const [loading, setLoading]     = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [total, setTotal]         = useState(0);
@@ -728,7 +735,11 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
       setVisuals((prev) => append ? [...prev, ...res.data.visuals] : res.data.visuals);
       setTotal(res.data.total);
       setPage(p);
+    } else if (!append) { // the rows on screen may belong to another filter
+      setVisuals([]);
+      setTotal(0);
     }
+    setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
     setLoadingMore(false);
@@ -812,10 +823,10 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
           onEndReached={loadMore}
           onEndReachedThreshold={0.3}
           contentContainerStyle={{ paddingBottom: space.xl }}
-          ListHeaderComponent={
+          ListHeaderComponent={failed && visuals.length === 0 ? null :
             <Text style={sc.totalText}>{fmt(total)} total</Text>
           }
-          ListEmptyComponent={
+          ListEmptyComponent={failed ? <ErrorState message="The history could not be loaded." onRetry={() => { void load(1); }} /> :
             <View style={sc.empty}>
               <BarChart2 size={40} color={color.mute ?? '#6B7280'} />
               <Text style={sc.emptyText}>No results</Text>

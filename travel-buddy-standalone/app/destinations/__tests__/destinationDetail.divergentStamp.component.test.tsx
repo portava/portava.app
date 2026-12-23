@@ -86,6 +86,7 @@ function passportState(stamps: PassportStamp[]) {
     stamps,
     postcards: [],
     loading: false,
+    sectionLoading: { memories: false, stamps: false, postcards: false },
   };
 }
 

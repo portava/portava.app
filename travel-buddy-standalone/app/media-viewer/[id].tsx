@@ -162,7 +162,7 @@ interface OverlayProps {
   /** Media v2 World shell (§15): show the action-rail entry when enabled. */
   showActions?: boolean;
   /** Opens the media action rail. */
-  onActions?: () => void; /** census-media §40: the screen draws page dots in their own slot under the columns; the columns rise by PAGE_DOTS_SLOT to leave it free. */ pageDots?: boolean;
+  onActions?: () => void; /** The post could not be read: the page says so, nothing is loading. */ unread?: boolean; /** census-media §40: the screen draws page dots in their own slot under the columns; the columns rise by PAGE_DOTS_SLOT to leave it free. */ pageDots?: boolean;
 }
 
 function ViewerOverlay({
@@ -182,7 +182,7 @@ function ViewerOverlay({
   isOwner,
   stampItCount,
   showActions,
-  onActions, pageDots,
+  onActions, pageDots, unread,
 }: OverlayProps) {
   const insets = useSafeAreaInsets();
 
@@ -292,7 +292,7 @@ function ViewerOverlay({
                 />
               ) : null}
             </>
-          ) : (
+          ) : unread ? null : (
             /* Loading shimmer */
             <View style={ov.loadingRow}>
               <ActivityIndicator size="small" color="rgba(255,255,255,0.5)" />
@@ -467,10 +467,10 @@ interface ViewerPageProps {
   item: ViewerContextItem;
   isActive: boolean;
   isMuted: boolean;
-  postData: ViewerPost | null;
+  postData: ViewerPost | null; unread?: UnreadPost; onRetry?: () => void;
 }
 
-function ViewerPage({ item, isActive, isMuted, postData }: ViewerPageProps) {
+function ViewerPage({ item, isActive, isMuted, postData, unread, onRetry }: ViewerPageProps) {
   const videoRef = useRef<InstanceType<typeof Video>>(null);
   const [showPoster, setShowPoster] = useState(true);
 
@@ -497,13 +497,13 @@ function ViewerPage({ item, isActive, isMuted, postData }: ViewerPageProps) {
       style={pg.screen}
       nativeID={`mv-${item.id}`}
     >
-      {!mediaUrl ? (
-        /* Still fetching */
+      {!mediaUrl && postData && posterUrl ? <CachedImage source={{ uri: posterUrl }} style={StyleSheet.absoluteFill} resizeMode="contain" fallbackBg={color.ink} /> : !mediaUrl ? (
+        /* Still fetching, or it could not be read */
         <View style={pg.loadingWrap}>
           {posterUrl ? (
             <CachedImage source={{ uri: posterUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" fallbackLabel="" />
           ) : null}
-          <View style={tailStyles.spinnerBadge}><ActivityIndicator size="large" color={color.onInk} /></View>
+          {unread || postData ? <UnreadNote reason={unread ?? 'gone'} onRetry={onRetry} /> : <View style={tailStyles.spinnerBadge}><ActivityIndicator size="large" color={color.onInk} /></View>}
         </View>
       ) : isVideo && !isLoadablePlaybackUri(mediaUrl) ? (<View style={pg.loadingWrap} testID="mv-video-unloadable">{posterUrl ? <CachedImage source={{ uri: posterUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" fallbackLabel="" /> : null}</View>) : isVideo ? (
         <>
@@ -621,7 +621,7 @@ function MediaViewerForSession() {
   }, []);
 
   // ── Full post data per item ────────────────────────────────────────────────
-  const [postDataMap, setPostDataMap] = useState<Record<string, ViewerPost>>({});
+  const [postDataMap, setPostDataMap] = useState<Record<string, ViewerPost>>({}); const [unreadMap, setUnreadMap] = useState<Record<string, UnreadPost | undefined>>({});
   const fetchingRef = useRef(new Set<string>());
 
   const fetchItem = useCallback(
@@ -636,9 +636,9 @@ function MediaViewerForSession() {
             setPostDataMap((prev) => ({ ...prev, [item.id]: vp }));
             // Seed save state from server data; stamp state is managed by StampButton
             saveHook.seed([{ id: item.id, savedByMe: vp.savedByMe }]);
-          }
+          } else setUnreadMap((prev) => ({ ...prev, [item.id]: result.errorKind === 'not_found' ? 'gone' : 'failed' }));
         })
-        .catch(() => {})
+        .catch(() => { setUnreadMap((prev) => ({ ...prev, [item.id]: 'failed' })); })
         .finally(() => { fetchingRef.current.delete(item.id); });
     },
     [postDataMap, saveHook],
@@ -749,7 +749,7 @@ function MediaViewerForSession() {
             item={item}
             isActive={index === activeIndex}
             isMuted={isMuted}
-            postData={postDataMap[item.id] ?? null}
+            postData={postDataMap[item.id] ?? null} unread={unreadMap[item.id]} onRetry={() => { setUnreadMap((prev) => ({ ...prev, [item.id]: undefined })); fetchItem(item); }}
           />
         )}
       />
@@ -761,7 +761,7 @@ function MediaViewerForSession() {
         saveCount={activeSaveCount}
         commentCount={activeCommentCount}
         isMuted={isMuted}
-        isVideo={activeItem?.mediaType === 'video' || activePost?.isVideo === true || isVideoRef(activePost?.mediaUrl ?? activeItem?.thumbnailUrl)}
+        isVideo={(activeItem?.mediaType === 'video' && activePost?.isVideo !== false) || activePost?.isVideo === true || isVideoRef(activePost?.mediaUrl ?? activeItem?.thumbnailUrl)}
         onClose={handleClose}
         onComment={handleComment}
         onSave={handleSave}
@@ -772,7 +772,7 @@ function MediaViewerForSession() {
         isOwner={activeIsOwner}
         stampItCount={activeStampItCount}
         showActions={worldShellEnabled}
-        onActions={() => setActionsOpen(true)} pageDots={items.length > 1}
+        onActions={() => setActionsOpen(true)} pageDots={items.length > 1} unread={Boolean(activeItem && !activePost && unreadMap[activeItem.id])}
       />
 
       {/* ── Comment sheet ─────────────────────────────────────────── */}
@@ -908,3 +908,23 @@ function pageDotWindow(i: number, active: number, count: number) {
   return null;
 }
 import { isVideoRef, derivedVideoPosterRef } from '../../src/lib/media/videoPosterRef.ts'; import { isLoadablePlaybackUri } from '../../src/services/playbackUri.ts'; // 2026-10-24 video playback: the one ref rule
+
+// A post that could not be read: said on the page, with a way to try again, instead of a spinner that never ends.
+type UnreadPost = 'gone' | 'failed';
+function UnreadNote({ reason, onRetry }: { reason: UnreadPost; onRetry?: () => void }) {
+  return (
+    <View style={noteStyles.box} testID="mv-unread">
+      <Text style={noteStyles.text}>{reason === 'gone' ? 'This is not available.' : 'This could not be loaded.'}</Text>
+      {reason === 'failed' && onRetry ? (
+        <Pressable onPress={onRetry} hitSlop={8} accessibilityRole="button" accessibilityLabel="Try again">
+          <Text style={noteStyles.retry}>Try again</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+const noteStyles = StyleSheet.create({
+  box: { alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.87)' },
+  text: { ...t.body, color: color.onInk, textAlign: 'center' },
+  retry: { ...t.bodyStrong, color: color.onInk, textDecorationLine: 'underline' },
+});

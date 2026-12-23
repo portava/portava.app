@@ -31,7 +31,7 @@ export function CircleSection({ targetUserId }: Props) {
     let alive = true;
     getMutualFollows(targetUserId).then((result) => {
       if (!alive) return;
-      setMutuals(result);
+      setMutuals(result ?? []); // unread: the card is left out, as with no mutuals
       setReady(true);
     });
     return () => {

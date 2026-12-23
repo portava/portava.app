@@ -19,6 +19,7 @@ import { router } from 'expo-router';
 import { ArrowLeft, RefreshCw, TriangleAlert, XCircle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
+import { ErrorState } from '../../../src/components/ui/ErrorState';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import {
   getAdminStampQueue,
@@ -33,6 +34,7 @@ export default function FailedJobsScreen() {
 
   const [jobs, setJobs]             = useState<GenerationQueueJob[]>([]);
   const [loading, setLoading]       = useState(true);
+  const [failed, setFailed]         = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId]         = useState<string | null>(null);
   const [clearingId, setClearingId] = useState<string | null>(null);
@@ -40,6 +42,7 @@ export default function FailedJobsScreen() {
   const load = useCallback(async () => {
     const res = await getAdminStampQueue({ status: 'retryable_failed,permanently_failed', limit: 100 });
     if (res.ok) setJobs(res.data.jobs ?? []);
+    setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
   }, []);
@@ -199,7 +202,7 @@ export default function FailedJobsScreen() {
           renderItem={renderJob}
           contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          ListEmptyComponent={
+          ListEmptyComponent={failed ? <ErrorState message="The failed jobs could not be loaded." onRetry={() => { void load(); }} /> :
             <View style={styles.emptyWrap}>
               <XCircle size={28} color={color.mute} strokeWidth={1.5} />
               <Text style={styles.empty}>No failed generation jobs</Text>

@@ -17,6 +17,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { ArrowLeft, Image as ImageIcon, Clock, CheckCircle, AlertTriangle, XCircle, Activity, MapPin, Copy, History } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
+import { AdminError } from '../../../src/components/admin/AdminConsoleParts';
 import { color, space, radius, type as t, dot} from '../../../src/theme/tokens';
 import {
   getAdminStampCatalog,
@@ -42,6 +43,7 @@ export default function StampStudioIndex() {
     pending_artwork: 0, review_required: 0, approved: 0, rejected: 0, archived: 0, retryable_failed: 0,
   });
   const [recentEntries, setRecentEntries] = useState<any[]>([]);
+  const [catalogRead, setCatalogRead] = useState(false); // until then there are no numbers to show
   const [healthWarnings, setHealthWarnings] = useState<WorkerHealthWarning[]>([]);
   const [workerHealth, setWorkerHealth] = useState<StampWorkerHealth | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,6 +57,7 @@ export default function StampStudioIndex() {
     if (res.ok) {
       setStatusCounts((res.data as any).statusCounts ?? {});
       setRecentEntries((res.data as any).entries ?? []);
+      setCatalogRead(true);
     }
     if (healthRes.ok) {
       setHealthWarnings(healthRes.data.warnings ?? []);
@@ -86,6 +89,7 @@ export default function StampStudioIndex() {
     if (res.ok) {
       setStatusCounts((res.data as any).statusCounts ?? {});
       setRecentEntries((res.data as any).entries ?? []);
+      setCatalogRead(true);
     }
   }, []);
   const refreshCatalogRef = useRef(refreshCatalog);
@@ -189,6 +193,7 @@ export default function StampStudioIndex() {
 
           {/* Status tiles */}
           <Text style={styles.sectionTitle}>Catalog Status</Text>
+          {catalogRead ? null : <AdminError message="The catalog could not be loaded, so its numbers are missing." onRetry={() => { void load(); }} />}
           <View style={styles.tilesRow}>
             {STATUS_TILES.map(({ label, key, tileColor, icon: Icon }) => (
               <Pressable
@@ -197,7 +202,7 @@ export default function StampStudioIndex() {
                 onPress={() => router.push(`/admin/stamps/queue?status=${key}` as any)}
               >
                 <Icon size={18} color={tileColor} strokeWidth={2} />
-                <Text style={[styles.tileCount, { color: tileColor }]}>{statusCounts[key] ?? 0}</Text>
+                <Text style={[styles.tileCount, { color: tileColor }]}>{catalogRead ? statusCounts[key] ?? 0 : '—'}</Text>
                 <Text style={styles.tileLabel}>{label}</Text>
               </Pressable>
             ))}
@@ -212,11 +217,11 @@ export default function StampStudioIndex() {
             </Pressable>
             <Pressable style={styles.linkRow} onPress={() => router.push('/admin/stamps/queue?status=review_required' as any)}>
               <AlertTriangle size={18} color="#3B82F6" strokeWidth={2} />
-              <Text style={styles.linkText}>Review pending artwork ({statusCounts.review_required ?? 0})</Text>
+              <Text style={styles.linkText}>Review pending artwork{catalogRead ? ` (${statusCounts.review_required ?? 0})` : ''}</Text>
             </Pressable>
             <Pressable style={styles.linkRow} onPress={() => router.push('/admin/stamps/failed' as any)}>
               <XCircle size={18} color="#EF4444" strokeWidth={2} />
-              <Text style={styles.linkText}>Failed generation jobs ({statusCounts.retryable_failed ?? 0})</Text>
+              <Text style={styles.linkText}>Failed generation jobs{catalogRead ? ` (${statusCounts.retryable_failed ?? 0})` : ''}</Text>
             </Pressable>
             <Pressable style={styles.linkRow} onPress={() => router.push('/admin/stamps/reconciler-runs' as any)}>
               <History size={18} color={color.deep} strokeWidth={2} />

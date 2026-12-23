@@ -29,6 +29,7 @@ import {
   SettingsScreen, SettingsSection, SaveButton, useUnsavedGuard, useSavedThenBack,
   FieldHint, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer.ts';
 import { MediaSourceSheet } from '../../../src/components/ui/MediaSourceSheet.tsx';
 
@@ -36,6 +37,8 @@ type PhotoPhase = 'idle' | 'optimizing' | 'uploading';
 
 export default function PhotosScreen() {
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const [avatarSheetVisible, setAvatarSheetVisible] = useState(false);
   const [coverSheetVisible, setCoverSheetVisible] = useState(false);
@@ -91,6 +94,7 @@ export default function PhotosScreen() {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
     getMyProfile().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) {
@@ -98,12 +102,13 @@ export default function PhotosScreen() {
         setAvatarUrl(p.avatarUrl);
         setCoverUrl(p.coverPhotoUrl);
       }
+      setLoadFailed(!res.ok || !res.data);
       setLoading(false);
-    }).catch(() => { if (alive) setLoading(false); });
+    }).catch(() => { if (alive) { setLoadFailed(true); setLoading(false); } });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   const handleSave = useCallback(async () => {
     if (saveLockRef.current || !isDirty) return;
@@ -215,6 +220,8 @@ export default function PhotosScreen() {
       </SettingsScreen>
     );
   }
+
+  if (loadFailed) return <SettingsLoadFailed title="Photos & Appearance" onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <SettingsScreen

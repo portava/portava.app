@@ -26,7 +26,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { CachedImage } from '../../../src/components/CachedImage';
+import { CachedImage } from '../../../src/components/CachedImage'; import { ErrorState } from '../../../src/components/ui/ErrorState';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -207,7 +207,7 @@ function ModerateSheet({
 // ── Processing Failures tab ───────────────────────────────────────────────────
 
 function FailuresTab() {
-  const [items, setItems] = useState<MediaProcessingFailure[]>([]);
+  const [items, setItems] = useState<MediaProcessingFailure[]>([]); const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<MediaProcessingFailure | null>(null);
@@ -216,7 +216,7 @@ function FailuresTab() {
   const load = useCallback(async (isRefresh = false) => {
     if (!isRefresh) setLoading(true);
     const res = await getMediaProcessingFailures({ limit: 50 });
-    if (res.ok) setItems(res.data.items);
+    if (res.ok) setItems(res.data.items); setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
   }, []);
@@ -233,7 +233,7 @@ function FailuresTab() {
         data={items}
         keyExtractor={(i) => i.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
-        ListEmptyComponent={<Text style={sc.empty}>No processing failures</Text>}
+        ListEmptyComponent={failed ? <ErrorState message="The processing failures could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No processing failures</Text>}
         renderItem={({ item }) => (
           <Pressable
             style={sc.card}
@@ -281,7 +281,7 @@ function FailuresTab() {
 // ── Reported tab ──────────────────────────────────────────────────────────────
 
 function ReportedTab() {
-  const [items, setItems] = useState<MediaReport[]>([]);
+  const [items, setItems] = useState<MediaReport[]>([]); const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<MediaReport | null>(null);
@@ -290,7 +290,7 @@ function ReportedTab() {
   const load = useCallback(async (isRefresh = false) => {
     if (!isRefresh) setLoading(true);
     const res = await getMediaReported({ limit: 50 }); // no status: the server's default is every UNRESOLVED report (open + in_review); 'open' alone hid the in_review ones
-    if (res.ok) setItems(res.data.items);
+    if (res.ok) setItems(res.data.items); setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
   }, []);
@@ -307,7 +307,7 @@ function ReportedTab() {
         data={items}
         keyExtractor={(i) => i.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
-        ListEmptyComponent={<Text style={sc.empty}>No reported items</Text>}
+        ListEmptyComponent={failed ? <ErrorState message="The reported items could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No reported items</Text>}
         renderItem={({ item }) => (
           <Pressable
             style={sc.card}
@@ -350,7 +350,7 @@ function ReportedTab() {
 // ── Wrong Place tab ───────────────────────────────────────────────────────────
 
 function WrongPlaceTab() {
-  const [items, setItems] = useState<WrongPlaceReport[]>([]);
+  const [items, setItems] = useState<WrongPlaceReport[]>([]); const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<WrongPlaceReport | null>(null);
@@ -359,7 +359,7 @@ function WrongPlaceTab() {
   const load = useCallback(async (isRefresh = false) => {
     if (!isRefresh) setLoading(true);
     const res = await getMediaWrongPlace({ limit: 50 }); // no status: every UNRESOLVED report (open + in_review), as the Reported tab
-    if (res.ok) setItems(res.data.items);
+    if (res.ok) setItems(res.data.items); setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
   }, []);
@@ -376,7 +376,7 @@ function WrongPlaceTab() {
         data={items}
         keyExtractor={(i) => i.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
-        ListEmptyComponent={<Text style={sc.empty}>No wrong-place reports</Text>}
+        ListEmptyComponent={failed ? <ErrorState message="The wrong-place reports could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No wrong-place reports</Text>}
         renderItem={({ item }) => (
           <Pressable
             style={sc.card}
@@ -414,7 +414,7 @@ function WrongPlaceTab() {
 // ── Gems Pending tab ──────────────────────────────────────────────────────────
 
 function GemsPendingTab() {
-  const [items, setItems] = useState<GemPendingItem[]>([]);
+  const [items, setItems] = useState<GemPendingItem[]>([]); const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<GemPendingItem | null>(null);
@@ -423,7 +423,7 @@ function GemsPendingTab() {
   const load = useCallback(async (isRefresh = false) => {
     if (!isRefresh) setLoading(true);
     const res = await getMediaGemsPending({ limit: 50 });
-    if (res.ok) setItems(res.data.items);
+    if (res.ok) setItems(res.data.items); setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
   }, []);
@@ -440,7 +440,7 @@ function GemsPendingTab() {
         data={items}
         keyExtractor={(i) => i.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
-        ListEmptyComponent={<Text style={sc.empty}>No pending Gems submissions</Text>}
+        ListEmptyComponent={failed ? <ErrorState message="The pending Gems submissions could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No pending Gems submissions</Text>}
         renderItem={({ item }) => (
           <Pressable
             style={sc.card}
@@ -479,7 +479,7 @@ function GemsPendingTab() {
 // ── AI Provenance tab ─────────────────────────────────────────────────────────
 
 function AiProvenanceTab() {
-  const [items, setItems] = useState<AiProvenanceItem[]>([]);
+  const [items, setItems] = useState<AiProvenanceItem[]>([]); const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<AiProvenanceItem | null>(null);
@@ -488,7 +488,7 @@ function AiProvenanceTab() {
   const load = useCallback(async (isRefresh = false) => {
     if (!isRefresh) setLoading(true);
     const res = await getMediaAiProvenance({ limit: 50 });
-    if (res.ok) setItems(res.data.items);
+    if (res.ok) setItems(res.data.items); setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
   }, []);
@@ -505,7 +505,7 @@ function AiProvenanceTab() {
         data={items}
         keyExtractor={(i) => i.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
-        ListEmptyComponent={<Text style={sc.empty}>No AI-provenance flagged items</Text>}
+        ListEmptyComponent={failed ? <ErrorState message="The AI-provenance items could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No AI-provenance flagged items</Text>}
         renderItem={({ item }) => (
           <Pressable
             style={sc.card}

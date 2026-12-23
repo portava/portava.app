@@ -7,6 +7,7 @@ import { View, Text, ScrollView, Pressable, Switch, StyleSheet, TextInput, Alert
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, Brain } from 'lucide-react-native';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
+import { ErrorState } from '../../src/components/ui/ErrorState';
 import { useSession } from '../../src/context/SessionContext';
 import { supabase } from '../../src/lib/supabase';
 import { color, space, type as t, radius, layout, icon, dot } from '../../src/theme/tokens';
@@ -82,6 +83,7 @@ function ViewerSettings() {
 
   const [prefLoading, setPrefLoading] = useState(false);
   const [prefSaving, setPrefSaving] = useState(false);
+  const [prefUnread, setPrefUnread] = useState(false);
   const [pace, setPace] = useState<'relaxed' | 'balanced' | 'packed'>('balanced');
   const [groupStyle, setGroupStyle] = useState<'solo' | 'small' | 'group' | 'mixed'>('mixed');
   const [interests, setInterests] = useState<string[]>([]);
@@ -98,8 +100,11 @@ function ViewerSettings() {
     setPrefLoading(true);
     const res = await fetchPreferences();
     setPrefLoading(false);
-    if (res.ok && res.data?.explicit) {
-      const e = res.data.explicit;
+    // Defaults in place of lists that could not be read looked like the person's own,
+    // and the first tap would have replaced theirs with that one choice.
+    setPrefUnread(!res.ok);
+    if (res.ok) {
+      const e = res.data?.explicit ?? {};
       setPace(e.pace ?? 'balanced');
       setGroupStyle(e.groupStyle ?? 'mixed');
       setInterests(e.interests ?? []);
@@ -221,8 +226,11 @@ function ViewerSettings() {
   async function savePref(patch: Record<string, any>) {
     if (!live) return;
     setPrefSaving(true);
-    await patchPreferences(patch);
+    const res = await patchPreferences(patch);
     setPrefSaving(false);
+    if (res.ok) return;
+    Alert.alert('Not saved', 'Your travel preferences could not be saved. Check your connection and try again.');
+    void loadPrefs(); // back to what is stored
   }
 
   async function handleResetLearned() {
@@ -235,8 +243,9 @@ function ViewerSettings() {
         {
           text: 'Reset', style: 'destructive',
           onPress: forThisAccount(async () => {
-            await resetLearnedPreferences();
-            Alert.alert('Done', 'Learned preferences have been reset.');
+            const { ok } = await resetLearnedPreferences();
+            if (ok) Alert.alert('Done', 'Learned preferences have been reset.');
+            else Alert.alert('Not reset', 'Learned preferences could not be reset. Check your connection and try again.');
           }),
         },
       ],
@@ -430,6 +439,8 @@ function ViewerSettings() {
 
           {prefLoading ? (
             <View style={styles.loadRow}><ActivityIndicator color={color.signal} /><Text style={styles.loadText}>Loading…</Text></View>
+          ) : prefUnread ? (
+            <ErrorState message="Your travel preferences could not be loaded. Nothing you saved was changed." onRetry={() => { void loadPrefs(); }} />
           ) : (
             <>
               {/* Interests */}

@@ -12,12 +12,15 @@ import React from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { usePassport } from '../../hooks/usePassport.ts';
+import { useSession } from '../../context/SessionContext.tsx';
+import { ErrorState } from '../../components/ui/ErrorState.tsx';
 import { PassportQrSheet } from './PassportQrSheet.tsx';
 import { buildQrProjection } from './passportQrProjection.ts';
 import { color, space, type as t } from '../../theme/tokens.ts';
 
 export default function PassportShareScreen() {
-  const { profile, stamps, loading } = usePassport();
+  const { profile, stamps, loading, sectionLoading, stampsError, reload } = usePassport();
+  const { isAuthed } = useSession();
 
   const goBack = React.useCallback(() => {
     if (router.canGoBack?.()) router.back();
@@ -35,7 +38,9 @@ export default function PassportShareScreen() {
   if (!profile) {
     return (
       <View style={s.center}>
-        <Text style={s.msg}>Sign in to share your passport.</Text>
+        {isAuthed
+          ? <ErrorState message="Your passport could not be loaded, so it cannot be shared right now." onRetry={reload} />
+          : <Text style={s.msg}>Sign in to share your passport.</Text>}
       </View>
     );
   }
@@ -52,6 +57,7 @@ export default function PassportShareScreen() {
   });
 
   const verifiedStamps = (stamps ?? []).filter((st) => !st.locked).length;
+  const stampsUnread = sectionLoading.stamps || stampsError === 'initial';
 
   return (
     <View style={s.root}>
@@ -62,7 +68,7 @@ export default function PassportShareScreen() {
         projection={projection}
         stats={{
           tripCount: profile.tripCount ?? 0,
-          stampCount: verifiedStamps,
+          stampCount: verifiedStamps === 0 && stampsUnread ? null : verifiedStamps,
           tagline: profile.bio ?? null,
         }}
       />

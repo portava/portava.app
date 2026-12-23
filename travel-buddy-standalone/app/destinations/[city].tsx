@@ -5,7 +5,7 @@
  * Route param `city` is the URL-encoded destination key produced by
  * `encodeDestinationKey(group.key)` in the DestinationsTab.
  */
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import {
   View, Text, ScrollView, Pressable,
   ActivityIndicator, StyleSheet,
@@ -23,6 +23,7 @@ import {
   type DestinationGroup,
 } from '../../src/utils/destinationGrouping.ts';
 import { StampBadge } from '../../src/components/PassportStamps.tsx';
+import { ErrorState } from '../../src/components/ui/ErrorState.tsx';
 import { color, space, radius, type as t, dot} from '../../src/theme/tokens.ts';
 
 // ── Section wrapper ───────────────────────────────────────────────────────────
@@ -117,10 +118,12 @@ function TripRow({ trip }: { trip: import('../../src/services/trips.ts').TripRow
 
 // ── Empty section placeholder ─────────────────────────────────────────────────
 
-function EmptySection({ label }: { label: string }) {
+function EmptySection({ label, unread }: { label: string; unread: boolean }) {
   return (
     <View style={s.emptySection}>
-      <Text style={s.emptySectionText}>No {label.toLowerCase()} for this destination.</Text>
+      <Text style={s.emptySectionText}>
+        {unread ? `Your ${label.toLowerCase()} could not be loaded.` : `No ${label.toLowerCase()} for this destination.`}
+      </Text>
     </View>
   );
 }
@@ -131,16 +134,22 @@ export default function DestinationDetailScreen() {
   const { city: cityParam } = useLocalSearchParams<{ city: string }>();
   const insets = useSafeAreaInsets();
   const bottomInset = usePlainBottomInset();
-  const { memories, stamps, postcards, loading } = usePassport();
+  const {
+    memories, stamps, postcards, loading, sectionLoading, memoriesUnreadable, postcardsUnreadable, stampsError, reload,
+  } = usePassport();
   const [trips, setTrips] = useState<TripRow[]>([]);
   const [tripsLoaded, setTripsLoaded] = useState(false);
+  const [tripsUnreadable, setTripsUnreadable] = useState(false);
+  const stampsUnreadable = stampsError === 'initial';
 
-  useEffect(() => {
+  const loadTrips = useCallback(() => {
+    setTripsLoaded(false);
     listMyTrips()
-      .then((rows) => { setTrips(rows); })
-      .catch(() => {})
+      .then((rows) => { setTrips(rows); setTripsUnreadable(false); })
+      .catch(() => { setTripsUnreadable(true); })
       .finally(() => { setTripsLoaded(true); });
   }, []);
+  useEffect(() => { loadTrips(); }, [loadTrips]);
 
   // Decode the key passed from DestinationsTab
   const targetKey = useMemo(
@@ -154,10 +163,23 @@ export default function DestinationDetailScreen() {
     return groups.find((g) => g.key === targetKey) ?? null;
   }, [memories, stamps, postcards, trips, targetKey]);
 
-  if (loading || !tripsLoaded) {
+  // The profile paints first; "not found" has to wait for the sections as well.
+  const sectionsPending = sectionLoading.memories || sectionLoading.stamps || sectionLoading.postcards;
+  if (loading || !tripsLoaded || (!group && sectionsPending)) {
     return (
       <View style={[s.center, { paddingTop: insets.top }]}>
         <ActivityIndicator color={color.ink} />
+      </View>
+    );
+  }
+
+  if (!group && (memoriesUnreadable || stampsUnreadable || postcardsUnreadable || tripsUnreadable)) {
+    return (
+      <View style={[s.center, { paddingTop: insets.top }]}>
+        <ErrorState message="This destination could not be loaded." onRetry={() => { reload(); loadTrips(); }} />
+        <Pressable onPress={() => router.back()} style={s.backBtn}>
+          <Text style={s.backBtnText}>Go back</Text>
+        </Pressable>
       </View>
     );
   }
@@ -211,7 +233,7 @@ export default function DestinationDetailScreen() {
         {/* Memories */}
         <Section title={`Memories (${group.memories.length})`}>
           {group.memories.length === 0 ? (
-            <EmptySection label="Memories" />
+            <EmptySection label="Memories" unread={memoriesUnreadable} />
           ) : (
             <View style={s.sectionItems}>
               {group.memories.map((m) => (
@@ -224,7 +246,7 @@ export default function DestinationDetailScreen() {
         {/* Stamps */}
         <Section title={`Stamps (${group.stamps.length})`}>
           {group.stamps.length === 0 ? (
-            <EmptySection label="Stamps" />
+            <EmptySection label="Stamps" unread={stampsUnreadable} />
           ) : (
             <View style={s.stampsRow}>
               {group.stamps.map((stamp, i) => (
@@ -242,7 +264,7 @@ export default function DestinationDetailScreen() {
         {/* Postcards */}
         <Section title={`Postcards (${group.postcards.length})`}>
           {group.postcards.length === 0 ? (
-            <EmptySection label="Postcards" />
+            <EmptySection label="Postcards" unread={postcardsUnreadable} />
           ) : (
             <View style={s.sectionItems}>
               {group.postcards.map((p) => (
@@ -255,7 +277,7 @@ export default function DestinationDetailScreen() {
         {/* Trips */}
         <Section title={`Trips (${group.trips.length})`}>
           {group.trips.length === 0 ? (
-            <EmptySection label="Trips" />
+            <EmptySection label="Trips" unread={tripsUnreadable} />
           ) : (
             <View style={s.sectionItems}>
               {group.trips.map((trip) => (

@@ -41,8 +41,8 @@ export function MediaPeopleScreen({ onOpenMedia, onOpenPerson }: MediaPeopleScre
     return (
       <LensStateView
         status={state.status === 'idle' ? 'loading' : state.status}
-        title="Nothing from your people yet"
-        message="Perspectives from people you follow, your Trip Crew, and Shared Moments will appear here."
+        title={state.status === 'error' ? undefined : 'Nothing from your people yet'}
+        message={state.status === 'error' ? undefined : 'Perspectives from people you follow, your Trip Crew, and Shared Moments will appear here.'}
         onRetry={reload}
       />
     );

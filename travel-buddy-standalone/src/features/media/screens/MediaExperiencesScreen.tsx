@@ -33,7 +33,7 @@ export interface MediaExperiencesScreenProps {
    * Canonical Event / Trip ids to resolve as experiences (§43 resolves one id at
    * a time; the lens fans out over these). Empty → the honest empty state.
    */
-  experienceIds?: string[];
+  experienceIds?: string[]; /** How the reading of the lists behind those ids went. */ sources?: SourcesState; onReloadSources?: () => void;
   /** §14: tapping an experience opens its Event / Trip entry context. */
   onOpenExperience?: (experience: MediaExperienceProjection) => void;
   /** Map mode: coarse city scope and viewport centre. */
@@ -44,7 +44,7 @@ export interface MediaExperiencesScreenProps {
 export function MediaExperiencesScreen({
   mode,
   experienceIds,
-  onOpenExperience, city = null, center = null, onOpenCluster,
+  onOpenExperience, city = null, center = null, onOpenCluster, sources = 'read', onReloadSources,
 }: MediaExperiencesScreenProps) {
   const ids = experienceIds ?? EMPTY_IDS;
   const idsKey = ids.join(',');
@@ -59,7 +59,7 @@ export function MediaExperiencesScreen({
     [idsKey],
   );
   const placeKey = (state.data ?? []).flatMap((e) => e.placeIds).join(',');
-
+  const status = state.status === 'idle' || (state.status === 'empty' && sources === 'loading') ? 'loading' : state.status === 'empty' && sources === 'unread' ? 'error' : state.status;
   if (mode === 'map') {
     return <ExperiencesMap placeKey={placeKey} city={city} center={center} onOpenCluster={onOpenCluster} />;
   }
@@ -67,10 +67,10 @@ export function MediaExperiencesScreen({
   if (state.status !== 'ready' || !state.data) {
     return (
       <LensStateView
-        status={state.status === 'idle' ? 'loading' : state.status}
-        title="No live experiences yet"
-        message="Sunsets, festivals, and nights out appear here as they gather perspectives — open one from a trip or event to see it here."
-        onRetry={reload}
+        status={status}
+        title={status === 'error' ? undefined : 'No live experiences yet'}
+        message={status === 'error' ? undefined : 'Sunsets, festivals, and nights out appear here as they gather perspectives — open one from a trip or event to see it here.'}
+        onRetry={() => { reload(); onReloadSources?.(); }}
       />
     );
   }
@@ -186,4 +186,4 @@ const styles = StyleSheet.create({
 
 // §39 (census-media §22): the lens reads through the offline cache and shows its
 // "Cached · updated …" label. Imported at the TAIL so no cited line moves.
-import { useOfflineLens } from '../../../services/media/useOfflineLens.ts';
+import { useOfflineLens } from '../../../services/media/useOfflineLens.ts'; import type { SourcesState } from '../hooks/useExperienceSources.ts';

@@ -31,6 +31,7 @@ import {
   SettingsScreen, SettingsSection, SaveButton, useUnsavedGuard, useSavedThenBack,
   FieldLabel, FieldHint, TextField, ChipGrid, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
 
 const BIO_MAX = 300;
 
@@ -71,6 +72,7 @@ export default function IdentityScreen() {
     spokenLanguages: [],
   });
   const [originalForm, setOriginalForm] = useState<FormState | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -104,6 +106,7 @@ export default function IdentityScreen() {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
     getMyProfile().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) {
@@ -127,7 +130,7 @@ export default function IdentityScreen() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   const handleUsernameChange = useCallback((text: string) => {
     // Shared canonical rules (§23) — the SAME sanitize + min-length +
@@ -322,6 +325,8 @@ export default function IdentityScreen() {
       </SettingsScreen>
     );
   }
+
+  if (!originalForm) return <SettingsLoadFailed title="Identity" onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <SettingsScreen

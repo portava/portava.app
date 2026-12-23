@@ -14,6 +14,7 @@ import {
   SettingsScreen, SettingsSection, SaveBar, useUnsavedGuard, useSavedThenBack,
   ChipGrid, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
 import { PROFILE_INTEREST_OPTIONS } from '../../../src/lib/profile/interestOptions.ts';
 import { SmartInput } from '../../../src/platform/input-assistance/components/SmartInput.tsx';
 import { SOCIAL_FIELD_IDS, registerSocialFields } from '../../../src/platform/input-assistance/social/socialFields.ts';
@@ -47,6 +48,7 @@ export default function InterestsScreen() {
   const [form, setForm] = useState<FormState>({ interests: [] });
   const [interestQuery, setInterestQuery] = useState('');
   const [originalForm, setOriginalForm] = useState<FormState | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -59,6 +61,7 @@ export default function InterestsScreen() {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
     getMyProfile().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) {
@@ -70,7 +73,7 @@ export default function InterestsScreen() {
       setLoading(false);
     }).catch(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, []);
+  }, [attempt]);
 
   const handleSave = async () => {
     if (saveLockRef.current || !isDirty) return;
@@ -102,6 +105,8 @@ export default function InterestsScreen() {
       </SettingsScreen>
     );
   }
+
+  if (!originalForm) return <SettingsLoadFailed title="Interests" onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <SettingsScreen title="Interests">

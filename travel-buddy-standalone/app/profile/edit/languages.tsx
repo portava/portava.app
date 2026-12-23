@@ -14,6 +14,7 @@ import {
   SettingsScreen, SettingsSection, SaveBar, useUnsavedGuard, useSavedThenBack,
   ChipGrid, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
 import { SmartInput } from '../../../src/platform/input-assistance/components/SmartInput.tsx';
 import { SOCIAL_FIELD_IDS, registerSocialFields } from '../../../src/platform/input-assistance/social/socialFields.ts';
 import type { InputSuggestion } from '../../../src/platform/input-assistance/types/inputSuggestion.ts';
@@ -53,6 +54,7 @@ export default function LanguagesScreen() {
   const [form, setForm] = useState<FormState>({ spokenLanguages: [] });
   const [langQuery, setLangQuery] = useState('');
   const [originalForm, setOriginalForm] = useState<FormState | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export default function LanguagesScreen() {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
     getMyProfile().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) {
@@ -76,7 +79,7 @@ export default function LanguagesScreen() {
       setLoading(false);
     }).catch(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, []);
+  }, [attempt]);
 
   const handleSave = async () => {
     if (saveLockRef.current || !isDirty) return;
@@ -108,6 +111,8 @@ export default function LanguagesScreen() {
       </SettingsScreen>
     );
   }
+
+  if (!originalForm) return <SettingsLoadFailed title="Languages" onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <SettingsScreen title="Languages">

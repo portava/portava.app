@@ -7,23 +7,30 @@
  * photos are of what has begun), `listMyTrips` (membership, via
  * `GET /api/trips/me`), and `listEvents` near the viewer's coarse location. A
  * source that fails contributes nothing; it never blocks the others, and the
- * lens still resolves whatever ids it has (including a deep-linked one).
+ * lens still resolves whatever ids it has (including a deep-linked one). It is
+ * told of the failure, because no ids then does not mean that there are none.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { listMyEvents, listEvents } from '../../../services/events.ts';
 import { listMyTrips } from '../../../services/trips.ts';
 import { experienceIdsFrom } from '../state/experienceSources.ts';
 
 const NEARBY_EVENT_RADIUS_KM = 10;
 
+export type SourcesState = 'loading' | 'unread' | 'read';
+
 export function useExperienceSources(opts: {
   deepLinkedIds?: readonly string[];
   center?: { lat: number; lng: number } | null;
-}): string[] {
+}): { ids: string[]; sources: SourcesState; reload: () => void } {
   const deepKey = (opts.deepLinkedIds ?? []).join(',');
   const lat = opts.center?.lat ?? null;
   const lng = opts.center?.lng ?? null;
-  const [ids, setIds] = useState<string[]>(() => experienceIdsFrom({ deepLinked: opts.deepLinkedIds ?? [] }));
+  const [found, setFound] = useState<{ ids: string[]; sources: SourcesState }>(() => ({
+    ids: experienceIdsFrom({ deepLinked: opts.deepLinkedIds ?? [] }), sources: 'loading',
+  }));
+  const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,12 +49,14 @@ export function useExperienceSources(opts: {
       const myTrips = trips.status === 'fulfilled' ? trips.value : [];
       const nearbyEvents =
         nearby.status === 'fulfilled' && nearby.value && nearby.value.ok ? nearby.value.data?.events ?? [] : [];
-      setIds(experienceIdsFrom({ deepLinked, myEvents, myTrips, nearbyEvents }));
+      const failed = trips.status === 'rejected'
+        || [mine, over, nearby].some((r) => r.status === 'rejected' || r.value?.ok === false);
+      setFound({ ids: experienceIdsFrom({ deepLinked, myEvents, myTrips, nearbyEvents }), sources: failed ? 'unread' : 'read' });
     });
     return () => {
       cancelled = true;
     };
-  }, [deepKey, lat, lng]);
+  }, [deepKey, lat, lng, attempt]);
 
-  return ids;
+  return { ...found, reload };
 }
