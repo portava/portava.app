@@ -253,7 +253,7 @@ export function makeFailClosedClient(spec: FakeClientSpec): any {
       function settleWrite(): any {
         if (protectedTable(table)) return { data: null, error: RLS_DENIED, count: null };
         const err = spec.failWritesOn?.(table);
-        if (err) return { data: null, error: err, count: null };
+        if (err) return { data: null, error: err, count: null }; const refused = threadRoleRefusal(table, writePayload); if (refused) return { data: null, error: refused, count: null };
         if (writeKind === "insert" || writeKind === "upsert") {
           const bucket = (spec.inserted ??= {});
           (bucket[table] ??= []).push(...(Array.isArray(writePayload) ? writePayload : [writePayload]));
@@ -440,4 +440,14 @@ function orPredicate(t: string): (r: Record<string, any>) => boolean {
   if (op === "in") { const vals = raw.replace(/^\(|\)$/g, "").split(",").map((v) => v.replace(/^"|"$/g, "")); return (r) => vals.includes(String(readColumn(r, col))); }
   if (op === "is") return (r) => (raw === "null" ? readColumn(r, col) == null : String(readColumn(r, col)) === raw);
   return (r) => applyOp(readColumn(r, col), op, raw);
+}
+
+/**
+ * The one CHECK modelled here: `message_thread_members_role_check` admits only 'member' and 'admin'. ON CONFLICT does
+ * not skip a CHECK. Without it a circle sync that wrote 'owner' passed every test and never worked on the real table.
+ */
+export function threadRoleRefusal(table: string, payload: unknown): FakeDbError | null {
+  if (table !== "message_thread_members") return null;
+  const bad = [payload].flat().some((r: any) => r && "role" in r && r.role !== "member" && r.role !== "admin");
+  return bad ? { code: "23514", message: 'new row for relation "message_thread_members" violates check constraint "message_thread_members_role_check"' } : null;
 }

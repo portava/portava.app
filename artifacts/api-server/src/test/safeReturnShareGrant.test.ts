@@ -706,8 +706,10 @@ describe("D42-8: an old link while a newer share is open", () => {
       if (exists) newer();
       store.fail(unreadable);
       const r = await app.view();
-      assert.deepEqual([r.status, r.body], [503, { error: "degraded_unavailable", retryable: true, shareEnded: true,
-        message: "This live share could not be loaded. Please try again." }]);
+      // A 404, because an older app takes the area away only then; it shows this text after "This live share has ended."
+      assert.deepEqual([r.status, r.body], [404, { error: "not_found", newerShareUnknown: true,
+        message: "We could not check whether a newer one is open. Please open the link again" }]);
+      assertWithheld(r);
       for (const who of [STRANGER, SHARER, OTHER_CONTACT_USER]) {
         const other = await app.view(who);
         assert.deepEqual([other.status, other.body], [404, { error: "not_found", message: "Live share is no longer active" }]);
@@ -736,7 +738,7 @@ describe("D42-8: an old link while a newer share is open", () => {
       assert.deepEqual([r.status, r.body], [404, { error: "not_found", message: NEWER, newerShareId: OTHER_SHARE }]);
       Object.assign(theShare(), share());
       const lost = await during(() => { end(); store.fail(looksForNewer); });
-      assert.deepEqual([lost.status, lost.body.shareEnded], [503, true]);
+      assert.deepEqual([lost.status, lost.body.newerShareUnknown], [404, true]);
       assertWithheld(lost);
     });
   }

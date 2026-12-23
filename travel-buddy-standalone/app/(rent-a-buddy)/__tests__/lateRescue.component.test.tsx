@@ -154,3 +154,21 @@ it('keeps a reported pilot delay through a reread and sends an election only on 
     expect(changeLateRescue).toHaveBeenCalledTimes(1);
   } finally { dialog.mockRestore(); }
 });
+
+it('a poll that gets no answer keeps the delay details, and a refusal takes them away', async () => {
+  jest.useFakeTimers();
+  try {
+    const read = jest.mocked(getLateRescue).mockResolvedValueOnce({ ok: true, data: report });
+    await render(<LateRescuePanel booking={booking} reload={jest.fn()} />);
+    await act(async () => {});
+    expect(screen.getByText('Compare revised offers')).toBeTruthy();
+    read.mockResolvedValueOnce({ ok: false, error: 'degraded_unavailable', httpStatus: 503 });
+    await act(async () => { await jest.advanceTimersByTimeAsync(15_000); });
+    expect(screen.getByText('Compare revised offers')).toBeTruthy();
+    expect(screen.getByText('Could not refresh the delay details. Showing the last answer.')).toBeTruthy();
+    read.mockResolvedValueOnce({ ok: false, error: 'forbidden', httpStatus: 403 });
+    await act(async () => { await jest.advanceTimersByTimeAsync(15_000); });
+    expect(screen.queryByText('Compare revised offers')).toBeNull();
+    expect(screen.getByText('Delay details could not be loaded.')).toBeTruthy();
+  } finally { jest.useRealTimers(); }
+});

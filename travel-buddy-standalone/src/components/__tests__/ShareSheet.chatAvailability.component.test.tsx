@@ -96,7 +96,7 @@ it('shares a canonical non-post link through chats without creating a post snaps
   await fireEvent.changeText(ui.getByPlaceholderText('Add a note (optional)…'), 'Join us');
   await fireEvent.press(ui.getByLabelText('Select Travel group 0'));
   await fireEvent.press(ui.getByText('Send'));
-  expect(mockSend).toHaveBeenCalledWith('thread-0', `Join us\n${url}`);
+  expect(mockSend).toHaveBeenCalledWith('thread-0', `Join us\n${url}`, {clientId: expect.any(String)});
   expect(shared).toHaveBeenCalledWith('group_chat');
 });
 
@@ -159,7 +159,7 @@ it.each([false, true])('sends a canonical video as a typed reference or encrypte
   await fireEvent.press(ui.getByText('Send in a chat'));
   await fireEvent.press(ui.getByLabelText('Select Travel group 0'));
   await fireEvent.press(ui.getByText('Send'));
-  if (encrypted) {expect(mockTyped).not.toHaveBeenCalled();expect(mockSend).toHaveBeenCalledWith('thread-0',url,{isE2ee:true});}
+  if (encrypted) {expect(mockTyped).not.toHaveBeenCalled();expect(mockSend).toHaveBeenCalledWith('thread-0',url,{isE2ee:true,clientId:expect.any(String)});}
   else {expect(mockTyped).toHaveBeenCalledWith('thread-0','MEDIA',id,null);expect(mockSend).not.toHaveBeenCalled();}
 });
 

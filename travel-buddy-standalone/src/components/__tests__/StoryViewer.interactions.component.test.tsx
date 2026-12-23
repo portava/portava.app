@@ -10,6 +10,8 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-native';
 
 let mockUserId = 'viewer';
@@ -76,6 +78,23 @@ it('a reply goes through sendStoryReply to the author', async () => {
   await act(async () => { fireEvent.press(screen.getByTestId('story-reply-send')); });
   expect(mockReply).toHaveBeenCalledWith({ storyId: 's1', ownerId: OWNER, text: 'Looks amazing' });
   expect(await screen.findByText('Reply sent to their chat')).toBeTruthy();
+});
+
+it('a reply that waits on this device is not called sent, leaves no draft to send twice, and offers its chat', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  const push = jest.spyOn(router, 'push').mockImplementation(() => undefined);
+  const onClose = jest.fn();
+  mockReply.mockResolvedValue({ ok: true, threadId: 't1', waiting: { state: 'waiting', title: 'Not sent yet', message: 'It is saved on this device.' } });
+  await render(<StoryViewer visible feedUser={feedUser() as never} onClose={onClose} />);
+  await act(async () => { fireEvent.changeText(screen.getByTestId('story-reply-input'), 'hi'); });
+  await act(async () => { fireEvent.press(screen.getByTestId('story-reply-send')); });
+  expect(alert).toHaveBeenCalledWith('Not sent yet', 'It is saved on this device.', expect.any(Array));
+  expect(screen.queryByText('Reply sent to their chat')).toBeNull();
+  expect(screen.getByTestId('story-reply-input').props.value).toBe('');
+  await act(async () => { (alert.mock.calls[0]![2] as { text: string; onPress?: () => void }[]).find((button) => button.text === 'Open chat')!.onPress!(); });
+  expect(onClose).toHaveBeenCalledTimes(1); // the viewer covers the screen, so it goes first
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/messages/t1'));
+  alert.mockRestore(); push.mockRestore();
 });
 
 it('a reply that could not be delivered keeps the text and says why', async () => {

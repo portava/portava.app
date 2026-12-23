@@ -46,7 +46,7 @@ import {
   type CrewSharePrecision,
   type GeoPoint,
 } from '../../services/layoverCrewLocation.ts';
-import { SCOPED_LOCATION_DEFAULT_MINUTES, SCOPED_LOCATION_MINUTES } from '../../features/telegraph/composer/TypedComposePrompt.tsx';
+import { SCOPED_LOCATION_DEFAULT_MINUTES, SCOPED_LOCATION_MINUTES } from '../../features/telegraph/composer/TypedComposePrompt.tsx'; import { KEEP_LAST_POSITIONS_MS } from '../../lib/refreshFailure.ts';
 
 interface Props {
   sessionId: string;
@@ -82,7 +82,7 @@ export function LayoverCrewLocationCard({ sessionId, timezone, refreshKey = 0, o
   const [notice, setNotice] = useState<string | null>(null); const [crewKnown, setCrewKnown] = useState(false); // the last ANSWERED read said: feature on, and this traveller is in a crew
 
   // Newest read wins, as in LayoverCrewSection.
-  const ticket = useRef(0);
+  const ticket = useRef(0); const last = useRef<{ sessionId: string; at: number } | null>(null); const [stale, setStale] = useState(false); // the newest answer: for which layover, and when; `stale`: it is still shown after a read that got none
   // Invalidate an outstanding read and any refresh requested by a late mutation.
   const activeSession = useRef<string | null>(null);
   useEffect(() => {
@@ -99,7 +99,7 @@ export function LayoverCrewLocationCard({ sessionId, timezone, refreshKey = 0, o
     if (activeSession.current !== sessionId) return;
     const mine = ++ticket.current;
     const r = withoutEndedShares(await getCrewLocation(sessionId), Date.now());
-    if (mine !== ticket.current) return;
+    if (mine !== ticket.current) return; if (!r.ok && r.reason !== 'refused' && last.current?.sessionId === sessionId && Date.now() - last.current.at < KEEP_LAST_POSITIONS_MS) { setStale(true); return; } last.current = r.ok ? { sessionId, at: Date.now() } : null; setStale(false);
     setRead(r); if (r.ok) setCrewKnown(r.available && r.inCrew); // a failed read keeps what the server last said
     onReadRef.current?.(r); void cacheCrewProximity(sessionId, r); /* census L154 (LAYOVER 165, lane B2-CREW): label + bucket + end only; a failed read writes nothing */
   }, [sessionId]);
@@ -128,7 +128,7 @@ export function LayoverCrewLocationCard({ sessionId, timezone, refreshKey = 0, o
     const out = await act();
     setBusy(null);
     if (!out.ok) { setNotice(out.message); return; }
-    after?.();
+    after?.(); last.current = null; // it changed something: what was read before is out of date
     await refresh();
   }, [refresh]);
 
@@ -306,7 +306,7 @@ export function LayoverCrewLocationCard({ sessionId, timezone, refreshKey = 0, o
       ) : read.crewmatesWithheld ? null : (
         <Text style={styles.note}>Nobody else in your crew is sharing right now.</Text>
       )}
-      {read.crewmatesWithheld ? <Text style={styles.note} testID="layover-crew-location-withheld">{WITHHELD_TEXT}</Text> : null}
+      {read.crewmatesWithheld ? <Text style={styles.note} testID="layover-crew-location-withheld">{WITHHELD_TEXT}</Text> : null}{stale ? <Text style={styles.note} testID="layover-crew-location-stale">Could not refresh crew locations. Showing the last answer.</Text> : null}
       {notice ? <Text style={styles.notice} testID="layover-crew-location-notice">{notice}</Text> : null}
     </View>
   );

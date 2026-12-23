@@ -9,7 +9,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import { getCrewMap, type CrewMemberCard } from '../features/trips/crew/tripCrewLocation.ts';
+import { getCrewMap, type CrewMemberCard } from '../features/trips/crew/tripCrewLocation.ts'; import { KEEP_LAST_POSITIONS_MS } from '../lib/refreshFailure.ts';
 
 export interface UseTripCrewMapResult {
   members: CrewMemberCard[];
@@ -36,7 +36,7 @@ function removeExpired(state: Snapshot): Snapshot {
 export function useTripCrewMap(tripId: string | null, refreshKey = 0): UseTripCrewMapResult {
   const viewer = usePrivateSurfaceKey();
   const scope = JSON.stringify([viewer, tripId]);
-  const [snapshot, setSnapshot] = useState<{ scope: string; state: Snapshot } | null>(null);
+  const [snapshot, setSnapshot] = useState<{ scope: string; state: Snapshot; answeredAt?: number } | null>(null);
   const active = useRef<{ scope: string; refresh: () => Promise<void> } | null>(null);
   const refresh = useCallback(async () => {
     if (active.current?.scope === scope) await active.current.refresh();
@@ -54,16 +54,19 @@ export function useTripCrewMap(tripId: string | null, refreshKey = 0): UseTripCr
       const current = new AbortController();
       request = current;
       if (!owner.isCurrent()) { setSnapshot(null); return; }
-      setSnapshot(old => ({ scope, state: { ...(old?.scope === scope ? old.state : empty), loading: true } }));
-      const result = await getCrewMap(tripId, current.signal).catch(() => ({ ok: false as const, error: 'Could not refresh crew locations.' }));
+      setSnapshot(old => { const kept = lastAnswer(old, scope); return { scope, answeredAt: kept?.answeredAt, state: { ...(kept?.state ?? empty), loading: true } }; });
+      const result = await getCrewMap(tripId, current.signal).catch(() => ({ ok: false as const, error: 'Could not refresh crew locations.', temporary: true }));
       if (current.signal.aborted || request !== current) return;
       if (!owner.isCurrent()) { setSnapshot(null); return; }
       if (!result.ok) {
-        setSnapshot({ scope, state: { ...empty, error: result.error } });
+        setSnapshot(old => { const kept = result.temporary ? lastAnswer(old, scope) : null; // a refusal clears everybody at once
+          if (!kept) return { scope, state: { ...empty, error: result.error } };
+          const state = removeExpired(kept.state); // a share still ends at its own time
+          return { ...kept, state: { ...state, loading: false, error: state.members.length ? 'Could not refresh crew locations. Showing the last answer.' : result.error } }; });
         return;
       }
       const { members, totalCount, featureEnabled } = result.data;
-      setSnapshot({ scope, state: featureEnabled && Array.isArray(members)
+      setSnapshot({ scope, answeredAt: Date.now(), state: featureEnabled && Array.isArray(members)
         ? removeExpired({ ...empty, members, totalCount, featureEnabled })
         : { ...empty, featureEnabled: false } });
     };
@@ -84,10 +87,15 @@ export function useTripCrewMap(tripId: string | null, refreshKey = 0): UseTripCr
     const ends = snapshot.state.members.filter(m => m.liveShareActive).map(m => Date.parse(m.liveShareExpiresAt ?? ''));
     if (!ends.length) return;
     const timer = setTimeout(() => {
-      setSnapshot(old => old === snapshot ? { scope, state: removeExpired(old.state) } : old);
+      setSnapshot(old => old === snapshot ? { ...old, state: removeExpired(old.state) } : old);
     }, Math.max(0, Math.min(...ends) - Date.now()));
     return () => clearTimeout(timer);
   }, [snapshot, scope]);
 
   return { ...(snapshot?.scope === scope ? snapshot.state : empty), refresh };
+}
+
+/** What this viewer was last told about this trip, while it is recent enough to show without a new answer. */
+function lastAnswer<T extends { scope: string; answeredAt?: number }>(old: T | null, scope: string): T | null {
+  return old?.scope === scope && old.answeredAt !== undefined && Date.now() - old.answeredAt < KEEP_LAST_POSITIONS_MS ? old : null;
 }

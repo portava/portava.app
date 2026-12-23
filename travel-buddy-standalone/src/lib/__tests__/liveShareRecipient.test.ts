@@ -30,6 +30,14 @@ describe('classifyRecipientResponse', () => {
     assert.equal(r.kind, 'ended');
     assert.match(r.kind === 'ended' ? r.message : '', /expired/);
   });
+  it('404 with newerShareUnknown is retryable, not ended; a named newer share wins', () => {
+    const body = { error: 'not_found', message: 'We could not check whether a newer one is open. Please open the link again', newerShareUnknown: true };
+    const r = classifyRecipientResponse(404, body);
+    assert.equal(r.kind, 'error');
+    assert.match(r.kind === 'error' ? r.message : '', /Try again\.$/);
+    assert.equal(classifyRecipientResponse(404, { ...body, newerShareUnknown: 'yes' }).kind, 'ended');
+    assert.equal(classifyRecipientResponse(404, { ...body, newerShareId: '99999999-0000-4000-8000-000000000001' }).kind, 'ended');
+  });
   it('403 is forbidden, not ended', () => {
     assert.equal(classifyRecipientResponse(403, { error: 'forbidden', message: 'x' }).kind, 'forbidden');
   });

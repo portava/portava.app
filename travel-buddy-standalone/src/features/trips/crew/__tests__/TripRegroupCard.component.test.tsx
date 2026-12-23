@@ -106,6 +106,28 @@ describe('TRIP-F19 TripRegroupCard', () => {
     expect(await findByTestId('trip-regroup-none')).toBeTruthy();
   });
 
+  it('after a write, a re-read that gets no answer keeps the checkpoint and says it may have changed; a refusal takes it away', async () => {
+    let status = 200;
+    serve((m, p) => {
+      if (m === 'GET' && p === listPath) return status === 200 ? LIST([CHECKPOINT]) : { status, body: { error: 'x', message: 'x' } };
+      return { status: 200, body: { ok: true, checkpointId: CP, arrival: {}, kernel: { duplicate: false } } };
+    });
+    const { findByTestId, getByTestId, queryByTestId, getByText } = await render(<TripRegroupCard tripId={TRIP} />);
+    await findByTestId(`trip-checkpoint-${CP}`);
+    status = 503;
+    fireEvent.press(getByTestId(`trip-checkpoint-${CP}-en_route`));
+    expect(await findByTestId('trip-regroup-stale')).toBeTruthy();
+    expect(getByTestId(`trip-checkpoint-${CP}`)).toBeTruthy();
+    status = 200;
+    fireEvent.press(getByText('Try again'));
+    await waitFor(() => expect(queryByTestId('trip-regroup-stale')).toBeNull());
+    expect(getByTestId(`trip-checkpoint-${CP}`)).toBeTruthy();
+    status = 403;
+    fireEvent.press(getByTestId(`trip-checkpoint-${CP}-arrived`));
+    expect(await findByTestId('trip-regroup-failed')).toBeTruthy();
+    expect(queryByTestId(`trip-checkpoint-${CP}`)).toBeNull();
+  });
+
   it('"Where should we meet?" shows the §14.3 answer; "Regroup here" calls the regroup for that place', async () => {
     serve((m, p) => {
       if (m === 'GET' && p === listPath) return LIST([]);

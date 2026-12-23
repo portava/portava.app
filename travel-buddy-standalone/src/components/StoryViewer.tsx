@@ -28,7 +28,7 @@ import { X, Eye, Users, Bookmark, Send, ChevronLeft, ChevronRight, Pause, Play }
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
 import type { Story, StoryFeedUser } from '../services/stories.ts';
 import { getViewers, reactToStory, saveToHighlight, type StoryViewer } from '../services/stories.ts';
-import { sendStoryReply } from '../services/storyReply.ts';
+import { sendStoryReply } from '../services/storyReply.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 
 /** PLAT-F33 quick reactions. Any short emoji is accepted by the route (max 10 chars). */
@@ -385,7 +385,8 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     if (!current || token !== seqRef.current || closed.current || !replyText.trim() || !replies.begin(current.id)) return;
     const storyId = current.id;
     try {
-      const res = await sendStoryReply({ storyId, ownerId: feedUser.userId, text: replyText.trim() });
+      const res = await sendStoryReply({ storyId, ownerId: feedUser.userId, text: replyText.trim() }); const waiting = res.ok ? res.waiting : undefined;
+      if (waiting && res.ok) tellNotSent(waiting, res.threadId, () => { if (!closed.current) closeNow(); }); // also after the viewer was closed
       if (!mounted.current) return;
       if (res.ok) {
         setDrafts(previous => {
@@ -395,7 +396,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
           next.delete(storyId);
           return next;
         });
-        say(storyId, 'Reply sent to their chat');
+        if (!waiting) say(storyId, 'Reply sent to their chat');
       } else say(storyId, res.message);
     } finally {
       if (mounted.current) replies.end(storyId);

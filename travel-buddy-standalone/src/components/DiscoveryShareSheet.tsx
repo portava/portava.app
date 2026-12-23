@@ -28,12 +28,12 @@ import {
   PlusCircle,
   Search,
 } from 'lucide-react-native';
-import { router } from 'expo-router'; import { closeThenNavigate } from '../lib/deferredNavigate.ts';
+import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { getMyThreads, openDirectThread } from '../services/messaging.ts';
 import type { ThreadSummary } from '../services/messaging.ts';
-import { sendSharedCard, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts';
+import { sendSharedCard } from '../features/telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { encryptedShareText } from '../features/telegraph/sharing/encryptedShareText.ts'; import { chatShareRef } from '../features/telegraph/sharing/shareApi.ts';
 import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -225,6 +225,12 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     setSelectedId(thread.id);
   }
 
+  /** An encrypted chat gets the place as an encrypted link: the server refuses a card there, and would have read it by then. */
+  const forChat = (threadId: string, payload: DiscoverySharePayload & { caption?: string }) => ({
+    encrypted: threads.find((thread) => thread.id === threadId)?.isE2ee,
+    encryptedText: () => encryptedShareText(chatShareRef(payload), payload.title, payload.caption),
+  });
+
   async function handleUserResultPress(user: TravelerSearchResult) {
     if (!item || !isCurrentAction() || sendingRef.current || !userResults.includes(user)) return;
     sendingRef.current = true;
@@ -248,11 +254,11 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         priceLevel: item.priceLevel,
         caption: caption.trim() || undefined,
       };
-      const sent = await sendSharedCard(threadId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' });
-      if (!isCurrentAction()) return;
-      if (sent.state === 'sent' || sent.state === 'waiting') handleClose();
-      if (sent.state === 'sent') Alert.alert('Sent!', 'Discovery place shared to your chat.');
-      else tellNotSent(sent, threadId);
+      const sent = await sendSharedCard(threadId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(threadId, payload));
+      const here = isCurrentAction();
+      if (here && (sent.state === 'sent' || sent.state === 'waiting')) handleClose();
+      if (sent.state !== 'sent') tellNotSent(sent, threadId); // also after the sheet was closed
+      else if (here) Alert.alert('Sent!', 'Discovery place shared to your chat.');
     } catch {
       if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {
@@ -294,11 +300,11 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         priceLevel: item.priceLevel,
         caption: caption.trim() || undefined,
       };
-      const sent = await sendSharedCard(selectedId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' });
-      if (!isCurrentAction()) return;
-      if (sent.state === 'sent' || sent.state === 'waiting') handleClose();
-      if (sent.state === 'sent') Alert.alert('Sent!', 'Discovery place shared to your chat.');
-      else tellNotSent(sent, selectedId);
+      const sent = await sendSharedCard(selectedId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(selectedId, payload));
+      const here = isCurrentAction();
+      if (here && (sent.state === 'sent' || sent.state === 'waiting')) handleClose();
+      if (sent.state !== 'sent') tellNotSent(sent, selectedId); // also after the sheet was closed
+      else if (here) Alert.alert('Sent!', 'Discovery place shared to your chat.');
     } catch {
       if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {
@@ -632,12 +638,3 @@ const s = StyleSheet.create({
   sendBtnDisabled: { opacity: 0.45 },
   sendLabel: { ...t.bodyStrong, color: color.onInk, fontWeight: '700', fontSize: 15 },
 });
-
-/** A waiting card is sent only by its open chat, so that chat is offered. The sheet is closed by then. */
-function tellNotSent(sent: Exclude<SharedCardSend, { state: 'sent' }>, threadId: string) {
-  if (sent.state !== 'waiting') { Alert.alert(sent.title, sent.message); return; }
-  Alert.alert(sent.title, sent.message, [
-    { text: 'Not now', style: 'cancel' },
-    { text: 'Open chat', onPress: () => router.push(`/messages/${threadId}` as any) },
-  ]);
-}

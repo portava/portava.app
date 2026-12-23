@@ -1,5 +1,5 @@
 import type { OutboxEntry, OutboxScope, OutboxStorage } from './types.ts';
-export interface OutboxResult<T> { ok: boolean; data: T | null; errorKind?: string; message?: string; reason?: string; retryable?: boolean; retryAfterSeconds?: number | null }
+export interface OutboxResult<T> { ok: boolean; data: T | null; errorKind?: string; message?: string; reason?: string; retryable?: boolean; retryAfterSeconds?: number | null; /** This device still holds the entry and replay sends it, whatever else the answer says. */ held?: boolean }
 export interface OutboxOwner extends OutboxScope { isCurrent(): boolean }
 const stale = <T>(): OutboxResult<T> => ({ ok: false, data: null, errorKind: 'unauthenticated', retryable: false });
 const unavailable = <T>(): OutboxResult<T> => ({ ok: false, data: null, errorKind: 'db_error', retryable: false, message: 'This device could not securely save the pending message. It was not sent. Try again.' });
@@ -12,11 +12,11 @@ export class MessageOutbox<T> {
   private readonly generations = new Map<string, number>(); private readonly confirmed = new Set<string>();
   constructor(private readonly storage: OutboxStorage, private readonly now: () => number = Date.now) {}
   private key(owner: OutboxScope, clientId: string) { return JSON.stringify([owner.ownerId, owner.sessionId, clientId]); }
-  private active(owner: OutboxOwner, clientId?: string) {
-    const key = clientId ? this.key(owner, clientId) : '';
-    const cancellation = this.cancellations.get(key) ?? 0;
-    const generation = this.generations.get(owner.ownerId) ?? 0;
-    return () => owner.isCurrent() && generation === (this.generations.get(owner.ownerId) ?? 0) && cancellation === (this.cancellations.get(key) ?? 0);
+  private active(owner: OutboxOwner, clientId?: string) { const kept = this.kept(owner, clientId); return () => owner.isCurrent() && kept(); }
+  /** False once the entry was cancelled or the account's entries were erased. */
+  private kept(owner: OutboxScope, clientId?: string) {
+    const key = clientId ? this.key(owner, clientId) : ''; const cancellation = this.cancellations.get(key) ?? 0; const generation = this.generations.get(owner.ownerId) ?? 0;
+    return () => generation === (this.generations.get(owner.ownerId) ?? 0) && cancellation === (this.cancellations.get(key) ?? 0);
   }
   private single(owner: OutboxOwner, clientId: string, action: () => Promise<OutboxResult<T>>): Promise<OutboxResult<T>> {
     const key = this.key(owner, clientId);
@@ -51,12 +51,13 @@ export class MessageOutbox<T> {
     });
   }
   private async deliver(owner: OutboxOwner, entry: OutboxEntry, send: (entry: OutboxEntry, signal: AbortSignal) => Promise<OutboxResult<T>>, current = this.active(owner, entry.clientId)): Promise<OutboxResult<T>> {
-    if (!current()) return stale();
+    const kept = this.kept(owner, entry.clientId); const held = () => kept() && entry.state !== 'blocked'; const ended = () => ({ ...stale<T>(), held: held() });
+    if (!current()) return ended();
     // Recheck durable presence before dispatch: a replay snapshot may predate
     // cancellation in this process or another browser tab.
     let persisted: OutboxEntry | undefined;
-    try { persisted = (await this.storage.read(owner)).find((value) => value.clientId === entry.clientId); } catch { return unavailable(); }
-    if (!current()) return stale();
+    try { persisted = (await this.storage.read(owner)).find((value) => value.clientId === entry.clientId); } catch { return { ...unavailable<T>(), held: held() }; }
+    if (!current()) return persisted ? ended() : stale();
     if (!persisted) return { ok: false, data: null, errorKind: 'cancelled', retryable: false };
     entry = persisted;
     if (entry.state === 'accepted') return { ok: true, data: entry.serverMessage as T };
@@ -69,7 +70,7 @@ export class MessageOutbox<T> {
     catch { result = { ok: false, data: null, errorKind: 'network_unreachable', retryable: true, message: 'Connection interrupted. The message is saved on this device.' }; }
     finally { if (this.controllers.get(key)?.controller === controller) this.controllers.delete(key); }
     if (controller.signal.aborted && owner.isCurrent() && current()) return { ok: false, data: null, errorKind: 'cancelled', retryable: false };
-    if (!current()) return stale();
+    if (!current()) return ended();
     if (result.ok && result.data) { this.confirmed.add(key);
       // Save the acknowledgement before cleanup. A cleanup failure must never
       // turn a server-accepted message back into an automatic resend.

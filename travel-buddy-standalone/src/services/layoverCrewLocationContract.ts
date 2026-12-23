@@ -109,7 +109,7 @@ export function parseCrewLocation(status: number, json: unknown): CrewLocationRe
   const r = isRecord(json) ? json : null;
   if (status === 404 && (!r || r.available === undefined)) return { ok: true, available: false };
   const message = (r && str(r, 'message')) ?? 'Crew locations could not be loaded.';
-  if (status === 503) return { ok: false, reason: 'unavailable', message };
+  if (status >= 500 || status === 408 || status === 429) return { ok: false, reason: 'unavailable', message }; // no answer about this traveller, unlike a refusal
   if (status < 200 || status >= 300 || !r) return { ok: false, reason: 'refused', message };
   if (r.available === false) return { ok: true, available: false };
   if (r.available !== true) return { ok: false, reason: 'refused', message: 'Crew locations could not be read.' };

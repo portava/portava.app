@@ -74,7 +74,7 @@ describe("circle consent", () => {
     profiles: [{ id: ME, name: "Mai", handle: "mai" }],
     message_threads: [{ id: "t", thread_type: "circle", circle_owner_id: ME }],
     circle_memberships: [THEM, "c"].map((other_id) => ({ user_id: ME, other_id })),
-    message_thread_members: inChat.map((user_id) => ({ thread_id: "t", user_id, role: user_id === ME ? "owner" : "member", left_at: null })),
+    message_thread_members: inChat.map((user_id) => ({ thread_id: "t", user_id, role: "member", left_at: null })),
     circle_invites,
   });
   for (const [name, sync] of syncs) {

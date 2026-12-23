@@ -14,9 +14,11 @@
  *   - saveToHighlight answers the new highlight id, or the server's sentence.
  *   - sendStoryReply runs the story gate first (the route re-checks that the
  *     story is still active and visible to the replier), then delivers the text
- *     into the direct thread through the ordinary send path. On an E2EE thread
- *     the server refuses plaintext (and stores none), and the reply is resent
- *     ENCRYPTED — never the other way round.
+ *     into the direct thread through the ordinary send path. The server is asked
+ *     first whether the thread is E2EE, and the reply then goes out ENCRYPTED;
+ *     without an answer nothing goes out. (It used to try plaintext first, which
+ *     left a dead copy in the chat.)
+ *   - a reply that is stored for later is not reported as one to send again.
  *   - a failure at any step is reported, never a "Sent".
  *
  * Run with: pnpm test:component
@@ -104,10 +106,14 @@ describe('reactToStory', () => {
   });
 });
 
+/** GET /threads/:id/capabilities, which says whether the chat is encrypted. */
+const chat = (isE2ee: boolean | null) => ({ status: 200, json: { capabilities: {}, conversation: { isE2ee } } });
+
 describe('sendStoryReply', () => {
   it('gates on the story, then delivers into the direct thread', async () => {
     responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'Looks amazing' } });
     mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
+    responses.push(chat(false));
     mockSend.mockResolvedValue({ ok: true, data: { id: 'm1' } });
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'Looks amazing' });
     expect(calls[0]).toEqual({ url: `https://api.test/api/stories/${STORY}/reply`, method: 'POST', body: { message: 'Looks amazing' } });
@@ -127,26 +133,38 @@ describe('sendStoryReply', () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
-  it('an E2EE thread refuses plaintext; the reply is resent encrypted', async () => {
-    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } });
+  it('to an E2EE thread the reply goes out encrypted, and never as plain text first', async () => {
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } }, chat(true));
     mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
-    mockSend
-      .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'invalid_payload', message: 'E2EE thread requires ciphertext; plaintext body not accepted' })
-      .mockResolvedValueOnce({ ok: true, data: { id: 'm1' } });
+    mockSend.mockResolvedValueOnce({ ok: true, data: { id: 'm1' } });
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
-    expect(mockSend).toHaveBeenCalledTimes(2);
-    expect(mockSend.mock.calls[1][2]).toEqual({ isE2ee: true });
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend.mock.calls[0][2]).toEqual({ isE2ee: true, clientId: expect.any(String) });
     expect(r).toEqual({ ok: true, threadId: 't1' });
   });
 
-  it('an encryption that cannot happen is reported, never downgraded', async () => {
-    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } });
+  it.each([['no answer', 'throw' as const], ['an answer without it', chat(null)]])(
+    'nothing is sent while it is unknown whether the thread is E2EE: %s', async (_name, answer) => {
+      responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } }, answer);
+      mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
+      expect(await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' })).toMatchObject({ ok: false, message: expect.stringContaining('nothing was sent') });
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+  it('a reply that is stored for later is "not sent yet", never "try again"', async () => {
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } }, chat(false));
     mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
-    mockSend
-      .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'invalid_payload', message: 'E2EE thread requires ciphertext; plaintext body not accepted' })
-      .mockRejectedValueOnce(new Error('no device keys'));
+    mockSend.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable', retryable: true });
+    expect(await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' })).toMatchObject({ ok: true, threadId: 't1', waiting: { title: 'Not sent yet' } });
+  });
+
+  it('an encryption that cannot happen is reported, never downgraded', async () => {
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } }, chat(true));
+    mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
+    mockSend.mockRejectedValueOnce(new Error('no device keys'));
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
     expect(r.ok).toBe(false);
+    expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
   it('a chat that cannot be opened is reported, not "sent"', async () => {
@@ -190,7 +208,7 @@ describe('Story owner continuity', () => {
   });
 
   it('does not retry with another account after a thread refuses plaintext', async () => {
-    responses.push({status:201,json:accepted});
+    responses.push({status:201,json:accepted}, chat(false));
     mockOpen.mockResolvedValue({ok:true,data:{threadId:'t1'}});
     mockSend.mockImplementationOnce(async () => {
       signIn('other','other-session');

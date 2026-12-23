@@ -27,7 +27,7 @@ import { color, space, radius, type as t, avatar, icon } from '../../src/theme/t
 import { useSession } from '../../src/context/SessionContext';
 import { joinRoutePlan, leaveRoutePlan, requestRoundTripFare, acceptRoutePlan, completeRoutePlan } from '../../src/services/routePlan';
 import { postCompassAsk, type CompassQuickAction } from '../../src/services/compass';
-import { useRoutePlan } from '../../src/hooks/useRoutePlan';
+import { useRoutePlan } from '../../src/hooks/useRoutePlan'; import { useAccountKey } from '../../src/hooks/useAccountKey';
 import { RouteMinimapView } from '../../src/components/RouteMinimapView';
 import { RouteFullMapModal } from '../../src/components/RouteFullMapModal';
 import { SafeReturnSetupSheet } from '../../src/components/safeReturn/SafeReturnSetupSheet';
@@ -87,11 +87,11 @@ function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number)
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function ActiveRouteScreen() {
+function ActiveRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router  = useRouter();
   const {
-    plan: fullPlan, loading, error,
+    plan: fullPlan, loading, error, refreshFailed,
     markArrived, skipStop,
     completedCount, totalCount, progressFraction, nextStop,
     memberProgress, refreshMembers,
@@ -345,7 +345,7 @@ export default function ActiveRouteScreen() {
     );
   }
 
-  if (error || !fullPlan) {
+  if (!fullPlan) {
     return (
       <View style={styles.centered}>
         <Text style={styles.errorText}>{error ?? 'Route not found'}</Text>
@@ -382,7 +382,7 @@ export default function ActiveRouteScreen() {
               <View style={[styles.progressFill, { width: `${progressFraction * 100}%` }]} />
             </View>
             <Text style={styles.progressLabel}>{completedCount}/{totalCount} stops</Text>
-          </View>
+          </View>{refreshFailed && <Text style={styles.refreshFailed} accessibilityLiveRegion="polite">Could not refresh. This is the last version that loaded.</Text>}
 
           {/* Approximation notice */}
           <View style={styles.approxBanner}>
@@ -679,7 +679,7 @@ const styles = StyleSheet.create({
     marginHorizontal: space.lg, marginBottom: space.sm,
     backgroundColor: '#FFF3E0', borderRadius: radius.sm, padding: space.sm,
   },
-  gpsWarningText: { ...t.small, color: '#E65100', fontSize: 11 },
+  gpsWarningText: { ...t.small, color: '#E65100', fontSize: 11 }, refreshFailed: { ...t.small, color: color.mute, marginHorizontal: space.lg, marginBottom: space.sm },
   compassCard: {
     marginHorizontal: space.lg, marginBottom: space.md,
     backgroundColor: '#EAF2F4', borderRadius: radius.md, padding: space.md,
@@ -804,3 +804,9 @@ const srStyles = StyleSheet.create({
   },
   label: { ...t.body, color: color.ink, fontSize: 14 },
 });
+
+/** Another account starts afresh: nothing the previous person had open or started carries over. */
+export default function ActiveRouteScreen() {
+  useSession(); // renders again on signing out, when the account key is read anew
+  return <ActiveRoute key={useAccountKey() ?? 'none'} />;
+}

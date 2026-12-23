@@ -68,3 +68,47 @@ it('clears the previous trip and account immediately while new reads are pending
   await view.rerender('two');
   expect(view.result.current).toMatchObject({ members: [], totalCount: 0 });
 });
+
+const crew = (minutes: number) => ({ ok: true, data: { featureEnabled: true, totalCount: 1,
+  members: [{ userId: 'mate', liveShareActive: true, liveShareExpiresAt: new Date(Date.now() + minutes * 60_000).toISOString() }] } });
+const noAnswer = { ok: false, error: 'Could not check your sign-in.', temporary: true };
+
+it('a poll that gets no answer keeps the crew, says so, and the next answer clears that', async () => {
+  read.mockResolvedValueOnce(crew(60));
+  const view = await renderHook(() => useTripCrewMap('one'));
+  read.mockResolvedValueOnce(noAnswer);
+  await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+  expect(view.result.current).toMatchObject({ totalCount: 1, error: 'Could not refresh crew locations. Showing the last answer.' });
+  expect(view.result.current.members).toHaveLength(1);
+  read.mockResolvedValueOnce(crew(60));
+  await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+  expect(view.result.current).toMatchObject({ totalCount: 1, error: null });
+});
+
+it('without an answer for two minutes the positions go, and a share still ends at its own time', async () => {
+  read.mockResolvedValueOnce(crew(60)).mockResolvedValue(noAnswer);
+  const view = await renderHook(() => useTripCrewMap('one'));
+  await act(async () => { await jest.advanceTimersByTimeAsync(90_000); });
+  expect(view.result.current.members).toHaveLength(1);
+  await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+  expect(view.result.current).toMatchObject({ members: [], totalCount: 0, error: 'Could not check your sign-in.' });
+  await view.unmount();
+
+  read.mockReset().mockResolvedValueOnce(crew(1)).mockResolvedValue(noAnswer);
+  const short = await renderHook(() => useTripCrewMap('one'));
+  await act(async () => { await jest.advanceTimersByTimeAsync(61_000); });
+  expect(short.result.current.members).toEqual([]);
+});
+
+it('says which failure is no answer: 503 and no connection are, 403 is a refusal', async () => {
+  const { getCrewMap: real } = jest.requireActual('../../features/trips/crew/tripCrewLocation.ts');
+  const spy = jest.spyOn(globalThis, 'fetch');
+  try {
+    for (const [status, temporary] of [[503, true], [403, false]] as const) {
+      spy.mockResolvedValueOnce({ ok: false, status, json: async () => ({}) } as Response);
+      expect(await real('one')).toMatchObject({ ok: false, temporary });
+    }
+    spy.mockRejectedValueOnce(new Error('Network request failed'));
+    expect(await real('one')).toMatchObject({ ok: false, temporary: true });
+  } finally { spy.mockRestore(); }
+});

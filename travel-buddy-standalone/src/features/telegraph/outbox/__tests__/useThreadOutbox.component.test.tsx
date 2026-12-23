@@ -24,8 +24,10 @@ const mockPost = jest.fn(); const mockSend = (threadId: string, body: string, { 
 jest.mock('../runtime.ts', () => ({ get messageOutbox() { return mockOutbox; } }));
 // NOTE: intentional stub — the real module imports Supabase.
 jest.mock('../../../../services/messaging.ts', () => ({ postOutboxEntry: (entry: unknown) => mockPost(entry), sendMessage: (...args: [string, string, any]) => mockSend(...args), cancelPendingMessage: (clientId: string) => mockOutbox.cancel(mockOwner, clientId) }));
+// NOTE: intentional stub — the chat is known to be plain; the real module imports Supabase.
+jest.mock('../../conversation/conversationProjection.ts', () => ({ fetchConversationProjection: async () => ({ conversation: { isE2ee: false } }) }));
 // NOTE: intentional stub — no account session.
-jest.mock('../../../../services/messagingOwnerRequest.ts', () => ({ captureMessagingOwnerRequest: () => mockOwner }));
+jest.mock('../../../../services/messagingOwnerRequest.ts', () => ({ captureMessagingLogin: () => mockOwner }));
 
 import { useThreadOutbox } from '../useThreadOutbox.ts'; import { sendSharedCard } from '../../sharing/sendSharedCard.ts'; import { recoverPendingMessages, withoutPendingMessages } from '../pendingMessages.ts';
 

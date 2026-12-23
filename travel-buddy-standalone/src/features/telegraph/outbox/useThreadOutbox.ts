@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
-import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
+import { captureMessagingLogin, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { postOutboxEntry, type Message } from '../../../services/messaging.ts';
 import { messageOutbox } from './runtime.ts';
 import { pendingMessage } from './pendingMessages.ts';
@@ -10,12 +10,14 @@ export function useThreadOutbox(threadId: string | null, ownerId: string | null 
   callbacks.current = { recovered, replayed, failed, removed };
   useEffect(() => {
     if (!threadId || !ownerId) return;
-    const owner = captureMessagingOwnerRequest();
-    if (!owner || owner.ownerId !== ownerId) return;
+    // Ends with the login, not with a mute, block or follow elsewhere: those left an open chat unable to send.
+    // A token that could not be renewed ends it too, so the next look takes a new one, for this account only.
+    let login: MessagingOwnerRequest | null = null;
+    const currentLogin = () => { if (!login?.isCurrent()) login = captureMessagingLogin(); return login?.ownerId === ownerId ? login : null; };
     let running = false;
     let shown: string[] = [];
     /** Makes the chat show what this device still holds, and returns that. */
-    const show = async () => {
+    const show = async (owner: MessagingOwnerRequest) => {
       const entries = await messageOutbox.pending(owner, threadId);
       if (!owner.isCurrent()) return [];
       const refused = entries.filter(isRefusedCard);
@@ -32,16 +34,17 @@ export function useThreadOutbox(threadId: string | null, ownerId: string | null 
       return waiting;
     };
     const recover = async () => {
-      if (running || !owner.isCurrent() || AppState.currentState !== 'active') return;
+      if (running || AppState.currentState !== 'active') return;
+      const owner = currentLogin(); if (!owner) return;
       running = true;
       try {
-        const waiting = await show();
+        const waiting = await show(owner);
         if (!owner.isCurrent() || !waiting.some((entry) => entry.state !== 'blocked' && entry.nextAttemptAt <= Date.now())) return;
         const count = await messageOutbox.replay(owner, (entry, signal) => postOutboxEntry(entry, owner, signal), threadId);
         if (!owner.isCurrent()) return;
         if (count > 0) callbacks.current.replayed();
         // Also covers a request this replay only joined: its outcome is in the store.
-        await show();
+        await show(owner);
       } catch {
         if (owner.isCurrent()) callbacks.current.failed('Pending messages could not be restored from secure storage. Retry when this device is unlocked.');
       } finally { running = false; }
@@ -49,6 +52,6 @@ export function useThreadOutbox(threadId: string | null, ownerId: string | null 
     void recover();
     const timer = setInterval(() => void recover(), 10_000);
     const app = AppState.addEventListener('change', (state) => { if (state === 'active') void recover(); });
-    return () => { owner.invalidate(); clearInterval(timer); app.remove(); };
+    return () => { login?.invalidate(); clearInterval(timer); app.remove(); };
   }, [threadId, ownerId]);
 }

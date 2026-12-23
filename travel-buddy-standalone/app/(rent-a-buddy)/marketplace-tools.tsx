@@ -3,7 +3,7 @@ import { Text, View, TextInput, Pressable, ScrollView, Switch } from 'react-nati
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { uuid } from 'expo-modules-core';
-import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/services/rentABuddy';
+import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/services/rentABuddy'; import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProductTerms } from '../../src/components/rentabuddy/ProductTerms';
 import { color, space, radius } from '../../src/theme/tokens';
@@ -48,8 +48,9 @@ function ScopedRescueAlerts() {
     try {
       const result=await cashRescueAlerts(response);
       if(current!==seq.current)return;
-      setRows(result.ok?result.data.alerts:[]);
-      setError(result.ok?'':'Refresh to see current replacement requests.');
+      const kept=!response&&isTemporaryFailure(result); // a poll that got no answer says nothing about the open requests
+      setRows(old=>result.ok?result.data.alerts:kept?old.filter(r=>Date.parse(r.expires)>Date.now()):[]);
+      setError(result.ok?'':kept?'Could not refresh. These are the last requests that loaded.':'Refresh to see current replacement requests.');
     }finally{if(current===seq.current)setBusy(false);}
   },[]);
   useEffect(()=>{void read();const timer=setInterval(()=>void read(),30000);return()=>{clearInterval(timer);seq.current++;};},[read]);

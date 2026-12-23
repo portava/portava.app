@@ -887,13 +887,13 @@ export interface LateRescue {
 }
 export type CashRescueAlert = {offer:string;proof:string;service:string;market:string;meeting:string;party:number;start:string;end:string;expires:string;price:number;responded:boolean};
 export function cashRescueAlerts(response?:{offer:string;proof:string;accept:boolean}) {
-  return apiFetch<{alerts:CashRescueAlert[]}>('/api/rent-a-buddy/rescue-alerts',response?{method:'POST',body:JSON.stringify(response)}:undefined);
+  return apiFetch<{alerts:CashRescueAlert[]}>('/api/rent-a-buddy/rescue-alerts',response?{method:'POST',body:JSON.stringify(response)}:undefined,true);
 }
 export function setCashRescueWait(id:string,generation:number,revision:number,minutes:number) {
   return apiFetch<{ok:true}>('/api/rent-a-buddy/bookings/'+id+'/late-rescue',{method:'POST',body:JSON.stringify({action:'wait',generation,revision,minutes})});
 }
 export function getLateRescue(id: string) {
-  return apiFetch<LateRescue>(`/api/rent-a-buddy/bookings/${id}/late-rescue`);
+  return apiFetch<LateRescue>(`/api/rent-a-buddy/bookings/${id}/late-rescue`, {}, true);
 }
 export function changeLateRescue(
   id: string,
@@ -913,10 +913,10 @@ export function changeLateRescue(
   });
 }
 
-async function rabDeviceRequest<T>(path:string,body:unknown):Promise<ApiResult<T>> {
+async function rabDeviceRequest<T>(path:string,body:unknown,includeTransportStatus=false):Promise<ApiResult<T>> {
   try {
     const {rabDeviceHeaders}=await import('./rabDevice.ts');
-    return await apiFetch<T>(path,{method:'POST',headers:await rabDeviceHeaders(),body:JSON.stringify(body)});
+    return await apiFetch<T>(path,{method:'POST',headers:await rabDeviceHeaders(),body:JSON.stringify(body)},includeTransportStatus);
   } catch {return {ok:false,error:'registered_device_required'};}
 }
 export function verifyRescueMeetup(id:string,generation:number,revision:number,seconds:number,totalMinor:number,code:string|null,prepare=false){
@@ -929,7 +929,7 @@ export interface ApproachGrant {
 }
 export function approachAction(id:string,action:'offer'|'accept'|'publish'|'read'|'stop',data:Record<string,unknown>={}){
   const path=`/api/rent-a-buddy/bookings/${id}/approach`;
-  return action==='stop'?apiFetch<ApproachGrant>(path,{method:'POST',body:JSON.stringify({action,data})}):rabDeviceRequest<ApproachGrant>(path,{action,data});
+  return action==='stop'?apiFetch<ApproachGrant>(path,{method:'POST',body:JSON.stringify({action,data})}):rabDeviceRequest<ApproachGrant>(path,{action,data},true);
 }
 export function getRecoveryOptions(offerId:string) {
   return apiFetch<RecoveryOptions>(`/api/rent-a-buddy/bookings/${offerId}/recovery`);

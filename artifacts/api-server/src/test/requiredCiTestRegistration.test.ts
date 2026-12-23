@@ -13,6 +13,18 @@ const load = async () => {
   return { ...runtime, scripts: scripts as Record<string, string>, workflow };
 };
 
+it("the isolated replay and primary test database both provide 4414's Auth session table", async () => {
+  const table = async (file: string) => {
+    const sql = await readFile(new URL(file, import.meta.url), "utf8");
+    const definition = /CREATE TABLE IF NOT EXISTS auth\.sessions\s*\([\s\S]*?\);/.exec(sql)?.[0];
+    assert.ok(definition, file);
+    assert.match(definition, /user_id uuid NOT NULL REFERENCES auth\.users\(id\)/);
+    assert.match(definition, /not_after timestamptz/);
+    return definition.replace(/\s+/g, " ");
+  };
+  assert.equal(await table("./db/pressedLayoverDb.ts"), await table("../../scripts/local-db/shim.sql"));
+});
+
 describe("required CI test registration cannot substitute optional or missing execution", () => {
   it("recognizes the exact required Media native command, not arbitrary focused scripts", async () => {
     const { requiredCiTestFiles, scripts, workflow } = await load();

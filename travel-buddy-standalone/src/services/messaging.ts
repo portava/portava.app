@@ -136,11 +136,11 @@ export interface ThreadSummary {
    * A recipient picker that lists every thread will therefore offer an E2EE
    * thread happily and only fail *after* the user taps Send.
    *
-   * `GET /api/me/threads` does not populate this field today, so it reads as
-   * `undefined` → falsy → every thread is treated as plaintext, which is the
-   * current behaviour exactly. Nothing reads it yet; it exists so the picker
-   * can filter on `thread.isE2ee === true` the moment the list endpoint starts
-   * returning it, without a second type change.
+   * `GET /api/me/threads` fills this in. An older server leaves it out, and
+   * then it is NOT known: `undefined` must never be read as "not encrypted",
+   * because the card would leave the phone in the clear. The senders outside
+   * the open chat ask the server first (`chatIsEncrypted` in
+   * features/telegraph/sharing/sendSharedCard.ts) and send nothing on no answer.
    */
   isE2ee?: boolean;
 }
@@ -272,7 +272,7 @@ export interface MsgResult<T> {
   data: T | null;
   errorKind?: MsgErrorKind;
   retryable?: boolean;
-  message?: string; /** The server's own reason code, when it sent one. */ reason?: string; /** Seconds the server asked the client to wait (HTTP 429 `Retry-After`); null when it gave none. */ retryAfterSeconds?: number | null;
+  message?: string; /** The server's own reason code, when it sent one. */ reason?: string; /** Seconds the server asked the client to wait (HTTP 429 `Retry-After`); null when it gave none. */ retryAfterSeconds?: number | null; /** Set by the outbox: the message is still stored here and goes out later. */ held?: boolean;
 }
 
 function apiBase(): string {

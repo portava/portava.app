@@ -537,7 +537,7 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
   const r = await computeReplan(ctx.sc, ctx.tripId, ctx.userId, { day: typeof body.day === "string" ? body.day : null, constraints, now });
   if (!r.ok) { refuseBuild(res, r as any); return; }
   const { day, diff } = r;
-  const reviewToken=createHash("sha256").update(JSON.stringify([ctx.tripId,ctx.userId,day,r.timezone,r.sourceTripVersion,r.unread,diff.proposals])).digest("hex");
+  const reviewToken=createHash("sha256").update(JSON.stringify([ctx.tripId,ctx.userId,day,r.timezone,r.sourceTripVersion,r.unread,diff.proposals],forCrewToken)).digest("hex");
 
   const created: { entryIndex: number; proposalId: string | null; duplicate: boolean; reason: string | null }[] = [];
   let proposalsSkipped: string | null = null;
@@ -578,7 +578,7 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
                 // stands in only when there is no sentence. A rationale a
                 // human cannot read is not one.
                 rationale: e.detail || e.reason || null,
-                impactSummary: e.impact?.summary ?? null,
+                impactSummary: e.impact?.crewSummary ?? null,
               },
             ),
           },
@@ -945,3 +945,12 @@ router.get("/trips/:tripId/safety", asyncHandler(async (req, res) => {
 }));
 
 export default router;
+
+/**
+ * The review token is stored with a proposal that the whole crew reads, so it
+ * must not change with a Safe Return only the caller knows of. What the caller
+ * alone is told stays out of it; `crewSummary` still counts the shared ones.
+ */
+function forCrewToken(key: string, value: unknown): unknown {
+  return key === "summary" || key === "safetyImplications" ? undefined : value;
+}

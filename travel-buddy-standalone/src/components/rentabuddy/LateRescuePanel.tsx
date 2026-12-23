@@ -9,7 +9,7 @@ import {
   type BuddyBooking,
   type LateRescue,
 } from '../../services/rentABuddy.ts';
-import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts';
+import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import { color, space, type as typography } from '../../theme/tokens.ts'; import { buddyPaymentSettled } from '../../lib/buddyCancelledPayment.ts';
 
 function Button({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
@@ -35,7 +35,7 @@ const settlement = {
 export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; reload: () => Promise<unknown> }) {
   const [state, setState] = useState<LateRescue | null>(null);
   const [error, setError] = useState('');
-  const sequence = useRef(0);
+  const sequence = useRef(0); const shownFor = useRef<string | null>(null); // the booking whose details are on screen
   const [returnMinutes, setReturnMinutes] = useState('');
   const [minutes, setMinutes] = useState('');
   const [serviceMinutes, setServiceMinutes] = useState('');
@@ -58,15 +58,16 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
   const prestart = !due && booking.paymentMode==='deposit_plus_cash' && booking.depositUsd===0;
   const checkPilot = !!booking.quoteVersion;
   const [wait,setWait]=useState('');
-  const read = useCallback(async () => {
+  const read = useCallback(async (changed = false) => { // changed: the details on screen are known to be out of date
     const request = ++sequence.current;
     const result = await getLateRescue(booking.id);
     if (request !== sequence.current) return;
     if (result.ok) {
-      setState(result.data);
+      setState(result.data); shownFor.current = booking.id;
       setError('');
-    } else {
-      setState(null);
+    } else if (!changed && shownFor.current === booking.id && isTemporaryFailure(result)) setError('Could not refresh the delay details. Showing the last answer.');
+    else {
+      setState(null); shownFor.current = null;
       setError('Delay details could not be loaded.');
     }
   }, [booking.id]);
@@ -123,7 +124,7 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
           ? new Date(Date.now() + Number(input) * 60000).toISOString()
           : null,
       );
-      await read();
+      await read(r.ok);
       if (r.ok) await reload();
       else
         setError(
@@ -165,7 +166,7 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
       }
       if (r.data.code && r.data.expiresAt)
         setPrivateCode({ code: r.data.code, expiresAt: r.data.expiresAt, revision: state.revision });
-      await read();
+      await read(!!r.data.verifiedAt);
       if (r.data.verifiedAt) await reload();
     } finally {
       setBusy(false);
@@ -211,7 +212,7 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
               try {
                 const result=await setCashRescueWait(booking.id,state.generation,state.revision,Number(wait));
                 if(!result.ok)setError('The search changed. Review the current deadline.');
-                await read();
+                await read(result.ok);
               }finally{setBusy(false);}
             }}/>
             <Text>Only Buddies who accept the alert appear. If the search expires, start a new booking.</Text>

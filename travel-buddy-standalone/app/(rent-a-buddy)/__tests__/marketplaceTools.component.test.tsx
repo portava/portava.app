@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import Tools from '../marketplace-tools';
 import { cashRescueAlerts, rabProduct } from '../../../src/services/rentABuddy';
 let mockParams: Record<string, string> = {};
@@ -136,4 +136,26 @@ it('keeps the control arm in ordinary browsing without posting a brief', async (
   await screen.findByText('Browse Buddies');
   expect(screen.queryByText('Approve and send brief')).toBeNull();
   expect(call.mock.calls.filter((c) => c[1])).toHaveLength(0);
+});
+it('a poll that gets no answer keeps the open replacement requests until they expire; a refusal clears them', async () => {
+  jest.useFakeTimers();
+  try {
+    mockParams = { mode: 'radar' };
+    call.mockResolvedValue(ok({ market: 'Fixture', services: ['culture'], prefs: null }));
+    const alerts = jest.mocked(cashRescueAlerts);
+    const row = (proof: string, meeting: string, minutes: number) => ({ offer: 'o', proof, service: 'culture', market: 'Fixture', meeting, party: 2,
+      start: '2030-12-10T13:00:00Z', end: '2030-12-10T14:00:00Z', expires: new Date(Date.now() + minutes * 60_000).toISOString(), price: 5000, responded: false });
+    alerts.mockResolvedValueOnce({ ok: true, data: { alerts: [row('a', 'Public station', 60), row('b', 'Old harbour', 0.25)] } });
+    await render(<Tools />);
+    await act(async () => {});
+    expect(screen.getByText(/Old harbour/)).toBeTruthy();
+    alerts.mockResolvedValueOnce({ ok: false, error: 'degraded_unavailable', httpStatus: 503 });
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    expect(screen.getByText(/Public station/)).toBeTruthy();
+    expect(screen.queryByText(/Old harbour/)).toBeNull();
+    expect(screen.getByText('Could not refresh. These are the last requests that loaded.')).toBeTruthy();
+    alerts.mockResolvedValueOnce({ ok: false, error: 'forbidden', httpStatus: 403 });
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    expect(screen.queryByText(/Public station/)).toBeNull();
+  } finally { jest.useRealTimers(); }
 });

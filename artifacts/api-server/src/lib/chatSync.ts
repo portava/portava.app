@@ -10,7 +10,7 @@
  * syncCircleChatMembers(circleOwnerId, sc)
  *   • Ensures a 'circle' thread exists for the circle owner (create if absent).
  *   • Reads accepted members from circle_memberships (user_id = circle owner, other_id = member).
- *   • Upserts circle owner + accepted members as thread members.
+ *   • Upserts circle owner + accepted members, all with role member.
  *   • Sets left_at = now() for members no longer in the accepted set.
  *
  * Both functions return the resolved threadId.
@@ -286,7 +286,7 @@ export async function syncCircleChatMembers(
       .select('id')
       .single();
 
-    if (cErr || !created) return null;
+    if (cErr || !created) { console.error(`syncCircleChatMembers: thread create failed for circle ${circleOwnerId}: ${cErr?.message ?? 'no row'}`); return null; }
     threadId = (created as any).id;
   }
 
@@ -315,7 +315,7 @@ export async function syncCircleChatMembers(
 
   const acceptedSet = new Set([circleOwnerId, ...memberIds]);
   const allAccepted = [
-    { user_id: circleOwnerId, role: 'owner' },
+    { user_id: circleOwnerId, role: 'member' }, // as services/groupChatSync.ts; the CHECK refuses 'owner', and the host is circle_owner_id, not a role
     ...memberIds.map((id) => ({ user_id: id, role: 'member' })),
   ];
 
@@ -422,3 +422,26 @@ export function withTripOwner<T extends { user_id: string; role: "admin" | "memb
   return [{ user_id: ownerId, role: "admin" as const }, ...rest];
 }
 import { maySitInCircleChat } from './circleConsent.js';
+
+/** For a caller that does not wait: a sync that did not happen rejects, so that `.catch` sees it as well. */
+export async function requireCircleChatSync(circleOwnerId: string, sc: SupabaseClient): Promise<string> {
+  const threadId = await syncCircleChatMembers(circleOwnerId, sc);
+  if (!threadId) throw new Error(`circle chat ${circleOwnerId} was not synced`);
+  return threadId;
+}
+
+/**
+ * Closes one person's row in the circle's chat. Reading by thread id asks only for an open row, so a removal must close
+ * it itself: a whole sync can fail on somebody else, and it would also bring back members who left the chat.
+ */
+export async function closeCircleChatSeat(
+  sc: SupabaseClient, circleOwnerId: string, userId: string,
+): Promise<{ ok: true } | { ok: false; error: { message: string } }> {
+  const { data: thread, error: threadErr } = await sc.from('message_threads').select('id')
+    .eq('circle_owner_id', circleOwnerId).eq('thread_type', 'circle').maybeSingle();
+  if (threadErr) return { ok: false, error: threadErr };
+  if (!thread) return { ok: true };
+  const { error } = await sc.from('message_thread_members').update({ left_at: new Date().toISOString() })
+    .eq('thread_id', (thread as { id: string }).id).eq('user_id', userId).is('left_at', null); // an earlier exit keeps its time
+  return error ? { ok: false, error } : { ok: true };
+}

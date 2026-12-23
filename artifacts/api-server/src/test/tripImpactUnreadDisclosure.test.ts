@@ -140,7 +140,7 @@ describe("§54.1 a named unread, never a silent completion — every impact-stat
 describe("whose Safe Return a preview may name: the rule of GET /trips/:tripId/safety", () => {
   const BO = "22222222-2222-2222-2222-222222222222";
   const change = { kind: "move_plan", targetId: "walk", startsAt: T("12:30"), endsAt: T("13:30") };
-  type Out = { safetyImplications: string[]; summary: string };
+  type Out = { safetyImplications: string[]; summary: string; crewSummary: string };
   /** What the preview and the simulation tell the owner of the trip. */
   async function told(session: Row | null, prefs: Row[] = [], errorOn: string[] = []): Promise<{ preview: Out; simulation: Out; unread: string[] }> {
     const t = fixture();
@@ -178,10 +178,14 @@ describe("whose Safe Return a preview may name: the rule of GET /trips/:tripId/s
     assert.deepEqual([out.preview.safetyImplications, out.unread], [[], ["trip_crew_location_preferences"]]);
   });
 
-  it("one's own is told to oneself; the summary, which a proposal keeps for the crew, does not hint at it", async () => {
-    const own = await told({ user_id: OWNER_ID });
-    assert.deepEqual(own.preview.safetyImplications, named(OWNER_ID));
-    assert.equal(own.preview.summary, (await told(null)).preview.summary);
-    assert.match((await told({ user_id: OWNER_ID, notify_trip_crew_enabled: true })).preview.summary, /1 safety implication/);
+  it("one's own is told to oneself, in the summary too; the summary kept for the crew does not hint at it", async () => {
+    const own = await told({ user_id: OWNER_ID }), nobody = await told(null);
+    for (const out of [own.preview, own.simulation]) {
+      assert.deepEqual(out.safetyImplications, named(OWNER_ID));
+      assert.match(out.summary, /1 safety implication/);
+      assert.equal(out.crewSummary, nobody.preview.crewSummary);
+    }
+    assert.doesNotMatch(nobody.preview.crewSummary, /safety/);
+    assert.match((await told({ user_id: OWNER_ID, notify_trip_crew_enabled: true })).preview.crewSummary, /1 safety implication/);
   });
 });

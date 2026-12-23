@@ -141,7 +141,7 @@ export async function fetchRoutePlan(id: string): Promise<FullRoutePlan> {
   const res = await authedFetch(`${apiBase()}/api/route-plans/${id}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as any).message ?? `fetchRoutePlan ${res.status}`);
+    throw Object.assign(new Error((err as any).message ?? 'Could not load this route. Please try again.'), { status: res.status === 401 && !(await freshToken()) ? undefined : res.status }); // a 401 to a request that had no token to send is no answer about this account
   }
   return res.json();
 }

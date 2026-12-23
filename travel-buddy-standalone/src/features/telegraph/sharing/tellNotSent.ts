@@ -1,0 +1,26 @@
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
+import { closeThenNavigate } from '../../../lib/deferredNavigate.ts';
+import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
+import type { SharedCardSend } from './sendSharedCard.ts';
+
+/**
+ * Says once what became of something that was not sent, also when its sheet was
+ * closed meanwhile: the person believes it went out. A waiting one is sent only
+ * by its open chat, so that chat is offered. `leave` closes what still covers
+ * the screen before the chat opens.
+ */
+export function tellNotSent(sent: Exclude<SharedCardSend, { state: 'sent' }>, threadId: string, leave?: () => void): void {
+  if (sent.state === 'ended') return;
+  if (sent.state !== 'waiting') { Alert.alert(sent.title, sent.message); return; }
+  const account = currentAccountKey();
+  Alert.alert(sent.title, sent.message, [
+    { text: 'Not now', style: 'cancel' },
+    // The question can still be on the screen after another person has signed in.
+    { text: 'Open chat', onPress: () => {
+      if (currentAccountKey() !== account) return;
+      const chat = `/messages/${threadId}`;
+      if (leave) closeThenNavigate(leave, chat); else router.push(chat as never);
+    } },
+  ]);
+}

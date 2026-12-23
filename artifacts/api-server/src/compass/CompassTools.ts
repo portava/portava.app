@@ -62,7 +62,7 @@ import {
   safetyAttentionOnTheWire,
 } from "./CompassSafetyAttention.js";
 import { buildTripOpportunityProjection } from "../domain/trips/projections/TripOpportunityProjection.js";
-import { loadImpactState } from "../domain/trips/services/TripImpactState.js";
+import { loadImpactState, crewView } from "../domain/trips/services/TripImpactState.js";
 import { simulateChange } from "../domain/trips/services/TripReplan.js";
 import { computeReplan, computeMeetingPoint } from "../domain/trips/services/TripReplanService.js";
 import { CHANGE_KINDS as SIM_CHANGE_KINDS } from "../domain/trips/services/TripImpactPreview.js";
@@ -373,7 +373,7 @@ export const COMPASS_TOOL_DEFINITIONS = [
     function: {
       name: "simulate_plan",
       description:
-        "§12.1 simulatePlan: judge ONE proposed change to the user's trip — move, cancel or remove a plan, add a plan at a slot — against the schedule it implies, without writing anything: feasibility (conflicts with the day's plans and the commitments' approach windows), the §9.4 impact (affected reservations, transport, participants, safety) and the §15.3 booking side effects (bookings at risk, cancellation deadline, potential cost, confirmation required). Use before proposing a change.",
+        "§12.1 simulatePlan: judge ONE proposed change to the user's trip — move, cancel or remove a plan, add a plan at a slot — against the schedule it implies, without writing anything: feasibility (conflicts with the day's plans and the commitments' approach windows), the §9.4 impact (affected reservations, transport, participants, safety) and the §15.3 booking side effects (bookings at risk, cancellation deadline, potential cost, confirmation required). Safety implications name only what the whole crew may know: if the user may have a Safe Return timer running, remind them to check it against the new time. Use before proposing a change.",
       parameters: {
         type: "object",
         properties: {
@@ -394,7 +394,7 @@ export const COMPASS_TOOL_DEFINITIONS = [
     function: {
       name: "create_proposal",
       description:
-        "§12.1 createProposal / §9.3: PROPOSE a change to the crew through the Trip Kernel — a trip_proposals row with a decision rule (host | majority | unanimous | anyone), an expiry and the change as its payload — never a direct mutation of anyone's commitments. Refused when the kernel is not enabled for this deployment. Use simulate_plan first and pass its verdict as the rationale.",
+        "§12.1 createProposal / §9.3: PROPOSE a change to the crew through the Trip Kernel — a trip_proposals row with a decision rule (host | majority | unanimous | anyone), an expiry and the change as its payload — never a direct mutation of anyone's commitments. Refused when the kernel is not enabled for this deployment. Use simulate_plan first and pass its verdict as the rationale. The whole crew reads every field: never write anything about anyone's Safe Return in it.",
       parameters: {
         type: "object",
         properties: {
@@ -1520,7 +1520,7 @@ export async function toolSimulatePlan(sc: SupabaseClient, userId: string, args:
   }
   const freedom = await buildTripFreedomProjection(sc, t.id, { viewerId: userId }); // §82: the caller's read
   if (!freedom.ok) return { simulation: null, info: `Simulation unavailable (${freedom.reason}): ${freedom.message}` };
-  const v = simulateChange({ kind: kind as any, targetId, startsAt: typeof args.startsAt === "string" ? args.startsAt : null, endsAt: typeof args.endsAt === "string" ? args.endsAt : null, title: typeof args.title === "string" ? args.title : null, proposedBy: userId }, loaded.state, freedom.projection.windows, Date.now());
+  const v = simulateChange({ kind: kind as any, targetId, startsAt: typeof args.startsAt === "string" ? args.startsAt : null, endsAt: typeof args.endsAt === "string" ? args.endsAt : null, title: typeof args.title === "string" ? args.title : null, proposedBy: userId }, crewView(loaded.state), freedom.projection.windows, Date.now()); // crewView: the model passes this verdict on as a proposal's rationale, which the crew reads
   return {
     simulation: {
       feasibility: v.feasibility, conflicts: v.conflicts.map((c) => ({ kind: c.kind, detail: c.detail, commitmentIds: c.commitmentIds, planIds: c.planIds })),
@@ -1539,7 +1539,7 @@ export async function toolCreateProposal(sc: SupabaseClient, userId: string, arg
   const proposalType = typeof args.proposalType === "string" ? args.proposalType.slice(0, 60) : "";
   if (!proposalType) return { proposal: null, info: "proposalType is required" };
   const change = args.change && typeof args.change === "object" && !Array.isArray(args.change) ? (args.change as Record<string, unknown>) : null;
-  if (!change) return { proposal: null, info: "change must be an object" };
+  if (!change) return { proposal: null, info: "change must be an object" }; if (namesSafeReturn([proposalType, change, args.affectedObjects, args.rationale, args.impactSummary])) return { proposal: null, info: SAFE_RETURN_IN_PROPOSAL_INFO };
   const rule = ["host", "majority", "unanimous", "anyone"].includes(String(args.decisionRule)) ? String(args.decisionRule) : "host";
   if (!(await isKernelFlagEnabled(sc, "trip_kernel_enabled"))) return { proposal: null, info: "Proposals go through the Trip Kernel, which is not enabled for this deployment (trip_kernel_enabled is false). Describe the change to the user instead." };
   // census-trust TRV2-08 / OD-TRUST-5: a hosting restriction ("You cannot host
@@ -2553,3 +2553,13 @@ export async function executeCompassTool(
     return { error: "Tool execution failed.", detail: err instanceof Error ? err.message.slice(0, 200) : "unknown" };
   }
 }
+
+/**
+ * A proposal is read by the whole crew, and the model can know of the caller's
+ * own Safe Return from elsewhere: another tool, or what the caller told it. The
+ * refusal is the same whether a session exists or is shared, so it says nothing.
+ */
+function namesSafeReturn(fields: unknown): boolean {
+  return /safe[\s_-]*return/i.test(JSON.stringify(fields));
+}
+const SAFE_RETURN_IN_PROPOSAL_INFO = "Nothing was proposed. The whole crew reads a proposal, so it must not mention Safe Return, whoever it is about. Propose it again without that; the user can tell the crew themselves if they want to.";

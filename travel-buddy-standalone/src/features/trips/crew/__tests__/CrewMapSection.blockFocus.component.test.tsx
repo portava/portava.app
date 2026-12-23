@@ -24,9 +24,10 @@ const mockMember = (userId: string, name: string) => ({ userId, name, handle: us
   areaLabel: null, planCheckInStatus: null, safeReturnActive: false, liveShareActive: false, liveShareExpiresAt: null,
   ghostMode: false, updatedAt: '2026-12-16T12:00:00Z' });
 const mockCrew = [mockMember('a', 'Ana'), mockMember('b', 'Ben')];
+let mockError: string | null = null;
 // NOTE: intentionally exhaustive. A loaded crew of two.
 jest.mock('../../../../hooks/useTripCrewMap.ts', () => ({ useTripCrewMap: () => ({
-  members: mockCrew, totalCount: 2, featureEnabled: true, loading: false, error: null, refresh: jest.fn(),
+  members: mockCrew, totalCount: 2, featureEnabled: true, loading: false, error: mockError, refresh: jest.fn(),
 }) }));
 // NOTE: intentional stub. Not under test.
 jest.mock('../../../../components/ui/Avatar.tsx', () => ({ Avatar: () => null }));
@@ -62,4 +63,13 @@ it('moves to the remaining card, then the list title', async () => {
   await block('Ana');
   expect(focus).toHaveBeenCalledTimes(1);
   expect(focus.mock.lastCall![0].props.testID).toBe('crew-list-title');
+});
+
+it('a crew kept through a failed refresh stays listed, under the line that says so', async () => {
+  mockError = 'Could not refresh crew locations. Showing the last answer.';
+  try {
+    await render(<CrewMapSection tripId="t" />);
+    expect(screen.getByText(mockError)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More options for Ana' })).toBeTruthy();
+  } finally { mockError = null; }
 });

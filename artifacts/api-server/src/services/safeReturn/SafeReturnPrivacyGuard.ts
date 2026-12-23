@@ -227,15 +227,15 @@ import { readCurrentGrant } from "./SafeReturnLiveShareService.js";
  * `newerShareId` leads them to it, because the notice of the newer share may never have reached them. It tells them
  * nothing more: only a contact whom that share admits right now gets it.
  *
- * When it cannot be read whether there is a newer share, that contact is asked to try again: "ended" would be final.
- * `shareEnded` tells the screen that this share itself is over, so the last area must not stay up as in an outage.
+ * When it cannot be read whether there is a newer share, `newerShareUnknown` asks that contact to try again: "ended" alone
+ * would be final. It is a 404 too, because an app that does not know the field takes the area away on 404 and not on 503.
  * Anybody else gets the usual answer, because nothing is read for them.
  */
 export async function refuseEndedShare(res: Response, db: any, old: any, callerId: string, ended: string): Promise<void> {
   const newerShareId = await newerShareFor(db, old, callerId);
   if (newerShareId === UNREADABLE) {
-    res.status(503).json({ error: "degraded_unavailable", retryable: true, shareEnded: true,
-      message: "This live share could not be loaded. Please try again." });
+    res.status(404).json({ error: "not_found", newerShareUnknown: true,
+      message: "We could not check whether a newer one is open. Please open the link again" });
     return;
   }
   if (!newerShareId) { sendError(res, "not_found", ended); return; }

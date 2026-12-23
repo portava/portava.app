@@ -49,8 +49,8 @@ export function TripRegroupCard({ tripId }: { tripId: string }) {
   const keys = useRef(new Map<string, string>());
   const keyFor = (action: string) => { const k = keys.current.get(action) ?? actionKey(action); keys.current.set(action, k); return k; };
 
-  const load = useCallback(async () => { setList(undefined); setList(await fetchCheckpoints(tripId)); }, [tripId]);
-  useEffect(() => { void load(); }, [load]);
+  const [refreshFailed, setRefreshFailed] = useState(false); const load = useCheckpointList(tripId, setList, setRefreshFailed);
+  useEffect(() => { setList(undefined); void load(); }, [load]);
 
   const run = useCallback(async (action: string, fn: (key: string) => Promise<{ ok: true } | { ok: false; kind: any; reason: string; detail: string }>, done: string) => {
     if (busy) return;
@@ -85,7 +85,7 @@ export function TripRegroupCard({ tripId }: { tripId: string }) {
             <Text style={s.error}>{failureLine(list.call, 'meeting checkpoints')}</Text>
             <Pressable onPress={() => void load()} testID="trip-regroup-retry"><Text style={s.action}>Try again</Text></Pressable>
           </View>
-        ) : list.value.length === 0 ? <Text style={s.detail} testID="trip-regroup-none">No open meeting checkpoints.</Text>
+        ) : list.value.length === 0 && !refreshFailed ? <Text style={s.detail} testID="trip-regroup-none">No open meeting checkpoints.</Text>
         : list.value.map((cp) => (
           <View key={cp.id} style={s.checkpoint} testID={`trip-checkpoint-${cp.id}`}>
             <Text style={s.cpTitle}><MapPin size={12} color={color.deep} /> {cp.label}{hhmm(cp.meetAt) ? ` · ${hhmm(cp.meetAt)}` : ''}</Text>
@@ -110,6 +110,7 @@ export function TripRegroupCard({ tripId }: { tripId: string }) {
           </View>
         ))}
 
+      {refreshFailed && list?.state === 'ok' ? <View testID="trip-regroup-stale"><Text style={s.error}>Could not refresh the checkpoints. They may have changed.</Text><Pressable accessibilityRole="button" onPress={() => void load()}><Text style={s.action}>Try again</Text></Pressable></View> : null}
       {point ? (
         <View style={s.point} testID="trip-meeting-point">
           {point.recommended ? (
@@ -160,3 +161,25 @@ const s = StyleSheet.create({
   goBtn: { alignSelf: 'flex-start', marginTop: space.xs, paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, backgroundColor: color.deep },
   goText: { ...t.stamp, color: color.onInk, fontWeight: '700' },
 });
+
+/**
+ * Reads the checkpoints. When the server cannot be asked for a moment, the list
+ * already shown stays (somebody may be on the way to it) and is said to be old;
+ * a refusal, or the feature being off, replaces it. Only the newest read counts.
+ */
+function useCheckpointList(
+  tripId: string,
+  setList: React.Dispatch<React.SetStateAction<RegroupRead<MeetingCheckpoint[]> | undefined>>,
+  setRefreshFailed: (failed: boolean) => void,
+) {
+  const newest = useRef(0);
+  useEffect(() => () => { newest.current++; }, [tripId]);
+  return useCallback(async () => {
+    const mine = ++newest.current;
+    const read = await fetchCheckpoints(tripId);
+    if (mine !== newest.current) return;
+    const noAnswer = read.state === 'failed' && read.call.kind === 'unavailable';
+    setRefreshFailed(noAnswer);
+    setList((old) => (noAnswer && old?.state === 'ok' ? old : read));
+  }, [tripId, setList, setRefreshFailed]);
+}

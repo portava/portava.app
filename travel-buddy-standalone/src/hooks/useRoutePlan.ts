@@ -1,6 +1,10 @@
 /**
  * useRoutePlan — loads and periodically polls a route plan for checkpoint updates.
  * For trip-linked plans, also fetches group member progress.
+ *
+ * A refresh that fails for the moment keeps the plan and sets `refreshFailed`;
+ * a definite answer (404, 403, signed out) takes it away. What is held belongs
+ * to one account and one plan, and is never shown for another.
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppState } from 'react-native';
@@ -14,6 +18,8 @@ import {
   type RoutePlanMembersResult,
 } from '../services/routePlan.ts';
 import { deriveRouteProgress } from './routeProgress.ts';
+import { useAccountKey } from './useAccountKey.ts';
+import { isDefiniteRefusal } from '../lib/refreshFailure.ts';
 
 const POLL_INTERVAL_MS    = 10_000;
 const MEMBERS_POLL_MS     = 30_000;
@@ -27,6 +33,8 @@ export interface UseRoutePlanResult {
   plan: FullRoutePlan | null;
   loading: boolean;
   error: string | null;
+  /** The plan shown is the last one that loaded; the newest refresh got no answer. */
+  refreshFailed: boolean;
   refresh: () => Promise<void>;
   /** Re-reads who is on the route (after joining or leaving it). */
   refreshMembers: () => Promise<void>;
@@ -47,41 +55,53 @@ export function useRoutePlan({ planId, pollingEnabled = true }: UseRoutePlanOpti
     const sub = AppState.addEventListener('change', (st) => setAppActive(st === 'active'));
     return () => sub.remove();
   }, []);
-  const [plan, setPlan]               = useState<FullRoutePlan | null>(null);
-  const [loading, setLoading]         = useState(false);
-  const [error, setError]             = useState<string | null>(null);
-  const [memberProgress, setMemberProgress] = useState<RoutePlanMembersResult | null>(null);
+  const scope = JSON.stringify([useAccountKey() ?? null, planId]);
+  const [held, setHeld]               = useState<Held | null>(null);
+  const shown = held?.scope === scope ? held : null;
+  const plan  = shown?.plan ?? null;
+  // The scope on screen, or null once it is left: an answer for another one is dropped.
+  const liveScope = useRef<string | null>(null);
+  const newest    = useRef({ asked: 0, answered: 0 });
 
   const timerRef   = useRef<ReturnType<typeof setInterval> | null>(null);
   const membersRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const load = useCallback(async (quiet = false) => {
+  const load = useCallback(async () => {
     if (!planId) return;
-    if (!quiet) setLoading(true);
+    const asked = ++newest.current.asked;
+    const answer = (next: (old: Held | null) => Held) => {
+      // An answer that arrives after a newer one says nothing new.
+      if (liveScope.current !== scope || asked < newest.current.answered) return;
+      newest.current.answered = asked;
+      setHeld((old) => next(old?.scope === scope ? old : null));
+    };
     try {
       const data = await fetchRoutePlan(planId);
-      setPlan(data);
-      setError(null);
+      answer((old) => ({ scope, plan: data, error: null, refreshFailed: false, members: old?.members ?? null }));
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to load route plan');
-    } finally {
-      if (!quiet) setLoading(false);
+      const error = e instanceof Error ? e.message : 'Could not load this route. Please try again.';
+      const refused = isDefiniteRefusal((e as { status?: number } | null)?.status);
+      answer((old) => old?.plan && !refused
+        ? { ...old, refreshFailed: true }
+        : { scope, plan: null, error, refreshFailed: false, members: null });
     }
-  }, [planId]);
+  }, [planId, scope]);
 
   const loadMembers = useCallback(async () => {
     if (!planId || !plan?.plan.tripId) return;
     try {
       const result = await fetchRoutePlanMembers(planId);
-      setMemberProgress(result);
+      setHeld((old) => (old?.scope === scope && old.plan ? { ...old, members: result } : old));
     } catch {
       // Non-fatal: member progress is supplementary
     }
-  }, [planId, plan?.plan.tripId]);
+  }, [planId, scope, plan?.plan.tripId]);
 
   useEffect(() => {
+    liveScope.current = scope;
     load();
-  }, [load]);
+    return () => { liveScope.current = null; };
+  }, [load, scope]);
 
   // Fetch member progress once the plan loads (only for trip-linked plans)
   useEffect(() => {
@@ -92,7 +112,7 @@ export function useRoutePlan({ planId, pollingEnabled = true }: UseRoutePlanOpti
 
   useEffect(() => {
     if (!pollingEnabled || !planId || !appActive) return;
-    timerRef.current = setInterval(() => load(true), POLL_INTERVAL_MS);
+    timerRef.current = setInterval(() => load(), POLL_INTERVAL_MS);
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
@@ -110,14 +130,14 @@ export function useRoutePlan({ planId, pollingEnabled = true }: UseRoutePlanOpti
   const patchStop = useCallback(async (stopId: string, payload: PatchStopPayload) => {
     if (!planId) return;
     const updated = await patchRoutePlanStop(planId, stopId, payload);
-    setPlan((prev) => {
-      if (!prev) return prev;
+    setHeld((old) => {
+      if (old?.scope !== scope || !old.plan) return old;
       return {
-        ...prev,
-        stops: prev.stops.map((s) => (s.id === updated.id ? updated : s)),
+        ...old,
+        plan: { ...old.plan, stops: old.plan.stops.map((s) => (s.id === updated.id ? updated : s)) },
       };
     });
-  }, [planId]);
+  }, [planId, scope]);
 
   const markArrived = useCallback(async (stopId: string) => {
     await patchStop(stopId, { checkpointStatus: 'arrived' });
@@ -132,8 +152,9 @@ export function useRoutePlan({ planId, pollingEnabled = true }: UseRoutePlanOpti
 
   return {
     plan,
-    loading,
-    error,
+    loading: !!planId && !shown, // nothing has answered yet
+    error: shown?.error ?? null,
+    refreshFailed: shown?.refreshFailed ?? false,
     refresh: load,
     /** Re-reads who is on the route (after joining or leaving it). */
     refreshMembers: loadMembers,
@@ -144,6 +165,15 @@ export function useRoutePlan({ planId, pollingEnabled = true }: UseRoutePlanOpti
     totalCount,
     progressFraction,
     nextStop,
-    memberProgress,
+    memberProgress: shown?.members ?? null,
   };
+}
+
+/** The last answer, and the account and plan it is for. */
+interface Held {
+  scope: string;
+  plan: FullRoutePlan | null;
+  error: string | null;
+  refreshFailed: boolean;
+  members: RoutePlanMembersResult | null;
 }

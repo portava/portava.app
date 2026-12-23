@@ -897,7 +897,7 @@ export const REVIEWED_CLIENT_JSX_NON_FLOWS: readonly ReviewedClientJsxNonFlow[] 
       "The screen's only conversation read is openTripChat in handleOpenChat, whose answer is used for threadId and title " +
       "to navigate to the chat — nothing of the chat is kept or handed to a card. The cards are given trip state.",
     pinnedBy: "src/test/telegraphConversationMemoryBoundary.test.ts",
-  },
+  }, { file: "src/components/StoryViewer.tsx", unit: "function StorySession({", components: ["saveToHighlight"], why: "The viewer's only conversation read is inside sendStoryReply, which asks whether the author's chat is encrypted and gets one yes or no. saveToHighlight is the owner's own press and receives the story id alone, nothing of a chat.", pinnedBy: "src/test/telegraphConversationMemoryBoundary.test.ts" },
 ];
 
 // ── §66 (lane T, 2026-10-09): opaque reads seed the fixpoint ─────────────────
@@ -1081,7 +1081,7 @@ export const REVIEWED_CLIENT_MODULE_STATE: readonly ReviewedClientModuleState[] 
   { file: "src/services/discovery.ts", writers: ["getDiscoveryPlaces"], carries: "_CLIENT_CACHE: (destination, category, radius, page, intent) → the Discovery places page and its viewer scope — places, no conversation content." },
   // wave 5 correction: src/services/memoryResurfacingControls.ts un-reviewed — its readers were history readers only through the GET /memories/X false positive (REVIEWED_PREDICATE_READS, foot of file).
   { file: "src/services/savedPostsCache.ts", writers: ["setSaved"], carries: "_store: user id → post id → saved (boolean) — whether a post is bookmarked; no content." },
-  { file: "src/components/interaction/menuAnnouncements.ts", writers: ["announceResult", "holdAnnouncements"], carries: "An in-memory queue pairs viewer IDs with screen reader feedback about menu actions, including the display name or fixed report text. A timer holds speech during focus changes. Delivery filters by current viewer and empties the queue. No thread body, attachment or memory write." },
+  { file: "src/features/telegraph/outbox/refusedCard.ts", writers: ["tellRefusalMyself"], carries: "told: client-made random message ids whose refusal was, or is being, told to the person, so it is told once. An id is handed back when its send ends without a refusal. No message, title or card content enters the set." }, { file: "src/components/interaction/menuAnnouncements.ts", writers: ["announceResult", "holdAnnouncements"], carries: "An in-memory queue pairs viewer IDs with screen reader feedback about menu actions, including the display name or fixed report text. A timer holds speech during focus changes. Delivery filters by current viewer and empties the queue. No thread body, attachment or memory write." },
 ];
 
 /** A client module whose history-reading unit writes device storage (or hands data to one that does), reviewed. */

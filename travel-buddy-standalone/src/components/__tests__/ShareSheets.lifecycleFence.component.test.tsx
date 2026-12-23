@@ -290,7 +290,7 @@ describe.each<Kind>(['ShareSheet', 'DiscoveryShareSheet'])('%s mounted lifecycle
     expect(mockSend).toHaveBeenCalledTimes(1);
     expect(mockSend.mock.calls[0][0]).toBe('Current thread');
     expect(JSON.parse(mockSend.mock.calls[0][1])).toMatchObject({ caption: 'hello' });
-    expect(mockSend.mock.calls[0][2]).toEqual({ msgType: 'system', ...(kind === 'ShareSheet' ? { subtype: 'post_card' } : { subtype: 'discovery_card', clientId: expect.any(String) }) });
+    expect(mockSend.mock.calls[0][2]).toEqual({ msgType: 'system', subtype: kind === 'ShareSheet' ? 'post_card' : 'discovery_card', clientId: expect.any(String) });
     expect(mockClose).toHaveBeenCalledTimes(1);
   });
 

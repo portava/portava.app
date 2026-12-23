@@ -1,5 +1,5 @@
 import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
-import { nearbyCommand, nearbyRssiBucket, parseNearbyResult, NEARBY_CONSENT_VERSION, type NearbyPeer } from './tripNearby.ts';
+import { nearbyCommand, gotNoAnswer, nearbyRssiBucket, parseNearbyResult, NEARBY_CONSENT_VERSION, type NearbyPeer } from './tripNearby.ts';
 import { tripNearbyNative, type NearbyNative } from './tripNearbyNative.ts';
 export type NearbyRunState='starting'|'active'|'stopped'|'unavailable';
 let currentRun:{stop():Promise<void>}|null=null;
@@ -56,7 +56,7 @@ export function createTripNearbyRun(options:{tripId:string;sessionId:string;owne
    if(!valid())return;
    if(result.state!=='active'||result.sessionId!==options.sessionId)throw new Error('Nearby sharing ended.');
    updatePeers(result.peers,Date.parse(result.serverNow),requestedAt);
-  }catch{if(active)void stop('Nearby checkpoints stopped because the connection could not be checked.');}
+  }catch(e){if(active&&!gotNoAnswer(e))void stop('Nearby checkpoints stopped because the connection could not be checked.');} // without an answer the lease (under a minute) still ends the session: it must be renewed
   finally{reading=false;}
  }
  const run={stop:()=>stop(),async start(){
@@ -74,7 +74,7 @@ export function createTripNearbyRun(options:{tripId:string;sessionId:string;owne
    if(Date.now()-(seen.get(value.token)??0)<5000)return;
    if(seen.size>=64)seen.delete(seen.keys().next().value!);seen.set(value.token,Date.now());observing=true;
    void command(options.tripId,'observe',{sessionId:options.sessionId,token:value.token,proximity,observedAt:new Date(value.observedAtMs+offset).toISOString()},context())
-    .catch(()=>{if(active)void stop('Nearby checkpoint delivery failed. Try again.');}).finally(()=>{observing=false;});
+    .catch(e=>{if(active&&!gotNoAnswer(e))void stop('Nearby checkpoint delivery failed. Try again.');}).finally(()=>{observing=false;});
   }));
   try{await refreshLease('start');lastRead=Date.now();if(active)poll=setInterval(()=>{
    if(!valid()){void stop();return;}

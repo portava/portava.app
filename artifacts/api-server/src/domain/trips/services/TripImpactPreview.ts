@@ -110,7 +110,7 @@ export interface ImpactPreview {
   bookingSideEffects: BookingSideEffects;
   /** §9.3: shared mutations need governance. */
   governance: { sharedMutation: boolean; affectsOthers: boolean; suggestedDecisionRule: "anyone" | "host" | "majority" | "unanimous" };
-  summary: string;
+  summary: string; crewSummary: string; // summary: for the reader. crewSummary: for what others read; it leaves out a Safe Return only the reader knows of
 }
 
 function summarizeCosts(rows: ReadonlyArray<{ costMinor: number | null; currency: string | null }>) {
@@ -199,7 +199,7 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
 
   const safety: string[] = [];
   for (const id of affectedParticipants) if (state.safeReturnActiveFor.includes(id)) safety.push(`${id} has an active Safe Return session; a changed return time must reach it`);
-  if (change.kind === "move_plan" && change.startsAt && /T(2[2-3]|0[0-4]):/.test(change.startsAt)) safety.push("the new slot is late at night; return logistics change"); const forCrew = safety.length - affectedParticipants.filter((id) => state.safeReturnKnownOnlyTo?.includes(id)).length; // the summary is kept in proposals that the whole crew reads
+  if (change.kind === "move_plan" && change.startsAt && /T(2[2-3]|0[0-4]):/.test(change.startsAt)) safety.push("the new slot is late at night; return logistics change");
 
   const affectsOthers = affectedParticipants.some((id) => id !== change.proposedBy);
   const sharedMutation = (target?.planScope ?? "ALL_CREW").toUpperCase() !== "SOLO" && affectsOthers;
@@ -207,17 +207,17 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
     sharedMutation, affectsOthers,
     suggestedDecisionRule: (!sharedMutation ? "anyone" : bookingsAtRisk.length > 0 ? "unanimous" : changesConfirmedPlan ? "majority" : "host") as ImpactPreview["governance"]["suggestedDecisionRule"],
   };
-  const summary = [
+  const summaryOf = (safetyCount: number) => [
     `${change.kind.replace("_", " ")}${target ? ` "${target.title ?? target.id}"` : commitment ? ` ${commitment.type} ${commitment.id}` : ""}`,
     changesConfirmedPlan ? "changes a confirmed plan" : null,
     `${affectedReservations.length} reservation(s), ${affectedTransport.length} transport segment(s), ${affectedParticipants.length} participant(s)`,
     conflicts.length > 0 ? `${conflicts.length} commitment conflict(s)` : "no commitment conflict",
     bookingsAtRisk.length > 0 ? `${bookingsAtRisk.length} booking(s) at risk — confirmation required` : null,
-    forCrew > 0 ? `${forCrew} safety implication(s)` : null,
+    safetyCount > 0 ? `${safetyCount} safety implication(s)` : null,
   ].filter(Boolean).join("; ");
-
+  const onlyReader = affectedParticipants.filter((id) => state.safeReturnKnownOnlyTo?.includes(id)).length;
   return {
     change, changesConfirmedPlan, affectedReservations, affectedTransport, affectedParticipants, commitmentConflicts: conflicts,
-    cancellationCosts, safetyImplications: safety, bookingSideEffects: sideEffects, governance, summary,
+    cancellationCosts, safetyImplications: safety, bookingSideEffects: sideEffects, governance, summary: summaryOf(safety.length), crewSummary: summaryOf(safety.length - onlyReader),
   };
 }

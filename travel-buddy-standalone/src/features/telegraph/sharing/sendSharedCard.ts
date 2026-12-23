@@ -1,13 +1,23 @@
 import { cancelPendingMessage, sendMessage, type MsgResult } from '../../../services/messaging.ts';
+import { captureObservedOwnerSnapshot, currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
+import { E2eeSendBlockedError } from '../../../lib/e2ee/threadCrypto.ts';
+import { fetchConversationProjection } from '../conversation/conversationProjection.ts';
+import { shareObjectIntoThread } from './shareApi.ts';
+import type { MediaShareRef } from './canonicalMediaLink.ts';
 import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts';
 
 export type SharedCardSend =
   | { state: 'sent' }
+  /** The account changed on the way. Whoever uses the phone now is told nothing. */
+  | { state: 'ended' }
   /** Kept on this device; the open chat sends it again by itself (useThreadOutbox). Another try would make a second message. */
   | { state: 'waiting'; title: string; message: string }
   | { state: 'refused' | 'failed'; title: string; message: string };
 
 const FAILED = { state: 'failed', title: 'Could not send', message: 'Something went wrong. Please try again.' } as const;
+/** Nothing may leave the phone before it is known whether the chat is encrypted. */
+export const CHAT_NOT_CHECKED = { ...FAILED, message: 'We could not check whether this chat is encrypted, so nothing was sent. Please try again.' } as const;
+const NOT_IN_ENCRYPTED = { state: 'refused', title: CARD_REFUSED_TITLE, message: "This chat is encrypted, and this can't be shared there yet. Nothing was sent." } as const;
 
 /** Only the open chat sends a waiting card, so the words name the cause and that condition, and no more. */
 function waitingCard(result: MsgResult<unknown>, chatOpen: boolean): SharedCardSend {
@@ -19,25 +29,75 @@ function waitingCard(result: MsgResult<unknown>, chatOpen: boolean): SharedCardS
   return { state: 'waiting', title: 'Not sent yet', message: `${cause} It is saved on this device. ${next} You don't need to share it again.` };
 }
 
+/** What the caller already knows wins; otherwise the server is asked. Null: no answer, so do not send. */
+export async function chatIsEncrypted(threadId: string, known?: boolean | null): Promise<boolean | null> {
+  if (typeof known === 'boolean') return known;
+  const answer = (await fetchConversationProjection(threadId).catch(() => null))?.conversation?.isE2ee;
+  return typeof answer === 'boolean' ? answer : null;
+}
+
+interface SendOptions {
+  /** Asked when the answer is in, because the person can leave the chat before that. */
+  chatOpen?: boolean | (() => boolean);
+  /** From the chat list or the open chat, when known. */
+  encrypted?: boolean | null;
+  /**
+   * What an encrypted chat gets instead of a card. The server cannot check or
+   * redraw a card there, and drawing one would ask the server about its content.
+   * A card without this is refused on the phone.
+   */
+  encryptedText?: () => string | null;
+}
+
 /**
- * Sends a place or Compass card and says what became of it. A card the server
- * will never take is removed from this device again; left there, the chat would
- * show it to the sender as a message that failed.
+ * Sends a card, a link or a reply from outside the message field and says what
+ * became of it. A card the server will never take is removed from this device
+ * again; left there, the chat would show it to the sender as a failed message.
  */
 export async function sendSharedCard(
-  threadId: string, body: string, kind: { msgType: 'system'; subtype: 'discovery_card' | 'compass_card' }, { chatOpen = false } = {},
+  threadId: string, body: string,
+  /** Empty for plain text, such as a link. */
+  kind: { msgType: 'system'; subtype: 'discovery_card' | 'compass_card' | 'post_card' } | { msgType?: undefined },
+  { chatOpen = false, encrypted, encryptedText }: SendOptions = {},
 ): Promise<SharedCardSend> {
+  const account = currentAccountKey();
+  const ended = () => currentAccountKey() !== account;
+  const isE2ee = await chatIsEncrypted(threadId, encrypted);
+  if (ended()) return { state: 'ended' };
+  if (isE2ee === null) return CHAT_NOT_CHECKED;
+  const text = isE2ee && kind.msgType ? encryptedText?.() : body;
+  if (!text) return NOT_IN_ENCRYPTED;
+
   const clientId = `c_${Date.now()}_${Math.random().toString(36).slice(2)}`;
   // The caller shows the refusal. For any other outcome the open chat says what comes later.
   const leaveToChat = tellRefusalMyself(clientId);
+  // A mute or block that completes meanwhile must not hide the server's answer, or the card is sent twice.
+  const login = captureObservedOwnerSnapshot({ loginOnly: true });
   try {
-    const result = await sendMessage(threadId, body, { ...kind, clientId });
+    const result = await sendMessage(threadId, text, { ...(isE2ee ? { isE2ee } : kind), clientId }, ...(login ? [login] : []));
+    if (ended()) { leaveToChat(); return { state: 'ended' }; }
     if (!result.ok && result.reason === CARD_REFUSED) {
       await cancelPendingMessage(clientId).catch(() => undefined);
       return { state: 'refused', title: CARD_REFUSED_TITLE, message: result.message ?? CARD_REFUSED_MESSAGE };
     }
     leaveToChat();
     if (result.ok) return { state: 'sent' };
-    return result.retryable || result.errorKind === 'network_unreachable' ? waitingCard(result, chatOpen) : FAILED;
-  } catch { leaveToChat(); return FAILED; }
+    return result.retryable || result.held || result.errorKind === 'network_unreachable'
+      ? waitingCard(result, typeof chatOpen === 'function' ? chatOpen() : chatOpen) : FAILED;
+  } catch (error) {
+    leaveToChat();
+    if (ended()) return { state: 'ended' };
+    // It could not be encrypted, so it was neither sent nor stored. Its own words say why.
+    return error instanceof E2eeSendBlockedError ? { ...FAILED, message: error.message } : FAILED;
+  }
+}
+
+/** A post or video as a typed reference. It goes straight to the server and is never stored here, so another try is right. */
+export async function sendSharedReference(threadId: string, { objectType, objectId }: MediaShareRef, note: string | null): Promise<SharedCardSend> {
+  const account = currentAccountKey();
+  // As above: a mute that completes meanwhile must not make a stored share look like a failed one.
+  const owner = captureObservedOwnerSnapshot({ loginOnly: true });
+  const sent = await shareObjectIntoThread(threadId, objectType, objectId, note, ...(owner ? [{ owner }] : []));
+  if (currentAccountKey() !== account) return { state: 'ended' };
+  return sent.ok ? { state: 'sent' } : FAILED;
 }

@@ -277,7 +277,7 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
         <MenuFocusList order={members.map(m => m.userId)} fallback={listTitle}>
           {loading && members.length === 0 ? (
             <View style={s.center}><ActivityIndicator color={color.signal} /></View>
-          ) : error ? (
+          ) : error && members.length === 0 ? (
             <Text style={s.errorText}>{error}</Text>
           ) : members.length === 0 ? (
             <View style={s.emptyWrap}>
@@ -286,7 +286,7 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
               <Text style={s.emptySub}>Invite friends to your trip to see their approximate location here.</Text>
             </View>
           ) : (
-            <View>
+            <View>{error ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{error}</Text> : null}
               {members.map((m) => (
                 <CrewMemberCard
                   key={m.userId}

@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import { syncTripChatMembers as fromLib, syncCircleChatMembers as circleFromLib } from "../lib/chatSync.js";
 import { subscribe } from "../lib/telegraphEvents.js";
 import { syncTripChatMembers as fromService } from "../services/groupChatSync.js";
+import { threadRoleRefusal } from "./helpers/failClosedSupabase.js";
 
 type Row = Record<string, any>;
 const HOST = "host", BEN = "ben", CAM = "cam";
@@ -138,6 +139,8 @@ function missing(meanwhile: (chat: Row[]) => Promise<void>) {
     const run = async () => {
       if (adds) {
         if (first) { first = false; await meanwhile(chat); }
+        const refused = threadRoleRefusal(table, adds); // ON CONFLICT does not skip a CHECK
+        if (refused) return { data: null, error: refused };
         const added: Row[] = [];
         for (const row of adds) {
           const there = chat.find((r) => r.thread_id === row.thread_id && r.user_id === row.user_id);
@@ -149,6 +152,7 @@ function missing(meanwhile: (chat: Row[]) => Promise<void>) {
         return { data: added, error: null };
       }
       const rows = (tables[table] ?? []).filter((r) => tests.every((t) => t(r)));
+      if (patch && threadRoleRefusal(table, patch)) return { data: null, error: threadRoleRefusal(table, patch) };
       if (patch) for (const r of rows) Object.assign(r, patch);
       return { data: structuredClone(rows), error: null };
     };

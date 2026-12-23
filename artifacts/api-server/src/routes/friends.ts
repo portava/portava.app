@@ -10,7 +10,7 @@ import {
 } from "../lib/friendDecisions";
 import { getServiceClient } from "../lib/supabase";
 import { notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
-import { syncCircleChatMembers } from "../lib/chatSync";
+import { requireCircleChatSync as syncCircleChatMembers, closeCircleChatSeat } from "../lib/chatSync"; // rejects when nothing was synced, so .catch logs it
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
@@ -941,7 +941,7 @@ router.post("/circle-invites/:inviteId/decline", async (req, res) => {
 /* ===========================================================================
  * DELETE /circles/:circleOwnerId/members/:memberId
  * Only the circle owner may remove an accepted member.
- * Immediately sets left_at on the member's chat thread row via sync.
+ * Sets left_at on the member's chat thread row; if that fails, nobody is removed.
  * ===========================================================================
  */
 router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
@@ -996,7 +996,7 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
     sendError(res, "db_error", inviteErr.message);
     return;
   }
-
+  const seat = await closeCircleChatSeat(sc, circleOwnerId, memberId); if (!seat.ok) { req.log.error({ err: seat.error, circleOwnerId, memberId }, "circle member removal: the chat could not be closed — the membership was kept"); sendError(res, "degraded_unavailable", "We could not close the circle chat for this person, so they are still in your circle. Please try again."); return; } // also before the delete: afterwards the owner could not try again
   // ── THE REMOVAL ITSELF WAS ASSERTED, NOT OBSERVED ─────────────────────────
   // This delete was awaited into nothing. supabase-js resolves a failed DELETE
   // as `{ error }`, so the row could survive and the response still said
@@ -1032,21 +1032,21 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
     return;
   }
 
-  res.status(200).json({ status: "removed", memberId });
-
-  // Immediately revoke chat access by syncing — sets left_at for the removed member.
-  // The empty `.catch(() => {})` here swallowed a REAL rejection (this is an
-  // ordinary async function, not a PostgrestBuilder, so it genuinely can reject),
-  // and it swallowed it on the REVOKE path while the accept path two handlers up
-  // logs the same failure. A removed member silently keeping their circle chat
-  // seat is precisely the outcome that needed a log.
-  syncCircleChatMembers(circleOwnerId, sc).catch((e) =>
+  // Once more, now that the membership is gone: a sync that ran between the two
+  // may have opened the chat again. The removal itself is done, so a failure here
+  // is logged and does not unsay it. No whole sync: it would also bring back
+  // members who left the chat themselves.
+  const again = await closeCircleChatSeat(sc, circleOwnerId, memberId);
+  if (!again.ok) {
     req.log.error(
-      { err: e, circleOwnerId, memberId },
-      "syncCircleChatMembers failed after circle removal — the removed member may retain chat access",
-    ),
-  );
+      { err: again.error, circleOwnerId, memberId },
+      "circle chat: could not confirm that it stayed closed after the removal — the removed member may retain chat access",
+    );
+  }
+
+  res.status(200).json({ status: "removed", memberId });
 });
+
 
 /* ===========================================================================
  * DELETE /me/friends/:friendId  — remove a friendship (unfriend)

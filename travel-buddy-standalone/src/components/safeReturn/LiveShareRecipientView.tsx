@@ -8,7 +8,7 @@ import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, ScrollView,
 } from 'react-native';
 import { MapPin, Clock, MessageCircle, RefreshCw } from 'lucide-react-native';
-import { areaAgeCopy, classifyRecipientResponse, type RecipientOutcome } from '../../lib/liveShareRecipient.ts';
+import { areaAgeCopy, classifyRecipientResponse, type RecipientOutcome } from '../../lib/liveShareRecipient.ts'; import { moment, pause, timeGrant, timeLeftMs, type TimeGrant } from '../../lib/liveShareTime.ts';
 import { fetchOwnedApi, type OwnedApiContext } from '../../services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
@@ -32,15 +32,15 @@ async function fetchRecipientView(shareId: string, context: OwnedApiContext): Pr
     const data = await res.json().catch(() => null);
     const outcome = classifyRecipientResponse(res.status, data);
     if (outcome.kind !== 'ok') return {
-      ...outcome, temporary: res.status === 503 && data?.error === 'degraded_unavailable' && data.shareEnded !== true,
+      ...outcome, temporary: res.status === 503 && data?.error === 'degraded_unavailable',
     };
     const s = outcome.share;
     if (s.shareId !== shareId || typeof s.sharingUserName !== 'string' ||
         typeof s.approximateArea !== 'string') return classifyRecipientResponse(null, null);
     if (s.status === 'stopped' || s.status === 'expired') return ended();
     const timed = typeof s.expiresAt === 'string' && Number.isFinite(Date.parse(s.expiresAt)) &&
-      s.secondsRemaining !== null && Number.isSafeInteger(s.secondsRemaining) && s.secondsRemaining >= 0;
-    const unlimited = s.expiresAt === null && s.secondsRemaining === null;
+      (s.secondsRemaining === undefined || Number.isSafeInteger(s.secondsRemaining) && s.secondsRemaining! >= 0);
+    const unlimited = s.expiresAt === null && (s.secondsRemaining ?? null) === null;
     if (s.status !== 'active' || (!timed && !unlimited)) return classifyRecipientResponse(null, null);
     return outcome;
   } catch (error) {
@@ -54,7 +54,7 @@ function ended(): RecipientOutcome {
   return {kind:'ended', message:'The location is no longer available.'};
 }
 
-const REFRESH_MS = 60_000;
+const REFRESH_MS = 60_000; const END_WAIT_MS = 2_000, END_QUESTIONS = 3; // our countdown ends a little before the server's, which must see the end as well
 
 function clockTime(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -73,30 +73,30 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
   const [secs, setSecs] = useState<number | null>(null);
   const open = useRef(false);
   const pending = useRef<AbortController | null>(null);
-  const deadline = useRef<number | null>(null);
+  const grant = useRef<TimeGrant | null>(null); const endQuestions = useRef(0);
 
   const retire = useCallback((result: RecipientOutcome | null) => {
     pending.current?.abort();
     pending.current = null;
-    deadline.current = null;
+    grant.current = null;
     setRefreshing(false);
     setRefreshFailed(false);
     setSecs(null);
     setOutcome(result);
   }, []);
 
-  const load = useCallback(async (silent: boolean, last = false): Promise<void> => { // last: the time is over, only a newer share may still be named
-    if (!open.current || pending.current) return;
+  const load = useCallback(async (silent: boolean, afterEnd = false): Promise<void> => {
+    if (!open.current || pending.current) return; if (silent && timeLeftMs(grant.current) <= 0) { retire(null); return load(false, true); } // e.g. the phone slept
+    const request = pending.current = new AbortController(); if (!silent && !afterEnd) endQuestions.current = 0;
+    if (afterEnd && !await waitOutEnd(request, pending, endQuestions, retire)) return;
     const owner = captureMessagingOwnerRequest();
     if (!owner) {
       retire({kind:'error', message:'Please sign in again to view this live share.'});
       return;
     }
-    const request = new AbortController();
-    pending.current = request;
     if (silent) setRefreshing(true);
     else setOutcome(null);
-    const started = Date.now();
+    const asked = moment();
     const result = await fetchRecipientView(shareId, {owner, signal:request.signal});
     if (pending.current !== request || !open.current) return;
     pending.current = null;
@@ -104,24 +104,22 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
     // TM-SR-03 permits a labelled last area during a temporary outage.
     // A refusal, a different viewer or an expired grant discards it.
     if (silent && result.kind === 'error' && result.temporary &&
-        (deadline.current === null || Date.now() < deadline.current)) {
+        timeLeftMs(grant.current) > 0) {
       setRefreshing(false);
       setRefreshFailed(true);
       return;
     }
-    if (result.kind !== 'ok') { retire(result); return; } if (last) { retire(ended()); return; }
+    if (result.kind !== 'ok') { retire(result); return; }
+    // The newest answer counts, also after the previous one ran out: the server checked the share again.
+    const next = timeGrant(result.share, asked), left = timeLeftMs(next);
+    if (left <= 0) { retire(null); return load(false, true); }
+    if (left > END_WAIT_MS * END_QUESTIONS) endQuestions.current = 0;
+    grant.current = next;
     setRefreshFailed(false);
-    const now = Date.now();
-    const { expiresAt, secondsRemaining } = result.share;
-    // A delayed refresh cannot extend the time granted to the previous view.
-    if (deadline.current !== null && deadline.current <= now) { retire(null); return load(false, true); }
-    deadline.current = expiresAt === null || secondsRemaining === null ? null
-      : Math.min(Date.parse(expiresAt), started + secondsRemaining * 1000);
-    if (deadline.current !== null && deadline.current <= now) { retire(null); return load(false, true); }
-    setSecs(deadline.current === null ? null : Math.ceil((deadline.current - now) / 1000));
+    setSecs(next === null ? null : Math.ceil(left / 1000));
     setRefreshing(false);
     setOutcome(result);
-    setUpdatedAt(now);
+    setUpdatedAt(Date.now());
   }, [shareId, retire]);
 
   usePrivateFocusEffect(useCallback(() => {
@@ -138,11 +136,11 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
   }, [active, load]);
 
   useEffect(() => {
-    if (!active || deadline.current === null) return;
+    if (!active || grant.current === null) return;
     let timer: ReturnType<typeof setTimeout>;
     function tick() {
-      if (deadline.current === null) return;
-      const left = deadline.current - Date.now();
+      if (grant.current === null) return;
+      const left = timeLeftMs(grant.current);
       if (left <= 0) { retire(null); void load(false, true); return; }
       setSecs(Math.ceil(left / 1000));
       timer = setTimeout(tick, Math.min(left, 1000));
@@ -253,3 +251,14 @@ const styles = StyleSheet.create({
   messageBtnText: { ...t.bodyStrong, color: '#fff', fontSize: 14 },
   privacyNote: { ...t.small, color: color.mute, fontSize: 11, textAlign: 'center', lineHeight: 16 },
 });
+
+/**
+ * The time is over and the area is gone. Waits until the server must see the end too: only then can it name a newer
+ * share. False when the view was left meanwhile, or when it was asked often enough and Retry is offered instead.
+ */
+async function waitOutEnd(request: AbortController, pending: React.RefObject<AbortController | null>,
+  endQuestions: React.RefObject<number>, retire: (result: RecipientOutcome | null) => void): Promise<boolean> {
+  if (++endQuestions.current > END_QUESTIONS) { retire(classifyRecipientResponse(null, null)); return false; }
+  await pause(END_WAIT_MS, request.signal);
+  return pending.current === request;
+}

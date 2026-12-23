@@ -100,3 +100,9 @@ function safeReturnFor(tripId: string, viewerId: string, crewIds: readonly strin
   return { safeReturnActiveFor, safeReturnKnownOnlyTo: safeReturnActiveFor.filter((id) => !crew.includes(id)) };
 }
 import { liveEnvelope } from "../contracts/TripProjectionEnvelope.js";
+
+/** The state as every crew member may know it, for an answer that can end up in front of the crew. */
+export function crewView(state: ImpactState): ImpactState {
+  const onlyReader = state.safeReturnKnownOnlyTo ?? [];
+  return { ...state, safeReturnActiveFor: state.safeReturnActiveFor.filter((id) => !onlyReader.includes(id)), safeReturnKnownOnlyTo: [] };
+}

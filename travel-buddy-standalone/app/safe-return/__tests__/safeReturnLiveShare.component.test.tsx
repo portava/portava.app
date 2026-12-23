@@ -133,7 +133,7 @@ function active(extra: Record<string, unknown> = {}) {
 test.each([
   {shareId:'share-2'}, {status:'stopped'}, {status:'expired'}, {status:'unknown'},
   {expiresAt:'invalid',secondsRemaining:60}, {expiresAt:null,secondsRemaining:300},
-  {expiresAt:'2001-01-01T00:00:00Z',secondsRemaining:600},
+  {expiresAt:'2001-01-01T00:00:00Z',secondsRemaining:null}, {expiresAt:'2001-01-01T00:00:00Z',secondsRemaining:-1},
 ])('does not render a mismatched or ended share %j', async extra => {
   fetchMock.mockReturnValueOnce(active(extra));
   const view = await render(<SafeReturnLiveShareScreen />);
@@ -190,6 +190,9 @@ test('background hides the area and return rechecks permission', async () => {
   expect(await view.findByTestId('live-share-forbidden')).toBeTruthy();
 });
 
+/** The app waits this long after its own countdown, so that the server sees the end too. */
+const END_WAIT = 2000;
+
 test('expiry removes the card and an outstanding refresh cannot resurrect it', async () => {
   jest.useFakeTimers();
   let finish!: (v: unknown) => void;
@@ -203,6 +206,7 @@ test('expiry removes the card and an outstanding refresh cannot resurrect it', a
   expect(view.queryByText('Private area')).toBeNull();
   await act(async () => { finish(await active()); });
   expect(view.queryByText('Private area')).toBeNull();
+  await act(async () => { jest.advanceTimersByTime(END_WAIT); });
   expect(view.getByTestId('live-share-ended')).toBeTruthy();
 });
 
@@ -240,6 +244,7 @@ test.each(['offline','503'])('TM-SR-03 keeps a labelled last area only for a tem
   fetchMock.mockReturnValue(reply(404,{error:'not_found',message:'Live share has expired'}));
   await act(async () => { jest.advanceTimersByTime(3000); });
   expect(view.queryByText('Private area')).toBeNull();
+  await act(async () => { jest.advanceTimersByTime(END_WAIT); });
   expect(view.getByTestId('live-share-ended')).toBeTruthy();
 });
 
@@ -270,70 +275,186 @@ test('an ended share that was replaced leads to the current one; anything but a 
   expect(other.queryByRole('button', { name: 'Open the current share' })).toBeNull();
 });
 
+const newer = '99999999-0000-4000-8000-000000000001';
+/** Active, with `seconds` left on the server and an end that the phone's clock reads as `phoneAhead` ms earlier. */
+const timed = (seconds: number, phoneAhead = 0) =>
+  active({ expiresAt: new Date(Date.now() + seconds * 1000 - phoneAhead).toISOString(), secondsRemaining: seconds });
+const later = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+
 describe('when the time runs out while the contact is watching', () => {
-  const newer = '99999999-0000-4000-8000-000000000001';
-  /** Shows a share of two seconds, lets it run out, and answers the last question with `finish`. */
-  async function runOut() {
+  /** Shows a share of two seconds and lets it run out: the area goes at once, the question follows after the wait. */
+  async function runOut(...answers: Array<() => unknown>) {
     jest.useFakeTimers();
-    let finish!: (answer: unknown) => void;
-    fetchMock.mockReturnValueOnce(active({ expiresAt: new Date(Date.now() + 2000).toISOString(), secondsRemaining: 2 }))
-      .mockReturnValueOnce(new Promise(done => { finish = done; }));
+    fetchMock.mockReturnValueOnce(timed(2));
+    for (const value of answers) fetchMock.mockImplementationOnce(value);
     const view = await render(<SafeReturnLiveShareScreen />);
     await view.findByText('Private area');
-    await act(async () => { jest.advanceTimersByTime(2050); });
-    // The area goes at once; "ended" waits for the answer.
+    await later(2050);
     expect(view.queryByText('Private area')).toBeNull();
     expect(view.queryByText(/has ended/)).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    return { view, answer: (value: unknown) => act(async () => { finish(await value); }) };
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    return view;
   }
 
-  test('a share that was replaced leads to the newer one', async () => {
-    const { view, answer } = await runOut();
-    await answer(reply(404, { error: 'not_found', message: 'A newer live share with you is open.', newerShareId: newer }));
+  test('the question waits until the server must see the end too, and leads to the newer share', async () => {
+    // As the real server: it rounds the seconds down, so it still calls the share active for up to a second more.
+    let serverEnd = 0;
+    const view = await runOut(() => Date.now() < serverEnd ? active()
+      : reply(404, { error: 'not_found', message: 'A newer live share with you is open.', newerShareId: newer }));
+    serverEnd = Date.now() + 950;
+    await later(END_WAIT);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     await act(async () => { fireEvent.press(view.getByRole('button', { name: 'Open the current share' })); });
     expect(mockReplace).toHaveBeenCalledWith(`/safe-return/${newer}`);
   });
 
-  test.each([
-    ['names no newer share', () => reply(404, { error: 'not_found', message: 'Live share has expired' })],
-    ['still allows a moment more', () => active()],
-  ])('an answer that %s ends the view, and nothing more is asked', async (_name, value) => {
-    const { view, answer } = await runOut();
-    await answer(value());
-    expect(view.getByText(/This live share has ended/)).toBeTruthy();
-    expect(view.queryByText('Private area')).toBeNull();
+  test('an answer that names no newer share ends the view, and nothing more is asked', async () => {
+    const view = await runOut(() => reply(404, { error: 'not_found', message: 'Live share has expired' }));
+    await later(END_WAIT);
+    expect(view.getByText('This live share has ended. Live share has expired.')).toBeTruthy();
     expect(view.queryByRole('button', { name: 'Open the current share' })).toBeNull();
-    await act(async () => { jest.advanceTimersByTime(180_000); });
+    await later(180_000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  test('an answer without time left shows nothing and is asked about again, and then leads to the newer share', async () => {
+    const view = await runOut(() => timed(0), () => reply(404, { error: 'not_found', newerShareId: newer }));
+    await later(END_WAIT);
+    expect(view.queryByText('Private area')).toBeNull();
+    expect(view.queryByText(/has ended/)).toBeNull();
+    await later(END_WAIT);
+    expect(view.getByRole('button', { name: 'Open the current share' })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  test.each([0, 1])('answers that keep giving %i seconds are asked about three times, then Retry is offered', async seconds => {
+    const view = await runOut();
+    fetchMock.mockImplementation(() => timed(seconds));
+    for (let i = 0; i < 60; i += 1) await later(1000);
+    expect(fetchMock).toHaveBeenCalledTimes(1 + 3);
+    expect(view.queryByText('Private area')).toBeNull();
+    expect(view.queryByText(/has ended/)).toBeNull();
+    fetchMock.mockImplementation(() => timed(600));
+    await act(async () => { fireEvent.press(view.getByLabelText('Retry')); });
+    expect(view.getByText('Private area')).toBeTruthy();
+  });
+
+  test('a share that is still active with real time left is shown again', async () => {
+    const view = await runOut(() => timed(480));
+    await later(END_WAIT);
+    expect(view.getByText('Private area')).toBeTruthy();
+    expect(view.getByText('Ends in 8m 00s')).toBeTruthy();
+  });
+
   test('no answer offers Retry, and Retry can still find the newer share', async () => {
-    const { view, answer } = await runOut();
-    await answer(reply(503, { error: 'degraded_unavailable', retryable: true, shareEnded: true }));
+    const view = await runOut(() => reply(404, { error: 'not_found', newerShareUnknown: true, message: 'We could not check whether a newer one is open.' }));
+    await later(END_WAIT);
     expect(view.queryByText(/has ended/)).toBeNull();
     fetchMock.mockReturnValueOnce(reply(404, { error: 'not_found', newerShareId: newer }));
     await act(async () => { fireEvent.press(view.getByLabelText('Retry')); });
     expect(view.getByRole('button', { name: 'Open the current share' })).toBeTruthy();
   });
+
+  test('one question at a time: while one is on its way, no other is asked', async () => {
+    const view = await runOut(() => new Promise(() => {}));
+    await later(END_WAIT);
+    await later(5000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(view.getByTestId('live-share-loading')).toBeTruthy();
+  });
+
+  test.each(['unmount', 'background'])('after %s the waiting question is not asked', async how => {
+    const changes = jest.spyOn(AppState, 'addEventListener');
+    const view = await runOut();
+    if (how === 'unmount') await view.unmount();
+    else await act(async () => {
+      for (const [name, handler] of changes.mock.calls) if (name === 'change') (handler as (s: string) => void)('background');
+    });
+    await later(60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
-test('an answer that arrives after its own time is asked about once more', async () => {
-  const late = new Date(Date.now() - 1000).toISOString();
-  fetchMock.mockReturnValueOnce(active({ expiresAt: late, secondsRemaining: 5 }))
-    .mockReturnValueOnce(active({ expiresAt: late, secondsRemaining: 5 }));
-  const view = await render(<SafeReturnLiveShareScreen />);
-  expect(await view.findByTestId('live-share-ended')).toBeTruthy();
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+describe('the time left is the server\'s, whatever the phone\'s clock says', () => {
+  test('a phone clock that runs ahead does not end an active share', async () => {
+    fetchMock.mockReturnValueOnce(timed(480, 10 * 60_000));
+    const view = await render(<SafeReturnLiveShareScreen />);
+    expect(await view.findByText('Private area')).toBeTruthy();
+    expect(view.getByText('Ends in 8m 00s')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('a phone clock that runs behind does not keep an ended one', async () => {
+    jest.useFakeTimers();
+    fetchMock.mockReturnValueOnce(timed(2, -10 * 60_000));
+    const view = await render(<SafeReturnLiveShareScreen />);
+    await view.findByText('Private area');
+    await later(2050);
+    expect(view.queryByText('Private area')).toBeNull();
+  });
+
+  test('a clock that is set back while the contact watches does not add time', async () => {
+    jest.useFakeTimers();
+    let steady = 0;
+    const now = jest.spyOn(performance, 'now').mockImplementation(() => steady);
+    fetchMock.mockReturnValueOnce(timed(5));
+    const view = await render(<SafeReturnLiveShareScreen />);
+    await view.findByText('Private area');
+    jest.setSystemTime(Date.now() - 10 * 60_000);
+    steady = 6000;
+    await later(1000);
+    expect(view.queryByText('Private area')).toBeNull();
+    now.mockRestore();
+  });
+
+  test.each(['the countdown', 'the refresh'])('after the phone slept past the end, %s removes the old area first', async first => {
+    jest.useFakeTimers();
+    fetchMock.mockReturnValueOnce(timed(300)).mockImplementation(() => reply(404, { error: 'not_found', newerShareId: newer }));
+    const view = await render(<SafeReturnLiveShareScreen />);
+    await view.findByText('Private area');
+    jest.setSystemTime(Date.now() + 10 * 60_000); // the timers stood still
+    if (first === 'the refresh') await fireEvent.press(view.getByLabelText('Refresh'));
+    else await later(1000);
+    expect(view.queryByText('Private area')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await later(END_WAIT);
+    expect(view.getByRole('button', { name: 'Open the current share' })).toBeTruthy();
+  });
+
+  test('an answer that took longer than the time it names is not shown', async () => {
+    jest.useFakeTimers();
+    let finish!: (answer: unknown) => void;
+    fetchMock.mockReturnValueOnce(new Promise(done => { finish = done; }))
+      .mockImplementation(() => reply(404, { error: 'not_found', message: 'Live share has expired' }));
+    const view = await render(<SafeReturnLiveShareScreen />);
+    await later(4000);
+    await act(async () => { finish(await timed(3)); });
+    expect(view.queryByText('Private area')).toBeNull();
+    await later(END_WAIT);
+    expect(view.getByTestId('live-share-ended')).toBeTruthy();
+  });
+
+  test('an older server that names only the time of the end still works', async () => {
+    jest.useFakeTimers();
+    const body = (over: object) => ({ shareId: 'share-1', status: 'active', sharingUserName: 'Ana', approximateArea: 'Porto', ...over });
+    fetchMock.mockReturnValueOnce(reply(200, { ok: true, share: body({ expiresAt: new Date(Date.now() + 3000).toISOString() }) }))
+      .mockReturnValueOnce(reply(200, { ok: true, share: body({ expiresAt: null }) }));
+    const view = await render(<SafeReturnLiveShareScreen />);
+    expect(await view.findByText('Ends in 3s')).toBeTruthy();
+    await later(3000);
+    expect(view.queryByText('Porto')).toBeNull();
+    await later(END_WAIT);
+    expect(view.getByText('Sharing until they stop')).toBeTruthy();
+  });
 });
 
-test('a 503 that says the share itself is over takes the area away; the server only could not look for a newer one', async () => {
+test('a 404 that says a newer share could not be looked for takes the area away and offers Retry', async () => {
   fetchMock.mockReturnValueOnce(active())
-    .mockReturnValueOnce(reply(503, { error: 'degraded_unavailable', retryable: true, shareEnded: true }));
+    .mockReturnValueOnce(reply(404, { error: 'not_found', newerShareUnknown: true, message: 'We could not check whether a newer one is open.' }));
   const view = await render(<SafeReturnLiveShareScreen />);
   await view.findByText('Private area');
   await fireEvent.press(view.getByLabelText('Refresh'));
   await waitFor(() => expect(view.getByLabelText('Retry')).toBeTruthy());
   expect(view.queryByText('Private area')).toBeNull();
-  expect(view.queryByText(/has ended/)).toBeNull();
+  expect(view.getByText("This share is over, but a newer one with you may be open. We couldn't check. Try again.")).toBeTruthy();
 });

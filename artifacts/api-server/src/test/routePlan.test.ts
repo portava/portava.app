@@ -519,3 +519,23 @@ test("accept and complete are the ONLY writers of active/completed in this route
   assert.equal(actives.length, 1, "exactly one writer of status='active' (the accept handler)");
   assert.equal(completes.length, 1, "exactly one writer of status='completed' (the complete handler)");
 });
+
+test("a route that could not be read is a 503 to try again, never 'not found' and never a route without stops", async () => {
+  const store = storeWith(activePlan());
+  const srv = await startServer(store);
+  try {
+    for (const unreadable of ["route_plans", "route_stops", "route_legs"]) {
+      const client: any = makeClient(store), failed = { data: null, error: { message: "timeout" } };
+      const from = client.from.bind(client);
+      client.from = (table: string) => {
+        if (table !== unreadable) return from(table);
+        const q: any = { maybeSingle: async () => failed, then: (done: (r: unknown) => unknown) => Promise.resolve(failed).then(done) };
+        for (const m of ["select", "eq", "order", "in", "limit"]) q[m] = () => q;
+        return q;
+      };
+      _setTestClient(client, true);
+      const { status, body } = await req(srv.port, "GET", `/api/route-plans/${PLAN_ID}`);
+      assert.deepEqual([status, body.error], [503, "degraded_unavailable"], unreadable);
+    }
+  } finally { await srv.close(); }
+});

@@ -53,9 +53,9 @@ import { color, space, radius, shadow, avatar, icon } from '../theme/tokens.ts';
 import { PortavaSheet } from './ui/PortavaSheet.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { SectionHeader } from './ui/SectionHeader.tsx';
-import { getMyThreads, sendMessage, openDirectThread } from '../services/messaging.ts';
+import { getMyThreads, openDirectThread } from '../services/messaging.ts';
 import type { ThreadSummary } from '../services/messaging.ts';
-import { fetchConversationProjection } from '../features/telegraph/conversation/conversationProjection.ts';
+import { chatIsEncrypted, sendSharedCard, sendSharedReference, CHAT_NOT_CHECKED, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts';
 import { capturePostShare } from '../services/posts.ts';
 import { canonicalMediaLink } from '../features/telegraph/sharing/canonicalMediaLink.ts';
 import { searchUsers } from '../services/follows.ts';
@@ -63,7 +63,7 @@ import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { createInputRequestScheduler } from '../platform/input-assistance/services/inputRequestScheduler.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
-import { shareObjectIntoThread } from '../features/telegraph/sharing/shareApi.ts';
+import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts';
 import { PostSaveDestinationPanel } from './PostSaveDestinationPanel.tsx';
 
 export type ShareTarget = 'external' | 'copy_link' | 'dm' | 'group_chat' | 'trip_crew' | 'circle';
@@ -165,7 +165,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   }
 
   function shareUnavailable() {
-    Alert.alert('Sharing unavailable', 'This post could not be shared. Check your connection or reopen the post.');
+    Alert.alert(UNAVAILABLE.title, UNAVAILABLE.message);
   }
 
   function resetSearch() {
@@ -283,18 +283,20 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     setSelectedId(thread.id);
   }
 
-  async function sendToChat(threadId: string, knownEncryption: boolean | undefined, source: ReturnType<typeof prepareShare>) {
-    const encrypted = typeof knownEncryption === 'boolean' ? knownEncryption
-      : (await fetchConversationProjection(threadId))?.conversation?.isE2ee;
-    if (!isCurrentAction() || typeof encrypted !== 'boolean' || !shareUrl) return { ok: false };
-    if (!await source.allowed(false) || !isCurrentAction() || !source.current()) return { ok: false };
-    const note = caption.trim();
-    if (encrypted) return sendMessage(threadId, [note, shareUrl].filter(Boolean).join('\n'), {isE2ee: true});
+  async function sendToChat(threadId: string, knownEncryption: boolean | undefined, source: ReturnType<typeof prepareShare>): Promise<SharedCardSend> {
+    // Closing the sheet before anything went out takes the share back; nothing more is said then.
+    const encrypted = await chatIsEncrypted(threadId, knownEncryption);
+    if (!isCurrentAction() || !shareUrl) return { state: 'ended' };
+    if (encrypted === null) return CHAT_NOT_CHECKED;
+    const allowed = await source.allowed(false); if (!isCurrentAction() || !source.current()) return { state: 'ended' };
+    if (!allowed) return { state: 'failed', ...UNAVAILABLE };
+    const note = caption.trim(); const link = [note, shareUrl].filter(Boolean).join('\n');
+    if (encrypted) return sendSharedCard(threadId, link, {}, { encrypted });
     const reference = telegraphObject ?? (linkOnly ? canonicalMediaLink(shareUrl) : null);
-    if (reference) return shareObjectIntoThread(threadId, reference.objectType, reference.objectId, note || null);
-    if (linkOnly) return sendMessage(threadId, [note, shareUrl].filter(Boolean).join('\n'));
+    if (reference) return sendSharedReference(threadId, reference, note || null);
+    if (linkOnly) return sendSharedCard(threadId, link, {}, { encrypted });
     // Legacy readers understand post_card. Only the reference and sender's note belong in history.
-    return sendMessage(threadId, JSON.stringify({postId, caption: note || undefined}), {msgType: 'system', subtype: 'post_card'});
+    return sendSharedCard(threadId, JSON.stringify({postId, caption: note || undefined}), {msgType: 'system', subtype: 'post_card'}, { encrypted });
   }
 
   async function handleUserResultPress(user: TravelerSearchResult) {
@@ -318,14 +320,13 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       }
       const threadId = threadRes.data.threadId;
       const msgRes = await sendToChat(threadId, threads.find(t => t.id === threadId)?.isE2ee, source);
-      if (!isCurrentAction() || !source.current()) return;
-      if (msgRes.ok) {
+      const here = isCurrentAction() && source.current();
+      if (here && msgRes.state === 'sent') {
         onShareSuccess?.('dm');
         handleClose();
         Alert.alert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
-      } else {
-        Alert.alert('Could not send', 'Something went wrong. Please try again.');
-      }
+      } else if (here && msgRes.state === 'waiting') handleClose();
+      if (msgRes.state !== 'sent') tellNotSent(msgRes, threadId); // also after the sheet was closed
     } catch {
       if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {
@@ -418,14 +419,13 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     try {
       const source = prepareShare();
       const res = await sendToChat(selectedId, thread.isE2ee, source);
-      if (!isCurrentAction() || !source.current()) return;
-      if (res.ok) {
+      const here = isCurrentAction() && source.current();
+      if (here && res.state === 'sent') {
         onShareSuccess?.(targetForThread(thread.threadType));
         handleClose();
         Alert.alert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
-      } else {
-        Alert.alert('Could not send', 'Something went wrong. Please try again.');
-      }
+      } else if (here && res.state === 'waiting') handleClose();
+      if (res.state !== 'sent') tellNotSent(res, selectedId); // also after the sheet was closed
     } catch {
       if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {
@@ -1021,3 +1021,5 @@ const s = StyleSheet.create({
   },
   startChatText: { fontSize: 12, fontWeight: '700', color: color.signalStrong },
 });
+
+const UNAVAILABLE = { title: 'Sharing unavailable', message: 'This post could not be shared. Check your connection or reopen the post.' };

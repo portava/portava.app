@@ -3,7 +3,7 @@ import { AppState, Button, Linking, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
 import { approachAction, type ApproachGrant, type BuddyBooking } from '../../services/rentABuddy.ts';
-import { space, type as typography } from '../../theme/tokens.ts';
+import { space, type as typography } from '../../theme/tokens.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 
 export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
   const [grant, setGrant] = useState<ApproachGrant | null>(null),
@@ -12,7 +12,7 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
   const [now, setNow] = useState(Date.now),
     [streaming, setStreaming] = useState(false);
   const watch = useRef<Location.LocationSubscription | null>(null),
-    seq = useRef(0),
+    seq = useRef(0), answered = useRef(0), grantEnds = useRef(0), // the newest read that counted; when the grant on screen ends
     alive = useRef(true),
     sending = useRef(false);
   const activeGrant = useRef<string | undefined>(undefined);
@@ -24,7 +24,7 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
       setGrant({ state: 'stopped' });
       return;
     }
-    activeGrant.current = next.grant;
+    activeGrant.current = next.grant; grantEnds.current = Date.parse(next.expiresAt ?? '');
     setGrant(next);
     if (!['current', 'stale', 'awaiting_position'].includes(next.state)) {
       watch.current?.remove();
@@ -35,11 +35,12 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
   const refresh = useCallback(async () => {
     const n = ++seq.current;
     const r = await approachAction(booking.id, 'read');
-    if (!alive.current || n !== seq.current) return;
+    if (!alive.current || n <= answered.current) return; answered.current = n; // a slow answer still counts, unless a newer one came
     if (r.ok) {
       acceptView(r.data);
       setError('');
-    } else {
+    } else if (isTemporaryFailure(r) && activeGrant.current && grantEnds.current > Date.now()) setError('Could not refresh the approach. Trying again.'); // the grant still runs, and a position leaves the screen when it goes stale
+    else {
       acceptView({ state: 'off' });
       setError('Approach sharing is unavailable. Use the agreed meeting point.');
     }
@@ -60,7 +61,7 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
           void refresh();
           return;
         }
-        seq.current++;
+        answered.current = ++seq.current;
         activeGrant.current = undefined;
         watch.current?.remove();
         watch.current = null;
@@ -70,7 +71,7 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
       return () => {
         alive.current = false;
         activeGrant.current = undefined;
-        seq.current++;
+        answered.current = ++seq.current;
         watch.current?.remove();
         watch.current = null;
         clearInterval(timer);
@@ -99,7 +100,7 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
       setStopPending(grantId);
     }
     setBusy(true);
-    seq.current++;
+    answered.current = ++seq.current;
     const until = Math.min(Date.now() + 300000, Date.parse(booking.startsAt!) + booking.durationH * 3600000);
     const r = await approachAction(booking.id, action, {
       grant: grantId ?? null,
@@ -150,6 +151,7 @@ export function ApproachPanel({ booking }: { booking: BuddyBooking }) {
             });
             if (alive.current && activeGrant.current === expected) {
               if (r.ok) acceptView(r.data);
+              else if (isTemporaryFailure(r)) setError('Your position could not be sent. Trying again.'); // the next fix is sent, or refused
               else {
                 watch.current?.remove();
                 watch.current = null;

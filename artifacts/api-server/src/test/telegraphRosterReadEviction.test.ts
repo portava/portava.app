@@ -224,7 +224,7 @@ describe("lib/chatSync circle sync — an unreadable circle_memberships is not a
     const sc = makeFailClosedClient({
       rows: circleRows({
         message_thread_members: [
-          { thread_id: THREAD, user_id: OWNER, role: "owner", left_at: null },
+          { thread_id: THREAD, user_id: OWNER, role: "member", left_at: null },
           { thread_id: THREAD, user_id: CREW_A, role: "member", left_at: null },
           { thread_id: THREAD, user_id: CREW_B, role: "member", left_at: null },
           { thread_id: THREAD, user_id: DEPARTED, role: "member", left_at: null },

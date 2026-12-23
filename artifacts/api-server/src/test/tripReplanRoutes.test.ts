@@ -332,3 +332,61 @@ describe("§8.4 on Today, §8.3 readiness grouping, and the Compass tools", () =
     assert.equal(stranger.meetingPoint, null); assert.equal(typeof stranger.info, "string");
   });
 });
+
+describe("a Safe Return only the caller knows of never reaches what the crew reads", () => {
+  before(() => { mock.timers.enable({ apis: ["Date"], now: NOW.getTime() }); });
+  after(() => { mock.timers.reset(); });
+
+  const OWN = "unshared" as const, SHARED = "shared" as const;
+  /** A rainy day that cancels the shared walk, with the caller's own Safe Return: absent, unshared or shared. */
+  function day(session: "absent" | typeof OWN | typeof SHARED): Record<string, Row[]> {
+    const t = fixture();
+    t.weather_cache = [{ destination: "Paris", date_key: "2026-09-13:2026-09-15", fetched_at: T("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 63, summary: "Rain" }] }];
+    t.feature_flags = [...t.feature_flags, { flag: "trip_kernel_enabled", enabled: true }];
+    t.safe_return_sessions = session === "absent" ? [] : [{ id: "sr1", user_id: OWNER_ID, trip_id: TRIP_ID, status: "active", escalation_level: 0, timer_start_at: null, timer_end_at: null, notify_trip_crew_enabled: session === SHARED, closed_at: null, updated_at: null }];
+    return t;
+  }
+
+  it("replan: the caller is told; the stored proposal, its review token and its key are the same with and without the session", async () => {
+    async function propose(session: Parameters<typeof day>[0]) {
+      const calls: Row[] = []; install(day(session), kernelOk(calls));
+      const seen = await post("replan", { day: "2026-09-13" });
+      assert.equal(seen.status, 200, JSON.stringify(seen.body));
+      const made = await post("replan", { day: "2026-09-13", createProposals: true, reviewToken: seen.body.reviewToken });
+      assert.equal(made.status, 200, JSON.stringify(made.body));
+      const stored = calls.filter((c) => c.type === "CREATE_PROPOSAL").map((c) => ({ payload: c.payload, key: c.idempotency_key }));
+      assert.ok(stored.length >= 1);
+      return { stored, told: seen.body.diff.entries.find((e: any) => e.planId === "walk").impact.summary as string };
+    }
+    const none = await propose("absent"), own = await propose(OWN), shared = await propose(SHARED);
+    assert.doesNotMatch(none.told, /safety implication/);
+    assert.match(own.told, /1 safety implication/, "one's own is told to oneself");
+    assert.deepEqual(own.stored, none.stored);
+    assert.match(JSON.stringify(shared.stored), /1 safety implication/, "a shared one is the crew's to know");
+  });
+
+  it("Compass simulate_plan: the verdict that becomes a rationale is the same with and without the session", async () => {
+    const run = (session: Parameters<typeof day>[0]) => toolSimulatePlan(install(day(session)) as any, OWNER_ID, { tripId: TRIP_ID, kind: "cancel_plan", targetId: "walk" }) as Promise<any>;
+    const none = await run("absent");
+    assert.equal(none.simulation.feasibility, "FEASIBLE");
+    assert.deepEqual(await run(OWN), none);
+    assert.match((await run(SHARED)).simulation.impact.summary, /1 safety implication/);
+  });
+
+  it("Compass create_proposal: any field that names a Safe Return is refused, session or not, and nothing is sent", async () => {
+    const calls: Row[] = [];
+    const base = { tripId: TRIP_ID, proposalType: "cancel_plan", change: { targetId: "walk" }, rationale: "rain", impactSummary: "one booking at risk" };
+    const answers: unknown[] = [];
+    for (const session of ["absent", OWN, SHARED] as const) {
+      const c = install(day(session), kernelOk(calls));
+      for (const field of [{ rationale: "Your Safe Return ends at 22:00" }, { impactSummary: "1 active safe_return session" }, { change: { targetId: "walk", note: "safe-return" } }, { affectedObjects: ["safeReturn:sr1"] }, { proposalType: "SAFE_RETURN_move" }]) {
+        answers.push(await toolCreateProposal(c as any, OWNER_ID, { ...base, ...field }));
+      }
+    }
+    assert.equal(calls.length, 0);
+    for (const a of answers) assert.deepEqual(a, answers[0]);
+    assert.match((answers[0] as any).info, /whole crew reads a proposal/);
+    const made: any = await toolCreateProposal(install(day(OWN), kernelOk(calls)) as any, OWNER_ID, base);
+    assert.equal(made.proposal.status, "pending");
+  });
+});

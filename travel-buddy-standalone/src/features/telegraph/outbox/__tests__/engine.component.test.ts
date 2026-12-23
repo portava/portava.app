@@ -123,3 +123,15 @@ it('keeps the reason of a refusal with the blocked entry, and none while a retry
   await engine.replay(owner, async () => ({ ok: false, data: null, errorKind: 'invalid_payload', retryable: false, reason: 'card_source_required' }));
   expect((await new MessageOutbox(f.storage).pending(owner))[0]).toMatchObject({ state: 'blocked', failureReason: 'card_source_required' });
 });
+
+it('says that a message is still held when its request ended after it was stored, and not when it was cancelled or erased', async () => {
+  // As after a token that could not be renewed: the request ends, the login does not.
+  const during = async (end: (engine: MessageOutbox<unknown>, request: { live: boolean }) => Promise<void>) => {
+    const f = fixture(); const engine = new MessageOutbox<unknown>(f.storage, f.now); const request = { live: true };
+    const result = await engine.submit({ ...owner, isCurrent: () => request.live }, input, prepare, async () => { await end(engine, request); request.live = false; return offline; });
+    return { held: result.held === true, stored: f.rows.size === 1 };
+  };
+  expect(await during(async () => undefined)).toEqual({ held: true, stored: true });
+  expect(await during((engine) => engine.cancel(owner, input.clientId))).toEqual({ held: false, stored: false });
+  expect(await during((engine) => engine.clearOwner(owner.ownerId))).toEqual({ held: false, stored: false });
+});

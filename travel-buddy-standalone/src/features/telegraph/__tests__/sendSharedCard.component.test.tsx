@@ -8,7 +8,7 @@
  */
 import React from 'react';
 import { Alert } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { MessageOutbox } from '../outbox/engine.ts';
 import type { OutboxEntry } from '../outbox/types.ts';
 
@@ -23,8 +23,19 @@ const storage = {
 let now = 1_000_000;
 const mockOutbox = new MessageOutbox<any>(storage as any, () => now);
 const mockPost = jest.fn();
-const mockSend = (threadId: string, body: string, { clientId, msgType, subtype }: any) => mockOutbox.submit(mockOwner,
-  { clientId, threadId, display: { body, msgType, subtype, replyToId: null, isE2ee: false } as any }, async () => ({ body, clientId }), mockPost);
+let mockEncrypt = async (body: string): Promise<object> => ({ ciphertext: `sealed:${body.length}` });
+const mockSend = (threadId: string, body: string, { clientId, msgType, subtype, isE2ee = false }: any) => mockOutbox.submit(mockOwner,
+  { clientId, threadId, display: { body, msgType, subtype, replyToId: null, isE2ee } as any }, async () => ({ ...(isE2ee ? await mockEncrypt(body) : { body }), clientId }), mockPost);
+/** What the server says about the chat; null is no answer. */
+let mockIsE2ee: boolean | null = false;
+// NOTE: intentional stub — the capabilities route; the real module imports Supabase.
+jest.mock('../conversation/conversationProjection.ts', () => ({ fetchConversationProjection: jest.fn(async () => mockIsE2ee === null ? null : { conversation: { isE2ee: mockIsE2ee } }) }));
+// NOTE: intentional stub — the post may be shared; only sending it is tested.
+jest.mock('../../../services/posts.ts', () => ({ capturePostShare: () => ({ check: async () => true, isCurrent: () => true }) }));
+// NOTE: the native safe-area provider is unavailable in the test renderer.
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+// NOTE: intentional stub — its own suite covers saving a post.
+jest.mock('../../../components/PostSaveDestinationPanel.tsx', () => ({ PostSaveDestinationPanel: () => null }));
 // NOTE: intentional stub — the real module imports Supabase; the outbox above is the real one.
 jest.mock('../../../services/messaging.ts', () => ({
   sendMessage: (...args: [string, string, any]) => mockSend(...args),
@@ -41,14 +52,19 @@ jest.mock('../../../lib/supabase.ts', () => ({ supabase: null, isSupabaseConfigu
 
 import { router } from 'expo-router';
 import { DiscoveryShareSheet } from '../../../components/DiscoveryShareSheet.tsx';
+import { ShareSheet } from '../../../components/ShareSheet.tsx';
 import { sendSharedCard } from '../sharing/sendSharedCard.ts';
+import { encryptedShareText } from '../sharing/encryptedShareText.ts';
+import { fetchConversationProjection } from '../conversation/conversationProjection.ts';
+import { E2eeSendBlockedError } from '../../../lib/e2ee/threadCrypto.ts';
+import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
 const REFUSED = { ok: false, data: null, errorKind: 'invalid_payload', retryable: false, reason: 'card_source_required', message: "This can't be shared in a chat yet." };
 const OFFLINE = { ok: false, data: null, errorKind: 'network_unreachable', retryable: true };
 const UNCHECKED = { ok: false, data: null, errorKind: 'db_error', retryable: true };
 const BLOCKED = { ok: false, data: null, errorKind: 'forbidden', retryable: false };
 
-beforeEach(() => { mockEntries = []; mockPost.mockReset(); jest.mocked(router.push).mockReset(); now = 1_000_000; });
+beforeEach(() => { mockEntries = []; mockPost.mockReset(); jest.mocked(router.push).mockReset(); now = 1_000_000; mockIsE2ee = false; setDiscoveryViewerFromSession('me'); });
 
 it('a refused card is removed from the device and the reason is said', async () => {
   mockPost.mockResolvedValue(REFUSED);
@@ -105,4 +121,150 @@ it.each([
   const kind = { msgType: 'system', subtype: 'discovery_card' } as const;
   expect(await sendSharedCard('chat', '{}', kind)).toEqual({ state: 'waiting', title: 'Not sent yet', message: `${elsewhere} You don't need to share it again.` });
   expect(await sendSharedCard('chat', '{}', kind, { chatOpen: true })).toMatchObject({ message: expect.stringContaining(inChat) });
+});
+
+const PLACE_ID = '00000000-0000-4000-8000-000000000001';
+const place = { sourceId: `db/${PLACE_ID}`, sourceType: 'place', title: 'Quiet  bay', category: 'beach', city: 'Cebu' } as const;
+const sheets = {
+  'a place': (onClose = jest.fn()) => <DiscoveryShareSheet visible onClose={onClose} item={place} />,
+  'a post': (onClose = jest.fn(), onShareSuccess = jest.fn()) => <ShareSheet visible postId={PLACE_ID} onClose={onClose} onShareSuccess={onShareSuccess} />,
+  'a link': (onClose = jest.fn(), onShareSuccess = jest.fn()) => <ShareSheet visible canonicalLink={{ url: 'https://rumazi.com/shared-moments/x', title: 'Share moment' }} onClose={onClose} onShareSuccess={onShareSuccess} />,
+};
+type Sheet = keyof typeof sheets;
+async function pressSend(sheet: Sheet, ...props: [jest.Mock?, jest.Mock?]) {
+  await render(sheets[sheet](...props));
+  if (sheet !== 'a place') await fireEvent.press(screen.getByText('Send in a chat'));
+  await fireEvent.press(await screen.findByText('Cebu crew'));
+  // Not awaited: the press ends only when the send has ended.
+  void fireEvent.press(sheet === 'a place' ? screen.getByRole('button', { name: /send/i }) : screen.getByText('Send'));
+}
+
+describe('CB80: every sheet says the same true thing', () => {
+  let alert: jest.SpyInstance;
+  beforeEach(() => { alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined); });
+  afterEach(() => alert.mockRestore());
+
+  it.each<[Sheet]>([['a post'], ['a link']])('%s that is stored is not to be shared again, and its chat is offered', async (sheet) => {
+    mockPost.mockResolvedValue(OFFLINE);
+    const onClose = jest.fn(); const shared = jest.fn();
+    await pressSend(sheet, onClose, shared);
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    expect(alert.mock.calls[0]!.slice(0, 2)).toEqual(['Not sent yet', expect.stringContaining("You don't need to share it again.")]);
+    alert.mock.calls[0]![2].find((button: any) => button.text === 'Open chat').onPress();
+    expect(router.push).toHaveBeenCalledWith('/messages/chat');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(shared).not.toHaveBeenCalled(); // it is counted as a share only when it was sent
+    expect(mockEntries).toHaveLength(1);
+  });
+
+  it('a post the chat will never take is taken off the device with the reason', async () => {
+    mockPost.mockResolvedValue(REFUSED);
+    await pressSend('a post');
+    await waitFor(() => expect(alert.mock.calls).toEqual([["Couldn't share", REFUSED.message]]));
+    expect(mockEntries).toEqual([]);
+  });
+
+  it('a request that ended after the card was stored is called waiting, not failed', async () => {
+    // As after a token that could not be renewed: the entry stays queued and goes out later.
+    const isCurrent = jest.spyOn(mockOwner, 'isCurrent');
+    mockPost.mockImplementation(async () => { isCurrent.mockReturnValue(false); return OFFLINE; });
+    expect((await sendSharedCard('chat', '{}', { msgType: 'system', subtype: 'post_card' })).state).toBe('waiting');
+    isCurrent.mockRestore();
+    expect(mockEntries).toEqual([expect.objectContaining({ state: 'queued' })]);
+  });
+
+  it('"Open chat" does nothing once another person uses the phone', async () => {
+    mockPost.mockResolvedValue(OFFLINE);
+    await pressSend('a place');
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    await act(async () => { setDiscoveryViewerFromSession('somebody-else'); });
+    alert.mock.calls[0]![2].find((button: any) => button.text === 'Open chat').onPress();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+});
+
+describe('CB81: the sheet is closed while the card is on its way', () => {
+  let alert: jest.SpyInstance; let finish: (value: unknown) => void;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockPost.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  });
+  afterEach(() => alert.mockRestore());
+  async function closeMeanwhile(sheet: Sheet, result: unknown, meanwhile = () => {}) {
+    const onClose = jest.fn();
+    await pressSend(sheet, onClose);
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    await fireEvent.press(screen.getAllByLabelText('Close share sheet').at(-1)!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => { meanwhile(); finish(result); });
+    await act(async () => {});
+  }
+
+  it.each<[Sheet, string, unknown, string]>([
+    ['a place', 'refused', REFUSED, "Couldn't share"], ['a place', 'waiting', OFFLINE, 'Not sent yet'], ['a place', 'failed', BLOCKED, 'Could not send'],
+    ['a post', 'refused', REFUSED, "Couldn't share"], ['a post', 'waiting', OFFLINE, 'Not sent yet'], ['a post', 'failed', BLOCKED, 'Could not send'],
+  ])('%s, %s: the person hears it once', async (sheet, _name, result, title) => {
+    await closeMeanwhile(sheet, result);
+    expect(alert.mock.calls.map(([said]) => said)).toEqual([title]);
+  });
+
+  it.each<[Sheet]>([['a place'], ['a post']])('%s: still said after a mute elsewhere, which only makes Discovery read again', async (sheet) => {
+    await closeMeanwhile(sheet, REFUSED, () => invalidateDiscoveryCaches());
+    expect(alert).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[Sheet]>([['a place'], ['a post']])('%s: another account on the same phone hears nothing', async (sheet) => {
+    await closeMeanwhile(sheet, REFUSED, () => setDiscoveryViewerFromSession('somebody-else'));
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: one that was sent needs no word', async () => {
+    await closeMeanwhile('a place', { ok: true, data: { id: 'server' } });
+    expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+describe('CB83: a chat that is encrypted', () => {
+  let alert: jest.SpyInstance;
+  beforeEach(() => { alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined); mockPost.mockResolvedValue({ ok: true, data: { id: 'server' } }); mockIsE2ee = true; });
+  afterEach(() => { alert.mockRestore(); mockEncrypt = async (body) => ({ ciphertext: `sealed:${body.length}` }); });
+
+  it('gets the place as an encrypted link, and no plain copy of anything', async () => {
+    const seal = jest.fn(mockEncrypt); mockEncrypt = seal;
+    await render(sheets['a place']());
+    await fireEvent.changeText(screen.getByPlaceholderText('Add a note (optional)…'), 'Tonight?');
+    await fireEvent.press(await screen.findByText('Cebu crew'));
+    await fireEvent.press(screen.getByRole('button', { name: /send/i }));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Sent!', expect.any(String)));
+    expect(seal.mock.calls).toEqual([[`Tonight?\nQuiet bay\nhttps://rumazi.com/place/${PLACE_ID}`]]);
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost.mock.calls[0][0].payload).toEqual({ ciphertext: expect.stringMatching(/^sealed:/), clientId: expect.any(String) });
+  });
+
+  it('refuses a card it cannot send encrypted before anything leaves the phone', async () => {
+    expect(await sendSharedCard('chat', '{}', { msgType: 'system', subtype: 'compass_card' }, { encryptedText: () => encryptedShareText(null, 'x') }))
+      .toMatchObject({ state: 'refused', message: expect.stringContaining('Nothing was sent.') });
+    expect(mockPost).not.toHaveBeenCalled(); expect(mockEntries).toEqual([]);
+  });
+
+  it('says why when this device cannot encrypt, and keeps nothing to send later', async () => {
+    mockEncrypt = async () => { throw new E2eeSendBlockedError('no_group_state', 'This device cannot read this encrypted conversation yet. Your message was not sent.'); };
+    await pressSend('a place');
+    await waitFor(() => expect(alert.mock.calls).toEqual([['Could not send', 'This device cannot read this encrypted conversation yet. Your message was not sent.']]));
+    expect(mockPost).not.toHaveBeenCalled(); expect(mockEntries).toEqual([]);
+  });
+
+  it.each<[Sheet]>([['a place'], ['a post']])('%s: nothing is sent while it is unknown whether the chat is encrypted', async (sheet) => {
+    mockIsE2ee = null;
+    await pressSend(sheet);
+    await waitFor(() => expect(alert.mock.calls).toEqual([['Could not send', expect.stringContaining('nothing was sent')]]));
+    expect(mockPost).not.toHaveBeenCalled(); expect(mockEntries).toEqual([]);
+  });
+
+  it('CONTROL: does not ask when the chat list already said it, so an offline share can still wait', async () => {
+    jest.mocked(fetchConversationProjection).mockClear();
+    await sendSharedCard('chat', '{}', { msgType: 'system', subtype: 'discovery_card' }, { encrypted: false });
+    expect(fetchConversationProjection).not.toHaveBeenCalled();
+    expect(mockPost.mock.calls[0][0].payload).toMatchObject({ body: '{}' });
+  });
 });

@@ -299,7 +299,7 @@ router.post("/route-plans", asyncHandler(async (req, res) => {
     }
   }
 
-  const fullPlan = await fetchFullPlan(client, planId, user.id);
+  const fullPlan = await fetchFullPlan(client, planId, user.id, true) as Record<string, unknown> | null; // the plan is stored: a read that failed is no failed creation
 
   // census-media §21 — §45 "Media → Route". A route saved from a media item's
   // experience chain (the rail's save_route action sends `originMediaId`) is
@@ -336,7 +336,7 @@ router.get("/route-plans/:id", asyncHandler(async (req, res) => {
   const { id } = req.params;
   if (!UUID.test(id)) { sendError(res, "invalid_payload", "Invalid plan id"); return; }
 
-  const fullPlan = await fetchFullPlan(client, id, user.id);
+  const fullPlan = await fetchFullPlan(client, id, user.id); if (fullPlan === "unread") { sendError(res, "degraded_unavailable", ROUTE_UNREAD); return; }
   if (!fullPlan) { sendError(res, "not_found", "Route plan not found"); return; }
 
   const plan = fullPlan.plan as any;
@@ -389,7 +389,7 @@ router.get("/route-plans/for-trip/:tripId", asyncHandler(async (req, res) => {
   const chosen = list.find((p) => p.status === "active") ?? list[0] ?? null;
   if (!chosen) { res.json(null); return; }
 
-  const fullPlan = await fetchFullPlan(client, chosen.id, user.id);
+  const fullPlan = await fetchFullPlan(client, chosen.id, user.id); if (fullPlan === "unread") { sendError(res, "degraded_unavailable", ROUTE_UNREAD); return; }
   res.json(fullPlan ?? null);
 }));
 
@@ -834,14 +834,14 @@ router.delete("/route-plans/:id", asyncHandler(async (req, res) => {
 
 // ── Helper: fetch full plan ───────────────────────────────────────────────────
 
-async function fetchFullPlan(client: ReturnType<typeof import("../lib/supabase.js").getServiceClient>, id: string, viewerId: string) {
-  const { data: plan } = await (client as any)
+async function fetchFullPlan(client: ReturnType<typeof import("../lib/supabase.js").getServiceClient>, id: string, viewerId: string, partial = false) {
+  const { data: plan, error: planErr } = await (client as any)
     .from("route_plans")
     .select("*")
     .eq("id", id)
     .maybeSingle();
 
-  if (!plan) return null;
+  if (planErr) return partial ? null : "unread" as const; if (!plan) return null; // unreadable is not "not found": the open route screen drops the route on a 404
 
   const [stopsResult, legsResult] = await Promise.all([
     (client as any)
@@ -855,7 +855,7 @@ async function fetchFullPlan(client: ReturnType<typeof import("../lib/supabase.j
       .eq("route_plan_id", id)
       .order("created_at", { ascending: true }),
   ]);
-
+  if (!partial && (stopsResult.error || legsResult.error)) return "unread" as const; // nor is it a route without stops
   // For trip-linked plans, include the primary accommodation location from
   // trip_plan_items so the mobile screen can warn if the last stop is far
   // from where the user is staying.
@@ -986,3 +986,4 @@ async function readRoutePlanMemberProfiles(
     return null;
   }
 }
+const ROUTE_UNREAD = "Could not load this route. Please try again.";

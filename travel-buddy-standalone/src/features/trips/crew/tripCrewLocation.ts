@@ -6,7 +6,7 @@
  */
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { freshToken as freshApiToken } from '../../../services/apiToken.ts';
-import { serviceFailure, thrownFailure } from '../../../services/serviceFailure.ts';
+import { serviceFailure, thrownFailure } from '../../../services/serviceFailure.ts'; import { isDefiniteRefusal } from '../../../lib/refreshFailure.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -99,7 +99,7 @@ async function authHeaders(): Promise<Record<string, string>> {
 async function apiFetch<T>(
   path: string,
   opts: RequestInit = {},
-): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+): Promise<{ ok: true; data: T } | { ok: false; error: string; temporary?: boolean }> {
   try {
     const owner = captureMessagingOwnerRequest();
     const changed = { ok: false as const, error: 'Check your signed-in account and try again.' };
@@ -112,10 +112,10 @@ async function apiFetch<T>(
     });
     const json = await res.json().catch(() => ({}));
     if (!owner.isCurrent() || opts.signal?.aborted) return changed;
-    if (!res.ok) return { ok: false, error: serviceFailure('tripCrewLocation', res, (json as any).message, 'Could not update crew location settings.') };
+    if (!res.ok) return { ok: false, error: serviceFailure('tripCrewLocation', res, (json as any).message, 'Could not update crew location settings.'), temporary: !isDefiniteRefusal(res.status) || (res.status === 401 && !('Authorization' in headers)) }; // a 401 to a request that had no token to send is no answer about this account
     return { ok: true, data: json as T };
   } catch (e: any) {
-    return { ok: false, error: thrownFailure('tripCrewLocation', e) };
+    return { ok: false, error: thrownFailure('tripCrewLocation', e), temporary: true };
   }
 }
 

@@ -5,7 +5,7 @@
  * GET /api/safe-return/live-share/:shareId for the trusted contact's screen
  * (app/safe-return/[shareId].tsx → LiveShareRecipientView). The server keeps
  * three answers apart (routes/safeReturn.ts, the recipient route): a 404 says
- * the share is over, a 403 says it is not shared with you, a 503 says it could
+ * the share is over (retryable with newerShareUnknown), a 403 says it is not shared with you, a 503 says it could
  * not be read and to try again. A contact must never be told a share "has
  * ended" because a read failed — that is the difference between checking again
  * and assuming their friend is fine.
@@ -25,7 +25,7 @@ export interface RecipientShareData {
   areaObservedAt?: string | null;
   areaFreshness?: 'LIVE' | 'RECENT' | 'LAST_KNOWN' | 'OFFLINE';
   expiresAt: string | null;
-  secondsRemaining: number | null;
+  secondsRemaining?: number | null; // counted by the server's clock; an older server may leave it out
 }
 
 export type RecipientOutcome =
@@ -35,7 +35,7 @@ export type RecipientOutcome =
   | { kind: 'disabled'; message: string }
   | { kind: 'error'; message: string };
 
-const RETRY_COPY = "We couldn't load this live share. Check your connection and try again."; const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RETRY_COPY = "We couldn't load this live share. Check your connection and try again."; const NEWER_UNKNOWN_COPY = "This share is over, but a newer one with you may be open. We couldn't check. Try again."; const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function classifyRecipientResponse(status: number | null, body: unknown): RecipientOutcome {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
@@ -50,7 +50,7 @@ export function classifyRecipientResponse(status: number | null, body: unknown):
   if (code === 'feature_disabled') {
     return { kind: 'disabled', message: 'Live location sharing is not available right now.' };
   }
-  if (status === 404) {
+  if (status === 404) { if (b.newerShareUnknown === true && !b.newerShareId) return { kind: 'error', message: NEWER_UNKNOWN_COPY };
     if (typeof b.newerShareId === 'string' && UUID.test(b.newerShareId)) return { kind: 'ended', message: 'A newer live share with you is open.', newerShareId: b.newerShareId }; const m = serverMessage ?? 'This live share is no longer available';
     return { kind: 'ended', message: m.endsWith('.') ? m : `${m}.` };
   }

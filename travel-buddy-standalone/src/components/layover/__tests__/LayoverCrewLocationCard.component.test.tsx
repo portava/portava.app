@@ -171,17 +171,41 @@ describe('LayoverCrewLocationCard', () => {
     expect(screen.queryByTestId('layover-crew-location-unavailable')).toBeNull();
   });
 
-  it('9b. once a read has put the traveller in a crew, an unreadable refresh says so quietly', async () => {
-    let fail = false;
+  it('9b. a refresh that gets no answer keeps what was read, my own share and its Stop included, and says so', async () => {
+    let status = 200;
+    const mine = { userId: 'me', label: 'Gate B12', precision: 'area', sharedAt: new Date().toISOString(), endsAt: ENDS, position: null, ring: null, proximity: null };
     jest.spyOn(globalThis, 'fetch').mockImplementation(async () => (
-      fail ? jsonResponse(503, { error: 'degraded_unavailable', message: 'x' }) : jsonResponse(200, crewBody())
+      status === 200 ? jsonResponse(200, crewBody({ mine })) : jsonResponse(status, { error: 'x', message: 'x' })
     ));
-    const { rerender } = await render(<LayoverCrewLocationCard sessionId="sess-1" timezone="UTC" refreshKey={0} />);
-    await waitFor(() => expect(screen.getByTestId('layover-crew-location')).toBeTruthy());
-    fail = true;
-    await rerender(<LayoverCrewLocationCard sessionId="sess-1" timezone="UTC" refreshKey={1} />);
+    const seen: any[] = [];
+    const card = (key: number) => <LayoverCrewLocationCard sessionId="sess-1" timezone="UTC" refreshKey={key} onRead={(r) => { seen.push(r); }} />;
+    const { rerender } = await render(card(0));
+    await waitFor(() => expect(screen.getByTestId('layover-crew-location-stop')).toBeTruthy());
+    status = 503;
+    await rerender(card(1));
+    await waitFor(() => expect(screen.getByTestId('layover-crew-location-stale')).toBeTruthy());
+    expect(screen.getByTestId('layover-crew-location-stop')).toBeTruthy();
+    expect(screen.getByTestId('layover-crew-location-mate-u-a')).toBeTruthy();
+    expect(seen).toHaveLength(1); // the map keeps what it was given
+    status = 403;
+    await rerender(card(2));
     await waitFor(() => expect(screen.getByTestId('layover-crew-location-unavailable')).toBeTruthy());
     expect(screen.queryByTestId('layover-crew-location-mate-u-a')).toBeNull();
+    expect(seen[1].ok).toBe(false);
+  });
+
+  it('9c. after a stop that worked, an unanswered refresh does not go on saying that I share', async () => {
+    let stopped = false;
+    const mine = { userId: 'me', label: 'Gate B12', precision: 'area', sharedAt: new Date().toISOString(), endsAt: ENDS, position: null, ring: null, proximity: null };
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      if (init?.method === 'DELETE') { stopped = true; return jsonResponse(200, { ok: true }); }
+      return stopped ? jsonResponse(503, { error: 'degraded_unavailable', message: 'x' }) : jsonResponse(200, crewBody({ mine }));
+    });
+    await render(<LayoverCrewLocationCard sessionId="sess-1" timezone="UTC" />);
+    await waitFor(() => expect(screen.getByTestId('layover-crew-location-stop')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('layover-crew-location-stop'));
+    await waitFor(() => expect(screen.getByTestId('layover-crew-location-unavailable')).toBeTruthy());
+    expect(screen.queryByText(/You are sharing/)).toBeNull();
   });
 });
 
@@ -266,6 +290,17 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     const { calls } = await mount(() => ({ ok: true, available: false }));
     await later(CREW_LOCATION_REREAD_MS * 3);
     expect(reads(calls)).toBe(1);
+  });
+
+  it('15b. without an answer for two minutes, the crewmates leave the card and the map', async () => {
+    let down = false;
+    const { last } = await mount(() => { if (down) throw new Error('offline'); return crewBody(); });
+    down = true;
+    await later(CREW_LOCATION_REREAD_MS + 1);
+    expect(screen.getByTestId('layover-crew-location-mate-u-a')).toBeTruthy();
+    await later(CREW_LOCATION_REREAD_MS + 1);
+    expect(screen.queryByTestId('layover-crew-location-mate-u-a')).toBeNull();
+    expect(last().ok).toBe(false);
   });
 
   it('16. taken off the screen, the card withdraws what it gave the map', async () => {
