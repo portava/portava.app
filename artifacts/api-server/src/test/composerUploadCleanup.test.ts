@@ -1,11 +1,12 @@
 import { OBJECT_MISSING } from './helpers/storageAddress.js';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { cleanupCancelledComposerUploads } from '../services/media/CancelledComposerUploadCleanup.js';
+import { beforeEach, test } from 'node:test';
+import { cleanupCancelledComposerUploads, _resetCancelledUploadCleanupPosition } from '../services/media/CancelledComposerUploadCleanup.js';
 import { eraseAccountComposerUploads } from '../services/accountDeletion/composerUploads.js';
 import { cleanComposerUpload } from '../routes/composerUploads.js';
 import { provesObjectMissing, removeObjects } from '../lib/media/objectRemoval.js';
 type Row = Record<string, any>;
+beforeEach(() => _resetCancelledUploadCleanupPosition());
 function fixture(rows: Row[]) {
     const tables: Record<string, Row[]> = { composer_upload_intents: rows, posts: [] };
     const removals: string[][] = [];
@@ -178,6 +179,7 @@ for (const [why, keep] of [
         assert.deepEqual(await cleanupCancelledComposerUploads(f.client, '2026-06-01', 1), { cleaned: 1, errors: 1 });
         const pending = () => f.tables.composer_upload_intents!.filter(value => value.cleanup_pending).map(value => value.id).sort();
         assert.deepEqual(pending(), ['a', 'c'], 'one row a pass, and the kept one does not take the place');
+        _resetCancelledUploadCleanupPosition(); // a pass that begins with the oldest again, as after a restart
         assert.deepEqual(await cleanupCancelledComposerUploads(f.client, '2026-06-01', 1), { cleaned: 1, errors: 1 });
         assert.deepEqual(pending(), ['a']);
     });
@@ -189,10 +191,70 @@ test('maintenance cleans no more than its limit, stops when its time is up, and 
     const full = fixture([kept, draft('b'), draft('c'), draft('d')]);
     assert.deepEqual(await cleanupCancelledComposerUploads(full.client, '2026-06-01', 2), { cleaned: 2, errors: 1 });
     assert.equal(full.tables.composer_upload_intents![3]!.cleanup_pending, true);
+    _resetCancelledUploadCleanupPosition(); // each fixture is a database of its own
     const late = fixture([kept, draft('b')]);
     assert.deepEqual(await cleanupCancelledComposerUploads(late.client, '2026-06-01', 1, 0), { cleaned: 0, errors: 1 });
     assert.equal(late.reads.count, 1);
+    _resetCancelledUploadCleanupPosition();
     const broken = fixture([kept, draft('b')]);
     broken.reads.failAt = 2;
     assert.deepEqual(await cleanupCancelledComposerUploads(broken.client, '2026-06-01', 1), { cleaned: 0, errors: 2 });
+});
+
+/** Cancelled drafts with these ids, the oldest first; the files of `stuck` are never removed. */
+function drafts(ids: string[], stuck: Set<string>) {
+    const f = fixture(ids.map((id, n) => ({ ...row('cancelled', id), updated_at: `2026-01-0${n + 1}` })));
+    const storage = passesOver(name => ![...stuck].some(id => name.endsWith(`/${id}.jpg`)), () => ({ data: { id: 'x' }, error: null }));
+    f.client.storage = storage.client.storage;
+    return {
+        ...f, sent: storage.sent,
+        pass: (limit = 1, budgetMs = 0) => cleanupCancelledComposerUploads(f.client, '2026-06-01', limit, budgetMs),
+        pending: () => f.tables.composer_upload_intents!.filter(value => value.cleanup_pending).map(value => value.id),
+    };
+}
+
+test('slow drafts that are kept do not hold up newer ones: the next pass goes on where this one ran out of time', async () => {
+    const stuck = new Set(['a']), f = drafts(['a', 'b', 'c'], stuck);
+    for (let n = 0; n < 3; n++) await f.pass();
+    assert.deepEqual(f.pending(), ['a'], 'the newer drafts were never reached');
+    assert.ok(f.sent.flat().includes('owner/composer-drafts/b.jpg') && f.sent.flat().includes('owner/composer-drafts/c.jpg'));
+    stuck.clear();
+    assert.deepEqual(await f.pass(), { cleaned: 1, errors: 0 }, 'after the end the oldest has its turn again');
+    assert.deepEqual(f.pending(), []);
+});
+
+test('a pass that began in the middle returns to the oldest, looks at each draft once, and leaves nothing to remember', async () => {
+    const stuck = new Set(['a', 'b', 'c']), f = drafts(['a', 'b', 'c'], stuck);
+    assert.deepEqual(await f.pass(), { cleaned: 0, errors: 1 });
+    for (const limit of [1, 2, 200]) assert.deepEqual(await f.pass(limit, 60_000), { cleaned: 0, errors: 3 }, `limit ${limit}`);
+    stuck.clear();
+    await f.pass();
+    assert.deepEqual(f.pending(), ['b', 'c'], 'after a complete pass the next one begins with the oldest');
+});
+
+test('a position past every draft does not cost a pass: it starts with the oldest at once', async () => {
+    const stuck = new Set(['a', 'b', 'c']), f = drafts(['a', 'b', 'c'], stuck);
+    for (let n = 0; n < 3; n++) await f.pass();
+    stuck.clear();
+    assert.deepEqual(await f.pass(), { cleaned: 1, errors: 0 });
+    assert.deepEqual(f.pending(), ['b', 'c']);
+});
+
+test('a page that cannot be read does not lose the position', async () => {
+    const f = drafts(['a', 'b', 'c'], new Set(['a']));
+    await f.pass();
+    f.reads.failAt = 2;
+    assert.deepEqual(await f.pass(), { cleaned: 0, errors: 1 });
+    assert.deepEqual(await f.pass(), { cleaned: 1, errors: 0 });
+    assert.deepEqual(f.pending(), ['a', 'c']);
+});
+
+test('the remembered position is only where to start: a draft another server cleaned meanwhile is left alone', async () => {
+    const f = drafts(['a', 'b', 'c'], new Set(['a']));
+    await f.pass();
+    f.tables.composer_upload_intents![0]!.cleanup_pending = false; // the draft it stopped at
+    f.tables.composer_upload_intents![1]!.cleanup_pending = false;
+    assert.deepEqual(await f.pass(), { cleaned: 1, errors: 0 });
+    assert.deepEqual(f.pending(), []);
+    assert.ok(!f.sent.flat().includes('owner/composer-drafts/b.jpg'));
 });
