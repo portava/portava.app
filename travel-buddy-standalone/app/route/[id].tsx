@@ -16,7 +16,7 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet,
-  ActivityIndicator, Alert, Linking, Modal,
+  ActivityIndicator, Alert, Linking,
 } from 'react-native';
 import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
 import {
@@ -31,6 +31,7 @@ import { useRoutePlan } from '../../src/hooks/useRoutePlan'; import { useAccount
 import { RouteMinimapView } from '../../src/components/RouteMinimapView';
 import { RouteFullMapModal } from '../../src/components/RouteFullMapModal';
 import { SafeReturnSetupSheet } from '../../src/components/safeReturn/SafeReturnSetupSheet';
+import { useSafeReturnSetup } from '../../src/components/safeReturn/useSafeReturnSetup';
 import { useLocationContext } from '../../src/context/LocationContext';
 import type { RouteStop, RouteLeg } from '../../src/services/routePlan';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
@@ -120,8 +121,7 @@ function ActiveRoute() {
   // The setup form is scoped to the reviewed plan end. Recalculating from
   // Date.now() while checking for an open timer would discard the review.
   const [safeReturnOpenedAt, setSafeReturnOpenedAt] = useState<number | null>(null);
-  const [safeReturnChecking, setSafeReturnChecking] = useState(false);
-  const handleSafeReturnClose = useCallback(() => setSafeReturnOpenedAt(null), []);
+  const { open: openSafeReturn, checking: safeReturnChecking, sheet: safeReturnSheet } = useSafeReturnSetup();
   const [routeStarted, setRouteStarted]         = useState(false);
   const [fullMapVisible, setFullMapVisible]     = useState(false);
   const [membersExpanded, setMembersExpanded]   = useState(false);
@@ -593,7 +593,7 @@ function ActiveRoute() {
                 style={[styles.safeReturnBtn, safeReturnChecking && { opacity: 0.7 }]}
                 accessibilityRole="button" accessibilityLabel="Safe Return"
                 accessibilityState={{busy:safeReturnChecking,disabled:safeReturnChecking}}
-                onPress={() => setSafeReturnOpenedAt(Date.now())}
+                onPress={() => { setSafeReturnOpenedAt(Date.now()); openSafeReturn(); }}
                 disabled={safeReturnChecking}
               >
                 {safeReturnChecking
@@ -612,10 +612,10 @@ function ActiveRoute() {
         </View>
       </View>
 
+      {/* While it checks for an open timer, the button above says so. A Modal must not: iOS would
+          take the word about that timer down together with it. */}
       <SafeReturnSetupSheet
-        visible={safeReturnOpenedAt !== null}
-        onClose={handleSafeReturnClose}
-        onStarted={handleSafeReturnClose}
+        {...safeReturnSheet}
         tripId={plan.tripId ?? undefined}
         planEndsAt={
           safeReturnOpenedAt !== null && estimatedReturnMinutes > 0
@@ -623,16 +623,7 @@ function ActiveRoute() {
             : null
         }
         suggestionReason={`Your route has ${totalCount} stops — estimated ~${estimatedReturnMinutes} min total.`}
-        onCheckingChange={setSafeReturnChecking}
       />
-      <Modal visible={safeReturnChecking} transparent animationType="fade" statusBarTranslucent>
-        <View style={srStyles.overlay}>
-          <View style={srStyles.card}>
-            <ActivityIndicator color={color.deep} />
-            <Text style={srStyles.label}>Checking Safe Return…</Text>
-          </View>
-        </View>
-      </Modal>
 
       <RouteFullMapModal
         visible={fullMapVisible}
@@ -780,29 +771,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF0EE', padding: space.md, paddingHorizontal: space.lg,
   },
   endBtnText: { ...t.bodyStrong, color: color.signal, fontSize: 14 },
-});
-
-const srStyles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: color.paper,
-    borderRadius: radius.lg,
-    paddingVertical: space.lg,
-    paddingHorizontal: space.xl,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  label: { ...t.body, color: color.ink, fontSize: 14 },
 });
 
 /** Another account starts afresh: nothing the previous person had open or started carries over. */

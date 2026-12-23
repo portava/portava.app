@@ -32,7 +32,7 @@ import {
 } from '../../services/safeReturn.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
-import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { forgetShareStarts } from '../../services/safeReturnShareReceipt.ts';
 import { SessionShares } from './LiveShareStatusCard.tsx';
 import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx'; import { liveShareNoticeCopy, LIVE_SHARE_NOT_STARTED } from '../../lib/liveShareRecipient.ts';
@@ -99,7 +99,96 @@ export function ActiveSafeReturnCard(props: Props) {
   // A pending timer is not being monitored: no countdown, no "I'm Safe" and no
   // extension. The traveler reviews it and explicitly starts or cancels it.
   if (status === 'pending') return <PendingCard key={key} {...props} />;
-  return <ActiveCard key={key} {...props} />;
+  return <RunningTimer key={id} cardKey={key} {...props} />;
+}
+
+interface TimerActions {
+  /** One of the writes below is on its way. */
+  loading: boolean;
+  submitTimer: (action: 'safe' | 'extend', onEnded: () => void) => void;
+  cancelTimer: (onEnded: () => void) => void;
+}
+
+/**
+ * Holds "I'm Safe", "+15 min" and "Cancel" above the card. A failed token refresh makes Discovery
+ * anonymous, not the person, so these three go by the login. The card starts over when the Discovery
+ * viewer comes back, which the press itself can cause by renewing the token. Its write and the answer
+ * must survive that, also on a page that puts this card away then: a press goes out and its failure is
+ * told as long as the login lasts. Only the page is not touched any more once the card has gone.
+ */
+function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
+  const { session, onSessionEnded, onSessionUpdated, onConfirmArrival } = props;
+  const [loading, setLoading] = useState(false);
+  const live = React.useRef(true);
+  React.useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+
+  const timerOnce = useOneAtATime();
+  const submitTimer: TimerActions['submitTimer'] = (action, onEnded) => void timerOnce(async () => {
+    const owner = captureMessagingLogin();
+    // Asked for the answer. A token that cannot be had ends `owner`, and the person must still be told.
+    const login = captureMessagingLogin();
+    if (!owner || !login) {
+      Alert.alert('Sign in required', 'Reopen Safe Return to check your timer.');
+      return;
+    }
+    const isCurrent = () => login.isCurrent();
+    setLoading(true);
+    try {
+      if (action === 'safe') {
+        const r = await (onConfirmArrival ? onConfirmArrival() : confirmSafe(session.id, {owner, isCurrent})).catch(() => ({ok:false}));
+        // confirmSafe does this itself. An arrival may already have closed this card.
+        if (r.ok && onConfirmArrival) void forgetShareStarts(owner.ownerId, session.id);
+        if (!isCurrent()) return;
+        if (r.ok) {
+          if (live.current) { onEnded(); onSessionEnded?.(); }
+          return;
+        }
+      } else {
+        const r = await extendTimer(session.id, 15, {owner, isCurrent});
+        if (!isCurrent()) return;
+        if (r.ok && r.session) {
+          if (live.current) onSessionUpdated?.(r.session);
+          return;
+        }
+      }
+      Alert.alert('Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.');
+    } finally {
+      if (live.current) setLoading(false);
+    }
+  });
+
+  const cancelTimer: TimerActions['cancelTimer'] = (onEnded) => {
+    // The login that is asked. Another one cannot answer for it.
+    const owner = captureMessagingLogin();
+    const login = captureMessagingLogin();
+    const isCurrent = () => login?.isCurrent() === true;
+    Alert.alert(
+      'Cancel Safe Return?',
+      'Your trusted contacts will not be notified and the session will end.',
+      [
+        { text: 'Keep active', style: 'cancel' },
+        {
+          text: 'Cancel session', style: 'destructive',
+          onPress: async () => {
+            if (!owner || !isCurrent()) { Alert.alert('Sign in required', 'Sign in again to cancel Safe Return.'); return; }
+            if (!live.current) { Alert.alert('Not cancelled', 'This question was out of date, so nothing was sent. Check your timer and try again.'); return; }
+            setLoading(true);
+            const r = await cancelSession(session.id, { owner, isCurrent });
+            if (live.current) setLoading(false);
+            if (!isCurrent()) return;
+            if (r.ok) { if (live.current) { onEnded(); onSessionEnded?.(); } }
+            // A failed cancel must not look like one that worked: the timer may still alert people.
+            else Alert.alert('Not cancelled', 'Safe Return could not confirm the cancellation. Your timer may still be running. Check it and try again.');
+          },
+        },
+      ],
+    );
+  };
+
+  return <ActiveCard key={cardKey} {...props} loading={loading} submitTimer={submitTimer} cancelTimer={cancelTimer} />;
 }
 
 function PendingCard({ session, onSessionEnded, onSessionUpdated, compact = false, onConfirmArrival }: Props) {
@@ -139,56 +228,16 @@ function PendingCard({ session, onSessionEnded, onSessionUpdated, compact = fals
   );
 }
 
-function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false, deadlineLocked = false, onConfirmArrival }: Props) {
+function ActiveCard({ session, compact = false, deadlineLocked = false, onConfirmArrival, loading, submitTimer, cancelTimer }: Props & TimerActions) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const [showEmergency, setShowEmergency] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
   const countdown = useCountdown(session.timerEndAt);
-  // Replies are bound to the account and card that asked: after a sign-out or
-  // account switch an old reply must not end or replace the new account's timer.
-  const [owner] = useState(captureMessagingOwnerRequest);
-  const live = React.useRef(true);
-  React.useLayoutEffect(() => {
-    live.current = true;
-    return () => { live.current = false; };
-  }, []);
-  const isCurrent = () => live.current && owner?.isCurrent() === true;
-
-  const timerOnce = useOneAtATime();
-  const submitTimer = (action: 'safe' | 'extend') => timerOnce(async () => {
-    if (!owner?.isCurrent()) {
-      Alert.alert('Sign in required', 'Reopen Safe Return to check your timer.');
-      return;
-    }
-    setLoading(true);
-    try {
-      if (action === 'safe') {
-        const r = await (onConfirmArrival ? onConfirmArrival() : confirmSafe(session.id, {owner, isCurrent})).catch(() => ({ok:false}));
-        // confirmSafe does this itself. An arrival may already have closed this card.
-        if (r.ok && onConfirmArrival) void forgetShareStarts(owner.ownerId, session.id);
-        if (!isCurrent()) return;
-        if (r.ok) {
-          setExpanded(false);
-          onSessionEnded?.();
-          return;
-        }
-      } else {
-        const r = await extendTimer(session.id, 15, {owner, isCurrent});
-        if (!isCurrent()) return;
-        if (r.ok && r.session) {
-          onSessionUpdated?.(r.session);
-          return;
-        }
-      }
-      Alert.alert('Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.');
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
-  });
-  const handleConfirmSafe = () => submitTimer('safe');
-  const handleExtend = () => submitTimer('extend');
+  const collapse = () => setExpanded(false);
+  const handleConfirmSafe = () => submitTimer('safe', collapse);
+  const handleExtend = () => submitTimer('extend', collapse);
+  const handleCancel = () => cancelTimer(collapse);
 
   const [focused, setFocused] = useState(false);
   const [shareRevision, setShareRevision] = useState(0);
@@ -277,29 +326,6 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
       setExpanded(false);
     }, () => router.push('/(tabs)/messages' as any));
   }, [router]);
-
-  const handleCancel = useCallback(() => {
-    Alert.alert(
-      'Cancel Safe Return?',
-      'Your trusted contacts will not be notified and the session will end.',
-      [
-        { text: 'Keep active', style: 'cancel' },
-        {
-          text: 'Cancel session', style: 'destructive',
-          onPress: async () => {
-            if (!owner) { Alert.alert('Sign in required', 'Sign in again to cancel Safe Return.'); return; }
-            setLoading(true);
-            const r = await cancelSession(session.id, { owner, isCurrent });
-            if (!isCurrent()) return;
-            setLoading(false);
-            if (r.ok) { setExpanded(false); onSessionEnded?.(); }
-            // A failed cancel must not look like one that worked: the timer may still alert people.
-            else Alert.alert('Not cancelled', 'Safe Return could not confirm the cancellation. Your timer may still be running. Check it and try again.');
-          },
-        },
-      ],
-    );
-  }, [session.id, onSessionEnded]);
 
   const shareControls = focused && session.liveShareEnabled && ['pending', 'active', 'missed'].includes(session.status)
     ? <SessionShares key={shareRevision} sessionId={session.id} /> : null;

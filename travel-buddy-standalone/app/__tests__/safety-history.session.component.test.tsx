@@ -130,6 +130,24 @@ it('says that Safe Return is not available instead of opening setup when it is o
   expect(screen.queryByText('Setup open')).toBeNull();
 });
 
+it.each(['pending', 'failed'])('does not open setup after the background once Safe Return was found to be off (next read %s)', async next => {
+  const handlers = new Set<(value: string) => void>();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, fn) => {
+    handlers.add(fn as (value: string) => void);
+    return { remove: () => { handlers.delete(fn as (value: string) => void); } };
+  });
+  mockParams = { setup: '1' };
+  response = () => wire({ sessions: [], featureEnabled: false });
+  await render(<SafetyHistory />);
+  await screen.findByText("Safe Return isn't available yet");
+  response = () => next === 'pending' ? new Promise(() => {}) : wire({}, 503);
+  for (const state of ['background', 'active']) {
+    await act(async () => { handlers.forEach(fn => fn(state)); });
+    expect(screen.queryByText('Setup open')).toBeNull();
+  }
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+});
+
 it.each(['logout', 'switch', 'session', 'scope'])('retires private history and event counts on %s', async kind => {
   const view = await render(<SafetyHistory />);
   await screen.findByText('Alerts sent');

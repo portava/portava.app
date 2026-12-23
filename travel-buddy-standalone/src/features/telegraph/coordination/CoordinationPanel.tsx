@@ -36,6 +36,7 @@ import { sendTypedMessage } from '../kinds/kindsApi.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { openMapsNavigation } from '../../../lib/maps.ts';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
+import { SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
 import {
   proposeSharedRide,
   newRideProposalKey,
@@ -101,7 +102,19 @@ export interface CoordinationPanelProps {
   onDrawnIdsChange?: (ids: ReadonlySet<string>) => void; /** False in a chat that is encrypted, or not known not to be: an announcement would go to the server as it is written, only to be refused there. */ mayPostNotice?: boolean;
 }
 
-export function CoordinationPanel({
+/** Holds Safe Return apart from the panel: an open form stays until the person closes it, whatever the next read of the plan says. */
+export function CoordinationPanel(props: CoordinationPanelProps) {
+  const { open, checking, sheet } = useSafeReturnSetup();
+  const [reason, setReason] = useState<string | null>(null);
+  return (
+    <>
+      <PlanCoordination {...props} safeReturnChecking={checking} onSafeReturn={(why) => { setReason(why); open(); }} />
+      <SafeReturnSetupSheet {...sheet} suggestionReason={reason} />
+    </>
+  );
+}
+
+function PlanCoordination({
   threadId,
   initialResponse = null,
   onChanged,
@@ -110,7 +123,8 @@ export function CoordinationPanel({
   onShareLocation,
   refreshKey = null,
   onDrawnIdsChange, mayPostNotice = true,
-}: CoordinationPanelProps) {
+  safeReturnChecking, onSafeReturn,
+}: CoordinationPanelProps & { safeReturnChecking: boolean; onSafeReturn: (reason: string) => void }) {
   const palette = useTelegraphPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const [data, setData] = useState<CoordinationResponse | null>(initialResponse);
@@ -122,7 +136,6 @@ export function CoordinationPanel({
   const [noticeNeedsAck, setNoticeNeedsAck] = useState(true);
   const [noticeError, setNoticeError] = useState<string | null>(null);
   // §9 Returning / Complete.
-  const [safeReturnOpen, setSafeReturnOpen] = useState(false);
   const [rideError, setRideError] = useState<string | null>(null);
   const [rideBusy, setRideBusy] = useState(false);
   // null = not yet known; a closeout is not drawn until we know it was not put away.
@@ -429,10 +442,12 @@ export function CoordinationPanel({
               testID="telegraph-coordination-safe-return"
               accessibilityRole="button"
               accessibilityLabel="Set up Safe Return"
-              onPress={() => setSafeReturnOpen(true)}
+              accessibilityState={{ disabled: safeReturnChecking, busy: safeReturnChecking }}
+              disabled={safeReturnChecking}
+              onPress={() => onSafeReturn(c.plan ? `Heading back from ${c.plan.title}.` : 'Heading back.')}
               style={styles.chip}
             >
-              <Text style={styles.chipText}>Set up Safe Return</Text>
+              <Text style={styles.chipText} accessibilityLiveRegion="polite">{safeReturnChecking ? SAFE_RETURN_CHECKING : 'Set up Safe Return'}</Text>
             </Pressable>
             {viewerId && (c.sharedRides ?? []).some((r) => r.riders.includes(viewerId)) ? null : (
             <Pressable
@@ -477,12 +492,6 @@ export function CoordinationPanel({
               {rideError}
             </Text>
           ) : null}
-          <SafeReturnSetupSheet
-            visible={safeReturnOpen}
-            onClose={() => setSafeReturnOpen(false)}
-            onStarted={() => setSafeReturnOpen(false)}
-            suggestionReason={c.plan ? `Heading back from ${c.plan.title}.` : 'Heading back.'}
-          />
         </View>
       ) : null}
 

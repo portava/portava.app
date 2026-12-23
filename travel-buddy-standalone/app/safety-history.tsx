@@ -214,8 +214,12 @@ function PrivateHistory({ userId, setupRequested, onSetupRequestEnded }: {
     setLoadFailed(false);
     setSessions(result.sessions);
     setFeatureEnabled(result.featureEnabled !== false);
-    if (result.featureEnabled === false) setSetupVisible(false);
-  }, [userId]);
+    if (result.featureEnabled === false) {
+      // For good: a return from the background would otherwise open a form that cannot be used.
+      onSetupRequestEnded();
+      setSetupVisible(false);
+    }
+  }, [userId, onSetupRequestEnded]);
 
   usePrivateFocusEffect(useCallback(() => {
     focused.current = true;

@@ -36,14 +36,15 @@ jest.mock('../safety/safetyModeApi.ts', () => {
 });
 
 // NOTE: intentional stub — both sheets reach services that build a Supabase
-// client at import time. Each stub renders whether the bar opened it.
+// client at import time. Each stub renders whether the bar opened it, and can be closed.
+// The real Safe Return sheet runs in safeReturnEntryPoints.component.test.tsx.
 jest.mock('../../../components/safeReturn/EmergencyHelpSheet.tsx', () => {
-  const { View } = require('react-native');
-  return { EmergencyHelpSheet: (p: { visible: boolean }) => (p.visible ? <View testID="emergency-help-sheet" /> : null) };
+  const { Pressable } = require('react-native');
+  return { EmergencyHelpSheet: (p: { visible: boolean; onClose: () => void }) => (p.visible ? <Pressable testID="emergency-help-sheet" onPress={p.onClose} /> : null) };
 });
 jest.mock('../../../components/safeReturn/SafeReturnSetupSheet.tsx', () => {
-  const { View } = require('react-native');
-  return { SafeReturnSetupSheet: (p: { visible: boolean }) => (p.visible ? <View testID="safe-return-sheet" /> : null) };
+  const { Pressable } = require('react-native');
+  return { SafeReturnSetupSheet: (p: { visible: boolean; onClose: () => void }) => (p.visible ? <Pressable testID="safe-return-sheet" onPress={p.onClose} /> : null) };
 });
 
 import { router } from 'expo-router';
@@ -210,6 +211,27 @@ describe('a failed read is not a calm conversation', () => {
   });
 });
 
+describe('a sheet opened from the bar belongs to the person, not to the mode', () => {
+  it.each([['OFFICIAL_HELP', 'emergency-help-sheet'], ['ROUTE_OR_RETURN', 'safe-return-sheet']])(
+    '%s stays open when the conversation returns to NORMAL, and does not open by itself later', async (id, sheet) => {
+      mockedFetch.mockResolvedValueOnce({ ok: true, data: resp() });
+      const view = await render(<SafetyModeBar threadId="t1" refreshKey="m1" />);
+      const answer = async (key: string, mode: SafetyModeResponse['mode']) => {
+        mockedFetch.mockResolvedValueOnce({ ok: true, data: resp({ mode }) });
+        await view.rerender(<SafetyModeBar threadId="t1" refreshKey={key} />);
+        await waitFor(() => expect(screen.queryByTestId('telegraph-safety-mode-bar') === null).toBe(mode === 'NORMAL'));
+      };
+      await fireEvent.press(await screen.findByTestId(`telegraph-safety-affordance-${id}`));
+      expect(screen.getByTestId(sheet)).toBeTruthy();
+      await answer('m2', 'NORMAL');
+      expect(screen.getByTestId(sheet)).toBeTruthy();
+      await fireEvent.press(screen.getByTestId(sheet));
+      expect(screen.queryByTestId(sheet)).toBeNull();
+      await answer('m3', 'SAFETY_EVENT');
+      expect(screen.queryByTestId(sheet)).toBeNull();
+    });
+});
+
 describe('the conversation screen mounts the bar above the rail and wires it', () => {
   // Source-level: app/messages/[id].tsx cannot be mounted under jest-expo (§41.7).
   const { readFileSync } = require('node:fs');
@@ -306,7 +328,12 @@ describe('help results outlive a conversation, but never reach another account',
       await act(async () => { finish(); });
       expect(mockedSend).toHaveBeenCalledTimes(1);
       expect(announce).not.toHaveBeenCalled();
-      if (change !== 'unmount') expect(screen.queryByTestId('telegraph-safety-status-error')).toBeNull();
+      // Where the bar has gone, the failure stays on the screen as well, named and with a way to help.
+      if (change === 'normal' && outcome !== 'success') {
+        expect(screen.getByRole('alert')).toHaveTextContent(outcome === 'not_sent' ? /request for help was not sent/ : /could not confirm your request for help/);
+        expect(renderedAffordanceOrder()).toEqual(['OFFICIAL_HELP', 'ROUTE_OR_RETURN']);
+        expect(screen.queryByText(/Private server detail/)).toBeNull();
+      } else if (change !== 'unmount') expect(screen.queryByTestId('telegraph-safety-status-error')).toBeNull();
       if (outcome === 'success') expect(alert).not.toHaveBeenCalled();
       else {
         expect(alert).toHaveBeenCalledTimes(1);
@@ -404,20 +431,38 @@ describe('help results outlive a conversation, but never reach another account',
     }
   });
 
-  it.each(['need_help', 'check_in'])('a failed %s when the conversation returns to NORMAL', async kind => {
+  it.each([
+    ['need_help', 'not_sent', /^Your request for help was not sent\.$/],
+    ['need_help', 'forbidden', /^Your request for help was not sent\.$/],
+    ['need_help', 'unconfirmed', /^We could not confirm your request for help\./],
+    ['check_in', 'not_sent', null],
+  ] as const)('a failed %s (%s) when the conversation returns to NORMAL', async (kind, error, named) => {
     mockedFetch.mockResolvedValueOnce({ ok: true, data: resp() });
-    mockedSend.mockResolvedValueOnce({ ok: false, error: 'not_sent', message: 'Your status was not sent.' });
+    mockedSend.mockResolvedValueOnce({ ok: false, error, message: 'Your status was not sent.' });
     const view = await render(<SafetyModeBar threadId="first" refreshKey="m1" />);
     await fireEvent.press(await screen.findByTestId(`telegraph-safety-affordance-CURRENT_STATUS-${kind === 'need_help' ? 'help' : 'ok'}`));
     expect(screen.getByText('Your status was not sent.')).toBeTruthy();
     mockedFetch.mockResolvedValueOnce({ ok: true, data: resp({ mode: 'NORMAL', affordances: { promoted: [], deprioritized: [] } }) });
     await view.rerender(<SafetyModeBar threadId="first" refreshKey="m2" />);
     await waitFor(() => expect(screen.queryByTestId('telegraph-safety-mode-bar')).toBeNull());
-    expect(renderedAffordanceOrder()).toEqual([]);
-    if (kind === 'check_in') { expect(screen.queryByRole('alert')).toBeNull(); return; }
-    expect(screen.getByRole('alert')).toHaveTextContent('Your status was not sent.');
+    if (!named) {
+      expect(renderedAffordanceOrder()).toEqual([]);
+      expect(screen.queryByRole('alert')).toBeNull();
+      return;
+    }
+    expect(screen.getByRole('alert')).toHaveTextContent(named);
+    // The bar is gone, not the ways to get help. Nothing here sends the request a second time.
+    expect(renderedAffordanceOrder()).toEqual(['OFFICIAL_HELP', 'ROUTE_OR_RETURN']);
+    await fireEvent.press(screen.getByLabelText('Emergency help'));
+    expect(screen.getByTestId('emergency-help-sheet')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('emergency-help-sheet'));
+    await fireEvent.press(screen.getByLabelText('Safe Return'));
+    expect(screen.getByTestId('safe-return-sheet')).toBeTruthy();
     await fireEvent.press(screen.getByLabelText('Dismiss'));
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(renderedAffordanceOrder()).toEqual([]);
+    expect(screen.getByTestId('safe-return-sheet')).toBeTruthy();
+    expect(mockedSend).toHaveBeenCalledTimes(1);
   });
 
   it('announces a visible failure once on iOS', async () => {

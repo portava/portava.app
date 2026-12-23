@@ -13,8 +13,9 @@ import { Alert } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeReturnSetupSheet } from '../safeReturn/SafeReturnSetupSheet.tsx';
 import { ActiveSafeReturnCard } from '../safeReturn/ActiveSafeReturnCard.tsx';
+import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { openDiscoveryLease, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
-import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
@@ -30,7 +31,7 @@ jest.mock('../../lib/secureStore.ts', () => ({
   setSecure: async (key: string, value: string) => { mockStored.set(key, value); },
   deleteSecure: async (key: string) => { mockStored.delete(key); },
 }));
-jest.mock('../../services/apiToken.ts', () => ({ ...jest.requireActual('../../services/apiToken.ts'), freshToken: async () => mockToken }));
+jest.mock('../../services/apiToken.ts', () => ({ ...jest.requireActual('../../services/apiToken.ts'), freshToken: async () => mockFreshToken() }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, left: 0, bottom: 0, right: 0 }),
 }));
@@ -41,6 +42,7 @@ jest.mock('expo-router', () => ({
 }));
 
 let mockToken = '';
+let mockFreshToken: () => string | null = () => mockToken;
 const mockStored = new Map<string, string>();
 type Row = { id: string; user: string; status: string; timerStartAt: string | null; timerEndAt: string | null; events: string[] };
 let rows: Row[] = [];
@@ -86,6 +88,16 @@ function serve(method: string, path: string, user: string): [number, unknown] {
     Object.assign(row, { status: 'active', timerStartAt: new Date().toISOString() }); row.events.push('session_started');
     return [200, { ok: true, session: publicRow(row) }];
   }
+  if (method === 'POST' && path.endsWith('/confirm')) {
+    if (!row || !['active', 'missed'].includes(row.status)) return [404, { error: 'not_found' }];
+    row.status = 'safe';
+    return [200, { ok: true, session: publicRow(row) }];
+  }
+  if (method === 'POST' && path.endsWith('/extend')) {
+    if (row?.status !== 'active') return [404, { error: 'not_found' }];
+    row.timerEndAt = new Date(Date.parse(row.timerEndAt!) + 15 * 60_000).toISOString();
+    return [200, { ok: true, session: publicRow(row) }];
+  }
   if (method === 'POST' && path.endsWith('/cancel')) {
     if (!row || !['pending', 'active'].includes(row.status)) return [404, { error: 'not_found' }];
     row.status = 'cancelled'; row.events.push('session_cancelled');
@@ -102,6 +114,7 @@ function signIn(id: string) {
 beforeEach(() => {
   rows = []; seq = 0; offline = false; lose.length = held.length = requests.length = 0;
   mockStored.clear();
+  mockFreshToken = () => mockToken;
   signIn('traveler');
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://safe.test';
@@ -426,6 +439,135 @@ test('a sign-out while the cancel question is open is told, and nothing is sent'
   expect(Alert.alert).toHaveBeenLastCalledWith('Timer not cancelled', expect.stringMatching(/sign-in/));
   expect(posts('/cancel')).toBe(0);
   expect(timer.status).toBe('pending');
+});
+
+describe("a running timer's own actions", () => {
+  const ACTIONS = [["I'm Safe", '/confirm'], ['+15 min', '/extend'], ['Cancel Safe Return', '/cancel']] as const;
+  const onEnded = jest.fn(), onUpdated = jest.fn();
+  beforeEach(() => { onEnded.mockClear(); onUpdated.mockClear(); });
+
+  async function showRunning() {
+    const timer = newTimer('traveler');
+    Object.assign(timer, { status: 'active', timerStartAt: new Date().toISOString() });
+    await render(<ActiveSafeReturnCard session={{ ...publicRow(timer), liveShareEnabled: true } as never} onSessionEnded={onEnded} onSessionUpdated={onUpdated} />);
+    return timer;
+  }
+  async function choose(label: string) {
+    await fireEvent.press(await screen.findByText(label));
+    if (label === 'Cancel Safe Return') await pressAlert('Cancel Safe Return?', 'Cancel session');
+  }
+  const done = (path: string) => waitFor(() => expect(path === '/extend' ? onUpdated : onEnded).toHaveBeenCalledTimes(1));
+  const told = () => (Alert.alert as jest.Mock).mock.calls.map(([title]) => title).filter(title => title !== 'Cancel Safe Return?');
+
+  test.each(ACTIONS)('%s works while a failed token refresh has made Discovery anonymous', async (label, path) => {
+    await showRunning();
+    await act(async () => { openDiscoveryLease(null); });
+    await choose(label);
+    await done(path);
+    expect(posts(path)).toBe(1);
+    expect(told()).toEqual([]);
+  });
+
+  test.each(ACTIONS)('%s is still sent and answered when the press itself renews the token', async (label, path) => {
+    await showRunning();
+    await act(async () => { openDiscoveryLease(null); });
+    mockFreshToken = () => {
+      emitObservedAuthEvent('TOKEN_REFRESHED', observedOwnerSession('traveler', 'session-traveler'));
+      setDiscoveryViewerFromSession('traveler');
+      return mockToken;
+    };
+    await choose(label);
+    await done(path);
+    expect(posts(path)).toBe(1);
+    expect(told()).toEqual([]);
+  });
+
+  // The trip page reads its timer anew when the Discovery viewer comes back, and puts the card away meanwhile.
+  test.each(ACTIONS.flatMap(([label, path]) => [[label, path, 'sent'], [label, path, 'lost']] as const))(
+    '%s (%s, %s) goes out although the page puts the card away as the token is renewed', async (label, path, how) => {
+      const timer = newTimer('traveler');
+      Object.assign(timer, { status: 'active', timerStartAt: new Date().toISOString() });
+      openDiscoveryLease(null);
+      const Page = () => <ActiveSafeReturnCard key={useInputAccountEpoch()} session={publicRow(timer) as never} onSessionEnded={onEnded} onSessionUpdated={onUpdated} />;
+      await render(<Page />);
+      mockFreshToken = () => {
+        emitObservedAuthEvent('TOKEN_REFRESHED', observedOwnerSession('traveler', 'session-traveler'));
+        setDiscoveryViewerFromSession('traveler');
+        return mockToken;
+      };
+      offline = how === 'lost';
+      await choose(label);
+      await waitFor(() => expect(posts(path)).toBe(1));
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+      expect(told()).toEqual(how === 'sent' ? [] : [path === '/cancel' ? 'Not cancelled' : 'Timer update not confirmed']);
+      // The page has read its timer again by now. A late answer must not replace what it shows.
+      expect(onEnded).not.toHaveBeenCalled();
+      expect(onUpdated).not.toHaveBeenCalled();
+    });
+
+  test.each(ACTIONS)('%s says so when no token can be had, and can be pressed again', async (label, path) => {
+    await showRunning();
+    await act(async () => { openDiscoveryLease(null); });
+    mockFreshToken = () => null;
+    await choose(label);
+    await waitFor(() => expect(told()).toEqual([path === '/cancel' ? 'Not cancelled' : 'Timer update not confirmed']));
+    expect(posts(path)).toBe(0);
+    mockFreshToken = () => mockToken;
+    (Alert.alert as jest.Mock).mockClear();
+    await choose(label);
+    await done(path);
+    expect(posts(path)).toBe(1);
+  });
+
+  test.each(ACTIONS)('%s refuses after a sign-out', async (label, path) => {
+    const timer = await showRunning();
+    await act(async () => { emitObservedAuthEvent('SIGNED_OUT', null); setDiscoveryViewerFromSession(null); });
+    await choose(label);
+    await waitFor(() => expect(told()).toEqual(['Sign in required']));
+    expect(posts(path)).toBe(0);
+    expect(timer.status).toBe('active');
+  });
+
+  test('a sign-out while the cancel question is open is told, and nothing is sent', async () => {
+    await showRunning();
+    await fireEvent.press(await screen.findByText('Cancel Safe Return'));
+    await act(async () => { emitObservedAuthEvent('SIGNED_OUT', null); setDiscoveryViewerFromSession(null); });
+    await pressAlert('Cancel Safe Return?', 'Cancel session');
+    expect(told()).toEqual(['Sign in required']);
+    expect(posts('/cancel')).toBe(0);
+  });
+
+  test('a cancel question that outlived its card is told, and nothing is sent', async () => {
+    await showRunning();
+    await fireEvent.press(await screen.findByText('Cancel Safe Return'));
+    await screen.unmount();
+    await pressAlert('Cancel Safe Return?', 'Cancel session');
+    expect(told()).toEqual(['Not cancelled']);
+    expect(posts('/cancel')).toBe(0);
+  });
+
+  test('a second press is dropped while the first is on its way, also after the token was renewed', async () => {
+    await showRunning();
+    await act(async () => { openDiscoveryLease(null); });
+    let arrived!: () => void;
+    const reached = new Promise<void>(resolve => { arrived = resolve; });
+    held.push({ suffix: '/extend', arrived });
+    await fireEvent.press(await screen.findByText('+15 min'));
+    await reached;
+    await act(async () => { setDiscoveryViewerFromSession('traveler'); });
+    await fireEvent.press(screen.getByText('+15 min'));
+    await act(async () => { held[0]!.release!(); });
+    await done('/extend');
+    expect(posts('/extend')).toBe(1);
+  });
+
+  test('Share Location still asks for a new sign-in while Discovery is anonymous', async () => {
+    await showRunning();
+    await act(async () => { openDiscoveryLease(null); });
+    await fireEvent.press(await screen.findByText('Share Location'));
+    expect(told()).toEqual(['Sign in required']);
+    expect(requests.some(r => r.path.endsWith('/live-share/start'))).toBe(false);
+  });
 });
 
 describe('a layover arrival', () => {
