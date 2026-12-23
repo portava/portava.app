@@ -17151,7 +17151,7 @@ no database write. Not flag-gated: each change alters output only when a read fa
    Cache A or L2 write), X3 (the feed), X4 (the counts refuse, with no public `Cache-Control`),
    `artifacts/api-server/src/test/discoveryOverpassFailedSource.test.ts:272#X5 fail-closed, ${name}: a failed read`
    (the five fail-closed forms), and
-   `artifacts/api-server/src/test/discoveryOverpassFailedSource.test.ts:320#it("X6 a stale L2 hit revalidated against a truncated`.
+   `artifacts/api-server/src/test/discoveryOverpassFailedSource.test.ts:329#it("X6 a stale L2 hit revalidated against a truncated`.
    Controls C2/C3 (no, informational, or empty remark: served, cached, counted publicly) and C4 (a stale hit
    revalidated against a whole answer is rewritten) stay green. 12 tests red on `850cd2b09`, 24/24 green after. 9/9
    mutants killed: each of the classifier's six branches, "every remark fails", the call site removed, and the failure

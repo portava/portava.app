@@ -199,7 +199,7 @@ describe("§94.10 — Overpass failing is a named source, not a smaller city", (
 //   X4  the counts refuse for both remark forms, with no public Cache-Control
 //   X5  fail-closed forms: a remark in no Overpass form, a 200 JSON body with no `elements` array,
 //       an informational remark followed by an error, a remark that is not a string, and a JSON null body
-//   C2  CONTROL: a 200 with elements and no remark is served, cached in A and L2, and counted with the public header
+//   C2  CONTROL: a 200 with elements and no remark is served, cached in A and L2, and counted privately for signed requests and publicly for guests
 //   C3  CONTROL: an informational `runtime remark:`, or an empty remark, is not a failure — served and cached
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -211,8 +211,8 @@ const REMARK_CASES = [
   { name: "truncated + out-of-memory remark", body: { ...TACO, remark: MEMORY_REMARK } },
 ] as const;
 const l2Writes = () => w.writes.filter((x) => x.table === "discovery_cache");
-async function getRaw(path: string): Promise<{ body: any; cacheControl: string | null }> {
-  const res = await realFetch(`${base}${path}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+async function getRaw(path: string, signed = true): Promise<{ body: any; cacheControl: string | null }> {
+  const res = await realFetch(`${base}${path}`, { headers: signed ? { authorization: `Bearer ${TOKEN}` } : {} });
   assert.equal(res.status, 200);
   return { body: await res.json(), cacheControl: res.headers.get("cache-control") };
 }
@@ -284,7 +284,7 @@ describe("§126 — an Overpass 200 carrying a runtime-error remark is a failed 
     ["an informational `runtime remark:`", { ...TACO, remark: "runtime remark: Timeout is 20 and maxsize is 536870912." }],
     ["an empty remark", { ...TACO, remark: "" }],
   ] as const) {
-    it(`C2/C3 CONTROL: a 200 with elements and ${name} is served, cached in A and L2, and counted publicly`, async () => {
+    it(`C2/C3 CONTROL: a 200 with elements and ${name} is served, cached in A and L2, and counted separately for guests and signed viewers`, async () => {
       use(world());
       overpassJson = () => data;
       const body = await get(COLD);
@@ -295,9 +295,18 @@ describe("§126 — an Overpass 200 carrying a runtime-error remark is a failed 
       assert.ok(l2Writes().length >= 1, "and in L2");
       const feed = await get(FEED);
       assert.equal(feed.refusal, undefined);
-      const { body: counts, cacheControl } = await getRaw(`/discovery/counts?destination=Braga${name.length}&lat=41.55&lng=-8.42&radiusKm=10`);
-      assert.equal(counts.refusal, undefined, JSON.stringify(counts));
-      assert.equal(cacheControl, "public, max-age=300");
+      const path = `/discovery/counts?destination=Braga${name.length}&lat=41.55&lng=-8.42&radiusKm=10`;
+      const signed = await getRaw(path);
+      assert.equal(signed.body.refusal, undefined, JSON.stringify(signed.body));
+      assert.equal(signed.cacheControl, "private, no-store");
+      const guest = await getRaw(path, false);
+      assert.equal(guest.body.refusal, undefined, JSON.stringify(guest.body));
+      assert.equal(guest.cacheControl, "public, max-age=300");
+      // The fixture has no exclusions. Caching the provider rows must not
+      // turn the next signed response into a publicly shared response.
+      const again = await getRaw(path);
+      assert.equal(again.cacheControl, "private, no-store");
+      assert.deepEqual(again.body.counts, signed.body.counts);
     });
   }
 });

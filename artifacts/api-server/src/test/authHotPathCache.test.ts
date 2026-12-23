@@ -62,6 +62,9 @@ import { discoveryStopHalt } from "../lib/discoveryStopGate.js";
 import { outboxFanoutInForce } from "../lib/telegraphOutboxDrainScheduler.js";
 import { withLayoverSystemAudit } from "../lib/layoverServiceAudit.js";
 import adminRouter from "../routes/admin.js";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
+
+before(async () => { await awaitLoggerTransportReady(); });
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const DEVICE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";

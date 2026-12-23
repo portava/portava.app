@@ -154,6 +154,8 @@ describe("GET /telegraph/stream", () => {
 describe("mounted stream lifecycle", () => {
   beforeEach(() => {
     mock.timers.enable({apis:["Date","setTimeout","setInterval"], now:NOW});
+    // Run with the same cache eligibility even when this suite runs alone.
+    _markHotPathCacheableForTest(client);
     _setTestServiceClient(client);
     _setTestClient(client, true);
   });
@@ -230,7 +232,12 @@ describe("mounted stream lifecycle", () => {
       assert.deepEqual(s.frames,[]);
     } finally { s.res.emit("close"); }
   });
-  for (const reason of ["disconnect", "revocation"]) it("stops a pending replay on " + reason, async () => {
+  for (const [reason, jitter, firstCheck] of [
+    ["disconnect", 0, 5000],
+    ["revocation", 0, 5000],
+    ["revocation", 0.999999, 25000],
+  ] as const) it("stops a pending replay on " + reason + " (first check at " + firstCheck + "ms)", async (t) => {
+    t.mock.method(Math, "random", () => jitter);
     const original = client.from;
     let release!: (value:unknown) => void;
     const roster = new Promise(resolve => { release = resolve; });
@@ -249,7 +256,13 @@ describe("mounted stream lifecycle", () => {
         s.req.emit("close");
       } else {
         answer = REFUSED;
-        mock.timers.tick(25000);
+        // Settle the check at its actual deadline before advancing past its
+        // four-second response budget. The last slot also fires a heartbeat.
+        mock.timers.tick(firstCheck - 1);
+        await settle();
+        assert.equal(asked, 1);
+        assert.equal(isUserConnected(USER), true);
+        mock.timers.tick(1);
         await settle();
         assert.equal(s.frames.filter(frame => frame.includes("event: access.revoked")).length, 1);
       }
