@@ -173,7 +173,7 @@ function TripDetailScreen() {
   const [layoverOpen, setLayoverOpen] = useState(false);
   const [gapDays, setGapDays] = useState<string[]>([]);
   const [gapDestination, setGapDestination] = useState('');
-  const safeReturn = useTripSafeReturn(live ? userId ?? null : null, eventOwnerEpoch, id);
+  const safeReturn = useTripSafeReturn(live ? userId ?? null : null, id);
   const activeSafeReturnSession = safeReturn.session && (safeReturn.session.tripId === id || safeReturn.session.tripId === null)
     ? safeReturn.session : null;
   const [safeReturnSetupOpen, setSafeReturnSetupOpen] = useState(false);

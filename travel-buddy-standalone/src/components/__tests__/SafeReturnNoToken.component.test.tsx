@@ -13,7 +13,7 @@ import { MissedCheckinPrompt } from '../safeReturn/MissedCheckinPrompt.tsx';
 import { SafeReturnSetupSheet } from '../safeReturn/SafeReturnSetupSheet.tsx';
 import type { SafeReturnSession } from '../../services/safeReturn.ts';
 import { openDiscoveryLease, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
-import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerAccessToken, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerAccessToken, observedOwnerSession, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
@@ -25,7 +25,7 @@ jest.mock('react-native', () => {
 jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
 // NOTE: intentionally exhaustive — the phone's key store, always empty here.
 jest.mock('../../lib/secureStore.ts', () => ({ getSecure: async () => null, setSecure: async () => {}, deleteSecure: async () => {} }));
-jest.mock('../../services/apiToken.ts', () => ({ ...jest.requireActual('../../services/apiToken.ts'), freshToken: async () => mockTokens.shift() ?? null }));
+jest.mock('../../services/apiToken.ts', () => ({ ...jest.requireActual('../../services/apiToken.ts'), freshToken: async () => mockTokenAsked() ?? mockTokens.shift() ?? null }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, left: 0, bottom: 0, right: 0 }),
 }));
@@ -38,6 +38,8 @@ jest.mock('expo-router', () => ({
 const TOKEN = observedOwnerAccessToken('traveler', 'session-1');
 /** One answer for each time the app asks for a token. An empty list means that none can be had. */
 let mockTokens: (string | null)[] = [];
+/** What else asking for a token does, such as renewing it. */
+let mockTokenAsked: () => string | null = () => null;
 let sent: string[] = [];
 const realFetch = global.fetch;
 const realBase = process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -51,7 +53,7 @@ const timer = (status: 'active' | 'missed') => ({
 }) as unknown as SafeReturnSession;
 
 beforeEach(() => {
-  mockTokens = []; sent = [];
+  mockTokens = []; mockTokenAsked = () => null; sent = [];
   setDiscoveryViewerFromSession('traveler');
   seedObservedOwnerSession('traveler', 'session-1');
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -107,6 +109,59 @@ describe('the missed check-in prompt after a failed token refresh', () => {
     await press(/I'm Safe/i);
     await waitFor(() => expect(sent).toEqual(['POST /api/me/safe-return/sessions/timer-1/confirm']));
     expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  /** The press itself renews the token, so the Discovery viewer comes back while the request is on its way. */
+  const renewAtPress = () => { mockTokenAsked = () => {
+    emitObservedAuthEvent('TOKEN_REFRESHED', observedOwnerSession('traveler', 'session-1'));
+    setDiscoveryViewerFromSession('traveler');
+    return TOKEN;
+  }; };
+
+  it.each([['safe', /I'm Safe/i, 'confirm'], ['extend', /Extend/i, 'extend']] as const)(
+    'sends "%s" and tells the page when the press itself renews the token', async (_action, label, path) => {
+      const answered = jest.fn(), dismissed = jest.fn();
+      openDiscoveryLease(null);
+      await render(<MissedCheckinPrompt visible session={timer('missed')} onDismiss={dismissed} onSafe={answered} onExtended={answered} />);
+      renewAtPress();
+      await press(label);
+      await waitFor(() => expect(dismissed).toHaveBeenCalledTimes(1));
+      expect(answered).toHaveBeenCalledTimes(1);
+      expect(sent).toEqual([`POST /api/me/safe-return/sessions/timer-1/${path}`]);
+      expect(Alert.alert).not.toHaveBeenCalled();
+    });
+
+  it('tells that it was not confirmed when the prompt was put away meanwhile, and leaves the page alone', async () => {
+    const page = jest.fn();
+    const props = { session: timer('missed'), onDismiss: page, onSafe: page, onExtended: page };
+    const view = await render(<MissedCheckinPrompt visible {...props} />);
+    let fail!: () => void;
+    global.fetch = jest.fn(() => new Promise((_resolve, reject) => { fail = () => reject(new Error('offline')); })) as unknown as typeof fetch;
+    mockTokens = [TOKEN];
+    await press(/I'm Safe/i);
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    await view.rerender(<MissedCheckinPrompt visible={false} {...props} />);
+    await act(async () => { fail(); });
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(...NOT_CONFIRMED));
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it('says nothing to the next account about an answer of the one before', async () => {
+    const page = jest.fn();
+    await render(<MissedCheckinPrompt visible session={timer('missed')} onDismiss={page} onSafe={page} />);
+    let fail!: () => void;
+    global.fetch = jest.fn(() => new Promise((_resolve, reject) => { fail = () => reject(new Error('offline')); })) as unknown as typeof fetch;
+    mockTokens = [TOKEN];
+    await press(/I'm Safe/i);
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    await act(async () => { setDiscoveryViewerFromSession('next'); emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('next', 'session-2')); });
+    await act(async () => { fail(); });
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(page).not.toHaveBeenCalled();
+    // The question was the other person's: the next login must not answer it.
+    await press(/I'm Safe/i);
+    expect(Alert.alert).toHaveBeenCalledWith('Sign in required', 'Reopen Safe Return to check your timer.');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('sends nothing after a real sign-out, and says so', async () => {

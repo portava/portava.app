@@ -11,8 +11,8 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
-import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
-import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+import { openDiscoveryLease, setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, emitObservedAuthEvent, seedObservedOwnerSession, observedOwnerAccessToken, observedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 
 jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
 jest.mock('../../../src/services/apiToken.ts', () => ({
@@ -301,6 +301,28 @@ describe('Trip Detail — Safe Return without the trip', () => {
     await act(async () => { await confirm?.(); });
     expect(screen.queryByText('Cancel Safe Return')).toBeNull();
     expect(requests).toEqual(['GET /active', 'POST /timer/extend', 'POST /timer/extend', 'POST /timer/cancel']);
+  });
+
+  it('a failed token refresh leaves the question and the card, also when the timer cannot be read then', async () => {
+    await open('gone');
+    const played = global.fetch;
+    global.fetch = jest.fn(async () => { throw new TypeError('Network request failed'); }) as unknown as typeof fetch;
+    await act(async () => { openDiscoveryLease(null); });
+    await act(async () => {});
+    expect(screen.getByText(PROMPT)).toBeTruthy();
+    expect(screen.getByText(CARD)).toBeTruthy();
+    global.fetch = played;
+    await press("✓  I'm Safe");
+    expect(requests).toEqual(['GET /active', 'POST /timer/confirm']);
+    expect(screen.queryByText(CARD)).toBeNull();
+  });
+
+  it('another login takes both away at once, although the page is still the old one', async () => {
+    await open('gone');
+    await act(async () => { setDiscoveryViewerFromSession('u2'); emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('u2', 'session-u2')); });
+    expect(screen.queryByText(PROMPT)).toBeNull();
+    expect(screen.queryByText(CARD)).toBeNull();
+    expect(requests).toEqual(['GET /active']);
   });
 
   it('an answer that did not arrive leaves the question and the card', async () => {

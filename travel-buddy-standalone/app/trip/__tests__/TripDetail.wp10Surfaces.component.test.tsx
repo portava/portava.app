@@ -19,6 +19,11 @@
 import React from 'react';
 import { render, act, screen, fireEvent } from '@testing-library/react-native';
 import { Alert } from 'react-native';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+
+// The page reads its timer for the observed login only.
+jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
 jest.mock('react-native-safe-area-context', () => ({
@@ -334,6 +339,7 @@ describe('Trip Detail — WP-10 surfaces', () => {
   });
 
   it('keeps the active Safe Return card through both kinds of read failure until a confirmed empty read', async () => {
+    setDiscoveryViewerFromSession('u1'); seedObservedOwnerSession('u1', 'session-u1');
     jest.useFakeTimers();
     try {
       const session = { id: 'active', tripId: 'trip-abc', status: 'active' };
@@ -352,7 +358,7 @@ describe('Trip Detail — WP-10 surfaces', () => {
       expect(screen.queryByTestId('active-safe-return')).toBeNull();
       expect(mockActiveSession).toHaveBeenCalledTimes(4);
       await view.unmount();
-    } finally { jest.useRealTimers(); }
+    } finally { jest.useRealTimers(); disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); }
   });
 
   it('mounts every collaboration surface for the owner, with the owner flag set', async () => {

@@ -1,13 +1,14 @@
 /**
  * Safety History screen — private, shows the user's own Safe Return sessions.
  * Accessible from Settings → Safety → Safe Return history.
+ * The Safe Return reminders open it too, so the person's open timer stands above the history with its buttons.
  * `setup=1` opens the setup at once, for a person sent here by a call for help.
  */
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, ScrollView, StyleSheet, Pressable,
-  ActivityIndicator, RefreshControl,
+  ActivityIndicator, AppState, RefreshControl,
 } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Shield, CheckCircle, AlertCircle, Clock, X, ChevronLeft } from 'lucide-react-native';
@@ -15,6 +16,8 @@ import { AppHeader } from '../src/components/ui/AppHeader';
 import { color, space, radius, type as t, avatar } from '../src/theme/tokens';
 import { getHistory, type SafeReturnSession, type SafeReturnSessionEvents } from '../src/services/safeReturn';
 import { SafeReturnSetupSheet } from '../src/components/safeReturn/SafeReturnSetupSheet';
+import { OwnSafeReturnTimer } from '../src/components/safeReturn/OwnSafeReturnTimer';
+import { useTripSafeReturn } from '../src/features/trips/planning/useTripSafeReturn';
 import { useSession } from '../src/context/SessionContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
@@ -164,6 +167,17 @@ export default function SafetyHistoryScreen() {
   const endSetupRequest = useCallback(() => setSetupRequested(false), []);
   // Leaving the route ends the request. A new session or a pause in the background does not.
   useFocusEffect(useCallback(() => endSetupRequest, [endSetupRequest]));
+  // The timer is read on its own, by the login. The history below starts over when Discovery changes.
+  const timer = useTripSafeReturn(configured && isAuthed ? userId : null, null);
+  const { refresh: refreshTimer } = timer;
+  const away = useRef(AppState.currentState === 'background');
+  usePrivateFocusEffect(useCallback(() => {
+    if (away.current) void refreshTimer();
+    away.current = false;
+    return () => { away.current = true; };
+  }, [refreshTimer]));
+  const [answers, setAnswers] = useState(0);
+  const handleAnswered = useCallback(() => setAnswers(n => n + 1), []);
   if (!configured || !isAuthed || !userId) {
     return (
       <View style={styles.root}>
@@ -174,11 +188,22 @@ export default function SafetyHistoryScreen() {
       </View>
     );
   }
-  return <PrivateHistory key={JSON.stringify([scope, userId])} userId={userId} setupRequested={setupRequested} onSetupRequestEnded={endSetupRequest} />;
+  return (
+    <View style={styles.root}>
+      <AppHeader variant="detail" title="Safe Return History" onBack={router.back} />
+      <OwnSafeReturnTimer timer={timer} onAnswered={handleAnswered} />
+      <PrivateHistory key={JSON.stringify([scope, userId])} userId={userId} answers={answers} onTimerCheck={refreshTimer}
+        setupRequested={setupRequested} onSetupRequestEnded={endSetupRequest} />
+    </View>
+  );
 }
 
-function PrivateHistory({ userId, setupRequested, onSetupRequestEnded }: {
-  userId: string; setupRequested: boolean; onSetupRequestEnded: () => void;
+function PrivateHistory({ userId, answers, onTimerCheck, setupRequested, onSetupRequestEnded }: {
+  userId: string;
+  /** Goes up with every answer to the timer above, which changes its row here. */
+  answers: number;
+  onTimerCheck: () => void;
+  setupRequested: boolean; onSetupRequestEnded: () => void;
 }) {
   const navBarScrollHandler = useNavBarScrollHandler();
   const [sessions, setSessions] = useState<SafeReturnSession[]>([]);
@@ -234,15 +259,20 @@ function PrivateHistory({ userId, setupRequested, onSetupRequestEnded }: {
     };
   }, [load]));
 
-  const onRefresh = useCallback(() => load(true), [load]);
+  const seenAnswers = useRef(answers);
+  useEffect(() => {
+    if (seenAnswers.current === answers) return;
+    seenAnswers.current = answers;
+    void load(true);
+  }, [answers, load]);
+
+  const onRefresh = useCallback(() => { onTimerCheck(); return load(true); }, [load, onTimerCheck]);
 
   const handleSetupClose = useCallback(() => { onSetupRequestEnded(); setSetupVisible(false); }, [onSetupRequestEnded]);
-  const handleSetupStarted = useCallback(() => { handleSetupClose(); load(); }, [handleSetupClose, load]);
+  const handleSetupStarted = useCallback(() => { handleSetupClose(); onTimerCheck(); void load(); }, [handleSetupClose, onTimerCheck, load]);
 
   return (
-    <View style={styles.root}>
-      <AppHeader variant="detail" title="Safe Return History" onBack={router.back} />
-
+    <View style={styles.history}>
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator color={color.deep} />
@@ -327,6 +357,7 @@ function PrivateHistory({ userId, setupRequested, onSetupRequestEnded }: {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.paper },
+  history: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   emptyTitle: { ...t.bodyStrong, color: color.ink, fontSize: 16, marginTop: space.md, textAlign: 'center' },
   emptyBody: { ...t.small, color: color.mute, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: space.sm },

@@ -9,7 +9,7 @@
  * restarts in SafeReturnTimerRecovery.lab.component.test.tsx.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeReturnSetupSheet } from '../safeReturn/SafeReturnSetupSheet.tsx';
 import { ActiveSafeReturnCard } from '../safeReturn/ActiveSafeReturnCard.tsx';
@@ -482,7 +482,7 @@ describe("a running timer's own actions", () => {
     expect(told()).toEqual([]);
   });
 
-  // The trip page reads its timer anew when the Discovery viewer comes back, and puts the card away meanwhile.
+  // A page may read its timer anew when the Discovery viewer comes back, and put the card away meanwhile.
   test.each(ACTIONS.flatMap(([label, path]) => [[label, path, 'sent'], [label, path, 'lost']] as const))(
     '%s (%s, %s) goes out although the page puts the card away as the token is renewed', async (label, path, how) => {
       const timer = newTimer('traveler');
@@ -535,6 +535,26 @@ describe("a running timer's own actions", () => {
     await pressAlert('Cancel Safe Return?', 'Cancel session');
     expect(told()).toEqual(['Sign in required']);
     expect(posts('/cancel')).toBe(0);
+  });
+
+  // In a browser Alert.alert is an empty function: a question asked with it is never seen, and a failure never told.
+  test('in a browser the cancel question is asked, and an answer that was lost is told', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'web');
+    const page = window as unknown as Record<'alert' | 'confirm', unknown>;
+    const before = { alert: page.alert, confirm: page.confirm };
+    const alert = jest.fn(), confirm = jest.fn(() => true);
+    Object.assign(page, { alert, confirm });
+    try {
+      await showRunning();
+      offline = true;
+      await fireEvent.press(await screen.findByText("I'm Safe"));
+      await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringMatching(/^Timer update not confirmed/)));
+      offline = false;
+      await fireEvent.press(await screen.findByText('Cancel Safe Return'));
+      await waitFor(() => expect(onEnded).toHaveBeenCalledTimes(1));
+      expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/^Cancel Safe Return\?/));
+      expect(posts('/cancel')).toBe(1);
+    } finally { Object.assign(page, before); os.restore(); }
   });
 
   test('a cancel question that outlived its card is told, and nothing is sent', async () => {

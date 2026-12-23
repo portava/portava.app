@@ -14,9 +14,8 @@ import { View, Text, Modal, Pressable, StyleSheet, ActivityIndicator } from 'rea
 import { Shield, Clock, AlertCircle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { confirmSafe, extendTimer, type SafeReturnSession } from '../../services/safeReturn.ts';
-import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingLogin } from '../../services/messagingOwnerRequest.ts';
 import { showAlert } from '../../lib/showAlert.ts';
-import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
 import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx';
 
@@ -31,36 +30,44 @@ interface Props {
 }
 
 export function MissedCheckinPrompt(props: Props) {
-  const key = usePrivateSurfaceKey();
-  return props.visible ? <MissedTimer key={key + ':' + props.session.id} {...props} /> : null;
+  return props.visible ? <MissedTimer key={props.session.id} {...props} /> : null;
 }
 
+/**
+ * Like the running card's own actions, the answer goes by the login. A failed token refresh makes Discovery
+ * anonymous, not the person, and the press itself can bring the Discovery viewer back by renewing the token.
+ * So the question does not start over then: a press goes out and its failure is told as long as the login
+ * lasts. The page is called only while the question is still on it.
+ */
 function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareLocation, onAlertContacts }: Props) {
   const [loading, setLoading] = useState<string | null>(null);
   const [showEmergency, setShowEmergency] = useState(false);
 
   const once = useOneAtATime();
-  // A failed token refresh makes Discovery anonymous, not the person: only a real sign-out refuses the answer.
-  const [owner] = useState(() => captureMessagingOwnerRequest() ?? captureMessagingLogin());
-  const generation = React.useRef(0);
+  // The login that is asked. Another one cannot answer for it.
+  const [asked] = useState(captureMessagingLogin);
+  const live = React.useRef(true);
   React.useLayoutEffect(() => {
-    setLoading(null);
-    return () => { ++generation.current; };
-  }, [session.id, visible]);
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
 
   const submit = (action: 'safe' | 'extend') => once(async () => {
-    if (!owner?.isCurrent()) {
+    const login = asked ?? captureMessagingLogin();
+    // Of its own, because a request can end the owner it is given, and the person must still be told.
+    const owner = captureMessagingLogin();
+    if (!owner || !login?.isCurrent()) {
       showAlert('Sign in required', 'Reopen Safe Return to check your timer.');
       return;
     }
-    const ticket = generation.current;
-    const isCurrent = () => generation.current === ticket && owner.isCurrent();
+    const isCurrent = () => login.isCurrent();
     setLoading(action);
     try {
       const result = action === 'safe' ? await confirmSafe(session.id, {owner, isCurrent})
         : await extendTimer(session.id, 15, {owner, isCurrent});
       if (!isCurrent()) return;
       if (result.ok && result.session) {
+        if (!live.current) return;
         if (action === 'safe') onSafe?.();
         else onExtended?.(result.session);
         onDismiss();
@@ -68,7 +75,7 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
       }
       showAlert('Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.');
     } finally {
-      if (isCurrent()) setLoading(null);
+      if (live.current) setLoading(null);
     }
   });
 

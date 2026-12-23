@@ -9,7 +9,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, Pressable, Modal, ScrollView, StyleSheet, Alert, ActivityIndicator,
 } from 'react-native';
-import { closeThenRun } from '../../lib/deferredNavigate.ts';
+import { closeThenRun } from '../../lib/deferredNavigate.ts'; import { showAlert } from '../../lib/showAlert.ts';
 import { useRouter } from 'expo-router';
 // NOTE — deliberate exception to the app-wide Portava share icon.
 // The Share2 usages below are Safe Return *live-location* actions ("Share
@@ -90,6 +90,9 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 
+/** The server closes a missed timer only by "I'm Safe". A cancellation of it is always refused. */
+const canCancel = (session: SafeReturnSession) => session.status !== 'missed';
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function ActiveSafeReturnCard(props: Props) {
@@ -131,7 +134,7 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
     // Asked for the answer. A token that cannot be had ends `owner`, and the person must still be told.
     const login = captureMessagingLogin();
     if (!owner || !login) {
-      Alert.alert('Sign in required', 'Reopen Safe Return to check your timer.');
+      showAlert('Sign in required', 'Reopen Safe Return to check your timer.');
       return;
     }
     const isCurrent = () => login.isCurrent();
@@ -154,7 +157,7 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
           return;
         }
       }
-      Alert.alert('Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.');
+      showAlert('Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.');
     } finally {
       if (live.current) setLoading(false);
     }
@@ -165,7 +168,7 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
     const owner = captureMessagingLogin();
     const login = captureMessagingLogin();
     const isCurrent = () => login?.isCurrent() === true;
-    Alert.alert(
+    showAlert(
       'Cancel Safe Return?',
       'Your trusted contacts will not be notified and the session will end.',
       [
@@ -173,15 +176,15 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
         {
           text: 'Cancel session', style: 'destructive',
           onPress: async () => {
-            if (!owner || !isCurrent()) { Alert.alert('Sign in required', 'Sign in again to cancel Safe Return.'); return; }
-            if (!live.current) { Alert.alert('Not cancelled', 'This question was out of date, so nothing was sent. Check your timer and try again.'); return; }
+            if (!owner || !isCurrent()) { showAlert('Sign in required', 'Sign in again to cancel Safe Return.'); return; }
+            if (!live.current) { showAlert('Not cancelled', 'This question was out of date, so nothing was sent. Check your timer and try again.'); return; }
             setLoading(true);
             const r = await cancelSession(session.id, { owner, isCurrent });
             if (live.current) setLoading(false);
             if (!isCurrent()) return;
             if (r.ok) { if (live.current) { onEnded(); onSessionEnded?.(); } }
             // A failed cancel must not look like one that worked: the timer may still alert people.
-            else Alert.alert('Not cancelled', 'Safe Return could not confirm the cancellation. Your timer may still be running. Check it and try again.');
+            else showAlert('Not cancelled', 'Safe Return could not confirm the cancellation. Your timer may still be running. Check it and try again.');
           },
         },
       ],
@@ -425,9 +428,9 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
         </View>
 
         {shareControls}
-        <Pressable style={styles.cancelLink} onPress={handleCancel}>
+        {canCancel(session) ? <Pressable style={styles.cancelLink} onPress={handleCancel}>
           <Text style={styles.cancelLinkText}>Cancel Safe Return</Text>
-        </Pressable>
+        </Pressable> : null}
       </View>
       <EmergencyHelpSheet visible={showEmergency} onClose={() => setShowEmergency(false)} tripId={session.tripId} onShareLocation={handleShareLocation} onMessageTrustedCircle={handleMessageCircle} />
     </>
@@ -518,9 +521,9 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
             <Text style={[styles.modalSecondaryBtnText, { color: color.signal }]}>Emergency Help</Text>
           </Pressable>
           {shareControls}
-          <Pressable style={styles.modalCancelLink} onPress={onCancel}>
+          {canCancel(session) ? <Pressable style={styles.modalCancelLink} onPress={onCancel}>
             <Text style={styles.cancelLinkText}>Cancel Safe Return</Text>
-          </Pressable>
+          </Pressable> : null}
         </ScrollView>
       </View>
     </Modal>

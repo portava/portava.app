@@ -60,7 +60,7 @@ it('opens all three plan views with one read and makes another request on manual
   const fetchPlan = jest.fn(async () => ({ items: [], canEdit: false }));
   const shared = jest.fn(shareCardRead(fetchPlan));
   const props = { tripId: 'trip', currentUserId: 'viewer', loadPlans: shared };
-  const safeReturn = { session: null, asking: false, update: jest.fn(), dismiss: jest.fn(), refresh: jest.fn() };
+  const safeReturn = { session: null, asking: false, failed: false, reading: false, update: jest.fn(), dismiss: jest.fn(), refresh: jest.fn() };
   await render(<SafeAreaProvider initialMetrics={{
     frame: { x: 0, y: 0, width: 390, height: 844 },
     insets: { top: 44, bottom: 34, left: 0, right: 0 },
@@ -79,7 +79,7 @@ it('opens all three plan views with one read and makes another request on manual
 
 describe('a plan refresh while editing', () => {
   const plan = { canEdit: true, items: [{ id: 'stop', title: 'Museum', creatorId: 'viewer', category: 'activity', status: 'planned', warnings: [] }] };
-  const safeReturn = { session: null, asking: false, update: jest.fn(), dismiss: jest.fn(), refresh: jest.fn() };
+  const safeReturn = { session: null, asking: false, failed: false, reading: false, update: jest.fn(), dismiss: jest.fn(), refresh: jest.fn() };
   const section = (loadPlans: jest.Mock, owner = false, editBuffer?: { current: null }) => (
     <SafeAreaProvider initialMetrics={{
       frame: { x: 0, y: 0, width: 390, height: 844 },

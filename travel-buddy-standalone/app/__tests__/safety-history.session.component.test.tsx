@@ -1,8 +1,8 @@
 import React from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import SafetyHistory from '../safety-history.tsx';
-import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../src/services/discoveryViewerScope.ts';
+import { invalidateDiscoveryCaches, openDiscoveryLease, setDiscoveryViewerFromSession } from '../../src/services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../src/services/__tests__/observedOwnerSessionFixture.ts';
 
 // NOTE: intentionally exhaustive — test controlled SDK events, including replacing a session for the same user.
@@ -20,12 +20,15 @@ jest.mock('../../src/hooks/useNavBarCollapse', () => ({ useNavBarScrollHandler: 
 jest.mock('../../src/components/ui/AppHeader', () => ({ AppHeader: () => null }));
 // NOTE: intentionally exhaustive — avoid live setup and record visibility.
 jest.mock('../../src/components/safeReturn/SafeReturnSetupSheet', () => ({
-  SafeReturnSetupSheet: ({ visible, onClose }: { visible: boolean; onClose: () => void }) => {
+  SafeReturnSetupSheet: ({ visible, onClose, onStarted }: { visible: boolean; onClose: () => void; onStarted: () => void }) => {
     mockClose = onClose;
+    mockStarted = onStarted;
     return visible ? <mockSheet.Text>Setup open</mockSheet.Text> : null;
   },
 }));
 let mockClose: () => void;
+let mockStarted: () => void;
+const mockPush = jest.fn();
 let mockParams: { setup?: string } = {};
 const mockFocused = new Set<{ blur: () => void; focus: () => void }>();
 const routeFocus = (now: 'blur' | 'focus') => act(async () => { mockFocused.forEach(effect => effect[now]()); });
@@ -33,6 +36,8 @@ const routeFocus = (now: 'blur' | 'focus') => act(async () => { mockFocused.forE
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useLocalSearchParams: () => mockParams,
+  router: { push: (...args: unknown[]) => mockPush(...args), back: jest.fn() },
+  useRouter: () => ({ push: (...args: unknown[]) => mockPush(...args), back: jest.fn() }),
   useFocusEffect: (effect: () => (() => void) | void) => require('react').useEffect(() => {
     let stop = effect();
     const entry = {
@@ -54,6 +59,27 @@ const row = { id: 'one', status: 'missed', createdAt: '2026-12-09T14:00:00Z', es
   events: { alertsSent: 1, missedCount: 1, liveShareStarted: 0, liveShareStopped: 0 } };
 function wire(value: unknown, status = 200) { return { ok: status === 200, status, json: async () => value }; }
 let response: () => unknown;
+/** The person's open timer as the server keeps it, or its failure to say. */
+let timer: Record<string, unknown> | null | 'fails';
+/** The layover part of the server. `null` is a failed read. */
+let layover: { live: string | null; product?: unknown } | null;
+const sent: Array<[string, unknown]> = [];
+const historyReads = () => (global.fetch as jest.Mock).mock.calls.filter(([url]) => String(url).includes('/safe-return/history'));
+const timerReads = () => (global.fetch as jest.Mock).mock.calls.filter(([url]) => String(url).endsWith('/sessions/active') && !String(url).includes('/airport/'));
+async function serve(url: string, init: RequestInit = {}): Promise<unknown> {
+  const path = new URL(url).pathname;
+  if (path.endsWith('/safe-return/history')) return response();
+  if (init.method === 'POST') sent.push([path, init.body ? JSON.parse(String(init.body)) : undefined]);
+  if (path === '/api/airport/sessions/active') return layover ? wire({ session: layover.live && { id: layover.live } }) : wire({}, 503);
+  if (path === '/api/airport/sessions/layover-1/safe-return') return layover?.product ? wire(layover.product) : wire({}, 503);
+  if (path === '/api/airport/sessions/layover-1/checkpoints') { timer = null; return wire({ ok: true, safeReturn: { ok: true, closed: true } }); }
+  if (path.endsWith('/contacts')) return wire({ contacts: [] });
+  if (path === '/api/me/safe-return/sessions/active') return timer === 'fails' ? wire({}, 503) : wire({ session: timer });
+  const now = new Date().toISOString();
+  if (path.endsWith('/confirm') && timer && timer !== 'fails') { const session = { ...timer, status: 'safe', closedAt: now }; timer = null; return wire({ ok: true, session }); }
+  if (path.endsWith('/extend') && timer && timer !== 'fails') { timer = { ...timer, status: 'active', timerEndAt: new Date(Date.now() + 45 * 60_000).toISOString() }; return wire({ ok: true, session: timer }); }
+  throw new Error('unexpected ' + path);
+}
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = {};
@@ -63,7 +89,11 @@ beforeEach(() => {
   setDiscoveryViewerFromSession(first);
   seedObservedOwnerSession(first, 'one');
   response = () => wire({ sessions: [row] });
-  global.fetch = jest.fn(async () => response()) as unknown as typeof fetch;
+  timer = null;
+  layover = { live: null };
+  sent.length = 0;
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  global.fetch = jest.fn(serve) as unknown as typeof fetch;
 });
 afterEach(async () => {
   await cleanup();
@@ -145,7 +175,7 @@ it.each(['pending', 'failed'])('does not open setup after the background once Sa
     await act(async () => { handlers.forEach(fn => fn(state)); });
     expect(screen.queryByText('Setup open')).toBeNull();
   }
-  expect(global.fetch).toHaveBeenCalledTimes(2);
+  expect(historyReads()).toHaveLength(2);
 });
 
 it.each(['logout', 'switch', 'session', 'scope'])('retires private history and event counts on %s', async kind => {
@@ -159,7 +189,7 @@ it.each(['logout', 'switch', 'session', 'scope'])('retires private history and e
   if (kind === 'logout') {
     expect(screen.queryByText('No Safe Return history yet')).toBeNull();
     expect(screen.queryByText('Start Safe Return')).toBeNull();
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(historyReads()).toHaveLength(1);
   } else expect(screen.getByText('No Safe Return history yet')).toBeTruthy();
 });
 
@@ -168,7 +198,7 @@ it('discards a decoded response from the previous account', async () => {
   const wait = new Promise<void>(resolve => { finish = resolve; });
   response = () => ({ ok: true, status: 200, json: async () => { await wait; return { sessions: [row] }; } });
   const view = await render(<SafetyHistory />);
-  await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+  await waitFor(() => expect(historyReads()).not.toHaveLength(0));
   response = () => wire({ sessions: [] });
   await replace('switch');
   await view.rerender(<SafetyHistory />);
@@ -215,8 +245,8 @@ it('rechecks after background, preserving unknown counts and a real disabled res
   response = () => wire({ sessions: [], featureEnabled: false });
   await act(async () => { handlers.forEach(fn => fn('active')); });
   expect(screen.getByText("Safe Return isn't available yet")).toBeTruthy();
-  expect(global.fetch).toHaveBeenCalledTimes(2);
-  expect((global.fetch as jest.Mock).mock.calls[0]).toEqual(['https://api.test/api/me/safe-return/history?limit=50',
+  expect(historyReads()).toHaveLength(2);
+  expect(historyReads()[0]).toEqual(['https://api.test/api/me/safe-return/history?limit=50',
     expect.objectContaining({ cache: 'no-store', credentials: 'omit', redirect: 'error' })]);
 });
 
@@ -259,5 +289,252 @@ it('accepts normal token renewal but refuses an account mismatch before starting
   expect(screen.getByText('Alerts sent')).toBeTruthy();
   const service = jest.requireActual('../../src/services/safeReturn') as typeof import('../../src/services/safeReturn');
   expect((await service.getHistory(10, second)).discard).toBe(true);
-  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(historyReads()).toHaveLength(1);
+});
+
+describe("the person's own timer above the history", () => {
+  const open = (over: Record<string, unknown> = {}) => ({
+    id: 'timer-1', status: 'active', escalationLevel: 1, timerStartAt: '2026-12-09T14:00:00Z',
+    timerEndAt: new Date(Date.now() + 30 * 60_000).toISOString(), trustedCircleEnabled: true, liveShareEnabled: false,
+    notifyHostEnabled: false, notifyTripCrewEnabled: false, planItemId: null, tripId: null, triggerReason: null,
+    emergencyNote: null, closedAt: null, createdAt: '2026-12-09T14:00:00Z', updatedAt: '2026-12-09T14:00:00Z', ...over,
+  });
+  const NOT_CHECKED = /couldn't check your current timer/i;
+  const AGAIN = 'Check timer again';
+  const settle = () => act(async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0)); });
+  const show = async () => { const view = await render(<SafetyHistory />); await settle(); return view; };
+  const press = async (label: string) => { await fireEvent.press(screen.getByText(label)); await settle(); };
+  /** The state changes of the app itself, which the test decides. */
+  function appStates() {
+    const handlers = new Set<(value: string) => void>();
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, fn) => {
+      handlers.add(fn as (value: string) => void);
+      return { remove: () => { handlers.delete(fn as (value: string) => void); } };
+    });
+    return async (state: string) => { await act(async () => { handlers.forEach(fn => fn(state)); }); await settle(); };
+  }
+
+  it.each([['active', 'Check in by'], ['missed', 'Check-in was due']])(
+    'says when a timer (%s) ends, and "I\'m Safe" ends it once and reads both again', async (status, label) => {
+      timer = open({ status, ...(status === 'missed' ? { timerEndAt: '2026-12-09T15:00:00Z' } : {}) });
+      await show();
+      expect(screen.getByText(new RegExp(label))).toBeTruthy();
+      response = () => wire({ sessions: [{ ...row, id: 'timer-1', status: 'safe' }] });
+      await press("I'm Safe");
+      expect(sent).toEqual([['/api/me/safe-return/sessions/timer-1/confirm', undefined]]);
+      expect(screen.queryByText("I'm Safe")).toBeNull();
+      expect(screen.getAllByText('Returned safe').length).toBeGreaterThan(0);
+      expect(historyReads()).toHaveLength(2);
+      expect(timerReads()).toHaveLength(2);
+    });
+
+  it('extends a missed timer, and offers no cancellation the server would refuse', async () => {
+    timer = open({ status: 'missed', timerEndAt: '2026-12-09T15:00:00Z' });
+    await show();
+    expect(screen.queryByText('Cancel Safe Return')).toBeNull();
+    await press('+15 min');
+    expect(sent).toEqual([['/api/me/safe-return/sessions/timer-1/extend', { minutes: 15 }]]);
+    expect(screen.getByText(/Check in by/)).toBeTruthy();
+    expect(screen.getByText('Cancel Safe Return')).toBeTruthy();
+    expect(historyReads()).toHaveLength(2);
+  });
+
+  it('lets a timer that was never started be reviewed', async () => {
+    timer = open({ status: 'pending' });
+    await show();
+    expect(screen.getByText('Monitoring has not started')).toBeTruthy();
+    expect(screen.getByLabelText('Start monitoring')).toBeTruthy();
+    expect(screen.queryByText("I'm Safe")).toBeNull();
+  });
+
+  it.each([
+    ['is still being read', () => new Promise(() => {}), null],
+    ['could not be read', () => wire({}, 503), "Couldn't load your Safe Return history"],
+    ['is refused', () => wire({}, 403), "Couldn't load your Safe Return history"],
+    ['is empty', () => wire({ sessions: [] }), 'No Safe Return history yet'],
+  ] as const)('shows the timer while the history %s', async (_name, answer, says) => {
+    timer = open();
+    response = answer;
+    await show();
+    expect(screen.getByText("I'm Safe")).toBeTruthy();
+    if (says) expect(screen.getByText(says)).toBeTruthy();
+  });
+
+  it('says that the timer could not be checked, and can check it again', async () => {
+    timer = 'fails';
+    response = () => wire({ sessions: [] });
+    await show();
+    expect(screen.getByText(NOT_CHECKED)).toBeTruthy();
+    timer = open();
+    await press(AGAIN);
+    expect(screen.queryByText(NOT_CHECKED)).toBeNull();
+    expect(screen.getByText("I'm Safe")).toBeTruthy();
+  });
+
+  it('says nothing about a timer when there is none', async () => {
+    await show();
+    expect(screen.queryByText(NOT_CHECKED)).toBeNull();
+    expect(screen.queryByText(AGAIN)).toBeNull();
+    expect(screen.queryByText("I'm Safe")).toBeNull();
+  });
+
+  it('keeps the last known timer through a failed read, and reads again after the background', async () => {
+    const become = appStates();
+    timer = open();
+    await show();
+    timer = 'fails';
+    await become('background');
+    await become('active');
+    expect(screen.getByText("I'm Safe")).toBeTruthy();
+    expect(screen.getByText(AGAIN)).toBeTruthy();
+    timer = open({ status: 'missed' });
+    await become('background');
+    await become('active');
+    expect(screen.getByText('Check-in missed')).toBeTruthy();
+    expect(screen.queryByText(AGAIN)).toBeNull();
+  });
+
+  // A tapped push message opens the route once more on top of this one: a new page, or this one again when it is back.
+  it('reads again when the route comes back to the front', async () => {
+    await show();
+    expect(screen.queryByText("I'm Safe")).toBeNull();
+    timer = open({ status: 'missed' });
+    await routeFocus('blur');
+    await routeFocus('focus');
+    await settle();
+    expect(screen.getByText("I'm Safe")).toBeTruthy();
+  });
+
+  it('reads again within a minute while the page stays open', async () => {
+    jest.useFakeTimers();
+    try {
+      timer = open();
+      await render(<SafetyHistory />);
+      await act(async () => { await jest.advanceTimersByTimeAsync(10); });
+      timer = open({ status: 'missed' });
+      await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+      expect(screen.getByText('Check-in missed')).toBeTruthy();
+    } finally { jest.useRealTimers(); }
+  });
+
+  it.each(['fails', 'answers'])('keeps the timer when a token refresh fails and the next read %s', async next => {
+    timer = open();
+    const view = await show();
+    if (next === 'fails') timer = 'fails';
+    await act(async () => { openDiscoveryLease(null); });
+    await view.rerender(<SafetyHistory />);
+    await settle();
+    await press("I'm Safe");
+    expect(sent.map(([path]) => path)).toEqual(['/api/me/safe-return/sessions/timer-1/confirm']);
+  });
+
+  it.each(['logout', 'switch', 'session'])('never shows the timer of an ended login (%s), nor its late answer', async kind => {
+    timer = open();
+    const view = await show();
+    expect(screen.getByText("I'm Safe")).toBeTruthy();
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const late = wire({ session: timer });
+    (global.fetch as jest.Mock).mockImplementation(async (url: string, init?: RequestInit) =>
+      new URL(url).pathname === '/api/me/safe-return/sessions/active' && !finished ? (await gate, late) : serve(url, init));
+    let finished = false;
+    await routeFocus('blur');
+    await routeFocus('focus');
+    timer = 'fails';
+    finished = true;
+    await replace(kind);
+    await view.rerender(<SafetyHistory />);
+    await act(async () => { finish(); });
+    await settle();
+    expect(screen.queryByText("I'm Safe")).toBeNull();
+    if (kind !== 'logout') expect(screen.getByText(NOT_CHECKED)).toBeTruthy();
+    else expect(screen.queryByText(NOT_CHECKED)).toBeNull();
+  });
+
+  // The app publishes a new account only after it has cleared the old one's storage. The page is still the old one then.
+  it('hides the timer as soon as the login changes, before the page is given the new account', async () => {
+    timer = open();
+    await show();
+    expect(screen.getByText("I'm Safe")).toBeTruthy();
+    timer = 'fails';
+    await act(async () => {
+      setDiscoveryViewerFromSession(second);
+      emitObservedAuthEvent('SIGNED_IN', observedOwnerSession(second, 'new'));
+    });
+    await settle();
+    expect(screen.queryByText("I'm Safe")).toBeNull();
+  });
+
+  it('reads the timer as well when the setup finds or starts one', async () => {
+    response = () => wire({ sessions: [] });
+    await show();
+    await press('Start Safe Return');
+    timer = open();
+    await act(async () => { mockStarted(); });
+    await settle();
+    expect(screen.getByText("I'm Safe")).toBeTruthy();
+  });
+
+  it('shows no timer and no failure when Safe Return is off', async () => {
+    response = () => wire({ sessions: [], featureEnabled: false });
+    await show();
+    expect(screen.getByText("Safe Return isn't available yet")).toBeTruthy();
+    expect(screen.queryByText(NOT_CHECKED)).toBeNull();
+  });
+
+  describe('that belongs to a layover', () => {
+    const product = (session: unknown, over = {}) => ({ available: true, reason: null, certifiedDeadline: null, session, ...over });
+
+    it('offers what the layover screen offers: no extension, and an arrival instead of "I\'m Safe"', async () => {
+      timer = open();
+      layover = { live: 'layover-1', product: product(timer) };
+      await show();
+      expect(screen.queryByText('+15 min')).toBeNull();
+      expect(screen.queryByText("I'm Safe")).toBeNull();
+      await press('Open your layover');
+      expect(mockPush).toHaveBeenCalledWith('/layover/layover-1');
+      await press("I'm back at the airport");
+      expect(sent).toEqual([['/api/airport/sessions/layover-1/checkpoints', { type: 'AIRPORT_REENTRY', operationId: expect.any(String) }]]);
+      expect(screen.queryByText("I'm back at the airport")).toBeNull();
+      expect(historyReads()).toHaveLength(2);
+    });
+
+    it('goes away at once when a timer that was never started is closed by the arrival', async () => {
+      timer = open({ status: 'pending' });
+      layover = { live: 'layover-1', product: product(timer) };
+      await show();
+      await press("I'm back at the airport");
+      expect(sent.map(([path]) => path)).toEqual(['/api/airport/sessions/layover-1/checkpoints']);
+      expect(screen.queryByText('Monitoring has not started')).toBeNull();
+      expect(historyReads()).toHaveLength(2);
+    });
+
+    it.each([
+      ['no layover is running', { live: null }, true],
+      ['the layover has no timer', { live: 'layover-1', product: product(null) }, true],
+      ['the layover had another timer', { live: 'layover-1', product: product({ id: 'older', status: 'safe' }) }, true],
+      ['layover timers are off', { live: 'layover-1', product: product(null, { available: false, reason: 'layover_safe_return_disabled' }) }, true],
+      ['the layover could not be read', null, false],
+      ['the timer of the layover could not be read', { live: 'layover-1' }, false],
+      ['the layover does not say', { live: 'layover-1', product: product(null, { available: false, reason: 'report_landside_exit_first' }) }, false],
+    ])('offers the extension only when it is known not to: %s', async (_name, answer, extends_) => {
+      timer = open();
+      layover = answer;
+      await show();
+      expect(screen.getByText("I'm Safe")).toBeTruthy();
+      expect(!!screen.queryByText('+15 min')).toBe(extends_);
+      if (extends_) return;
+      layover = { live: null };
+      await press(AGAIN);
+      expect(screen.getByText('+15 min')).toBeTruthy();
+    });
+
+    it('asks no layover about a timer of a trip', async () => {
+      timer = open({ tripId: 'trip-1' });
+      layover = null;
+      await show();
+      expect(screen.getByText('+15 min')).toBeTruthy();
+      expect((global.fetch as jest.Mock).mock.calls.some(([url]) => String(url).includes('/airport/'))).toBe(false);
+    });
+  });
 });
