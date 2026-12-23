@@ -43,14 +43,14 @@ let clockAhead = false;
 let active = false;
 let stopAllowed = false;
 let unreadable = false;
-let ghost = true;
-let startReply: 'lost' | 'malformed' | null = null;
+let ghost = true, arrivedOnly = false;
+let startReply: 'lost' | 'malformed' | 'not there' | null = null;
 /** Holds the next answer to this route until it is released. */
 const held = new Map<string, Promise<void>>();
 function hold(route: string) { let release!: () => void; held.set(route, new Promise<void>(done => { release = done; })); return release; }
 const calls: string[] = [];
 beforeEach(() => {
-  clockAhead = active = stopAllowed = unreadable = false; ghost = true; startReply = null; held.clear();
+  clockAhead = active = stopAllowed = unreadable = arrivedOnly = false; ghost = true; startReply = null; held.clear();
   calls.length = 0;
   global.fetch = jest.fn(async (path: any, options?: any) => {
     const route = options.method + ' ' + String(path).split('/crew/')[1];
@@ -64,11 +64,12 @@ beforeEach(() => {
     const answer = (data: unknown, status = 200) => ({ ok: status === 200, status, json: async () => data });
     if (route === 'undefined live-shares') return answer({ liveShares: active ? [session] : [] });
     if (route === 'undefined location-preferences' && !unreadable) {
-      const saved = { defaultVisibility: 'nearby', ghostModeEnabled: ghost }, wait = held.get(route);
+      const saved = { defaultVisibility: arrivedOnly ? 'arrived_only' : 'nearby', ghostModeEnabled: ghost }, wait = held.get(route);
       held.delete(route); await wait;
       return answer(saved);
     }
     if (route === 'POST ghost-mode/disable') { ghost = false; await held.get(route); return answer({ ok: true }); }
+    if (route === 'POST live-share/start' && startReply === 'not there') throw new TypeError('Network request failed'); // it may still arrive
     if (route === 'POST live-share/start') {
       active = true;
       if (startReply === 'lost') throw new TypeError('Network request failed');
@@ -170,4 +171,26 @@ it('can stop a server-active share even when the device clock is past its end', 
   await fireEvent.press(screen.getByText('Stop sharing'));
   expect(calls.filter(route => route === 'POST live-share/stop')).toHaveLength(1);
   expect(screen.queryByText('Stop sharing')).toBeNull();
+});
+
+it('while an earlier start may still arrive, a second one is not sent, and a listed share is no reason to be silent', async () => {
+  startReply = 'not there';
+  await render(<CrewMapSection tripId="trip" />);
+  await fireEvent.press(await screen.findByText('Share location temporarily'));
+  await fireEvent.press(screen.getByLabelText('Start sharing'));
+  startReply = null;
+  await fireEvent.press(screen.getByLabelText('Start sharing'));
+  expect(await screen.findByText(/Your earlier request to share may still arrive, so this one was not sent/)).toBeTruthy();
+  expect(calls.filter(x => x === 'POST live-share/start')).toHaveLength(1);
+  // Another phone shares: the earlier request of this one may still replace it.
+  active = true;
+  await fireEvent.press(screen.getByLabelText('Refresh crew map'));
+  expect(await screen.findByText(/Audience .*Ana/)).toBeTruthy();
+  expect(screen.getByText('An earlier request to share may still arrive and change who sees you.')).toBeTruthy();
+});
+
+it('"Arrived only" says what the crew sees', async () => {
+  arrivedOnly = true;
+  await render(<CrewMapSection tripId="trip" />);
+  expect(await screen.findByText('Only shows that you arrived, after you check in')).toBeTruthy();
 });

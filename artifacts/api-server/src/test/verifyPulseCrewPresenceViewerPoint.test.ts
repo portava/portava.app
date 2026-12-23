@@ -57,7 +57,7 @@ function makeClient(o: Opts = {}) {
         case "feature_flags":
           return [{ flag: "trip_crew_map_enabled", enabled: true }];
         case "trips":
-          return [{ id: TRIP, owner_id: VIEWER }];
+          return [{ id: TRIP, owner_id: VIEWER }]; case "profiles": return [{ id: VIEWER, account_status: "active" }, { id: MATE, account_status: "active" }];
         case "trip_members":
           return [
             { trip_id: TRIP, user_id: VIEWER, role: "owner", status: "accepted" },

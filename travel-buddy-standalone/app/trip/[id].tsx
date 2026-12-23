@@ -38,7 +38,7 @@ import { shareCardRead } from '../../src/features/trips/planning/shareCardRead';
 import { fetchTripFeasibility } from '../../src/features/trips/planning/tripFeasibility';
 import { fetchTripDecisions } from '../../src/features/trips/planning/tripDecisions';
 import { TripFeasibilityCard } from '../../src/features/trips/planning/TripFeasibilityCard'; import { TripTransportPolicyCard } from '../../src/features/trips/planning/TripTransportPolicyCard.tsx'; import { TripBallotsCard } from '../../src/features/trips/planning/TripBallotsCard.tsx';
-import { TripCrewPresenceCard } from '../../src/features/trips/crew/TripCrewPresenceCard'; import { TripGeofenceCard } from '../../src/features/trips/crew/TripGeofenceCard.tsx'; import { JoinRequestsList } from '../../src/features/trips/joinRequests/JoinRequestsList.tsx';
+import { TripCrewPresenceCard } from '../../src/features/trips/crew/TripCrewPresenceCard'; import { OwnCrewShare } from '../../src/features/trips/crew/CrewMapSection.tsx'; import { TripGeofenceCard } from '../../src/features/trips/crew/TripGeofenceCard.tsx'; import { JoinRequestsList } from '../../src/features/trips/joinRequests/JoinRequestsList.tsx';
 import { TripDecisionsCard } from '../../src/features/trips/planning/TripDecisionsCard'; import { TripDecisionComposer } from '../../src/features/trips/planning/TripDecisionComposer.tsx'; // census-trips TR85/TR86: the product writer for decision tasks and risks
 import { TripStageSpineCard } from '../../src/components/trip/TripStageSpineCard'; import { TripStructureComposer } from '../../src/features/trips/planning/TripStructureComposer.tsx'; import { tripTimezoneOf } from '../../src/features/trips/planning/tripStructureEntries.ts'; import { TripPlanPrivacyCard } from '../../src/features/trips/planning/TripPlanPrivacyCard.tsx'; import { TripStageControls } from '../../src/features/trips/stages/TripStageControls.tsx'; import { TripPlanAttendanceCard } from '../../src/features/trips/plans/TripPlanAttendanceCard.tsx'; // census-trips TR78/TR79/TR81/TR84 writers; TR116 plan privacy; TR13/TR65 stage dates + lifecycle; TR149 attendance
 import { TripMapLayersCard } from '../../src/features/trips/map/TripMapLayersCard'; import { PrivatePlacesCard } from '../../src/features/trips/anchors/PrivatePlacesCard.tsx';
@@ -366,7 +366,7 @@ function TripDetailScreen() {
 
   // Network/API failure is NOT "trip not found" — show an honest error with
   // retry instead of the misleading not-found copy (beta-audit fix).
-  if (!realTrip && (tripError || previewRead === 'failed')) {
+  const ownShare = live && !!id && <OwnCrewShare tripId={id} />; if (!realTrip && (tripError || previewRead === 'failed')) { // a share of one's own can still be stopped
     return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center', padding: space.xl }}>
         <Text style={{ ...t.bodyStrong, color: color.ink, marginBottom: space.sm }}>Couldn't load this trip</Text>
@@ -379,7 +379,7 @@ function TripDetailScreen() {
         </Pressable>
         <Pressable style={{ marginTop: space.sm, padding: space.sm }} onPress={returnFromTrip} accessibilityRole="button">
           <Text style={{ ...t.small, color: color.mute }}>Go back</Text>
-        </Pressable>
+        </Pressable>{ownShare}
       </View>
     );
   }
@@ -394,7 +394,7 @@ function TripDetailScreen() {
           </Pressable>
         </View>
         <ScrollView>
-          <PrivateTripCard trip={privateTrip} />
+          <PrivateTripCard trip={privateTrip} />{ownShare}
         </ScrollView>
       </View>
     );
@@ -410,7 +410,7 @@ function TripDetailScreen() {
           onPress={returnFromTrip} accessibilityRole="button"
         >
           <Text style={{ color: '#fff', fontWeight: '700' }}>Go back</Text>
-        </Pressable>
+        </Pressable>{ownShare}
       </View>
     );
   }

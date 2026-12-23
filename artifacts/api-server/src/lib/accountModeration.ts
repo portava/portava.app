@@ -217,7 +217,7 @@ export async function applyAccountRestriction(
   );
   invalidateUserAuthCache(input.userId); if (error) return { ok: false, error: String(error.message ?? error.code ?? "user_account_states write failed") }; // invalidate first, whatever the outcome: an errored write may still have landed
 
-  try { terminateUserConnections(input.userId); } catch { /* best effort: the stream's own gate re-runs on reconnect */ }
+  try { terminateUserConnections(input.userId); } catch { /* best effort: the stream's own gate re-runs on reconnect */ } await endLiveShares(sc, { userId: input.userId }, `account_${input.kind}`); // nobody could press Stop any more
 
   // The lock covers EVERY row in force, not only the one just written: read them
   // back. A read that fails leaves the lock untouched and says so — setting it
@@ -323,4 +323,4 @@ export async function revokeAccountRestrictions(
 // state), so the restriction refuses the very next request here; another
 // instance refuses within the cache's 30s bound. A lift needs nothing: a
 // restricted state is never remembered. Appended at the foot so no cited line moves.
-import { invalidateUserAuthCache } from "./hotPathCache.js";
+import { invalidateUserAuthCache } from "./hotPathCache.js"; import { endLiveShares } from "../domain/trips/services/TripCrewSharingStanding.js";

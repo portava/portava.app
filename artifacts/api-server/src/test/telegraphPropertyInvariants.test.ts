@@ -240,8 +240,8 @@ function rawInputs(): RawMemberLocation[] {
     for (const ghostModeEnabled of [false, true]) {
       for (const hotelBlurEnabled of [false, true]) {
         for (const share of [null, ...LADDER]) {
-          for (const hasDistrict of [false, true]) {
-            out.push({
+          for (const hasDistrict of [false, true]) for (const arrived of defaultVisibility === "arrived_only" ? [false, true] : [false]) {
+            out.push({ ownArrival: arrived ? { status: "arrived", checkedInAt: nowIso, updatedAt: nowIso, opensAt: null } : null,
               userId: A,
               name: "A",
               handle: "a",
@@ -275,10 +275,10 @@ function rawInputs(): RawMemberLocation[] {
  * `hidden` is below the ladder entirely, so revoking any share narrows.
  */
 function defaultLevelRank(v: CrewVisibility): number {
-  if (v === "hidden") return -1;
+  if (v === "hidden" || v === "arrived_only") return -1; // "arrived only" never says where
   if (v === "city_only") return 0;
   if (v === "neighborhood") return 1;
-  return 2; // nearby, arrived_only
+  return 2; // nearby
 }
 
 function decreases(r: RawMemberLocation): Array<{ label: string; next: RawMemberLocation }> {
@@ -834,5 +834,13 @@ describe("P-06 / P-07 — unsend-before-seen, quantified", () => {
     // reason there is no competing sequence to reconcile.
     const s = readFileSync(resolve(process.cwd(), "src/routes/messaging.ts"), "utf8");
     assert.ok(/last_read_at/.test(s));
+  });
+});
+
+describe("P-02 — 'arrived only' says no place", () => {
+  it("'arrived only' discloses no place for any input without a live share, arrived or not", () => {
+    const alone = rawInputs().filter((r) => r.prefs!.defaultVisibility === "arrived_only" && !r.liveShare);
+    assert.ok(alone.some((r) => buildCrewCard(r).statusLabel === "arrived"));
+    for (const r of alone) assert.equal(disclosedPrecision(buildCrewCard(r)), 0, JSON.stringify(r));
   });
 });

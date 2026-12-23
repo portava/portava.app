@@ -303,31 +303,31 @@ describe("canManageBooking — crew may read/write; delete is creator or owner",
 describe("canSeePresence — §10.3, pure", () => {
   const NOW = Date.parse("2026-10-01T12:00:00Z");
   const future = "2026-10-01T13:00:00Z";
-  const past = "2026-10-01T11:00:00Z";
+  const past = "2026-10-01T11:00:00Z", ARRIVAL = { ownArrival: null, shareArrivalStatus: true };
 
   it("ghost mode is invisible, even with an active live share", () => {
-    const d = canSeePresence({ ghostModeEnabled: true, defaultVisibility: "nearby", liveShareExpiresAt: future }, NOW);
+    const d = canSeePresence({ ghostModeEnabled: true, defaultVisibility: "nearby", liveShareExpiresAt: future, ...ARRIVAL }, NOW);
     assert.equal(d.allowed, false);
     if (!d.allowed) assert.equal(d.reason, "TRIP_PRESENCE_GHOST");
   });
   it("an active live share overrides a hidden default", () => {
-    const d = canSeePresence({ ghostModeEnabled: false, defaultVisibility: "hidden", liveShareExpiresAt: future }, NOW);
+    const d = canSeePresence({ ghostModeEnabled: false, defaultVisibility: "hidden", liveShareExpiresAt: future, ...ARRIVAL }, NOW);
     assert.deepEqual(d, { allowed: true, via: "live_share" });
   });
   it("an EXPIRED live share is no grant: hidden default stands", () => {
-    const d = canSeePresence({ ghostModeEnabled: false, defaultVisibility: "hidden", liveShareExpiresAt: past }, NOW);
+    const d = canSeePresence({ ghostModeEnabled: false, defaultVisibility: "hidden", liveShareExpiresAt: past, ...ARRIVAL }, NOW);
     assert.equal(d.allowed, false);
     if (!d.allowed) assert.equal(d.reason, "TRIP_PRESENCE_HIDDEN");
   });
   it("an unparseable expiry fails closed", () => {
-    const d = canSeePresence({ ghostModeEnabled: false, defaultVisibility: "hidden", liveShareExpiresAt: "not-a-date" }, NOW);
+    const d = canSeePresence({ ghostModeEnabled: false, defaultVisibility: "hidden", liveShareExpiresAt: "not-a-date", ...ARRIVAL }, NOW);
     assert.equal(d.allowed, false);
   });
   it("no preferences row means hidden", () => {
-    assert.equal(canSeePresence({ ghostModeEnabled: false, defaultVisibility: null, liveShareExpiresAt: null }, NOW).allowed, false);
+    assert.equal(canSeePresence({ ghostModeEnabled: false, defaultVisibility: null, liveShareExpiresAt: null, ...ARRIVAL }, NOW).allowed, false);
   });
   it("a non-hidden default is visible at that level", () => {
-    assert.deepEqual(canSeePresence({ ghostModeEnabled: false, defaultVisibility: "city_only", liveShareExpiresAt: null }, NOW),
+    assert.deepEqual(canSeePresence({ ghostModeEnabled: false, defaultVisibility: "city_only", liveShareExpiresAt: null, ...ARRIVAL }, NOW),
       { allowed: true, via: "default_visibility" });
   });
 });
@@ -521,13 +521,13 @@ describe("§6.2 TR114: service role is not business authorization, over EVERY tr
   /**
    * The other two shapes an authorization decision takes in this codebase, and both are decisions:
    *   - a row's owner compared against the caller (`rem.user_id !== user.id`,
-   *     `.eq("user_id", user.id)`) — the self-scoped endpoints. `stopLiveShare(sc, tripId, user.id)` is one: everybody may
+   *     `.eq("user_id", user.id)`) — the self-scoped endpoints. `stopLiveShare(sc, tripId, user.id, …)` is one: everybody may
    *     stop their OWN share, member or not, and its UPDATE is filtered on that id (tripCrewLocation.test.ts, 28);
    *   - an Appendix B `TRIP_AUTH_*` refusal, which is what a handler emits when
    *     the decision was made by the builder it delegates to.
    */
   const AUTHZ_SELF =
-    /(?:!==|===)\s*user\.id|\.eq\(\s*"(?:user_id|owner_id|creator_id|added_by|actor_id)"\s*,\s*user\.id|\bstopLiveShare\(sc, tripId, user\.id\)|TRIP_AUTH_[A-Z_]+/;
+    /(?:!==|===)\s*user\.id|\.eq\(\s*"(?:user_id|owner_id|creator_id|added_by|actor_id)"\s*,\s*user\.id|\bstopLiveShare\(sc, tripId, user\.id, res\[startTime\]\)|TRIP_AUTH_[A-Z_]+/;
 
   /**
    * Handlers with no trip to authorize against, or none by design. Three, each
@@ -688,5 +688,13 @@ describe("§6.2 TR114: service role is not business authorization, over EVERY tr
       assert.ok(why.length > 60, `${k}: "not relevant" is not a reason`);
       assert.ok(handlers.some((h) => h.key === k), `${k} is exempted but is not a handler this scan found — a stale exemption hides a real one`);
     }
+  });
+});
+
+describe("canSeePresence — 'arrived only'", () => {
+  it("'arrived only' is hidden without a check-in of one's own (tripCrewArrivedOnly.test.ts has the cases)", () => {
+    const d = canSeePresence({ ghostModeEnabled: false, defaultVisibility: "arrived_only", liveShareExpiresAt: null, ownArrival: null, shareArrivalStatus: true }, Date.now());
+    assert.equal(d.allowed, false);
+    if (!d.allowed) assert.equal(d.reason, "TRIP_PRESENCE_HIDDEN");
   });
 });

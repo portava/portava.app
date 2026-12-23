@@ -5,7 +5,7 @@
  * 'experienced' without occurrence evidence or user confirmation."
  *
  * `PATCH /api/trips/:tripId` recomputes `status` from the dates. On a trip whose
- * end date has passed, ANY patch — an empty body included — completes it, and
+ * end date has passed, a patch that sets a status or changes the dates completes it, and
  * the completion used to award the nine trip-completion stamps, with the
  * destination city and country, to every accepted member. A planned trip
  * nobody took became "first trip completed, Paris, France" and a country on
@@ -227,7 +227,7 @@ describe("PATCH /api/trips/:tripId — a calendar completion awards only evidenc
     const res = await fetch(`${base}/trips/${TRIP}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Authorization: `Bearer t-${OWNER}` },
-      body: JSON.stringify({}),
+      body: JSON.stringify({ status: "completed" }),
     });
     assert.equal(res.status, 200, await res.text());
     await new Promise((r) => setTimeout(r, SETTLE_MS));

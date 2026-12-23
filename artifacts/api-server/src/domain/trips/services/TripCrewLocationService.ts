@@ -17,7 +17,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildCrewCard, type RawMemberLocation, type CrewMemberCard } from "./tripCrewLocation.js";
 import { logger as rootLogger } from "../../../lib/logger.js";
 import { nameVisibilitySet, presentedName } from "../../../lib/publicIdentity.js";
-import { fetchBlockedSet } from "../../../lib/blocks.js";
+import { fetchBlockedSet } from "../../../lib/blocks.js"; import { readOwnArrivals } from "./TripOwnArrivals.js"; import { crewSharingIsOver, isAcceptedSeat, passiveAreaIsOver } from "./TripCrewSharingStanding.js"; import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js";
 import { tripOperationalProjectionsGate } from "../policies/tripOperationalProjections.js"; import { CREW_LIVE_SHARE_PURPOSE, SharePurposeUnreadableError, admitSharesForPurpose } from "../../../lib/locationSharePurpose.js"; // 3753: purpose binding (T215)
 import {
   PRESENCE_WRITE_CAPABILITIES,
@@ -149,9 +149,9 @@ export function admitCrewPresence(
   tripId: string,
 ): CrewPresenceAdmission {
   // All current choices are approximate. Even an overclaimed input card
-  // must not add coordinates back through the shared presence store.
+  // must not add coordinates back through the shared presence store, nor a card without an area anything at all.
   const grantBound: LocationPrecision =
-    card.presenceReason !== null ? "none" : raw.liveShare?.visibilityLevel === "city_only" ? "presence_only" : "zone";
+    card.presenceReason !== null || card.areaLabel === null ? "none" : raw.liveShare?.visibilityLevel === "city_only" ? "presence_only" : "zone";
 
   // (2) The member's own hotel/home blur. `raw.hotelBlurEnabled` is already
   //     fail-closed in getCrewMap: an unreadable location_preferences sets it
@@ -245,7 +245,7 @@ export async function getCrewMap(
 ): Promise<CrewMapResult> {
   // 1. Load trip owner + accepted members
   const [ownerRes, membersRes] = await Promise.all([
-    db.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
+    db.from("trips").select("owner_id, status, end_date, timezone").eq("id", tripId).maybeSingle(),
     db.from("trip_members")
       .select("user_id, role, status")
       .eq("trip_id", tripId)
@@ -275,19 +275,19 @@ export async function getCrewMap(
   // Bidirectional block filter — enforced HERE on the server, not only in the
   // client. A blocked user hitting this endpoint directly must never receive a
   // crew member's area label or (with live-share) exact coordinates, and a
-  // member the viewer blocked must not appear either. Fail-closed: if the block
-  // list can't be read we return no members rather than risk a leak, mirroring
-  // lib/mapTravelers' "never leak when block state is uncertain" contract.
+  // member the viewer blocked must not appear either. REFUSE when the block list
+  // can't be read: nobody may be shown then, and an empty crew would say that
+  // nobody is on this trip, nobody shares and nobody has a Safe Return running.
   const blockedSet = await fetchBlockedSet(db, viewerId);
   if (blockedSet === null) {
-    return { members: [], totalCount: 0 };
+    throw crewMapUnavailable("blocks", { message: "the block list could not be read" });
   }
 
   // Invitations stay on the map but are not recipients. Mirror getAcceptedMemberIds,
   // including legacy null status, without exposing the member's role.
-  const recipients = new Set(memberRows.filter(r =>
-    ["owner", "co_host", "member"].includes(r.role) && (r.status === null || r.status === "accepted")
-  ).map(r => r.user_id));
+  const recipients = new Set(
+    memberRows.filter(isAcceptedSeat).map(r => r.user_id),
+  );
   if (ownerId) recipients.add(ownerId);
 
   // Collect all user IDs (owner + accepted members + invited), excluding viewer
@@ -389,7 +389,7 @@ export async function getCrewMap(
     ((checkinsRes.data as any[]) ?? []).map((c) => [c.user_id, c.status]),
   );
 
-  // 6. Load active safe-return sessions
+  const passiveOver = passiveAreaIsOver(ownerRes.data as any, nowMs); /* two days after the last day: no area without a share, and no arrival */ const ownArrivals = await readOwnArrivals(db, tripId, allUserIds.filter((id) => !passiveOver && prefsMap.get(id)?.default_visibility === "arrived_only"), nowMs); // 6. Load active safe-return sessions
   const srRes = await db
     .from("safe_return_sessions")
     .select("user_id")
@@ -434,7 +434,7 @@ export async function getCrewMap(
   // card's disclosure level, and getting it wrong understates what the viewer
   // is entitled to see while looking exactly like the truth.
   if (liveShareRes.error) throw crewMapUnavailable("trip_crew_location_sessions", liveShareRes.error);
-  const purposeAdmitted = await admitCrewLiveShares(db, ((liveShareRes.data as any[]) ?? []).filter((r) => (r.allowed_member_ids ?? []).includes(viewerId))); // 3753: only shares granted for the crew live share (T215)
+  const purposeAdmitted = await admitCrewLiveShares(db, ((liveShareRes.data as any[]) ?? []).filter((r) => recipients.has(viewerId) && (r.allowed_member_ids ?? []).includes(viewerId))); // 3753: only shares granted for the crew live share (T215), and only for a member: a name left on a share from before a removal does not count again with an invitation
   let viewerSubgroups: Set<string> | null = null;
   if (subgroupScoped && ((liveShareRes.data as any[]) ?? []).some((r) => r.subgroup_id)) {
     const mRes = await db.from("trip_subgroup_members").select("subgroup_id").eq("user_id", viewerId).is("left_at", null);
@@ -455,23 +455,25 @@ export async function getCrewMap(
 
   // Universal display-name rule: crew members show real names only when
   // opted in (viewer is already excluded from allUserIds above).
-  const allowedCrewNames = await nameVisibilitySet(db, allUserIds);
-
-  // 8. Build cards
+  const allowedCrewNames = await nameVisibilitySet(db, allUserIds); const standing = await withAccountStanding(db, crewSharingIsOver(ownerRes.data as any) ? [] : allUserIds, []);
+  // REFUSE. Without the account states nobody may be shown, and that would read as "nobody shares, and nobody has a Safe Return running".
+  if (standing.kind === "degraded") throw crewMapUnavailable("profiles", { message: "the account states could not be read" });
+  const shows = new Set(standing.value.allowed.filter((id) => recipients.has(id))); // not somebody who is only invited: what they chose, or shared, before a removal does not count again with an invitation, and they could not switch it off
+  // 8. Build cards. A trip that is over, an account that is not active and somebody who is not on the trip show no position at all.
   const cards: CrewMemberCard[] = allUserIds.map((uid) => {
     const profile = profileMap.get(uid);
-    const prefs = prefsMap.get(uid);
-    const loc = locationMap.get(uid);
-    const liveShare = liveShareMap.get(uid) ?? null;
+    const prefs = shows.has(uid) ? prefsMap.get(uid) : undefined;
+    const loc = shows.has(uid) ? locationMap.get(uid) : undefined;
+    const liveShare = (shows.has(uid) && liveShareMap.get(uid)) || null;
     const hotelBlur = !unblurredMembers.has(uid);
-
+    const hidesArea = passiveOver && !(activeSRSet.has(uid) && prefs?.share_safe_return_status); // a Safe Return that this person shares is not ended by a date
     const raw: RawMemberLocation = {
       userId: uid,
       name: presentedName(profile, allowedCrewNames.has(uid)),
       handle: profile?.username ?? null,
       avatarUrl: profile?.avatar_url ?? null,
       prefs: prefs ? {
-        defaultVisibility: prefs.default_visibility ?? "hidden",
+        defaultVisibility: hidesArea ? "hidden" : prefs.default_visibility ?? "hidden",
         ghostModeEnabled: Boolean(prefs.ghost_mode_enabled),
         shareArrivalStatus: prefs.share_arrival_status !== false,
         shareSafeReturnStatus: Boolean(prefs.share_safe_return_status),
@@ -490,7 +492,7 @@ export async function getCrewMap(
         accuracyMeters: typeof loc.accuracy_meters === "number" ? loc.accuracy_meters : null,
       } : null,
       hotelBlurEnabled: hotelBlurUnreadable || hotelBlur,
-      checkInStatus: checkinMap.get(uid) ?? null,
+      checkInStatus: passiveOver ? null : checkinMap.get(uid) ?? null, ownArrival: ownArrivals.get(uid) ?? null,
       hasSafeReturnActive: activeSRSet.has(uid),
       liveShare: liveShare ? {
         id: liveShare.id,
@@ -572,12 +574,12 @@ export async function upsertCrewPreferences(
     ghostModeEnabled?: boolean;
     shareArrivalStatus?: boolean;
     shareSafeReturnStatus?: boolean;
-  }, /** False once the change is too late to be written (routes/tripCrewLocation.ts). */ inTime = () => true,
-): Promise<{ ok: boolean; error?: string }> {
+  }, /** False once the change is too late to be written (routes/tripCrewLocation.ts). */ inTime = () => true, /** When the change reached the server. */ arrivedAt = Date.now(),
+): Promise<{ ok: boolean; error?: string; /** A newer change was saved already, so this one was not. */ newer?: boolean }> {
   const record: Record<string, unknown> = {
     trip_id: tripId,
     user_id: userId,
-    updated_at: new Date().toISOString(),
+    updated_at: new Date(arrivedAt).toISOString(), // the order of the changes: an older one never overwrites a newer one
   };
   if (patch.defaultVisibility !== undefined) record.default_visibility = patch.defaultVisibility;
   if (patch.ghostModeEnabled !== undefined) record.ghost_mode_enabled = patch.ghostModeEnabled;
@@ -587,21 +589,19 @@ export async function upsertCrewPreferences(
   // The historical database default is city_only. Changing Ghost Mode alone
   // must never opt a first-time member into sharing their city. A concurrent
   // explicit choice wins over this initialization.
-  if (patch.defaultVisibility === undefined) {
+  {
     const seeded = await db.from("trip_crew_location_preferences")
-      .upsert({ ...record, default_visibility: "hidden" }, { onConflict: "trip_id,user_id", ignoreDuplicates: true });
+      .upsert({ trip_id: tripId, user_id: userId, default_visibility: "hidden", updated_at: new Date(arrivedAt - 1).toISOString() }, { onConflict: "trip_id,user_id", ignoreDuplicates: true });
     if (seeded.error) return { ok: false, error: seeded.error.message }; if (!inTime()) return { ok: false, error: CHANGE_TOO_LATE };
   }
 
-  const { error } = await db
-    .from("trip_crew_location_preferences")
-    .upsert(record, { onConflict: "trip_id,user_id" });
+  const { error, newer } = await writeInOrder(db, tripId, userId, record, onlyHides(patch), arrivedAt);
 
   if (error) {
     logger.error({ err: error, tripId, userId }, "upsertCrewPreferences: failed");
     return { ok: false, error: error.message };
   }
-  return { ok: true };
+  return newer ? { ok: false, error: NEWER_CHANGE_SAVED, newer } : { ok: true };
 }
 
 /**
@@ -611,9 +611,9 @@ export async function setGhostMode(
   db: SupabaseClient,
   tripId: string,
   userId: string,
-  enabled: boolean, inTime = () => true,
-): Promise<{ ok: boolean; error?: string }> {
-  return upsertCrewPreferences(db, tripId, userId, { ghostModeEnabled: enabled }, inTime);
+  enabled: boolean, inTime = () => true, arrivedAt = Date.now(),
+): Promise<{ ok: boolean; error?: string; newer?: boolean }> {
+  return upsertCrewPreferences(db, tripId, userId, { ghostModeEnabled: enabled }, inTime, arrivedAt);
 }
 
 /**
@@ -711,3 +711,28 @@ async function admitCrewLiveShares<T extends { id: unknown }>(db: SupabaseClient
 
 /** The answer to a change that came to its write too late (routes/tripCrewLocation.ts, `lateWriteSeconds`). */
 export const CHANGE_TOO_LATE = "This took too long, so it was not saved. Please try again.";
+
+/** The answer to a change that reached its write after a newer one was saved. */
+export const NEWER_CHANGE_SAVED = "You saved a newer change after this one, so this one was not saved.";
+
+/** A change that can only show less. */
+function onlyHides(patch: Parameters<typeof upsertCrewPreferences>[3]): boolean {
+  return (patch.defaultVisibility ?? "hidden") === "hidden" && patch.ghostModeEnabled !== false && !patch.shareArrivalStatus && !patch.shareSafeReturnStatus;
+}
+
+/**
+ * One UPDATE that finds the row only while no later change is on it, so the order holds between server processes too. A
+ * choice to hide is never turned away: when something newer (or something of the same instant) is saved already, it is
+ * written over that and leaves its time. Any other change is then not written.
+ */
+async function writeInOrder(
+  db: SupabaseClient, tripId: string, userId: string, record: Record<string, unknown>, hides: boolean, arrivedAt: number,
+): Promise<{ error: { message: string } | null; newer?: boolean }> {
+  const { data, error } = await db.from("trip_crew_location_preferences").update(record)
+    .eq("trip_id", tripId).eq("user_id", userId).lt("updated_at", new Date(arrivedAt).toISOString()).select("user_id");
+  if (error || (data ?? []).length > 0) return { error };
+  if (!hides) return { error: null, newer: true };
+  // `updated_at: undefined` is not sent, so the newer time stays.
+  const over = await db.from("trip_crew_location_preferences").update({ ...record, updated_at: undefined }).eq("trip_id", tripId).eq("user_id", userId).select("user_id");
+  return { error: over.error ?? ((over.data ?? []).length > 0 ? null : { message: "the preferences row was not found" }) };
+}

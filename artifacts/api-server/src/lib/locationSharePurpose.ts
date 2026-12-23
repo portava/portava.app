@@ -104,7 +104,7 @@ export const LOCATION_SHARE_ACCESS: readonly ShareAccessEntry[] = Object.freeze(
     kind: "writer",
     purpose: CREW_LIVE_SHARE_PURPOSE,
     note: "startLiveShare stamps the purpose on insert. getActiveLiveShares is a reader of the same purpose. stopLiveShare, the stop-before-start update, revokeAccessForMember and sweepExpiredLiveShares only END shares, across every purpose.",
-  },
+  }, { file: "domain/trips/services/TripCrewSharingStanding.ts", kind: "housekeeping", purpose: null, note: "Ends shares, of any purpose, whose account, membership or trip has ended; it shows nobody a share." },
   {
     file: "domain/trips/services/TripCrewLocationService.ts",
     kind: "reader",

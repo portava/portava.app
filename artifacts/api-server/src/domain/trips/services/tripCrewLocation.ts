@@ -10,7 +10,7 @@
  *     "Active" is enforced here, against the `now` passed in: a grant whose
  *     `expiresAt` has passed — or cannot be parsed — releases nothing. The
  *     caller filtering expired rows in SQL is defence in depth, not the check.
- *   - Ghost-mode members appear as status "location_hidden" with no area label.
+ *   - Ghost-mode members appear as status "location_hidden" with no area label, "Arrived only" says at most that somebody arrived.
  *   - Non-accepted members (pending, removed) must be rejected upstream; these
  *     helpers assume the caller has already verified membership.
  *   - Live share reveals at most "nearby" visibility (no higher level).
@@ -19,7 +19,7 @@
  */
 
 import { freshnessBucket } from "../../../lib/mapTravelers.js";
-import { canSeePresence } from "../policies/tripPresencePolicy.js";
+import { canSeePresence, ownArrivalCounts, type OwnArrival } from "../policies/tripPresencePolicy.js";
 import { classifyPresence, type PresenceFreshnessClass, type PresenceConfidence } from "../policies/tripPresenceFreshness.js";
 import { incrementTripMetric } from "./tripMetrics.js";
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -71,7 +71,7 @@ export interface RawMemberLocation {
    */
   hotelBlurEnabled?: boolean;
   /** From plan_checkins for this trip */
-  checkInStatus: string | null;
+  checkInStatus: string | null; /** The person's own newest check-in, for `arrived_only`. Left out, it counts as none. */ ownArrival?: OwnArrival | null;
   /** True if user has an active safe_return_session */
   hasSafeReturnActive: boolean;
   /** Active live share session (if any) the viewer is allowed to see */
@@ -207,12 +207,12 @@ export function buildCrewCard(
   const decision = canSeePresence({
     ghostModeEnabled: raw.prefs?.ghostModeEnabled ?? false,
     defaultVisibility: raw.prefs?.defaultVisibility ?? null,
-    liveShareExpiresAt: raw.liveShare?.expiresAt ?? null,
+    liveShareExpiresAt: raw.liveShare?.expiresAt ?? null, ownArrival: raw.ownArrival ?? null, shareArrivalStatus: raw.prefs?.shareArrivalStatus ?? false,
   }, now);
 
   // Ghost mode — member is invisible
   if (!decision.allowed && decision.reason === "TRIP_PRESENCE_GHOST") {
-    return { ...base, ghostMode: true, presenceReason: "TRIP_PRESENCE_GHOST", statusLabel: "location_hidden", areaLabel: null, exactCoords: null };
+    return { ...withoutPosition(base), ghostMode: true, presenceReason: "TRIP_PRESENCE_GHOST", statusLabel: "location_hidden", areaLabel: null, exactCoords: null };
   }
 
   // TIME-BOXED MEANS THE BOX IS CHECKED HERE. This module's header promises
@@ -261,15 +261,15 @@ export function buildCrewCard(
       liveShareActive: true,
       liveShareExpiresAt: raw.liveShare.expiresAt,
       safeReturnActive: raw.hasSafeReturnActive && (raw.prefs?.shareSafeReturnStatus ?? false),
-      planCheckInStatus: raw.prefs?.shareArrivalStatus ? (raw.checkInStatus ?? null) : null,
+      planCheckInStatus: !raw.prefs?.shareArrivalStatus ? null : raw.prefs.defaultVisibility !== "arrived_only" ? (raw.checkInStatus ?? null) : ownArrivalCounts(raw.ownArrival, now) ? "arrived" : null,
     };
   }
 
   // Prefs default — if no prefs row, treat as not_shared. The predicate has
   // already said so (TRIP_PRESENCE_HIDDEN); this is the card for that answer.
-  const visibility = raw.prefs?.defaultVisibility ?? "hidden";
+  const visibility = raw.prefs?.defaultVisibility ?? "hidden"; if (visibility === "arrived_only") return arrivedOnlyCard(withoutPosition(base), raw, decision.allowed);
   if (!decision.allowed) {
-    return { ...base, presenceReason: decision.reason, statusLabel: "not_shared", areaLabel: null, exactCoords: null };
+    return { ...withoutPosition(base), presenceReason: decision.reason, statusLabel: "not_shared", areaLabel: null, exactCoords: null };
   }
 
   // Safe Return takes visual priority (but only if the member opts in)
@@ -316,7 +316,7 @@ type BlurLevel = "city_only" | "neighborhood" | "nearby";
 
 function visibilityToLevel(v: CrewVisibility): BlurLevel {
   if (v === "neighborhood") return "neighborhood";
-  if (v === "nearby" || v === "arrived_only") return "nearby";
+  if (v === "nearby") return "nearby";
   return "city_only";
 }
 
@@ -350,4 +350,23 @@ function resolveAreaLabel(
  */
 export function isAccepted(role: "owner" | "member" | null): boolean {
   return role === "owner" || role === "member";
+}
+
+type CardBase = Omit<CrewMemberCard, "statusLabel" | "areaLabel">;
+
+/** A card that gives no area gives no time, freshness, source or confidence of the position either. */
+function withoutPosition(base: CardBase): CardBase {
+  const { freshnessClass, observedAt, observedAtSource, source, confidence } =
+    classifyPresence({ lastKnownAt: null, updatedAt: null, expiresAt: null, source: null, accuracyMeters: null });
+  return { ...base, updatedAt: null, freshness: null, freshnessClass, observedAt, observedAtSource, source, confidence };
+}
+
+/**
+ * "Arrived only": the crew learns that the person arrived and nothing about where they are. The area on file is where the
+ * phone is NOW, so it would follow somebody who left again. A Safe Return is its own choice and says only that it runs.
+ */
+function arrivedOnlyCard(base: CardBase, raw: RawMemberLocation, arrived: boolean): CrewMemberCard {
+  const card = { ...base, areaLabel: null, exactCoords: null, planCheckInStatus: arrived ? "arrived" : null };
+  if (raw.hasSafeReturnActive && raw.prefs?.shareSafeReturnStatus) return { ...card, statusLabel: "safe_return_active", safeReturnActive: true };
+  return arrived ? { ...card, statusLabel: "arrived" } : { ...card, statusLabel: "not_shared", presenceReason: "TRIP_PRESENCE_HIDDEN" };
 }

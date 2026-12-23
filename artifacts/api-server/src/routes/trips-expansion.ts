@@ -28,14 +28,14 @@ import {
 import { isFlagEnabled } from "../lib/featureFlags.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { absenceDisclosure } from "../lib/privacy/absenceDisclosure.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
+import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { endLiveShares, endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor, presentedName, resolveHandle } from "../lib/publicIdentity.js"; import { resolveAccountRestriction } from "../lib/accountStateGate.js";
 import { truncateDisplayName } from "../lib/displayName.js";
 import {
   toVisitorTripView,
   toAuthorizedTripView,
 } from "../lib/privacy/tripSerializers.js";
-import { computeTripStatus, tripStatusAtRead, tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
+import { computeTripStatus, statusAfterEdit, tripStatusAtRead, tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import {
   deriveTripLifecycle,
   TRIP_LIFECYCLE_STATES,
@@ -529,7 +529,7 @@ router.patch("/trips/:tripId/settings", async (req, res) => {
   const effectiveCity  = (b.destinationCity ?? t.destination_city) as string | null;
   const effectiveStatus = b.status ?? t.status;
   const effectiveTimezone = (b.timezone ?? (t as any).timezone) as string | null;
-  patch.status = computeTripStatus(effectiveTitle, effectiveCity, newStart as string | null, newEnd as string | null, effectiveStatus, effectiveTimezone);
+  patch.status = statusAfterEdit(computeTripStatus(effectiveTitle, effectiveCity, newStart as string | null, newEnd as string | null, effectiveStatus, effectiveTimezone), t, b); // an edit of a title does not end the trip
 
   // Trip Kernel path (UPDATE_TRIP, contract v2). The owner check above is the
   // authorization; the kernel re-checks owner, refuses a way out of a terminal
@@ -589,7 +589,7 @@ router.patch("/trips/:tripId/settings", async (req, res) => {
 
   await logActivity(sc, tripId, user.id, "trip_updated", { fields: Object.keys(patch) });
 
-  await tellIfEnded(res, sc, tripId, user.id, t.status, patch.status); res.json(toAuthorizedTripView(updated as any));
+  await endSharesIfOver(sc, tripId, patch.status); await tellIfEnded(res, sc, tripId, user.id, t.status, patch.status); res.json(toAuthorizedTripView(updated as any));
 });
 
 // ===========================================================================
@@ -613,7 +613,7 @@ router.post("/trips/:tripId/cancel", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   const cancelAuth = await canEditTrip(sc, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: (trip as any).owner_id } });
   if (!cancelAuth.allowed) { sendTripRefusal(res, "forbidden", cancelAuth.reason, "Only the owner can cancel a trip"); return; }
-  if ((trip as any).status === "cancelled") { await tellTripEnded(res, sc, tripId, user.id, true); res.json({ status: "cancelled", idempotent: true }); return; }
+  if ((trip as any).status === "cancelled") { await endLiveShares(sc, { tripId }, "trip_cancelled"); await tellTripEnded(res, sc, tripId, user.id, true); res.json({ status: "cancelled", idempotent: true }); return; }
   if ((trip as any).status === "archived")  { sendError(res, "invalid_state_transition", "Cannot cancel an archived trip"); return; }
 
   // Trip Kernel path (CANCEL_TRIP, contract v2). The owner and terminal-state
@@ -687,7 +687,7 @@ router.post("/trips/:tripId/cancel", async (req, res) => {
     } catch { /* best-effort */ }
   })();
 
-  await tellTripEnded(res, sc, tripId, user.id); res.json({ status: "cancelled", tripId });
+  await endLiveShares(sc, { tripId }, "trip_cancelled"); await tellTripEnded(res, sc, tripId, user.id); res.json({ status: "cancelled", tripId });
 });
 
 // POST /api/trips/:tripId/complete
@@ -707,7 +707,7 @@ router.post("/trips/:tripId/complete", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   const completeAuth = await canEditTrip(sc, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: (trip as any).owner_id } });
   if (!completeAuth.allowed) { sendTripRefusal(res, "forbidden", completeAuth.reason, "Only the owner can complete a trip"); return; }
-  if ((trip as any).status === "completed") { res.json({ status: "completed", idempotent: true }); return; }
+  if ((trip as any).status === "completed") { await endLiveShares(sc, { tripId }, "trip_completed"); res.json({ status: "completed", idempotent: true }); return; }
 
   const terminal = ["cancelled", "archived"];
   if (terminal.includes((trip as any).status)) {
@@ -754,7 +754,7 @@ router.post("/trips/:tripId/complete", async (req, res) => {
   // §20.2: the closeout, AFTER the transition, so a failed step cannot
   // un-complete the trip and every step is reported rather than implied.
   const closeout = await runTripCloseout(sc, tripId, { timezone: (trip as any).timezone ?? null, actorUserId: user.id });
-  res.json({ status: "completed", tripId, closeout });
+  await endLiveShares(sc, { tripId }, "trip_completed"); res.json({ status: "completed", tripId, closeout }); // the closeout ends what runs, this also what is on its way
 });
 
 // POST /api/trips/:tripId/archive
@@ -774,7 +774,7 @@ router.post("/trips/:tripId/archive", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   const archiveAuth = await canEditTrip(sc, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: (trip as any).owner_id } });
   if (!archiveAuth.allowed) { sendTripRefusal(res, "forbidden", archiveAuth.reason, "Only the owner can archive a trip"); return; }
-  if ((trip as any).status === "archived") { await tellTripEnded(res, sc, tripId, user.id, true); res.json({ status: "archived", idempotent: true }); return; }
+  if ((trip as any).status === "archived") { await endLiveShares(sc, { tripId }, "trip_archived"); await tellTripEnded(res, sc, tripId, user.id, true); res.json({ status: "archived", idempotent: true }); return; }
 
   // Trip Kernel path (ARCHIVE_TRIP, contract v2). Off => the direct update below.
   const kernelArchive = await tripKernel();
@@ -845,7 +845,7 @@ router.post("/trips/:tripId/archive", async (req, res) => {
     } catch { /* best-effort */ }
   })();
 
-  await tellTripEnded(res, sc, tripId, user.id); res.json({ status: "archived", tripId });
+  await endLiveShares(sc, { tripId }, "trip_archived"); await tellTripEnded(res, sc, tripId, user.id); res.json({ status: "archived", tripId });
 });
 
 // DELETE /api/trips/:tripId  — soft-delete (archive unless already completed/cancelled)
@@ -922,7 +922,7 @@ router.delete("/trips/:tripId", async (req, res) => {
     if ((deleteRows ?? []).length === 0) { sendError(res, "not_found", "Trip not found"); return; }
   }
   await logActivity(sc, tripId, user.id, "trip_deleted");
-  await tellTripEnded(res, sc, tripId, user.id, deleteWrite === "already_archived"); res.status(204).send();
+  await endLiveShares(sc, { tripId }, "trip_deleted"); await tellTripEnded(res, sc, tripId, user.id, deleteWrite === "already_archived"); res.status(204).send();
 });
 
 // ===========================================================================

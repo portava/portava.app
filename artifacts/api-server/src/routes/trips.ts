@@ -15,7 +15,7 @@ import {
   planStatusTransitionRefused,
   IDEMPOTENCY_KEY_HEADER,
 } from "../domain/trips/commands/tripKernel.js";
-import { computeTripStatus } from "../domain/trips/invariants/tripStatus.js";
+import { computeTripStatus, statusAfterEdit } from "../domain/trips/invariants/tripStatus.js";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceClient, isServiceClientReady } from "../lib/supabase";
@@ -34,7 +34,7 @@ import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { withholdPriv
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
-import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellMemberLeft } from "../domain/trips/policies/trailPaymentNotice.js"; import { tripStatusEventId, tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
+import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellMemberLeft } from "../domain/trips/policies/trailPaymentNotice.js"; import { endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripStatusEventId, tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
 import { awardStamp, type StampLogger } from "../services/passport/StampAwardEngine.js"; import { readTripPresenceEvidence, countEvidencedCompletedTrips } from "../services/passport/tripCompletionPresence.js";
 import { placelessAward, TRIP_CREATION_STAMP_LOCATION_TEXT } from "../services/passport/nonPresenceStampAwards.js";
@@ -950,14 +950,14 @@ router.patch("/trips/:tripId", async (req, res) => {
   const effectiveTitle = (b.title ?? t.title) as string | null;
   const effectiveCity  = (b.destinationCity ?? t.destination_city) as string | null;
   const effectiveStatus = b.status ?? t.status;
-  patch.status = computeTripStatus(
+  patch.status = statusAfterEdit(computeTripStatus(
     effectiveTitle,
     effectiveCity,
     newStart as string | null,
     newEnd as string | null,
     effectiveStatus,
     (b.timezone ?? t.timezone ?? null) as string | null,
-  );
+  ), t, b); // an edit of a title does not end the trip
 
   // Trip Kernel path (UPDATE_TRIP, contract v2). The owner check above is the
   // authorization; the kernel re-checks owner, refuses a way out of a terminal
@@ -1114,7 +1114,7 @@ router.patch("/trips/:tripId", async (req, res) => {
     }
   }
 
-  await tellIfEnded(res, sc, tripId, user.id, t.status, patch.status); res.json(updated);
+  await endSharesIfOver(sc, tripId, patch.status); await tellIfEnded(res, sc, tripId, user.id, t.status, patch.status); res.json(updated);
 });
 
 

@@ -364,8 +364,8 @@ router.put("/trips/:tripId/crew/location-preferences", async (req, res) => {
   const roleRead = await getMemberRole(sc, tripId, user.id);
   if (refuseUnlessMember(res, roleRead, "Only accepted trip members can update crew preferences")) return;
 
-  const result = await upsertCrewPreferences(sc, tripId, user.id, parsed.data, inTime(res));
-  if (!result.ok) { sendError(res, "db_error", result.error); return; }
+  const result = await upsertCrewPreferences(sc, tripId, user.id, parsed.data, inTime(res), res[startTime]);
+  if (!result.ok) { sendError(res, result.newer ? "conflict" : "db_error", result.error); return; }
   res.status(200).json({ ok: true });
 });
 
@@ -388,7 +388,7 @@ router.post("/trips/:tripId/crew/ghost-mode/enable", async (req, res) => {
   const roleRead = await getMemberRole(sc, tripId, user.id);
   if (refuseUnlessMember(res, roleRead)) return;
 
-  const result = await setGhostMode(sc, tripId, user.id, true, inTime(res));
+  const result = await setGhostMode(sc, tripId, user.id, true, inTime(res), res[startTime]);
   if (!result.ok) { sendError(res, "db_error", result.error); return; }
 
   // Write audit event (best-effort)
@@ -424,8 +424,8 @@ router.post("/trips/:tripId/crew/ghost-mode/disable", async (req, res) => {
   const roleRead = await getMemberRole(sc, tripId, user.id);
   if (refuseUnlessMember(res, roleRead)) return;
 
-  const result = await setGhostMode(sc, tripId, user.id, false, inTime(res));
-  if (!result.ok) { sendError(res, "db_error", result.error); return; }
+  const result = await setGhostMode(sc, tripId, user.id, false, inTime(res), res[startTime]);
+  if (!result.ok) { sendError(res, result.newer ? "conflict" : "db_error", result.error); return; }
 
   // best-effort
   {
@@ -521,9 +521,9 @@ router.post("/trips/:tripId/crew/live-share/start", async (req, res) => {
     visibilityLevel,
     allowedMemberIds,
     planEndAt,
-  }, inTime(res));
+  }, inTime(res), res[startTime]);
 
-  if (!result.ok) { sendError(res, "db_error", result.error); return; }
+  if (!result.ok) { sendError(res, result.code ?? "db_error", result.error); return; }
   res.status(201).json({ ok: true, sessionId: result.sessionId, expiresAt: result.expiresAt });
 });
 
@@ -541,7 +541,7 @@ router.post("/trips/:tripId/crew/live-share/stop", async (req, res) => {
   // No membership check: a person who was removed, left or is only invited may still have a share running here, and it
   // must never be harder to stop than to start. Only the caller's own share is touched.
 
-  const result = await stopLiveShare(sc, tripId, user.id);
+  const result = await stopLiveShare(sc, tripId, user.id, res[startTime]);
   if (!result.ok) { sendError(res, "db_error", result.error); return; }
   res.status(200).json({ ok: true });
 });

@@ -27,7 +27,7 @@ import {
 import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts';
 import type { CrewMemberCard as CrewMemberCardType, CrewStatusLabel } from './tripCrewLocation.ts';
 import { UserOverflowMenu } from '../../../components/interaction/UserOverflowMenu.tsx';
-import { presenceAccessibleLabel, presenceIsCurrent, presenceLine } from './presence.ts';
+import { presenceAccessibleLabel, presenceIsCurrent, presenceLine, saysNoPlace } from './presence.ts';
 
 interface Props {
   member: CrewMemberCardType;
@@ -103,7 +103,7 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSucce
   const displayName = member.name ?? member.handle ?? 'Unknown';
   // Shown only while the member shares something and the server judged the
   // position; a hidden or blocked member has no position line to speak of.
-  const showPresence = !isBlockedByViewer && effectiveStatusLabel !== 'location_hidden' && effectiveStatusLabel !== 'not_shared';
+  const showPresence = !isBlockedByViewer && effectiveStatusLabel !== 'location_hidden' && effectiveStatusLabel !== 'not_shared' && !saysNoPlace(member);
   const line = showPresence ? presenceLine(member) : null;
   const lineColor = !positionIsCurrent ? color.mute : member.freshnessClass === 'LIVE' ? color.signalStrong : color.deep;
   const a11y = showPresence

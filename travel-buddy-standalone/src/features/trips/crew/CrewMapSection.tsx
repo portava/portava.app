@@ -117,7 +117,7 @@ const VISIBILITY_OPTIONS: { value: VisibilityLevel; label: string; sub: string }
   { value: 'city_only',   label: 'City only',       sub: 'Shows city name only' },
   { value: 'neighborhood', label: 'Neighborhood',    sub: 'Shows district or area' },
   { value: 'nearby',       label: 'Nearby',          sub: 'Shows when in the same area' },
-  { value: 'arrived_only', label: 'Arrived only',    sub: 'Only shows when checked in' },
+  { value: 'arrived_only', label: 'Arrived only',    sub: 'Only shows that you arrived, after you check in' },
 ];
 
 function VisibilitySelector({
@@ -160,7 +160,7 @@ export function CrewMapSection(props: Props) {
   );
 }
 
-function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
+function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { stopOnly?: boolean }) {
   const sharing = useCrewSharing(tripId);
   const { prefs, own, unknown, saving, stopping, warning, settingsWarnings, startWarning, stopWarning, sharesNotice } = sharing;
   const { members, totalCount, featureEnabled, loading, error, refresh } = useTripCrewMap(tripId, refreshKey, sharing.poll);
@@ -204,13 +204,15 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
       {stopWarning ? <Text accessibilityRole="alert">{stopWarning}</Text>
         : !own && unknown ? <Text accessibilityRole="alert">Could not check your active shares. Sharing may still be on.</Text>
         : null}
-      {!!startWarning && !own?.length && <Text accessibilityRole="alert">{startWarning}</Text>}
+      {!!startWarning && <Text accessibilityRole="alert">{own?.length ? 'An earlier request to share may still arrive and change who sees you.' : startWarning}</Text>}
       {!!sharesNotice && <Text accessibilityRole="alert">{sharesNotice}</Text>}
       {(!own || own.length > 0 || startWarning || stopWarning || stopping) && stopButton}
       {!!warning && <Text accessibilityRole="alert">{warning}</Text>}
       {settingsWarnings?.map(text => <Text key={text} accessibilityRole="alert">{text}</Text>)}
     </>
   );
+  if (stopOnly) return !(own?.length || notMember?.until || notMember?.unsure || unknown === 'unanswered' || startWarning || stopWarning || stopping) ? null
+    : <View style={s.wrap}><View style={s.controlsCard}>{stopControls}</View></View>;
   if (!featureEnabled) {
     return (
       <View style={s.disabled}>
@@ -416,3 +418,9 @@ const dm = StyleSheet.create({
   noteRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingBottom: space.md },
   note: { ...t.small, color: color.mute, fontSize: 11 },
 });
+
+/** For the trip screen when it cannot show the trip: this person's own share, as long as one may run, and Stop. */
+export function OwnCrewShare({ tripId }: Pick<Props, 'tripId'>) {
+  const viewer = usePrivateSurfaceKey();
+  return <CurrentCrew key={JSON.stringify([viewer, tripId])} tripId={tripId} stopOnly />;
+}

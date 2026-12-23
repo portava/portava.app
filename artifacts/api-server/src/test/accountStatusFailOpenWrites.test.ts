@@ -103,7 +103,8 @@ describe('account status: unavailable authoritative operations never report succ
       let invoked = 0;
       const spec: FakeClientSpec = { rows: rows(), rpc: { [c.rpc]: args => { invoked++; assert.equal(args.p_user, ME); return { data: c.receipt, error: null }; } } };
       install(spec); const res = await call(c.method, c.path); assert.equal(res.status, 200); assert.ok(res.body[c.success]); assert.equal(invoked, 1);
-      assert.deepEqual(spec.updated ?? {}, {});
+      // The account is written by the function alone. The two ways out also end the person's live location shares.
+      assert.deepEqual(Object.keys(spec.updated ?? {}), c.path === '/me/deactivate' || c.path === '/me/delete-request' ? ['trip_crew_location_sessions'] : []);
       if (c.path === '/me/delete-request') assert.equal(res.body.scheduledAt, null);
     });
     it(`FAILS CLOSED: ${c.path} rejects a resolved database failure`, async () => {

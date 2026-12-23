@@ -868,9 +868,7 @@
     "POST /threads/:threadId/unarchive",
     "POST /threads/:threadId/voice",
     "POST /trips/:tripId/accept-invite",
-    "POST /trips/:tripId/archive",
     "POST /trips/:tripId/autopilot/check",
-    "POST /trips/:tripId/cancel",
     "POST /trips/:tripId/chat/sync",
     "POST /trips/:tripId/checklists",
     "POST /trips/:tripId/checklists/:checklistId/items",
@@ -1090,8 +1088,6 @@
     "POST /route-plans/:planId/trail-quotes",
     "POST /telegraph/commands/:commandId/confirm-action",
     "POST /telegraph/threads/:threadId/live-references",
-    "POST /threads/:threadId/share",
-    "POST /trips/:tripId/archive",
-    "POST /trips/:tripId/cancel"
+    "POST /threads/:threadId/share"
   ]
 }

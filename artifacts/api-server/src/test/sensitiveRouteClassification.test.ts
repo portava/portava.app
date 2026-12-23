@@ -677,6 +677,8 @@ const SHOWS_NOTHING: Readonly<Record<string, string>> = {
 const REACHES: Readonly<Record<string, string>> = {
   "POST /airport/sessions/:id/return-now": "goes back to the airport and tells the crew: it must not gain another way to fail",
   "POST /trips/:tripId/complete": "ends the trip, and with it the sharing",
+  "POST /trips/:tripId/cancel": "ends the trip, and with it the sharing",
+  "POST /trips/:tripId/archive": "ends the trip, and with it the sharing",
   "GET /trips/:tripId/closeout": "ends the sharing of a trip that is over",
   "GET /compass/recommendations": "ideas; the health of the trip only holds some of them back",
   "GET /trips/:tripId/lifecycle": "the stage of the whole trip; names nobody",

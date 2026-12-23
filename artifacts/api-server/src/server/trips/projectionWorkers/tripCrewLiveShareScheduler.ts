@@ -54,7 +54,7 @@
  * carries the count out.
  */
 import { getServiceClient } from "../../../lib/supabase.js";
-import { sweepExpiredLiveShares } from "../../../domain/trips/services/TripCrewLiveShareService.js";
+import { sweepExpiredLiveShares } from "../../../domain/trips/services/TripCrewLiveShareService.js"; import { endStrandedShares } from "../../../domain/trips/services/TripCrewSharingStanding.js";
 import { logger as rootLogger } from "../../../lib/logger.js";
 
 const JOB_KEY = "crew_live_share_cleanup";
@@ -192,6 +192,7 @@ export async function runLiveShareSweep(
     }
   }
 
+  if (probe.readable) await endStrandedShares(db, now.getTime()); // the second try for a share that a removal, an ended trip or an account could not end
   // Record the ATTEMPT either way so a stalled job is still detectable, exactly
   // as before. What is new is that the tick's own outcome is no longer thrown
   // away when it fails without throwing.

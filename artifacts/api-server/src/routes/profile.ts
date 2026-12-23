@@ -16,7 +16,7 @@ import { sniffMedia, processImage, type ProcessedImage, type SniffResult } from 
 import { appMediaRef } from "../lib/postSchemas"; import { avatarRefAcceptedFor, AVATAR_REF_REFUSAL } from "../lib/avatarStorageRef.js"; import { isOwnStoredFile, namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; // PRIV-FIX-3: on this line so no cited line moves
 import { computeTrustScore } from "../lib/trustScore.js";
 import { measureStampsEarned } from "../services/stamps/ContentStampService.js";
-import { countUserTrips } from "../domain/trips/services/tripCounts.js";
+import { countUserTrips } from "../domain/trips/services/tripCounts.js"; import { endLiveShares } from "../domain/trips/services/TripCrewSharingStanding.js";
 import { validateUsername, suggestUsernameAlternatives } from "../lib/usernameRules.js";
 
 /**
@@ -1443,7 +1443,7 @@ router.post("/me/deactivate", async (req, res) => {
 
   const { data, error } = await sc.rpc('set_account_self_deactivation', { p_user: user.id });
   if (error || !data || typeof data !== 'object') { sendError(res, 'upstream_error', 'Deactivation could not be confirmed.'); return; }
-  if (data.ok !== true) { sendError(res, 'conflict', recoveryRefusalMessage(String(data.error))); return; }
+  if (data.ok !== true) { sendError(res, 'conflict', recoveryRefusalMessage(String(data.error))); return; } await endLiveShares(sc, { userId: user.id }, "account_deactivated");
   res.status(200).json({ deactivated: true, reactivateUntil: data.reactivateUntil });
 });
 
@@ -1463,7 +1463,7 @@ router.post("/me/delete-request", async (req, res) => {
 
   const { data, error } = await sc.rpc('request_recoverable_account_deletion', { p_user: user.id });
   if (error || !data || typeof data !== 'object') { sendError(res, 'upstream_error', 'Account deletion is unavailable. Nothing has been confirmed.'); return; }
-  if (data.ok !== true) { sendError(res, 'conflict', recoveryRefusalMessage(String(data.error))); return; }
+  if (data.ok !== true) { sendError(res, 'conflict', recoveryRefusalMessage(String(data.error))); return; } await endLiveShares(sc, { userId: user.id }, "account_deletion_requested");
   res.status(200).json({ deletionScheduled: true, scheduledAt: null, recoveryGeneration: data.generation, selfRecoverableUntil: data.selfRecoverableUntil });
 });
 

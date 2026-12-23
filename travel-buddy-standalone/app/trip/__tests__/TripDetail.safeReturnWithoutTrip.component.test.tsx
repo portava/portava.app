@@ -219,6 +219,9 @@ const PATH = '/api/me/safe-return/sessions';
 const originalFetch = global.fetch, originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
 let timer: Timer | null;
 let refuse: boolean;
+/** What the server says about the viewer's own location share on this trip; null: it is not asked about here. */
+let crew: 'member' | 'not a member' | null = null, sharing = false;
+const share = () => ({ sessionId: 'share', userId: 'u1', visibilityLevel: 'nearby', startedAt: '', allowedMemberIds: ['host'], expiresAt: new Date(Date.now() + 1_800_000).toISOString() });
 const requests: string[] = [];
 const session = ({ status, tripId = 'trip-abc' }: Timer) => ({
   id: 'timer', status, escalationLevel: 1, timerStartAt: '2026-12-19T08:00:00Z',
@@ -253,11 +256,13 @@ describe('Trip Detail — Safe Return without the trip', () => {
     mockToken = observedOwnerAccessToken('u1', 'session-u1');
     setDiscoveryViewerFromSession('u1'); seedObservedOwnerSession('u1', 'session-u1');
     process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
-    requests.length = 0; mockCheckStamps.mockReset(); mockPreview.mockReset(); refuse = false;
+    requests.length = 0; mockCheckStamps.mockReset(); mockPreview.mockReset(); refuse = false; crew = null; sharing = false;
     timer = { status: 'missed' };
     global.fetch = jest.fn(async (url: unknown, init: RequestInit = {}) => {
       const path = new URL(String(url), 'https://api.test').pathname;
       const answer = (body: unknown, status = 200) => ({ status, ok: status < 300, json: async () => body });
+      if (path === '/api/trips/trip-abc/crew/live-shares' && crew) return crew === 'member' ? answer({ liveShares: sharing ? [share()] : [] }) : answer({ error: 'not_member', ownShare: sharing ? share() : null }, 403);
+      if (path === '/api/trips/trip-abc/crew/live-share/stop' && crew) { sharing = false; requests.push('stop sharing'); return answer({ ok: true }); }
       if (!path.startsWith(PATH)) return answer({ error: 'not_played' }, 404);
       requests.push(`${init.method ?? 'GET'} ${path.slice(PATH.length)}`);
       if (path === `${PATH}/active`) return answer({ session: timer && session(timer) });
@@ -323,6 +328,27 @@ describe('Trip Detail — Safe Return without the trip', () => {
     expect(screen.queryByText(PROMPT)).toBeNull();
     expect(screen.queryByText(CARD)).toBeNull();
     expect(requests).toEqual(['GET /active']);
+  });
+
+  it.each(PAGES.filter(([name]) => !name.startsWith('loading') && !name.startsWith('a preview')))('%s: a location share that still runs is shown and can be stopped', async (_name, show) => {
+    timer = null;
+    for (const who of ['not a member', 'member'] as const) {
+      crew = who; sharing = true;
+      await show();
+      expect(await screen.findByText(who === 'member' ? 'Temporary location sharing' : /You are not a member of this trip, but your location share is still running/)).toBeTruthy();
+      expect(screen.queryByText('Share location temporarily')).toBeNull();
+      expect(screen.queryByLabelText('Ghost Mode')).toBeNull();
+      await press('Stop sharing');
+      expect(requests.filter((r) => r === 'stop sharing')).toHaveLength(1);
+      expect(sharing).toBe(false);
+      expect(screen.queryByText('Stop sharing')).toBeNull();
+      await cleanup(); requests.length = 0;
+      disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); setDiscoveryViewerFromSession('u1'); seedObservedOwnerSession('u1', 'session-u1');
+      await show(); // nothing runs any more
+      expect(screen.queryByText(/location shar/i)).toBeNull();
+      expect(screen.queryByText('Stop sharing')).toBeNull();
+      await cleanup(); requests.length = 0;
+    }
   });
 
   it('an answer that did not arrive leaves the question and the card', async () => {

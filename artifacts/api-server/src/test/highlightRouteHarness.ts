@@ -127,7 +127,7 @@ export function makeClient(
       },
       update(p: any) { mode = "update"; pendingPatch = p; return proxy; },
       delete() { mode = "delete"; return proxy; },
-      eq(col: string, v: any) { preds.push((r) => String(r?.[col]) === String(v)); return proxy; },
+      eq(col: string, v: any) { preds.push((r) => (Array.isArray(r?.[col]) ? `{${r[col].join(",")}}` : String(r?.[col])) === String(v)); return proxy; }, // a list is compared as PostgREST writes it
       neq(col: string, v: any) { preds.push((r) => String(r?.[col]) !== String(v)); return proxy; },
       in(col: string, vs: any[]) {
         const set = (vs ?? []).map(String);

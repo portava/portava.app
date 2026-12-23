@@ -22,6 +22,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
+import { gate } from "./helpers/crewStore.js";
 import tripsRouter from "../routes/trips.js";
 
 // ── ID constants ──────────────────────────────────────────────────────────────
@@ -110,7 +111,7 @@ function makeFakeClient(state: State) {
       insert(row: any)            { _op = "insert"; _insertRow = Array.isArray(row) ? row[0] : row; return b; },
       update(patch: any)          { _op = "update"; _updatePayload = patch; return b; },
       delete()                    { _op = "delete"; return b; },
-      eq(col: string, val: any)   { filters.push((r: any) => r[col] === val); return b; },
+      eq(col: string, val: any)   { filters.push((r: any) => (Array.isArray(r[col]) ? `{${r[col].join(",")}}` : r[col]) === val); return b; }, // a list is compared as PostgREST writes it
       in(col: string, vals: any[]) { filters.push((r: any) => vals.includes(r[col])); return b; },
       gt(col: string, val: any)   { filters.push((r: any) => r[col] > val); return b; },
       lt(col: string, val: any)   { filters.push((r: any) => r[col] < val); return b; },
@@ -120,6 +121,12 @@ function makeFakeClient(state: State) {
         } else {
           filters.push((r: any) => r[col] === val);
         }
+        return b;
+      },
+      /** The two forms the end of a share uses: `col.eq.value` and `col.is.null`. */
+      or(text: string) {
+        const parts = text.split(",").map((part) => part.split("."));
+        filters.push((r: any) => parts.some(([col, op, val]) => (op === "is" ? r[col!] == null : r[col!] === val)));
         return b;
       },
       maybeSingle() { _singleMode = true; return resolveOne(); },
@@ -358,9 +365,28 @@ describe("DELETE /api/trips/:tripId/members/:userId — side effects", () => {
   it("7. the removed member's own live share is stopped before the answer; nobody else's, and none on another trip", async () => {
     const s = baseState();
     s.trip_crew_location_sessions.push(share("bobs", TRIP_ID, BOB_ID), share("bobs-elsewhere", "another-trip", BOB_ID));
-    const { port, close } = await startServer(s);
+    // The write that ends the share is held back: the answer has to wait for it.
+    const real = makeFakeClient(s), held = gate(), reached = gate();
+    const app = makeApp(s);
+    _setTestClient({ ...real, from: (table: string) => {
+      const b = real.from(table), update = b.update;
+      if (table === "trip_crew_location_sessions") b.update = (patch: any) => {
+        update(patch);
+        const run = b.then;
+        if (patch.status === "stopped") b.then = (yes: any, no: any) => { reached.open(); return held.opened.then(() => new Promise((ok, bad) => run(ok, bad))).then(yes, no); };
+        return b;
+      };
+      return b;
+    } }, true);
+    const { port, close } = await listen(app, s);
 
-    const r = await del(port, `/api/trips/${TRIP_ID}/members/${BOB_ID}`, "alice-tok");
+    let answered = false;
+    const asked = del(port, `/api/trips/${TRIP_ID}/members/${BOB_ID}`, "alice-tok").then((answer) => { answered = true; return answer; });
+    await reached.opened;
+    await new Promise((later) => setTimeout(later, 150));
+    assert.equal(answered, false, "the removal is not answered while the share still runs");
+    held.open();
+    const r = await asked;
     assert.equal(r.status, 200);
     assert.deepEqual(s.trip_crew_location_sessions.map((one) => [one.id, one.status]),
       [[SESSION_ID, "active"], ["bobs", "stopped"], ["bobs-elsewhere", "active"]]);
@@ -378,7 +404,7 @@ describe("DELETE /api/trips/:tripId/members/:userId — side effects", () => {
         const b = real.from(table);
         if (table === "trip_crew_location_sessions") b.update = () => {
           if (how === "throws") throw new Error("no connection");
-          const failed: any = { eq: () => failed, then: (ok: any) => Promise.resolve({ data: null, error: { message: "no connection" } }).then(ok) };
+          const failed: any = { eq: () => failed, or: () => failed, select: () => failed, then: (ok: any) => Promise.resolve({ data: null, error: { message: "no connection" } }).then(ok) };
           return failed;
         };
         return b;

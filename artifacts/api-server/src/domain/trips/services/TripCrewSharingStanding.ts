@@ -1,0 +1,161 @@
+/**
+ * Who may still share in a trip's crew, and the one way to end what runs when they may not.
+ *
+ * A share and the crew area belong to a trip that nobody has ended, to a person who is on it, and to an account in good
+ * standing. Whatever ends one of the three ends the shares too (endLiveShares), and the readers ask again, because an
+ * ending can fail. Every read binds its error: what cannot be read allows nothing.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchBlockedSet } from "../../../lib/blocks.js";
+import { logger as rootLogger } from "../../../lib/logger.js"; import { todayInTimezone } from "../invariants/tripStatus.js";
+import { presenceFusion } from "../../../presence/fusion/store.js";
+import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js";
+
+const logger = rootLogger.child({ service: "TripCrewSharingStanding" });
+
+/** The rows that may show somebody now, or may still be switched on: see startLiveShare. */
+export const RUNNING_OR_STARTING = "status.eq.active,stopped_at.is.null";
+
+/**
+ * Stored as cancelled, archived or completed, or gone. The last DAY of the trip says nothing here: somebody walks home
+ * after midnight or flies home a day late, and a share runs to the end that they were told.
+ */
+export function crewSharingIsOver(trip: { status?: string | null } | null): boolean {
+  return !trip || ["cancelled", "archived", "completed"].includes(trip.status ?? "");
+}
+
+const DAY_MS = 86_400_000;
+/**
+ * The area that a member lets the crew see without a share, and an arrival, are for the days of the trip: true once two
+ * full days have passed after its last day, in the trip's zone, or in UTC when none is stored. Without an end date it never
+ * is. It says nothing about a live share or a shared Safe Return (crewSharingIsOver).
+ */
+export function passiveAreaIsOver(trip: { end_date?: string | null; timezone?: string | null } | null, nowMs: number): boolean {
+  if (!trip?.end_date) return false;
+  const lastDay = Date.parse(`${trip.end_date.slice(0, 10)}T00:00:00Z`);
+  // A date that cannot be read shows nothing. The days are compared as days of the calendar, so that no change of the clock counts.
+  return !Number.isFinite(lastDay) || todayInTimezone(trip.timezone, new Date(nowMs)) > new Date(lastDay + 2 * DAY_MS).toISOString().slice(0, 10);
+}
+
+const ACCEPTED_ROLES = ["owner", "co_host", "member"];
+/** On the trip, and not only invited: the rule of getMemberRole in routes/tripCrewLocation.ts. */
+export const isAcceptedSeat = (row: any): boolean => ACCEPTED_ROLES.includes(row?.role) && (row.status ?? "accepted") === "accepted";
+
+/** Whether this person is an accepted member of the trip; null when that could not be read. */
+export async function isOnTrip(db: SupabaseClient, tripId: string, userId: string): Promise<boolean | null> {
+  const [trip, seat] = await Promise.all([
+    db.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
+    db.from("trip_members").select("role, status").eq("trip_id", tripId).eq("user_id", userId).maybeSingle(),
+  ]);
+  if (trip.error || seat.error) return null;
+  return (trip.data as any)?.owner_id === userId || isAcceptedSeat(seat.data);
+}
+
+export type SharingRefusal = { code: "conflict" | "not_member" | "forbidden" | "degraded_unavailable"; error: string };
+
+/** Those of `recipients` whom this person may share with in this crew now, or why they may not share at all. */
+export async function whoMayReceive(db: SupabaseClient, tripId: string, userId: string, recipients: string[]): Promise<string[] | SharingRefusal> {
+  const [trip, seats, standing] = await Promise.all([
+    db.from("trips").select("owner_id, status").eq("id", tripId).maybeSingle(),
+    db.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", [userId, ...recipients]),
+    withAccountStanding(db, [userId], []),
+  ]);
+  if (trip.error || seats.error || standing.kind === "degraded") {
+    logger.warn({ err: trip.error ?? seats.error, tripId }, "live share: whether this person may share could not be read");
+    return { code: "degraded_unavailable", error: "We could not check whether you can share here, so nothing was started. Please try again." };
+  }
+  if (crewSharingIsOver(trip.data as any)) return { code: "conflict", error: "This trip is over, so your location was not shared." };
+  const seated = seatedOn(trip.data, seats.data);
+  if (!seated.has(userId)) return { code: "not_member", error: "You are no longer on this trip, so your location was not shared." };
+  if (!standing.value.allowed.includes(userId)) return { code: "forbidden", error: "Your account cannot share a location now." };
+  const left = recipients.filter((id) => seated.has(id));
+  return left.length > 0 ? left : { code: "conflict", error: "Nobody you chose is on this trip any more, so your location was not shared." };
+}
+
+/** The owner and everybody with an accepted seat. */
+const seatedOn = (trip: any, seats: any): Set<string> => new Set([trip.owner_id, ...((seats as any[]) ?? []).filter(isAcceptedSeat).map((row) => row.user_id)]);
+
+/** Of `sharers`, those who may share on this trip now; null when that could not be read. */
+async function inStanding(db: SupabaseClient, tripId: string, sharers: string[]): Promise<Set<string> | null> {
+  const [trip, seats, standing] = await Promise.all([
+    db.from("trips").select("owner_id, status").eq("id", tripId).maybeSingle(),
+    db.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", sharers),
+    withAccountStanding(db, sharers, []),
+  ]);
+  if (trip.error || seats.error || standing.kind === "degraded") {
+    logger.warn({ err: trip.error ?? seats.error, tripId }, "live shares: who may still share could not be read");
+    return null;
+  }
+  if (crewSharingIsOver(trip.data as any)) return new Set();
+  const seated = seatedOn(trip.data, seats.data);
+  return new Set(standing.value.allowed.filter((id) => seated.has(id)));
+}
+
+/** Of `sharers`, those whose share this viewer may know of: in standing, and without a block either way; null when that could not be read. */
+export async function sharersInView(db: SupabaseClient, tripId: string, viewerId: string, sharers: string[]): Promise<Set<string> | null> {
+  if (sharers.length === 0) return new Set();
+  const [standing, blocked] = await Promise.all([inStanding(db, tripId, sharers), fetchBlockedSet(db, viewerId)]);
+  return standing === null || blocked === null ? null : new Set([...standing].filter((id) => !blocked.has(id)));
+}
+
+/**
+ * End every crew share of one account or of one trip, with the starts that are on their way.
+ * It never throws and never holds up what ended them: a failure is logged, the readers withhold the share anyway, and the
+ * sweep (endStrandedShares) tries again.
+ */
+export async function endLiveShares(db: SupabaseClient, of: { userId: string } | { tripId: string }, reason: string): Promise<boolean> {
+  try {
+    if ("userId" in of) presenceFusion.revokeSubject(of.userId, "trip_crew");
+    else presenceFusion.revokeScope({ kind: "trip_crew", id: of.tripId });
+    const { data, error } = await db.from("trip_crew_location_sessions")
+      .update({ status: "stopped", stopped_at: new Date().toISOString() })
+      .eq("userId" in of ? "user_id" : "trip_id", "userId" in of ? of.userId : of.tripId)
+      .or(RUNNING_OR_STARTING).select("id, trip_id, user_id");
+    if (error) { logger.error({ err: error, ...of, reason }, "live shares could not be ended"); return false; }
+    await noteEnded(db, (data as any[]) ?? [], reason);
+    return true;
+  } catch (err) {
+    logger.error({ err, ...of, reason }, "ending live shares threw");
+    return false;
+  }
+}
+
+/** For the routes that edit a trip: `status` is what the edit stored, if it stored one. */
+export async function endSharesIfOver(db: SupabaseClient, tripId: string, status: unknown): Promise<void> {
+  if (status === "completed" || status === "cancelled" || status === "archived") await endLiveShares(db, { tripId }, `trip_${status}`);
+}
+
+/**
+ * The second try for every ending that failed: ends the active shares of people who may not share there any more. What
+ * cannot be read is left for the next sweep. Returns how many it ended; it never throws.
+ */
+export async function endStrandedShares(db: SupabaseClient, nowMs: number = Date.now()): Promise<number> {
+  let ended = 0;
+  try {
+    const { data, error } = await db.from("trip_crew_location_sessions").select("id, trip_id, user_id").eq("status", "active");
+    if (error) { logger.error({ err: error }, "stranded live shares could not be looked for"); return 0; }
+    const byTrip = new Map<string, any[]>();
+    for (const row of (data as any[]) ?? []) byTrip.set(row.trip_id, [...(byTrip.get(row.trip_id) ?? []), row]);
+    for (const [tripId, rows] of byTrip) {
+      const may = await inStanding(db, tripId, [...new Set(rows.map((row) => row.user_id))]);
+      const stranded = may === null ? [] : rows.filter((row) => !may.has(row.user_id));
+      if (stranded.length === 0) continue;
+      const stop = await db.from("trip_crew_location_sessions").update({ status: "stopped", stopped_at: new Date(nowMs).toISOString() })
+        .in("id", stranded.map((row) => row.id)).eq("status", "active").select("id, trip_id, user_id");
+      if (stop.error) { logger.error({ err: stop.error, tripId }, "stranded live shares could not be ended"); continue; }
+      for (const row of stranded) presenceFusion.revokeSubjectInScope(row.user_id, { kind: "trip_crew", id: tripId });
+      await noteEnded(db, (stop.data as any[]) ?? [], "not_in_standing");
+      ended += stop.data?.length ?? 0;
+    }
+  } catch (err) {
+    logger.error({ err }, "ending stranded live shares threw");
+  }
+  return ended;
+}
+
+async function noteEnded(db: SupabaseClient, rows: any[], reason: string): Promise<void> {
+  if (rows.length === 0) return;
+  const { error } = await db.from("trip_crew_location_events").insert(rows.map((row) => (
+    { trip_id: row.trip_id, user_id: row.user_id, event_type: "live_share_stopped", metadata: { sessionId: row.id, reason } })));
+  if (error) logger.warn({ err: error, reason }, "live share events could not be written (non-fatal)");
+}

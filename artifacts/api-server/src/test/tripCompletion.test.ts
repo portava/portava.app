@@ -297,7 +297,7 @@ describe("PATCH /api/trips/:tripId → stamp award integration", async () => {
       const res = await fetch(`${base()}/trips/${TRIP_ID}`, {
         method:  "PATCH",
         headers: authHeaders(),
-        body:    JSON.stringify({}),
+        body:    JSON.stringify({ status: "completed" }),
       });
       // Verify the HTTP call succeeded before proceeding
       assert.equal(res.status, 200, `PATCH failed: ${JSON.stringify(await res.json())}`);
@@ -365,14 +365,14 @@ describe("PATCH /api/trips/:tripId → stamp award integration", async () => {
 
       // First PATCH
       await fetch(`${base()}/trips/${TRIP_ID}`, {
-        method: "PATCH", headers: authHeaders(), body: JSON.stringify({}),
+        method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "completed" }),
       });
       await new Promise((r) => setTimeout(r, SETTLE_MS));
       stampsAfterFirst = db.user_stamps.length;
 
       // Second PATCH
       await fetch(`${base()}/trips/${TRIP_ID}`, {
-        method: "PATCH", headers: authHeaders(), body: JSON.stringify({}),
+        method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "completed" }),
       });
       await new Promise((r) => setTimeout(r, SETTLE_MS));
     });
@@ -414,14 +414,14 @@ describe("PATCH /api/trips/:tripId → stamp award integration", async () => {
       _setTestClient(makeFakeClient(db) as any, true);
 
       await fetch(`${base()}/trips/${TRIP_ID}`, {
-        method: "PATCH", headers: authHeaders(), body: JSON.stringify({}),
+        method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "completed" }),
       });
       await new Promise((r) => setTimeout(r, SETTLE_MS));
     });
 
     it("PATCH still returns 200", async () => {
       const res = await fetch(`${base()}/trips/${TRIP_ID}`, {
-        method: "PATCH", headers: authHeaders(), body: JSON.stringify({}),
+        method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "completed" }),
       });
       assert.equal(res.status, 200);
     });
@@ -458,7 +458,7 @@ describe("PATCH /api/trips/:tripId → stamp award integration", async () => {
 
     it("returns 403 when caller is not the trip owner", async () => {
       const res = await fetch(`${base()}/trips/${TRIP_ID}`, {
-        method: "PATCH", headers: authHeaders(), body: JSON.stringify({}),
+        method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "completed" }),
       });
       assert.equal(res.status, 403, `Expected 403, got ${res.status}`);
     });

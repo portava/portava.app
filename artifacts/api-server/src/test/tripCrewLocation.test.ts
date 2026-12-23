@@ -82,13 +82,16 @@ function makeFakeClient(state: FakeState = {}) {
   const inserted: Record<string, any[]> = {};
   const updated: Record<string, any[]> = {};
 
-  function getRows(table: string): any[] {
+  /** What was written is there for the next read. */
+  const store: Record<string, any[]> = {};
+  function getRows(table: string): any[] { return (store[table] ??= [...given(table)]); }
+  function given(table: string): any[] {
     if (table === "feature_flags") {
       return Object.entries(state.featureFlags ?? {}).map(([flag, enabled]) => ({ flag, enabled }));
     }
     if (table === "trips") return state.trips ?? [];
     if (table === "trip_members") return state.tripMembers ?? [];
-    if (table === "profiles") return state.profiles ?? [];
+    if (table === "profiles") return state.profiles ?? [USER_ID, OTHER_USER, MEMBER_ID].map((id) => ({ id }));
     if (table === "trip_crew_location_preferences") return state.crewPrefs ?? [];
     if (table === "user_location_state") return state.locationState ?? [];
     if (table === "location_preferences") return state.locationPreferences ?? [];
@@ -103,6 +106,7 @@ function makeFakeClient(state: FakeState = {}) {
     let rows = getRows(table);
     let pendingInsert: any = null;
     let pendingUpdate: any = null;
+    let held: any = null;
     const filters: Array<(r: any) => boolean> = [];
     let _limit: number | null = null;
     let _single = false;
@@ -122,9 +126,13 @@ function makeFakeClient(state: FakeState = {}) {
         if (!updated[table]) updated[table] = [];
         return b;
       },
-      upsert(row: any) { pendingInsert = row; return b; },
+      upsert(row: any, opts?: { ignoreDuplicates?: boolean }) {
+        pendingInsert = row; held = rows.find((r) => r.trip_id === row.trip_id && r.user_id === row.user_id);
+        if (held && !opts?.ignoreDuplicates) Object.assign(held, row);
+        return b;
+      },
       delete() { return b; },
-      eq(col: string, val: any) { filters.push((r) => r[col] === val); return b; },
+      eq(col: string, val: any) { filters.push((r) => (Array.isArray(r[col]) ? `{${r[col].join(",")}}` : r[col]) === val); return b; }, // a list is compared as PostgREST writes it
       neq(col: string, val: any) { filters.push((r) => r[col] !== val); return b; },
       in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return b; },
       is(col: string, val: any) {
@@ -143,6 +151,7 @@ function makeFakeClient(state: FakeState = {}) {
           const [col, op, ...rest] = parts;
           const val = rest.join(".");
           if (op === "eq") return String(r[col]) === val;
+          if (op === "is" && val === "null") return r[col] == null;
           return false;
         }));
         return b;
@@ -159,6 +168,7 @@ function makeFakeClient(state: FakeState = {}) {
         const row = Array.isArray(pendingInsert)
           ? { id: `gen-${Math.random()}`, ...pendingInsert[0] }
           : { id: `gen-${Math.random()}`, ...pendingInsert };
+        if (!held) rows.push(row);
         return { data: row, error: null };
       }
       if (pendingUpdate) {
@@ -178,13 +188,15 @@ function makeFakeClient(state: FakeState = {}) {
         const row = Array.isArray(pendingInsert)
           ? { id: `gen-${Math.random()}`, ...pendingInsert[0] }
           : { id: `gen-${Math.random()}`, ...pendingInsert };
+        if (!held) rows.push(row);
         return { data: [row], error: null };
       }
       if (pendingUpdate) {
         const matched = rows.filter((r) => filters.every((f) => f(r)));
         if (!updated[table]) updated[table] = [];
-        updated[table].push(...matched.map((r: any) => ({ ...r, ...pendingUpdate })));
-        return { data: matched.map((r: any) => ({ ...r, ...pendingUpdate })), error: null };
+        for (const r of matched) Object.assign(r, pendingUpdate);
+        updated[table].push(...matched.map((r: any) => ({ ...r })));
+        return { data: matched.map((r: any) => ({ ...r })), error: null };
       }
       const matched = rows.filter((r) => filters.every((f) => f(r)));
       return { data: _limit ? matched.slice(0, _limit) : matched, error: null };
@@ -1074,7 +1086,7 @@ describe("Trip Crew Location — a change the app has given up on", () => {
       const late = await req(method, `/api/trips/${TRIP_ID}/crew/${path}`, body);
       assert.ok(late.status >= 500, `${path}: ${late.status}`);
       assert.deepEqual(writes, [], path);
-      const inTime = stage(path === "live-share/start" ? 8_000 : 16_000, t); // the start reads the trip twice
+      const inTime = stage(path === "live-share/start" ? 6_000 : 16_000, t); // the start reads the trip three times
       const ok = await req(method, `/api/trips/${TRIP_ID}/crew/${path}`, body);
       assert.ok(ok.status < 300 && inTime.length > 0, `${path}: longer than the app waits, ${ok.status}`);
     }

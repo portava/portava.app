@@ -985,17 +985,17 @@ describe('a start whose answer never comes', () => {
   }
   const closeSheet = () => act(async () => { await fireEvent.press(screen.getByLabelText('Close live sharing settings')); });
 
-  it('and one that is refused while an earlier one is open: that refusal sends no other Stop', async () => {
+  it('is the only one: while it is open no other start is sent, and one Stop is enough', async () => {
     mates = [mate]; sharing.delete('me');
     await open();
     const answers = held();
     await startOnce();
     await act(async () => { answers[0]!(503, { error: 'degraded_unavailable' }); }); // it may still arrive
     await act(async () => { await fireEvent.press(screen.getByLabelText('Start sharing')); });
-    expect(answers).toHaveLength(2);
+    expect(answers).toHaveLength(1);
+    expect(screen.getByText(/Your earlier request to share may still arrive, so this one was not sent/)).toBeTruthy();
     await closeSheet();
     await press('Stop sharing');
-    await act(async () => { answers[1]!(403, { error: 'trust_restriction' }); });
     await pass(0);
     expect(stops).toEqual(['me']);
     expect(screen.getByText(startStopped)).toBeTruthy(); // the earlier one

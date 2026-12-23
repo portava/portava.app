@@ -9,8 +9,10 @@
  *
  * At every moment: if the server has this person more visible than the screen says, the screen carries a warning. Only
  * what the other phone has changed may be missing, for less than two polls (`UNSEEN_MS`), whether the reads work or not,
- * and not at all if it was changed while this section was hidden.
- * In the end, with a working connection and once nothing can arrive any more: the screen says what the server has.
+ * and not at all if it was changed while this section was hidden. And while a read of the shares is on its way, the warning
+ * about a share that is not shown may be missing (Stop is there), because the answer decides in a few seconds.
+ * In the end, with a working connection and once nothing can arrive any more: the screen says what the server has, and
+ * Stop ends the share that runs (one is started if there is none).
  */
 import React from 'react';
 import { AppState } from 'react-native';
@@ -142,18 +144,20 @@ async function order(seed: number, second = false) {
   /** What stands on the screen. */
   function look() {
     const texts: string[] = [];
-    let ghost: boolean | null = null, visibility: string | null = null;
+    let ghost: boolean | null = null, visibility: string | null = null, stop = false, stopping = false; // a Stop that can be pressed, or one on its way
+    const textIn = (node: any): string => (typeof node === 'string' ? node : (node?.children ?? []).map(textIn).join(''));
     const walk = (node: any, chosen: boolean): void => {
       if (typeof node === 'string') { texts.push(node); if (chosen) visibility = LEVELS.find(l => LABEL[l] === node) ?? visibility; return; }
       if (!node || /Modal/.test(node.type)) return; // the sheet has choices with the same names
+      if (node.props?.accessibilityRole === 'button' && /^Stop sharing$|^Stopping…$/.test(textIn(node))) { if (textIn(node) === 'Stopping…') stopping = true; else if (!node.props.accessibilityState?.disabled) stop = true; }
       if (node.props?.accessibilityLabel === 'Ghost Mode') ghost = node.props.value;
       for (const child of node.children ?? []) walk(child, chosen || node.props?.accessibilityState?.selected === true);
     };
     const tree = screen.toJSON();
     for (const node of Array.isArray(tree) ? tree : [tree]) walk(node, false);
     const says = (what: RegExp) => texts.some(text => what.test(text));
-    return { ghost: ghost as boolean | null, visibility: visibility as string | null, share: says(/^Temporary location sharing$/), stop: says(/^Stop sharing$|^Stopping…$/), offer: says(/^Share location temporarily$/),
-      settingsWarning: says(/may (already )?be visible/), shareWarning: says(/may still be on|you may be visible\. While|may be visible to the people/), texts };
+    return { ghost: ghost as boolean | null, visibility: visibility as string | null, share: says(/^Temporary location sharing$/), stop, stopping, offer: says(/^Share location temporarily$/),
+      settingsWarning: says(/^Saving\. You may already be visible\.$|^It may still arrive, so you may be visible\.$|^You may be visible\.$|^Could not check your location settings again\./), shareWarning: says(/may still be on|you may be visible\. While|may be visible to the people|change who sees you/), texts };
   }
   const fail = (what: string): never => { throw new Error(`${what}\n${[...log, `screen: ${look().texts.filter(x => x.length > 12).join(' | ')}`].join('\n')}`); };
   function check() {
@@ -162,7 +166,7 @@ async function order(seed: number, second = false) {
     if (now.ghost === true && !server.ghost && !now.settingsWarning && !unseen('ghost')) fail('Ghost Mode is shown as on; it is off, and nothing warns');
     if (now.visibility && LEVELS.indexOf(server.visibility) > LEVELS.indexOf(now.visibility) && !now.settingsWarning && !unseen('visibility')) fail(`"${now.visibility}" is shown; it is ${server.visibility}, and nothing warns`);
     if (server.share && !now.share && !unseen('share')) {
-      if (!now.stop || now.offer) fail('a share runs, and there is no Stop');
+      if (!(now.stop || now.stopping) || now.offer) fail('a share runs, and there is no Stop');
       if (!now.shareWarning && !pendingShareReads) fail('a share runs that is not shown, and nothing warns');
     }
   }
@@ -224,10 +228,16 @@ async function order(seed: number, second = false) {
   function same() {
     const now = look();
     if (now.ghost !== server.ghost || now.visibility !== server.visibility) fail(`in the end: ${server.ghost}, ${server.visibility}`);
-    if (now.share !== (server.share !== null) || now.stop !== now.share || now.offer === now.share) fail(`in the end the server has ${server.share ? 'a' : 'no'} share`);
+    if (now.share !== (server.share !== null) || now.stop !== now.share || now.stopping || now.offer === now.share) fail(`in the end the server has ${server.share ? 'a' : 'no'} share`);
     if (now.settingsWarning || now.shareWarning) fail('in the end a warning is left');
   }
   if (lastWord === 'stop' && server.share) fail('Stop was pressed while the start could still arrive, and the share runs');
+  if (!server.share) { await actions.start!(); await close(); await wait(2_500); }
+  if (!server.share || !look().share) fail('a start with a working connection did not share');
+  await press(screen.getByText('Stop sharing'));
+  await wait(2_500);
+  if (server.share) fail('Stop was pressed with a working connection, and the share still runs');
+  same();
   await view.unmount();
   jest.clearAllTimers(); jest.clearAllMocks(); // React Native's own mocks remember every call, millions of them here
   return { late, changedElsewhere };

@@ -63,6 +63,7 @@ function stopItself(tripId: string, record: SharingRecord, now = false): void {
 
 const START_OPEN = 'Your request to share is not confirmed yet. You may be visible to the people you chose.';
 const START_STOPPED = 'Your request to share may still arrive after your Stop, so you may be visible. While this screen is open, it is stopped as soon as it shows up.';
+const EARLIER_START = 'Your earlier request to share may still arrive, so this one was not sent. Close this and press Stop sharing, or try again later.';
 const SETTINGS_OLD = 'Could not check your location settings again. If you changed them on another phone, you may be visible.';
 const NOTICES = {
   start: 'Your request to share was not confirmed. Nothing is being shared now.',
@@ -212,7 +213,7 @@ export function useCrewSharing(tripId: string) {
   /** From the moment it is sent a share may be running, and Stop is there. Answers with an error, or null. */
   async function start(options: Parameters<typeof startLiveShare>[1], durationMs: number): Promise<string | null> {
     const owner = captureMessagingOwnerRequest(), r = current.current?.record;
-    if (!owner || !r) return 'Check your account before sharing.';
+    if (!owner || !r) return 'Check your account before sharing.'; if (r.changes.some(c => c.kind === 'start' && !c.over)) return EARLIER_START; // it may still land, with other people
     setWarning(''); setSignInWarning('');
     const change: Change = sharing.sent(r, { kind: 'start', durationMs });
     sharing.tell(r);

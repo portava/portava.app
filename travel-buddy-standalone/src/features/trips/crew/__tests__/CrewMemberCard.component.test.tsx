@@ -85,3 +85,12 @@ describe('CrewMemberCard says what the server said about the position', () => {
     expect(screen.queryByTestId('crew-member-live-dot')).toBeNull();
   });
 });
+
+it.each([['arrived', 'Arrived'], ['safe_return_active', 'Safe Return on']] as const)('"Arrived only", %s: the card says that, and nothing about a position', async (statusLabel, says) => {
+  await render(<CrewMemberCard member={card({ statusLabel, areaLabel: null, updatedAt: null, freshnessClass: 'OFFLINE', observedAt: null, liveShareActive: false,
+    planCheckInStatus: statusLabel === 'arrived' ? 'arrived' : null, safeReturnActive: statusLabel !== 'arrived' })} />);
+  expect(screen.getByText(says)).toBeTruthy();
+  expect(screen.getByLabelText(`Mai, ${says}`)).toBeTruthy();
+  expect(screen.queryByTestId('crew-member-presence-line')).toBeNull();
+  expect(screen.queryByText(/Offline|ago|Last known/)).toBeNull();
+});

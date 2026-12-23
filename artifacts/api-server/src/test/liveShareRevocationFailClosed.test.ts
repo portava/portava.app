@@ -61,6 +61,7 @@ function makeDb(opts: {
         return Promise.resolve({ data: null, error: null });
       },
       eq: (col: string, v: any) => { if (col === "id") idFilter = v; return b; },
+      or: () => b, // the shares that run or are on their way: every session of these fixtures
       then: (resolve: any) => {
         if (table === "trip_crew_location_sessions" && mode === "select") {
           return Promise.resolve(
