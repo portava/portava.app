@@ -16,7 +16,7 @@ import { duplicateStanding } from "./duplicateDecisions.js";
 import type { BookingPaymentRecord, Read, RefundRecord, Write } from "./model.js";
 import { mayStillBeTaken } from "./openAttempts.js";
 import { lostMinor } from "./lossShare.js";
-import { attemptOf, CLOCKS_MS, ended, fullRefundGivenUp, lastAttempts, paidOutsideMinor, refundHold, refundPosition } from "./refundAttempts.js";
+import { attemptOf, CLOCKS_MS, ended, fullRefundGivenUp, givenUp, lastAttempts, paidOutsideMinor, refundHold, refundPosition } from "./refundAttempts.js";
 
 /** An adjustment as it is kept: the amounts by component, the change they come from, and the refund that carries them out. */
 export interface AdjustmentRecord extends AdjustmentPart {
@@ -164,7 +164,7 @@ const askedBefore = (r: RefundRecord, decidedAt: string, own: readonly RefundRec
 function otherRefundSince(decidedAt: string, c: BookingPaymentRecord, own: readonly RefundRecord[]): boolean {
   const last = lastAttempts(own);
   if (last.some((r) => !byPrice(r) && !askedBefore(r, decidedAt, own))) return true;
-  return c.amountRefundedMinor > last.reduce((n, r) => n + (r.notRepeatedBy ? r.givenUpByHandMinor ?? 0 : r.amountMinor ?? c.amountCapturedMinor), 0);
+  return c.amountRefundedMinor > last.reduce((n, r) => n + (givenUp(r) ? r.givenUpByHandMinor ?? 0 : r.amountMinor ?? c.amountCapturedMinor), 0);
 }
 
 /**
@@ -215,7 +215,7 @@ function partStanding(part: Part, view: ChangeView, before: readonly Part[] = []
   const c = view.charges.find((x) => x.id === part.paymentId)!, own = refundsOf(view, c.id), last = lastAttempts(own);
   if (allGone(c, view)) return "done";
   const mine = ownRefund(part, c, last);
-  if (mine?.notRepeatedBy) return Math.min(mine.givenUpByHandMinor ?? 0, refundPosition(c, own).againMinor) > 0 ? "owed" : "done";
+  if (mine && givenUp(mine)) return Math.min(mine.givenUpByHandMinor ?? 0, refundPosition(c, own).againMinor) > 0 ? "owed" : "done";
   if (mine) return mine.state === "succeeded" ? "done" : "owed";
   if (last.some((r) => standsNow(r) && requestOf(r).endsWith(":full"))) return "goes_with_all";
 
@@ -333,7 +333,7 @@ export function changesHold(p: Pick<BookingPaymentRecord, "id">, view: ChangeVie
   // What was paid outside the provider counts once Finance has confirmed the transfer.
   const own = refundsOf(view, c.id), last = lastAttempts(own), short = cuts.reduce((n, x) => n + x.refundMinor, 0) - c.amountRefundedMinor - lostOn(c, view) - confirmedMinor(view.transfers, { paymentId: c.id });
   // Money returned by hand made up for what it had covered when Finance closed that refund, and does for what nobody has explained since.
-  const closed = cuts.reduce((n, x) => { const mine = ownRefund(x, c, last); return n + (mine?.notRepeatedBy && lastWord(x, view) !== true ? Math.max(0, x.refundMinor - (mine.givenUpByHandMinor ?? 0) - confirmedMinor(view.transfers, { refundId: mine.id })) : 0); }, 0);
+  const closed = cuts.reduce((n, x) => { const mine = ownRefund(x, c, last); return n + (mine && givenUp(mine) && lastWord(x, view) !== true ? Math.max(0, x.refundMinor - (mine.givenUpByHandMinor ?? 0) - confirmedMinor(view.transfers, { refundId: mine.id })) : 0); }, 0);
   // Nobody says which money Finance meant, so a change that it named may have had all that was returned by hand.
   const named = view.recorded.reduce((n, a) => n + (a.paymentId === c.id && paidByOther(a, view) ? a.refundMinor : 0), 0);
   // And what Finance named has to be gone still, also where the change had a refund of its own.

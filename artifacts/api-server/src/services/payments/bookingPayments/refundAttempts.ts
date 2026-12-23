@@ -27,6 +27,9 @@ export function lastAttempts(refunds: readonly RefundRecord[]): RefundRecord[] {
 
 export const ended = (r: Pick<RefundRecord, "state">): boolean => r.state === "failed" || r.state === "canceled";
 
+/** Finance closed this refund, and it stayed failed. One that the provider reports as made after all counts like any other that was made. */
+export const givenUp = (r: Pick<RefundRecord, "state" | "notRepeatedBy">): boolean => !!r.notRepeatedBy && ended(r);
+
 /** How far two clocks may be apart: of two servers, or of a server and the provider. rab_reconcile_refund (4392) allows the same. */
 export const CLOCKS_MS = 300_000;
 
@@ -79,7 +82,7 @@ type Counted = Pick<BookingPaymentRecord, "amountCapturedMinor" | "amountRefunde
 export function overtaken(p: Counted, refunds: readonly RefundRecord[], row: RefundRecord, askedMinor: number): boolean {
   const { request } = attemptOf(row.idempotencyKey), own = (r: RefundRecord) => attemptOf(r.idempotencyKey).request === request, madeAt = Date.parse(row.createdAt);
   const failedSince = refunds.filter((r) => !own(r) && ended(r) && failedAt(r) >= madeAt).reduce((sum, r) => sum + (r.amountMinor ?? p.amountCapturedMinor), 0);
-  return refunds.some((r) => own(r) && !!r.notRepeatedBy) || (failedSince > 0 && failedSince >= askedMinor);
+  return refunds.some((r) => own(r) && givenUp(r)) || (failedSince > 0 && failedSince >= askedMinor);
 }
 
 export interface RefundPosition {
@@ -107,7 +110,7 @@ export function refundPosition(p: Counted, refunds: readonly RefundRecord[]): Re
   for (const r of lastAttempts(refunds)) {
     const minor = r.amountMinor ?? p.amountCapturedMinor, going = r.state === "requested" || r.state === "pending";
     if (r.state === "succeeded") made += minor;
-    if (r.notRepeatedBy) { byHand += r.givenUpByHandMinor ?? 0; continue; }
+    if (givenUp(r)) { byHand += r.givenUpByHandMinor ?? 0; continue; }
     decided += minor;
     if (going) underWay += minor;
     if (ended(r) || (going && failedOnce.has(attemptOf(r.idempotencyKey).request))) failed += minor;
@@ -129,15 +132,21 @@ export function undecidedFailures(p: Counted, refunds: readonly RefundRecord[]):
   return lastAttempts(refunds).filter((r) => ended(r) && (!r.notRepeatedBy || Math.min(r.givenUpByHandMinor ?? 0, againMinor) > 0));
 }
 
-/** What the traveller was paid outside the provider for refunds that Finance gave up. No refund of this charge sends it again. */
-export const paidOutsideMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (r.paidOutsideMinor ?? 0), 0);
+/** What was entered as paid to the traveller outside the provider, in place of refunds that failed. */
+export const paidOutsideMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (ended(r) ? r.paidOutsideMinor ?? 0 : 0), 0);
+
+/**
+ * How much of a charge no refund sends because of such entries. An entry whose refund was made after all counts here as well:
+ * the traveller may have that money twice, until Finance has looked (rab_settle_made_refund). 4393's guard holds the same back.
+ */
+export const heldForOutsideMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (r.paidOutsideMinor ?? 0), 0);
 
 /** Finance gave a refund of everything up. Nobody asks for everything on this charge again; support can still decide an amount. */
 export const fullRefundGivenUp = (refunds: readonly RefundRecord[]): boolean => refunds.some((r) => !!r.notRepeatedBy && attemptOf(r.idempotencyKey).request.endsWith(":full"));
 
 /** What was decided to go back on this charge in all, and not given up. Portava's fee goes back with that much. */
 export const refundDecidedMinor = (p: Counted, refunds: readonly RefundRecord[]): number =>
-  Math.min(p.amountCapturedMinor, lastAttempts(refunds).reduce((sum, r) => sum + (r.notRepeatedBy ? 0 : r.amountMinor ?? p.amountCapturedMinor), 0));
+  Math.min(p.amountCapturedMinor, lastAttempts(refunds).reduce((sum, r) => sum + (givenUp(r) ? 0 : r.amountMinor ?? p.amountCapturedMinor), 0));
 
 /**
  * One failed, and the charge's total counts money that nothing here explains. Either the provider still counts the failed

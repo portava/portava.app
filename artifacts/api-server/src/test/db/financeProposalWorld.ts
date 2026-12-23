@@ -14,7 +14,7 @@ import { _setTestServiceClient } from "../../lib/supabase.ts";
 import { quoteBookingCharge } from "../../services/payments/bookingPayments/bookingQuote.ts";
 import { supabaseChangeRecords, supabaseConfirmedTransfers, supabaseDuplicateDecisions, supabaseObligations, withAgreedChanges } from "../../services/payments/bookingPayments/changeStore.ts";
 import { confirmBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
-import { confirmTransfer, reopenRefund, supabaseTransferFinance, takeBackTransfer } from "../../services/payments/bookingPayments/confirmedTransfers.ts";
+import { confirmTransfer, reopenRefund, settleMadeRefund, supabaseTransferFinance, takeBackTransfer } from "../../services/payments/bookingPayments/confirmedTransfers.ts";
 import type { PaymentSliceDeps, SliceOutcome } from "../../services/payments/bookingPayments/deps.ts";
 import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/ledgerAdapter.ts";
 import { creationOf } from "../../services/payments/bookingPayments/openAttempts.ts";
@@ -170,6 +170,9 @@ export async function financeProposalWorld(proposals: readonly string[]) {
   /** Nobody had paid the traveller outside the provider. By the decision that closed the refund last, unless another one is given. */
   const reopened = async (refundId: string, over: Json = {}): Promise<SliceOutcome> =>
     reopenRefund(transfers, { refundId, closedBy: await w.one<string>("SELECT not_repeated_by FROM public.rent_buddy_payment_refunds WHERE id=$1", [refundId]), operatorUserId: fin, reason: "Entered by mistake", ...over });
+  /** The provider made the refund after all, and Finance says how much of the entry arrived by transfer as well. By the decision that closed the refund last. */
+  const settledMade = async (refundId: string, twiceMinor: number, over: Json = {}): Promise<SliceOutcome> =>
+    settleMadeRefund(transfers, { refundId, twiceMinor, closedBy: await w.one<string>("SELECT not_repeated_by FROM public.rent_buddy_payment_refunds WHERE id=$1", [refundId]), operatorUserId: fin, reason: "Looked at the bank statement", ...over });
   /** Plan a month, and answer why each of these payments is left out, or null. */
   async function planning(back: number, payments: readonly string[], by = deps): Promise<(string | null)[]> {
     const r = await planMonthlyPayouts(by, { minimumByCurrency: { USD: 100 } }, month(back));
@@ -183,7 +186,7 @@ export async function financeProposalWorld(proposals: readonly string[]) {
   const payable = async (b: Earned) => Number(await w.one("SELECT coalesce(sum(e.amount_minor),0) FROM public.payment_ledger_entries e JOIN public.payment_accounts a ON a.id=e.account_id JOIN public.payment_parties p ON p.id=a.owner_id WHERE a.account_type='user_payable' AND p.profile_id=$1", [b.user]));
 
   return {
-    w, sim, bridge, deps, withChanges, fin, fin2, deliver, paid, another, completed, attempt, again, refund, refunded, disputed, transfer, transferBack, reopened, planning, payoutOf, send, payoutRow, payable, trouble,
+    w, sim, bridge, deps, withChanges, fin, fin2, deliver, paid, another, completed, attempt, again, refund, refunded, disputed, transfer, transferBack, reopened, settledMade, planning, payoutOf, send, payoutRow, payable, trouble,
     /** What leaves for Stripe from here on goes through this. Null: straight to the simulator. */
     through: (t: StripeTransport | null) => { transport = t ?? sim.transport; },
     /** After every test: each request to Stripe was well formed, and the database bridge knew every query. */

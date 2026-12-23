@@ -14,6 +14,9 @@
  *
  * A transfer can come back, or be confirmed wrongly. Taking the confirmation back is a record of its own, and whatever relied on
  * it is Finance's again.
+ *
+ * And the provider can report after all that the refund was made. Then that refund counts, the transfer does not, and the traveller
+ * may have the money twice. The report lists it (closed_refund_made) until Finance has looked: settleMadeRefund.
  */
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { readOk, type Read } from "./model.js";
@@ -44,9 +47,10 @@ export const confirmedMinor = (transfers: readonly ConfirmedTransfer[], of: { re
 
 export interface TransferFinance {
   isOperator(userId: string): Promise<Read<boolean>>;
-  confirm(d: { readonly operatorUserId: string; readonly refundId: string; readonly amountMinor: number; readonly currency: string; readonly reference: string; readonly paidOn: string; readonly reason: string }): Promise<Read<Record<string, unknown>>>;
+  confirm(d: { readonly operatorUserId: string; readonly refundId: string; readonly amountMinor: number; readonly currency: string; readonly reference: string; readonly paidOn: string; readonly reason: string; readonly afterDecisionId: string | null }): Promise<Read<Record<string, unknown>>>;
   takeBack(d: { readonly operatorUserId: string; readonly confirmationId: string; readonly reason: string }): Promise<Read<Record<string, unknown>>>;
   reopen(d: { readonly operatorUserId: string; readonly refundId: string; readonly closedBy: string; readonly reason: string }): Promise<Read<Record<string, unknown>>>;
+  settleMade(d: { readonly operatorUserId: string; readonly refundId: string; readonly closedBy: string; readonly twiceMinor: number; readonly reason: string }): Promise<Read<Record<string, unknown>>>;
 }
 
 const answerOf = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : { refused: "unreadable_answer" });
@@ -54,9 +58,10 @@ const answerOf = (v: unknown): Record<string, unknown> => (typeof v === "object"
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the service-role client, untyped as in supabaseStore.ts
 export const supabaseTransferFinance = (sc: any): TransferFinance => ({
   isOperator: (userId) => isFinanceOperator(sc, userId),
-  confirm: (d) => financeRead(sc.rpc("rab_confirm_transfer", { p_operator: d.operatorUserId, p_refund: d.refundId, p_amount: d.amountMinor, p_currency: d.currency, p_reference: d.reference, p_paid_on: d.paidOn, p_reason: d.reason }), answerOf),
+  confirm: (d) => financeRead(sc.rpc("rab_confirm_transfer", { p_operator: d.operatorUserId, p_refund: d.refundId, p_amount: d.amountMinor, p_currency: d.currency, p_reference: d.reference, p_paid_on: d.paidOn, p_reason: d.reason, p_after: d.afterDecisionId }), answerOf),
   takeBack: (d) => financeRead(sc.rpc("rab_take_back_transfer", { p_operator: d.operatorUserId, p_confirmation: d.confirmationId, p_reason: d.reason }), answerOf),
   reopen: (d) => financeRead(sc.rpc("rab_reopen_refund", { p_operator: d.operatorUserId, p_refund: d.refundId, p_closed_by: d.closedBy, p_reason: d.reason }), answerOf),
+  settleMade: (d) => financeRead(sc.rpc("rab_settle_made_refund", { p_operator: d.operatorUserId, p_refund: d.refundId, p_closed_by: d.closedBy, p_twice: d.twiceMinor, p_reason: d.reason }), answerOf),
 });
 
 const REFUSED: Record<string, readonly [number, string]> = {
@@ -72,6 +77,11 @@ const REFUSED: Record<string, readonly [number, string]> = {
   transfer_confirmed: [409, "A transfer is confirmed for this refund. Take that confirmation back first, if the money did not arrive."],
   more_than_recorded: [409, "That is more than was recorded as paid outside Stripe for this refund and is not confirmed yet."],
   transfer_already_used: [409, "A transfer with this reference is on record already, for another refund, amount or day. One transfer counts for one refund, so pay each refund with a transfer of its own. If this one paid several, confirm it for one of them: the others stay on the list of what is not confirmed."],
+  taken_back_since: [409, "This transfer was confirmed for this refund before, and that was ended since. Nothing was changed. Look at it again: to confirm it once more, name the decision that ended it."],
+  not_confirmed_before: [409, "This transfer was not confirmed for this refund before, so no decision can be named for it. Nothing was changed."],
+  refund_not_made: [409, "The provider has not reported this refund as made. Confirm the transfer, or open the refund again."],
+  more_than_entered: [409, "That is more than was entered as paid outside Stripe for this refund."],
+  already_settled: [409, "This was settled before, with the amount on record. Nothing was changed."],
   day_does_not_fit: [409, "The transfer cannot be from before the refund was asked for, or from a day that has not come."],
 };
 
@@ -86,6 +96,7 @@ function answered(done: Read<Record<string, unknown>>): SliceOutcome {
   return typeof why === "string" ? refused(why, rest) : outcome(200, rest);
 }
 
+const UUID = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 /** The day as the calendar has it, or null: 30 February is none. */
 const dayOf = (v: unknown): string | null => {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
@@ -96,6 +107,8 @@ const dayOf = (v: unknown): string | null => {
 /** Finance confirms the bank transfer that paid the traveller what this failed refund did not, or a part of it. */
 export async function confirmTransfer(finance: TransferFinance, req: {
   readonly refundId: string; readonly amountMinor: unknown; readonly currency: unknown; readonly reference: unknown; readonly paidOn: unknown; readonly reason: unknown;
+  /** The same transfer was confirmed for this refund before: the decision that ended that, as the operator saw it. */
+  readonly afterDecisionId?: unknown;
   /** From the verified token, never from the body. */
   readonly operatorUserId: string;
 }): Promise<SliceOutcome> {
@@ -103,7 +116,9 @@ export async function confirmTransfer(finance: TransferFinance, req: {
   if (!admitted.ok) return admitted.answer;
   const paidOn = dayOf(req.paidOn);
   if (typeof req.amountMinor !== "number" || !Number.isSafeInteger(req.amountMinor) || req.amountMinor <= 0 || typeof req.currency !== "string" || typeof req.reference !== "string" || paidOn === null) return refused("invalid_request", {});
-  return answered(await finance.confirm({ operatorUserId: req.operatorUserId, refundId: req.refundId, amountMinor: req.amountMinor, currency: req.currency, reference: req.reference, paidOn, reason: admitted.reason }));
+  const after = req.afterDecisionId ?? null;
+  if (after !== null && (typeof after !== "string" || !UUID.test(after))) return refusal(400, "invalid_request", "That is not the id of a decision. Nothing was changed.");
+  return answered(await finance.confirm({ operatorUserId: req.operatorUserId, refundId: req.refundId, amountMinor: req.amountMinor, currency: req.currency, reference: req.reference, paidOn, reason: admitted.reason, afterDecisionId: after }));
 }
 
 /** The transfer came back, or was confirmed wrongly. */
@@ -121,4 +136,16 @@ export async function reopenRefund(finance: TransferFinance, req: { readonly ref
   const admitted = await admitOperator(finance, req.operatorUserId, req.reason);
   if (!admitted.ok) return admitted.answer;
   return answered(await finance.reopen({ operatorUserId: req.operatorUserId, refundId: req.refundId, closedBy: req.closedBy, reason: admitted.reason }));
+}
+
+/**
+ * The refund was closed as paid outside Stripe, and Stripe says since that it was made. `twiceMinor` is how much of the entry the
+ * traveller got by bank transfer as well, 0 when none of it: Finance looks at the bank statement. It is on record for good, and
+ * nothing is asked back by it.
+ */
+export async function settleMadeRefund(finance: TransferFinance, req: { readonly refundId: string; readonly closedBy: string; readonly twiceMinor: unknown; readonly operatorUserId: string; readonly reason: unknown }): Promise<SliceOutcome> {
+  const admitted = await admitOperator(finance, req.operatorUserId, req.reason);
+  if (!admitted.ok) return admitted.answer;
+  if (typeof req.twiceMinor !== "number" || !Number.isSafeInteger(req.twiceMinor) || req.twiceMinor < 0) return refused("invalid_request", {});
+  return answered(await finance.settleMade({ operatorUserId: req.operatorUserId, refundId: req.refundId, closedBy: req.closedBy, twiceMinor: req.twiceMinor, reason: admitted.reason }));
 }

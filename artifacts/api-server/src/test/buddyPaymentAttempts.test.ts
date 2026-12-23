@@ -756,6 +756,17 @@ describe("a refund that the bank turned down", () => {
     assert.deepEqual([sent, made(), row(p).amountRefundedMinor, payable()], [[], [], 0, before]);
   });
 
+  it("Finance gave all of it up as paid outside, and the provider made it after all: whoever asks again is shown that refund, and nothing more is sent", async () => {
+    const [p, refund] = await failedRefund("safety_issue_upheld");
+    giveUp(store.refunds.get(refund.id)!);
+    store.refunds.set(refund.id, { ...store.refunds.get(refund.id)!, state: "succeeded" });
+    store.payments.set(p.id, { ...row(p), amountRefundedMinor: p.amountCapturedMinor, state: "refunded" });
+    const sent = asked("refundPayment").length;
+    for (const again of [() => ask("safety_issue_upheld"), () => repeatRefund(deps, row(p), store.refunds.get(refund.id)!)]) assert.notEqual((await again()).body["error"], "refund_given_up");
+    await worker(2);
+    assert.deepEqual([asked("refundPayment").length, made()], [sent, [4400]]);
+  });
+
   it("a refund of everything was given up with nothing paid outside: support can still decide an amount, and that is all that goes back", async () => {
     const [p, refund] = await failedRefund("provider_cancelled");
     giveUp(store.refunds.get(refund.id)!, 0);

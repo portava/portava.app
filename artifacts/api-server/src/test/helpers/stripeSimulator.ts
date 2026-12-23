@@ -79,6 +79,8 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
   const charges = new Map<string, Obj>();
   const fees = new Map<string, Obj>();
   const refunds: Array<Obj & { _account: string }> = [];
+  /** The refunds that failed and that the charge does not count any more. */
+  const lowered = new Set<string>();
   const payouts = new Map<string, Obj & { _account: string }>();
   const disputes = new Map<string, Obj & { _account: string }>();
   const changedReads = new Map<string, (answer: StripeResponse) => StripeResponse>();
@@ -418,12 +420,15 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       settleRefund(ref, status, o = {}) {
         const re = refunds.find((x) => x["id"] === ref) as Obj & { _account: string };
         re["status"] = status;
+        const ch = charges.get(String(re["charge"])) as Obj, { _account: acct, ...pub } = re, back = status === "succeeded" && lowered.delete(ref);
         if (status !== "succeeded" && o.lowersCharge !== false) {
-          const ch = charges.get(String(re["charge"])) as Obj;
           ch["amount_refunded"] = Number(ch["amount_refunded"]) - Number(re["amount"]);
+          lowered.add(ref);
         }
-        const { _account: acct, ...pub } = re;
+        // Reported as made after it had failed: the charge counts it again.
+        if (back) ch["amount_refunded"] = Number(ch["amount_refunded"]) + Number(re["amount"]);
         emit(status === "failed" ? "refund.failed" : "refund.updated", acct, pub);
+        if (back) emit("charge.refunded", acct, ch);
       },
       refundByHand(intentRef, amountMinor) {
         const pi = intents.get(intentRef) as Obj & { _account: string }, ch = charges.get(String(pi["latest_charge"])) as Obj;

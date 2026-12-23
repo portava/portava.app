@@ -253,7 +253,7 @@ BEGIN
  IF FOUND AND v.covers=p_covers THEN RETURN jsonb_build_object('decisionId',v.id,'replayed',true); END IF;
  -- Paid by other money, or by its own refund: one that was made, is under way, or failed and is still to be settled.
  SELECT * INTO a FROM public.rab_change_adjustments WHERE change_id=c.id AND payment_id=p_payment;
- IF FOUND AND (a.covered_by IS NOT NULL OR EXISTS(SELECT FROM public.rab_refund_attempts(p_payment) r WHERE r.not_repeated_by IS NULL AND regexp_replace(r.idempotency_key,':again:[0-9]{1,6}$','')=a.request)) THEN RETURN '{"refused":"carried_out_already"}'; END IF;
+ IF FOUND AND (a.covered_by IS NOT NULL OR EXISTS(SELECT FROM public.rab_refund_attempts(p_payment) r WHERE (r.not_repeated_by IS NULL OR r.state NOT IN ('failed','canceled')) AND regexp_replace(r.idempotency_key,':again:[0-9]{1,6}$','')=a.request)) THEN RETURN '{"refused":"carried_out_already"}'; END IF;
  INSERT INTO public.rab_refund_covers(change_id,payment_id,booking_id,covers,operator_id,reason) VALUES(c.id,p_payment,c.booking_id,p_covers,p_operator,btrim(p_reason)) RETURNING id INTO decision;
  RETURN jsonb_build_object('decisionId',decision,'replayed',false);
 END $$;

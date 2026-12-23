@@ -117,12 +117,29 @@ describe("taking back Finance's decisions about second payments", { skip: !HAVE_
     // Entered wrongly, opened again, and closed again: that record goes nowhere either.
     const opened = await f.reopened(r!.id);
     assert.deepEqual([opened.httpStatus, await run(undo(NAME))], [200, "duplicate_decisions_in_use"], JSON.stringify(opened.body));
-    assert.equal((await f.w.one<Record<string, unknown>>("SELECT public.rab_close_failed_refund($1,$2,4400,4400,$3)", [f.fin, r!.id, WHY]))["refused"], undefined);
+    assert.equal((await f.w.one<Record<string, unknown>>("SELECT public.rab_close_failed_refund($1,$2,4400,4400,$3,$4)", [f.fin, r!.id, WHY, opened.body["decisionId"]]))["refused"], undefined);
     const sent = await f.transfer(r!.id, 4400);
     assert.deepEqual([sent.httpStatus, await run(undo(NAME))], [200, "duplicate_decisions_in_use"], JSON.stringify(sent.body));
     assert.equal((await f.transferBack(String(sent.body["decisionId"]))).httpStatus, 200);
     assert.equal(await run(undo(NAME)), "duplicate_decisions_in_use");
     await same(installed, "after three refusals");
+  });
+
+  it("Finance settled a refund that the provider made after it had been closed: how much the traveller got twice is on record nowhere else, so it stays", async () => {
+    await f.close();
+    f = await financeProposalWorld([text(NAME)]);
+    const b = await f.paid("made"), installed = await shape();
+    await f.refunded(b, b.payment);
+    const [r] = await f.w.all<{ id: string; refund_ref: string }>("SELECT id, refund_ref FROM public.rent_buddy_payment_refunds");
+    f.sim.control.settleRefund(r!.refund_ref, "failed");
+    await f.deliver();
+    assert.equal((await f.w.one<Record<string, unknown>>("SELECT public.rab_close_failed_refund($1,$2,4400,4400,$3)", [f.fin, r!.id, WHY]))["refused"], undefined);
+    await new Promise((later) => setTimeout(later, 1001 - (Date.now() % 1000)));
+    f.sim.control.settleRefund(r!.refund_ref, "succeeded");
+    await f.deliver();
+    assert.equal((await f.settledMade(r!.id, 4400)).httpStatus, 200);
+    assert.equal(await run(undo(NAME)), "duplicate_decisions_in_use");
+    await same(installed, "after the refusal");
   });
 });
 

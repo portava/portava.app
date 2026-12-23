@@ -142,6 +142,12 @@ const bounce = async (r: RefundRecord) => { fake.control.failRefund(store.refund
 const confirm = (r: RefundRecord, amountMinor: number, keptMinor: number) => { transfers.push({ paymentId: r.bookingPaymentId, refundId: r.id, amountMinor }); kept.set(r.bookingPaymentId, keptMinor); };
 const close = (r: RefundRecord, paidOutsideMinor: number) => store.refunds.set(r.id, { ...store.refunds.get(r.id)!, notRepeatedBy: "decision-1", givenUpMinor: r.amountMinor, paidOutsideMinor, givenUpByHandMinor: 0 });
 
+/** The provider reports after all that this refund was made, and its charge counts it. */
+const madeAfterAll = (r: RefundRecord) => {
+  const p = [...store.payments.values()].find((x) => x.id === r.bookingPaymentId)!;
+  store.refunds.set(r.id, { ...store.refunds.get(r.id)!, state: "succeeded" });
+  store.payments.set(p.id, { ...p, amountRefundedMinor: p.amountRefundedMinor + r.amountMinor!, state: p.amountRefundedMinor + r.amountMinor! === p.amountCapturedMinor ? "refunded" : "partially_refunded" });
+};
 /** Somebody refunds the first payment at the provider by hand, and returns the fee with it. */
 const byHand = async (amountMinor: number, idempotencyKey = `by-hand-${amountMinor}`): Promise<string> => {
   const r = await fake.refundPayment({ idempotencyKey, intent: intentHandle(first() as never), amountMinor, reason: "support_decision", refundPlatformFee: true, reverseTransfer: false });
@@ -719,6 +725,22 @@ describe("money that went back for something else", () => {
     }
   });
 
+  it("Finance closed the refund of a lower price as paid by transfer, and the provider made it after all: it counts once. A higher price can be charged, the Buddy is paid, and what else failed is still owed", async () => {
+    for (const outside of [1100, 400, 0]) for (const another of [false, true]) {
+      world(); await paid(4000, 0);
+      agree(4000, 3000); await settle(); await deliver();
+      const back = [...store.refunds.values()][0]!;
+      await bounce(back); close(back, outside);
+      if (another) await bounce(await goodwill(first(), 1100));
+      agree(3000, 3500);
+      madeAfterAll(back); sent = [];
+      completed();
+      if (another) { assert.deepEqual([(await money()).slice(0, 4), await chargeWaits(), await plan()], [[4400, 1100, 0, 1100], "refund_not_settled", { planned: [], waits: ["refund_failed"] }], "the entry of the one that was made says nothing about this one"); continue; }
+      assert.deepEqual([await settle(), await money(), await chargeWaits(), sent], [NOTHING_WAITS, [4400, 1100, 0, 0, 500], null, []], `${outside} paid outside`);
+      assert.deepEqual(await plan(), { planned: [2700], waits: [] }, `${outside}`);
+    }
+  });
+
   it("Finance closed the refund of a lower price, and support refunded the same amount for something else: the Buddy waits all the same. What is returned by hand after that makes up for it", async () => {
     for (const outside of [1100, 0]) {
       world(); await paid(4000, 0);
@@ -906,6 +928,24 @@ describe("money that went back for something else", () => {
     changes.covers.push({ id: "said-2", changeId: "c2", paymentId: p.id, covers: false });
     await settle(); await deliver();
     assert.deepEqual([await settle(), sent.map(([, amount]) => amount), (await money())[1]], [NOTHING_WAITS, [550], 1650]);
+  });
+
+  it("the refunds of a lower price and of support failed, both were paid back by hand, and Finance closed them. Both refunds by hand fail, and the provider makes the one for the lower price after all: the change is settled, and only support's is owed", async () => {
+    await paid(4000, 0);
+    const hands: string[] = [], byHandInstead = async (r: RefundRecord) => {
+      await bounce(r); hands.push(await byHand(r.amountMinor!)); close(r, 0);
+      store.refunds.set(r.id, { ...store.refunds.get(r.id)!, givenUpMinor: 0, givenUpByHandMinor: r.amountMinor });
+    };
+    agree(4000, 3000); await settle(); await deliver();
+    const own = [...store.refunds.values()][0]!;
+    await byHandInstead(own); await byHandInstead(await goodwill(first(), 550));
+    assert.equal(first().amountRefundedMinor, 1650);
+    for (const hand of hands) fake.control.failRefund(hand);
+    await deliver();
+    assert.equal(first().amountRefundedMinor, 0);
+    madeAfterAll(own); sent = [];
+    completed();
+    assert.deepEqual([await why(), await money(), sent, await plan()], ["settled", [4400, 1100, 0, 550, 0], [], { planned: [], waits: ["refund_failed"] }]);
   });
 
   it("the refund of one lower price is no other money that pays the next one", async () => {

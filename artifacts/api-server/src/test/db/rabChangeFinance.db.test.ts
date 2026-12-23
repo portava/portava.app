@@ -605,6 +605,29 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     assert.deepEqual([await payout(b), (await f.payoutRow((await f.payoutOf(more))!))["amount"]], [2700, 450]);
   });
 
+  it("the refund of a lower price failed, Finance closed it as paid by transfer, and Stripe made it after all: it counts once. 5.00 more can be charged, no other refund can be named for that price, and the Buddy is paid for both", async () => {
+    const b = await paid("closed_and_made"), lower = await opened(b, 3000);
+    await done(b);
+    const [r] = await w.all<Json>("SELECT id, refund_ref FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1", [b.payment]);
+    sim.control.settleRefund(r!["refund_ref"], "failed");
+    await f.deliver(deps);
+    const change = await accepted(b, 3500);
+    assert.equal((await w.one<Json>("SELECT public.rab_close_failed_refund($1,$2,1100,1100,$3)", [fin, r!["id"], WHY]))["refused"], undefined);
+    assert.deepEqual([await settle(b), await workOut(b), await owes(b)], ["settled", "answered", [500, 1100]], "nobody has confirmed the transfer");
+    await new Promise((later) => setTimeout(later, 1001 - (Date.now() % 1000)));
+    sim.control.settleRefund(r!["refund_ref"], "succeeded");
+    await f.deliver(deps);
+    assert.deepEqual([await settle(b), await workOut(b), await owes(b), (await charges(b))[0]!["back"], asked(b)], ["settled", "answered", [500, 0], 1100, 1]);
+    assert.deepEqual(await covers(fin, lower, b.payment, true), { refused: "carried_out_already" }, "its own refund was made");
+    const more = await paysMore(b, change);
+    await done(b);
+    assert.equal((await f.settledMade(r!["id"], 0)).httpStatus, 200);
+    await done(b);
+    assert.deepEqual([await owes(b), asked(b)], [[0, 0], 1], "Finance has looked, and no amount changes by that");
+    await given(b);
+    assert.deepEqual([await payout(b), await f.payoutOf(more)], [2700 + 450, await f.payoutOf(b.payment)], "in one payout");
+  });
+
   /** What the change gives back is on record, and then the database is down before the refund's own row is written. */
   async function recordedOnly(b: Earned): Promise<void> {
     await w.db.query("CREATE FUNCTION public.aa_down() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'down'; END $$");

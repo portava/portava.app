@@ -44,7 +44,7 @@ import { agreedFee, refundFeeInAllMinor, refundFeeMinor } from "./lossShare.js";
 import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, RefundCasKey, RefundRecord } from "./model.js";
 import { endBookingAttempts, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
 import { payoutMayHaveLeft } from "./payouts.js";
-import { attemptOf, CLOCKS_MS, ended, fullRefundGivenUp, lastAttempts, othersSince, overtaken, paidOutsideMinor, refundDecidedMinor, standsInPlace, undecidedFailures } from "./refundAttempts.js";
+import { attemptOf, CLOCKS_MS, ended, fullRefundGivenUp, givenUp, heldForOutsideMinor, lastAttempts, othersSince, overtaken, refundDecidedMinor, standsInPlace, undecidedFailures } from "./refundAttempts.js";
 import { returnRefundFee } from "./webhookProcessor.js";
 
 export type RefundTrigger = "provider_cancelled" | "service_unavailable" | "safety_issue_upheld" | "cancelled_before_service" | "support_decision" | "price_reduced";
@@ -603,7 +603,7 @@ async function answerAsked(deps: PaymentSliceDeps, booking: BookingForPayment, a
   }
   const row = asked.current;
   if (!row) return null;
-  if (row.notRepeatedBy) return GIVEN_UP;
+  if (givenUp(row)) return GIVEN_UP;
   if (row.refundRef) return receipt(deps, asked.payment, row, terms.reviewed);
   if (row.state !== "refused") return dispatch(deps, booking.bookingId, row, terms, false);
   // Stopped before it was sent: sending it now is a new decision about money that may have moved since.
@@ -690,7 +690,7 @@ async function dispatch(deps: PaymentSliceDeps, bookingId: string, recorded: Ref
     const claim = { state: "pending" as const, updatedAt, ...checked, ...(first && { firstSentAt: deps.now().toISOString() }) };
     const taken = await deps.store.updateRefund(row.id, claim, held);
     if (taken.ok) return sendRefund(deps, payment, { ...row, ...claim }, approved, { unsentYet: first ? row : null, lookOnly: waits || (row.amountMinor ?? remaining) > left,
-      outsideMinor: paidOutsideMinor(rows.value), justAsked: opened && attempt === 0 && !row.firstSentAt });
+      outsideMinor: heldForOutsideMinor(rows.value), justAsked: opened && attempt === 0 && !row.firstSentAt });
     if (!taken.conflict) return close(unread);
     const now = await reread(deps, row);
     if (!now) return unconfirmed(503, "store_unavailable");
@@ -794,7 +794,7 @@ function leftToRefund(p: BookingPaymentRecord, refunds: readonly RefundRecord[])
   const standing = refunds.filter((r) => r.state === "requested" || r.state === "pending" || r.state === "succeeded"), known = p.lastSnapshot ? Date.parse(p.lastSnapshot.updatedAt) : 0;
   const said = standing.map(({ state, lastSnapshot: s }) => (state === "succeeded" && s?.chargeRefundedMinor !== undefined && !(known > Date.parse(s.chargeReadAt ?? s.updatedAt)) ? s.chargeRefundedMinor : 0));
   const byRows = standing.reduce((sum, r) => sum + (r.amountMinor ?? p.amountCapturedMinor), 0), remaining = p.amountCapturedMinor - Math.max(p.amountRefundedMinor, byRows, ...said);
-  return { underWay: standing.some((r) => r.state !== "succeeded"), remaining, left: remaining - paidOutsideMinor(refunds) };
+  return { underWay: standing.some((r) => r.state !== "succeeded"), remaining, left: remaining - heldForOutsideMinor(refunds) };
 }
 
 const moreThanLeft = (left: number): SliceOutcome =>
@@ -822,7 +822,7 @@ export async function repeatRefund(deps: PaymentSliceDeps, payment: BookingPayme
   const rows = await deps.store.listRefundsForPayment(payment.id);
   if (!rows.ok) return READ_FAILED;
   const { key, row: current, failed } = currentAttempt(rows.value, request, payment);
-  if (current?.notRepeatedBy) return GIVEN_UP;
+  if (current && givenUp(current)) return GIVEN_UP;
   if (current && attemptOf(current.idempotencyKey).n === 1) return refusal(409, "refund_not_failed", "This refund has not failed at the payment provider. Nothing was refunded.", { state: current.state });
   if (current?.refundRef) return receipt(deps, payment, current, reviewed);
   const how = { reviewed, worker: false };
