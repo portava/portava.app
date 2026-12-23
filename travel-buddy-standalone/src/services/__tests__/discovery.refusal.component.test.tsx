@@ -277,6 +277,19 @@ describe('getDiscoveryCategoryCounts (per-category fallback)', () => {
     }) as unknown as typeof fetch;
   }
 
+  it('keeps only nonnegative safe integer totals when tabs answer separately', async () => {
+    serveByCategory({
+      places: { places: [] },
+      food: { places: [], total: '9' },
+      nightlife: { places: [], total: -1 },
+      activities: { places: [], total: 0.5 },
+      events: { places: [], total: Number.MAX_SAFE_INTEGER + 1 },
+      beaches: { places: [], total: 0 },
+      transport: { places: [], total: 12 },
+    });
+    expect(await getDiscoveryCategoryCounts('Miami')).toStrictEqual({ beaches: 0, transport: 12 });
+  });
+
   it('OMITS a refused category rather than reporting it as a real zero', async () => {
     serveByCategory({
       food: { places: [], total: 0, destination: 'Miami', cached: false, refusal: COUNT_REFUSAL },

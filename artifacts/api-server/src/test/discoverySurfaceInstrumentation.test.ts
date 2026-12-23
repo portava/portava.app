@@ -106,6 +106,7 @@ function gemRow(n: number, overrides: Record<string, any> = {}): Record<string, 
 // ── Fake Supabase client ──────────────────────────────────────────────────────
 
 function makeClient(opts: {
+  unavailableTable?: string;
   gems?:  any[];
   tables?: Record<string, any[]>;
   flags?: Record<string, boolean>;
@@ -159,7 +160,9 @@ function makeClient(opts: {
       },
       update: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
       then: (res: any, rej?: any) =>
-        Promise.resolve({ data: [...filtered], count: filtered.length, error: null }).then(res, rej),
+        Promise.resolve(table === opts.unavailableTable
+          ? { data: null, error: { message: "fixture read failed" } }
+          : { data: [...filtered], count: filtered.length, error: null }).then(res, rej),
     };
     return b;
   }
@@ -465,11 +468,11 @@ for (const path of ["/hidden-gems/nearby", "/map/search", "/map/projection"]) {
 }
 
 describe("Discovery count audience", () => {
-  async function count(authorization?: string, tables: Record<string, any[]> = {}) {
+  async function count(authorization?: string, tables: Record<string, any[]> = {}, unavailableTable?: string) {
     const {default: router, _injectTestCacheEntry, _clearTestCacheEntry} = await import("../routes/discovery.js");
     const handler = router.stack.find(l => l.route?.path === "/discovery/counts")?.route?.stack[0]?.handle;
     assert.ok(handler);
-    const f = makeClient({tables:{discovery_places:[{
+    const f = makeClient({unavailableTable, tables:{discovery_places:[{
       id:"90000000-0000-4000-a000-000000000123",name:"Diner",city:"Audience",status:"active",
       submitted_by:BOB_ID,primary_category:"food",place_type:"restaurant",source:"traveler",
     }],...tables}});
@@ -504,6 +507,15 @@ describe("Discovery count audience", () => {
     const result = await count(undefined, { places });
     assert.equal(result.body.counts.food, 2);
   });
+  it("omits failed canonical totals while keeping independent counts uncached", async () => {
+    const result = await count(undefined, {}, "places");
+    assert.equal(result.body.refusal.coverage, "partial");
+    assert.ok(result.body.refusal.failedSources.includes("food"));
+    assert.equal("food" in result.body.counts, false);
+    assert.equal(result.body.counts.beaches, 0);
+    assert.doesNotMatch(result.headers["cache-control"] ?? "", /public|max-age=300/);
+  });
+
   it("applies either block direction and mutes on warm provider reads", async () => {
     const bearer = "Bearer alice-token";
     assert.equal((await count(bearer)).body.counts.food,1);

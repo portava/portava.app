@@ -930,9 +930,9 @@ export async function getDiscoveryCategoryCounts(
     //
     // An ABSENT key is the only honest value this return type can carry for
     // "not counted". `coverage: "partial"` is NOT this case — the total it
-    // carries is a real count over real rows, so it is reported.
-    if (refusedEverything(result.value.data.refusal)) return;
-    counts[COUNTABLE_CATEGORIES[i]] = result.value.data.total;
+    // carries is reported if valid, under the same rules as the batch.
+    const { refusal, total } = result.value.data;
+    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && total >= 0) counts[COUNTABLE_CATEGORIES[i]] = total;
   });
   return counts;
 }
