@@ -45,7 +45,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
-import { getServiceClient } from "../lib/supabase"; import { readBlockDirections } from "../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
+import { getServiceClient } from "../lib/supabase"; import { whoIsSeenThere } from "../lib/circleAccessGuard.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
 import { stampOverlayCol } from "../lib/postMediaOverlay";
 import { getDisplayTrustScores } from "../services/trust/TrustScoreService.js";
 import {
@@ -1511,15 +1511,15 @@ router.get("/pulse/live", async (req, res) => {
         .neq("user_id", user.id)
         .gt("updated_at", fourHoursAgo);
 
-      // Group by context_id (trip) and count unique members
-      const tripPresenceCounts = new Map<string, number>();
+      // Whoever renewed their row lately, by trip. Pausing renews it too, so who counts is decided as in the circle's own list.
+      const lately = new Map<string, string[]>();
       for (const p of (presences as any[]) ?? []) {
         if (blockedSet.has(p.user_id as string)) continue;
-        const tid = p.context_id as string;
-        tripPresenceCounts.set(tid, (tripPresenceCounts.get(tid) ?? 0) + 1);
+        lately.set(p.context_id, [...(lately.get(p.context_id) ?? []), p.user_id]);
       }
 
-      for (const [circTripId, memberCount] of tripPresenceCounts) {
+      for (const [circTripId, userIds] of lately) {
+        const memberCount = (await whoIsSeenThere(sc, user.id, userIds, "trip", circTripId)).length; if (memberCount === 0) continue;
         const city = tripCityMap.get(circTripId) ?? null;
         addItem({
           id:                `circle:${circTripId}`,

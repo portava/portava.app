@@ -25,7 +25,7 @@ import { isFlagEnabled } from "../lib/featureFlags.js";
 import {
   canViewCirclePresence,
   canViewCirclePresenceBatch,
-  canBeSeenByViewersBatch, whoIsStillInCircle,
+  canBeSeenByViewersBatch, whoIsSeenThere, whoIsStillInCircle,
   CURRENT_CONSENT_VERSION,
   type ContextType,
 } from "../lib/circleAccessGuard.js";
@@ -1808,7 +1808,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   // IMPORTANT: response MUST NOT expose needs_help bool, GPS, or emergency details.
   res.status(200).json({
     acknowledged: hostAlert === "stored", hostAlerted: hostAlert === "stored", reason: NEED_HELP_REASON[hostAlert],
-    message: NEED_HELP_MESSAGE[hostAlert], // TM-create: the block above alerts the HOST only
+    message: await needHelpMessage(sc, hostAlert, user.id, type as ContextType, id), // TM-create: the block above alerts the HOST only
   });
 });
 
@@ -1921,7 +1921,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
 
         const callerPresence  = callerPresenceRes.data as any;
         const allActive       = ((allPresenceRes.data ?? []) as any[]).filter((r) => !r.is_stale);
-        const othersActive    = allActive.filter((r) => r.user_id !== user.id);
+        const othersActive    = await whoIsSeenThere(sc, user.id, allActive.map((r) => r.user_id).filter((other) => other !== user.id), ct, context_id); // as in the list of who is there
         const callerIsSharing = callerPresence && callerPresence.status === "active" && !callerPresence.is_stale;
 
         // Card: circle_active — caller is sharing and others are too.
@@ -1975,7 +1975,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
 
   // Return at most 5 cards, prioritising circle_active > turn_on_circle > set_meeting_point.
   const ORDER: Record<string, number> = { circle_active: 0, turn_on_circle: 1, set_meeting_point: 2 };
-  cards.sort((a, b) => (ORDER[a.cardType] ?? 9) - (ORDER[b.cardType] ?? 9));
+  const place = (c: { contextType: string; contextId: string }) => myContexts.findIndex((m) => m.context_type === c.contextType && m.context_id === c.contextId); cards.sort((a, b) => (ORDER[a.cardType] ?? 9) - (ORDER[b.cardType] ?? 9) || place(a) - place(b)); // not by which read was answered first
 
   res.json({ cards: cards.slice(0, 3) });
 });
@@ -2411,3 +2411,12 @@ const NEED_HELP_MESSAGE: Readonly<Record<NeedHelpHostAlert, string>> = {
   uncertain: "Your request for help is saved and your circle can see it, but we could not confirm whether your host was alerted. Please contact them directly.",
   unreachable: "Your request for help is saved and your circle can see it, but your host can't receive alerts right now. Please contact them directly.",
 };
+
+const CIRCLE_CAN_SEE_IT = " and your circle can see it";
+/** Whoever is across a block with the host can still ask for help, but no circle sees it: then it is not said. Nor when that cannot be read in a second. */
+async function needHelpMessage(sc: any, outcome: NeedHelpHostAlert, userId: string, type: ContextType, id: string): Promise<string> {
+  const message = NEED_HELP_MESSAGE[outcome];
+  if (!message.includes(CIRCLE_CAN_SEE_IT)) return message;
+  const inIt = await needHelpWithin(needHelpDeadline(1_000), isAcceptedMember(sc, userId, type, id)).catch(() => false);
+  return inIt ? message : message.replace(CIRCLE_CAN_SEE_IT, "");
+}

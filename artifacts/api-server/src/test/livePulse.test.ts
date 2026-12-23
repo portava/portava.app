@@ -65,6 +65,7 @@ interface FakeState {
   blocks?: any[];
   safe_return_sessions?: any[];
   circle_presence?: any[];
+  circle_visibility_settings?: any[];
   feature_flags?: any[];
   compass_user_profiles?: any[];
   profiles?: any[];
@@ -85,6 +86,7 @@ function makeClient(state: FakeState = {}, callerUserId = ALICE_ID) {
     blocks:               state.blocks               ?? [],
     safe_return_sessions: state.safe_return_sessions ?? [],
     circle_presence:      state.circle_presence      ?? [],
+    circle_visibility_settings: state.circle_visibility_settings ?? [],
     feature_flags:        state.feature_flags        ?? [],
     compass_user_profiles: state.compass_user_profiles ?? [],
     profiles:             state.profiles             ?? [],
@@ -1033,7 +1035,8 @@ describe("GET /api/pulse/live", () => {
     const tripId = "tr-0004-0000-0000-000000000001";
     _setTestClient(makeClient({
       feature_flags: [{ flag: "find_your_circle_enabled", enabled: true }],
-      trip_members: [{ trip_id: tripId, user_id: ALICE_ID, role: "owner" }],
+      trip_members: [{ trip_id: tripId, user_id: ALICE_ID, role: "owner" }, { trip_id: tripId, user_id: BOB_ID, role: "member", status: "accepted" }],
+      circle_visibility_settings: [{ user_id: BOB_ID, global_enabled: true, is_paused: false, consent_version: "v1", consented_at: fourHoursAgo }],
       trips: [{
         id: tripId,
         owner_id: ALICE_ID,
@@ -1049,6 +1052,7 @@ describe("GET /api/pulse/live", () => {
         context_id: tripId,
         user_id: BOB_ID,
         updated_at: fourHoursAgo, // within 4h window
+        status: "active", last_seen_at: new Date().toISOString(), stale_after_secs: 1800, is_stale: false,
       }],
     }), true);
 

@@ -307,7 +307,7 @@ interface FakeState {
   blocks?: any[];
   safe_return_sessions?: any[];
   layover_safe_return_links?: any[];
-  circle_presence?: any[];
+  circle_presence?: any[]; circle_visibility_settings?: any[];
   feature_flags?: any[];
   compass_user_profiles?: any[];
   profiles?: any[];
@@ -332,7 +332,7 @@ function makeClient(
     blocks:                state.blocks                ?? [],
     safe_return_sessions:  state.safe_return_sessions  ?? [],
     layover_safe_return_links: state.layover_safe_return_links ?? [],
-    circle_presence:       state.circle_presence       ?? [],
+    circle_presence:       state.circle_presence       ?? [], circle_visibility_settings: state.circle_visibility_settings ?? [],
     feature_flags:         state.feature_flags         ?? [],
     compass_user_profiles: state.compass_user_profiles ?? [],
     // requireUser probes profiles/account_status — seed it so the guard passes.
@@ -526,7 +526,7 @@ const FULL_RAIL: FakeState = {
   }],
   trip_members: [
     { trip_id: TRIP_A_ID, user_id: ALICE_ID, role: "owner" },
-    { trip_id: TRIP_B_ID, user_id: ALICE_ID, role: "member" },
+    { trip_id: TRIP_B_ID, user_id: ALICE_ID, role: "member" }, { trip_id: TRIP_B_ID, user_id: BOB_ID, role: "owner" },
   ],
   trips: [
     {
@@ -541,8 +541,8 @@ const FULL_RAIL: FakeState = {
     },
   ],
   circle_presence: [
-    { context_type: "trip", context_id: TRIP_B_ID, user_id: BOB_ID, updated_at: oneHourAgo },
-  ],
+    { context_type: "trip", context_id: TRIP_B_ID, user_id: BOB_ID, updated_at: oneHourAgo, status: "active", last_seen_at: new Date().toISOString(), stale_after_secs: 1800, is_stale: false },
+  ], circle_visibility_settings: [{ user_id: BOB_ID, global_enabled: true, is_paused: false, consent_version: "v1", consented_at: longAgo }], // Bob is there, and the circle's own list shows him
   rent_buddy_bookings: [{
     id: BOOKING_ID, buddy_id: BUDDY_PROFILE_ID, traveler_id: ALICE_ID,
     booking_date: in2h, city: "Manila", status: "pending",

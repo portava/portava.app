@@ -96,7 +96,10 @@ jest.mock('../../src/components/ui/AppHeader', () => ({
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../src/components/safeReturn/SafeReturnSetupSheet', () => ({
-  SafeReturnSetupSheet: () => null,
+  SafeReturnSetupSheet: ({ visible }: any) => {
+    const { Text } = require('react-native');
+    return visible ? <Text>The Safe Return sheet</Text> : null;
+  },
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../src/components/circle/CircleMemberRow', () => ({
@@ -179,5 +182,37 @@ describe('Circle Presence — "Open settings" routes to global toggle screen', (
     // The "sharing is off" copy must be absent when global sharing is enabled.
     const offMsg = queryByText('Find Your Circle is off.');
     expect(offMsg).toBeNull();
+  });
+});
+
+describe('Circle Presence when the server does not show the circle (403)', () => {
+  const RSVP = 'Your RSVP must be confirmed to view Event Circle.', CLOSED = "This Circle isn't open to you.";
+  const open = async (ownRow: object) => {
+    const circle = require('../../src/services/circle');
+    circle.getCircleMembers.mockResolvedValueOnce({ ok: false, status: 403, error: 'forbidden' });
+    circle.getMyPresence.mockResolvedValueOnce(ownRow);
+    require('expo-router').router.push.mockClear();
+    const view = await render(<CirclePresenceScreen />);
+    await act(async () => {});
+    return view;
+  };
+
+  it('somebody who is going reads no word of an RSVP, and reaches Safe Return and their own settings', async () => {
+    const view = await open({ ok: true, data: null });
+    await view.findByText(CLOSED);
+    expect(view.queryByText(/RSVP|invitation|block/i)).toBeNull();
+    expect(view.queryByText('The Safe Return sheet')).toBeNull();
+    await act(async () => { fireEvent.press(view.getByRole('button', { name: 'Safe Return' })); });
+    expect(view.getByText('The Safe Return sheet')).toBeTruthy();
+    await act(async () => { fireEvent.press(view.getByRole('button', { name: 'Sharing settings' })); });
+    expect(require('expo-router').router.push).toHaveBeenCalledWith(expect.objectContaining({
+      pathname: '/circle-context-settings', params: expect.objectContaining({ contextType: 'event', contextId: 'evt-circle-test-1' }),
+    }));
+  });
+
+  it('somebody whose place is not confirmed still reads what is missing', async () => {
+    const view = await open({ ok: false, status: 403, error: 'forbidden' });
+    await view.findByText(RSVP);
+    expect(view.queryByText(CLOSED)).toBeNull();
   });
 });

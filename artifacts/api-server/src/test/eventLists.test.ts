@@ -39,7 +39,7 @@ before(async () => {
   const app = express(), log = { error() {}, warn() {}, info() {}, debug() {} };
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = log; next(); });
-  for (const name of ["events", "compassSense", "notifications", "circle", "profileTabs"]) app.use((await import(`../routes/${name}.js`)).default);
+  for (const name of ["events", "compassSense", "notifications", "circle", "profileTabs", "pulse"]) app.use((await import(`../routes/${name}.js`)).default);
   app.use((err: any, _req: any, res: any, _next: any) => { res.status(err.status ?? 500).json({ error: err.code ?? "internal", message: err.message }); });
   await new Promise<void>((done) => { server = app.listen(0, "127.0.0.1", () => done()); });
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -1039,5 +1039,69 @@ describe("the events on somebody's profile", () => {
       const r = await fetch(base + PATH), body = await r.json() as any;
       assert.deepEqual([r.status, body.items.map((e: Row) => e.eventId)], [200, seen], JSON.stringify(change));
     }
+  });
+});
+
+describe("how many people are there: the live feed and the suggestions count as the circle's own list does", () => {
+  /** Ana's trip with Ben, Cam and Dan. All four share and were seen just now. */
+  function trip(over: Parameters<typeof world>[0] = {}) {
+    const w = guest({ eventAudiences: "proposed", ...over }), ALL = [ANA, BEN, CAM, DAN];
+    w.tables.feature_flags!.push({ flag: "find_your_circle_enabled", enabled: true });
+    Object.assign(w.tables, {
+      event_rsvps: [], event_attendees: [], circle_meeting_points: [],
+      trips: [{ id: TRIP, owner_id: ANA, title: "Lisbon", status: "active", start_date: at(-48).slice(0, 10), end_date: "2099-01-01", timezone: "UTC", destination_city: "Lisbon" }],
+      trip_members: ALL.map((user_id) => ({ trip_id: TRIP, user_id, role: user_id === ANA ? "owner" : "member", status: "accepted" })),
+      circle_visibility_settings: ALL.map((user_id) => ({ user_id, global_enabled: true, visibility_mode: "status_only", is_paused: false, consent_version: "v1", consented_at: JOINED })),
+      circle_presence: ALL.map((user_id) => ({ user_id, context_type: "trip", context_id: TRIP, status: "active", last_seen_at: at(0), updated_at: at(0), stale_after_secs: 1800, is_stale: false, expires_at: null })),
+    });
+    return w;
+  }
+  const row = (w: World, id: string) => w.tables.circle_presence!.find((p) => p.user_id === id)!;
+  const setting = (w: World, id: string) => w.tables.circle_visibility_settings!.find((p) => p.user_id === id)!;
+  /** What Ben is told: in the feed, null without a card; in the suggestions; and how many the list itself has. */
+  async function counted(w: World) {
+    _resetRateLimit();
+    const feed = await call(w, BEN, "GET", "/pulse/live"), cards = await call(w, BEN, "GET", "/circle/compass-suggestions"), list = await call(w, BEN, "GET", `/circle/contexts/trip/${TRIP}/members`);
+    assert.deepEqual([feed.status, cards.status], [200, 200], feed.text + cards.text);
+    const item = feed.body.items.find((i: Row) => i.item_type === "circle"), card = cards.body.cards.find((c: Row) => c.cardType === "circle_active");
+    if (item) assert.deepEqual(item.reason_labels, [`${item.people_count} member${item.people_count === 1 ? "" : "s"} present`]);
+    return [item?.people_count ?? null, card?.metadata.activeCount ?? null, list.status === 200 ? list.body.members.length : list.status];
+  }
+  it("control: three people are there", async () => { assert.deepEqual(await counted(trip()), [3, 3, 3]); });
+  it("whoever paused is not there, in each way to pause; when all did, there is no card", async () => {
+    const WAYS: Array<[string, (w: World, id: string) => void]> = [
+      ["their row", (w, id) => { row(w, id).status = "paused"; }], ["everything", (w, id) => { setting(w, id).is_paused = true; }],
+      ["this trip", (w, id) => { (w.tables.circle_context_settings ??= []).push({ user_id: id, context_type: "trip", context_id: TRIP, enabled: true, paused: true, paused_until: null }); }],
+      ["the switch is off", (w, id) => { setting(w, id).global_enabled = false; }],
+    ];
+    for (const [how, pause] of WAYS) {
+      const one = trip(); pause(one, CAM);
+      assert.deepEqual((await counted(one)).slice(0, 2), [2, 2], how);
+      const all = trip(); for (const id of [ANA, CAM, DAN]) pause(all, id);
+      assert.deepEqual((await counted(all)).slice(0, 2), [null, null], how);
+    }
+  });
+  it("nor is whoever has been silent for too long, whatever renewed the row", async () => {
+    for (const quiet of [{ last_seen_at: at(-1) }, { is_stale: true }, { expires_at: at(-1) }]) { const w = trip(); Object.assign(row(w, CAM), quiet); assert.deepEqual((await counted(w)).slice(0, 2), [2, 2], JSON.stringify(quiet)); }
+  });
+  it("across a block with the reader or with the owner of the trip nobody is counted, in both directions", async () => {
+    for (const [a, b] of [[BEN, CAM], [CAM, BEN], [ANA, CAM], [CAM, ANA]] as const) { const w = trip(); w.block(a, b); assert.deepEqual(await counted(w), [2, 2, 2], `${a[0]} blocked ${b[0]}`); }
+    for (const [a, b] of [[ANA, BEN], [BEN, ANA]] as const) { const w = trip(); w.block(a, b); assert.deepEqual((await counted(w)).slice(0, 2), [null, null], "the circle is closed to Ben"); }
+  });
+  it("what cannot be read is no card, never a number", async () => {
+    for (const table of ["circle_visibility_settings", "trip_members"]) {
+      const w = trip({ fail: (op) => op.table === table && op.kind === "select" && op.n > (table === "trip_members" ? 1 : 0) });
+      assert.equal((await counted(w))[0], null, table);
+    }
+  });
+  it("a call for help that did not reach the host names the circle only to whoever is in it", async () => {
+    const help = async (act: (w: World) => void, over: Parameters<typeof world>[0] = {}) => { const w = trip({ rpc: () => ({ data: null, error: { code: "57P01", message: "no answer" } }), ...over }); act(w); _resetRateLimit(); return (await call(w, BEN, "POST", `/circle/contexts/trip/${TRIP}/need-help`, {})).body as Row; };
+    const inIt = await help(() => {});
+    assert.match(inIt.message, /^Your request for help is saved and your circle can see it, but /);
+    for (const [who, by, whom] of BLOCKS) {
+      const out = await help((w) => w.block(by, whom));
+      assert.deepEqual([out.hostAlerted, out.reason, out.message], [inIt.hostAlerted, inIt.reason, inIt.message.replace(" and your circle can see it", "")], who);
+    }
+    assert.doesNotMatch((await help(() => {}, { fail: DOWN })).message, /circle/, "nor when that cannot be read");
   });
 });

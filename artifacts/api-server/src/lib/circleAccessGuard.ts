@@ -988,6 +988,18 @@ async function keepWhoIsStillInCircle(sc: any, members: Set<string>, contextType
   }
 }
 
+/**
+ * Of these people, those that the viewer may see there and who are there now, for a number that is shown without the list:
+ * not whoever paused, and not whoever has been silent for too long. What cannot be read counts nobody.
+ */
+export async function whoIsSeenThere(sc: any, viewerId: string, userIds: string[], contextType: ContextType, contextId: string): Promise<string[]> {
+  const seen = await canViewCirclePresenceBatch(sc, viewerId, userIds, contextType, contextId);
+  return [...seen].flatMap(([id, there]) => {
+    const row = there.allowed ? there.presenceRow as { status?: string; is_stale?: boolean } | null | undefined : null;
+    return row && !(there as { isStale?: boolean }).isStale && !row.is_stale && row.status !== "paused" ? [id] : [];
+  });
+}
+
 async function stillInCircle(sc: any, userId: string, contextType: ContextType, contextId: string): Promise<MembershipVerdict> {
   const one = new Set([userId]);
   return !(await keepWhoIsStillInCircle(sc, one, contextType, contextId)) ? "unavailable" : one.has(userId) ? "member" : "not_member";

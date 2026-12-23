@@ -55,7 +55,7 @@ type ScreenState =
   | 'loading'
   | 'error'
   | 'feature_disabled'
-  | 'not_member'
+  | 'not_member' | 'not_open'
   | 'sharing_off'
   | 'ended'
   | 'ok';
@@ -164,7 +164,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         }
 
         if (!membersRes.ok && membersRes.status === 403) {
-          setScreenState('not_member');
+          setScreenState(myPresenceRes.ok ? 'not_open' : 'not_member'); // their own row answers whoever is on the trip or going to the event, also when its circle is closed to them
           loadingRef.current = false;
           return;
         }
@@ -320,7 +320,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       </View>
     );
   }
-
+  if (screenState === 'not_open') return <NotOpen title={contextLabel} safeReturnOpen={safeReturnOpen} setSafeReturnOpen={setSafeReturnOpen} goToSettings={goToSettings} />;
   if (screenState === 'ended') {
     const msg =
       contextType === 'trip' ? 'This trip has ended.' : 'This event has ended.';
@@ -631,3 +631,26 @@ const g = StyleSheet.create({
   listContent: { paddingBottom: 40 },
   separator: { height: 1, backgroundColor: color.haze, marginHorizontal: 16 },
 });
+
+/** For somebody who is on the trip or going to the event while its circle is closed to them. */
+function NotOpen({ title, safeReturnOpen, setSafeReturnOpen, goToSettings }: {
+  title: string; safeReturnOpen: boolean; setSafeReturnOpen: (open: boolean) => void; goToSettings: () => void;
+}) {
+  return (
+    <View style={g.screen}>
+      <AppHeader variant="detail" title={title} onBack={() => router.back()} />
+      <View style={g.center}>
+        <Users size={40} color={color.faint} />
+        <Text style={g.stateTitle}>This Circle isn't open to you.</Text>
+        <Text style={g.stateBody}>You can still set up a Safe Return and change your own sharing settings.</Text>
+        <Pressable style={g.actionBtn} accessibilityRole="button" onPress={() => setSafeReturnOpen(true)}>
+          <Text style={g.actionText}>Safe Return</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={goToSettings} hitSlop={8}>
+          <Text style={g.pauseLink}>Sharing settings</Text>
+        </Pressable>
+      </View>
+      <SafeReturnSetupSheet visible={safeReturnOpen} onClose={() => setSafeReturnOpen(false)} />
+    </View>
+  );
+}
