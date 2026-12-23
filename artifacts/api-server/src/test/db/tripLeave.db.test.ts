@@ -254,6 +254,28 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     assert.equal(scalar(`SELECT count(*) FROM public.meetups WHERE id IN ${all}`), String(ids.length), "also the one they created");
   });
 
+  it("on a trip without a known time zone, a meetup counts as past only once it is past everywhere on earth", () => {
+    for (const zone of ["NULL", "'Nowhere/Unknown'"]) {
+      const t = crew(), last = "((clock_timestamp() AT TIME ZONE 'UTC')-interval '12 hours')";
+      exec(`UPDATE public.trips SET timezone=${zone} WHERE id='${t.trip}'`);
+      const rows = { "its day has begun or is still to come somewhere": ["NULL", `${last}::date`], "its day is over everywhere": ["NULL", `${last}::date-1`],
+        "an hour that is still to come somewhere": [`${last} AT TIME ZONE 'UTC'+interval '2 hours'`, "NULL"], "an hour that is past everywhere": [`${last} AT TIME ZONE 'UTC'-interval '2 hours'`, "NULL"] };
+      const ids = Object.entries(rows).map(([title, [starts, date]]) => {
+        const id = randomUUID(), option = randomUUID();
+        exec(`SET session_replication_role='replica';
+          INSERT INTO public.meetups(id,trip_id,creator_id,title,status,starts_at,approximate_date) VALUES ('${id}','${t.trip}','${t.host}','${title}','confirmed',${starts},${date});
+          INSERT INTO public.meetup_time_options(id,meetup_id,proposed_date) VALUES ('${option}','${id}','2030-01-01');
+          INSERT INTO public.meetup_invites(meetup_id,user_id,status) VALUES ('${id}','${t.ben}','going'); INSERT INTO public.meetup_time_votes(option_id,user_id,vote) VALUES ('${option}','${t.ben}','yes');`);
+        return id;
+      });
+      ok(leave(t));
+      const kept = (from: string) => JSON.parse(scalar(`SELECT coalesce(jsonb_agg(m.title ORDER BY m.title COLLATE "C"),'[]') FROM ${from} AND x.user_id='${t.ben}' AND m.id IN ('${ids.join("','")}')`)!);
+      const past = ["an hour that is past everywhere", "its day is over everywhere"];
+      assert.deepEqual(kept("public.meetup_invites x JOIN public.meetups m ON m.id=x.meetup_id WHERE true"), past, zone);
+      assert.deepEqual(kept("public.meetup_time_votes x JOIN public.meetup_time_options o ON o.id=x.option_id JOIN public.meetups m ON m.id=o.meetup_id WHERE true"), past, zone);
+    }
+  });
+
   it("no live position is shared with the person any more, also after a return", () => {
     protect(true);
     const t = crew(), u = crew(), share = (trip: string, who: string, allowed: string, status = "active") => { const id = randomUUID();

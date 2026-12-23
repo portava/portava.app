@@ -61,7 +61,7 @@ DECLARE
   m public.trip_members%ROWTYPE;
   stamp timestamptz;
   zone text;
-  meetups_over timestamptz;
+  meetups_over timestamptz; earliest timestamp;
 BEGIN
   -- The order of every membership write: trip, then member.
   SELECT * INTO t FROM public.trips WHERE id=p_trip FOR UPDATE;
@@ -109,15 +109,15 @@ BEGIN
   DELETE FROM public.trip_meeting_checkpoint_participants a USING public.trip_meeting_checkpoints c
     WHERE c.id=a.checkpoint_id AND c.trip_id=p_trip AND c.status='open' AND a.user_id=p_person
       AND a.arrival_state IN ('pending','en_route','late');
-  -- A confirmed time is stored as the local hour marked UTC (routes/meetups.ts), others as the real moment. A meetup is
-  -- over when both readings say so. One with a day and no hour is over when that day has passed; without either it is open.
-  meetups_over:=least(stamp,(stamp AT TIME ZONE zone) AT TIME ZONE 'UTC');
+  -- A confirmed time is stored as the local hour marked UTC (routes/meetups.ts), others as the real moment. Over: when both
+  -- readings say so, or the day without an hour has passed; for a trip without a known zone, when it has everywhere on earth.
+  earliest:=CASE WHEN zone=t.timezone THEN stamp AT TIME ZONE zone ELSE (stamp AT TIME ZONE 'UTC')-interval '12 hours' END; meetups_over:=least(stamp,earliest AT TIME ZONE 'UTC');
   DELETE FROM public.meetup_time_votes v USING public.meetup_time_options o,public.meetups e
     WHERE o.id=v.option_id AND e.id=o.meetup_id AND e.trip_id=p_trip AND v.user_id=p_person AND e.status<>'cancelled'
-      AND coalesce(coalesce(e.ends_at,e.starts_at)>=meetups_over,e.approximate_date>=(stamp AT TIME ZONE zone)::date,true);
+      AND coalesce(coalesce(e.ends_at,e.starts_at)>=meetups_over,e.approximate_date>=earliest::date,true);
   DELETE FROM public.meetup_invites a USING public.meetups e
     WHERE e.id=a.meetup_id AND e.trip_id=p_trip AND a.user_id=p_person AND e.status<>'cancelled'
-      AND coalesce(coalesce(e.ends_at,e.starts_at)>=meetups_over,e.approximate_date>=(stamp AT TIME ZONE zone)::date,true);
+      AND coalesce(coalesce(e.ends_at,e.starts_at)>=meetups_over,e.approximate_date>=earliest::date,true);
   DELETE FROM public.trip_organizer_offers WHERE trip=p_trip AND successor=p_person;
 
   RETURN jsonb_build_object('ok',true,'duplicate',false,'role',m.role,'status','left');
