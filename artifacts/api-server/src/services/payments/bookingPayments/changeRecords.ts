@@ -10,6 +10,7 @@
  * it no booking has changes, and everything that asks here behaves as it did before.
  */
 import { disputeHolds, planCancellation, planPriceChanges, readInstructions, type Checked, supplementsOf, walkPrices, waitsByItself, priceRefundKey, type AdjustmentInstruction, type AdjustmentPart, type ChangeInput, type DeliveredPay, type DeliveryDecision, type Held, type HeldReason, type Outstanding, type SupplementLink } from "./changeAccounting.js";
+import { confirmedMinor, transfersOf, type ConfirmedTransfer } from "./confirmedTransfers.js";
 import type { PaymentSliceDeps } from "./deps.js";
 import { duplicateStanding } from "./duplicateDecisions.js";
 import type { BookingPaymentRecord, Read, RefundRecord, Write } from "./model.js";
@@ -80,6 +81,8 @@ export interface ChangeView extends ChangeInput {
    * charge with one that is open or contradicts itself is not here. The traveller has that money like any refund.
    */
   readonly lost: ReadonlyMap<string, number>;
+  /** Bank transfers that Finance confirmed in place of a failed refund. The traveller has that money as well. */
+  readonly transfers: readonly ConfirmedTransfer[];
   /** Of the charges that Finance would have to decide about again, those on which nothing goes back any more. */
   readonly closed: readonly string[];
   /** Is the booking cancelled by now, for whatever reason? */
@@ -111,15 +114,16 @@ export async function readChanges(deps: PaymentSliceDeps, bookingId: string): Pr
     if (closed && lostMinor(disputes.value) > 0) lost.set(c.id, lostMinor(disputes.value));
   }
   const decisions = deps.duplicates ? await deps.duplicates.forBooking(bookingId) : { ok: true as const, value: [] };
-  if (!decisions.ok) return "unreadable";
+  const transfers = await transfersOf(deps, bookingId);
+  if (!decisions.ok || !transfers.ok) return "unreadable";
   const settled: string[] = [], reopened: string[] = [];
   for (const c of charges.value) {
-    const standing = await duplicateStanding(deps.store, async (id) => ({ ok: true, value: refunds.filter((r) => r.bookingPaymentId === id) }), c, charges.value, decisions.value);
+    const standing = await duplicateStanding(deps.store, async (id) => ({ ok: true, value: refunds.filter((r) => r.bookingPaymentId === id) }), c, charges.value, decisions.value, transfers.value);
     if (standing === "unreadable") return "unreadable";
     if (standing === "settled") settled.push(c.id);
     if (standing === "reopened") reopened.push(c.id);
   }
-  const view: ChangeView = { bookingId, instructions: instructions.value, links: links.value, recorded: recorded.value, delivery: delivery.value, charges: charges.value, refunds, covers: covers.value, lost,
+  const view: ChangeView = { bookingId, instructions: instructions.value, links: links.value, recorded: recorded.value, delivery: delivery.value, charges: charges.value, refunds, covers: covers.value, lost, transfers: transfers.value,
     bookingCancelled: booking.value.status.startsWith("cancelled"), inApp: booking.value.paymentMode === "full_in_app", settled, reopened, closed: [], open: charges.value.some(mayStillBeTaken) };
   return { ...view, closed: charges.value.filter((c) => reopened.includes(c.id) && chargeClosed(c, view)).map((c) => c.id) };
 }
@@ -242,9 +246,9 @@ export const leftToDispute = (paymentId: string, standing: PartStanding, view: C
 /** Where the money of a changed booking stands. Every amount is in exactly one place. A charge that Finance settled is in none: its money is gone. */
 export interface BookingMoney {
   readonly capturedMinor: number;
-  /** Gone back for good: booked, and the provider said that it succeeded, or lost in a dispute. */
+  /** Gone back for good: booked, and the provider said that it succeeded, by a bank transfer that Finance confirmed, or lost in a dispute. */
   readonly refundedMinor: number;
-  /** Asked of the provider, and not booked or not confirmed yet. It must not be sent again. */
+  /** Asked of the provider, and not booked or not confirmed yet, or paid outside the provider by a transfer that Finance has not confirmed. It must not be sent again. */
   readonly refundOnItsWayMinor: number;
   /** Goes back for an agreed change, and no refund that stands has asked for it. */
   readonly refundOwedMinor: number;
@@ -286,8 +290,10 @@ export async function bookingMoney(deps: Pick<PaymentSliceDeps, "tax">, view: Ch
     // Stripe counts a refund as refunded from the moment it is made. Until it has succeeded, the money is on its way all the
     // same, and so is what the provider still counts of one that failed.
     const gone = Math.max(c.amountRefundedMinor, total(c, standing)), onItsWay = Math.min(gone, Math.max(gone - c.amountRefundedMinor, total(c, standing.filter((r) => r.state !== "succeeded")), unclearMinor));
-    capturedMinor += c.amountCapturedMinor; refundedMinor += gone - onItsWay + lostOn(c, view); refundOnItsWayMinor += onItsWay;
-    const left = Math.max(0, c.amountCapturedMinor - paidOutsideMinor(own) - lostOn(c, view) - gone);
+    // A bank transfer counts as a refund once Finance has confirmed it, and as one that is on its way before that.
+    const outside = paidOutsideMinor(own), confirmed = Math.min(outside, confirmedMinor(view.transfers, { paymentId: c.id }));
+    capturedMinor += c.amountCapturedMinor; refundedMinor += gone - onItsWay + lostOn(c, view) + confirmed; refundOnItsWayMinor += onItsWay + outside - confirmed;
+    const left = Math.max(0, c.amountCapturedMinor - outside - lostOn(c, view) - gone);
     if (cancelled.value) refundOwedMinor += cancelled.value.disputed.includes(c.id) || chargeClosed(c, view) ? 0 : left;
     else {
       // Every refund that failed and that nobody closed is owed, one of support as well as one for a lower price.
@@ -307,7 +313,9 @@ export async function bookingMoney(deps: Pick<PaymentSliceDeps, "tax">, view: Ch
  *   change_not_settled  something still goes back on it for them, or a person has to look at them first.
  *   change_money_kept   Finance closed the refund of a lower price, because the traveller was paid in another way or not at
  *                       all. The Buddy's balance still has that money, so the payout would be for the old price. Another
- *                       refund of this charge makes up for it once Finance has said that it was made for that change.
+ *                       refund of this charge makes up for it once Finance has said that it was made for that change. So does
+ *                       the bank transfer that paid the traveller, once Finance has confirmed it: the payout is then less what
+ *                       the refund would have taken (payouts.ts).
  *
  * Only what the changes take from this very charge counts. A dispute, or a refund, on another charge of the booking keeps
  * that one's money back and nothing else (owner, 2026-12-18): payouts.ts looks at each charge for that.
@@ -322,10 +330,10 @@ export function changesHold(p: Pick<BookingPaymentRecord, "id">, view: ChangeVie
   const gone = allGone(c, view), cuts = (walked.value?.cuts ?? []).filter((x) => x.charge.id === p.id)
     .map((x) => view.recorded.find((r) => r.changeId === x.changeId && r.paymentId === p.id) ?? { changeId: x.changeId, paymentId: p.id, refundMinor: x.fromMinor - x.toMinor, unrecorded: true });
   if (cuts.some((x) => partStanding(x, view) !== "done" || ("unrecorded" in x && !gone))) return HOLD;
-  // What was paid outside the provider does not count: the Buddy's balance still has that.
-  const own = refundsOf(view, c.id), last = lastAttempts(own), short = cuts.reduce((n, x) => n + x.refundMinor, 0) - c.amountRefundedMinor - lostOn(c, view);
+  // What was paid outside the provider counts once Finance has confirmed the transfer.
+  const own = refundsOf(view, c.id), last = lastAttempts(own), short = cuts.reduce((n, x) => n + x.refundMinor, 0) - c.amountRefundedMinor - lostOn(c, view) - confirmedMinor(view.transfers, { paymentId: c.id });
   // Money returned by hand made up for what it had covered when Finance closed that refund, and does for what nobody has explained since.
-  const closed = cuts.reduce((n, x) => { const mine = ownRefund(x, c, last); return n + (mine?.notRepeatedBy && lastWord(x, view) !== true ? x.refundMinor - (mine.givenUpByHandMinor ?? 0) : 0); }, 0);
+  const closed = cuts.reduce((n, x) => { const mine = ownRefund(x, c, last); return n + (mine?.notRepeatedBy && lastWord(x, view) !== true ? Math.max(0, x.refundMinor - (mine.givenUpByHandMinor ?? 0) - confirmedMinor(view.transfers, { refundId: mine.id })) : 0); }, 0);
   // Nobody says which money Finance meant, so a change that it named may have had all that was returned by hand.
   const named = view.recorded.reduce((n, a) => n + (a.paymentId === c.id && paidByOther(a, view) ? a.refundMinor : 0), 0);
   // And what Finance named has to be gone still, also where the change had a refund of its own.

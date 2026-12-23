@@ -79,6 +79,31 @@ describe("taking back Finance's decisions about second payments", { skip: !HAVE_
     assert.equal(await run(undo(NAME)), "duplicate_decisions_in_use");
     await same(installed, "after three refusals");
   });
+
+  it("a bank transfer that Finance confirmed is on record nowhere else: it stays, also when it was taken back. So does the opening of a refund that was closed wrongly", async () => {
+    // In a database of its own, where nothing else keeps the file from going.
+    await f.close();
+    f = await financeProposalWorld([text(NAME)]);
+    const b = await f.paid("transfer"), installed = await shape();
+    await f.refunded(b, b.payment);
+    const [r] = await f.w.all<{ id: string; refund_ref: string }>("SELECT id, refund_ref FROM public.rent_buddy_payment_refunds");
+    f.sim.control.settleRefund(r!.refund_ref, "failed");
+    await f.deliver();
+    const closed = await f.w.one<Record<string, unknown>>("SELECT public.rab_close_failed_refund($1,$2,4400,4400,$3)", [f.fin, r!.id, WHY]);
+    assert.equal(closed["refused"], undefined, JSON.stringify(closed));
+    assert.equal(await run(undo(NAME)), "allowed", "what was only entered is 4393's own record");
+    assert.equal(await run(NAME), "allowed");
+    await same(installed, "installed again");
+    // Entered wrongly, opened again, and closed again: that record goes nowhere either.
+    const opened = await f.reopened(r!.id);
+    assert.deepEqual([opened.httpStatus, await run(undo(NAME))], [200, "duplicate_decisions_in_use"], JSON.stringify(opened.body));
+    assert.equal((await f.w.one<Record<string, unknown>>("SELECT public.rab_close_failed_refund($1,$2,4400,4400,$3)", [f.fin, r!.id, WHY]))["refused"], undefined);
+    const sent = await f.transfer(r!.id, 4400);
+    assert.deepEqual([sent.httpStatus, await run(undo(NAME))], [200, "duplicate_decisions_in_use"], JSON.stringify(sent.body));
+    assert.equal((await f.transferBack(String(sent.body["decisionId"]))).httpStatus, 200);
+    assert.equal(await run(undo(NAME)), "duplicate_decisions_in_use");
+    await same(installed, "after three refusals");
+  });
 });
 
 const ORDER = ["bookingMaterialChangeProposal", "bookingCaptureOutcomeProposal", "rabDuplicateDecisionsProposal", "rabChangeFinanceProposal", "bookingSupplementaryCaptureProposal", "bookingMaterialChangeFinanceLinkProposal"];
@@ -100,8 +125,9 @@ describe("taking back all six proposals", SKIP, () => {
       was.push(await shape());
       if (name === "rabChangeFinanceProposal") {
         // An earlier version of the decision rules had the same names, and other answers. Over that one it does not install.
-        const now = await f.w.one<string>("SELECT pg_get_functiondef('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)'::regprocedure)");
-        for (const [older, current] of [[now.replaceAll("rab_payment_was_for", "rab_payment_slot"), now], ["ALTER FUNCTION public.rab_payment_made_for(public.rent_buddy_booking_payments) RENAME TO older", "ALTER FUNCTION public.older(public.rent_buddy_booking_payments) RENAME TO rab_payment_made_for"]] as const) {
+        const now = await f.w.one<string>("SELECT pg_get_functiondef('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)'::regprocedure)"), outside = await f.w.one<string>("SELECT pg_get_functiondef('public.rab_confirmed_outside(uuid)'::regprocedure)");
+        for (const [older, current] of [[now.replaceAll("rab_payment_was_for", "rab_payment_slot"), now], ["ALTER FUNCTION public.rab_payment_made_for(public.rent_buddy_booking_payments) RENAME TO older", "ALTER FUNCTION public.older(public.rent_buddy_booking_payments) RENAME TO rab_payment_made_for"],
+          ["CREATE OR REPLACE FUNCTION public.rab_confirmed_outside(p_payment uuid) RETURNS bigint LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$ SELECT coalesce(sum(paid_outside_minor),0)::bigint FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=p_payment $$", outside]] as const) {
           await f.w.db.query(older);
           assert.equal(await run(name), "change_finance_prerequisite_missing");
           await f.w.db.query(current);

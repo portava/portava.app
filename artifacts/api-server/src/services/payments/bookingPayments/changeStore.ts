@@ -1,7 +1,7 @@
 /**
  * changeStore — the agreed changes of a booking and Finance's records about them, in the database.
  *
- * It binds the ports of changeRecords.ts, duplicateDecisions.ts and changeObligation.ts to
+ * It binds the ports of changeRecords.ts, duplicateDecisions.ts, confirmedTransfers.ts and changeObligation.ts to
  *   rab_material_change_refund_basis   what was decided about the price (booking side)
  *   rab_payment_classes                which charge pays for which change (capture side)
  *   rab_finance_decisions and the rab_change_… tables   Finance's own
@@ -12,6 +12,7 @@ import type { AdjustmentInstruction, DeliveryDecision } from "./changeAccounting
 import { agreedAllocation } from "./changeAccounting.js";
 import type { ObligationRecords } from "./changeObligation.js";
 import type { AdjustmentRecord, ChangeRecords, CompensationRecord, RefundCover } from "./changeRecords.js";
+import type { ConfirmedTransfers } from "./confirmedTransfers.js";
 import type { DuplicateDecision, DuplicateDecisions } from "./duplicateDecisions.js";
 import { readFail, readOk, writeFail, writeOk, type BookingPaymentStore, type Read } from "./model.js";
 
@@ -84,6 +85,19 @@ export function supabaseDuplicateDecisions(sc: any): DuplicateDecisions {
       const own = await list(sc.from("rent_buddy_booking_payments").select("id").eq("booking_id", bookingId), (r) => text(r["id"]));
       if (!own.ok || own.value.length === 0) return own.ok ? readOk([]) : own;
       return list(sc.from("rab_finance_decisions").select("id, kind, payment_id, replaces_id, evidence").in("kind", ["duplicate_returned", "duplicate_replacement"]).in("payment_id", own.value).order("recorded_at", { ascending: true }).order("id", { ascending: true }), toDecision);
+    },
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above
+export function supabaseConfirmedTransfers(sc: any): ConfirmedTransfers {
+  return {
+    forBooking: (bookingId) => list(sc.rpc("rab_booking_transfers", { p_booking: bookingId }), (r) => ({ paymentId: text(r["payment_id"]), refundId: text(r["refund_id"]), amountMinor: minor(r["amount_minor"]) })),
+    async keptMinor(paymentId) {
+      try {
+        const { data, error } = (await sc.rpc("rab_kept_for_transfers", { p_payment: paymentId })) as Answer;
+        return error ? readFail("read failed") : readOk(minor(data));
+      } catch { return readFail("read threw"); }
     },
   };
 }

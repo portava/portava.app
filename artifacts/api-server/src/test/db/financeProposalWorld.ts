@@ -12,9 +12,10 @@ import pg from "pg";
 
 import { _setTestServiceClient } from "../../lib/supabase.ts";
 import { quoteBookingCharge } from "../../services/payments/bookingPayments/bookingQuote.ts";
-import { supabaseChangeRecords, supabaseDuplicateDecisions, supabaseObligations, withAgreedChanges } from "../../services/payments/bookingPayments/changeStore.ts";
+import { supabaseChangeRecords, supabaseConfirmedTransfers, supabaseDuplicateDecisions, supabaseObligations, withAgreedChanges } from "../../services/payments/bookingPayments/changeStore.ts";
 import { confirmBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
-import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/deps.ts";
+import { confirmTransfer, reopenRefund, supabaseTransferFinance, takeBackTransfer } from "../../services/payments/bookingPayments/confirmedTransfers.ts";
+import type { PaymentSliceDeps, SliceOutcome } from "../../services/payments/bookingPayments/deps.ts";
 import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/ledgerAdapter.ts";
 import { creationOf } from "../../services/payments/bookingPayments/openAttempts.ts";
 import { executePlannedPayouts, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
@@ -77,10 +78,10 @@ export async function financeProposalWorld(proposals: readonly string[]) {
 
   const sim = createStripeSimulator({ env: ENV, nowMs: () => Date.now() }), tax = createFakeTaxProvider();
   let transport: StripeTransport = sim.transport;
-  /** A server that knows Finance's decisions about second payments. */
+  /** A server that knows Finance's decisions about second payments, and the bank transfers it confirmed. */
   const deps = {
     provider: enforcePaymentPolicy(guardPaymentProvider(createStripeConnectProvider({ env: ENV, transport: (r) => transport(r) }), () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax }),
-    tax, store: supabaseBookingPaymentStore(bridge.client), ledger: paymentLedgerAdapter(bridge.client), duplicates: supabaseDuplicateDecisions(bridge.client), paymentsOperational: () => ({ operational: true, reason: "ok" }),
+    tax, store: supabaseBookingPaymentStore(bridge.client), ledger: paymentLedgerAdapter(bridge.client), duplicates: supabaseDuplicateDecisions(bridge.client), transfers: supabaseConfirmedTransfers(bridge.client), paymentsOperational: () => ({ operational: true, reason: "ok" }),
     bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified", newId: randomUUID, now: () => new Date(),
   } as unknown as PaymentSliceDeps;
   /** And one that knows the agreed changes as well. Without their tables it reads nothing and books nothing. */
@@ -161,6 +162,14 @@ export async function financeProposalWorld(proposals: readonly string[]) {
       assert.equal((await processPaymentWebhook(deps, sim.control.sign(JSON.stringify(event), "connect"))).httpStatus, 200);
     } };
   }
+  /** Finance confirms the bank transfer that paid the traveller what this failed refund did not. It left today, and has a reference of its own unless one is given. */
+  const transfers = supabaseTransferFinance(bridge.client), today = () => new Date().toISOString().slice(0, 10);
+  const transfer = (refundId: string, amountMinor: number, over: Json = {}): Promise<SliceOutcome> =>
+    confirmTransfer(transfers, { refundId, amountMinor, currency: "USD", reference: `BANK ${randomUUID().slice(0, 13)}`, paidOn: today(), reason: "Seen on the bank statement", operatorUserId: fin, ...over });
+  const transferBack = (confirmationId: string, over: Json = {}): Promise<SliceOutcome> => takeBackTransfer(transfers, { confirmationId, operatorUserId: fin, reason: "The bank sent it back", ...over });
+  /** Nobody had paid the traveller outside the provider. By the decision that closed the refund last, unless another one is given. */
+  const reopened = async (refundId: string, over: Json = {}): Promise<SliceOutcome> =>
+    reopenRefund(transfers, { refundId, closedBy: await w.one<string>("SELECT not_repeated_by FROM public.rent_buddy_payment_refunds WHERE id=$1", [refundId]), operatorUserId: fin, reason: "Entered by mistake", ...over });
   /** Plan a month, and answer why each of these payments is left out, or null. */
   async function planning(back: number, payments: readonly string[], by = deps): Promise<(string | null)[]> {
     const r = await planMonthlyPayouts(by, { minimumByCurrency: { USD: 100 } }, month(back));
@@ -174,7 +183,7 @@ export async function financeProposalWorld(proposals: readonly string[]) {
   const payable = async (b: Earned) => Number(await w.one("SELECT coalesce(sum(e.amount_minor),0) FROM public.payment_ledger_entries e JOIN public.payment_accounts a ON a.id=e.account_id JOIN public.payment_parties p ON p.id=a.owner_id WHERE a.account_type='user_payable' AND p.profile_id=$1", [b.user]));
 
   return {
-    w, sim, bridge, deps, withChanges, fin, fin2, deliver, paid, another, completed, attempt, again, refund, refunded, disputed, planning, payoutOf, send, payoutRow, payable, trouble,
+    w, sim, bridge, deps, withChanges, fin, fin2, deliver, paid, another, completed, attempt, again, refund, refunded, disputed, transfer, transferBack, reopened, planning, payoutOf, send, payoutRow, payable, trouble,
     /** What leaves for Stripe from here on goes through this. Null: straight to the simulator. */
     through: (t: StripeTransport | null) => { transport = t ?? sim.transport; },
     /** After every test: each request to Stripe was well formed, and the database bridge knew every query. */

@@ -19,6 +19,7 @@ import { settleBookingChanges, settleChangedBookings } from "../services/payment
 import { stopCancelledBooking } from "../services/payments/bookingPayments/cancelledBookingStop.js";
 import { confirmBookingPayment, startBookingCheckout } from "../services/payments/bookingPayments/checkout.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
+import type { ConfirmedTransfer } from "../services/payments/bookingPayments/confirmedTransfers.js";
 import type { DuplicateDecision } from "../services/payments/bookingPayments/duplicateDecisions.js";
 import type { BookingForPayment, BookingPaymentRecord, RefundRecord } from "../services/payments/bookingPayments/model.js";
 import { executePlannedPayouts, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
@@ -34,16 +35,19 @@ const TRAVELER = "traveler-1", BUDDY = "buddy-user-1", BOOKING = "booking-1";
 let fake: FakePaymentProvider, store: MemoryStore, ledger: MemoryLedger, changes: MemoryChanges, deps: PaymentSliceDeps, now: Date, revision: number;
 /** Every refund that reached the provider, by key and amount. */
 let sent: Array<[string, number | "full"]>;
+/** The bank transfers that Finance confirmed, and what the database keeps from the Buddy for each payment because of them (rab_transfer_held). */
+let transfers: ConfirmedTransfer[], kept: Map<string, number>;
 
 function world(): void {
   fake = createFakePaymentProvider({ env: LOCAL });
   const tax = createFakeTaxProvider({ env: LOCAL });
   store = createMemoryStore(); ledger = createMemoryLedger(); changes = createMemoryChanges(store);
-  now = new Date("2026-08-10T12:00:00.000Z"); revision = 0; sent = [];
+  now = new Date("2026-08-10T12:00:00.000Z"); revision = 0; sent = []; transfers = []; kept = new Map();
   const provider = enforcePaymentPolicy(guardPaymentProvider(fake, () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax });
   let n = 0;
   deps = {
     provider: { ...provider, refundPayment: (r) => { sent.push([r.idempotencyKey, r.amountMinor]); return provider.refundPayment(r); } },
+    transfers: { forBooking: async () => ({ ok: true, value: [...transfers] }), keptMinor: async (id) => ({ ok: true, value: kept.get(id) ?? 0 }) },
     tax, store, ledger, changes, paymentsOperational: () => ({ operational: true, reason: "ok" }), bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified", newId: () => `id-${++n}`, now: () => now,
   };
 }
@@ -134,6 +138,8 @@ async function goodwill(p: BookingPaymentRecord, amountMinor: number, requestKey
 }
 const bounce = async (r: RefundRecord) => { fake.control.failRefund(store.refunds.get(r.id)!.refundRef!); await deliver(); };
 /** Finance closes a failed refund: it is not sent again, and this much of it was paid to the traveller in another way (rab_close_failed_refund, 4393). */
+/** Finance confirms the transfer that paid what this refund did not. `keptMinor`: what of the payment is not the Buddy's any more. */
+const confirm = (r: RefundRecord, amountMinor: number, keptMinor: number) => { transfers.push({ paymentId: r.bookingPaymentId, refundId: r.id, amountMinor }); kept.set(r.bookingPaymentId, keptMinor); };
 const close = (r: RefundRecord, paidOutsideMinor: number) => store.refunds.set(r.id, { ...store.refunds.get(r.id)!, notRepeatedBy: "decision-1", givenUpMinor: r.amountMinor, paidOutsideMinor, givenUpByHandMinor: 0 });
 
 /** Somebody refunds the first payment at the provider by hand, and returns the fee with it. */
@@ -686,10 +692,14 @@ describe("money that went back for something else", () => {
     assert.deepEqual([await money(), await chargeWaits()], [[4400, 0, 500, 0, 1000], "refund_not_settled"]);
     store.payments.set(p.id, { ...store.payments.get(p.id)!, amountRefundedMinor: 0 });
     close(five, 500);
-    assert.deepEqual([await money(), await chargeWaits()], [[4400, 0, 0, 0, 1000], null], "Finance closed it");
+    assert.deepEqual([await money(), await chargeWaits()], [[4400, 0, 500, 0, 1000], "refund_not_settled"], "Finance closed it, and entered a bank transfer");
+    confirm(five, 300, 300);
+    assert.deepEqual([await money(), await chargeWaits()], [[4400, 300, 200, 0, 1000], "refund_not_settled"], "a part of it is confirmed");
+    confirm(five, 200, 500);
+    assert.deepEqual([await money(), await chargeWaits()], [[4400, 500, 0, 0, 1000], null], "and all of it");
   });
 
-  it("the refund of a lower price failed, and Finance closed it: it is owed no more and a higher price can be charged. The Buddy waits, because the charge still has that money", async () => {
+  it("the refund of a lower price failed, and Finance closed it: nothing is sent for it again. A higher price can be charged, and the Buddy paid, once the transfer that Ana got instead is confirmed. Where she got nothing the Buddy waits", async () => {
     for (const outside of [1100, 0]) {
       world(); await paid(4000, 0);
       agree(4000, 3000); await settle(); await deliver();
@@ -698,9 +708,14 @@ describe("money that went back for something else", () => {
       agree(3000, 3500);
       assert.deepEqual([await why(), await chargeWaits()], ["refund_failed_before", "refund_not_settled"]);
       close(back, outside); sent = [];
-      assert.deepEqual([await settle(), await money(), await chargeWaits(), sent], [NOTHING_WAITS, [4400, 0, 0, 0, 500], null, []], `${outside} paid outside`);
+      assert.deepEqual([await settle(), await money(), await chargeWaits(), sent], [NOTHING_WAITS, [4400, 0, outside, 0, 500], outside ? "refund_not_settled" : null, []], `${outside} paid outside`);
       completed();
       assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] });
+      if (!outside) continue;
+      confirm(back, 1000, 1000);
+      assert.deepEqual([await money(), await chargeWaits(), await plan()], [[4400, 1000, 100, 0, 500], "refund_not_settled", { planned: [], waits: ["change_money_kept"] }], "1.00 of it is not confirmed");
+      confirm(back, 100, 1100);
+      assert.deepEqual([await settle(), await money(), await chargeWaits(), sent, await plan()], [NOTHING_WAITS, [4400, 1100, 0, 0, 500], null, [], { planned: [2700], waits: [] }]);
     }
   });
 
@@ -713,6 +728,11 @@ describe("money that went back for something else", () => {
       await goodwill(first(), 1100);
       completed();
       assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] }, `${outside} paid outside`);
+      if (!outside) continue;
+      confirm([...store.refunds.values()].at(-1)!, 1100, 1100);
+      assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] }, "a transfer for the other refund is not one for the lower price");
+      transfers = []; confirm(back, 1100, 900); // Portava's 2.00 went back with the failed one, and the other refund had them
+      assert.deepEqual(await plan(), { planned: [1800], waits: [] }, "both are gone");
     }
     assert.equal((await fake.refundPayment({ idempotencyKey: "by-hand", intent: intentHandle(first() as never), amountMinor: 1100, reason: "support_decision", refundPlatformFee: true, reverseTransfer: false })).status, "ok");
     await deliver();
@@ -905,7 +925,7 @@ describe("money that went back for something else", () => {
     assert.deepEqual([await settle(), await money()], [NOTHING_WAITS, [4400, 1400, 0, 0, 0]]);
   });
 
-  it("support's refund failed and was paid outside, and Finance says that it was for the lower price: nothing more goes back, and the Buddy's money waits because the balance still has it", async () => {
+  it("support's refund failed and was paid outside, and Finance says that it was for the lower price: nothing more goes back, and the Buddy waits until that transfer is confirmed", async () => {
     const p = await paid(4000, 0);
     agree(4000, 3000);
     const instead = await goodwill(p, 1100);
@@ -914,6 +934,8 @@ describe("money that went back for something else", () => {
     assert.deepEqual([await settle(), sent, changes.adjustments.map((a) => a.coveredBy)], [NOTHING_WAITS, [], ["said-1"]]);
     completed();
     assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] });
+    confirm(instead, 1100, 1100);
+    assert.deepEqual([await settle(), sent, await money(), await plan()], [NOTHING_WAITS, [], [4400, 1100, 0, 0, 0], { planned: [2700], waits: [] }]);
   });
 
   it("Finance closed it because the money had gone back by hand: the Buddy is paid for the lower price. Where support refunded all of it since, nothing is kept", async () => {
@@ -939,8 +961,11 @@ describe("money that went back for something else", () => {
     decline(4000); await settle(); await deliver();
     await bounce([...store.refunds.values()][0]!);
     assert.equal(await why(), "refund_failed_before");
-    close([...store.refunds.values()][0]!, 4400); sent = [];
-    assert.deepEqual([await settle(), await money(), sent, first().id], [NOTHING_WAITS, [4400, 0, 0, 0, 0], [], p.id]);
+    const first_ = [...store.refunds.values()][0]!;
+    close(first_, 4400); sent = [];
+    assert.deepEqual([await settle(), await money(), sent, first().id], [NOTHING_WAITS, [4400, 0, 4400, 0, 0], [], p.id], "it was paid by bank transfer, and nobody has confirmed that");
+    confirm(first_, 4400, 4400);
+    assert.deepEqual([await settle(), await money(), sent], [NOTHING_WAITS, [4400, 4400, 0, 0, 0], []]);
     completed();
     assert.deepEqual((await plan()).planned, [], "and nobody pays the Buddy for it");
   });

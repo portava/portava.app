@@ -15,11 +15,13 @@ SET LOCAL lock_timeout='5s';
 
 DO $pre$
 BEGIN
- IF to_regclass('public.rab_material_changes') IS NULL OR to_regprocedure('public.rab_duplicate_standing(uuid)') IS NULL OR to_regprocedure('public.rab_payment_slot(public.rent_buddy_booking_payments)') IS NULL
+ IF to_regclass('public.rab_material_changes') IS NULL OR to_regprocedure('public.rab_confirmed_outside(uuid)') IS NULL OR to_regprocedure('public.rab_duplicate_standing(uuid)') IS NULL OR to_regprocedure('public.rab_payment_slot(public.rent_buddy_booking_payments)') IS NULL
    OR to_regprocedure('public.rab_own_booking(uuid,uuid)') IS NULL OR to_regprocedure('public.rab_paid_by_another(public.rent_buddy_booking_payments)') IS NULL
    -- Earlier versions of that draft had the same names, and other answers.
    OR to_regprocedure('public.rab_payment_made_for(public.rent_buddy_booking_payments)') IS NULL
    OR coalesce(position('rab_payment_was_for' IN pg_get_functiondef(to_regprocedure('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)'))),0)=0
+   -- A stand-in for tests has this name too, and answers with what nobody confirmed.
+   OR coalesce(position('public.rab_transfers(p_payment)' IN pg_get_functiondef(to_regprocedure('public.rab_confirmed_outside(uuid)'))),0)=0
  THEN RAISE EXCEPTION 'change_finance_prerequisite_missing'; END IF;
 END $pre$;
 
@@ -280,7 +282,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=o
   -- A booking that is cancelled the ordinary way has nothing more to pay, and one that is paid in cash is not paid here.
   'booking',(SELECT jsonb_build_array(b.status::text LIKE 'cancelled%',b.payment_mode) FROM public.rent_buddy_bookings b WHERE b.id=p_booking),
   'delivery',(SELECT max(d.seq) FROM public.rab_delivery_decisions d JOIN public.rab_material_changes c ON c.id=d.change_id WHERE c.booking_id=p_booking),
-  'payments',(SELECT coalesce(jsonb_agg(jsonb_build_array(p.id,p.state,p.amount_captured_minor,p.amount_refunded_minor,public.rab_duplicate_standing(p.id),public.rab_payment_slot(p),
+  'payments',(SELECT coalesce(jsonb_agg(jsonb_build_array(p.id,p.state,p.amount_captured_minor,p.amount_refunded_minor,public.rab_duplicate_standing(p.id),public.rab_payment_slot(p),public.rab_confirmed_outside(p.id),
       -- A dispute that was lost took money as well, and how much of it.
       (SELECT jsonb_agg(jsonb_build_array(x.key,x.value#>>'{accepted,state}',x.value#>>'{accepted,amountMinor}',x.value->'reconcile'='null'::jsonb) ORDER BY x.key) FROM jsonb_each(p.disputes) x)) ORDER BY p.id),'[]')
     FROM public.rent_buddy_booking_payments p WHERE p.booking_id=p_booking AND p.amount_captured_minor>0),
