@@ -8,6 +8,7 @@
  * The database suite separately exercises provisional 4414 against synthetic Auth rows.
  */
 import { describe, it, beforeEach } from "node:test";
+import { logger } from "../lib/logger.js";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { withV2SchemaCapability } from "../lib/capability/v2SchemaCapability.js";
@@ -31,7 +32,7 @@ interface World {
   tables: Record<string, Row[]>;
   /** Session ids that auth.sessions no longer holds. */
   ended: Set<string>;
-  fail: { columns?: boolean; fn?: "missing" | "error"; read?: boolean; remove?: boolean };
+  fail: { ledger?: "SCHEMA_MISSING" | "SCHEMA_UNKNOWN"; atRpc?: boolean; columns?: boolean; fn?: "missing" | "error"; read?: boolean; remove?: boolean };
 }
 
 function world(devices: Row[], profileCopy: string | null = null): World {
@@ -50,6 +51,7 @@ function world(devices: Row[], profileCopy: string | null = null): World {
     const run = () => {
       w.log.push(`${op} ${table}${op === "select" ? ` [${columns}]` : ""}`);
       if (table === "notification_devices" && op === "select") {
+        if (w.fail.ledger && !w.fail.atRpc) return { data: null, error: { code: w.fail.ledger } };
         if (w.fail.read) return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
         if (w.fail.columns && columns.includes("auth_session_id")) return { data: null, error: { code: "42703", message: "column notification_devices.auth_session_id does not exist" } };
       }
@@ -75,6 +77,7 @@ function world(devices: Row[], profileCopy: string | null = null): World {
     from,
     rpc: async (name: string, args: { p_session_ids: string[] }) => {
       w.log.push(`rpc ${name} ${args.p_session_ids.join(",")}`);
+      if (w.fail.ledger && w.fail.atRpc) return { data: null, error: { code: w.fail.ledger } };
       if (w.fail.fn === "missing") return { data: null, error: { code: "PGRST202", message: "Could not find the function public.auth_sessions_ended(p_session_ids) in the schema cache" } };
       if (w.fail.fn === "error") return { data: null, error: { code: "57014", message: "timeout" } };
       return { data: args.p_session_ids.filter((s) => w.ended.has(s)), error: null };
@@ -166,6 +169,30 @@ describe("what is not known is kept (D38-1)", () => {
 });
 
 describe("a database without the draft changes nothing, and a failed check holds nothing back (D38-1)", () => {
+  for (const atRpc of [false, true]) {
+    it(`distinguishes missing and unreadable receipts at the ${atRpc ? "function" : "column"} check`, async t => {
+      const warn = t.mock.method(logger, "warn", () => {});
+      const w = world([device("d1", PHONE, S_PHONE)]);
+      w.ended.add(S_PHONE);
+      w.fail = { atRpc, ledger: "SCHEMA_MISSING" };
+      await kept(w);
+      assert.equal(warn.mock.callCount(), 0);
+      w.fail.ledger = "SCHEMA_UNKNOWN";
+      await kept(w);
+      assert.equal(warn.mock.callCount(), 1);
+      w.fail = {};
+      assert.deepEqual(await kept(w), [], "filter as soon as the receipt is confirmed");
+    });
+  }
+  it("a missing column on one client cannot disable filtering on another", async () => {
+    const old = world([device("d1", PHONE, S_PHONE)]);
+    old.fail.columns = true;
+    await kept(old);
+    const current = world([device("d1", PHONE, S_PHONE)]);
+    current.ended.add(S_PHONE);
+    assert.deepEqual(await kept(current), []);
+  });
+
   it("columns missing: every address stays, and the next call within the minute does not ask again", async () => {
     const w = world([device("d1", PHONE, S_PHONE)]); w.fail.columns = true; w.ended.add(S_PHONE);
     assert.deepEqual(await kept(w), [PHONE]);

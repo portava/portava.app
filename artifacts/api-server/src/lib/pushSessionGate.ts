@@ -40,10 +40,16 @@ import { sessionIdFromAccessToken } from "./deviceSessionGate.js";
 
 /** How long "not installed" is remembered, so a database without the migration is not asked on every push. */
 const NOT_INSTALLED_FOR_MS = 60_000;
-let notInstalledUntil = 0;
+let notInstalledUntil = new WeakMap<SupabaseClient, number>();
+
+// Capability receipts already have a bounded cache. Do not extend the wait
+// after a rollout or treat an unreadable ledger as an absent migration.
+function receiptMissing(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "SCHEMA_MISSING";
+}
 
 /** Test seam: forget that the columns or the function were found missing. */
-export function _resetPushSessionGate(): void { notInstalledUntil = 0; }
+export function _resetPushSessionGate(): void { notInstalledUntil = new WeakMap(); }
 
 /** PostgREST PGRST202 / Postgres 42883: the function is not in this database yet. */
 function isMissingFunctionError(err: unknown): boolean {
@@ -65,14 +71,15 @@ const sameInstant = (a: unknown, b: unknown): boolean =>
 export async function endedSessionAddresses(db: SupabaseClient, userIds: string[]): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
   const people = [...new Set(userIds.filter((id) => typeof id === "string" && id))];
-  if (!people.length || Date.now() < notInstalledUntil) return out;
+  if (!people.length || Date.now() < (notInstalledUntil.get(db) ?? 0)) return out;
   try {
     const { data, error } = await db.from("notification_devices")
       .select("id, user_id, push_token, last_used_at, auth_session_id, auth_session_at")
       .in("user_id", people)
       .not("auth_session_id", "is", null);
     if (error) {
-      if (isMissingColumnError(error)) notInstalledUntil = Date.now() + NOT_INSTALLED_FOR_MS;
+      if (receiptMissing(error)) return out;
+      if (isMissingColumnError(error)) notInstalledUntil.set(db, Date.now() + NOT_INSTALLED_FOR_MS);
       else logger.warn({ err: error }, "push: the sessions of the registered phones could not be read; ended sessions are not left out");
       return out;
     }
@@ -82,7 +89,8 @@ export async function endedSessionAddresses(db: SupabaseClient, userIds: string[
     if (!judged.length) return out;
     const { data: gone, error: goneError } = await db.rpc("auth_sessions_ended", { p_session_ids: [...new Set(judged.map((r) => r.auth_session_id as string))] });
     if (goneError || !Array.isArray(gone)) {
-      if (goneError && isMissingFunctionError(goneError)) notInstalledUntil = Date.now() + NOT_INSTALLED_FOR_MS;
+      if (receiptMissing(goneError)) return out;
+      if (goneError && isMissingFunctionError(goneError)) notInstalledUntil.set(db, Date.now() + NOT_INSTALLED_FOR_MS);
       else logger.warn({ err: goneError }, "push: ended sessions could not be read; they are not left out");
       return out;
     }
@@ -120,7 +128,7 @@ export function sessionColumnsAbsent(error: unknown): boolean {
   // Only the two optional 4414 fields on this upsert require a migration receipt.
   // The capability check rejects the request before sending it. The legacy
   // registration still passes through that same check. Never retry an outage.
-  return (error as { code?: unknown } | null)?.code === "SCHEMA_MISSING" || isMissingColumnError(error);
+  return receiptMissing(error) || isMissingColumnError(error);
 }
 
 /**
