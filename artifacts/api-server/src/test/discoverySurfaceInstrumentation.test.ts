@@ -476,7 +476,7 @@ describe("Discovery count audience", () => {
       id:"90000000-0000-4000-a000-000000000123",name:"Diner",city:"Audience",status:"active",
       submitted_by:BOB_ID,primary_category:"food",place_type:"restaurant",source:"traveler",
     }],...tables}});
-    const keys = ["places","food","nightlife","activities","events","beaches","transport"].map(cat => `audience:${cat}:10:at(${LAT},${LNG})`);
+    const keys = ["places","food","nightlife","activities","events","beaches","transport"].map(cat => `audience:${cat}:10:at(14.6,120.98)`);
     for (const key of keys) _injectTestCacheEntry(key,[]);
     _setTestClient(f.client,true);
     const req = {method:"GET",headers:authorization ? {authorization} : {},

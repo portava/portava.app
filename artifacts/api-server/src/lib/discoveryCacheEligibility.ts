@@ -489,3 +489,12 @@ export async function communityPlaceAccess(
     return { status: 'unreadable' };
   }
 }
+
+/** The app can send a phone fix as the destination. Use the same coarse
+ * centre for provider queries, cache keys and stored geocodes. The separate
+ * viewer coordinates used for nearest ordering never go through this cache. */
+export function discoverySearchCentre(lat: number | null, lng: number | null) {
+  if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)
+    || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100 };
+}

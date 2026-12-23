@@ -106,7 +106,7 @@ import { parseIntentMode, withDiscoveryLiveRank, withDiscoveryLiveSafety } from 
 import {
   blockFingerprint, authorizedContextKey, eligibleDbIdSet, withMutedAuthors, withCurrentRows,  // census-discovery §47 — the author policy (mutes, standing) and cache-B row revocation
   cacheBEntryUsable, inactiveSubmitterIds, submitterInGoodStanding, inactiveSubmittersFromEmbed, isAdultOnlyVenue,
-  rankVersionKey,
+  rankVersionKey, discoverySearchCentre,
   CACHE_B_TTL_MS,
 } from "../lib/discoveryCacheEligibility.js";
 import { logger } from "../lib/logger.js";
@@ -1540,10 +1540,10 @@ router.get("/discovery", async (req, res) => {
   const destinationParam = (req.query.destination as string | undefined)?.trim() || undefined;
   const latParam  = req.query.lat  ? parseFloat(req.query.lat  as string) : null;
   const lngParam  = req.query.lng  ? parseFloat(req.query.lng  as string) : null;
-  const clientCoords =
-    latParam != null && !isNaN(latParam) && lngParam != null && !isNaN(lngParam)
-      ? { lat: latParam, lng: lngParam }
-      : null;
+  // Scope this search to a coarse cell before either cache or provider
+  // sees the request. Never persist the changing position of the phone.
+  // Nearest ordering uses the separate viewer position when available.
+  const clientCoords = discoverySearchCentre(latParam, lngParam);
 
   // User's actual GPS position — used ONLY to recompute distanceKm for nearest sort.
   // Never used as the Overpass query centre or for geocoding; that always uses the
@@ -2454,10 +2454,10 @@ router.get("/discovery/counts", async (req, res) => {
   const radiusKm     = Math.max(1, Math.min(100, parseFloat(req.query.radiusKm as string) || 10));
   const latParam     = req.query.lat  ? parseFloat(req.query.lat  as string) : null;
   const lngParam     = req.query.lng  ? parseFloat(req.query.lng  as string) : null;
-  const clientCoords =
-    latParam != null && !isNaN(latParam) && lngParam != null && !isNaN(lngParam)
-      ? { lat: latParam, lng: lngParam }
-      : null;
+  // Scope this search to a coarse cell before either cache or provider
+  // sees the request. Never persist the changing position of the phone.
+  // Nearest ordering uses the separate viewer position when available.
+  const clientCoords = discoverySearchCentre(latParam, lngParam);
 
   const signed = req.headers.authorization !== undefined;
   const excluded = await countExclusions(req, res, destination);

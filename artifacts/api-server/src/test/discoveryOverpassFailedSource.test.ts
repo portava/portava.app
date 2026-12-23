@@ -359,7 +359,7 @@ describe("Discovery centres for one city label", () => {
         ? { id: 81, name: "Remote Cafe", lat: 9.93, lon: -84.08 }
         : { id: 82, name: "Local Cafe" }]);
     };
-    const badge = await getRaw("/discovery/counts?destination=TwinCity&lat=9.93&lng=-84.08", false);
+    const badge = await getRaw("/discovery/counts?destination=TwinCity&lat=9.93123&lng=-84.08123", false);
     assert.equal(badge.body.counts.food, 1);
     const food = "/discovery?destination=TwinCity&category=food";
     const names = async (query: string) => (await getRaw(food + query, false)).body.places.map((p: {name: string}) => p.name);
@@ -369,11 +369,21 @@ describe("Discovery centres for one city label", () => {
     assert.deepEqual(await names(""), ["Local Cafe"]);
     assert.ok(calls.some(url => url.includes(",25.77,-80.19)")));
     calls.length = 0;
-    assert.deepEqual(await names("&lat=25.77&lng=-80.19"), ["Local Cafe"]);
+    assert.deepEqual(await names("&lat=25.77123&lng=-80.19123"), ["Local Cafe"]);
     assert.ok(calls.some(url => url.includes(",25.77,-80.19)")));
     assert.deepEqual(await names("&lat=9.93&lng=-84.08"), ["Remote Cafe"]);
     await settle();
-    const keys = l2Writes().map(write => (write.payload as {cache_key: string}).cache_key);
+    calls.length = 0;
+    assert.deepEqual(await names("&lat=25.77152&lng=-80.19123"), ["Local Cafe"]);
+    assert.equal(calls.length, 0);
+    await settle();
+    const rows = l2Writes().map(write => write.payload as {cache_key: string; geocode_lat: number; geocode_lng: number});
+    const keys = rows.map(row => row.cache_key);
+    assert.equal(rows.length, 2);
+    for (const row of rows) {
+      assert.deepEqual([row.geocode_lat, row.geocode_lng], [25.77, -80.19]);
+      assert.doesNotMatch(row.cache_key, /77123|77152|19123/);
+    }
     assert.ok(keys.includes("twincity:food:10:geocoded"));
     assert.ok(keys.includes("twincity:food:10:at(25.77,-80.19)"));
   });
