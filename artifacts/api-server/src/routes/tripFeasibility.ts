@@ -100,7 +100,7 @@ import { tripOperationalProjectionsGate, describeOperationalGate, refusalForGate
 import { canEditTrip } from "../domain/trips/policies/tripPolicy.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { z } from "zod";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../domain/trips/policies/privateAnchorAccess.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
 
 const router = Router();
@@ -391,7 +391,7 @@ router.get("/trips/:tripId/feasibility", asyncHandler(async (req, res) => withRo
   }
 
   // census-trips §81: another member's private place has no place or point here, so no distance to it is reported.
-  const planRows: PlanForConsistency[] = withholdPrivatePlanItems((planData ?? []) as any[], await planItemAccessFor(sc, tripId, user.id)).map((p) => ({
+  const shownPlans = withholdDecidedPlanItems((planData ?? []) as any[], await planItemAccessFor(sc, tripId, user.id)); if (!shownPlans) { sendError(res, "degraded_unavailable", "Could not read this trip's plan"); return; } const planRows: PlanForConsistency[] = shownPlans.map((p) => ({
     id: p.id,
     stageId: p.stage_id ?? null,
     startsAt: p.starts_at ?? null,

@@ -187,7 +187,7 @@ export function projectGem(g: any, distanceKm: number | null = null): MapObject 
     renderingPriority: KIND_DEFAULT_PRIORITY.hidden_gem,
     distanceKm,
     interaction: {
-      actions: ["view", "save", "share", "navigate", "add_to_trip", "ask_compass", "report"],
+      actions: ["view", "save", ...(g.canShare === false ? [] : ["share" as const]), "navigate", "add_to_trip", "ask_compass", "report"], // canShare: HiddenGemPrivacyGuard
       detailRoute: `/gems/${g.id}`,
       opensSheet: true,
       contributable: true,

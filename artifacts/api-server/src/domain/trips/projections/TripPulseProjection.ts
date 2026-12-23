@@ -49,8 +49,8 @@ import {
 } from "../services/TripSignals.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js"; import { estimateTransportReliability, type ReliabilityEstimate } from "../services/tripTransportReliability.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
 
 const log = logger.child({ mod: "tripPulseProjection" });
 
@@ -163,12 +163,12 @@ export async function buildTripPulseProjection(
   };
   const stagesR = await read<any>("trip_stages", sc.from("trip_stages").select("id, place_id, starts_at, ends_at, sequence").eq("trip_id", tripId));
   if ("refused" in stagesR) return stagesR.refused;
-  const savedR = await read<any>("trip_saved_places", sc.from("trip_saved_places").select("id, place_id, place_name, place_type, lat, lng").eq("trip_id", tripId));
+  const savedR = await read<any>("trip_saved_places", readCrewPlaces(sc, viewerId, sc.from("trip_saved_places").select("id, place_id, user_id, place_name, place_type, lat, lng").eq("trip_id", tripId)));
   if ("refused" in savedR) return savedR.refused;
   const plansR = await read<any>("trip_plan_items", sc.from("trip_plan_items").select("id, title, category, status, starts_at, ends_at, lat, lng, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).is("removed_at", null));
   if ("refused" in plansR) return plansR.refused;
   // §81: another member's private place is a slot here — no point, so it can never become the location band's centre.
-  plansR.rows = withholdPrivatePlanItems(plansR.rows, await planItemAccessFor(sc, tripId, viewerId));
+  const shownPlans = withholdDecidedPlanItems(plansR.rows, await planItemAccessFor(sc, tripId, viewerId)); if (!shownPlans) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "trip_plan_items could not be read" }; plansR.rows = shownPlans;
   const commitmentsR = await read<any>("trip_commitments", sc.from("trip_commitments").select("id, type, starts_at, required_arrival_at, place_id, source_ref").eq("trip_id", tripId));
   if ("refused" in commitmentsR) return commitmentsR.refused;
   const transportR = await read<any>("trip_transport_segments", sc.from("trip_transport_segments").select("id, mode, state, planned_departure_at, reliability").eq("trip_id", tripId));

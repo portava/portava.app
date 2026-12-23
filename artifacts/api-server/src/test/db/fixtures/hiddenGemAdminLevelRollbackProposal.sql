@@ -8,4 +8,5 @@ SET LOCAL lock_timeout = '3s';
 DROP TRIGGER hidden_gem_admin_level_guard ON public.hidden_gems;
 DROP FUNCTION public.hidden_gem_admin_level_guard();
 DROP TABLE public.hidden_gem_admin_levels;
+NOTIFY pgrst, 'reload schema';
 COMMIT;

@@ -203,7 +203,7 @@ async function fetchGemCandidates(
   try {
     const { data, error } = await sc
       .from('hidden_gems')
-      .select('id, name, city, country, category, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, submitted_by, status').or(gemVisibleFilter(viewerId))
+      .select('id, name, city, country, category, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, moderation_status, submitted_by, status').or(gemVisibleFilter(viewerId))
       .or(preds.join(','))
       // "approved" is not a label of the `hidden_gem_status` enum (pending |
       // active | hidden | merged), so PostgREST rejected it 22P02 and this read

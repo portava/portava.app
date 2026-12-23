@@ -196,7 +196,7 @@ router.get("/discovery/search", async (req, res) => {
     startsAfter:         timeIntentResult.intent?.startsAfter  ?? null,
     startsBefore:        timeIntentResult.intent?.startsBefore ?? null,
     timeLabel:           displayLabel,
-    nearbyIntent:        nearbyResult.nearbyIntent,
+    nearbyIntent:        nearbyResult.nearbyIntent, circleGems: true, // the searcher's own page
     userCity:            userCity ?? null,
     intentCategory:      rawIntentCat    && VALID_INTENT_CATS.has(rawIntentCat)      ? rawIntentCat    : null,
     intentSocial:        rawIntentSocial && VALID_INTENT_SOCIAL.has(rawIntentSocial) ? rawIntentSocial : null,
@@ -476,7 +476,7 @@ router.get("/discovery/suggest", async (req, res) => {
       return;
     }
 
-    const ctx: SearchQueryContext = { lat, lng, userCity: city, nearbyIntent: false };
+    const ctx: SearchQueryContext = { lat, lng, userCity: city, nearbyIntent: false, circleGems: true };
     const plan = isHandleQuery
       ? SUGGEST_PLAN.filter((p) => p.type === "travelers" || p.type === "buddies")
       : SUGGEST_PLAN;

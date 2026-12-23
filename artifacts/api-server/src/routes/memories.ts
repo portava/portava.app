@@ -49,11 +49,11 @@ import { logger } from "../lib/logger.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  loadRestrictiveGems,
-  gemCeilingForItem,
+  loadGemPlaceContext,
+  gemCeilingAtPlace,
   UNDETERMINED_GEM_CEILING,
-  type RestrictiveGem,
-  type LocationVisibilityTier,
+  type GemPlaceContext,
+  stricterTier, type GemPoint, type LocationVisibilityTier,
 } from "../lib/mediaLocationVisibility.js";
 import {
   MEMORY_LOCATION_PRECISIONS,
@@ -122,28 +122,28 @@ function isUuid(s: string) { return UUID_RE.test(s); }
 // A memory carries an exact location_lat/location_lng that reaches non-owner
 // viewers (the public discovery feed, and any shared/visible single memory). If
 // that coordinate sits on a protected Hidden Gem it de-anonymizes a location the
-// gem guard hides. Memories link to places via canonical_location_id (not the
-// gem's canonical_place_id), so the cross-check here is coordinate proximity
-// (plus city, to scope the gem load). Owner sees their own memory unchanged.
+// gem guard hides. So do its place_id and canonical_location_id, which anybody may
+// look up. All are asked by position (gemCeilingAtPlace), never by the city: its
+// owner types that, and with another text or none no gem was looked for at all.
 // Fail-closed: a gem-lookup failure coarsens every non-owner read.
 
 interface MemoryGemContext {
-  gems: RestrictiveGem[];
+  near: GemPlaceContext; named?: ReadonlyMap<string, GemPoint>;
   determined: boolean; audience?: AudienceCeilings; // §3.6 (3997, H33): the owners' per-audience publication ceilings, read with the gems so every non-owner door that loads one has the other
 }
 
 async function loadMemoryGemContext(
   db: SupabaseClient,
-  rows: any[],
+  rows: any[], // as they will be served: after placesForViewer, because the owner's correction can name another place
 ): Promise<MemoryGemContext> {
   try {
-    const gems = await loadRestrictiveGems(db, {
-      placeIds: [],
-      cities: rows.map((r) => r?.location_city ?? null),
-    });
-    return { gems, determined: true, audience: await loadAudienceCeilings(db, rows) }; // never throws: an unreadable policy is a clamp, not an exception
+    const named = await loadNamedLocations(db, rows);
+    const near = await loadGemPlaceContext(db, [
+      ...rows.map((r) => ({ placeId: r?.place_id ?? null, ...pointOf(r) })), ...named.values(),
+    ]);
+    return { near, named, determined: true, audience: await loadAudienceCeilings(db, rows) }; // never throws: an unreadable policy is a clamp, not an exception
   } catch {
-    return { gems: [], determined: false, audience: await loadAudienceCeilings(db, rows) };
+    return { near: { gems: [] }, determined: false, audience: await loadAudienceCeilings(db, rows) };
   }
 }
 
@@ -174,10 +174,10 @@ function protectMemoryRow(
   precisionEnabled: boolean,
 ): any {
   if (row?.owner_id === viewerId) return row; // owner sees their own exact
-  const lat = row?.location_lat != null ? Number(row.location_lat) : null;
-  const lng = row?.location_lng != null ? Number(row.location_lng) : null;
+  const at = { placeId: row?.place_id ?? null, ...pointOf(row) };
+  const named = ctx.named?.get(String(row?.canonical_location_id));
   const gemCeiling: LocationVisibilityTier | null = ctx.determined
-    ? gemCeilingForItem(ctx.gems, { placeId: null, lat, lng })
+    ? strictestOf(gemCeilingAtPlace(ctx.near, at), named ? gemCeilingAtPlace(ctx.near, named) : null)
     : UNDETERMINED_GEM_CEILING; // fail-closed
   // Flag off ⇒ 'exact' ⇒ contributes no constraint, so `ceiling` collapses to
   // exactly the gem ceiling and this function is a no-op wherever it was before.
@@ -1842,8 +1842,8 @@ router.get("/memories/:id", async (req, res) => {
 
   // Location protection (fail-closed) — the stricter of the Hidden-Gem ceiling
   // and the owner's §10 precision rung, for non-owner reads.
-  const singleMemoryGemCtx = await loadMemoryGemContext(sc, [memory]); const placedMemory = await placesForViewer(sc, [memory], user.id, new Date()); if (!placedMemory.ok) { req.log.error({ memoryId: memory.id, detail: placedMemory.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } // H-16: a non-owner sees the place through the owner's corrections (3673)
-  const safeMemory = protectMemoryRow(placedMemory.rows[0], singleMemoryGemCtx, user.id, precisionClamp); const canonGates = await readCanonicalGates(sc); const canonRead = await readStoredCanonicalFields(sc, [String(memory.id)], canonGates, "serve"); if (!canonRead.ok) { req.log.error({ memoryId: memory.id, detail: canonRead.detail }, "memories: type / occurrence name unreadable — refusing rather than serving a Memory without them"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } const canonPayload = canonicalPayloadFor(user.id, canonGates, memory, safeMemory, canonRead); // H40/H71 (3803/3804): the occurrence name reaches a non-owner only with the unchanged stored place reference this viewer is served (H-16/H-17)
+  const placedMemory = await placesForViewer(sc, [memory], user.id, new Date()); if (!placedMemory.ok) { req.log.error({ memoryId: memory.id, detail: placedMemory.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } // H-16: a non-owner sees the place through the owner's corrections (3673)
+  const singleMemoryGemCtx = await loadMemoryGemContext(sc, placedMemory.rows); const safeMemory = protectMemoryRow(placedMemory.rows[0], singleMemoryGemCtx, user.id, precisionClamp); const canonGates = await readCanonicalGates(sc); const canonRead = await readStoredCanonicalFields(sc, [String(memory.id)], canonGates, "serve"); if (!canonRead.ok) { req.log.error({ memoryId: memory.id, detail: canonRead.detail }, "memories: type / occurrence name unreadable — refusing rather than serving a Memory without them"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } const canonPayload = canonicalPayloadFor(user.id, canonGates, memory, safeMemory, canonRead); // H40/H71 (3803/3804): the occurrence name reaches a non-owner only with the unchanged stored place reference this viewer is served (H-16/H-17)
 
   // §10's person visibility ladder, and §23's `canSeeParticipant`. Before this,
   // EVERY memory_tags row went out with its `tagged_user_id` to every viewer
@@ -2993,8 +2993,8 @@ router.get("/trips/:tripId/memory", async (req, res) => {
 
   // Location protection (fail-closed) — the stricter of the Hidden-Gem ceiling
   // and the owner's §10 precision rung, for non-owner reads.
-  const tripMemoryGemCtx = await loadMemoryGemContext(sc, [memory]); const placedTripMemory = await placesForViewer(sc, [memory as any], user.id, new Date()); if (!placedTripMemory.ok) { req.log.error({ memoryId, detail: placedTripMemory.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } // H-16
-  const safeTripMemory = protectMemoryRow(placedTripMemory.rows[0], tripMemoryGemCtx, user.id, precisionClamp);
+  const placedTripMemory = await placesForViewer(sc, [memory as any], user.id, new Date()); if (!placedTripMemory.ok) { req.log.error({ memoryId, detail: placedTripMemory.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } // H-16
+  const tripMemoryGemCtx = await loadMemoryGemContext(sc, placedTripMemory.rows); const safeTripMemory = protectMemoryRow(placedTripMemory.rows[0], tripMemoryGemCtx, user.id, precisionClamp);
 
   res.json({
     memory: {
@@ -3319,8 +3319,8 @@ async function enrichMemories(
 ): Promise<EnrichedMemories> {
   if (rows.length === 0) return { ok: true, rows: [] };
 
-  const gemCtx = await loadMemoryGemContext(sc, rows); const placedRows = await placesForViewer(sc, rows, viewerId, new Date()); if (!placedRows.ok) { log?.error({ detail: placedRows.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); return { ok: false, table: "memory_corrections" }; } // H-16: every list a non-owner reads
-  const safeRows = placedRows.rows.map((m) => protectMemoryRow(m, gemCtx, viewerId, precisionEnabled));
+  const placedRows = await placesForViewer(sc, rows, viewerId, new Date()); if (!placedRows.ok) { log?.error({ detail: placedRows.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); return { ok: false, table: "memory_corrections" }; } // H-16: every list a non-owner reads
+  const gemCtx = await loadMemoryGemContext(sc, placedRows.rows); const safeRows = placedRows.rows.map((m) => protectMemoryRow(m, gemCtx, viewerId, precisionEnabled));
 
   const ids = rows.map((m) => m.id as string);
   const ownerIds = [...new Set(rows.map((m) => m.owner_id as string))];
@@ -3833,8 +3833,8 @@ async function protectRecapRows(sc: any, rows: any[], viewerId: string): Promise
     }
     withRung = rows.map((r) => (rung.has(r.id) ? { ...r, location_precision: rung.get(r.id) } : r));
   }
-  const gemCtx = await loadMemoryGemContext(sc, withRung); const placed = await placesForViewer(sc, withRung, viewerId, new Date()); if (!placed.ok) return null; // H-16: a crew member's recap shows places through the owner's corrections; unreadable ⇒ the route refuses
-  return placed.rows.map((r) => protectMemoryRow(r, gemCtx, viewerId, precisionClampApplies(gate)));
+  const placed = await placesForViewer(sc, withRung, viewerId, new Date()); if (!placed.ok) return null; // H-16: a crew member's recap shows places through the owner's corrections; unreadable ⇒ the route refuses
+  const gemCtx = await loadMemoryGemContext(sc, placed.rows); return placed.rows.map((r) => protectMemoryRow(r, gemCtx, viewerId, precisionClampApplies(gate)));
 }
 
 // ── POST /memories/:id/items/from-post — census-media MD385, ruling D-26j ─────
@@ -3999,3 +3999,24 @@ async function profileMemoryPage(
 }
 
 import { canonicalStorageObject } from "../lib/mediaUrl.js";
+
+// ── Where a Memory is, for the gem check above ────────────────────────────────
+
+/** A numeric column arrives as a number or as text. */
+const numberOrNull = (value: unknown): number | null => (value == null ? null : Number(value));
+const pointOf = (row: any): GemPoint => ({ lat: numberOrNull(row?.location_lat), lng: numberOrNull(row?.location_lng) });
+const strictestOf = (a: LocationVisibilityTier | null, b: LocationVisibilityTier | null): LocationVisibilityTier | null =>
+  a && b ? stricterTier(a, b) : a ?? b;
+
+/** A whole town or more: its centre says nothing about a place in it. */
+const WIDE_LOCATION_KINDS: readonly string[] = ["country", "region", "city", "town"];
+
+/** The positions of the registry's locations these rows name. Throws when they cannot be read. */
+async function loadNamedLocations(db: SupabaseClient, rows: any[]): Promise<Map<string, GemPoint>> {
+  const ids = [...new Set(rows.map((r) => r?.canonical_location_id).filter(Boolean).map(String))];
+  if (!ids.length) return new Map();
+  const { data, error } = await db.from("canonical_locations").select("id, kind, lat, lng").in("id", ids);
+  if (error) throw error;
+  return new Map(((data ?? []) as any[]).filter((l) => !WIDE_LOCATION_KINDS.includes(l.kind))
+    .map((l) => [String(l.id), { lat: numberOrNull(l.lat), lng: numberOrNull(l.lng) }]));
+}

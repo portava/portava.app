@@ -61,7 +61,7 @@ export async function replayGemSubmission(
     }
     // Compare creation-only fields server-side. Keep the normal response projection.
     const { visibility, crowd_level, accessibility, source_confirmation, ...standard } = gem;
-    const safe = await applyGemPrivacy(standard, db, userId);
+    const safe = await applyGemPrivacy(standard, db, userId); // null also for a gem removed since: neither shown again nor made twice
     if (!safe) sendError(res, "not_found", "Gem not found");
     else res.status(200).json({ ok: true, gem: safe, replayed: true });
   } catch (err: any) {

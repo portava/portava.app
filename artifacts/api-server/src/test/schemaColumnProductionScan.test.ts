@@ -137,7 +137,6 @@ const UNRESOLVED_REFERENCE_CEILING: Readonly<Record<string, number>> = {
   "src/lib/contentOwner.ts": 1,
   "src/lib/discoveryCacheCleanup.ts": 1,
   "src/lib/feedReads.ts": 4,
-  "src/lib/inputAssistance/duplicateDetection.ts": 1,
   "src/lib/inputAssistance/inputConsent.ts": 1,
   "src/lib/inputAssistance/telemetry.ts": 1,
   "src/lib/intelProjection.ts": 2,
@@ -158,7 +157,6 @@ const UNRESOLVED_REFERENCE_CEILING: Readonly<Record<string, number>> = {
   "src/routes/adminFeatured.ts": 2,
   "src/routes/availability.ts": 1,
   "src/routes/compass.ts": 4,
-  "src/routes/highlights.ts": 3,
   "src/routes/mapTelemetry.ts": 1,
   "src/routes/meetups.ts": 2,
   "src/routes/messaging.ts": 2,
@@ -367,6 +365,18 @@ describe("class B: a name only an unapplied migration declares is ledgered with 
   });
 });
 
+describe("the administrator's sensitivity levels wait for a migration number", () => {
+  it("only the reviewed proposal explains the table and its columns, and the server's names are in it", () => {
+    const proposal = "src/test/db/fixtures/hiddenGemAdminLevelProposal.sql"; // provenance() throws when this file or its table is gone
+    assert.deepEqual(provenance().tables.get("hidden_gem_admin_levels"), [proposal]);
+    const m = mismatches.find((x) => x.name === "hidden_gem_admin_levels");
+    assert.deepEqual([m?.class, m?.declaredBy], ["B", [proposal]]);
+    const named = new Set(scan.refs.filter((r) => r.table === "hidden_gem_admin_levels" && r.kind !== "table").map((r) => r.name));
+    assert.deepEqual([...named].sort(), ["gem_id", "sensitivity_level", "set_at", "set_by"]);
+    for (const c of named) assert.deepEqual(provenance().columns.get(`hidden_gem_admin_levels.${c}`), [proposal], c);
+  });
+});
+
 describe("no new blind spot: every file's unresolvable sites stay at or under its ceiling", () => {
   it("per-file counts", () => {
     const per = new Map<string, Set<number>>();
@@ -415,6 +425,7 @@ describe("the reader's grammar", () => {
   it("logicTreeColumns reads columns through and()/or()/not., and marks a dynamic column", () => {
     assert.deepEqual(logicTreeColumns("a.eq.1,and(b.is.null,not.c.in.(x,y)),or(d.gt.2)"), ["a", "b", "c", "d"]);
     assert.deepEqual(logicTreeColumns("\u0000.eq.1,e.eq.\u0000"), [null, "e"]);
+    assert.deepEqual(logicTreeColumns("a.eq.b\u0000,and(c.is.null)\u0000,d.in.(\u0000),e.ilike.%\u0000%"), [null, "a", null, "d", "e"], "a part glued to a condition may be another condition");
   });
 
   it("selectListColumns puts an embed's columns on the table the embed resolves to", () => {
@@ -480,6 +491,31 @@ describe("the scan finds each kind of plant", () => {
     w("controls.ts", `export async function a(sc: any) { return sc.from("trips").select("id, title, destination_city").eq("owner_id", "x").order("created_at"); }\n`);
     w("push.ts", `export async function a(sc:any){const rows:any[]=[];const row={author_id:'x',zz_dead_push:1};rows.push(row);{const rows:any[]=[];rows.push({zz_other_scope:1});}await sc.from('posts').insert(rows);\nawait sc.from('posts').upsert(rows.map(row=>({...row,id:'x'})));}\n`);
     w("dynamic.ts", `export async function a(sc: any, col: () => string) { return sc.from("posts").select("id").eq(col(), 1); }\n`);
+    w("shared.ts", [
+      `const OPEN = \`zz_dead_const.is.null,status.eq.active\`;`,
+      `const arm = (u: string | null) => u ? \`,and(zz_dead_arm.eq.\${u},or(\${OPEN}))\` : "";`,
+      `export function shownTo(u: string | null): string { return \`visibility.eq.public\${arm(u)}\`; }`,
+      `export function without(ids: string[]): string | null { if (!ids.length) return null; return \`zz_dead_nullable.not.in.(\${ids.join(",")})\`; }`,
+      `export const within = (box: { a: number }, col: string): string => { const low = \`\${col}.gte.\${box.a}\`; if (box.a) return low; return \`\${low},zz_dead_box.lte.\${box.a}\`; };`,
+      `export function unknown(more: () => string): string { return \`visibility.eq.public\${more()}\`; }`,
+      ``,
+    ].join("\n"));
+    w("follows.ts", [
+      `import { shownTo, without, within, unknown } from "./shared.js";`,
+      `export async function a(sc: any, u: any) { return sc.from("hidden_gems").select("id").or(shownTo(u.id)); }`,
+      `export async function b(sc: any, ids: string[]) { let q = sc.from("hidden_gems").select("id"); const no = without(ids); if (no) q = q.or(no); return q; }`,
+      `export async function c(sc: any, box: any, u: any) { const arms = [\`and(\${within(box, "zz_dead_param")})\`]; if (u) arms.push(\`zz_dead_pushed.eq.\${u.id}\`); return sc.from("hidden_gems").select("id").or(arms.join(",")); }`,
+      `export async function d(sc: any, boxes: any[]) { return sc.from("hidden_gems").select("id").or(boxes.map((box) => \`and(\${within(box, "zz_dead_mapped")})\`).join(",")); }`,
+      ``,
+    ].join("\n"));
+    w("lost.ts", [
+      `import { shownTo, unknown } from "./shared.js";`,
+      `export async function a(sc: any, more: () => string) { return sc.from("hidden_gems").select("id").or(unknown(more)); }`,
+      `export async function b(sc: any, fill: (x: string[]) => void) { const arms = ["status.eq.active"]; arms.push(\`id.eq.\${more()}\`); fill(arms); return sc.from("hidden_gems").select("id").or(arms.join(",")); }`,
+      `export async function c(sc: any, shownTo: (u: string) => string) { return sc.from("hidden_gems").select("id").or(shownTo("x")); }`,
+      `export async function d(sc: any, fill: (x: string[]) => void) { const arms = ["status.eq.active"]; fill(arms); const text = arms.join(","); return sc.from("hidden_gems").select("id").or(text); }`,
+      ``,
+    ].join("\n"));
     w("skipped.test.ts", `export async function a(sc: any) { return sc.from("zz_dead_table_in_a_test").select("id"); }\n`);
     planted = scanSchemaReferences(root, scanSelectEmbeds(root));
     const real = productionSchema();
@@ -532,6 +568,20 @@ describe("the scan finds each kind of plant", () => {
   it('array push and spread-map builders expose their write columns without leaking a shadowed array',()=>{
     assert.deepEqual(at('A','push.ts'),['column posts.zz_dead_push']);
     assert.equal(planted.refs.filter(r=>r.file==='push.ts'&&r.kind==='write'&&r.name==='zz_dead_push').length,2);
+  });
+
+  it("a SHARED FILTER is followed to where it is written: its constants, its arms, a helper that may answer null, columns handed in, pushed and mapped parts", () => {
+    const column = (...names: string[]) => names.map((n) => `column hidden_gems.${n}`).sort();
+    assert.deepEqual(at("A", "follows.ts"), column("zz_dead_const", "zz_dead_arm", "zz_dead_nullable", "zz_dead_box", "zz_dead_param", "zz_dead_pushed", "zz_dead_mapped"));
+    assert.deepEqual(planted.unresolved.filter((u) => u.file === "follows.ts"), []);
+    const on = (line: number) => planted.refs.filter((r) => r.file === "follows.ts" && r.line === line && r.method === "or" && r.kind === "filter").map((r) => r.name).sort();
+    assert.deepEqual(on(2), ["status", "visibility", "zz_dead_arm", "zz_dead_const"], "the live columns are read as well");
+  });
+
+  it("a shared filter that cannot be followed to its end is reported: an unknown part, an array somebody else fills, a parameter named like the helper", () => {
+    assert.deepEqual(planted.unresolved.filter((u) => u.file === "lost.ts").map((u) => `${u.line} ${u.reason}`).sort(), [
+      "2 an or() condition's column is not statically resolvable", "3 or() filter not statically resolvable", "4 or() filter not statically resolvable", "5 or() filter not statically resolvable",
+    ]);
   });
 
   it("CONTROLS: live names pass; a result's .filter(cb), a Storage bucket and Array.from are not PostgREST; a test file is not production", () => {

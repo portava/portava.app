@@ -42,6 +42,14 @@ export async function deliverAudience(db: SupabaseClient, session: SafeReturnSes
   }
 }
 
+/** How many sessions are alerted at the same time. One whose reads fail or hang waits for a second or more, and the others must not wait with it. */
+const SESSIONS_AT_ONCE = 10;
+/** Starts the work in the order given. `work` handles its own errors. */
+export async function severalAtOnce<T>(items: Iterable<T>, work: (item: T) => Promise<void>): Promise<void> {
+  const next = [...items].values();
+  await Promise.all(Array.from({ length: SESSIONS_AT_ONCE }, async () => { for (const item of next) await work(item); }));
+}
+
 // A worker that loses an UPDATE response can retry after the lease expires.
 // An old acknowledgement cannot retire the next miss of an extended timer.
 export async function resumeMissedAlerts(db: SupabaseClient, circleEnabled: boolean, now = Date.now()) {
@@ -49,7 +57,9 @@ export async function resumeMissedAlerts(db: SupabaseClient, circleEnabled: bool
     const { data, error } = await db.from("safe_return_pending_alerts").select("session_id,missed_at,audience,attempt")
       .lte("retry_at", new Date(now).toISOString()).order("retry_at").limit(50);
     if (error || !Array.isArray(data)) throw error;
-    for (const job of data) {
+    const jobsOf = new Map<string, typeof data>(); // one session's alerts stay one after another, in their order
+    for (const job of data) jobsOf.set(job.session_id, [...(jobsOf.get(job.session_id) ?? []), job]);
+    await severalAtOnce(jobsOf.values(), async (jobs) => { for (const job of jobs) {
       try {
         const claim = await db.from("safe_return_pending_alerts").update({
           attempt: job.attempt + 1, retry_at: new Date(now + 60_000).toISOString(),
@@ -68,7 +78,7 @@ export async function resumeMissedAlerts(db: SupabaseClient, circleEnabled: bool
       } catch {
         logger.error({ sessionId: job.session_id, audience: job.audience }, "Safe Return retry incomplete");
       }
-    }
+    } });
   } catch {
     logger.error("Safe Return pending alerts unreadable this tick");
   }

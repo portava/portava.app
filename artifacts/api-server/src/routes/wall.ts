@@ -746,7 +746,7 @@ export async function loadCandidates(
 
   const candidates: WallCandidate[] = [];
   const signals = new Map<string, WallRankSignals>();
-  const placeByObject = new Map<string, PublicPlaceRef>();
+  const placeByObject = new Map<string, PublicPlaceRef>(); const nearGem = await gemPlaceTest(sc, placeIds); // one batch for the page
 
   for (const r of uniqueRows) {
     const id = String(r.id);
@@ -798,7 +798,7 @@ export async function loadCandidates(
       publishedAt: wallPublishedAtForViewer(r, opts.viewerId), // verifier F6: a "Publish after I leave" post's release instant dates its author's exit, so others see (and page by) its creation instant
       text: r.content ?? null,
       postReferenceId: r.post_reference_id ?? null,
-      place: withPostPlaceMark(placeRef, r), // census-media §43: the same ref, marked (never serialised) when mapPublicPost withholds this post's place; wallItemsForViewer strips it for a non-owner at the response
+      place: withPostPlaceMark(placeRef, r, nearGem(placeRef?.placeId)), // census-media §43: the same ref, marked (never serialised) when mapPublicPost withholds this post's place, or it is near a hidden gem; wallItemsForViewer strips it for a non-owner at the response
       actor,
       authorAccountStatus: prof.account_status,
       isDeleted: false,
@@ -812,7 +812,7 @@ export async function loadCandidates(
       saveCount: Number(r.save_count ?? 0),
       isFirstImpression: true,
     });
-    if (placeRef) placeByObject.set(id, withPostPlaceMark(placeRef, r)!); // census-media §43: marked as above, so the Live strip can tell a withheld post's place from a disclosed one
+    if (placeRef) placeByObject.set(id, withPostPlaceMark(placeRef, r, nearGem(placeRef.placeId))!); // census-media §43: marked as above, so the Live strip can tell a withheld post's place from a disclosed one
   }
 
   return { candidates, signals, placeByObject, followingReachedEnd: profileReadFailed ? false : followingReachedEnd,
@@ -1948,7 +1948,7 @@ export default router;
 // ── census-media §43: a post's location mode, at the Wall's response ──────────
 // Appended at the tail so no cited line above moves; ESM hoists imports and
 // function declarations, and the constant below is read only at request time.
-import { withPostPlaceMark, postPlaceMarkedWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../lib/postLocationDisclosureLifetime.js";
+import { gemPlaceTest, withPostPlaceMark, postPlaceMarkedWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../lib/postLocationDisclosureLifetime.js";
 
 /**
  * The reason explainDiscovery gives when the ONLY thing that explains an

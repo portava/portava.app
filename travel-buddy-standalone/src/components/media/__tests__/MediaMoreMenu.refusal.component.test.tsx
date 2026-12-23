@@ -6,14 +6,20 @@
  * nothing is sent.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Text } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { MediaMoreMenu } from '../MediaMoreMenu.tsx';
 import { blockUser } from '../../../services/blocks.ts';
 import { muteUser } from '../../../services/mutes.ts';
 import { unfollowUser } from '../../../services/follows.ts';
+import { deleteMedia, reportMedia } from '../../../services/mediaInteractions.ts';
+import { MediaStoreProvider, useVisibleMedia } from '../../../stores/mediaStore.ts';
+import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
+jest.mock('../../../lib/supabase.ts',()=>{const listeners=new Set();return {isSupabaseConfigured:true,supabase:{auth:{listeners,onAuthStateChange:(cb:unknown)=>{listeners.add(cb);return {data:{subscription:{unsubscribe:()=>listeners.delete(cb)}}};}}}};});
 jest.mock('../../../services/blocks.ts', () => ({ ...jest.requireActual('../../../services/blocks.ts'), blockUser: jest.fn() }));
+jest.mock('../../../services/mediaInteractions.ts', () => ({ ...jest.requireActual('../../../services/mediaInteractions.ts'), reportMedia: jest.fn(), deleteMedia: jest.fn() }));
 jest.mock('../../../services/mutes.ts', () => ({ ...jest.requireActual('../../../services/mutes.ts'), muteUser: jest.fn() }));
 jest.mock('../../../services/follows.ts', () => ({ ...jest.requireActual('../../../services/follows.ts'), unfollowUser: jest.fn() }));
 // NOTE: intentionally exhaustive — the native safe-area provider is unavailable under jest-expo.
@@ -62,4 +68,101 @@ it.each(cases)('a confirmed %s raises no error (control)', async (name, row, but
   await confirm(row as unknown as string, button);
   expect(alerts).not.toHaveBeenCalled();
   expect(removed.mock.calls).toEqual(name === 'block' ? [['media-1']] : []);
+});
+
+it('a report or a block that somebody else answers after signing in sends nothing', async () => {
+  setDiscoveryViewerFromSession('me');
+  jest.mocked(blockUser).mockClear();
+  await render(<MediaMoreMenu visible mediaId="media-1" creatorId="creator-1" isOwner={false} isGems onItemRemoved={removed} onClose={jest.fn()} />);
+  await fireEvent.press(screen.getByRole('button', { name: /^Block/ }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Report/ }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Wrong place/ }));
+  setDiscoveryViewerFromSession('other');
+  for (const [, , buttons] of [...alerts.mock.calls]) for (const button of buttons!) await act(async () => { await button.onPress?.(); });
+  expect(alerts).toHaveBeenCalledTimes(3);
+  expect(blockUser).not.toHaveBeenCalled();
+  expect(reportMedia).not.toHaveBeenCalled();
+  expect(removed).not.toHaveBeenCalled();
+  setDiscoveryViewerFromSession(null);
+});
+
+it.each(cases)('a %s that somebody else answers after signing in sends nothing', async (_name, row, button, service) => {
+  setDiscoveryViewerFromSession('me');
+  jest.mocked(service as jest.Mock).mockClear();
+  await render(<MediaMoreMenu visible mediaId="media-1" creatorId="creator-1" isOwner={false} onItemRemoved={removed} onClose={jest.fn()} />);
+  await fireEvent.press(screen.getByRole('button', { name: row }));
+  setDiscoveryViewerFromSession('other');
+  await act(async () => { await alerts.mock.calls[0]![2]!.find(option => option.text === button)!.onPress!(); });
+  setDiscoveryViewerFromSession(null);
+  expect(service).not.toHaveBeenCalled();
+  expect(alerts).toHaveBeenCalledTimes(1);
+});
+
+describe('an owner removes their gem, or deletes their post', () => {
+  const FEED = [{ id: 'media-1', gemId: 'gem-1' }];
+  function Feed({ isGems }: { isGems: boolean }) {
+    const items = useVisibleMedia(isGems ? 'gem' : 'post', FEED);
+    return <Text>{`${items.length} shown`}</Text>;
+  }
+  const show = (isGems: boolean) => render(
+    <MediaStoreProvider>
+      <Feed isGems={isGems} />
+      <MediaMoreMenu visible mediaId="media-1" gemId={isGems ? 'gem-1' : null} creatorId="me" isOwner isGems={isGems} onItemRemoved={removed} onClose={jest.fn()} />
+    </MediaStoreProvider>,
+  );
+  const ask = async (isGems: boolean) => {
+    await show(isGems);
+    await fireEvent.press(screen.getByRole('button', { name: isGems ? 'Remove gem' : 'Delete' }));
+    const [title, text, buttons] = alerts.mock.calls[0]!;
+    alerts.mockClear();
+    return { title, text, press: () => act(async () => { await buttons!.find(b => b.style === 'destructive')!.onPress!(); }) };
+  };
+  beforeEach(() => { setDiscoveryViewerFromSession('me'); seedObservedOwnerSession('me', 's1'); jest.mocked(deleteMedia).mockReset(); });
+  afterEach(() => { setDiscoveryViewerFromSession(null); disposeObservedOwnerSession(); });
+
+  it.each([
+    [true, { ok: false, message: 'We could not read this gem, so nothing was removed.' }, 'Could not remove this gem'],
+    [true, new Error('TypeError: undefined is not an object'), 'Could not remove this gem'],
+    [false, { ok: false, message: 'You are offline.' }, 'Could not delete this post'],
+  ])('a removal that failed is said, and the item stays (gem: %s)', async (isGems, answer, title) => {
+    if (answer instanceof Error) jest.mocked(deleteMedia).mockRejectedValue(answer);
+    else jest.mocked(deleteMedia).mockResolvedValue(answer as never);
+    await (await ask(isGems)).press();
+    expect(alerts.mock.calls.map(call => call[0])).toEqual([title]);
+    expect(alerts.mock.calls[0]![1]).toBe(answer instanceof Error ? 'We could not confirm it. Please try again.' : answer.message);
+    expect(removed).not.toHaveBeenCalled();
+    expect(screen.getByText('1 shown')).toBeTruthy();
+  });
+
+  it.each([[true, 'gem-1'], [false, 'media-1']])('a removal that succeeded takes the item off the feed at once (gem: %s)', async (isGems, id) => {
+    jest.mocked(deleteMedia).mockResolvedValue({ ok: true } as never);
+    await (await ask(isGems)).press();
+    expect(jest.mocked(deleteMedia).mock.calls).toEqual([[id]]);
+    expect(alerts).not.toHaveBeenCalled();
+    expect(removed.mock.calls).toEqual([['media-1']]);
+    expect(screen.getByText('0 shown')).toBeTruthy();
+  });
+
+  it('an answer that arrives after somebody else has signed in changes nothing on their screen', async () => {
+    jest.mocked(deleteMedia).mockImplementation(async () => { seedObservedOwnerSession('other', 's2'); return { ok: true } as never; });
+    await (await ask(true)).press();
+    expect(deleteMedia).toHaveBeenCalledTimes(1);
+    expect(removed).not.toHaveBeenCalled();
+  });
+
+  it('asks about a gem what removing a gem does', async () => {
+    const gem = await ask(true);
+    expect(gem.title).toBe('Remove this gem?');
+    expect(gem.text).toMatch(/for everyone, you included, and cannot be brought back/);
+    expect(gem.text).toMatch(/plan .* keeps its entry/);
+    expect(deleteMedia).not.toHaveBeenCalled();
+  });
+
+  it('a question somebody else answers after signing in removes nothing', async () => {
+    const gem = await ask(true);
+    setDiscoveryViewerFromSession('other');
+    await gem.press();
+    expect(deleteMedia).not.toHaveBeenCalled();
+    expect(removed).not.toHaveBeenCalled();
+  });
 });

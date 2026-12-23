@@ -11457,7 +11457,7 @@ Telegraph is lane C's again (lanes T1 and T2 merged and closed). This section re
 
 - **Correction to §48.** The trip-context door closed in wave 2 was `GET /trips/:id/telegraph-context`. The thread's
   own `GET /threads/:threadId/trip-context` served another member's private item (title, location name, town,
-  country) until now (`artifacts/api-server/src/routes/telegraphSharedContext.ts:827#const rows = withholdPrivatePlanItems(`).
+  country) until now (`artifacts/api-server/src/routes/telegraphSharedContext.ts:827#const rows = withholdDecidedPlanItems(`).
 - **Lead ruling on verifier L3: a `following` window admits exactly the people its OWNER follows.** One rule reads
   the two follow edges for every surface: both → `mutual` (D-103), owner follows viewer only → `followed_by_owner`,
   viewer follows owner only → nothing beyond public

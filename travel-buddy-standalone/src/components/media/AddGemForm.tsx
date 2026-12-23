@@ -51,9 +51,9 @@ import { CreationAssist, CREATION_FIELD_IDS, type DuplicateCandidate } from '../
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const VISIBILITIES = [
-  { value: 'public',       label: 'Everyone' },
-  { value: 'circle_only',  label: 'My circle' },
-  { value: 'private',      label: 'Only me' },
+  { value: 'public',       label: 'Everyone',  hint: 'Everyone can see this gem.' },
+  { value: 'circle_only',  label: 'My circle', hint: "People in your circle can see this gem and that you added it. It can't be shared in a chat." },
+  { value: 'private',      label: 'Only me',   hint: 'Only you can see this gem.' },
 ] as const;
 
 type GemVisibility = typeof VISIBILITIES[number]['value'];
@@ -670,7 +670,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
                 </Text>
               </Pressable>
             ))}
-          </View>
+          </View><Text style={styles.hint}>{VISIBILITIES.find((v) => v.value === visibility)?.hint}</Text>
         </View>
 
         {/* Depicts confirmation checkbox */}

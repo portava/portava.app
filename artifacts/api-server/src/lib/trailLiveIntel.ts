@@ -26,7 +26,7 @@
  */
 import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "./liveClaimRead.js";
 import { logger } from "./logger.js";
-import { requireTripMember } from "./http.js";
+import { requireTripMember } from "./http.js"; import { closedGemStops } from "../server/trips/privateAnchorShares.js";
 
 export type TrailLiveIntelRefusal = "no_service_client" | "unknown_trail" | "read_failed";
 
@@ -122,8 +122,11 @@ export async function readTrailLiveIntel(
       return empty("read_failed");
     }
 
+    // A gem added from the map before its stops were marked is stored as a "place": it is not named to who may not open it.
+    const gems = await closedGemStops(sc, (stops as any[]) ?? [], viewerId, () => plan.owner_user_id);
+    if (gems.unread) return empty("read_failed");
     const placeStops = ((stops as any[]) ?? []).filter(
-      (s) => typeof s.source_id === "string" && UUID_RE.test(s.source_id),
+      (s) => typeof s.source_id === "string" && UUID_RE.test(s.source_id) && !gems.closed.has(String(s.id)),
     );
 
     // 4. Per-subject LIVE claims — readLiveClaimEnvelopes inherits every live gate

@@ -72,7 +72,7 @@ import {
   type PrivacyClass,
 } from "../mapObjects.js";
 import type { BBox } from "../mapAggregation.js";
-import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js";
+import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js"; import { closedGemCopies } from "../../services/hiddenGems/gemPlanItems.js";
 
 export const MEETING_POINT_PRIVACY_CLASS: PrivacyClass = "place_level";
 
@@ -87,7 +87,7 @@ const MAX_MEETING_POINT_ROWS = 200;
 
 /** The trip_plan_items columns this producer reads. */
 export interface MeetingPointItemLike {
-  id: string;
+  id: string; creator_id?: string | null;
   trip_id: string;
   title?: string | null;
   category?: string | null;
@@ -287,7 +287,7 @@ export async function readMeetingPoints(
   const { data, error } = await sc
     .from("trip_plan_items")
     .select(
-      "id, trip_id, title, category, status, source_type, source_id, starts_at, ends_at, location_name, lat, lng, location_is_private, lock_type, removed_at, privacy_scope",
+      "id, trip_id, title, category, status, source_type, source_id, starts_at, ends_at, location_name, lat, lng, location_is_private, lock_type, removed_at, privacy_scope, creator_id",
     )
     .in("trip_id", tripIds)
     .eq("category", "meeting_point")
@@ -302,7 +302,8 @@ export async function readMeetingPoints(
     .limit(MAX_MEETING_POINT_ROWS);
   if (error || !Array.isArray(data)) return { ok: false, reason: "items_read_failed" };
 
-  const items = data as MeetingPointItemLike[];
+  const gems = await closedGemCopies(sc, viewerId, data as MeetingPointItemLike[]); if (gems.unread) return { ok: false, reason: "items_read_failed" };
+  const items = (data as MeetingPointItemLike[]).filter((i) => !gems.closed.has(i.id)); // not the copy of a "My circle" gem this viewer may not see
   report.candidates = items.length;
 
   // A cancelled meetup leaves its plan item standing — cross-check the source.

@@ -6469,14 +6469,14 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
 // ── Review of 77eb62e79: the place on a Safe Return retry follows the first dispatch's rule ──
 describe("safeReturnAlertWithoutPlace — who may still be sent the place", () => {
   const T = "aaaaaaaa-1111-4111-8111-111111111111", R = "bbbbbbbb-2222-4222-8222-222222222222", TRIP = "cccccccc-3333-4333-8333-333333333333", OWNER = "dddddddd-4444-4444-8444-444444444444";
-  interface World { contact?: boolean; contactMethod?: string; circleOff?: boolean; trip?: boolean; travellerOnTrip?: boolean; recipientOnTrip?: boolean; blocked?: boolean; fail?: string; subgroup?: boolean; inSubgroup?: boolean; foreignGroup?: boolean; host?: boolean }
+  interface World { contact?: boolean; contactMethod?: string; circleOff?: boolean; trip?: boolean; travellerOnTrip?: boolean; recipientOnTrip?: boolean; blocked?: boolean; fail?: string; subgroup?: boolean; inSubgroup?: boolean; foreignGroup?: boolean; host?: boolean; noPlan?: boolean; item?: Record<string, unknown> }
   /** Answers the reads the function makes, table by table. `fail` makes one table answer an error. */
   function world(w: World) {
     const from = (table: string) => {
       const eq: Record<string, unknown> = {};
       const answer = (): { data: unknown; error: unknown; count?: number } => {
         if (w.fail === table) return { data: null, error: { message: "db down" } };
-        if (table === "safe_return_sessions") return { data: { user_id: T, trip_id: w.trip ? TRIP : null, subgroup_id: w.subgroup ? "ffffffff-6666-4666-8666-666666666666" : null, trusted_circle_enabled: !w.circleOff, timer_end_at: "2026-12-18T10:00:00.000Z" }, error: null };
+        if (table === "safe_return_sessions") return { data: { user_id: T, trip_id: w.trip ? TRIP : null, subgroup_id: w.subgroup ? "ffffffff-6666-4666-8666-666666666666" : null, plan_item_id: w.noPlan ? null : "plan-1", trusted_circle_enabled: !w.circleOff, timer_end_at: "2026-12-18T10:00:00.000Z" }, error: null };
         if (table === "blocks") { const data = w.blocked ? [{ id: "b1", blocker_id: T, blocked_id: R }] : []; return { data, count: data.length, error: null }; }
         if (table === "safe_return_contacts") return { data: w.contact && (w.contactMethod ?? "in_app") === eq.contact_method ? [{ id: "c1" }] : [], error: null };
         if (table === "trip_subgroups") return { data: w.foreignGroup ? null : { id: eq.id }, error: null };
@@ -6487,10 +6487,13 @@ describe("safeReturnAlertWithoutPlace — who may still be sent the place", () =
           return { data: { role: "member", status: on ? "accepted" : "left" }, error: null };
         }
         if (table === "profiles") return { data: { name: "Tess", display_name: "Tess", handle: "tess" }, error: null };
+        if (table === "feature_flags") return { data: { enabled: false }, error: null }; // nobody shares private places
+        if (table === "hidden_gems") return { data: [], error: null };
+        if (table === "trip_plan_items") return { data: { id: "plan-1", trip_id: TRIP, creator_id: T, source_type: "manual", source_id: null, location_name: "Hotel Sun", location_is_private: false, privacy_scope: "trip", ...w.item }, error: null };
         return { data: null, error: null };
       };
       const b: Record<string, unknown> = new Proxy({}, { get(_t, prop) {
-        if (prop === "then") return (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(answer()).then(res, rej);
+        if (prop === "then") return (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => { const a = answer(); return Promise.resolve(table === "trip_plan_items" && !a.error ? { ...a, data: [a.data] } : a).then(res, rej); };
         if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve(answer());
         if (prop === "eq") return (col: string, val: unknown) => { eq[col] = val; return b; };
         return () => b;
@@ -6527,6 +6530,18 @@ describe("safeReturnAlertWithoutPlace — who may still be sent the place", () =
       assert.equal(await place({ ...onTrip, fail }), "hidden", fail);
     }
     assert.equal(await place({ ...onTrip, subgroup: true, inSubgroup: true, fail: "trip_subgroup_members" }), "hidden");
+  });
+
+  it("while the blocks cannot be read, only a trusted contact is told that there was a plan", async () => {
+    const { safeReturnAlertWithoutPlace } = await import("../services/safeReturn/SafeReturnNotificationService.js");
+    const says = async (w: World) => /they had a plan, but we could not check its place/.test((await safeReturnAlertWithoutPlace(world(w), "eeeeeeee-5555-4555-8555-555555555555", R))!.body);
+    const onTrip = { trip: true, travellerOnTrip: true, recipientOnTrip: true };
+    assert.equal(await says({ contact: true, fail: "blocks" }), true);
+    assert.equal(await says({ contact: true, fail: "blocks", noPlan: true }), false, "there was none");
+    assert.equal(await says({ contact: true, fail: "blocks", item: { location_name: null } }), false, "the plan has no place");
+    assert.equal(await says({ contact: true, fail: "blocks", item: { creator_id: OWNER, location_is_private: true } }), false, "a crewmate's private place, as in the first alert");
+    assert.equal(await says({ contact: true, blocked: true }), false, "blocked");
+    assert.equal(await says({ ...onTrip, fail: "blocks" }), false, "the trip's crew are never told of a plan");
   });
 
   // Review of e52e6e9b9: the contact rule and the subgroup rule of the first dispatch.

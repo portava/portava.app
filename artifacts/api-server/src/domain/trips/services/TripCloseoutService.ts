@@ -26,7 +26,7 @@ import { executeTripCommand } from "../commands/tripKernel.js";
 import { localClock } from "./TripOperationalPhase.js"; import { ENDED_SHARE, tellSharersOfEnd } from "./TripCrewShareEndedNotice.js";
 import { planCloseout, type CloseoutInputs, type CloseoutStepPlan, type ReconciliationQuestion } from "./TripCloseout.js";
 import { buildTripMemoryProjection, buildTripPassportProjection, readPostTripInputs, type PostTripInputs } from "../projections/TripPostTripProjections.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
 
 const log = logger.child({ mod: "tripCloseout" });
@@ -61,7 +61,7 @@ export async function runTripCloseout(sc: any, tripId: string, opts: { now?: Dat
   if (iErr) { unread.push("trip_plan_items"); log.warn({ err: iErr.message, tripId }, "closeout: plan items unreadable"); }
   // census-trips §81: the closeout is read by a person; another member's private place reaches them as a slot.
   const closeoutViewer = opts.viewerUserId ?? opts.actorUserId ?? null;
-  const planItems = iErr ? [] : withholdPrivatePlanItems((items ?? []) as any[], closeoutViewer ? await planItemAccessFor(sc, tripId, closeoutViewer) : ownerOnlyAccess("")).map((p) => ({
+  const shownItems = iErr ? [] : withholdDecidedPlanItems((items ?? []) as any[], closeoutViewer ? await planItemAccessFor(sc, tripId, closeoutViewer) : ownerOnlyAccess("")); if (!shownItems) unread.push("trip_plan_items"); const planItems = (shownItems ?? []).map((p) => ({
     id: String(p.id), title: p.title ?? null, status: p.status ?? null, dayDate: p.day_date ?? null, locationName: p.location_name ?? null,
   }));
 

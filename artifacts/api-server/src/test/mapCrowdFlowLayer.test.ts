@@ -61,6 +61,7 @@ import {
 } from "../lib/mapProjection.js";
 import { SIGNAL_MAX_AGE_MINUTES } from "../lib/crowdFlowProducer.js";
 import { captureProtection } from "./helpers/protectionTelemetry.js";
+import { orPredicate } from "./helpers/postgrestOrFilter.js";
 
 // §24 counts are server telemetry now, not the response (lib/mapProtectionTelemetry.ts):
 // with one circle member, `protection.suppressed: 1` on the wire disclosed that the
@@ -155,12 +156,7 @@ function buildQuery(spec: TableSpec) {
       return q;
     },
     or(expr: string) {
-      const parts = expr
-        .split(",")
-        .map((p) => p.trim().match(/^(\w+)\.(\w+)\.(.*)$/))
-        .filter(Boolean)
-        .map((m) => ({ col: (m as RegExpMatchArray)[1], val: (m as RegExpMatchArray)[3] }));
-      rows = rows.filter((r) => parts.some(({ col, val }) => String(r[col]) === val));
+      rows = rows.filter(orPredicate(expr));
       return q;
     },
     maybeSingle() {
@@ -1070,7 +1066,7 @@ describe("MD162 (D-26d): a published flow names its ends", () => {
         places: [placeRow(ORIGIN_PLACE_ID, PLACE_POINT), ...bPlaces()],
         hidden_gems: [
           {
-            canonical_place_id: "place-b-2",
+            canonical_place_id: "place-b-2", roam_gem_place_key: "place-b-2",
             sensitivity_level: "protected",
             status: "active",
             city: "Da Nang",

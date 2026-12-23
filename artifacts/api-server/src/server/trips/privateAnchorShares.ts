@@ -25,10 +25,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isAbsentTableError } from "../../lib/absentTableError.js"; import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
 import {
-  anchorsVisibleTo, ownerOnlyAccess, canSeePlanItemLocation, planScopeAdmitsCrew, type AnchorGrantRead, type PlanItemAccess, type PlanRowLike,
+  anchorsVisibleTo, ownerOnlyAccess, canSeePlanItemLocation, gemItemClosedTo, gemsUndecided, withholdDecidedPlanItems, planScopeAdmitsCrew, type AnchorGrantRead, type PlanItemAccess, type PlanRowLike,
 } from "../../domain/trips/policies/privateAnchorAccess.js";
 import { ok, unread, type Layer, type MapPoint } from "../../domain/trips/projections/TripMapProjection.js";
-import { readSelectedPlanItemIds } from "./planItemAudience.js";
+import { readSelectedPlanItemIds } from "./planItemAudience.js"; import { closedGemCopies, closedGemPlanItems, mayCopyGem, storedCopyIds } from "../../services/hiddenGems/gemPlanItems.js";
 
 export const ANCHOR_SHARING_FLAG = "trip_private_anchor_sharing_enabled";
 
@@ -93,7 +93,7 @@ export async function planItemAccessFor(sc: SupabaseClient, tripId: string, view
   // the anchor grants and independent of the sharing flag. A selection read that FAILED admits through no
   // selection (fail closed: a selection only ever widens) and is NAMED (`selectionUnread`); it does not touch the
   // grants. An absent table (3727 unapplied) is exactly "none".
-  const [anchor, selectedRaw] = await Promise.all([anchorAccessFor(sc, tripId, viewerId), readSelectedPlanItemIds(sc, tripId, viewerId)]);
+  const [anchor, selectedRaw] = await Promise.all([anchorAndGemAccessFor(sc, tripId, viewerId), readSelectedPlanItemIds(sc, tripId, viewerId)]);
   if (selectedRaw === null) return { ...anchor, selected: new Set(), selectionUnread: "plan selections could not be read" };
   if (selectedRaw.size === 0) return anchor;
   // A selection is valid only while the viewer is accepted crew (3727's trigger also deletes it when they leave).
@@ -188,7 +188,7 @@ export async function visiblePrivateAnchorLayer(
   if (decided.status === "unread") return unread(decided.reason);
   const byId = new Map(anchors.map((a) => [a.id, a] as const));
   return ok(decided.items
-    .filter(({ anchor, relation }) => relation === "own" || access.grants.get(anchor.id) === anchor.ownerId)
+    .filter(({ anchor, relation }) => !gemItemClosedTo(access, { id: anchor.id }) && (relation === "own" || access.grants.get(anchor.id) === anchor.ownerId))
     .map(({ anchor, relation }) => {
       const point = byId.get(anchor.id)!;
       return { ...point, meta: { ...(point.meta ?? {}), relation } };
@@ -255,7 +255,7 @@ export async function privateItemEditRefusal(
   if (row.location_is_private === false && planScopeAdmitsCrew(row)) return { refusal: null, withheld: false };
   const touched = patchKeys.filter((k) => PRIVATE_ITEM_CREATOR_ONLY_FIELDS.has(k));
   if (touched.length > 0) {
-    return { refusal: { code: "forbidden", message: `Only the person who added a private place can change its ${touched.join(", ")}` }, withheld: true };
+    return { refusal: { code: "forbidden", message: `Only the person who added this private plan can change its ${wordsFor(touched)}. Nothing was saved. Its time and status can still be changed.` }, withheld: true };
   }
   return { refusal: null, withheld: true };
 }
@@ -267,16 +267,16 @@ export async function privateItemEditRefusal(
  * owner of the ROUTE sees every stop of it, anyone else gets the stop only when
  * canSeePlanItemLocation admits the item. Fail closed: an item that cannot be
  * read, or an access read that failed, withholds every plan-item stop.
- * One rule for every reader of route stops (GET /route-plans/:id, the trip map).
- */
+ * One rule for every reader of route stops (GET /route-plans/:id, the trip map). `gemsUnread`: some of them are withheld only because
+ * the gems could not be judged, so a reader does not present the route as read. */
 export async function withheldPlanItemStopIds(
   client: any,
   stops: ReadonlyArray<Record<string, unknown>>,
   tripId: string | null,
   viewerId: string,
   routeOwnerOf: (stop: Record<string, unknown>) => string | null,
-): Promise<Set<string>> {
-  const out = new Set<string>();
+): Promise<Set<string> & { gemsUnread?: true }> {
+  const gems = await closedGemStops(client, stops, viewerId, routeOwnerOf); const out: Set<string> & { gemsUnread?: true } = new Set(gems.closed); if (gems.unread && gems.closed.size) out.gemsUnread = true; // their own route too: only the gem closes it
   const fromItems = stops.filter((s) => s.source_type === "plan_item" && routeOwnerOf(s) !== viewerId);
   if (fromItems.length === 0) return out;
   const isUuid = (x: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
@@ -309,13 +309,13 @@ export async function findVisibleSourcedPlanItem(
 ): Promise<{ error: { message: string } | null; item: { id: string } | null }> {
   const { data, error } = await sc.from("trip_plan_items")
     .select("id, creator_id, location_is_private, privacy_scope")
-    .eq("trip_id", tripId).eq("source_type", sourceType).eq("source_id", sourceId)
+    .eq("trip_id", tripId).eq("source_type", sourceType).in("source_id", storedCopyIds(sourceId))
     .is("removed_at", null).limit(50);
   if (error) return { error, item: null };
   const rows = (data ?? []) as Array<PlanRowLike & { id: string }>;
   if (rows.length === 0) return { error: null, item: null };
   const access = await planItemAccessFor(sc, tripId, viewerId);
-  const seen = rows.find((r) => canSeePlanItemLocation(access, r));
+  const seen = rows.find((r) => canSeePlanItemLocation(access, r)); if (!seen && gemsUndecided(access, rows)) return { error: { message: "hidden_gems could not be read" }, item: null }; // it may be theirs: not "no duplicate"
   return { error: null, item: seen ? { id: String(seen.id) } : null };
 }
 
@@ -344,4 +344,51 @@ export async function readTripPlanItemPrivacy(
   } catch {
     return null;
   }
+}
+
+/**
+ * The anchor half with the plan items closed because of their gem ("My circle", services/hiddenGems/gemPlanItems.ts).
+ * What could not be read makes the access `unread`, as a failed read of the grants does, so a reader that reports an
+ * incomplete plan reports this one too.
+ */
+async function anchorAndGemAccessFor(sc: SupabaseClient, tripId: string, viewerId: string): Promise<PlanItemAccess> {
+  const [anchor, gems] = await Promise.all([anchorAccessFor(sc, tripId, viewerId), closedGemPlanItems(sc, tripId, viewerId)]);
+  if (gems.unread) return { ...ownerOnlyAccess(viewerId, "unread", anchor.reason ?? "who may see this plan's hidden gems could not be read"), closedGemItems: gems.closed, gemsUnread: true };
+  return gems.closed?.size ? { ...anchor, closedGemItems: gems.closed } : anchor;
+}
+
+/**
+ * Route stops made from a gem this viewer may not see: straight from the gem, or from a plan item that
+ * was. The route's owner included: they may have left the circle. `unread`: it could not be read, and every stop that
+ * may be such a copy is in `closed`. Without a viewer: every such stop, for a page that names none of them.
+ */
+export async function closedGemStops(
+  client: any, stops: ReadonlyArray<Record<string, unknown>>, viewerId: string | null, routeOwnerOf: (stop: Record<string, unknown>) => string | null,
+): Promise<{ closed: Set<string>; unread: boolean }> {
+  const fromItem = stops.filter((s) => s.source_type === "plan_item" && s.source_id !== undefined && mayCopyGem(s)); // one without its source_id is closed with the others below
+  const straight = stops.filter((s) => s.source_type !== "plan_item" || s.source_id === undefined);
+  const gems = await closedGemCopies(client, viewerId, straight.map((s) => ({ id: s.id, source_id: s.source_id, source_type: s.source_type, creator_id: routeOwnerOf(s) })));
+  const closed = new Set(gems.closed);
+  const itemIds = [...new Set(fromItem.map((s) => String(s.source_id).toLowerCase()))];
+  const items: Array<{ id: unknown; source_id: unknown }> = [];
+  try {
+    for (let i = 0; i < itemIds.length; i += 100) {
+      const { data, error } = await client.from("trip_plan_items").select("id, source_id, source_type, creator_id").in("id", itemIds.slice(i, i + 100));
+      if (error || !Array.isArray(data)) throw error ?? new Error("trip_plan_items answered without rows");
+      items.push(...(data as typeof items).map((item) => ({ ...item, source_id: item.source_id ?? null }))); // selected above
+    }
+  } catch {
+    for (const s of fromItem) closed.add(String(s.id));
+    return { closed, unread: true };
+  }
+  const closedItems = items.length ? await closedGemCopies(client, viewerId, items) : { closed: new Set<string>(), unread: false };
+  for (const s of fromItem) if (closedItems.closed.has(String(s.source_id).toLowerCase())) closed.add(String(s.id));
+  return { closed, unread: gems.unread || closedItems.unread };
+}
+
+/** Those fields in the words of the refusal that a person reads. */
+const FIELD_WORDS: Readonly<Record<string, string>> = { title: "title", notes: "notes", description: "notes", location_is_private: "privacy", privacy_scope: "privacy", visibility: "privacy" };
+function wordsFor(fields: readonly string[]): string {
+  const words = [...new Set(fields.map((f) => FIELD_WORDS[f] ?? "place"))];
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words.at(-1)}` : words[0]!;
 }

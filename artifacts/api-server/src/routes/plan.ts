@@ -17,7 +17,7 @@ import {
   executeTripCommand,
   sendKernelRejection,
   setTripVersionHeader,
-} from "../domain/trips/commands/tripKernel.js";
+} from "../domain/trips/commands/tripKernel.js"; import { sentCopyId } from "../services/hiddenGems/gemPlanItems.js";
 
 const router = Router();
 
@@ -347,7 +347,7 @@ function toCamel(row: Record<string, any>, opts: { stripCoords?: boolean; warnin
     category: row.category,
     status: row.status,
     sourceType: row.source_type,
-    sourceId: row.source_id ?? null,
+    sourceId: sentCopyId(row.source_id ?? null),
     dayDate: row.day_date ?? null,
     startsAt: row.starts_at ?? null,
     endsAt: row.ends_at ?? null,

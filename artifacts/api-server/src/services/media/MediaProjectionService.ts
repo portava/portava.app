@@ -42,11 +42,11 @@ import {
   type MediaProjection,
 } from "../../lib/media/mediaProjection.js";
 import {
-  loadRestrictiveGems,
-  gemCeilingForItem,
+  loadGemPlaceContext,
+  gemCeilingAtPlace,
   resolveMediaPlaceDisclosure,
   type MediaPlaceDisclosure,
-  type RestrictiveGem,
+  type GemPlaceContext,
 } from "../../lib/mediaLocationVisibility.js"; import { postLocationDisclosureExpiresAt, AFTER_LOCATION_DISCLOSURE_TIER } from "../../lib/postLocationDisclosureLifetime.js"; // census-media MD79 (lead rulings D-26f/D-26g)
 import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
 import { aggregateFreshness, observationTime, observationAge, type FreshnessState } from "../../lib/media/mediaFreshness.js";
@@ -66,7 +66,7 @@ import {
   type CategoryBucket,
   type PerspectiveSummary,
 } from "./MediaPerspectiveService.js";
-import { buildMyWorldMemory, type MyWorldMemory } from "./MyWorldMemoryService.js";
+import { buildMyWorldMemory, type MyWorldMemory } from "./MyWorldMemoryService.js"; import { gemWithdrawn } from "../hiddenGems/gemWithdrawal.js";
 import { rankCandidatesForViewer, type MediaRankingScore } from "./MediaRankingService.js";
 import { buildVisualConsensus, type VisualConsensus } from "./MediaConsensusService.js"; import { attachCanonicalMedia } from "../../lib/media/mediaCanonicalRead.js"; import { mayViewUnderOverride, filterMediaProjectionVisibility } from "../../lib/mediaVisibility.js"; import { explainWorldZones, type Section47Reason } from "./MediaExplanationService.js";
 
@@ -540,8 +540,8 @@ export async function loadEligibleCandidates(
  * (fail-closed) — never treated as "no gem here". Mirrors mediaFeed.ts's
  * FeedGemContext so the two paths share one shape as well as one policy.
  */
-export interface ProjectionGemContext {
-  gems: RestrictiveGem[];
+export interface ProjectionGemContext extends GemPlaceContext {
+  // gems and places are what the decision needs: neither is ever served
   determined: boolean;
 }
 
@@ -549,8 +549,8 @@ export interface ProjectionGemContext {
 export const OWNER_ONLY_GEM_CONTEXT: ProjectionGemContext = { gems: [], determined: true };
 
 /**
- * Load, in ONE query pair, the restrictive Hidden Gems that could constrain any
- * row on this page, keyed by the rows' canonical_place_id and city. Fail-closed:
+ * Load, as one batch, the restrictive Hidden Gems that could constrain any row
+ * on this page, by where the rows' canonical places are registered. Fail-closed:
  * a lookup error yields determined=false so every item is coarsened.
  */
 export async function loadProjectionGemContext(
@@ -559,11 +559,11 @@ export async function loadProjectionGemContext(
 ): Promise<ProjectionGemContext> {
   if (rows.length === 0) return { gems: [], determined: true };
   try {
-    const gems = await loadRestrictiveGems(sc, {
-      placeIds: rows.map((r) => (r as any).canonical_place_id ?? null),
-      cities: rows.map((r) => (r as any).location_city ?? null),
-    });
-    return { gems, determined: true };
+    const near = await loadGemPlaceContext(sc, rows.map((r) => (
+      // the city's name is not used: its author writes that
+      { placeId: (r as any).canonical_place_id ?? null }
+    )));
+    return { ...near, determined: true };
   } catch (err) {
     logger.warn(
       { err },
@@ -649,13 +649,13 @@ export function neighborhoodForRow(
 /**
  * Resolve one row's full location disclosure for this viewer.
  *
- * NOTE ON COORDINATES: the projection layer deliberately does not select
- * `location_lat` / `location_lng` (see MEDIA_PROJECTION_POST_COLUMNS), so the
- * gem cross-check here runs on the canonical-place arm only — a post is
- * constrained when it is AT the gem's canonical place. mediaFeed.ts, which does
- * hold coordinates for ranking, additionally runs the proximity arm. Not reading
- * coordinates in order to protect coordinates is the correct trade: the
- * projection can never disclose a point it never loaded.
+ * NOTE ON COORDINATES: the projection layer deliberately does not select the
+ * post's own `location_lat` / `location_lng` (see MEDIA_PROJECTION_POST_COLUMNS).
+ * The gem cross-check runs on the REGISTERED position of the canonical place,
+ * which stays in the gem context and is never put on a row: every place near a
+ * gem is answered as the gem's own place is, or the one that loses its name
+ * would be the gem's. mediaFeed.ts, which holds the post's coordinates for
+ * ranking, compares those too.
  */
 export function disclosureForRow(
   row: MediaCandidateRow,
@@ -665,7 +665,7 @@ export function disclosureForRow(
 ): MediaPlaceDisclosure {
   const placeId = typeof row.canonical_place_id === "string" ? row.canonical_place_id : null;
   const ceiling = ctx.determined
-    ? gemCeilingForItem(ctx.gems, { placeId, lat: null, lng: null })
+    ? gemCeilingAtPlace(ctx, { placeId })
     : null;
   return resolveMediaPlaceDisclosure(
     {
@@ -736,12 +736,12 @@ export async function projectCandidatesProtected(
   sc: SupabaseClient,
   viewer: ViewerResolved,
   rows: MediaCandidateRow[],
-  nowMs: number,
+  nowMs: number, onPlacesUnknown?: () => void, // told when the gem check did not run: every place is then withheld, and "no place" says nothing
 ): Promise<MediaProjection[]> {
   if (rows.length > 64) {
     const projected: MediaProjection[] = [];
     for (let start = 0; start < rows.length; start += 64) {
-      projected.push(...await projectCandidatesProtected(sc, viewer, rows.slice(start, start + 64), nowMs));
+      projected.push(...await projectCandidatesProtected(sc, viewer, rows.slice(start, start + 64), nowMs, onPlacesUnknown));
     }
     return projected;
   }
@@ -753,7 +753,7 @@ export async function projectCandidatesProtected(
   const [ctx, neighborhoods] = await Promise.all([
     loadProjectionGemContext(sc, rows),
     loadPlaceNeighborhoods(sc, rows),
-  ]);
+  ]); if (!ctx.determined) onPlacesUnknown?.();
   const out: MediaProjection[] = [];
   for (const row of rows) {
     const p = toMediaProjection(row, nowMs);
@@ -1469,7 +1469,7 @@ export async function buildMyWorldProjection(
   const [postcardsCount, memoriesCount, gemsCount, uploadsCount, tagged, memory] = await Promise.all([
     countOwned(sc, "passport_postcards", "user_id", viewer.viewerId, (r) => (r as any).status === "active" && (r as any).deleted_at == null),
     countOwned(sc, "memories", "owner_id", viewer.viewerId, (r) => !["deleted", "removed", "hidden"].includes(String((r as any).state ?? ""))),
-    countOwned(sc, "hidden_gems", "submitted_by", viewer.viewerId, (r) => ["active", "pending"].includes(String((r as any).status ?? "active"))),
+    countOwned(sc, "hidden_gems", "submitted_by", viewer.viewerId, (r) => ["active", "pending"].includes(String((r as any).status ?? "active")) && !gemWithdrawn(r as any)),
     countOwned(sc, "media_assets", "owner_user_id", viewer.viewerId),
     // §30 Tagged — OTHER people's posts this viewer is tagged in, re-gated. This
     // is the one non-owner bucket in My World, which is why it is the only one

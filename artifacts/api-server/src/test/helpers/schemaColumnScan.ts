@@ -63,7 +63,7 @@ import path from "node:path";
 import ts from "typescript";
 import {
   API_ROOT, SRC, NO_ENV, scanSelectEmbeds, productionSources, resolveStrings, initializerIn, unwrap,
-  functionNamed, returnExpressions, helperCallBindings, propName, type Env, type EmbedScan,
+  functionNamed, lexicalInitializer, returnExpressions, helperCallBindings, propName, type Binding, type Env, type EmbedScan, type FnLike,
 } from "./selectEmbedScan.js";
 import { resolveSelectEmbeds, type ResolvedEmbed } from "./migrationForeignKeys.js";
 import { splitStatements, stripSqlComments, parseCreateTableColumns } from "../../scripts/lib/canonicalSchema.js";
@@ -170,11 +170,14 @@ export function selectListColumns(table: string, list: string): Array<{ table: s
 }
 
 const SENTINEL = "\u0000";
+/** A sentinel right behind a word or a closed bracket: no value stands there by itself, so it may be another condition. */
+const GLUED = /[A-Za-z0-9_)]\u0000/;
 
 /**
  * The column names a PostgREST logic-tree filter (`.or("a.eq.1,and(b.is.null,c.gt.2)")`)
  * names, from a string whose VALUES may be the sentinel (a dynamic `${…}`).
- * `null` entries mark a condition whose column itself is dynamic.
+ * `null` entries mark a condition whose column itself is dynamic, or one with a
+ * dynamic part glued to its end (`a.eq.b${more}`), which may name further columns.
  */
 export function logicTreeColumns(expr: string): Array<string | null> {
   const out: Array<string | null> = [];
@@ -182,6 +185,7 @@ export function logicTreeColumns(expr: string): Array<string | null> {
     const item = raw.replace(/^not\./, "");
     const group = /^(and|or)\((.*)\)$/s.exec(item);
     if (group) { out.push(...logicTreeColumns(group[2]!)); continue; }
+    if (GLUED.test(item)) { out.push(null); if (/^(?:and|or)\(/.test(item)) continue; }
     const dot = item.indexOf(".");
     const col = dot >= 0 ? item.slice(0, dot) : item;
     if (col.includes(SENTINEL) || dot < 0) { out.push(null); continue; }
@@ -515,12 +519,7 @@ export function scanSchemaReferences(root: string = SRC, embedScan: EmbedScan = 
 
     if (method === "or") {
       const arg = args[0]!;
-      const expr = unwrap(arg);
-      // Generic string resolution sees only an array's initial contents.
-      const joined = ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression)
-        && expr.expression.name.text === "join" && ts.isIdentifier(unwrap(expr.expression.expression));
-      const strings = joined ? skeleton(arg, sf, usePos, env)
-        : resolveStrings(arg, sf, usePos, 0, env) ?? skeleton(arg, sf, usePos, env);
+      const strings = filterTexts(arg, sf, usePos, env);
       if (!strings) { if (hop([arg])) return; report({ ...site, kind: "filter", method, reason: "or() filter not statically resolvable", text: text(arg) }); return; }
       let dynamic = false;
       for (const t of tables) for (const s of strings) for (const raw of logicTreeColumns(s)) {
@@ -566,138 +565,153 @@ export function scanSchemaReferences(root: string = SRC, embedScan: EmbedScan = 
   return result;
 }
 
+/** How many functions and constants one filter text is followed through, and how many spellings of it are kept. */
+const MAX_SKELETON_DEPTH = 12;
+const MAX_SKELETONS = 64;
+
 /**
- * A template whose substitutions are VALUES (`user_a.eq.${id}`): its static
- * text with each unresolvable substitution replaced by the sentinel, so the
- * column names can still be read. Null for anything that is not a template.
+ * Every text a filter can be: the static ones, else the skeletons. Two calls go to
+ * the skeleton at once, because `resolveStrings` would answer for something else:
+ * an array that grew after its literal, and a parameter named like a helper.
  */
-// Follow filter-building helpers through their source. Expand optional
-// branches too, so predicates on the viewer and saved gems are counted.
-function filterParts(expr: ts.Expression, sf: ts.SourceFile, env: Env, depth = 0): string[] | null {
-  if (depth > 10) return null;
+function filterTexts(expr: ts.Expression, sf: ts.SourceFile, usePos: number, env: Env, depth = 0): string[] | null {
+  if (depth > MAX_SKELETON_DEPTH) return null;
   const e = unwrap(expr);
-  const pos = e.getStart(sf);
-  const next = (x: ts.Expression) => filterParts(x, sf, env, depth + 1);
-  // A helper can return a local template directly for the polar case.
-  // Keep the call's column bindings when following that initializer.
-  if (ts.isIdentifier(e) && !env.has(e.text)) {
-    const local = initializerIn(sf, e.text, pos);
-    if (local?.sf === sf) return next(local.init);
-  }
-  if (ts.isConditionalExpression(e)) {
-    const yes = next(e.whenTrue), no = next(e.whenFalse);
-    return yes && no ? [...yes, ...no] : null;
-  }
-  if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) {
-    const fn = functionNamed(sf, e.expression.text);
-    if (!fn || !/(?:HiddenGemPrivacyGuard|HiddenGemDiscoveryService|radiusBox|eventListWindow)\.ts$/.test(fn.sf.fileName)) return null;
-    const bindings = new Map(env);
-    fn.decl.parameters.forEach((p, i) => {
-      const arg = e.arguments[i];
-      if (ts.isIdentifier(p.name) && arg) bindings.set(p.name.text, { expr: arg, sf, usePos: pos, env });
-    });
-    const parts: string[] = [];
-    for (const ret of returnExpressions(fn.decl)) {
-      if (!ret || ret.kind === ts.SyntaxKind.NullKeyword) continue;
-      const values = filterParts(ret, fn.sf, bindings, depth + 1);
-      if (!values) return null;
-      parts.push(...values);
-    }
-    return parts.length ? parts : null;
-  }
-  if (ts.isTemplateExpression(e)) {
-    let out = [e.head.text];
-    for (const span of e.templateSpans) {
-      const value = span.expression;
-      const nested = ts.isIdentifier(value) && !env.has(value.text) ? initializerIn(sf, value.text, pos) : null;
-      const known = resolveStrings(value, sf, pos, 0, env)
-        ?? (nested && nested.sf === sf ? next(nested.init) : ts.isCallExpression(value) ? next(value) : null);
-      if (!known && ts.isCallExpression(value) && ts.isIdentifier(value.expression)) return null;
-      const parts = known ?? [SENTINEL];
-      out = out.flatMap(prefix => parts.map(piece => prefix + piece + span.literal.text));
-      if (out.length > 64) return null;
-    }
-    return out;
-  }
-  return resolveStrings(e, sf, pos, 0, env);
+  const held = ts.isIdentifier(e) && usePos <= sf.end ? lexicalInitializer(sf, e.text, usePos) : null;
+  if (held && held !== "opaque") return filterTexts(held, sf, held.getStart(sf), env, depth + 1);
+  const array = ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === "join" ? unwrap(e.expression.expression) : null;
+  const grown = !!array && ts.isIdentifier(array) && usePos <= sf.end && lexicalInitializer(sf, array.text, usePos) !== null;
+  const shadowed = ts.isCallExpression(e) && ts.isIdentifier(e.expression) && usePos <= sf.end && lexicalInitializer(sf, e.expression.text, usePos) === "opaque";
+  return (grown || shadowed ? null : resolveStrings(e, sf, usePos, 0, env)) ?? skeleton(e, sf, usePos, env, depth);
 }
 
-// A local array built with conditional pushes. Scan every possible arm.
-// Reject other uses (mutation, aliases or spreads) instead of assuming
-// the initializer alone describes the list.
-function joinedFilterParts(call: ts.CallExpression, name: ts.Identifier, sf: ts.SourceFile, env: Env): string[] | null {
-  const hit = initializerIn(sf, name.text, call.getStart(sf));
-  if (!hit || hit.sf !== sf || !ts.isArrayLiteralExpression(hit.init)) return null;
-  const elements = [...hit.init.elements];
-  let complete = true;
-  const visit = (node: ts.Node) => {
-    if (node.end <= hit.init.end || node.getStart(sf) >= call.getStart(sf)) return;
-    if (ts.isIdentifier(node) && node.text === name.text) {
-      const member = node.parent;
-      if (ts.isPropertyAccessExpression(member) && member.expression === node && member.name.text === "push" &&
-          ts.isCallExpression(member.parent) && member.parent.expression === member) elements.push(...member.parent.arguments);
-      else if (!(ts.isPropertyAccessExpression(member) && member.expression === node && member.name.text === "length")) complete = false;
+/**
+ * A filter text whose VALUES are dynamic (`user_a.eq.${id}`): its static text
+ * with each unresolvable substitution replaced by the sentinel, so the column
+ * names can still be read. One entry per spelling: a ternary gives both sides.
+ *
+ * A shared filter is followed to where it is written: a call to a function
+ * declared under `src/` gives the text of every `return`, its parameters bound to
+ * the call's arguments (`return null` is no filter and is left out). An array
+ * built with `push` and joined with "," gives all its parts as one text, also the
+ * parts under an `if`, because only the names matter here.
+ *
+ * Null for anything else. A part that could not be followed becomes a sentinel,
+ * and `logicTreeColumns` reports it wherever it is not plainly a value.
+ */
+function skeleton(expr: ts.Expression, sf: ts.SourceFile, usePos: number, env: Env, depth = 0): string[] | null {
+  if (depth > MAX_SKELETON_DEPTH) return null;
+  const e = unwrap(expr);
+  const read = (x: ts.Expression) => filterTexts(x, sf, usePos, env, depth + 1);
+  const cross = (a: string[], b: string[]) => (a.length * b.length > MAX_SKELETONS ? null : a.flatMap((x) => b.map((y) => x + y)));
+  /** The texts every `return` of a function can give. */
+  const returned = (fn: FnLike, at: ts.SourceFile, bindings: Env): string[] | null => {
+    const out: string[] = [];
+    for (const r of returnExpressions(fn)) {
+      if (r && unwrap(r).kind === ts.SyntaxKind.NullKeyword) continue;
+      const pos = r ? r.getStart(at) : 0;
+      const v = r ? filterTexts(r, at, pos, bindings, depth + 1) : null;
+      if (!v) return null;
+      out.push(...v);
     }
-    ts.forEachChild(node, visit);
+    return out.length > 0 && out.length <= MAX_SKELETONS ? out : null;
   };
-  visit(sf);
-  if (!complete) return null;
-  const result: string[] = [];
-  for (const item of elements) {
-    const parts = filterParts(item, sf, env);
-    if (!parts) return null;
-    result.push(...parts);
-  }
-  return result.length ? result : null;
-}
-
-function skeleton(expr: ts.Expression, sf: ts.SourceFile, usePos: number, env: Env): string[] | null {
-  const e = unwrap(expr);
-  if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) return filterParts(e, sf, env);
   if (ts.isTemplateExpression(e)) {
-    let acc = [e.head.text];
+    let acc: string[] | null = [e.head.text];
     for (const span of e.templateSpans) {
-      const v = resolveStrings(span.expression, sf, usePos, 0, env)
-        ?? (ts.isCallExpression(span.expression) ? filterParts(span.expression, sf, env) : null);
-      const parts = v && v.length <= 8 ? v : [SENTINEL];
-      acc = acc.flatMap((a) => parts.map((p) => a + p + span.literal.text));
-      if (acc.length > 64) return null;
+      const v = read(span.expression);
+      acc = cross(acc, (v && v.length <= 8 ? v : [SENTINEL]).map((p) => p + span.literal.text));
+      if (!acc) return null;
     }
     return acc;
   }
+  if (ts.isConditionalExpression(e)) {
+    const a = read(e.whenTrue);
+    const b = read(e.whenFalse);
+    return a && b && a.length + b.length <= MAX_SKELETONS ? [...a, ...b] : null;
+  }
   if (ts.isIdentifier(e)) {
-    const bound = env.get(e.text);
-    if (bound) return skeleton(bound.expr, bound.sf, bound.usePos, bound.env);
+    const local = usePos <= sf.end ? lexicalInitializer(sf, e.text, usePos) : null;
+    const bound = local === null || local === "opaque" ? env.get(e.text) : undefined;
+    if (bound) return skeleton(bound.expr, bound.sf, bound.usePos, bound.env, depth + 1);
     const hit = initializerIn(sf, e.text, usePos);
-    return hit && hit.sf === sf ? skeleton(hit.init, sf, hit.init.getStart(sf), NO_ENV) : null;
+    // A constant of this function may name the function's own parameters; an imported one cannot.
+    return hit ? skeleton(hit.init, hit.sf, hit.init.getStart(hit.sf), hit.sf === sf ? env : NO_ENV, depth + 1) : null;
   }
   if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.PlusToken) {
     // `and(a.eq.${x},b.eq.${y}),` + `and(a.eq.${y},b.eq.${x})`
-    const side = (x: ts.Expression) => resolveStrings(x, sf, usePos, 0, env) ?? skeleton(x, sf, usePos, env);
-    const a = side(e.left);
-    const b = side(e.right);
-    if (!a || !b || a.length * b.length > 64) return null;
-    return a.flatMap((x) => b.map((y) => x + y));
+    const a = read(e.left);
+    const b = read(e.right);
+    return a && b ? cross(a, b) : null;
   }
-  if (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === "join") {
+  if (!ts.isCallExpression(e)) return null;
+  if (ts.isIdentifier(e.expression)) {
+    // gemVisibleFilter(viewerId): a function of ours that writes the filter
+    if (usePos <= sf.end && lexicalInitializer(sf, e.expression.text, usePos) === "opaque") return null;
+    const named = functionNamed(sf, e.expression.text);
+    const init = named ? null : initializerIn(sf, e.expression.text, usePos); // an exported `const f = (…) => …`
+    const body = init ? unwrap(init.init) : null;
+    const fn = named ?? (init && body && (ts.isArrowFunction(body) || ts.isFunctionExpression(body)) ? { sf: init.sf, decl: body } : null);
+    if (!fn) return null;
+    const bindings = new Map<string, Binding>();
+    fn.decl.parameters.forEach((p, i) => {
+      const arg = e.arguments[i];
+      if (ts.isIdentifier(p.name) && arg) bindings.set(p.name.text, { expr: arg, sf, usePos, env });
+    });
+    return returned(fn.decl, fn.sf, bindings);
+  }
+  if (ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === "join") {
     // [`a.eq.${x}`, `b.eq.${x}`].join(",")
-    const recv = unwrap(e.expression.expression);
-    if (ts.isIdentifier(recv) && (!e.arguments.length || (ts.isStringLiteral(e.arguments[0]!) && e.arguments[0]!.text === ","))) {
-      return joinedFilterParts(e, recv, sf, env);
-    }
-    if (!ts.isArrayLiteralExpression(recv)) return null;
     const sep = e.arguments[0] ? resolveStrings(e.arguments[0], sf, usePos, 0, env) : [","];
     if (!sep || sep.length !== 1) return null;
+    const recv = unwrap(e.expression.expression);
+    // boxes.map((box) => `and(…)`).join(","): the text of one row stands for all of them
+    if (ts.isCallExpression(recv) && ts.isPropertyAccessExpression(recv.expression) && recv.expression.name.text === "map" && recv.arguments[0]) {
+      const cb = unwrap(recv.arguments[0]);
+      return ts.isArrowFunction(cb) || ts.isFunctionExpression(cb) ? returned(cb, sf, env) : null;
+    }
+    const parts = ts.isArrayLiteralExpression(recv) ? { elements: [...recv.elements], positions: recv.elements.map(() => usePos) }
+      : ts.isIdentifier(recv) ? pushedElements(recv, sf, usePos) : null;
+    if (!parts) return null;
     const pieces: string[] = [];
-    for (const el of recv.elements) {
+    for (const [i, el] of parts.elements.entries()) {
       if (ts.isSpreadElement(el)) return null;
-      const v = resolveStrings(el, sf, usePos, 0, env) ?? skeleton(el, sf, usePos, env);
-      if (!v || v.length !== 1) return null;
-      pieces.push(v[0]!);
+      const at = parts.positions[i]!;
+      const v = filterTexts(el, sf, at, env, depth + 1);
+      if (!v || (v.length !== 1 && sep[0] !== ",")) return null;
+      pieces.push(...v);
     }
     return [pieces.join(sep[0]!)];
   }
   return null;
+}
+
+/**
+ * The parts of an array that starts as a literal and is only pushed to before it
+ * is joined. Null when anything else is done with it: a part would be missed.
+ */
+function pushedElements(array: ts.Identifier, sf: ts.SourceFile, usePos: number): { elements: ts.Expression[]; positions: number[] } | null {
+  const init = lexicalInitializer(sf, array.text, usePos);
+  if (!init || init === "opaque") return null;
+  const literal = unwrap(init);
+  if (!ts.isArrayLiteralExpression(literal)) return null;
+  const elements: ts.Expression[] = [...literal.elements];
+  const positions = literal.elements.map((el) => el.getStart(sf));
+  let onlyPushed = true;
+  const walk = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && node.text === array.text && lexicalInitializer(sf, node.text, node.getStart(sf)) === init
+      && !(ts.isVariableDeclaration(node.parent) && node.parent.name === node)
+      && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)
+      && !(ts.isPropertyAssignment(node.parent) && node.parent.name === node)) {
+      const use = ts.isPropertyAccessExpression(node.parent) ? node.parent : null;
+      if (use?.name.text === "push" && ts.isCallExpression(use.parent)) {
+        for (const arg of use.parent.arguments) { elements.push(arg); positions.push(arg.getStart(sf)); }
+      } else if (use?.name.text !== "join" && use?.name.text !== "length") onlyPushed = false;
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(sf);
+  return onlyPushed ? { elements, positions } : null;
 }
 
 // ── Production, and where everything else was declared ──────────────────────
@@ -1010,17 +1024,12 @@ export function provenance(): Provenance {
     if (!proposed.functions.has(name)) throw new Error("Missing material cancellation declaration " + name);
     note(out.functions, name, cancellation);
   }
-  // Proposed, never treated as installed. Validate the actual schema and
-  // retain the service in the unapplied-read ledger until catalog evidence.
-  const levels = "src/test/db/fixtures/hiddenGemAdminLevelProposal.sql";
-  const levelSchema = declarationsIn(fs.readFileSync(path.join(API_ROOT, levels), "utf8"));
-  const table = "hidden_gem_admin_levels";
-  if (!levelSchema.tables.has(table)) throw new Error("Missing gem level declaration");
-  note(out.tables, table, levels);
-  for (const column of ["gem_id", "sensitivity_level", "set_by", "set_at"]) {
-    if (!levelSchema.columns.get(table)?.has(column)) throw new Error("Missing gem level column " + column);
-    note(out.columns, table + "." + column, levels);
-  }
+  // The same for the record of an administrator's sensitivity level (services/hiddenGems/gemAdminLevel.ts).
+  const adminLevels = "src/test/db/fixtures/hiddenGemAdminLevelProposal.sql";
+  const adminLevelDdl = declarationsIn(fs.readFileSync(path.join(API_ROOT, adminLevels), "utf8"));
+  if (!adminLevelDdl.tables.has("hidden_gem_admin_levels")) throw new Error("Missing administrator level declaration");
+  note(out.tables, "hidden_gem_admin_levels", adminLevels);
+  for (const c of adminLevelDdl.columns.get("hidden_gem_admin_levels") ?? []) note(out.columns, `hidden_gem_admin_levels.${c}`, adminLevels);
   provCache = out;
   return out;
 }

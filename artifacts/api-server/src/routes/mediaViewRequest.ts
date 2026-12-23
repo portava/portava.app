@@ -24,7 +24,7 @@ import {
 } from "../services/media/MediaViewRequestService.js";
 import { readVisualCoverage } from "../lib/mediaVisualFreshness.js";
 import { readContributorReputation } from "../services/media/MediaContributorReputationService.js";
-import { loadRestrictiveGems, gemCeilingForItem } from "../lib/mediaLocationVisibility.js";
+import { loadGemPlaceContext, gemCeilingAtPlace } from "../lib/mediaLocationVisibility.js";
 
 const router = Router();
 
@@ -48,8 +48,8 @@ function sendRefusal(res: any, reason: ViewRequestRefusal | "db_error"): void {
       return sendError(res, "rate_limited", "Too many view requests — please try again later");
     case "duplicate":
       return sendError(res, "conflict", "A view request for this place is already open");
-    case "protected_location": // not WHY: that would name the place of a hidden gem. 404 and not 403, because installed apps show their own text for a 403 here, "This place is kept quiet"
-      return sendError(res, "not_found", "A view can't be requested for this place");
+    // There is no refusal for a place near a hidden gem: the service answers it as any
+    // other and asks nobody, because a refusal says which places those are.
     case "safety_undetermined": // the check did not run: that says nothing about the place, and asking again may work
       return sendError(res, "degraded_unavailable", "Could not check this request just now. Please try again.");
     default:
@@ -136,13 +136,12 @@ router.get("/v1/media/places/:placeId/visual-coverage", asyncHandler(async (req,
   // A protected place is answered as one nobody has observed: same status, body and
   // work, so asking place by place does not find the gems. Unchecked is refused, to retry.
   let isProtected: boolean; try {
-    const gems = await loadRestrictiveGems(auth.client, {
-      placeIds: [placeId.data],
-      cities: q.data.city ? [q.data.city] : [],
-    });
-    // The place id alone decides. The answer is not the refusal it used to be:
+    const near = await loadGemPlaceContext(auth.client, [{ placeId: placeId.data }]);
+    // Where the place is registered decides, for it and for every place near it, and
+    // not the city in the question. The answer is not the refusal it used to be:
     // that one, "This location is protected", said which places hold a gem.
-    isProtected = gemCeilingForItem(gems, { placeId: placeId.data }) !== null;
+    // (Installed apps send `city`; it is accepted and not used.)
+    isProtected = gemCeilingAtPlace(near, { placeId: placeId.data }) !== null;
   } catch {
     return sendError(res, "degraded_unavailable", "Could not check this place just now. Please try again.");
   }

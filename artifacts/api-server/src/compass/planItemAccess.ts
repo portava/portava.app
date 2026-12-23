@@ -24,7 +24,7 @@ export {
   ownerOnlyAccess,
   canSeePlanItemLocation,
   redactWithheldPlanItem,
-  withholdPrivatePlanItems,
+  gemsUndecided, withholdDecidedPlanItems,
   type PlanItemAccess,
   type PlanRowLike,
 } from "../domain/trips/policies/privateAnchorAccess.js";

@@ -22,7 +22,7 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import { failureLine } from '../../live/liveApi.ts';
 import {
   replanToday, simulateChange, previewChange, fetchTripPulse, changeOf, writeLine,
-  tripClock, tripZoneNote,
+  tripClock, tripZoneNote, unreadWords,
   type TripRead, type TripWrite, type ReplanView, type ReplanEntry, type TripPulseView,
 } from './tripFreeTime.ts';
 
@@ -62,10 +62,10 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
     setChecks((c) => ({ ...c, [key]: '…' }));
     if (what === 'simulate') {
       const r = await simulateChange(tripId, change, zone);
-      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.feasibility === 'FEASIBLE' ? 'Feasible' : r.value.feasibility === 'INFEASIBLE' ? `Not feasible — ${r.value.conflicts} conflict${r.value.conflicts === 1 ? '' : 's'}` : "Can't tell"}. ${r.value.explanation.slice(0, 1).join('')}${r.value.safety.map((line) => `\n${line}`).join('')}` : writeLine(r) }));
+      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.feasibility === 'FEASIBLE' ? 'Feasible' : r.value.feasibility === 'INFEASIBLE' ? `Not feasible — ${r.value.conflicts} conflict${r.value.conflicts === 1 ? '' : 's'}` : "Can't tell"}. ${r.value.explanation.slice(0, 1).join('')}${[...r.value.safety, ...r.value.unread].map((line) => `\n${line}`).join('')}` : writeLine(r) }));
     } else {
       const r = await previewChange(tripId, change, zone);
-      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.summary}${r.value.bookingsAtRisk > 0 ? ` · ${r.value.bookingsAtRisk} booking${r.value.bookingsAtRisk === 1 ? '' : 's'} at risk` : ''} · decided by ${r.value.decisionRule}${r.value.safety.map((line) => `\n${line}`).join('')}` : writeLine(r) }));
+      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.summary}${r.value.bookingsAtRisk > 0 ? ` · ${r.value.bookingsAtRisk} booking${r.value.bookingsAtRisk === 1 ? '' : 's'} at risk` : ''} · decided by ${r.value.decisionRule}${[...r.value.safety, ...r.value.unread].map((line) => `\n${line}`).join('')}` : writeLine(r) }));
     }
   }, [tripId, plan]);
 
@@ -119,7 +119,7 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
             onChangeText={setAlternateDay}/>
           {!!alternateDay && plan.value.entries.filter(e=>e.planId).map(e=><Pressable key={e.planId} disabled={busy} onPress={()=>void compareDate(e.planId!)}><Text style={s.action}>Compare {e.title} on {alternateDay}</Text></Pressable>)}
           {alternate && plan.value.entries.filter(e=>e.planId===alternate.planId && e.op==='keep').map(e=><Text key={e.planId}>{e.detail}</Text>)}
-          {plan.value.unread.length > 0 ? <Text style={s.error} testID="trip-replan-unread">Worked out without: {plan.value.unread.join(', ')} (couldn't be read).</Text> : null}
+          {plan.value.unread.length > 0 ? <Text style={s.error} testID="trip-replan-unread">{unreadWords(plan.value.unread).join(' ')}</Text> : null}
           {plan.value.entries.map((e, i) => (e.op === 'keep' ? null : (
             <View key={`${e.op}-${e.planId ?? e.experienceId ?? i}`} style={s.entry} testID={`trip-replan-entry-${i}`}>
               <Text style={s.optTitle}>{OP_WORDS[e.op] ?? e.op} {e.title ?? 'a plan'}{e.to?.startsAt ? ` → ${tripClock(e.to.startsAt, plan.value.timezone)}` : ''}</Text>

@@ -46,7 +46,7 @@ import { decodeObjectReference } from "./objectReference.js"; import { meetupEnt
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.js";
-import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
+import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { gemWithdrawn } from "../hiddenGems/gemWithdrawal.js";
 import { canReadMemory } from "../memory/memoryReadPolicy.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../../lib/memoryLocationPrecision.js"; // §10 on the Memory card (lane R, 2026-10-07); on this line so no cited line moves
 import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from "./sequenceState.js";
 import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js";
@@ -541,17 +541,17 @@ const loadPlace: Loader = async (client, id) => withPlaceLiveIntelligence(client
   };
 };
 
-/** Places — a Hidden Gem. Only an APPROVED, unmerged gem is shareable. */
+/** Places — a Hidden Gem. Only an APPROVED, unmerged gem is shareable. Any other answers like one that does not exist: why it is closed would say that it is there. */
 const loadHiddenGem: Loader = async (client, id, viewerId) => {
   const { data, error } = await client
     .from("hidden_gems")
-    .select("id, name, city, neighborhood, category, status, sensitivity_level, visibility, submitted_by, merged_into, canonical_place_id, updated_at")
+    .select("id, name, city, neighborhood, category, status, sensitivity_level, visibility, moderation_status, submitted_by, merged_into, canonical_place_id, updated_at")
     .eq("id", id)
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
   const r = data as Row; const block = await readBlockBetween(client, viewerId, r.submitted_by);
-  if (block !== "clear") return refusedByBlock(block); if (r.merged_into) return { state: UNAVAILABLE("deleted"), projection: null };
+  if (block !== "clear" || r.merged_into || gemWithdrawn(r as any)) return { state: UNAVAILABLE(block === "unreadable" ? "unknown" : "not_found"), projection: null };
   // `hidden_gem_status` is pending|active|hidden|merged
   // (baseline/20260819_baseline_structure.sql:237). Only `active` is a gem
   // anyone may be handed; `hidden` is a moderation state and `pending` is not
@@ -578,7 +578,7 @@ const loadHiddenGem: Loader = async (client, id, viewerId) => {
   if (!mayDiscloseGemIdentity(
         { status: r.status as string, sensitivity_level: r.sensitivity_level as any, visibility: r.visibility as any, submitted_by: null },
         null)) {
-    return { state: UNAVAILABLE("unauthorized"), projection: null };
+    return { state: UNAVAILABLE("not_found"), projection: null };
   }
   if (r.canonical_place_id != null && typeof r.canonical_place_id !== "string")
     return { state: UNAVAILABLE("unknown"), projection: null };

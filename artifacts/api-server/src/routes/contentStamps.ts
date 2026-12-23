@@ -21,7 +21,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
-import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { gemVisibleTo } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
+import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
   stampEntity,
@@ -173,31 +173,38 @@ async function verifyMediaStampAccess(
   }
 
   // ── Fallback: hidden gems ────────────────────────────────────────────────────
-  const { data: gemRow } = await sc
+  //
+  // The rule of the gem routes, as at the gem door below: the row and the block
+  // list are each either read or said to be unreadable. Before, a failed read of
+  // the gem answered "not found", and so did a block list that could not be read
+  // (census-telegraph T220 had made that one fail closed; it still does, as 503).
+  return gemStampAllowed(sc, userId, mediaId, "Media item not found", res);
+}
+
+/**
+ * May this person stamp this gem? Active or their own, public or their own, and no
+ * block in either direction (services/hiddenGems/gemDoor.ts). Taking a stamp back
+ * does not come through here and stays possible.
+ */
+async function gemStampAllowed(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  viewerId: string,
+  gemId: string,
+  absent: string,
+  res: any,
+): Promise<boolean> {
+  const { data, error } = await sc
     .from("hidden_gems")
-    .select("id, submitted_by, status, visibility")
-    .eq("id", mediaId)
+    .select(GEM_DOOR_COLUMNS)
+    .eq("id", gemId)
     .maybeSingle();
-
-  if (gemRow && (gemRow as any).status === "active" && gemVisibleTo(gemRow as any, userId)) {
-    const submittedBy: string | null = (gemRow as any).submitted_by as string | null;
-    if (submittedBy && submittedBy !== userId) {
-      // census-telegraph T220: the shared two-party gate — both directions in
-      // one `.limit(1)` read. TRUE for a block, and equally for a returned
-      // error, a thrown read (which used to escape as a 500) and a non-list
-      // answer (a head count that came back null with no error used to read
-      // as "no block"). Error and block were already the same answer here, so
-      // the response below is unchanged.
-      const blocked = await isBlockedBetween(sc, userId, submittedBy);
-      if (blocked) {
-        sendError(res, "not_found", "Media item not found");
-        return false;
-      }
-    }
-    return true;
+  const refusal = error ? "unreadable" : data ? await gemRefusal(sc, data, viewerId) : "absent";
+  if (!refusal) return true;
+  if (refusal === "absent") {
+    sendError(res, "not_found", absent);
+  } else {
+    sendError(res, "degraded_unavailable", "We could not check this gem right now. Please try again shortly.");
   }
-
-  sendError(res, "not_found", "Media item not found");
   return false;
 }
 
@@ -222,14 +229,7 @@ async function verifyGemStampAccess(
   sc: NonNullable<ReturnType<typeof getServiceClient>>,
   viewerId: string, entityId: string, res: any,
 ): Promise<boolean> {
-  const { data, error } = await sc.from("hidden_gems").select("id, submitted_by, visibility").eq("id", entityId).maybeSingle();
-  if (error) { sendError(res, "db_error", error.message); return false; }
-  if (!data || !gemVisibleTo(data as any, viewerId)) { sendError(res, "not_found", "Gem not found"); return false; }
-  const owner = (data as any).submitted_by as string | null;
-  if (owner && owner !== viewerId && !(await noBlock(sc, viewerId, owner))) {
-    sendError(res, "not_found", "Gem not found"); return false;
-  }
-  return true;
+  return gemStampAllowed(sc, viewerId, entityId, "Gem not found", res);
 }
 
 /**

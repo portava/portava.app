@@ -229,6 +229,21 @@ describe('AddGemForm — HEIC processed=false rejection (integration)', () => {
     }
   });
 
+  it('says under the visibility choice who will see the gem', async () => {
+    mockPickMedia.mockResolvedValue([makeHeicAsset()]);
+    const view = await render(<AddGemForm onClose={jest.fn()} onSuccess={jest.fn()} />);
+    await fireEvent.press(view.getByText('Take Photo · Choose from Library'));
+    await fireEvent.press(await view.findByText('Next — Add place details'));
+    for (const [choice, words] of [
+      ['Everyone', 'Everyone can see this gem.'],
+      ['My circle', "People in your circle can see this gem and that you added it. It can't be shared in a chat."],
+      ['Only me', 'Only you can see this gem.'],
+    ] as const) {
+      await fireEvent.press(view.getByText(choice));
+      expect(view.getByText(words)).toBeTruthy();
+    }
+  });
+
   it('surfaces the re-upload prompt when uploadMedia returns processed=false for an image', async () => {
     mockPickMedia.mockResolvedValue([makeHeicAsset()]);
     mockUploadMedia.mockResolvedValue({

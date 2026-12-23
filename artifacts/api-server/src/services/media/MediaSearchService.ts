@@ -294,10 +294,10 @@ async function resolveGemResults(
     for (let start = 0; start < placeIds.length; start += MAX_LIMIT) {
       const places = placeIds.slice(start, start + MAX_LIMIT);
       const base = () => sc.from("hidden_gems")
-        .select("id, name, status, sensitivity_level, visibility, submitted_by, canonical_place_id:roam_gem_place_key", { count: "exact" })
+        .select("id, name, status, sensitivity_level, visibility, moderation_status, submitted_by, canonical_place_id:roam_gem_place_key", { count: "exact" })
         .in("roam_gem_place_key", places);
       const rows = await readWhole<{
-        id: string; name: string | null; status: string; sensitivity_level: string; visibility: string;
+        id: string; name: string | null; status: string; sensitivity_level: string; visibility: string; moderation_status: string | null;
         submitted_by: string | null; canonical_place_id: string;
       }>(
         (after, size) => afterKey(base().order("id").limit(size), "id", after),
@@ -389,7 +389,7 @@ export async function searchMedia(
   if (candidates.length === 0) return answer(emptyResults(nowMs, criteriaUsed));
 
   const captions = captionsById(candidates);
-  const projected = await projectCandidatesProtected(sc, viewer, candidates, nowMs);
+  let placesUnknown = false; const projected = await projectCandidatesProtected(sc, viewer, candidates, nowMs, () => { placesUnknown = true; });
 
   let matched = projected.filter(p => matchesDisclosedCity(p, city) && (!placeId || p.placeId === placeId));
   if (q) {
@@ -399,7 +399,7 @@ export async function searchMedia(
   if (freshOnly) {
     matched = matched.filter((p) => isFreshEnoughForLabel(observationAge(p, nowMs)));
   }
-  if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched);
+  if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched, placesUnknown);
   if (matched.length === 0) return answer(emptyResults(nowMs, criteriaUsed));
 
   query.onMatches?.(matched);
@@ -831,9 +831,9 @@ function isWithin(ctx: NearContext, at: { lat: number; lng: number }): boolean {
 async function keepWithinRadius(
   sc: SupabaseClient,
   ctx: NearContext,
-  items: MediaProjection[],
+  items: MediaProjection[], placesUnknown: boolean, // the gem check did not run, so every place was withheld: that is not "nothing near"
 ): Promise<MediaProjection[]> {
-  if (!ctx.center || items.length === 0) return [];
+  if (!ctx.center || items.length === 0) return []; if (placesUnknown) throw new MediaSearchNearUnavailableError("places", "whether these places may be named could not be checked");
   const positions = await mapPositions(sc, items.map((m) => m.placeId), ctx.zones);
   return items.filter((m) => {
     const at = m.placeId ? positions.get(m.placeId) : undefined;
@@ -1065,14 +1065,14 @@ async function searchLookingLike(
     nowMs,
   });
   const captions = captionsById(candidates);
-  let matched = (await projectCandidatesProtected(sc, viewer, candidates, nowMs)).filter(p => matchesDisclosedCity(p, query.city) && (!query.placeId || p.placeId === query.placeId));
+  let placesUnknown = false; let matched = (await projectCandidatesProtected(sc, viewer, candidates, nowMs, () => { placesUnknown = true; })).filter(p => matchesDisclosedCity(p, query.city) && (!query.placeId || p.placeId === query.placeId));
   const q = normalizeSearchTerm(query.q);
   if (q) {
     const needle = q.toLowerCase();
     matched = matched.filter((p) => haystack(p, captions.get(p.id) ?? null).includes(needle));
   }
   if (query.freshOnly === true) matched = matched.filter((p) => isFreshEnoughForLabel(observationAge(p, nowMs)));
-  if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched);
+  if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched, placesUnknown);
   // The index's order is the answer's order: closest first. The seed is not its own neighbour.
   const rank = new Map(similar.value.ids.map((id, i) => [id, i] as const));
   matched = matched

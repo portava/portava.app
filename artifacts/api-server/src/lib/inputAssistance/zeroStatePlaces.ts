@@ -38,7 +38,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchBlockedSet, submitterIsVisible } from '../blocks.js'; import { applySearchProtection, searchProtectionEnabled } from '../discoverySearchProtection.js'; import { loadActiveProtectedZones } from '../protectedZoneStore.js'; // §24 on nearby rows (wave-2 verification F3)
-import { canSeePlanItemLocation, planItemAccessFor, PLAN_ITEM_PRIVACY_COLUMNS } from './planItemAccess';
+import { canSeePlanItemLocation, gemsUndecided, planItemAccessFor, PLAN_ITEM_PRIVACY_COLUMNS } from './planItemAccess';
 import type { InputContext, InputFieldPolicy, InputSuggestion } from './types';
 
 /** Below `SAVED_PLACE_CONFIDENCE` (0.7): an explicit save outranks each of these. */
@@ -355,7 +355,7 @@ export async function buildTripPlaceSuggestions(db: SupabaseClient, opts: Common
     if (error) return unreadable(opts, 'trip_places');
     const items = (data ?? []) as Array<Record<string, unknown> & { trip_id?: unknown; source_id?: unknown; sort_order?: unknown }>;
     const accessByTrip = new Map<string, Awaited<ReturnType<typeof planItemAccessFor>>>();
-    for (const t of tripIds) accessByTrip.set(t, await planItemAccessFor(db, t, opts.userId));
+    for (const t of tripIds) accessByTrip.set(t, await planItemAccessFor(db, t, opts.userId)); if (tripIds.some((t) => gemsUndecided(accessByTrip.get(t)!, items.filter((i) => i.trip_id === t)))) return unreadable(opts, 'trip_places');
     const tripRank = new Map(tripIds.map((t, i) => [t, i]));
     const ids: string[] = [];
     for (const it of items
@@ -468,6 +468,7 @@ export async function viewerTripPlaceIds(db: SupabaseClient, userId: string, can
       if (typeof tripId !== 'string' || typeof placeId !== 'string' || !ids.includes(placeId)) continue;
       if (!accessByTrip.has(tripId)) accessByTrip.set(tripId, await planItemAccessFor(db, tripId, userId));
       const access = accessByTrip.get(tripId);
+      if (access && gemsUndecided(access, [it])) return null;
       if (!access || !canSeePlanItemLocation(access, it)) continue;
       out.add(placeId);
     }

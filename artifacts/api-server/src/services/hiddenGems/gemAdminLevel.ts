@@ -7,13 +7,17 @@
  * stricter than that decision but not looser. A level nobody but the submitter
  * ever chose stays theirs to change.
  *
- * Two records, and the first one that has an answer counts:
+ * Two records, and the newer decision counts, because either one can miss the last:
  *   1. `hidden_gem_admin_levels`, the draft
  *      src/test/db/fixtures/hiddenGemAdminLevelProposal.sql. A database without
- *      it is served as well; it is used from the moment it is there.
+ *      it is served as well; it is used from the moment it is there. A decision
+ *      made while it is being installed is in the audit only.
  *   2. `moderation_actions`, the audit every administrator's action goes to. It
  *      can only name a person, so a gem without a submitter has no row there.
  *      Nobody can edit such a gem as its owner either.
+ *
+ * An administrator is the submitter of their own gem and nothing more: what they
+ * once recorded about it themself is no administrator's decision, and is passed over.
  *
  * Marks made before this record existed left nothing behind. They cannot be told
  * from a level the submitter chose and are not protected until an administrator
@@ -67,31 +71,50 @@ export async function recordAdminLevel(
 
 /** The level an administrator set last, or null when none is on record. Throws when that cannot be read. */
 async function recordedAdminLevel(db: SupabaseClient, gemId: string, submitterId: string): Promise<string | null> {
-  const stored = await db.from("hidden_gem_admin_levels").select("sensitivity_level").eq("gem_id", gemId).maybeSingle();
+  const [stored, audit] = await Promise.all([
+    db.from("hidden_gem_admin_levels").select("sensitivity_level, set_at, set_by").eq("gem_id", gemId).maybeSingle(),
+    // `metadata` keeps the id as text: gemId has to be the row's own, not the one that was sent.
+    db.from("moderation_actions").select("metadata, created_at")
+      .eq("target_user_id", submitterId).eq("action_type", ADMIN_LEVEL_ACTION).eq("metadata->>target_id", gemId)
+      .or(`performed_by.is.null,performed_by.neq.${submitterId}`)
+      .order("created_at", { ascending: false }).limit(1),
+  ]);
   if (stored.error && !isAbsentTableError(stored.error)) throw stored.error;
-  if (stored.data) return String(stored.data.sensitivity_level);
-  const audit = await db.from("moderation_actions").select("metadata, created_at")
-    .eq("target_user_id", submitterId).eq("action_type", ADMIN_LEVEL_ACTION).eq("metadata->>target_id", gemId)
-    .order("created_at", { ascending: false }).limit(1);
   if (audit.error) throw audit.error;
-  const row = (audit.data ?? [])[0] as { metadata?: { sensitivity_level?: unknown } | null } | undefined;
-  return row ? String(row.metadata?.sensitivity_level) : null;
+  const table = stored.data as { sensitivity_level: string; set_at: string; set_by: string | null } | null;
+  const row = (audit.data ?? [])[0] as { metadata?: { sensitivity_level?: unknown } | null; created_at: string } | undefined;
+  const decisions = [
+    ...(table && table.set_by !== submitterId ? [{ level: String(table.sensitivity_level), at: Date.parse(table.set_at) }] : []),
+    ...(row ? [{ level: String(row.metadata?.sensitivity_level), at: Date.parse(row.created_at) }] : []),
+  ];
+  // A time that cannot be compared decides nothing: then, and at the same time, the stricter one counts.
+  return decisions.reduce<{ level: string; at: number } | null>((last, d) =>
+    last === null || d.at > last.at || (!(d.at < last.at) && showsMoreThan(last.level, d.level)) ? d : last, null)?.level ?? null;
+}
+
+/** What the gem was when its level was checked. The write names it as its condition. */
+export interface CheckedGem {
+  sensitivity_level: string;
+  /** Only when the wanted level shows more: an administrator who confirms the same level changes nothing else on the row. */
+  updated_at?: string | null;
 }
 
 /**
  * May the submitter store this level? Throws a GemLevelError when not. Returns
- * the level the gem has now, which the write has to name as its condition: an
- * administrator may decide between this check and the write.
+ * what the write has to name as its condition, because an administrator may decide
+ * between this check and the write. Null: there is no such gem of theirs.
  */
-export async function checkOwnersLevel(db: SupabaseClient, gemId: string, ownerId: string, wanted: string): Promise<string | null> {
+export async function checkOwnersLevel(db: SupabaseClient, gemId: string, ownerId: string, wanted: string): Promise<CheckedGem | null> {
   try {
-    const { data, error } = await db.from("hidden_gems").select("sensitivity_level").eq("id", gemId).eq("submitted_by", ownerId).maybeSingle();
+    const { data, error } = await db.from("hidden_gems").select("id, sensitivity_level, updated_at").eq("id", gemId).eq("submitted_by", ownerId).maybeSingle();
     if (error) throw error;
-    const now = (data as { sensitivity_level?: string | null } | null)?.sensitivity_level ?? null;
-    if (now === null || !showsMoreThan(wanted, now)) return now;
-    const limit = await recordedAdminLevel(db, gemId, ownerId);
+    const gem = data as { id: string; sensitivity_level: string | null; updated_at: string | null } | null;
+    if (!gem?.sensitivity_level) return null;
+    const now: CheckedGem = { sensitivity_level: gem.sensitivity_level };
+    if (!showsMoreThan(wanted, now.sensitivity_level)) return now;
+    const limit = await recordedAdminLevel(db, gem.id, ownerId);
     if (limit !== null && showsMoreThan(wanted, limit)) throw setByAdmin();
-    return now;
+    return { ...now, updated_at: gem.updated_at };
   } catch (err) {
     if (err instanceof GemLevelError) throw err;
     logger.warn({ err, gemId, code: "gem_admin_level_unreadable" }, "whether an administrator set this gem's level could not be read: the edit is refused");

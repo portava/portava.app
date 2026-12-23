@@ -143,6 +143,17 @@ describe('no invented intelligence (spec §37)', () => {
   }
 });
 
+describe('Share on a gem', () => {
+  const shares = (over: object) => projectGemLocal({ ...GEM, ...over })?.interaction?.actions.includes('share');
+  test('is left out when the server says the gem cannot be shared', () => {
+    assert.equal(shares({ canShare: false }), false);
+  });
+  test('stays when it can be, and when an older server does not say', () => {
+    assert.equal(shares({ canShare: true }), true);
+    assert.equal(shares({}), true);
+  });
+});
+
 describe('coordinates are echoed, never derived', () => {
   test('geometry matches the source coordinates exactly', () => {
     assert.deepEqual(projectBuddy(BUDDY)!.geometry, {

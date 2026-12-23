@@ -49,7 +49,7 @@ import { localDayString } from "../../../services/airport/AirportTime.js";
  * header explains why an invitee may see who else is coming). Refusals carry
  * Appendix B reasons (domain/trips/contracts/tripReasonCodes.ts).
  */
-import { Router } from "express";
+import { Router, type Response } from "express";
 
 import { requireUser, requireTripMember, sendError, canEditPlan } from "../../../lib/http.js";
 import { getServiceClient } from "../../../lib/supabase.js"; import { refuseTripActionIfRestricted } from "../../../lib/tripTrustGate.js";
@@ -89,8 +89,8 @@ import { buildTripTodayProjection } from "../../../domain/trips/projections/Trip
 import { explainTripDecisionFrom, DECISION_RETENTION } from "../../../domain/trips/services/TripDecisionLedger.js";
 import { runTripCloseout } from "../../../domain/trips/services/TripCloseoutService.js";
 import { detectPlanOverlaps } from "../../../domain/trips/invariants/TripFreedomEngine.js";
-import { withholdPrivatePlanItems } from "../../../domain/trips/policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../privateAnchorShares.js";
+import { withholdDecidedPlanItems } from "../../../domain/trips/policies/privateAnchorAccess.js";
+import { planItemAccessFor } from "../privateAnchorShares.js"; import { crewCopyOf, opportunityCopyId, sentCopyId } from "../../../services/hiddenGems/gemPlanItems.js"; /** The plan row as the kernel gave it, with the id the app knows. */ const withSentId = (row: unknown): unknown => (row && typeof row === "object" && "source_id" in row ? { ...row, source_id: sentCopyId((row as { source_id: unknown }).source_id) } : row);
 
 const router = Router();
 const log = logger.child({ mod: "tripProjections" });
@@ -176,7 +176,7 @@ router.get("/trips/:tripId/timeline", asyncHandler(async (req, res) => {
     sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read right now. Please try again shortly.");
     return;
   }
-  const rows = withholdPrivatePlanItems((data ?? []) as any[], await planItemAccessFor(sc, tripId, user.id)); // census-trips §81: a slot, not a place
+  const rows = withholdDecidedPlanItems((data ?? []) as any[], await planItemAccessFor(sc, tripId, user.id)); if (!rows) { log.warn({ tripId }, "timeline: the gems of the plan are unreadable — refusing"); sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read right now. Please try again shortly."); return; } // census-trips §81: a slot, not a place
 
   // Cancelled source meetups, exactly as /plan: an unreadable `meetups` read
   // would leave this set empty, which is what "nothing was cancelled" looks
@@ -424,7 +424,7 @@ router.get("/trips/:tripId/opportunities", asyncHandler(async (req, res) => {
 //
 // An accepted opportunity is a plan item in the window it was compiled for,
 // written the only way a plan item is written (§4.1): ADD_PLAN, with
-// source_type 'opportunity' and source_id the experience id, under an
+// source_type 'opportunity' and source_id the experience id (and the gem it copies, to close with it: opportunityCopyId), under an
 // idempotency key made of the experience id so a double tap is one plan.
 // §21.1 opportunity_accepted_total counts the first acceptance.
 
@@ -450,20 +450,20 @@ router.post("/trips/:tripId/opportunities/:experienceId/accept", asyncHandler(as
     if (known) { res.status(409).json({ ok: false, error: "not_executable", reason: known.verdict, reasonCodes: known.reasonCodes, detail: known.explanation.join("; ") }); return; }
     sendError(res, "not_found", "No such opportunity in the current portfolio"); return;
   }
-  const dayDate = experience.arriveAt ? localDayString(built.tripTimezone, new Date(experience.arriveAt)) : null;
+  const copy = await copyToAdd(res, sc, experience.placeId); if (!copy) return; const dayDate = experience.arriveAt ? localDayString(built.tripTimezone, new Date(experience.arriveAt)) : null;
   const result = await executeTripCommand(sc, {
     commandId: randomUUID(), tripId, actorUserId: user.id, actorRole: "user",
     idempotencyKey: `opportunity:accept:${experienceId}`, type: "ADD_PLAN",
     payload: {
       title: experience.name, category: "activity", status: "tentative", day_date: dayDate,
       starts_at: experience.arriveAt, ends_at: experience.leaveBy, location_name: experience.name,
-      source_type: "opportunity", source_id: experienceId, notes: `From a §13 opportunity: ${experience.explanation.join("; ")}`.slice(0, 500),
+      source_type: "opportunity", source_id: opportunityCopyId(experienceId, copy.copyOf), notes: `From a §13 opportunity: ${experience.explanation.join("; ")}`.slice(0, 500),
     },
     clientObservedAt: new Date().toISOString(),
   });
   if (!result.ok) { res.status(result.reason === "TRIP_KERNEL_UNAVAILABLE" ? 503 : 409).json({ ok: false, reason: result.reason, detail: (result as any).detail ?? null }); return; }
   if (!result.duplicate) incrementTripMetric("opportunity_accepted_total", { trip: tripId, primitive: experience.primitive });
-  res.status(result.duplicate ? 200 : 201).json({ ok: true, duplicate: result.duplicate, version: result.version, eventId: result.eventId, planItem: result.result, experienceId });
+  res.status(result.duplicate ? 200 : 201).json({ ok: true, duplicate: result.duplicate, version: result.version, eventId: result.eventId, planItem: withSentId(result.result), experienceId });
 }));
 
 // ── Batch C: §9.4 preview, §12.1 simulate, §11.3 replan, §14.3 meeting point, §17.3 rescue ──
@@ -962,4 +962,13 @@ export default router;
  */
 function forCrewToken(key: string, value: unknown): unknown {
   return key === "summary" || key === "safetyImplications" ? undefined : value;
+}
+
+/** What the plan of the crew keeps of an opportunity's place. Null: nothing may be added, and the answer has said so. */
+async function copyToAdd(res: Response, sc: Parameters<typeof crewCopyOf>[0], placeId: string | null) {
+  const copy = await crewCopyOf(sc, placeId);
+  if (copy === "closed") sendError(res, "not_found", "No such opportunity in the current portfolio");
+  else if (copy === "unread") sendError(res, "degraded_unavailable", "We could not check this place right now. Nothing was added; please try again shortly.");
+  else return copy;
+  return null;
 }

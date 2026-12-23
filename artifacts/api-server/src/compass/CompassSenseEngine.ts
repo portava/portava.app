@@ -47,7 +47,7 @@ import { NotificationService } from "../services/notifications/NotificationServi
 import { freeGapFromPlan } from "../domain/trips/invariants/TripFreedomEngine.js"; import { buildTripCompassDayPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime.js";
-import { resolveCurrentTrip } from "./CompassCurrentTrip.js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js";
+import { resolveCurrentTrip } from "./CompassCurrentTrip.js"; import { closedGemStops } from "../server/trips/privateAnchorShares.js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js";
 import { compassPolicyContract, type CompassPolicy } from "../lib/compassPolicy.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -295,7 +295,7 @@ async function evalLeaveEarlier(
       const [{ data: stops, error: stopsErr }, { data: legs, error: legsErr }] = await Promise.all([
         sc
           .from("route_stops")
-          .select("id, title, order_index, checkpoint_status, planned_arrival_time")
+          .select("id, title, order_index, checkpoint_status, planned_arrival_time, source_type, source_id")
           .eq("route_plan_id", plan.id),
         sc
           .from("route_legs")
@@ -316,14 +316,14 @@ async function evalLeaveEarlier(
         const travelMs = (durByStop.get(String(stop.id)) ?? 0) * 1_000;
         if (travelMs <= 0) continue;
         // Genuine signal only: travel time + buffer exceeds time remaining.
-        if (travelMs + LEAVE_EARLIER_BUFFER_MS > arriveMs - nowMs) {
+        if (travelMs + LEAVE_EARLIER_BUFFER_MS > arriveMs - nowMs) { const named = !(await closedGemStops(sc, [stop], null, () => userId)).closed.has(String(stop.id)); // Compass names no "My circle" gem, and none it could not check
           const shortMin = Math.ceil((travelMs + LEAVE_EARLIER_BUFFER_MS - (arriveMs - nowMs)) / 60_000);
           out.push({
             type: "leave_earlier",
             category: "timing",
             dedupeKey: `leave_earlier:${stop.id}`,
             title: "Leave earlier to make your next stop",
-            body: `Travel to ${stop.title} takes longer than the time left — head out about ${shortMin} min earlier.`,
+            body: `Travel to ${named ? stop.title : "your next stop"} takes longer than the time left — head out about ${shortMin} min earlier.`,
             actionUrl: `/route-plan/${plan.id}`,
             confidence: makeConfidence("verified_live", "Based on your route's planned times and travel legs"),
           });
@@ -367,7 +367,7 @@ async function fetchTodayPlanItems(
   const built = await buildTripCompassDayPlanProjection(sc, tripId, viewerId, today); // keeps its time (OD-TRIP-3)
   // DV-83: never `return []` over a failed read — throw, and evaluateSenseSignals
   // marks the source unread. A refused §19.1 envelope is the same failure.
-  if (!built.ok || !acceptTripProjection(built.projection, {
+  if (!built.ok || built.projection.accessStatus !== "ok" || !acceptTripProjection(built.projection, {
     acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassDayPlanProjection",
   }).accepted) throw new SenseReadError("trip_plan_items", built.ok ? "the day plan projection was refused" : built.reason);
   return built.projection.items // not cancelled, not removed: Trips filters exactly as this function did

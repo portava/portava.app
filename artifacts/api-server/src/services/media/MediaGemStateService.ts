@@ -103,7 +103,7 @@ export const MAX_GEM_LENS_ROWS = 60;
  */
 export const MEDIA_GEM_LENS_COLUMNS =
   "id, name, category, city, country, neighborhood, vibe_tags, " +
-  "sensitivity_level, visibility, verification_level, status, submitted_by, " +
+  "sensitivity_level, visibility, moderation_status, verification_level, status, submitted_by, " +
   "save_count, visit_count, crowd_level, canonical_place_id, image_url, updated_at";
 
 export interface MediaGemStateItem {

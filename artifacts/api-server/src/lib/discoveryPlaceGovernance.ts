@@ -1,4 +1,4 @@
-import { readCanonicalPlaceVisibility } from './places/placeGovernance.js';
+import { readCanonicalPlaceVisibility } from './places/placeGovernance.js'; import { gemRefusal } from '../services/hiddenGems/gemDoor.js';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export function isCanonicalPlaceAdmissionError(error: unknown): boolean {
@@ -125,16 +125,21 @@ export async function readDiscoveryPlaceFacts(sc: any, ids: readonly string[], o
 }
 
 /** Reviews and votes also accept gem IDs. Resolve that relationship before
- * serving or accepting activity, so an alternate ID cannot bypass a hold. */
-export async function readPlaceInteractionVisibility(sc: any, id: string): Promise<boolean | null> {
+ * serving or accepting activity, so an alternate ID cannot bypass a hold; and a gem
+ * whose page this viewer is refused (gemRefusal) is not there for them. */
+export async function readPlaceInteractionVisibility(sc: any, id: string, viewerId: string | null = null): Promise<boolean | null> {
+  const answer = await readPlaceInteraction(sc, id, viewerId); return answer === "closed_gem" ? false : answer;
+}
+/** The same, saying which: a reader answers for a "closed_gem" as for an ID nobody knows, because a refusal would confirm the gem. */
+export async function readPlaceInteraction(sc: any, id: string, viewerId: string | null = null): Promise<boolean | null | "closed_gem"> {
   const key = discoveryCanonicalKey(id);
   if (!key) return false;
   const governed = await governDiscoveryPlaces(sc, [key], value => value);
   if (!governed.readable) return null;
   if (!governed.rows.length) return false;
   try {
-    const gem = await sc.from('hidden_gems').select('id,canonical_place_id').eq('id', key).maybeSingle();
-    if (gem?.error) return null;
+    const gem = await sc.from('hidden_gems').select('id,canonical_place_id,status,visibility,moderation_status,submitted_by').eq('id', key).maybeSingle();
+    if (gem?.error) return null; const refused = gem?.data ? await gemRefusal(sc, gem.data, viewerId) : null; if (refused) return refused === 'absent' ? 'closed_gem' : null;
     if (!gem?.data?.canonical_place_id) return true;
     const linked = await readCanonicalPlaceVisibility(sc, [gem.data.canonical_place_id]);
     return linked.ok ? linked.visibleIds.has(gem.data.canonical_place_id) : null;

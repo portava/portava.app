@@ -61,8 +61,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { getLiveVenueStatus, liveVenueAnchorOf, type LiveVenueAnchor, type LiveVenueStatus } from "../../lib/liveIntelligence.js";
 import {
-  gemCeilingForItem,
-  loadRestrictiveGems,
+  gemCeilingAtPlace,
+  loadGemPlaceContext,
   type LocationVisibilityTier,
 } from "../../lib/mediaLocationVisibility.js";
 import { publicationPrecision } from "../../lib/memoryLocationPrecision.js";
@@ -77,7 +77,7 @@ import {
 import { readTripWindows, type TripWindowsRead } from "../../domain/trips/services/TripFreedomConsumers.js"; import { readTripPlaceCatalogIds, tripPlaceKey } from "../../domain/trips/services/TripPlaceCatalogIds.js"; import { readAllByIdKeyset } from "../../lib/keysetRead.js";
 import { readMemoryPrecisionGate, precisionColumnSelectable, type MemoryPrecisionGate } from "../../lib/memoryPrecisionGate.js";
 import { resolveMemoryPlaceRef } from "../../lib/placeIdBridge.js"; import { NO_PLACE_CORRECTIONS, placesThroughCorrections, rejectsAnyPlace, H17_MAX_MERGE_HOPS, type MemoryPlaceRow } from "./memoryCorrections.js"; // §AO (3673): the owner's corrections decide the place reference
-import { canReadMemory, isBlocked } from "./memoryReadPolicy.js";
+import { canReadMemory, isBlocked } from "./memoryReadPolicy.js"; import { readCrewPlaces } from "../../services/hiddenGems/gemPlanItems.js";
 
 const log = rootLogger.child({ mod: "memoryActionService" });
 
@@ -305,8 +305,8 @@ const REAL_DEPS: MemoryActionDeps = {
   tripWindows: (sc, tripId, viewerId, now) => readTripWindows(sc, tripId, viewerId, { now }),
   restrictiveGemCeiling: async (sc, place) => {
     try {
-      const gems = await loadRestrictiveGems(sc, { placeIds: [place.id], cities: [place.city] });
-      return { determined: true, ceiling: gemCeilingForItem(gems, { placeId: place.id, lat: place.lat, lng: place.lng }) };
+      const at = { placeId: place.id, lat: place.lat, lng: place.lng };
+      return { determined: true, ceiling: gemCeilingAtPlace(await loadGemPlaceContext(sc, [at]), at) };
     } catch (err) {
       log.error({ err, placeId: place.id }, "memory actions: hidden-gem read failed — the venue is withheld from non-owners");
       return { determined: false };
@@ -911,17 +911,18 @@ export async function compileBringForward(
 ): Promise<{ ok: true; items: BroughtForward[]; leftBehind: LeftBehind[]; fromTripId: string } | { ok: false; table: string }> {
   const tripId = String(memory.trip_id);
   // Every page: a save that was not read would be missing from both lists, unsaid.
-  const saves = await readAllByIdKeyset(() => sc
+  const read = await readAllByIdKeyset(() => sc
     .from("trip_saved_places")
-    .select("id, place_id, place_name, saved_at")
+    .select("id, place_id, user_id, place_name, saved_at")
     .eq("trip_id", tripId)
     .eq("user_id", viewerId));
-  if (!saves.ok) {
+  const saves = read.ok ? await readCrewPlaces(sc, viewerId, Promise.resolve({ data: read.rows, error: null })) : { data: null, error: read.error };
+  if (saves.error || !saves.data) {
     log.error({ err: saves.error, tripId }, "memory actions: trip_saved_places read failed — saves are unknown, not none");
     return { ok: false, table: "trip_saved_places" };
   }
   const savedMs = (r: { saved_at: string | null }) => (r.saved_at ? Date.parse(r.saved_at) : Number.MAX_SAFE_INTEGER);
-  const rows = (saves.rows as Array<{ place_id: string | null; place_name: string; saved_at: string | null }>)
+  const rows = (saves.data as Array<{ place_id: string | null; place_name: string; saved_at: string | null }>)
     .sort((a, b) => savedMs(a) - savedMs(b));
   const named = await readTripPlaceCatalogIds(sc, rows.map((r) => r.place_id));
   if (named.unread.size > 0) {

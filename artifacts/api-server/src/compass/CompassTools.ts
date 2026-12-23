@@ -150,7 +150,7 @@ import {
   MEMORY_COMPASS_PROMPT_RULES,
   executeMemoryCompassTool,
 } from "./MemoryCompassTools.js";
-import { PLAN_ITEM_PRIVACY_COLUMNS, WITHHELD_PLAN_TITLE, planItemAccessFor, readPlanItemPrivacy, withholdPrivatePlanItems } from "./planItemAccess.js"; import { livePlaces, liveEvents, confirmedLiveConfidence } from "./CompassLiveSearch.js"; // CPH-08-ADAPT (census-compass §52); on this line so no cited line moves
+import { PLAN_ITEM_PRIVACY_COLUMNS, WITHHELD_PLAN_TITLE, planItemAccessFor, readPlanItemPrivacy, gemsUndecided, withholdDecidedPlanItems } from "./planItemAccess.js"; import { livePlaces, liveEvents, confirmedLiveConfidence } from "./CompassLiveSearch.js"; // CPH-08-ADAPT (census-compass §52); on this line so no cited line moves
 
 /**
  * The number of tools the file header states, as a number this process can
@@ -944,16 +944,16 @@ async function projectCurrentTrip(sc: SupabaseClient, tripId: string, fallback: 
   // slot. An unreadable privacy read withholds every such item.
   const privacy = p.planItems.status === "ok" && p.planItems.items.length > 0 ? await readPlanItemPrivacy(sc, tripId) : new Map();
   const access = await planItemAccessFor(sc, tripId, viewerId);
-  const planItems = p.planItems.status === "ok"
+  const undecided = p.planItems.status === "ok" && gemsUndecided(access, p.planItems.items.map((i) => ({ id: i.id, ...(privacy?.get(i.id) ?? {}) }))); const planItems = p.planItems.status === "ok" && !undecided
     ? p.planItems.items.flatMap((i) => { // §96 (OD-1012-PRIV-5): a plan its scope keeps from the viewer is not listed, its slot included
-        const [shown] = withholdPrivatePlanItems([{ id: i.id, title: i.title, ...(privacy?.get(i.id) ?? {}) }], access);
+        const [shown] = withholdDecidedPlanItems([{ id: i.id, title: i.title, ...(privacy?.get(i.id) ?? {}) }], access) ?? [];
         return shown ? [{ title: wrapUgc(String(shown.title ?? "")), category: i.category, day_date: i.dayDate, status: i.status }] : [];
       })
     : [];
   return {
     trip,
     planItems,
-    ...(p.planItems.status !== "ok" ? { info: `Plan items could not be read: ${p.planItems.reason}` } : privacy === null ? { info: PLAN_PRIVACY_UNREAD_INFO } : {}),
+    ...(p.planItems.status !== "ok" ? { info: `Plan items could not be read: ${p.planItems.reason}` } : privacy === null || undecided ? { info: PLAN_PRIVACY_UNREAD_INFO } : {}),
     ...(p.planItemsTruncated ? { planItemsTruncated: true } : {}),
     projection: { generatedAt: p.generatedAt, sourceTripVersion: p.sourceTripVersion, freshness: p.freshness },
   };
@@ -1346,10 +1346,10 @@ export async function toolGetRouteChain(sc: SupabaseClient, userId: string, args
   // by id; an unreadable read withholds every stop it cannot prove public. The
   // caller's own private stops stay theirs.
   const privacy = p.stops.length > 0 ? await readPlanItemPrivacy(sc, id) : new Map();
-  const access = await planItemAccessFor(sc, id, userId);
+  const access = await planItemAccessFor(sc, id, userId); if (gemsUndecided(access, p.stops.map((s) => ({ id: s.planItemId, ...(privacy?.get(String(s.planItemId)) ?? {}) })))) return { chain: null, info: PLAN_PRIVACY_UNREAD_INFO };
   const withheld = new Set<string>();
   for (const s of p.stops) {
-    const [shown] = withholdPrivatePlanItems([{ id: s.planItemId, title: s.title, ...(privacy?.get(String(s.planItemId)) ?? {}) }], access);
+    const [shown] = withholdDecidedPlanItems([{ id: s.planItemId, title: s.title, ...(privacy?.get(String(s.planItemId)) ?? {}) }], access) ?? [];
     if (!shown || (shown as { location_withheld?: unknown }).location_withheld === true) withheld.add(String(s.planItemId)); // §96: hidden is withheld too
   }
   const hidden = (planItemId: unknown) => withheld.has(String(planItemId));
@@ -1503,7 +1503,7 @@ export async function toolSimulatePlan(sc: SupabaseClient, userId: string, args:
   const targetId = typeof args.targetId === "string" ? args.targetId : null;
   if (kind !== "add_plan" && !targetId) return { simulation: null, info: "targetId is required for this kind" };
   const loaded = await loadImpactState(sc, t.id, { viewerId: userId });
-  if (!loaded.ok) return { simulation: null, info: `Simulation unavailable (${loaded.reason}): ${loaded.message}` };
+  if (!loaded.ok) return { simulation: null, info: `Simulation unavailable (${loaded.reason}): ${loaded.message}` }; if (loaded.unread.includes("trip_plan_items")) return { simulation: null, info: PLAN_PRIVACY_UNREAD_INFO }; // over a plan that could not be read nothing conflicts
   // OD-TRIP-3: the impact state names every plan on the trip; another member's
   // private plan is "Private plan" before any conflict or explanation is
   // written from it (the shared loader does not carry the privacy columns on
@@ -1512,9 +1512,9 @@ export async function toolSimulatePlan(sc: SupabaseClient, userId: string, args:
   {
     const privacy = loaded.state.plans.length > 0 ? await readPlanItemPrivacy(sc, t.id) : new Map();
     privacyUnread = privacy === null; if (privacyUnread) return { simulation: null, info: PLAN_PRIVACY_UNREAD_INFO }; // census-trips §96: an unread scope keeps every plan out (its slot too), and a simulation over no plans would be a wrong answer — refuse, named
-    const access = await planItemAccessFor(sc, t.id, userId);
+    const access = await planItemAccessFor(sc, t.id, userId); if (gemsUndecided(access, loaded.state.plans.map((pl) => ({ id: pl.id, ...(privacy?.get(pl.id) ?? {}) })))) return { simulation: null, info: PLAN_PRIVACY_UNREAD_INFO };
     loaded.state.plans = loaded.state.plans.flatMap((pl) => { // §96: a plan its scope keeps from the viewer is not simulated against
-      const [shown] = withholdPrivatePlanItems([{ id: pl.id, title: pl.title, ...(privacy?.get(pl.id) ?? {}) }], access);
+      const [shown] = withholdDecidedPlanItems([{ id: pl.id, title: pl.title, ...(privacy?.get(pl.id) ?? {}) }], access) ?? [];
       return !shown ? [] : [shown.title === pl.title ? pl : { ...pl, title: shown.title as string | null }];
     });
   }
@@ -1595,7 +1595,7 @@ export async function toolReplanDay(sc: SupabaseClient, userId: string, args: Re
   if ("info" in t) return { replan: null, info: t.info };
   const strs = (v: unknown) => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
   const r = await computeReplan(sc, t.id, userId, { day: typeof args.day === "string" ? args.day : null, constraints: { lockedPlanIds: strs(args.lockedPlanIds), dropPlanIds: strs(args.dropPlanIds), maxMoves: Number.isInteger(args.maxMoves) ? (args.maxMoves as number) : undefined, preferIndoor: args.preferIndoor === true } });
-  if (!r.ok) return { replan: null, info: `Replan unavailable (${r.reason}): ${r.message}` };
+  if (!r.ok) return { replan: null, info: `Replan unavailable (${r.reason}): ${r.message}` }; if (r.unread.includes("trip_plan_items")) return { replan: null, info: PLAN_PRIVACY_UNREAD_INFO }; // an empty diff would say that nothing has to change
   // A replan writes nothing, so no restriction refuses it. But its reply must
   // not point the model at create_proposal when the same shared decision would
   // refuse that (TRV2-08; lead ruling D-24 — one rule for every door).
@@ -1626,7 +1626,7 @@ export async function toolFindMeetingPoint(sc: SupabaseClient, userId: string, a
   const opt = (o: any) => ({ candidateId: o.candidateId, name: wrapUgc(o.name), primitive: o.primitive, groupBurdenMinutes: o.groupBurdenMinutes, longestJourneyMinutes: o.longestJourneyMinutes, journeys: o.journeys, refusals: o.refusals, explanation: o.explanation.map((x: string) => wrapUgc(x)) });
   return {
     meetingPoint: { recommended: r.result.recommended ? opt(r.result.recommended) : null, alternatives: r.result.alternatives.map(opt), refused: r.result.refused.map(opt), unplaced: r.result.unplaced, constraintsApplied: r.result.constraintsApplied, explanation: r.result.explanation },
-    candidatesConsidered: r.candidatesConsidered,
+    candidatesConsidered: r.candidatesConsidered, ...(r.unread.length > 0 ? { info: "Some places of the trip could not be read, so this answer is not complete. Say that to the user." } : {}),
   };
 }
 

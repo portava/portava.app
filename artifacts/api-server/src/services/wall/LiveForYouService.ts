@@ -973,7 +973,7 @@ export async function buildTripSignalLiveCandidates(
       if (phase === "upcoming" && startMs - nowMs > TRIP_SIGNAL_UPCOMING_MINUTES * 60_000) continue;
       eligible.push({ row, phase, minutes, expiresMs });
     }
-    if (eligible.length === 0) return [];
+    if (eligible.length === 0) return []; const { closed: circleGems } = await closedGemCopies(sc, null, eligible.map(({ row }) => row)); // the Wall names no "My circle" gem
 
     // 3) A cancelled meetup leaves its plan item standing — cross-check, and
     //    withhold every meetup-sourced item if the check cannot be read.
@@ -1003,7 +1003,7 @@ export async function buildTripSignalLiveCandidates(
 
     // 4) Anchor each surviving milestone on the saved stop(s) of its own trip.
     const best = new Map<string, { e: (typeof eligible)[number]; near: boolean }>();
-    for (const e of eligible) {
+    for (const e of eligible) { if (circleGems.has(e.row.id)) continue;
       if (e.row.source_type === "meetup" && e.row.source_id) {
         if (liveMeetupIds === null) continue; // unreadable ⇒ withheld
         if (!liveMeetupIds.has(String(e.row.source_id))) continue; // cancelled meetup
@@ -1116,5 +1116,5 @@ export const LIVE_STRIP_EMPTINESS_RULING = "spec §34 / TABLE 5: an unavailable 
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
 import { postPlaceWithheld } from "../../lib/postSchemas.js";
-import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js";
+import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js"; import { closedGemCopies } from "../../services/hiddenGems/gemPlanItems.js";
 import { tripPlaceIdsNaming } from "../../domain/trips/services/TripPlaceCatalogIds.js";

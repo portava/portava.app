@@ -309,4 +309,29 @@ describe("a schedule that changes between display and acceptance", () => {
     }
     assert.equal(written.length, 5);
   });
+
+  it("a hidden gem is not added by a proposal and not named: its plan item would have no source; while it cannot be read nothing is written", async () => {
+    const PROPOSAL = "dddddddd-dddd-4ddd-8ddd-dddddddddddf";
+    let n = 0;
+    const take = () => call("POST", "commands", { type: "ACCEPT_PROPOSAL", idempotency_key: `gem${n++}`, payload: { proposal_id: PROPOSAL } });
+    const gem = (over: Row = {}): Row => ({ id: VENUE, submitted_by: NEIGHBOUR, visibility: "public", moderation_status: "approved", status: "active", ...over });
+    const setUp = (gems: Row[], place_id: string) => {
+      tables = trip([idea(IDEA, { place_name: "Quiet cove", place_id })], [review(schedule(T("13:00"), T("14:30")))]);
+      Object.assign(tables, { hidden_gems: gems, trip_proposals: [{ id: PROPOSAL, trip_id: TRIP, status: "pending",
+        payload_json: { source: "replan", op: "add", title: "Quiet cove", experienceId: `fw:A:B:${IDEA}`, plan: { title: "Quiet cove", starts_at: T("13:00"), ends_at: T("14:30") } } }] });
+    };
+    setUp([], VENUE); install(); written.length = 0;
+    assert.equal((await take()).status, 200, "CONTROL: an ordinary place that is open");
+    for (const place_id of [VENUE, `hidden_gem:${VENUE}`]) {
+      for (const over of [{}, { visibility: "private" }, { visibility: "circle_only" }, { status: "hidden" }, { status: "pending" }]) {
+        setUp([gem(over)], place_id); install(); written.length = 0;
+        const r = await take();
+        assert.deepEqual([r.status, r.body.reason, written], [409, "TRIP_PROPOSAL_VENUE_CHANGED", []], JSON.stringify(over));
+        assert.doesNotMatch(JSON.stringify(r.body), /Quiet cove|gem/i);
+      }
+      setUp([gem()], place_id); install(makeClient(tables, ["hidden_gems"])); written.length = 0;
+      const r = await take();
+      assert.deepEqual([r.status, r.body.reason, written], [503, "TRIP_PROPOSAL_VENUE_UNREAD", []]);
+    }
+  });
 });

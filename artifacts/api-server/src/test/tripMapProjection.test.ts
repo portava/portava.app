@@ -67,13 +67,13 @@ function makeClient(tables: Record<string, Row[]>, errorOn: string[] = []) {
         return f;
       }
       const filters: Array<(r: Row) => boolean> = [];
-      let single = false;
+      let single = false; let columns = ["*"];
       const settle = () => {
-        const rows = (tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
+        const rows = (tables[table] ?? []).filter((r) => filters.every((f) => f(r))).map((r) => columns.some((c) => !/^\w+$/.test(c)) ? r : Object.fromEntries(columns.map((c) => [c, r[c] ?? null]))); // the selected columns, as the database gives them
         return { data: single ? rows[0] ?? null : rows, error: null };
       };
       const chain: any = {
-        select: () => chain,
+        select: (c = "*") => { columns = c.split(",").map((name: string) => name.trim()); return chain; },
         eq: (c: string, v: any) => { filters.push((r) => r[c] === v); return chain; },
         in: (c: string, v: any[]) => { filters.push((r) => v.includes(r[c])); return chain; },
         is: (c: string, v: any) => { filters.push((r) => (r[c] ?? null) === v); return chain; },
@@ -719,7 +719,7 @@ describe("§14.1 stage — city-anchored stages (census-trips wave-5 follow-up)"
   });
 });
 
-describe("§14.1 stage — the route selects the city anchor (this file's fake returns whole rows, so a column dropped from the select would pass every case above)", () => {
+describe("§14.1 stage — the route selects the city anchor (read in the source too: this file's fake gives only the selected columns)", () => {
   it("trip_stages is read WITH city_id", () => {
     const route = readFileSync(new URL("../server/trips/readRoutes/tripMapProjection.ts", import.meta.url), "utf8");
     assert.match(route, /from\("trip_stages"\)\s*\.select\("[^"]*\bcity_id\b[^"]*"\)/);

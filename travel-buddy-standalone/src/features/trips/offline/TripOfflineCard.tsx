@@ -17,7 +17,7 @@ import { Download, RefreshCw, CloudOff } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { TripOfflineTiles, type TripTileSeams } from './TripOfflineTiles.tsx'; // census-trips TR340
 import {
-  fetchOfflineBundle, storeBundle, loadStoredBundle, loadQueue, replayQueue, revalidateOperation, bundleStaleness, resolveOfflineConflict, enqueueOperation,
+  fetchOfflineBundle, storeBundle, loadStoredBundle, loadQueue, replayQueue, revalidateOperation, bundleStaleness, plansUnread, resolveOfflineConflict, enqueueOperation,
   type StoredBundle, type QueuedEntry, type ReplayResult,
 } from './tripOffline.ts';
 
@@ -64,13 +64,13 @@ function OfflineTrip({
     setBusy('refresh'); setRefreshed(null); setNote(null);
     try {
       const r = await fetchBundle(tripId);
-      if (r.state === 'ok') { setStored(await store(tripId, r.signed, now())); setRefreshed(r.signed.bundle.sourceTripVersion); setNote(r.signed.readings?.staleness ?? 'Offline copy refreshed.'); }
+      if (r.state === 'ok' && plansUnread(r.signed.bundle) && stored && !plansUnread(stored.signed.bundle) && !bundleStaleness(stored.signed.bundle, now(), r.signed.bundle.sourceTripVersion).stale) { setRefreshed(r.signed.bundle.sourceTripVersion); setNote(`Not refreshed: ${plansUnread(r.signed.bundle)}. The stored copy is unchanged.`); } /* it is of the same version, and whole */ else if (r.state === 'ok') { setStored(await store(tripId, r.signed, now())); setRefreshed(r.signed.bundle.sourceTripVersion); setNote(r.signed.readings?.staleness ?? 'Offline copy refreshed.'); }
       else if (r.state === 'revoked') { setStored(null); setPending([]); setNote('Access ended. The saved itinerary was removed.'); }
       else if (r.state === 'off') setNote('Offline copies are not issued here.');
       else setNote(`Could not refresh: ${r.reason ? `${r.reason}: ` : ''}${r.detail}. The stored copy, if any, is unchanged.`);
     } catch { setNote('Could not save the offline copy for this traveler.'); }
     finally { setBusy(null); }
-  }, [tripId, fetchBundle, store, now]);
+  }, [tripId, fetchBundle, store, now, stored]);
 
   const doReplay = useCallback(async () => {
     setBusy('replay'); setRefreshed(null); setNote(null);
@@ -120,7 +120,7 @@ function OfflineTrip({
         {stored ? <Download size={16} color={staleness?.stale ? color.warn : color.success} /> : <CloudOff size={16} color={color.mute} />}
         <View style={{ flex: 1 }}>
           <Text style={s.title} testID="trip-offline-headline">
-            {stored ? (staleness?.stale ? 'Offline copy is stale' : 'Offline copy ready') : 'No offline copy yet'}
+            {stored ? (staleness?.stale ? 'Offline copy is stale' : plansUnread(stored.signed.bundle) ? 'Offline copy is not complete' : 'Offline copy ready') : 'No offline copy yet'}
           </Text>
           {stored && c ? (
             <Text style={s.detail} testID="trip-offline-summary">
@@ -143,7 +143,7 @@ function OfflineTrip({
                 : `No free windows offline — ${c.certifiedContext.windowsReading}.`}
             </Text>
           ) : null}
-          {staleness?.stale ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-stale">{staleness.detail}</Text> : null}{tileOwner ? <TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} /> : null}{/* census-trips TR340 */}
+          {stored && plansUnread(stored.signed.bundle) ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-incomplete">Not complete: {plansUnread(stored.signed.bundle)}. Refresh it while online.</Text> : null}{staleness?.stale ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-stale">{staleness.detail}</Text> : null}{tileOwner ? <TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} /> : null}{/* census-trips TR340 */}
         </View>
       </View>
 

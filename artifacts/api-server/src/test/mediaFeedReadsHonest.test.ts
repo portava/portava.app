@@ -48,7 +48,7 @@
  *   MA3  POST /media/:id/view: the posts read fails → db_error, never 404
  *   MA4  PATCH /media/:id: the posts read fails → db_error, never 404
  *   MA5  POST /media/:id/save: the block read fails → 503, never 404
- *   MA6  DELETE /media/:id: the posts read fails → db_error, never 404
+ *   MA6  DELETE /media/:id: the posts read fails → 503, never 404
  * Gates and ranking
  *   MW8  user_mutes unread → the page is served and the mute gate is NAMED as off
  *   MW9  portava_featured unread → named (the badge is omitted, and that is said)
@@ -63,7 +63,7 @@
  *   MA8  POST /media/:gem/save with the count unread: saveCount null, named, cache KEPT
  *   MA9  a private post with the follow read failing: 503, never 404
  *   MA10 a gem id with the hidden_gems read failing: 503, never 404
- *   MA11 DELETE /media/:id on a gem with the hidden_gems read failing: db_error
+ *   MA11 DELETE /media/:id on a gem with the hidden_gems read failing: 503, never 404
  *   MD4  grid: blocks unread → an empty grid that NAMES blocks
  *   MD5  grid: user_mutes unread → served, and named
  *   MG7  Gems: submitter profiles unread → named
@@ -487,11 +487,11 @@ describe("Gates, more actions, and ranking (census-media §47)", () => {
     assert.equal(r.status, 503, JSON.stringify(r.body));
   });
 
-  it("MA6 — DELETE /media/:id with the posts read failing: db_error, never 404", async () => {
+  it("MA6 — DELETE /media/:id with the posts read failing: 503, never 404", async () => {
     use(seed({ failReads: { posts: true } }));
     const r = await call("DELETE", `/media/${P1}`);
-    assert.equal(r.status, 500, JSON.stringify(r.body));
-    assert.equal(r.body.error, "db_error");
+    assert.equal(r.status, 503, JSON.stringify(r.body));
+    assert.equal(r.body.error, "degraded_unavailable");
   });
 
   it("MW8 — user_mutes unread: the page is served and the mute gate is named as off", async () => {
@@ -657,11 +657,11 @@ describe("further arms (census-media §47)", () => {
     assert.equal(r.status, 503, JSON.stringify(r.body));
   });
 
-  it("MA11 — DELETE /media/:id on a gem with the hidden_gems read failing: db_error", async () => {
+  it("MA11 — DELETE /media/:id on a gem with the hidden_gems read failing: 503, never 404", async () => {
     use(seed({ failReads: { hidden_gems: true } }));
     const r = await call("DELETE", `/media/${GEM}`);
-    assert.equal(r.status, 500, JSON.stringify(r.body));
-    assert.equal(r.body.error, "db_error");
+    assert.equal(r.status, 503, JSON.stringify(r.body));
+    assert.equal(r.body.error, "degraded_unavailable");
   });
 
   it("MD4 — grid: blocks unread → an empty grid that names blocks", async () => {

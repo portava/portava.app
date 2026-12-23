@@ -68,7 +68,7 @@ export interface TripToday extends TripProjectionEnvelope {
   opportunities: TodayLayer<{ id: string; title?: string; label?: string }>;
   unresolvedActions: TodayUnresolvedAction[];
   attention: TodayAttention;
-  sensing: TodaySensing;
+  sensing: TodaySensing; /** What the server could not read but answered without, by table name. */ unreadSources?: string[];
   /** §11.2's five questions, in order, each naming the field that answers it. */
   answers: { now: string; next: string; who: string; canDo: string; changed: string };
 }
@@ -184,4 +184,10 @@ export function sensingLine(t: TripToday): string {
   const s = t.sensing;
   const every = s.intervalSeconds >= 120 ? `${Math.round(s.intervalSeconds / 60)} min` : `${s.intervalSeconds} s`;
   return `Checking location every ${every} (${s.level})${s.reasons.length > 0 ? ` — ${s.reasons.join(', ')}` : ''}`;
+}
+
+/** Said when it could not be checked what was shared with this person: "Private plan" is then not certain. */
+export function unreadPlansLine(t: TripToday): string | null {
+  return t.unreadSources?.some((x) => x === 'trip_private_anchor_shares' || x === 'trip_plan_item_audience')
+    ? 'We could not check everything that was shared with you. A plan may be missing, or be shown only as “Private plan”.' : null;
 }

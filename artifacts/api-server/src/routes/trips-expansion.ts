@@ -11,7 +11,7 @@ import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js";
 import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { z } from "zod";
 import crypto from "node:crypto";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { mayListForCrew, readCrewPlaces, sentCopyId, storedCopyIds } from "../services/hiddenGems/gemPlanItems.js";
 import { runTripCloseout } from "../domain/trips/services/TripCloseoutService.js";
 import { logger } from "../lib/logger.js";
 import {
@@ -41,7 +41,7 @@ import {
   TRIP_LIFECYCLE_STATES,
   type LifecycleInputs,
 } from "../domain/trips/services/TripLifecycle.js";
-import { operationalState } from "../domain/trips/projections/TripSafetyProjection.js"; import { loadAcceptedMemberIds } from "../domain/trips/services/tripReadiness.js"; import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseIfInviterCannotHost } from "../lib/tripTrustGate.js"; import { refuseIfLinkCreatorMayNotInvite } from "../domain/trips/policies/inviteLinkAuthority.js";
+import { operationalState } from "../domain/trips/projections/TripSafetyProjection.js"; import { loadAcceptedMemberIds } from "../domain/trips/services/tripReadiness.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseIfInviterCannotHost } from "../lib/tripTrustGate.js"; import { refuseIfLinkCreatorMayNotInvite } from "../domain/trips/policies/inviteLinkAuthority.js";
 import {
   isTripKernelEnabled,
   readCommandEnvelope,
@@ -2659,11 +2659,11 @@ router.get("/trips/:tripId/saved-places", async (req, res) => {
   const membership = await requireTripMember(sc, tripId, user.id);
   if (!membership) { sendError(res, "not_member", "Not a trip member"); return; }
 
-  const { data, error } = await sc
+  const { data, error } = await readCrewPlaces(sc, user.id, sc // without the gems that are closed to this member
     .from("trip_saved_places")
     .select("id, place_id, place_name, place_type, lat, lng, notes, user_id, saved_at")
     .eq("trip_id", tripId)
-    .order("saved_at", { ascending: false });
+    .order("saved_at", { ascending: false }));
 
   if (error) { sendError(res, "db_error", error.message); return; }
   res.json({ savedPlaces: data ?? [] });
@@ -2703,13 +2703,13 @@ router.post("/trips/:tripId/saved-places", async (req, res) => {
   // of the same place for the same member — the 409 this block owes the client
   // becomes a 201, and the trip's saved-places list grows a duplicate that only
   // manual deletion removes.
-  if (b.placeId) {
+  let storedId = b.placeId ?? null; if (b.placeId) { const answer = await mayListForCrew(sc, user.id, b.placeId); if (answer.listed === "unread") { sendError(res, "degraded_unavailable", "We could not check this place. Please try again."); return; } if (answer.listed === "no") { sendError(res, "forbidden", "This place can't be added to a list other people see."); return; } storedId = answer.storedId;
     const { data: dup, error: dupErr } = await sc
       .from("trip_saved_places")
       .select("id")
       .eq("trip_id", tripId)
       .eq("user_id", user.id)
-      .eq("place_id", b.placeId)
+      .in("place_id", storedCopyIds(b.placeId))
       .maybeSingle();
     if (dupErr) {
       req.log?.error({ err: dupErr, tripId, placeId: b.placeId }, "trip_saved_places duplicate check failed — refusing to save");
@@ -2724,12 +2724,12 @@ router.post("/trips/:tripId/saved-places", async (req, res) => {
 
   const { data, error } = await sc
     .from("trip_saved_places")
-    .insert({ trip_id: tripId, user_id: user.id, place_id: b.placeId ?? null, place_name: b.placeName, place_type: b.placeType ?? null, lat: b.lat ?? null, lng: b.lng ?? null, notes: b.notes ?? null })
+    .insert({ trip_id: tripId, user_id: user.id, place_id: storedId, place_name: b.placeName, place_type: b.placeType ?? null, lat: b.lat ?? null, lng: b.lng ?? null, notes: b.notes ?? null })
     .select("id, place_id, place_name, place_type, lat, lng, notes, user_id, saved_at")
     .single();
 
   if (error) { sendError(res, "db_error", error.message); return; }
-  res.status(201).json(data);
+  res.status(201).json({ ...data, place_id: sentCopyId(data.place_id) });
 });
 
 // DELETE /api/trips/:tripId/saved-places/:placeEntryId
@@ -3205,7 +3205,7 @@ export async function readTripLifecycleFacts(
   const rows = (r: any): any[] | null => (r?.error ? null : ((r?.data ?? []) as any[]));
 
   const resRows = rows(reservations);
-  const planRows = rows(plans) === null ? null : withholdPrivatePlanItems(rows(plans)!, await planItemAccessFor(sc, tripId, viewerId)); // census-trips §96: the viewer's lifecycle counts only plans they may see
+  const planRows = rows(plans) === null ? null : withholdDecidedPlanItems(rows(plans)!, await planItemAccessFor(sc, tripId, viewerId)); // census-trips §96: the viewer's lifecycle counts only plans they may see
   const memoryRows = rows(memories);
   const sessionRows = rows(sessions);
   const tripSessions = sessionRows?.length ? await sessionsOfTrip(sc, tripId, ownerId, sessionRows) : sessionRows; // null: not readable, so the fact is not known

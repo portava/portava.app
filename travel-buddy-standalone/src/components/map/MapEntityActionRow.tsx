@@ -265,7 +265,7 @@ function buildSavePayload(entity: MapEntity): AddToTripPayload {
   return {
     id: getEntitySubjectId(entity),
     name: getEntityName(entity),
-    category: entity.type === 'gems' ? 'hidden_gem' : entity.type,
+    category: entity.type === 'gems' ? 'hidden_gem' : entity.type, ...(entity.type === 'gems' ? { type: 'hidden_gem' } : {}), // as the gem's page saves it: the server knows a gem by it
     lat: entity.lat,
     lng: entity.lng,
   };

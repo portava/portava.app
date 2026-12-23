@@ -322,7 +322,7 @@ export async function fetchPlanItems(sc: SupabaseClient, tripId: string, viewerI
     acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassPlanProjection",
   }).accepted) {
     return { status: "unread", reason: "trip_plan_items could not be read" };
-  }
+  } if (built.projection.accessStatus !== "ok") return { status: "unread", reason: "who may see this plan could not be read" };
   return { status: "ok", items: built.projection.rows.map(toPlanItem) };
   // (No try/catch: the projection settles its own read failures into `ok: false`,
   // which the branch above reports as unread.)

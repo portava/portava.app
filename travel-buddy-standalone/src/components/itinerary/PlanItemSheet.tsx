@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
+import { router } from 'expo-router';
 import {
   View, Text, Pressable, Modal, ScrollView, TextInput,
   Alert, StyleSheet,
 } from 'react-native';
 import {
-  MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, ChevronRight,
+  MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, ChevronRight, Gem,
 } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanItemStatus, TripPlanCategory, TripPlanLockType } from '../../types/models.ts';
 import type { PlanEditBuffer, PlanEditDraft } from '../../features/trips/planning/planEditBuffer.ts';
 import { updatePlanItem, removePlanItem } from '../../features/trips/planning/tripPlan.ts';
+import { isGemPlanSource } from '../../lib/gemPlanSource.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
@@ -428,7 +430,7 @@ export function PlanItemSheet({
                     <View style={[sh.badge, { backgroundColor: color.haze }]}>
                       <Tag size={10} color={color.mute} />
                       <Text style={[sh.badgeText, { color: color.mute }]}>
-                        {item.sourceType === 'meetup' ? 'From Meetup' : 'From Place'}
+                        {item.sourceType === 'meetup' ? 'From Meetup' : isGemPlanSource(item.sourceType) ? 'From Hidden Gem' : 'From Place'}
                       </Text>
                     </View>
                   )}
@@ -465,8 +467,22 @@ export function PlanItemSheet({
                 )}
 
                 {/* Source ID for non-manual items */}
-                {item.sourceId && (
+                {item.sourceId && !isGemPlanSource(item.sourceType) && (
                   <Text style={sh.sourceHint}>Source ID: {item.sourceId}</Text>
+                )}
+                {/* A gem opens with this trip: some show their exact place only on it. */}
+                {item.sourceId && isGemPlanSource(item.sourceType) && (
+                  <Pressable
+                    style={sh.safeReturnBtn}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      onClose();
+                      router.push(`/gems/${encodeURIComponent(item.sourceId!)}?tripId=${encodeURIComponent(tripId)}` as any);
+                    }}
+                  >
+                    <Gem size={14} color={color.deep} />
+                    <Text style={sh.safeReturnBtnText}>Open this hidden gem</Text>
+                  </Pressable>
                 )}
 
                 {/* Status quick-change */}

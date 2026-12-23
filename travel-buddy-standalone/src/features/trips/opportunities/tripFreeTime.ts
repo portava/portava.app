@@ -138,16 +138,16 @@ export function changeOf(e: ReplanEntry): Record<string, unknown> | null {
   return null;
 }
 
-export interface SimulationView { feasibility: 'FEASIBLE' | 'INFEASIBLE' | 'UNKNOWN' | string; reasonCode: string | null; conflicts: number; explanation: string[]; impact: string; safety: string[] }
+export interface SimulationView { feasibility: 'FEASIBLE' | 'INFEASIBLE' | 'UNKNOWN' | string; reasonCode: string | null; conflicts: number; explanation: string[]; impact: string; safety: string[]; /** What the server could not read, in words. */ unread: string[] }
 export async function simulateChange(tripId: string, change: Record<string, unknown>, zone: string | null = null): Promise<TripWrite<SimulationView>> {
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/simulate`, { change });
   if (call.kind !== 'ok') return writeFailure(call);
   const v = call.body.simulation;
   if (!v || typeof v.feasibility !== 'string') return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'unreadable simulation' };
-  return { ok: true, value: { feasibility: v.feasibility, reasonCode: v.reasonCode ?? null, conflicts: Array.isArray(v.conflicts) ? v.conflicts.length : 0, explanation: (Array.isArray(v.explanation) ? v.explanation : []).map((line: unknown) => ownHourCount(String(line), v.impact?.safetyImplications, change, zone)), impact: ownHourCount(String(v.impact?.summary ?? ''), v.impact?.safetyImplications, change, zone), safety: safetyWords(v.impact?.safetyImplications, change, zone) } };
+  return { ok: true, value: { feasibility: v.feasibility, reasonCode: v.reasonCode ?? null, conflicts: Array.isArray(v.conflicts) ? v.conflicts.length : 0, explanation: (Array.isArray(v.explanation) ? v.explanation : []).map((line: unknown) => ownHourCount(String(line), v.impact?.safetyImplications, change, zone)), impact: ownHourCount(String(v.impact?.summary ?? ''), v.impact?.safetyImplications, change, zone), safety: safetyWords(v.impact?.safetyImplications, change, zone), unread: unreadWords(call.body.unread) } };
 }
 
-export interface ImpactView { summary: string; changesConfirmedPlan: boolean; affectedParticipants: number; bookingsAtRisk: number; decisionRule: string; /** For this reader's screen only; never sent with a proposal. */ safety: string[] }
+export interface ImpactView { summary: string; changesConfirmedPlan: boolean; affectedParticipants: number; bookingsAtRisk: number; decisionRule: string; /** For this reader's screen only; never sent with a proposal. */ safety: string[]; unread: string[] }
 export async function previewChange(tripId: string, change: Record<string, unknown>, zone: string | null = null): Promise<TripWrite<ImpactView>> {
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/proposals/preview`, { change });
   if (call.kind !== 'ok') return writeFailure(call);
@@ -159,7 +159,7 @@ export async function previewChange(tripId: string, change: Record<string, unkno
       summary: ownHourCount(p.summary, p.safetyImplications, change, zone), changesConfirmedPlan: p.changesConfirmedPlan === true,
       affectedParticipants: Array.isArray(p.affectedParticipants) ? p.affectedParticipants.length : 0,
       bookingsAtRisk: Array.isArray(p.bookingSideEffects?.bookingsAtRisk) ? p.bookingSideEffects.bookingsAtRisk.length : 0,
-      decisionRule: String(p.governance?.suggestedDecisionRule ?? 'host'), safety: safetyWords(p.safetyImplications, change, zone),
+      decisionRule: String(p.governance?.suggestedDecisionRule ?? 'host'), safety: safetyWords(p.safetyImplications, change, zone), unread: unreadWords(call.body.unread),
     },
   };
 }
@@ -225,4 +225,18 @@ function ownHourCount(text: string, implications: unknown, change: Record<string
   const theirs = (Array.isArray(implications) ? implications : []).filter((line) => /late at night/.test(String(line))).length;
   const correction = Number(movesToLateNight(change, zone)) - theirs;
   return text.replace(/; (\d+) safety implication\(s\)/, (_all, n) => (Number(n) + correction > 0 ? `; ${Number(n) + correction} safety implication(s)` : ''));
+}
+
+const PART_WORDS: Record<string, string> = {
+  trip_members: 'the crew', trip_plan_items: 'the plans', trip_plan_participants: 'who is going', trip_subgroups: 'the groups', trip_subgroup_members: 'the groups',
+  trip_reservations: 'the bookings', trip_transport_segments: 'the transport', trip_commitments: 'the commitments',
+};
+
+/** What a check was made without, in sentences: an answer that leaves it out reads as "nothing found". */
+export function unreadWords(unread: unknown): string[] {
+  const tables = Array.isArray(unread) ? unread.map(String) : [];
+  // Only the preferences unread: the reader's own Safe Return is known and may be named beside this, another person's is not.
+  const safeReturn = tables.includes('safe_return_sessions') ? 'a Safe Return is open' : tables.includes('trip_crew_location_preferences') ? 'somebody else on the trip has an open Safe Return' : null;
+  const parts = [...new Set(tables.filter((table) => !/^(safe_return_sessions|trip_crew_location_preferences)$/.test(table)).map((table) => PART_WORDS[table] ?? table.replace(/_/g, ' ')))];
+  return [...(parts.length ? [`Worked out without: ${parts.join(', ')} (couldn't be read).`] : []), ...(safeReturn ? [`Could not check whether ${safeReturn}.`] : [])];
 }

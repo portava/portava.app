@@ -340,12 +340,12 @@ async function loadViewerItineraryStops(sc: any, viewerId: string): Promise<any[
 
   const { data: stops, error: stopErr } = await sc
     .from("route_stops")
-    .select("id, title, structured_location, planned_arrival_time, planned_departure_time")
+    .select("id, title, structured_location, planned_arrival_time, planned_departure_time, source_type, source_id")
     .in("route_plan_id", planIds)
     .not("planned_arrival_time", "is", null)
     .limit(500);
-  if (stopErr || !Array.isArray(stops)) return null;
-  return stops as any[];
+  if (stopErr || !Array.isArray(stops)) return null; const gems = await closedGemStops(sc, stops as any[], viewerId, () => viewerId);
+  return gems.unread ? null : (stops as any[]).filter((s) => !gems.closed.has(String(s.id))); // not a "My circle" gem they may no longer see
 }
 
 // ── The historical source (read, never reconstruct) ───────────────────────────
@@ -699,4 +699,4 @@ router.get(
 );
 
 export default router;
-import { clearProtectedZoneCache, loadActiveProtectedZones } from "../lib/protectedZoneStore.js";  // census-map §55: the one protected-zone reader
+import { closedGemStops } from "../server/trips/privateAnchorShares.js"; import { clearProtectedZoneCache, loadActiveProtectedZones } from "../lib/protectedZoneStore.js";  // census-map §55: the one protected-zone reader

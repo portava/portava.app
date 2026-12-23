@@ -80,8 +80,8 @@ jest.mock('../../discovery/TripWishlistPicker.tsx', () => {
   const React = require('react');
   const { View } = require('react-native');
   return {
-    TripWishlistPicker: ({ visible, place }: { visible: boolean; place: { id: string } | null }) =>
-      visible ? <View testID="wishlist-picker" accessibilityLabel={place?.id} /> : null,
+    TripWishlistPicker: ({ visible, place }: { visible: boolean; place: unknown }) =>
+      visible ? <View testID="wishlist-picker" accessibilityLabel={JSON.stringify(place)} /> : null,
     default: ({ visible }: { visible: boolean }) =>
       visible ? <View testID="wishlist-picker" /> : null,
   };
@@ -297,6 +297,21 @@ describe('MapEntityActionRow', () => {
   });
 
   // ── Action handlers ─────────────────────────────────────────────────────────
+
+  it('saves a gem as a gem, as its own page does, and another entity as before', async () => {
+    const saved = async (entity: MapEntity) => {
+      const view = await render(<MapEntityActionRow entity={entity} />);
+      await fireEvent.press(screen.getByTestId('map-action-save'));
+      const place = JSON.parse(screen.getByTestId('wishlist-picker').props.accessibilityLabel);
+      await view.unmount();
+      return [place.category, place.type];
+    };
+    expect(await saved(makeGemEntity())).toEqual(['hidden_gem', 'hidden_gem']);
+    expect(await saved({ ...eventEntity({ id: 'e1' }), actionCapabilities: ['save'] })).toEqual(['events', undefined]);
+    // The map screen builds the same payload for its carousel; the function is not exported.
+    const screenSource = fs.readFileSync(path.resolve(__dirname, '../../../../app/map/index.tsx'), 'utf8');
+    expect(screenSource).toMatch(/obj\.kind === 'hidden_gem' \? \{ type: 'hidden_gem' \} : \{\}/);
+  });
 
   it('opens TripWishlistPicker when Save is tapped', async () => {
     await render(<MapEntityActionRow entity={makeGemEntity()} />);

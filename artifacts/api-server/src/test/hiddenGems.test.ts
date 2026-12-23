@@ -1438,7 +1438,7 @@ describe("Hidden Gems — plan-from-gem reveal logic", () => {
     const gem = makeActiveGem({ sensitivity_level: "reveal_after_acceptance", submitted_by: OTHER_ID });
     const coords = await resolveGemCoords(gem, {
       from: () => ({
-        select: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) }) }),
+        select: () => ({ eq: () => ({ in: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }), eq: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) }) }),
       }) as any,
     } as any, USER_ID, OTHER_ID, TRIP_ID);
 

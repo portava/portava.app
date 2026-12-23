@@ -1,4 +1,4 @@
--- PROPOSAL for review (chat 08, CB105). Not a migration: whoever takes it assigns the number and adds the ledger
+-- PROPOSAL for review. Not a migration: whoever takes it assigns the number and adds the ledger
 -- entry. It has never run against a database; hiddenGemPrivacyDoors.test.ts reads it and compares the order of the
 -- levels and the names with services/hiddenGems/gemAdminLevel.ts.
 --
@@ -10,7 +10,12 @@
 -- Stricter stays allowed for everybody who may write the gem.
 --
 -- The decisions the server has recorded in moderation_actions since it does so are carried over. Marks from before
--- that left no trace: they are in no table and cannot be told from a level the submitter chose.
+-- that left no trace: they are in no table and cannot be told from a level the submitter chose. What an
+-- administrator recorded about their own gem is not carried over: there they are the submitter.
+--
+-- Until PostgREST knows the table the server records in moderation_actions alone. The lock keeps such a record out
+-- between the carry-over and the end of this transaction, the NOTIFY makes that time short, and the server reads
+-- both records and lets the newer one count (recordedAdminLevel).
 --
 -- Apply it AFTER the server that writes the record. An older server changes the level without it, and an
 -- administrator could then no longer loosen a level on record.
@@ -32,12 +37,15 @@ ALTER TABLE public.hidden_gem_admin_levels ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.hidden_gem_admin_levels FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.hidden_gem_admin_levels TO service_role;
 
+-- Reads go on; a decision that is being recorded waits, or this waits for it, so that the carry-over sees it.
+LOCK TABLE public.moderation_actions IN SHARE ROW EXCLUSIVE MODE;
 INSERT INTO public.hidden_gem_admin_levels (gem_id, sensitivity_level, set_by, set_at)
 SELECT DISTINCT ON (gem.id)
   gem.id, (action.metadata->>'sensitivity_level')::public.hidden_gem_sensitivity, action.performed_by, action.created_at
 FROM public.moderation_actions AS action
 JOIN public.hidden_gems AS gem ON gem.id::text = action.metadata->>'target_id'
 WHERE action.action_type = 'gem_sensitivity_set'
+  AND action.performed_by IS DISTINCT FROM gem.submitted_by
   AND action.metadata->>'sensitivity_level' = ANY (enum_range(NULL::public.hidden_gem_sensitivity)::text[])
 ORDER BY gem.id, action.created_at DESC;
 
@@ -66,4 +74,5 @@ CREATE TRIGGER hidden_gem_admin_level_guard
   BEFORE UPDATE OF sensitivity_level ON public.hidden_gems
   FOR EACH ROW WHEN (NEW.sensitivity_level IS DISTINCT FROM OLD.sensitivity_level)
   EXECUTE FUNCTION public.hidden_gem_admin_level_guard();
+NOTIFY pgrst, 'reload schema';
 COMMIT;

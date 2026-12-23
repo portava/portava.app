@@ -505,7 +505,7 @@ export function projectGemLocal(gem: any): MapObject | null {
     privacyClass: gem.coordsPrecision === 'exact' ? 'place_level' : 'approximate',
     renderingPriority: KIND_DEFAULT_PRIORITY.hidden_gem,
     interaction: {
-      actions: ['view', 'save', 'share', 'navigate', 'add_to_trip', 'ask_compass', 'report'],
+      actions: ['view', 'save', ...(gem.canShare === false ? [] : ['share' as const]), 'navigate', 'add_to_trip', 'ask_compass', 'report'], // an older server does not say: as before
       detailRoute: `/gems/${gem.id}`,
       opensSheet: true,
       contributable: true,

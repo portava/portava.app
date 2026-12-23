@@ -285,14 +285,17 @@ describe("over HTTP", () => {
   const ask = (subjectId: string) => call("POST", "/v1/media/view-requests", { subjectId, claimFamily: "crowd.level", question: "Is it busy?", city: "Hoi An" });
   const flag = { feature_flags: [{ flag: "media_request_a_view_enabled", enabled: true }] };
 
-  it("POST view-requests: a protected place is refused without saying why, and nothing is stored", async () => {
-    use({ ...flag, hidden_gems: [gemRow({ canonical_place_id: PLACE })] });
-    const res = await ask(PLACE);
-    assert.equal(res.status, 404);
-    assert.deepEqual(JSON.parse(res.text), { error: "not_found", message: "A view can't be requested for this place" });
-    assert.doesNotMatch(res.text, /protect|gem|hidden|safe|quiet/i);
-    assert.equal(world.tables.media_view_requests, undefined);
-    assert.equal(world.tables.intel_mission_candidates, undefined);
+  it("POST view-requests: a protected place is answered as an ordinary one, and nobody is given the request", async () => {
+    const run = async (id: string) => {
+      use({ ...flag, hidden_gems: [gemRow({ canonical_place_id: PLACE })] });
+      return { answers: [await ask(id), await ask(id)], reads: world.reads, tasks: world.tables.intel_mission_candidates! };
+    };
+    const held = await run(PLACE), plain = await run(PLAIN);
+    assert.deepEqual(held.answers, plain.answers, "the first is taken and the second is a duplicate, for both");
+    assert.deepEqual(held.answers.map((a) => a.status), [201, 409]);
+    assert.deepEqual(held.reads, plain.reads);
+    assert.doesNotMatch(held.answers[0]!.text, /protect|gem|hidden|safe|quiet/i);
+    assert.deepEqual([held.tasks.map((t) => t.status), plain.tasks.map((t) => t.status)], [["aborted"], ["candidate"]]);
   });
 
   it("POST view-requests: a check that did not run is an error to retry, not a word about the place", async () => {

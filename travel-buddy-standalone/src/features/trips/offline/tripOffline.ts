@@ -389,3 +389,6 @@ export async function forgetTripCopy(tripId:string):Promise<void> {
   await editQueue(tripId,scope,()=>({rows:[],result:undefined}));
   await discardRevokedCopy(tripId,scope,404,{error:'not_found'}); // the same removal as when the server says that this person is not on the trip
 }
+
+/** Why this copy does not hold the whole plan, in the server's words; null when it does. */
+export const plansUnread = (b: Pick<TripOfflineBundle, 'notCarried'>): string | null => b.notCarried?.plans ?? null;

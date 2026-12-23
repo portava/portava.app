@@ -364,7 +364,7 @@ function savePayloadForObject(obj: MapObject): AddToTripPayload {
   return {
     id: placeSaveId ?? rawObjectId(obj.id),
     name: obj.title,
-    category: obj.kind === 'hidden_gem' ? 'hidden_gem' : KIND_TO_ENTITY_TYPE[obj.kind],
+    category: obj.kind === 'hidden_gem' ? 'hidden_gem' : KIND_TO_ENTITY_TYPE[obj.kind], ...(obj.kind === 'hidden_gem' ? { type: 'hidden_gem' } : {}),
     lat: precise ? (c?.lat ?? null) : null,
     lng: precise ? (c?.lng ?? null) : null,
   };

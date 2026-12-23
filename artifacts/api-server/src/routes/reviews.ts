@@ -15,14 +15,14 @@
  */
 
 import { Router, type Response } from "express";
-import { isCanonicalPlaceAdmissionError, readPlaceInteractionVisibility } from "../lib/discoveryPlaceGovernance.js";
+import { isCanonicalPlaceAdmissionError, readPlaceInteraction, readPlaceInteractionVisibility } from "../lib/discoveryPlaceGovernance.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
 import { requireUser, optionalUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isUuid } from "../lib/followDecisions.js";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
-import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { fetchBlockedSet } from "../lib/blocks.js"; import { gemVisibleTo } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
+import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { fetchBlockedSet } from "../lib/blocks.js"; import { mayOpenGem } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemIdAsStored } from "../services/hiddenGems/gemDoor.js";
 import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCache.js";
 import { evictOsmPlaceFromL1Cache } from "./discovery.js";
 
@@ -73,9 +73,9 @@ async function maybeInvalidateDiscoveryVoteCacheForPlace(
  *
  * Note: event eligibility is handled by POST /api/events/:id/reviews in events.ts.
  */
-async function requireVisiblePlace(sc: any, id: string, res: Response): Promise<boolean> {
-  const visible = await readPlaceInteractionVisibility(sc, id);
-  if (visible === true) return true;
+async function requireVisiblePlace(sc: any, id: string, viewerId: string | null, res: Response, nothing?: object): Promise<boolean> { // nothing: what a read answers for an id nobody knows
+  const visible = await readPlaceInteraction(sc, id, viewerId);
+  if (visible === true) return true; if (visible === "closed_gem" && nothing) { res.json(nothing); return false; }
   sendError(res, visible === null ? 'degraded_unavailable' : 'not_found', visible === null ? 'Place availability could not be checked' : 'Place not found');
   return false;
 }
@@ -107,12 +107,12 @@ async function checkEligibility(
         .maybeSingle();
       if (canonicalRow) return true;
 
-      const { data: gemRow } = await sc
+      const { data: gemRow, error: gemErr } = await sc
         .from("hidden_gems")
-        .select("id, submitted_by, visibility")
+        .select("id, submitted_by, visibility, moderation_status, status")
         .eq("id", entityId)
-        .maybeSingle();
-      return gemVisibleTo(gemRow as any, userId);
+        .maybeSingle(); if (gemErr) return null; // blocks: requireVisiblePlace has asked them
+      return mayOpenGem(gemRow as any, userId);
     }
     case "trip": {
       const { data: membership, error: memberErr } = await sc
@@ -162,7 +162,7 @@ router.get("/reviews/my-review", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-  if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, res)) return;
+  if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, auth.user.id, res, { exists: false, reviewId: null })) return;
 
   const { data, error } = await sc
     .from("reviews")
@@ -219,7 +219,7 @@ router.post("/reviews", asyncHandler(async (req, res) => {
   const { entityType, entityId, rating, body, tags, anonymous, photos } = parsed.data;
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-  if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, res)) return;
+  if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, auth.user.id, res)) return;
 
   const eligible = await checkEligibility(sc, auth.user.id, entityType, entityId);
   if (eligible === null) { sendError(res, "degraded_unavailable", "We could not check this right now. Please try again."); return; } if (!eligible) {
@@ -371,10 +371,10 @@ router.get("/places/:id/reviews", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-  if (!await requireVisiblePlace(sc, id, res)) return;
 
   const page  = Math.max(1, parseInt((req.query.page as string) ?? "1"));
   const limit = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
+  if (!await requireVisiblePlace(sc, id, viewerId, res, { reviews: [], avgRating: null, total: 0, page, limit })) return;
   const offset = (page - 1) * limit;
 
   const { data: reviews, error } = await sc
@@ -614,7 +614,7 @@ router.patch("/reviews/:id", asyncHandler(async (req, res) => {
     return;
   }
 
-  if (existing.entity_type === 'place' && !await requireVisiblePlace(sc, existing.entity_id, res)) return;
+  if (existing.entity_type === 'place' && !await requireVisiblePlace(sc, existing.entity_id, auth.user.id, res)) return;
 
   const { rating, body, tags, anonymous, photos } = parsed.data;
 
@@ -717,7 +717,7 @@ router.get("/places/:id/votes", asyncHandler(async (req, res) => {
   const viewer = await optionalUser(req);
   const viewerId = viewer?.user.id ?? null;
 
-  const { id } = req.params;
+  const id = gemIdAsStored(req.params.id ?? ""); // place_votes keeps the id as text
   if (!id || id.length > 200) {
     sendError(res, "invalid_payload", "Invalid entity id");
     return;
@@ -727,7 +727,7 @@ router.get("/places/:id/votes", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-  if (!await requireVisiblePlace(sc, id, res)) return;
+  if (!await requireVisiblePlace(sc, id, viewerId, res, { worthItCount: 0, skipItCount: 0, myVote: null })) return;
 
   const { data: rows, error } = await sc
     .from("place_votes")
@@ -766,7 +766,7 @@ router.post("/places/:id/votes", asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
 
-  const { id } = req.params;
+  const id = gemIdAsStored(req.params.id ?? ""); // place_votes keeps the id as text
   if (!id || id.length > 200) {
     sendError(res, "invalid_payload", "Invalid entity id");
     return;
@@ -783,19 +783,19 @@ router.post("/places/:id/votes", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-  if (voteRaw != null && !await requireVisiblePlace(sc, id, res)) return;
+  if (voteRaw != null && !await requireVisiblePlace(sc, id, auth.user.id, res)) return;
 
   // Validate entity exists before writing — prevents orphaned votes for arbitrary IDs.
   // Retract (vote=null) is allowed without the existence check since
   // deleting a non-existent row is a no-op.
   if (voteRaw !== null && voteRaw !== undefined) {
     if (entityType === "gem") {
-      const { data: gemRow } = await sc
+      const { data: gemRow, error: gemErr } = await sc
         .from("hidden_gems")
-        .select("id, submitted_by, visibility")
+        .select("id, submitted_by, visibility, moderation_status, status")
         .eq("id", id)
-        .maybeSingle();
-      if (!gemVisibleTo(gemRow as any, auth.user.id)) {
+        .maybeSingle(); if (gemErr) { sendError(res, "degraded_unavailable", "Place availability could not be checked"); return; } // blocks: requireVisiblePlace has asked them
+      if (!mayOpenGem(gemRow as any, auth.user.id)) {
         sendError(res, "not_found", "Gem not found");
         return;
       }
@@ -865,7 +865,7 @@ router.post("/places/:id/votes", asyncHandler(async (req, res) => {
   // Re-fetch tallies
   // Retraction remains available after a hold or a read outage. The response
   // must not disclose the held entity's aggregate activity after that erase.
-  if (await readPlaceInteractionVisibility(sc, id) !== true) {
+  if (await readPlaceInteractionVisibility(sc, id, auth.user.id) !== true) {
     res.json({ worthItCount: 0, skipItCount: 0, myVote: null }); return;
   }
   const { data: rows } = await sc

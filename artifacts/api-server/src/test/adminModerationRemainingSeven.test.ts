@@ -69,7 +69,7 @@ import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { _resetRateLimit } from "../lib/rateLimit.js";
 import { makeSchemaStrictClient, type Seed, type Row, type SchemaStrictOptions } from "./helpers/schemaStrictSupabase.js";
-import { liveColumns } from "./helpers/liveColumns.ts";
+import { liveColumns } from "./helpers/liveColumns.ts"; import { orPredicate } from "./helpers/postgrestOrFilter.js";
 import { readEveryRow, parseListPage, parseVocabularyFilter, TRUST_REVIEW_STATUSES } from "../lib/moderationCounts.js";
 import { applyEventModeration } from "../lib/eventModerationClaim.js";
 import adminRouter from "../routes/admin.js";
@@ -153,12 +153,12 @@ function install(seed: Seed, o: InstallOptions = {}) {
     let lim: number | null = null;
     b.limit = (n: number) => { calls.push(["limit", [n]]); if (calls.some(([m, a]) => m === "select" && (a[1] as any)?.count)) { lim = n; return b; } return origLimit(n); };
     // Addition 1: `.range(lo, hi)` slices the answer; `count` stays the whole match, as PostgREST's Content-Range.
-    let rng: [number, number] | null = null;
+    let rng: [number, number] | null = null; /* Addition 5: `.or(...)` narrows the answer (the queue leaves out a gem its submitter removed). */ const ors: Array<(r: Row) => boolean> = []; b.or = (text: string) => { calls.push(["or", [text]]); ors.push(orPredicate(text) as (r: Row) => boolean); return b; };
     b.range = (lo: number, hi: number) => { calls.push(["range", [lo, hi]]); rng = [lo, hi]; return b; };
     const isWrite = () => calls.some(([m]) => m === "update" || m === "insert" || m === "delete" || m === "upsert");
     const slice = (a: Answer): Answer => {
       if (!Array.isArray(a?.data) || isWrite()) return a;
-      let rows = a.data as unknown[];
+      let rows = (a.data as unknown[]).filter((r) => ors.every((test) => test(r as Row)));
       if (rng) rows = rows.slice(rng[0], rng[1] + 1);
       if (lim !== null) rows = rows.slice(0, lim);
       // Addition 2: the server's row cap (PostgREST max-rows): the first N rows, and nothing says it stopped.

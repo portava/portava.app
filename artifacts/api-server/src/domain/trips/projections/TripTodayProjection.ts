@@ -68,7 +68,7 @@ import type { RoutineSummary } from "../invariants/TripRecurrence.js";
 import type { PhaseDecision } from "../services/TripOperationalPhase.js";
 import type { HealthReason, TripHealthLevel } from "../services/TripHealth.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
+import { withholdDecidedPlanItems, unreadPlanSources, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
 import { readTripStageAnchors, chooseTodayStage } from "../services/tripStageAnchors.js"; import { isEndedMembership } from "../invariants/tripMembership.js";
 
@@ -313,7 +313,7 @@ export async function buildTripTodayProjection(
     log.warn({ err: iErr.message, tripId }, "today: trip_plan_items unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
   }
-  const visibleItems = withholdPrivatePlanItems((items ?? []) as any[], await planItemAccessFor(sc, tripId, viewerId)); // census-trips §81: a slot, not a place
+  const planAccess = await planItemAccessFor(sc, tripId, viewerId); const visibleItems = withholdDecidedPlanItems((items ?? []) as any[], planAccess); if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; // census-trips §81: a slot, not a place
   const active = visibleItems.find((p) => p.id === health.phase.evidence.activePlanId) ?? null;
   const currentPlan: TodayCurrentPlan | null = active ? {
     id: String(active.id), title: active.title ?? null, category: active.category ?? null, status: active.status ?? null,
@@ -534,7 +534,7 @@ export async function buildTripTodayProjection(
       pulseSignals,
       attention: health.attention,
       sensing: decideSensing({ phase: health.phase.phase, attentionMode: health.attention.mode, mustLeaveBy: nextCommitment?.mustLeaveBy ?? null, safeReturnActive: crewSummary.safeReturnActive, now: nowMs }),
-      unreadSources: attendanceUnread ? ["trip_plan_participants"] : [],
+      unreadSources: [...(attendanceUnread ? ["trip_plan_participants"] : []), ...unreadPlanSources(planAccess, (items ?? []) as any[])],
       answers: { ...TODAY_ANSWERS },
       derivedFrom: { healthSourceTripVersion: health.sourceTripVersion, freedomSourceTripVersion: freedom.sourceTripVersion },
     },

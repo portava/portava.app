@@ -8,7 +8,7 @@
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
 import { projectTripSafety, type SafetySessionRow } from "../projections/TripSafetyProjection.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import type { ImpactState, StatePlan, StateReservation, StateTransport, StateCommitment } from "./TripImpactPreview.js";
-import { withholdPrivatePlanItems, planScopeAdmitsCrew, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
+import { withholdDecidedPlanItems, planScopeAdmitsCrew, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
 
 export type ImpactStateResult =
@@ -34,7 +34,7 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
   const accepted = members.filter(m => (m.status == null || m.status === "accepted") && m.permissions?.access !== "retained_record_only");
   const implicitOwner = ownerId && !members.some(m => m.user_id === ownerId) ? [ownerId] : [];
   const crewIds = [...new Set([...implicitOwner, ...accepted.map(m => String(m.user_id))])];
-  const planRows = withholdPrivatePlanItems(await read("trip_plan_items", sc.from("trip_plan_items").select("id, title, status, starts_at, ends_at, day_date, plan_scope, subgroup_id, lat, lng, location_is_private, place_id, location_name, creator_id, privacy_scope").eq("trip_id", tripId).is("removed_at", null)), opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("")); // census-trips §81
+  const shownPlans = withholdDecidedPlanItems(await read("trip_plan_items", sc.from("trip_plan_items").select("id, title, source_type, source_id, status, starts_at, ends_at, day_date, plan_scope, subgroup_id, lat, lng, location_is_private, place_id, location_name, creator_id, privacy_scope").eq("trip_id", tripId).is("removed_at", null)), opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("")); if (!shownPlans) unread.push("trip_plan_items"); const planRows = shownPlans ?? []; // census-trips §81
   const attendance = await read("trip_plan_participants", sc.from("trip_plan_participants").select("plan_id, user_id, attendance_state").in("plan_id", planRows.map((p) => String(p.id))));
   const going = new Map<string, string[]>();
   for (const a of attendance) {

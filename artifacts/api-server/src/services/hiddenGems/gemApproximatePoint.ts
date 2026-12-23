@@ -4,7 +4,7 @@
  * The app sends only the exact point. Without an approximate one, a gem that is
  * approximate or revealed later has no place at all for other people, so nearby
  * and the map cannot find it. The server stores the centre of the grid cell the
- * exact point is in.
+ * exact point is in, whatever approximate point was sent with it.
  *
  * Why the cell centre and nothing finer: the grid is the same for every gem and
  * the centre depends on the cell only. Two gems in one cell, or one gem moved
@@ -58,22 +58,21 @@ export interface GemPoints {
 
 /**
  * The approximate point this gem has to be stored with, or null when what it has
- * is right. A point the submitter chose is kept, unless it is the exact point
- * itself. A point that is the centre of another cell was derived from an earlier
- * exact point, and follows it.
+ * is right. At the three levels it is always the server's. A point that was sent
+ * is not kept: it can lie a metre from the place, and then the level hides
+ * nothing, also when an administrator chose it.
+ *
+ * A gem without an exact point is somewhere only by its approximate one. That is
+ * put on the grid as well, and one that misses a half is no point.
  */
-export function approximatePointToStore(gem: GemPoints): { approx_latitude: number; approx_longitude: number } | null {
+export function approximatePointToStore(gem: GemPoints): { approx_latitude: number | null; approx_longitude: number | null } | null {
   if (!APPROXIMATE_POINT_LEVELS.includes(gem.sensitivity_level ?? "")) return null;
-  const { latitude: lat, longitude: lng, approx_latitude: aLat, approx_longitude: aLng } = gem;
-  if (lat == null || lng == null) return null;
-  const cell = approximateCell(lat, lng);
-  if (aLat != null && aLng != null) {
-    if (aLat === cell.lat && aLng === cell.lng) return null;
-    const stored = approximateCell(aLat, aLng);
-    const wasDerived = stored.lat === aLat && stored.lng === aLng;
-    if (!wasDerived && !(aLat === lat && aLng === lng)) return null;
-  }
-  return { approx_latitude: cell.lat, approx_longitude: cell.lng };
+  const stored = { approx_latitude: gem.approx_latitude ?? null, approx_longitude: gem.approx_longitude ?? null };
+  const [lat, lng] = gem.latitude != null && gem.longitude != null
+    ? [gem.latitude, gem.longitude] : [stored.approx_latitude, stored.approx_longitude];
+  const cell = lat != null && lng != null ? approximateCell(lat, lng) : { lat: null, lng: null };
+  return stored.approx_latitude === cell.lat && stored.approx_longitude === cell.lng
+    ? null : { approx_latitude: cell.lat, approx_longitude: cell.lng };
 }
 
 /**

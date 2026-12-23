@@ -1,10 +1,13 @@
-import { gemVisibleTo, mayDiscloseGemIdentity } from '../services/hiddenGems/HiddenGemPrivacyGuard.js';
+import { gemVisibleTo, mayDiscloseGemIdentity } from '../services/hiddenGems/HiddenGemPrivacyGuard.js'; import { gemViewerAmong } from '../services/hiddenGems/gemViewer.js';
 import { blockedAmong } from '../services/memory/memoryReadPolicy.js';
 import { excludePrivateAuthorPosts } from './privacyFilter.js';
 import { readCanonicalPlaceVisibility } from './places/placeGovernance.js';
 
 /** A saved ID grants no read access. Never expose stored image URLs here: gem
- * media has a separate moderation/asset delivery boundary. */
+ * media has a separate moderation/asset delivery boundary.
+ *
+ * Only for a page the viewer alone sees: their saved gems and their own collections.
+ * So a "My circle" gem is in it while they are in that circle. */
 export async function savedGemPreviews(sc: any, viewerId: string, ids: string[]): Promise<Map<string, { title: string; coverUrl: null }>> {
   const previews = new Map<string, { title: string; coverUrl: null }>();
   if (!ids.length) return previews;
@@ -12,8 +15,10 @@ export async function savedGemPreviews(sc: any, viewerId: string, ids: string[])
     .select('id,name,status,sensitivity_level,submitted_by,visibility,moderation_status,canonical_place_id')
     .in('id', ids);
   if (error || !Array.isArray(data)) throw new Error('Gem visibility could not be checked');
-  let rows = data.filter(r => r.status === 'active' && mayDiscloseGemIdentity(r, viewerId)
-    && gemVisibleTo(r, viewerId)
+  const viewer = await gemViewerAmong(sc, viewerId, data);
+  if (!viewer) throw new Error('Gem circles could not be checked');
+  let rows = data.filter(r => r.status === 'active' && mayDiscloseGemIdentity(r, viewer)
+    && gemVisibleTo(r, viewer)
     && (r.moderation_status == null || ['active', 'approved', 'visible'].includes(r.moderation_status)));
   const blocks = await blockedAmong(sc, viewerId, rows.map(r => r.submitted_by));
   if (!blocks.ok) throw new Error('Gem blocks could not be checked');

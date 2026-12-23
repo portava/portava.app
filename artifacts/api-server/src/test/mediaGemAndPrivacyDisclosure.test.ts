@@ -65,6 +65,7 @@ import {
 } from "../services/media/MediaProjectionService.js";
 import { resolveExperience } from "../services/media/MediaExperienceResolver.js";
 import { resolveMediaActions, resolveMediaEntities } from "../services/media/MediaActionResolver.js";
+import { orPredicate } from "./helpers/postgrestOrFilter.js";
 import { buildCompassMediaContext, formatMediaContextLines } from "../compass/CompassMediaContext.js";
 
 // ── A capable, filtering fake Supabase client ────────────────────────────────
@@ -83,7 +84,8 @@ function makeSc(data: Dataset, errorTables: string[] = []) {
       else if (f.op === "ilike") {
         const needle = String(f.val).replace(/%/g, "").toLowerCase();
         rows = rows.filter((r) => String(r[f.col] ?? "").toLowerCase().includes(needle));
-      } else if (f.op === "gt") rows = rows.filter((r) => r[f.col] != null && r[f.col] > f.val);
+      } else if (f.op === "or") rows = rows.filter((r) => orPredicate(f.text)(r));
+      else if (f.op === "gt") rows = rows.filter((r) => r[f.col] != null && r[f.col] > f.val);
     }
     return rows;
   };
@@ -104,7 +106,8 @@ function makeSc(data: Dataset, errorTables: string[] = []) {
       ilike(col: string, val: any) { filters.push({ op: "ilike", col, val }); return b; },
       gt(col: string, val: any) { filters.push({ op: "gt", col, val }); return b; },
       not() { return b; },
-      or() { return b; },
+      // The one `.or()` whose answer these tests depend on: gems around a position (lib/mediaLocationVisibility).
+      or(text: string) { if (table === "hidden_gems") filters.push({ op: "or", text }); return b; },
       order() { return b; },
       limit() { return b; },
       range() { return b; },
@@ -192,7 +195,7 @@ function makePost(o: Record<string, any> = {}): any {
 
 function baseData(extra: Dataset = {}): Dataset {
   return {
-    places: [{ id: PLACE_1 }],
+    places: [{ id: PLACE_1, latitude: 16.0544, longitude: 108.2497 }], // where the gem is
     profiles: [{ id: VIEWER, location_country: "VN", date_of_birth: "1990-01-01", account_status: "active" }],
     blocks: [],
     user_mutes: [],

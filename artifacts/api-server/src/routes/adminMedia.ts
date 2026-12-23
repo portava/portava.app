@@ -33,7 +33,7 @@ import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindin
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
-import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js";
+import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js";
 
 const router = Router();
 
@@ -342,7 +342,7 @@ router.get("/admin/media/gems-pending", asyncHandler(async (req, res) => {
   const { data, error, count } = await sc
     .from("hidden_gems")
     .select("id, name, category, city, submitted_by, status, description, vibe_tags, image_url, created_at, updated_at", { count: "exact" })
-    .eq("status", "pending")
+    .eq("status", "pending").or(NOT_WITHDRAWN_FILTER) // one its submitter removed needs no review
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 

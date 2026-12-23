@@ -20,6 +20,11 @@ it('preserves the permitted gem and rejects a token from a different account', a
   expect(globalThis.fetch).toHaveBeenCalledTimes(1);
 });
 
+it('knows only what the server says about sharing: an older server says nothing', async () => {
+  globalThis.fetch = jest.fn(async () => new Response(JSON.stringify({ gems: [{ id: 'g1' }, { id: 'g2', canShare: false, canReact: false }, { id: 'g3', canShare: true, canReact: true }] })));
+  expect((await listGems()).map(gem => [gem.canShare, gem.canReact])).toEqual([[undefined, undefined], [false, false], [true, true]]);
+});
+
 it('drops a gem response on a mid-read permission change', async () => {
   globalThis.fetch = jest.fn(async () => {
     invalidateDiscoveryCaches();

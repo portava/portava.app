@@ -199,7 +199,7 @@ export function prepareSearchQuery(
     startsAfter: timeIntentResult.intent?.startsAfter ?? null,
     startsBefore: timeIntentResult.intent?.startsBefore ?? null,
     timeLabel: displayLabel,
-    nearbyIntent: nearbyResult.nearbyIntent,
+    nearbyIntent: nearbyResult.nearbyIntent, circleGems: true,
     userCity: userCity ?? null,
     intentCategory: null,
     intentSocial: null,

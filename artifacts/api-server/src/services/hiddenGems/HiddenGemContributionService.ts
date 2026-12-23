@@ -13,7 +13,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordTrustEvent } from "../trust/TrustEventService.js";
-import { logger as rootLogger } from "../../lib/logger.js"; import { gemVisibleTo } from "./HiddenGemPrivacyGuard.js";
+import { logger as rootLogger } from "../../lib/logger.js"; import { gemVisibleTo } from "./HiddenGemPrivacyGuard.js"; import type { GemReader } from "./gemViewer.js";
 import {
   deriveHiddenGemState,
   deriveGemConfidence,
@@ -52,7 +52,7 @@ export async function recordGemContribution(
   gemId: string,
   userId: string,
   contributionType: string,
-  notes?: string | null,
+  notes?: string | null, viewer: GemReader = userId, // with the circles the route has read (gemPageDoor)
 ): Promise<RecordContributionResult> {
   if (!isGemContributionType(contributionType)) {
     return { ok: false, contributionId: null, alreadyObserved: false, error: "invalid_contribution_type" };
@@ -60,7 +60,7 @@ export async function recordGemContribution(
 
   const { data: gem, error: gemErr } = await db
     .from("hidden_gems")
-    .select("id, status, submitted_by, visibility")
+    .select("id, status, submitted_by, visibility, moderation_status")
     .eq("id", gemId)
     .maybeSingle();
 
@@ -68,7 +68,7 @@ export async function recordGemContribution(
     logger.warn({ err: gemErr, gemId }, "recordGemContribution: gem lookup failed");
     return { ok: false, contributionId: null, alreadyObserved: false, error: "db_error" };
   }
-  if (!gem || !gemVisibleTo(gem as any, userId)) {
+  if (!gem || !gemVisibleTo(gem as any, viewer)) {
     return { ok: false, contributionId: null, alreadyObserved: false, error: "gem_not_found" };
   }
   if ((gem as any).status !== "active" && (gem as any).submitted_by !== userId) {

@@ -42,7 +42,7 @@ import {
   projectPublicWindows, windowRelationshipFromEdges,
   type ViewerRelationship,
 } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; // the header's window relationship (§45f)
-import { isFlagEnabled } from "../lib/featureFlags.js"; import { getServiceClient } from "../lib/supabase.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withholdPrivatePlanItems } from "../domain/trips/policies/privateAnchorAccess.js"; // census-trips §85 (R1): the trip-context door
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { getServiceClient } from "../lib/supabase.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withholdDecidedPlanItems } from "../domain/trips/policies/privateAnchorAccess.js"; // census-trips §85 (R1): the trip-context door
 import { canViewCirclePresenceBatch } from "../lib/circleAccessGuard.js"; import { nameVisibilitySet, presentedName, resolveHandle } from "../lib/publicIdentity.js"; // census-telegraph T295 §45c: the header identity
 
 const log = rootLogger.child({ route: "telegraphSharedContext" });
@@ -687,7 +687,7 @@ export const TRIP_CONTEXT_SCAN_LIMIT = 400;
  * branch that could stop stripping.
  */
 const TRIP_CONTEXT_COLUMNS =
-  "id, trip_id, title, category, status, day_date, starts_at, ends_at, location_name, city, country, sort_order, removed_at, creator_id, location_is_private, privacy_scope"; // census-trips §81/§85 (verifier R1, 1867c97df) and §90 (TR116): the columns the owner-only rule decides on
+  "id, trip_id, title, category, status, day_date, starts_at, ends_at, location_name, city, country, sort_order, removed_at, source_type, source_id, creator_id, location_is_private, privacy_scope"; // census-trips §81/§85 (verifier R1, 1867c97df) and §90 (TR116): the columns the owner-only rule decides on
 
 interface TripContextItem {
   id: string;
@@ -824,7 +824,7 @@ router.get(
     // location name, town or country (verifier R1 on 1867c97df: this door served
     // them). An unreadable grant list withholds every private item but the viewer's own.
     const access = await planItemAccessFor(getServiceClient() ?? client, tripId, user.id);
-    const rows = withholdPrivatePlanItems(((data as any[]) ?? []).filter((r) => r.removed_at == null), access);
+    const rows = withholdDecidedPlanItems(((data as any[]) ?? []).filter((r) => r.removed_at == null), access); if (!rows) { sendError(res, "degraded_unavailable", "Could not read this trip's plan"); return; }
     const now = new Date();
     const todayKey = now.toISOString().slice(0, 10);
 

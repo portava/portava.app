@@ -11,7 +11,7 @@ import { render, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripFreeTimeCard } from '../TripFreeTimeCard.tsx';
 import { TripReplanCard } from '../TripReplanCard.tsx';
-import { changeOf, tripClock, tripZoneNote } from '../tripFreeTime.ts';
+import { changeOf, tripClock, tripZoneNote, unreadWords } from '../tripFreeTime.ts';
 import { _setLiveTestToken } from '../../../live/liveApi.ts';
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../../services/discoveryViewerScope.ts';
 
@@ -237,6 +237,63 @@ describe('TRIP-F21 TripReplanCard', () => {
       }
       await unmount();
     }
+  });
+
+  it('Simulate, Impact and the replan say what could not be read, with a plain sentence for Safe Return', async () => {
+    let unread: string[] = ['safe_return_sessions', 'trip_commitments', 'trip_new_table'];
+    serve((m, p) => {
+      if (m === 'GET' && p.endsWith('/pulse')) return PULSE;
+      if (m === 'POST' && p.endsWith('/replan')) { const r = REPLAN(); return { ...r, body: { ...r.body, unread } }; }
+      if (m === 'POST' && p.endsWith('/simulate')) return { status: 200, body: { unread, simulation: { feasibility: 'FEASIBLE', conflicts: [], impact: { summary: 'x', safetyImplications: [] }, explanation: ['fits'] } } };
+      if (m === 'POST' && p.endsWith('/proposals/preview')) return { status: 200, body: { unread, preview: { summary: 'move plan; no commitment conflict', safetyImplications: [], governance: {} } } };
+      return undefined;
+    });
+    const { findByTestId, getByTestId } = await render(<TripReplanCard tripId={TRIP} />);
+    await fireEvent.press(await findByTestId('trip-replan'));
+    await findByTestId('trip-replan-diff');
+    const told = async (what: string, at: string) => {
+      await fireEvent.press(getByTestId(`trip-replan-entry-1-${what}`));
+      await waitFor(() => expect(getByTestId(`trip-replan-entry-1-${at}`).props.children).not.toBe('…'));
+      return String(getByTestId(`trip-replan-entry-1-${at}`).props.children);
+    };
+    const texts = async () => [await told('simulate', 'simulation'), await told('impact', 'impact-result')];
+    for (const text of [...await texts(), String(getByTestId('trip-replan-unread').props.children)]) {
+      expect(text).toContain("Worked out without: the commitments, trip new table (couldn't be read).");
+      expect(text).toContain('Could not check whether a Safe Return is open.');
+      expect(text).not.toMatch(/safe_return|trip_/);
+    }
+    unread = [];
+    for (const text of await texts()) expect(text).not.toMatch(/Could not check|Worked out without/);
+  });
+
+  it('what could not be read about Safe Return never contradicts the reader\'s own open one', () => {
+    const generic = 'Could not check whether a Safe Return is open.';
+    const others = 'Could not check whether somebody else on the trip has an open Safe Return.';
+    expect(unreadWords(['trip_crew_location_preferences'])).toEqual([others]); // the reader's own is known then
+    expect(unreadWords(['safe_return_sessions'])).toEqual([generic]);
+    expect(unreadWords(['trip_crew_location_preferences', 'safe_return_sessions'])).toEqual([generic]);
+  });
+
+  it('an own open Safe Return and unread sharing preferences are both said, on one card', async () => {
+    const ME = '33333333-3333-4333-8333-333333333333';
+    setDiscoveryViewerFromSession(ME);
+    _setLiveTestToken(async () => `e30.${btoa(JSON.stringify({ sub: ME }))}.x`);
+    try {
+      serve((m, p) => {
+        if (m === 'GET' && p.endsWith('/pulse')) return PULSE;
+        if (m === 'POST' && p.endsWith('/replan')) return REPLAN();
+        if (m === 'POST' && p.endsWith('/proposals/preview')) return { status: 200, body: { unread: ['trip_crew_location_preferences'], preview: { summary: 'move plan', safetyImplications: [`${ME} has an active Safe Return session; a changed return time must reach it`], governance: {} } } };
+        return undefined;
+      });
+      const { findByTestId, getByTestId } = await render(<TripReplanCard tripId={TRIP} />);
+      await fireEvent.press(await findByTestId('trip-replan'));
+      await findByTestId('trip-replan-diff');
+      await fireEvent.press(getByTestId('trip-replan-entry-1-impact'));
+      await waitFor(() => expect(String(getByTestId('trip-replan-entry-1-impact-result').props.children)).toContain('Your Safe Return is still open.'));
+      const text = String(getByTestId('trip-replan-entry-1-impact-result').props.children);
+      expect(text).toContain('Could not check whether somebody else on the trip has an open Safe Return.');
+      expect(text).not.toContain('Could not check whether a Safe Return is open.');
+    } finally { _resetDiscoveryViewerScopeForTests(); }
   });
 
   it('proposals the server skipped (kernel off) are said to be skipped, not sent', async () => {

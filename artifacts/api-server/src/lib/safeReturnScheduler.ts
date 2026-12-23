@@ -15,7 +15,7 @@ import {
   markMissed,
 } from "../services/safeReturn/SafeReturnService";
 import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationService";
-import { deliverMissedAlerts, resumeMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
+import { deliverMissedAlerts, resumeMissedAlerts, severalAtOnce } from "../services/safeReturn/MissedAlertRecovery.js";
 import { expireShareSettled } from "../services/safeReturn/SafeReturnLiveShareService";
 
 const logger = rootLogger.child({ job: "SafeReturnScheduler" });
@@ -105,7 +105,7 @@ async function escalateNewMisses(db: NonNullable<ReturnType<typeof getServiceCli
 
   logger.info({ count: expired.length }, "processExpiredSessions: processing sessions");
 
-  for (const session of expired) {
+  await severalAtOnce(expired, async (session) => {
     try {
       const missedResult = await markMissed(db, session.id, session.userId);
       if (missedResult.outcome === "unavailable") {
@@ -113,9 +113,9 @@ async function escalateNewMisses(db: NonNullable<ReturnType<typeof getServiceCli
           { reason: missedResult.reason, sessionId: session.id },
           "processExpiredSessions: markMissed FAILED — this session was not escalated",
         );
-        continue;
+        return;
       }
-      if (missedResult.outcome === "no_match") continue;
+      if (missedResult.outcome === "no_match") return;
       const missed = missedResult.session;
 
       const outcomes = await deliverMissedAlerts(db, missed, flagTcAlerts !== "off");
@@ -135,7 +135,7 @@ async function escalateNewMisses(db: NonNullable<ReturnType<typeof getServiceCli
     } catch (err) {
       logger.error({ err, sessionId: session.id }, "processExpiredSessions: error processing session — escalation incomplete");
     }
-  }
+  });
 }
 
 // ── Stale live-share expiry ───────────────────────────────────────────────────

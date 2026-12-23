@@ -1670,7 +1670,7 @@ router.get("/pulse/live", async (req, res) => {
         // emitting one is not.
         const { data, error } = await sc
           .from("hidden_gems")
-          .select("id, name, city, category, save_count, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, status, submitted_by")
+          .select("id, name, city, category, save_count, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, moderation_status, status, submitted_by")
           .eq("status", "active").or(gemIdentityFilter(user.id))
           .order("save_count", { ascending: false })
           .limit(100);
@@ -1734,7 +1734,7 @@ router.get("/pulse/live", async (req, res) => {
         if (gemCity) {
           const { data, error } = await sc
             .from("hidden_gems")
-            .select("id, name, city, category, save_count, sensitivity_level, visibility, status, submitted_by")
+            .select("id, name, city, category, save_count, sensitivity_level, visibility, moderation_status, status, submitted_by")
             .eq("status", "active").or(gemIdentityFilter(user.id))
             .ilike("city", `%${gemCity}%`)
             .order("save_count", { ascending: false })
@@ -1808,7 +1808,7 @@ router.get("/pulse/live", async (req, res) => {
       for (const compassCity of uniqueCompassCities) {
         const { data: picks, error: picksError } = await sc
           .from("hidden_gems")
-          .select("id, name, city, category, save_count, sensitivity_level, visibility, status, submitted_by")
+          .select("id, name, city, category, save_count, sensitivity_level, visibility, moderation_status, status, submitted_by")
           .eq("status", "active").or(gemIdentityFilter(user.id))
           .ilike("city", `%${compassCity}%`)
           .order("save_count", { ascending: false })

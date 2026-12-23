@@ -35,7 +35,7 @@ import { logger } from "../../../lib/logger.js";
 import { todayInTimezone } from "../invariants/tripStatus.js";
 import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
 import { ok, unread, type Layer } from "./TripMapProjection.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
 
 const log = logger.child({ mod: "tripCompassProjection" });
@@ -192,11 +192,11 @@ export async function buildTripCompassProjection(
 
   let planItems: Layer<CompassPlanItem>;
   let planItemsTruncated = false;
-  if (itemsErr || !Array.isArray(items)) {
-    log.warn({ err: itemsErr?.message ?? "invalid rowset", tripId }, "compass projection: plan items unread");
+  const scanned = itemsErr || !Array.isArray(items) ? null : withholdDecidedPlanItems((items ?? []) as any[], opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("")); // census-trips §81
+  if (!scanned) {
+    log.warn({ err: itemsErr?.message ?? "invalid rowset, or gems unread", tripId }, "compass projection: plan items unread");
     planItems = unread("trip_plan_items could not be read");
   } else {
-    const scanned = withholdPrivatePlanItems((items ?? []) as any[], opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("")); // census-trips §81
     planWindow.scanTruncated = scanned.length > PLAN_SCAN_CAP;
     // Undated items are ALWAYS admitted: the old ordering sorted them last,
     // which made them the first thing the cap cut, and a date window that

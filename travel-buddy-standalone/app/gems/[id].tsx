@@ -581,10 +581,10 @@ function GemDetailForViewer() {
           onContributed={handleContributed}
         />
 
-        {/* Worth-It / Skip-It voting */}
-        <View style={[styles.section, { backgroundColor: '#13213A', borderRadius: 16, marginHorizontal: 16, marginBottom: 12, padding: 16 }]}>
+        {/* Worth-It / Skip-It voting. Public, so not for a gem shown to this person through a circle. */}
+        {gem.canReact === false ? null : <View style={[styles.section, { backgroundColor: '#13213A', borderRadius: 16, marginHorizontal: 16, marginBottom: 12, padding: 16 }]}>
           <WorthItVoteRow entityId={gem.id} entityType="gem" />
-        </View>
+        </View>}
 
         {/* Reviews belong to the linked place. Gem voting is independent. */}
         {canonicalPlace ? (
@@ -602,7 +602,7 @@ function GemDetailForViewer() {
         {/* Action bar */}
         {whyNoCheckin ? <Text style={styles.checkinNote}>{whyNoCheckin}</Text> : null}
         <View style={styles.actionBar}>
-          {gem?.id ? (
+          {gem?.id && gem.canReact !== false ? (
             <View style={styles.actionBtn}>
               <StampButton
                 entityType="gem"
@@ -626,10 +626,10 @@ function GemDetailForViewer() {
             <Ionicons name="navigate-outline" size={20} color="#60A5FA" />
             <Text style={[styles.actionBtnText, { color: '#60A5FA' }]}>Add to Route</Text>
           </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Share" style={styles.actionBtn} onPress={handleShare} accessibilityState={{ busy: sharing, disabled: sharing }} disabled={sharing}>
+          {gem.canShare === false ? null : <TouchableOpacity accessibilityRole="button" accessibilityLabel="Share" style={styles.actionBtn} onPress={handleShare} accessibilityState={{ busy: sharing, disabled: sharing }} disabled={sharing}>
             <Ionicons name="paper-plane-outline" size={20} color="#A78BFA" />
             <Text style={[styles.actionBtnText, { color: '#A78BFA' }]}>Share</Text>
-          </TouchableOpacity>
+          </TouchableOpacity>}
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Report" style={styles.actionBtn} onPress={() => setShowReport(true)}>
             <Ionicons name="flag-outline" size={20} color="#FF6B6B" />
             <Text style={[styles.actionBtnText, { color: '#FF6B6B' }]}>Report</Text>
@@ -684,7 +684,7 @@ function GemDetailForViewer() {
           gemName={gem.name}
           visible={planPickerVisible}
           onClose={() => setPlanPickerVisible(false)}
-          onOpenWishlist={() => { setPlanPickerVisible(false); setPickerVisible(true); }}
+          onOpenWishlist={gem.canReact === false ? undefined : () => { setPlanPickerVisible(false); setPickerVisible(true); }} // a trip's saved places are seen by its whole crew
         />
       ) : null}
     </SafeAreaView>
@@ -902,7 +902,8 @@ function checkinObstacle(gem: Pick<HiddenGem, 'coordsPrecision' | 'sensitivityLe
     case 'reveal_after_save':
       return 'Save this gem to see its exact place. Then you can check in.';
     case 'reveal_after_acceptance':
-      return 'Only members of a trip with this gem can see its exact place and check in.';
+      // The server's rule (resolveGemCoords): being on a trip with the gem is not enough.
+      return 'The exact place is shown only in a trip where the person who added this gem put it in the plan. Open the gem from that trip to check in.';
     default:
       return 'The exact place of this gem is not shown, so a visit cannot be checked.';
   }

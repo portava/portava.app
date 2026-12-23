@@ -393,21 +393,25 @@ describe("createViewRequest — throttle + anti-spam", () => {
 describe("createViewRequest — safety (protected / undetermined locations)", () => {
   beforeEach(() => _resetRateLimit());
 
-  it("refuses a request that would pinpoint a restrictive Hidden Gem", async () => {
+  it("delivers a request that would pinpoint a restrictive Hidden Gem to nobody, and answers it as any other", async () => {
     const db = makeDb({
       ...ON,
       tables: {
         media_view_request_optins: [{ contributor_id: "c1", opted_in: true, eligible: true, city: "Da Nang" }],
         blocks: [],
         hidden_gems: [
-          { canonical_place_id: "place1", sensitivity_level: "protected", status: "active", latitude: null, longitude: null, approx_latitude: null, approx_longitude: null, city: "Da Nang" },
+          { canonical_place_id: "place1", roam_gem_place_key: "place1", sensitivity_level: "protected", status: "active", latitude: null, longitude: null, approx_latitude: null, approx_longitude: null, city: "Da Nang" },
         ],
       },
     });
     const out = await createViewRequest(db, baseInput());
-    assert.equal(out.ok, false);
-    assert.equal(out.reason, "protected_location");
-    assert.equal((db._inserted.intel_mission_candidates ?? []).length, 0, "no coverage task created for a protected place");
+    const plain = await createViewRequest(makeDb({ ...ON, tables: {
+      media_view_request_optins: [{ contributor_id: "c1", opted_in: true, eligible: true, city: "Da Nang" }], blocks: [], hidden_gems: [],
+    } }), baseInput());
+    assert.deepEqual(out, plain, "a refusal would say which places hold a gem");
+    const [task] = db._inserted.intel_mission_candidates;
+    assert.equal(task.status, "aborted", "a task is dispatched from 'candidate' alone, so nobody is ever given this one");
+    assert.equal(db._inserted.media_view_requests[0].recipient_count, 0);
   });
 
   it("refuses (fail-closed) when the gem cross-check cannot be determined", async () => {

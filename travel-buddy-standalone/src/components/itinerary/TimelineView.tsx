@@ -9,6 +9,7 @@ import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../t
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
 import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
+import { isGemPlanSource } from '../../lib/gemPlanSource.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
@@ -149,7 +150,7 @@ function PlanItemCard({
             {item.sourceType !== 'manual' && (
               <View style={ic.sourceBadge}>
                 <Tag size={9} color={color.mute} />
-                <Text style={ic.sourceText}>{item.sourceType === 'meetup' ? 'Meetup' : 'Place'}</Text>
+                <Text style={ic.sourceText}>{item.sourceType === 'meetup' ? 'Meetup' : isGemPlanSource(item.sourceType) ? 'Hidden Gem' : 'Place'}</Text>
               </View>
             )}
             <View style={{ flex: 1 }} />

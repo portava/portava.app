@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { tripKernelClient, executeTripCommand } from "../../domain/trips/commands/tripKernel.js";
 import { recordTrustEvent } from "../trust/TrustEventService.js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { recordEntityMedia } from "../../lib/mediaAssets.js"; import { gemVisibleTo, inNeighborhood, mayOpenGem, notBlockedGemFilter, onlyVisibleGems, openGemFilter } from "./HiddenGemPrivacyGuard.js"; import { checkOwnersLevel, gemLevelChanged, refusedByLevelGuard } from "./gemAdminLevel.js"; import { approximatePointToStore, storeApproximatePoint } from "./gemApproximatePoint.js";
+import { recordEntityMedia } from "../../lib/mediaAssets.js"; import { gemVisibleTo, inNeighborhood, mayOpenGem, newestFirst, notBlockedGemFilter, readVisibleGems } from "./HiddenGemPrivacyGuard.js"; import { gemReaderId, type GemViewer } from "./gemViewer.js"; import { checkOwnersLevel, gemLevelChanged, refusedByLevelGuard } from "./gemAdminLevel.js"; import { approximatePointToStore, storeApproximatePoint } from "./gemApproximatePoint.js";
 
 const logger = rootLogger.child({ service: "HiddenGemService" });
 
@@ -59,7 +59,7 @@ export interface CreateGemInput {
   tripId?: string | null;
 }
 
-export interface GemListOptions { /** Who is asking; absent or null sees public gems only. */ viewerId?: string | null; /** Their block list, both directions. */ blockedIds?: ReadonlySet<string>;
+export interface GemListOptions { /** Who is asking; absent or null sees public gems only. */ viewerId?: string | null; /** Who is asking, with their circles (gemViewer.ts). Instead of viewerId. */ viewer?: GemViewer; /** Their block list, both directions. */ blockedIds?: ReadonlySet<string>;
   city?: string;
   neighborhood?: string;
   category?: string;
@@ -84,8 +84,8 @@ export async function submitGem(db: SupabaseClient, input: CreateGemInput) {
       description: input.description ?? null,
       latitude: input.latitude ?? null,
       longitude: input.longitude ?? null,
-      approx_latitude: derived?.approx_latitude ?? input.approxLatitude ?? null,
-      approx_longitude: derived?.approx_longitude ?? input.approxLongitude ?? null,
+      approx_latitude: derived ? derived.approx_latitude : input.approxLatitude ?? null,
+      approx_longitude: derived ? derived.approx_longitude : input.approxLongitude ?? null,
       vibe_tags: input.vibeTags ?? [],
       price_range: input.priceRange ?? null,
       safety_notes: input.safetyNotes ?? null,
@@ -133,10 +133,10 @@ export async function submitGem(db: SupabaseClient, input: CreateGemInput) {
     // for added_by / description / city / country — a 2500 function drops
     // them). routes/hiddenGems.ts POST /hidden-gems verified trip + membership
     // before calling; this service has no check of its own and the kernel's
-    // crew re-check is the first one at this layer. Two differences on THIS
-    // path only: the kernel stamps creator_id = the submitter where the direct
-    // insert leaves it NULL, and location_is_private is sent as true — the
-    // table default the insert relies on. Key gem:<id>:attach is deterministic:
+    // crew re-check is the first one at this layer. One difference on THIS path
+    // only: location_is_private is sent as true, the table default the insert
+    // relies on. Both store the submitter as creator_id, which is what lets the
+    // trip see a "Trip Members Only" gem. Key gem:<id>:attach is deterministic:
     // a gem is attached at submission exactly once. Best-effort, like the
     // insert: a rejection is logged, never fatal to the submission.
     const kernel = await tripKernelClient(db);
@@ -167,7 +167,7 @@ export async function submitGem(db: SupabaseClient, input: CreateGemInput) {
     await db
       .from("trip_plan_items")
       .insert({
-        trip_id: input.tripId,
+        trip_id: input.tripId, creator_id: input.submittedBy,
         added_by: input.submittedBy,
         source_type: "hidden_gem",
         source_id: (data as any).id,
@@ -222,32 +222,43 @@ export async function getGem(db: SupabaseClient, gemId: string, projection: "sta
  * ladder then recency: `verification_level DESC` (the enum is defined
  * unverified→…→admin, so DESC puts admin/guide/gps first) then `updated_at
  * DESC`. Evidence and freshness, never save count.
+ *
+ * A viewer in more than 50 circles is answered from several reads (readVisibleGems).
+ * Each of them then starts at the first row, because an offset counts over all of them.
  */
 export async function listGems(db: SupabaseClient, opts: GemListOptions = {}) {
-  let q = db
-    .from("hidden_gems")
-    .select(GEM_SELECT_COLS)
-    .eq("status", opts.status ?? "active")
-    .order("verification_level", { ascending: false })
-    .order("updated_at", { ascending: false })
-    .limit(opts.limit ?? 40);
-  q = onlyVisibleGems(q, opts.viewerId); const notBlocked = notBlockedGemFilter(opts.blockedIds); if (notBlocked) q = q.or(notBlocked);
-  if (opts.city) q = q.ilike("city", opts.city);
-  if (opts.neighborhood) q = inNeighborhood(q, opts.neighborhood, opts.viewerId);
-  if (opts.category) q = q.eq("category", opts.category);
-  if (opts.layoverSafe) {
-    q = q.eq("layover_safe", true);
-    if (opts.minLayoverMinutes) {
-      q = q.lte("minimum_layover_minutes", opts.minLayoverMinutes);
+  const reader = opts.viewer ?? opts.viewerId, viewerId = gemReaderId(reader);
+  const limit = opts.limit ?? 40, offset = opts.offset ?? 0;
+  const { data, error } = await readVisibleGems(reader, (visible, _parts, page) => {
+    let q = db
+      .from("hidden_gems")
+      .select(GEM_SELECT_COLS)
+      .eq("status", opts.status ?? "active")
+      .order("verification_level", { ascending: false })
+      .order("updated_at", { ascending: false }).order("id") // pages of equal rows must not overlap
+      .limit(page.to - page.from + 1);
+    q = visible(q); const notBlocked = notBlockedGemFilter(opts.blockedIds); if (notBlocked) q = q.or(notBlocked);
+    if (opts.city) q = q.ilike("city", opts.city);
+    if (opts.neighborhood) q = inNeighborhood(q, opts.neighborhood, viewerId);
+    if (opts.category) q = q.eq("category", opts.category);
+    if (opts.layoverSafe) {
+      q = q.eq("layover_safe", true);
+      if (opts.minLayoverMinutes) {
+        q = q.lte("minimum_layover_minutes", opts.minLayoverMinutes);
+      }
     }
-  }
-  if (opts.verificationLevel) q = q.eq("verification_level", opts.verificationLevel);
-  if (opts.offset) q = q.range(opts.offset, opts.offset + (opts.limit ?? 40) - 1);
-
-  const { data, error } = await q;
+    if (opts.verificationLevel) q = q.eq("verification_level", opts.verificationLevel);
+    if (page.from) q = q.range(page.from, page.to);
+    return q;
+  }, { order: bestVerifiedFirst, offset, limit });
   if (error) throw error;
-  return (data ?? []).filter((gem: any) => gemVisibleTo(gem, opts.viewerId) && !(gem.submitted_by && opts.blockedIds?.has(gem.submitted_by)));
+  return (data ?? []).filter((gem: any) => gemVisibleTo(gem, reader) && !(gem.submitted_by && opts.blockedIds?.has(gem.submitted_by)));
 }
+
+/** The order of the query above. The ladder is the database's own (hidden_gem_verification_level, migration 0043). */
+const VERIFICATION_LADDER = ["unverified", "community", "guide", "gps_verified", "admin"];
+const bestVerifiedFirst = (a: any, b: any): number =>
+  VERIFICATION_LADDER.indexOf(b.verification_level) - VERIFICATION_LADDER.indexOf(a.verification_level) || newestFirst("updated_at")(a, b);
 
 /** Shared patch builder. */
 /**
@@ -312,16 +323,16 @@ export async function updateGem(
   userId: string,
   patch: GemPatch,
 ) {
-  const levelNow = patch.sensitivityLevel === undefined ? null : await checkOwnersLevel(db, gemId, userId, patch.sensitivityLevel);
+  const checked = patch.sensitivityLevel === undefined ? null : await checkOwnersLevel(db, gemId, userId, patch.sensitivityLevel);
   let write = db
     .from("hidden_gems")
     .update(buildPatch(patch))
     .eq("id", gemId)
     .eq("submitted_by", userId);
-  if (levelNow !== null) write = write.eq("sensitivity_level", levelNow as never);
+  if (checked) write = write.eq("sensitivity_level", checked.sensitivity_level as never); if (checked?.updated_at !== undefined) write = checked.updated_at === null ? write.is("updated_at", null) : write.eq("updated_at", checked.updated_at);
   const { data, error } = await write.select(GEM_SELECT_COLS).single();
 
-  if (error) throw refusedByLevelGuard(error) ?? (levelNow !== null && error.code === "PGRST116" ? gemLevelChanged() : error);
+  if (error) throw refusedByLevelGuard(error) ?? (checked && error.code === "PGRST116" ? gemLevelChanged() : error);
   return storeApproximatePoint(db, data as any); // e.g. a public gem that has just become approximate
 }
 
@@ -498,24 +509,24 @@ export async function hasSavedGem(
 
 /**
  * List gems saved by a user. A saved id grants no read access: the detail door's
- * rule applies, so a gem that is not public, or that moderation has taken out, is
+ * rule applies, so a gem they may not see now, or that moderation has taken out, is
  * left out unless it is their own. In the query too, or those would use up the limit.
+ * A plain id gets no "My circle" gem of anybody else; a GemViewer those of its circles.
  */
 export async function listSavedGems(
   db: SupabaseClient,
-  userId: string,
+  viewer: string | GemViewer,
   limit = 40,
 ): Promise<any[]> {
-  const { data, error } = await db
+  const { data, error } = await readVisibleGems(viewer, (visible) => visible(db
     .from("hidden_gem_saves")
     .select(`gem_id, saved_at, hidden_gems!inner(${GEM_SELECT_COLS})`)
-    .eq("user_id", userId)
-    .or(openGemFilter(userId), { referencedTable: "hidden_gems" })
+    .eq("user_id", gemReaderId(viewer)!))
     .order("saved_at", { ascending: false })
-    .limit(limit);
+    .limit(limit), { openOnly: true, referencedTable: "hidden_gems", order: newestFirst("saved_at"), limit });
 
   if (error) throw error;
-  return (data ?? []).filter((r: any) => mayOpenGem(r.hidden_gems, userId)).map((r: any) => ({
+  return (data ?? []).filter((r: any) => mayOpenGem(r.hidden_gems, viewer)).map((r: any) => ({
     savedAt: r.saved_at,
     ...(r.hidden_gems ?? {}),
   }));

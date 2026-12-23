@@ -1066,7 +1066,8 @@ export interface TripPlanItem {
   title: string;
   category: TripPlanCategory;
   status: TripPlanItemStatus;
-  sourceType: TripPlanSourceType;
+  /** The two hidden_gem sources are written by the server alone (POST /hidden-gems/:id/plan). */
+  sourceType: TripPlanSourceType | 'hidden_gem' | 'hidden_gem_by_submitter';
   sourceId: string | null;
   dayDate: ISODate | null;
   startsAt: ISODate | null;

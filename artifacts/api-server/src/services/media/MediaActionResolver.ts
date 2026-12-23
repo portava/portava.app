@@ -267,7 +267,7 @@ export async function resolveMediaEntities(
     try {
       const { data } = await (sc as any)
         .from("hidden_gems")
-        .select("id, name, status, sensitivity_level, visibility, submitted_by")
+        .select("id, name, status, sensitivity_level, visibility, moderation_status, submitted_by")
         .eq("canonical_place_id", rawPlaceId).or(gemIdentityFilter(viewer.viewerId))
         .maybeSingle();
       const g = data as any;

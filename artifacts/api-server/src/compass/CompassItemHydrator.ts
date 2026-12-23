@@ -355,7 +355,7 @@ async function fetchHiddenGems(
       // because the in-memory re-check below is the gate and it cannot judge a
       // column it was not given. submitted_by is already here for authorId and
       // doubles as the predicate's owner bypass.
-      .select("id, name, description, city, country, submitted_by, category, created_at, status, sensitivity_level, visibility").or(gemVisibleFilter(profile.userId))
+      .select("id, name, description, city, country, submitted_by, category, created_at, status, sensitivity_level, visibility, moderation_status").or(gemVisibleFilter(profile.userId))
       .ilike("city", profile.currentCity)
       // `hidden_gem_status` is an ENUM: pending | active | hidden | merged.
       // "approved" is NOT a label, and Postgres rejects an unknown enum literal
@@ -482,7 +482,7 @@ export async function currentCompassSources(
     posts: () => db.from("posts").select(POST_COLUMNS + ",has_video"),
     events: () => db.from("events").select("id,host_id,state,visibility,starts_at,ends_at,title,description,city,show_exact_location,location_lat,location_lng,location_name,cover_url"),
     discovery_places: () => db.from("discovery_places").select("id,submitted_by,status,name,city,category,lat,lng,neighborhood,blurb,header_image_url,image_url"),
-    hidden_gems: () => db.from("hidden_gems").select("id,submitted_by,status,sensitivity_level,visibility,name,city"),
+    hidden_gems: () => db.from("hidden_gems").select("id,submitted_by,status,sensitivity_level,visibility,moderation_status,name,city"),
     rent_buddy_profiles: () => db.from("rent_buddy_profiles").select("user_id,status,verified,city"),
     buddy_profiles: () => db.from("buddy_profiles").select("user_id,status,verified,display_name,tagline,city,average_rating"),
     notifications: () => db.from("notifications").select("id,user_id,read_at,body,event_type"),

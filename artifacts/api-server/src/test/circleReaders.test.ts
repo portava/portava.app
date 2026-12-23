@@ -1188,6 +1188,7 @@ describe("the list of the readers", () => {
     "routes/stories.ts": [2, 0, "stories for the circle, after the block with their owner", "checkStoryAccess", "GET /stories/feed"],
     "routes/tags.ts": [1, 0, "the viewer's own circle, without who is across a block", "GET /tags/suggestions"],
     "services/groupChatSync.ts": [1, 0, "writes the seats of the chat; leaves out who is across a block itself (circleConsent.ts)", "syncCircleChatMembers"],
+    "services/hiddenGems/gemViewer.ts": [1, 1, "the list is read whole first and then given to the gate", "memberships"],
     "services/interactionPermissions.ts": [1, 0, "between two people, after the block of the two", "resolveInteractionPermissions"],
     "services/memory/memoryAudienceRevocation.ts": [1, 0, "whose caches are cleared: one too many is no harm", "resolveRevocationTargets"],
     "services/memory/memoryReadPolicy.ts": [1, 1],

@@ -48,7 +48,9 @@ function matches(value: unknown, predicate: string): boolean {
   throw new Error(`Unsupported range fixture predicate: ${predicate}`);
 }
 
-export function isPlanRead(url: URL): boolean { return url.pathname.endsWith("/trip_plan_items"); }
+export function isPlanRead(url: URL): boolean { return url.pathname.endsWith("/trip_plan_items") && !isGemQuestion(url); }
+/** What the items of a trip were made from (services/hiddenGems/gemPlanItems.ts): a question of its own, beside the plan. */
+function isGemQuestion(url: URL): boolean { return url.searchParams.get("select") === "id,source_id,source_type,creator_id"; }
 export function isVersionRead(url: URL): boolean {
   return url.pathname.endsWith("/trips") && url.searchParams.get("select") === "id,version";
 }

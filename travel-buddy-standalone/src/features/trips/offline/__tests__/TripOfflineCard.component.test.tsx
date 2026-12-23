@@ -248,3 +248,33 @@ it('does not offer completion from the old copy after the server advances on rep
   expect(view.queryByTestId('trip-offline-complete-p1')).toBeNull();
   expect(view.getByTestId('trip-offline-stale')).toBeTruthy();
 });
+
+describe('a copy for which it could not be checked what was shared', () => {
+  const words = 'what was shared with you could not all be checked, so a plan may be missing or be shown only as "Private plan"';
+  const partial = (version: number) => signed({ sourceTripVersion: version, notCarried: { selectedRoute: 'x', plans: words } });
+  const refreshWith = async (at: StoredBundle | null, version: number) => {
+    const s = { ...seams({ stored: at }), fetchBundle: jest.fn(async () => ({ state: 'ok' as const, signed: partial(version) })) };
+    const view = await render(<TripOfflineCard tripId={TRIP_ID} now={() => NOW} {...s} />);
+    await fireEvent.press(await view.findByTestId('trip-offline-refresh'));
+    await waitFor(() => expect(view.getByTestId('trip-offline-note')).toBeTruthy());
+    return { s, view };
+  };
+  it('is kept when there is nothing better, and never called ready', async () => {
+    const older = { signed: partial(8), storedAt: '2026-09-13T10:00:01.000Z' }; // no more complete than the new one
+    for (const at of [null, stored(), stored({ expiresAt: '2026-09-13T11:00:00.000Z' }), older]) {
+      const { s, view } = await refreshWith(at, 8);
+      expect(s.store).toHaveBeenCalledTimes(1);
+      expect(view.getByTestId('trip-offline-headline').props.children).toBe('Offline copy is not complete');
+      expect(view.getByTestId('trip-offline-incomplete')).toBeTruthy();
+      expect(view.queryByText('Offline copy ready')).toBeNull();
+      await view.unmount();
+    }
+  });
+  it('does not take the place of a whole copy of the same version', async () => {
+    const { s, view } = await refreshWith(stored(), 7);
+    expect(s.store).not.toHaveBeenCalled();
+    expect(view.getByTestId('trip-offline-note').props.children).toBe(`Not refreshed: ${words}. The stored copy is unchanged.`);
+    expect(view.getByTestId('trip-offline-headline').props.children).toBe('Offline copy ready');
+    expect(view.queryByTestId('trip-offline-incomplete')).toBeNull();
+  });
+});

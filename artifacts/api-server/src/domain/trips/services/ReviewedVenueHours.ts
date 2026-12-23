@@ -1,4 +1,4 @@
-import { matchesZonedInstant } from "../invariants/TripRecurrence.js";
+import { matchesZonedInstant } from "../invariants/TripRecurrence.js"; import { crewCopyOf } from "../../../services/hiddenGems/gemPlanItems.js";
 import { z } from "zod"; import { readTripPlaceCatalogIds } from "./TripPlaceCatalogIds.js";
 import { OPEN_AIR_PRIMITIVES, openMinutesAfterArrival, primitiveFor } from "./TripExperienceCompiler.js";
 
@@ -110,6 +110,9 @@ export async function checkProposedVenue(sc: any, tripId: string, proposalId: st
   const { data: idea, error: ideaError } = await sc.from("trip_saved_places").select("id, place_id, place_name, place_type")
     .eq("id", candidateId).eq("trip_id", tripId).maybeSingle();
   if (ideaError) return unread;
+  const copy = await crewCopyOf(sc, idea?.place_id); // the kernel gives this plan item no source, so it could not close with its gem: computeReplan proposes none, and none is added here
+  if (copy === "unread") return unread;
+  if (copy === "closed" || copy.copyOf) return { ok: false, unread: false, detail: "The proposed place can no longer be added. Replan to choose again." };
   const title = String(idea?.place_name ?? p.title ?? "This venue");
   const catalog = await readTripPlaceCatalogIds(sc, [idea?.place_id]);
   if (catalog.unread.size) return unread;

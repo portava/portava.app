@@ -728,7 +728,7 @@ export class CompassBriefErrorBoundary extends Component<
   }
 }
 
-function briefItemRoute(item: CompassRecommendation): string {
+function briefItemRoute(item: CompassRecommendation, tripId?: string): string {
   if (item.type === 'event') {
     // event.id is a raw UUID from the hydrator
     return `/event/${item.id}`;
@@ -736,7 +736,8 @@ function briefItemRoute(item: CompassRecommendation): string {
   if (item.type === 'hidden_gem') {
     // data.id is the raw UUID; the prefixed item.id is "gem:<uuid>"
     const rawId = (item.data?.id as string | undefined) ?? item.id.replace(/^gem:/, '');
-    return `/gems/${rawId}`;
+    // With the trip: some gems show their exact place only on it.
+    return tripId ? `/gems/${rawId}?tripId=${encodeURIComponent(tripId)}` : `/gems/${rawId}`;
   }
   if (item.type === 'place') {
     return compassPlaceRoute(item);
@@ -791,7 +792,7 @@ function BriefItemCard({ item, tripId }: { item: CompassRecommendation; tripId?:
           onPress={() => {
             // Fire-and-forget "viewed" outcome — the recommendation was opened.
             reportCompassViewed(null, item.id);
-            router.push(briefItemRoute(item) as any);
+            router.push(briefItemRoute(item, tripId) as any);
           }}
         >
           <Text style={cb.itemBtnText}>View</Text>

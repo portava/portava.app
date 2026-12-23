@@ -59,9 +59,9 @@ import {
 } from "../../../domain/trips/projections/TripMapProjection.js";
 import { readCrewPresenceLayer } from "../../../domain/trips/projections/TripMapCrewPresence.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { liveEnvelope, type TripProjectionEnvelope } from "../../../domain/trips/contracts/TripProjectionEnvelope.js";
-import { buildTripOpportunityProjection } from "../../../domain/trips/projections/TripOpportunityProjection.js";
+import { buildTripOpportunityProjection } from "../../../domain/trips/projections/TripOpportunityProjection.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js";
 import { describeOperationalGate, tripOperationalProjectionsGate } from "../../../domain/trips/policies/tripOperationalProjections.js"; import { visiblePrivateAnchorLayer, withheldPlanItemStopIds, planItemAccessFor } from "../privateAnchorShares.js";
-import { planScopeAdmitsViewer } from "../../../domain/trips/policies/privateAnchorAccess.js"; import { cityCentres, stageLayerPoints, stageReading, type StageNotDrawn } from "./tripStageMapLayer.js";
+import { gemItemClosedTo, planScopeAdmitsViewer } from "../../../domain/trips/policies/privateAnchorAccess.js"; import { cityCentres, stageLayerPoints, stageReading, type StageNotDrawn } from "./tripStageMapLayer.js"; import { mayCopyGem } from "../../../services/hiddenGems/gemPlanItems.js";
 
 const router = Router();
 const log = logger.child({ mod: "tripMapProjection" });
@@ -190,7 +190,7 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
   {
     const { data, error } = await sc
       .from("trip_plan_items")
-      .select("id, title, category, status, lat, lng, location_is_private, location_name, creator_id, privacy_scope")
+      .select("id, title, category, status, lat, lng, location_is_private, location_name, creator_id, privacy_scope, source_type, source_id")
       .eq("trip_id", tripId)
       .is("removed_at", null);
     if (error) {
@@ -198,14 +198,14 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
       const why = "trip_plan_items could not be read";
       activePlans = unread(why); privateAnchors = unread(why); meetupPoints = unread(why);
     } else {
-      const rows = (data ?? []) as any[]; const scopeAccess = rows.some((r) => r.privacy_scope === "selected_participants" && r.creator_id !== user.id) ? await planItemAccessFor(sc, tripId, user.id) : user.id; // §96 (OD-1012-PRIV-5): the people its author selected
+      const rows = (data ?? []) as any[]; const scopeAccess = rows.some((r) => (r.privacy_scope === "selected_participants" && r.creator_id !== user.id) || mayCopyGem(r)) ? await planItemAccessFor(sc, tripId, user.id) : user.id; // §96 (OD-1012-PRIV-5): the people its author selected
       const active: MapPoint[] = [];
       const anchors: MapPoint[] = [];
       const meetups: MapPoint[] = [];
       for (const r of rows) {
         // census-trips §90 (TR116): a plan whose §6.3 scope excludes this viewer
         // (private / selected_participants / unread) is not drawn on ANY layer for them.
-        if (!planScopeAdmitsViewer(scopeAccess, r)) continue;
+        if (!planScopeAdmitsViewer(scopeAccess, r)) continue; if (typeof scopeAccess !== "string" && gemItemClosedTo(scopeAccess, r)) continue; // nor the copy of a "My circle" gem they may not see
         const c = coordsOf(r.lat, r.lng);
         if (!c) continue;              // no coordinates, not a map object
         const base = { id: r.id, lat: c.lat, lng: c.lng, label: r.title ?? r.location_name ?? null };
@@ -228,7 +228,7 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
           active.push({ ...base, kind: "plan", meta: { category: r.category, status: r.status, inProgress: String(r.status ?? "") === "in_progress" } });
         }
       }
-      activePlans = ok(active); privateAnchors = await visiblePrivateAnchorLayer(sc, tripId, user.id, anchors); meetupPoints = ok(meetups); // TR256: owner-only, or granted (owner decision 2026-10-04)
+      const gemsUnread = typeof scopeAccess !== "string" && scopeAccess.status === "unread" && scopeAccess.closedGemItems !== undefined ? "who may see this plan's hidden gems could not be read" : null; activePlans = gemsUnread ? unread(gemsUnread) : ok(active); privateAnchors = await visiblePrivateAnchorLayer(sc, tripId, user.id, anchors); meetupPoints = gemsUnread ? unread(gemsUnread) : ok(meetups); // TR256: owner-only, or granted (owner decision 2026-10-04)
     }
   }
   // 2794 / §10.4: an agreed meeting checkpoint is a meetup point in its own
@@ -287,9 +287,9 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
   // ── saved ideas (§14.1) ──────────────────────────────────────────────────
   const savedIdeas = await layer(
     "trip_saved_places",
-    sc.from("trip_saved_places")
-      .select("id, place_name, place_type, lat, lng")
-      .eq("trip_id", tripId),
+    readCrewPlaces(sc, user.id, sc.from("trip_saved_places")
+      .select("id, place_id, user_id, place_name, place_type, lat, lng")
+      .eq("trip_id", tripId)),
     (rows) => rows.flatMap((r) => {
       const c = coordsOf(r.lat, r.lng);
       return c ? [{ id: r.id, kind: "saved_idea", lat: c.lat, lng: c.lng,

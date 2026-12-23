@@ -5,7 +5,7 @@ import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { patchOsmSavedCount } from "./discovery.js"; import { saveDiscoveryPlace } from "../services/discovery/DiscoveryWishlistSave.js";
+import { patchOsmSavedCount } from "./discovery.js"; import { saveDiscoveryPlace } from "../services/discovery/DiscoveryWishlistSave.js"; import { openSavedCopies } from "../services/hiddenGems/gemPlanItems.js"; import { CIRCLE_UNREADABLE } from "../services/hiddenGems/gemViewer.js";
 
 const wishlistLogger = rootLogger.child({ route: "wishlist" });
 
@@ -297,8 +297,8 @@ router.get("/wishlist", async (req, res) => {
     sendError(res, "db_error", (error as { message: string }).message);
     return;
   }
-
-  const places = ((data ?? []) as Array<{ place_id: string; list_id: string; place_data: object; saved_at: string }>).filter(row => row.list_id !== PROVIDER_REF_LIST).map((row) => ({
+  const saved = await openSavedCopies(getServiceClient() ?? sc.client, sc.user.id, (data ?? []) as Array<{ place_id: string; list_id: string; place_data: object; saved_at: string }>); if (saved.unread) { sendError(res, "degraded_unavailable", CIRCLE_UNREADABLE); return; }
+  const places = saved.rows.filter(row => row.list_id !== PROVIDER_REF_LIST).map((row) => ({
     ...(row.place_data as object),
     id: row.place_id,
     listId: row.list_id ?? 'global',

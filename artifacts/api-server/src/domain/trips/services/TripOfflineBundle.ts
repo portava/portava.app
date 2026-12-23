@@ -102,7 +102,7 @@ export interface TripOfflineBundle {
     };
   };
   /** What the bundle does not carry, named. */
-  notCarried: { selectedRoute: string; meetingPoints: string; mapTiles: string };
+  notCarried: { selectedRoute: string; meetingPoints: string; mapTiles: string; /** Only when it could not be read what of the plan was shared with this viewer: the copy is not complete. */ plans?: string };
 }
 
 export interface SignedTripOfflineBundle {
@@ -169,7 +169,7 @@ export interface BundleInputs {
   tripId: string;
   sourceTripVersion: number;
   commitments: readonly BundleCommitment[];
-  plans: readonly BundlePlan[];
+  plans: readonly BundlePlan[]; /** What was shared with the viewer could not all be read. */ plansUnread?: boolean;
   reservations: ReadonlyArray<{ id: string; title: string; locationName: string | null; startsAt: string | null }>;
   /** 2794: open meeting checkpoints, read under the operational gate; omitted when the gate is off. */
   meetingPoints?: readonly BundleMeetingPoint[];
@@ -241,7 +241,7 @@ export function buildOfflineBundle(input: BundleInputs, now: number, ttlMs: numb
       meetingPoints: (input.meetingPoints ?? []).length > 0
         ? "carried: the open meeting checkpoints (2794); §14.3 candidates not yet agreed are computed on demand and are not"
         : "no open meeting checkpoint (2794); §14.3 computes candidates on demand and none is stored until the crew agrees one",
-      mapTiles: "a client permission the server does not hold",
+      mapTiles: "a client permission the server does not hold", ...(input.plansUnread ? { plans: "what was shared with you could not all be checked, so a plan may be missing or be shown only as \"Private plan\"" } : {}),
     },
   };
 }

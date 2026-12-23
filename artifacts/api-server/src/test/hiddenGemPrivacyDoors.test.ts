@@ -2,7 +2,8 @@
  * Who may see a hidden gem, and where, at every door that lists gems by place.
  *
  * CX2   A gem whose visibility is "Only me" (private) or "My circle"
- *       (circle_only) is shown to its submitter and to nobody else.
+ *       (circle_only) is shown to its submitter and to nobody else here: this
+ *       viewer is in no circle. For the submitter's circle: hiddenGemCircle.test.ts.
  * CX3   Whether a gem is inside the box or the radius, how far it is and where
  *       it sorts are decided from the point THIS viewer may see. The caller
  *       chooses the position and the radius, so an answer decided from the
@@ -21,21 +22,32 @@
 import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import express from "express";
 
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { scanDuplicateGems } from "../lib/inputAssistance/duplicateDetection.js";
+import adminMediaRouter from "../routes/adminMedia.js";
+import contentStampsRouter from "../routes/contentStamps.js";
 import hiddenGemsRouter from "../routes/hiddenGems.js";
 import mapProjectionRouter, { _clearProtectedZoneCache } from "../routes/mapProjection.js";
 import mapSearchRouter from "../routes/mapSearch.js";
 import mediaFeedRouter from "../routes/mediaFeed.js";
+import planRouter from "../routes/plan.js";
+import reviewsRouter from "../routes/reviews.js";
+import tripsRouter from "../routes/trips.js";
+import { loadRestrictiveGems } from "../lib/mediaLocationVisibility.js";
 import { discoverGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js";
+import { gemSubmissionId } from "../services/hiddenGems/gemSubmissionReplay.js";
 import { submitGem } from "../services/hiddenGems/HiddenGemService.js";
+import { recordAdminVerification } from "../services/hiddenGems/HiddenGemVerificationService.js";
 import { LEVELS_BY_STRICTNESS } from "../services/hiddenGems/gemAdminLevel.js";
+import { buildMyWorldProjection } from "../services/media/MediaProjectionService.js";
+import { buildMyWorldMemory } from "../services/media/MyWorldMemoryService.js";
 import { resolveShareProjections } from "../services/telegraph/shareables.js";
+import { vocabulary } from "./helpers/enumAwareSupabase.js";
 
 type Row = Record<string, any>;
 
@@ -89,6 +101,25 @@ function matches(row: Row, condition: string): boolean {
   return answer !== !!negated;
 }
 
+/** The database's own values for what a writer leaves out. */
+const DEFAULTS: Record<string, Row> = { trip_plan_items: { location_is_private: true, privacy_scope: "crew", removed_at: null } };
+/** A uuid column finds its row whichever way the id is written. These keep it as text. */
+const TEXT_IDS = new Set(["source_id", "entity_id", "metadata->>target_id"]);
+const comparable = (column: string, value: any) => (/(^|_)id$/.test(column) && !TEXT_IDS.has(column) && typeof value === "string" ? value.toLowerCase() : value);
+/** trip_plan_items_source_uniq: one live item per trip, source and id. */
+const heldTwice = (table: string, stored: Row[], added: Row[]) => table === "trip_plan_items" && added.some((a) => stored.some((r) =>
+  r.removed_at == null && r.source_id != null && r.trip_id === a.trip_id && r.source_type === a.source_type && r.source_id === a.source_id));
+
+/** Postgres refuses a value that the column's enum does not have, in a filter as in a write. */
+function unknownLabel(table: string, values: Row): { code: string; message: string } | null {
+  for (const [column, value] of Object.entries(values)) {
+    const from = vocabulary().origin.get(`${table}.${column}`) ?? "";
+    if (!from.startsWith("enum ")) continue;
+    for (const v of [value].flat()) if (typeof v === "string" && !vocabulary().values.get(`${table}.${column}`)!.has(v)) return { code: "22P02", message: `invalid input value for ${from}: "${v}"` };
+  }
+  return null;
+}
+
 interface World { tables: Record<string, Row[]>; unreadable: Set<string>; /** Tables this database does not have. */ absent: Set<string>; readsOf: string[] }
 let nextId = 500_000;
 
@@ -98,12 +129,15 @@ function clientFor(world: World): any {
     let rows = [...(world.tables[table] ?? [])];
     let limit = Infinity;
     let write: (() => void) | null = null;
+    let refused: { code: string; message: string } | null = null;
     const orders: Array<{ column: string; up: boolean }> = [];
     const keep = (test: (r: Row) => boolean) => { rows = rows.filter(test); return q; };
     /** `embed.column` is the joined row's, `json->>key` a value inside a json column. */
     const at = (r: Row, c: string) => c.split(/->>|\./).reduce<any>((value, key) => value?.[key], r);
     const add = (added: Row | Row[]) => {
-      rows = [added].flat().map((r) => ({ id: id(++nextId), ...r }));
+      rows = [added].flat().map((r) => ({ id: id(++nextId), ...DEFAULTS[table], ...r }));
+      refused = unknownLabel(table, rows.reduce((all, r) => ({ ...all, ...r }), {}));
+      if (heldTwice(table, world.tables[table] ?? [], rows)) refused = { code: "23505", message: "duplicate key value violates unique constraint" };
       write = () => { world.tables[table] = [...(world.tables[table] ?? []), ...rows]; };
       return q;
     };
@@ -114,6 +148,7 @@ function clientFor(world: World): any {
     const answer = () => {
       if (world.absent.has(table)) return { data: null, error: { code: "PGRST205", message: `Could not find the table 'public.${table}' in the schema cache` }, count: null };
       if (world.unreadable.has(table)) return { data: null, error: { message: `${table} is unreadable` }, count: null };
+      if (refused) return { data: null, error: refused, count: null };
       write?.(); write = null;
       return { data: rows.sort(compare).slice(0, limit), error: null, count: rows.length };
     };
@@ -130,10 +165,11 @@ function clientFor(world: World): any {
         world.tables[table] = (world.tables[table] ?? []).filter((r) => r[o.onConflict] !== row[o.onConflict]);
         return add(row);
       },
-      update: (patch: Row) => { write = () => { for (const r of rows) Object.assign(r, patch); }; return q; },
-      eq: (c: string, v: any) => keep((r) => at(r, c) === v),
+      delete: () => { write = () => { const gone = new Set(rows); world.tables[table] = (world.tables[table] ?? []).filter((r) => !gone.has(r)); }; return q; },
+      update: (patch: Row) => { refused = unknownLabel(table, patch); write = () => { for (const r of rows) Object.assign(r, patch); }; return q; },
+      eq: (c: string, v: any) => { refused ??= unknownLabel(table, { [c]: v }); return keep((r) => at(r, c) === comparable(c, v)); },
       neq: (c: string, v: any) => keep((r) => r[c] !== v),
-      in: (c: string, vs: any[]) => keep((r) => vs.includes(r[c])),
+      in: (c: string, vs: any[]) => { refused ??= unknownLabel(table, { [c]: vs }); return keep((r) => vs.includes(r[c])); },
       not: (c: string, op: string, v: any) => (op === "is" ? keep((r) => r[c] != null) : keep((r) => !String(v).includes(`"${r[c]}"`))),
       is: (c: string, v: any) => keep((r) => (v === null ? r[c] == null : r[c] === v)),
       ilike: (c: string, v: string) => keep((r) => String(r[c] ?? "").toLowerCase() === v.replace(/%/g, "").toLowerCase()),
@@ -151,7 +187,14 @@ function clientFor(world: World): any {
   };
   return {
     from,
-    rpc: async () => ({ data: [], error: null }),
+    rpc: async (name: string, args: Row = {}) => {
+      if (name !== "trip_kernel_execute") return { data: [], error: null };
+      // Of the kernel's function (migration 2590) only what these doors need: ADD_PLAN stores the actor as the item's creator.
+      const { type, trip_id, actor_user_id, payload } = args.p_command;
+      assert.equal(type, "ADD_PLAN");
+      const { data, error } = await from("trip_plan_items").insert({ ...payload, trip_id, creator_id: actor_user_id }).single();
+      return error ? { data: null, error } : { data: { ok: true, version: 2, event_id: id(++nextId), result: data, contract_version: 2 }, error: null };
+    },
     auth: {
       getUser: async (token: string) =>
         TOKENS[token]
@@ -208,6 +251,11 @@ before(async () => {
   app.use(mapSearchRouter);
   app.use(mapProjectionRouter);
   app.use(mediaFeedRouter);
+  app.use(tripsRouter);
+  app.use(planRouter);
+  app.use(reviewsRouter);
+  app.use(contentStampsRouter);
+  app.use(adminMediaRouter);
   app.use(globalErrorHandler);
   await new Promise<void>((ready) => { server = app.listen(0, "127.0.0.1", () => ready()); });
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -407,6 +455,21 @@ describe("distance and order come from the point the viewer may see", () => {
     }
   });
 
+  for (const door of DOORS.filter((d) => d.byPlace)) {
+    it(`${door.name}: who saved a Save to Reveal gem is not told it is near its approximate point`, async () => {
+      const there = { ...APPROX, radiusKm: 2 }; // the true point is 4 km away
+      const save = { gem_id: id(100), user_id: VIEWER, saved_at: "2026-10-02T00:00:00Z" };
+      const gems = [gem({ sensitivity_level: "reveal_after_save" })];
+      useWorld(gems, { hidden_gem_saves: [save] });
+      assert.deepEqual(await shown(door, "viewer", there), []);
+      assert.equal((await shown(door, "viewer", { ...EXACT, radiusKm: 2 })).length, 1, "CONTROL: it is where it is");
+      useWorld(gems, { hidden_gem_saves: [{ ...save, user_id: ADMIN }] });
+      const others = await shown(door, "viewer", there);
+      assert.equal(others.length, 1, "CONTROL: who has not saved it finds it there");
+      holdsNoExactPoint(others, door.name);
+    });
+  }
+
   it("a protected gem has no distance and gets nothing for being near, but stays in a list that asks for no place", async () => {
     useWorld([gem({ id: id(203), sensitivity_level: "protected" })]);
     const asked = await discoverGems(clientFor(world), { viewerId: VIEWER, userLat: EXACT.lat, userLng: EXACT.lng });
@@ -565,7 +628,7 @@ describe("the linked place and the neighbourhood", () => {
 
 // ── CB102: "Trip Members Only" ────────────────────────────────────────────────
 
-describe("a gem for accepted trip members, and a trip somebody made themself", () => {
+describe("a gem for trip members only, and a trip somebody made themself", () => {
   const G = `/hidden-gems/${id(100)}`;
   const TRIP = id(800);
   const seat = (user_id: string, over: Row = {}) => ({ trip_id: TRIP, user_id, role: "member", status: "accepted", ...over });
@@ -598,23 +661,43 @@ describe("a gem for accepted trip members, and a trip somebody made themself", (
     assert.equal((await asked()).exact, false);
   });
 
-  it("inviting the submitter does not help until they accept; when they leave it is closed again", async () => {
+  it("the submitter being on the trip opens nothing, however they came to be there", async () => {
     const mine = seat(VIEWER, { role: "owner" });
-    show([mine, seat(OWNER, { role: "invited", status: "invited" })], [link()]);
-    assert.equal((await asked()).exact, false, "invited");
-    show([mine, seat(OWNER)], [link()]);
-    assert.equal((await asked()).exact, true, "accepted");
-    show([mine, seat(OWNER, { status: "left" })], [link()]);
-    assert.equal((await asked()).exact, false, "left");
+    for (const theirs of [{ role: "invited", status: "invited" }, {}, { role: "co_host" }, { status: "left" }]) {
+      show([mine, seat(OWNER, theirs)], [link()]);
+      assert.equal((await asked()).exact, false, JSON.stringify(theirs));
+      show([mine, seat(OWNER, theirs)], [link({ location_is_private: false })]);
+      assert.equal((await asked()).exact, false, `a plan the whole crew sees, ${JSON.stringify(theirs)}`);
+    }
   });
 
-  it("a gem the submitter attached themself is shown to the crew that may see the plan", async () => {
-    show([seat(VIEWER), seat(OWNER)], [link({ creator_id: OWNER, location_is_private: false })]);
+  it("a trip owner who adds the submitter without asking them gets no exact point", async () => {
+    show([seat(VIEWER, { role: "owner" })], []);
+    assert.equal((await call("viewer", `${G}/plan`, { method: "POST", body: { tripId: TRIP } })).status, 201);
+    Object.assign(world.tables.trip_plan_items![0]!, { location_is_private: true, privacy_scope: "crew" });
+    const added = await call("viewer", `/trips/${TRIP}/members`, { method: "POST", body: { userId: OWNER, role: "member" } });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    const theirs = world.tables.trip_members!.find((r) => r.user_id === OWNER);
+    assert.deepEqual([theirs?.role, theirs?.status ?? "accepted"], ["member", "accepted"], "vacuity guard: they hold a seat they never took");
+    assert.equal((await asked()).exact, false);
+  });
+
+  it("a gem the submitter attached themself is shown to the crew that may see the plan, also after they left", async () => {
+    const attached = link({ creator_id: OWNER, location_is_private: false });
+    show([seat(VIEWER), seat(OWNER)], [attached]);
     assert.equal((await asked()).exact, true);
+    show([seat(VIEWER), seat(OWNER, { status: "left" })], [attached]);
+    assert.equal((await asked()).exact, true, "left");
+    show([seat(VIEWER), seat(OWNER)], [{ ...attached, location_is_private: true }]);
+    assert.equal((await asked()).exact, true, "the value both gem writers store");
+    for (const privacy_scope of ["private", "selected_participants"]) {
+      show([seat(VIEWER), seat(OWNER)], [{ ...attached, privacy_scope }]);
+      assert.equal((await asked()).exact, false, `a scope its author chose: ${privacy_scope}`);
+    }
   });
 
   it("a plan item that was taken out opens nothing, and its gem is not in the trip's list", async () => {
-    show([seat(VIEWER), seat(OWNER)], [link({ removed_at: "2026-10-05T00:00:00Z" })]);
+    show([seat(VIEWER), seat(OWNER)], [link({ creator_id: OWNER, location_is_private: false, removed_at: "2026-10-05T00:00:00Z" })]);
     assert.equal((await asked()).exact, false);
     assert.deepEqual((await call("viewer", `/hidden-gems?tripId=${TRIP}`)).body.gems, []);
   });
@@ -630,7 +713,7 @@ describe("a gem for accepted trip members, and a trip somebody made themself", (
   });
 
   it("a trip whose people cannot be read opens nothing", async () => {
-    show([seat(VIEWER), seat(OWNER)], [link()]);
+    show([seat(VIEWER), seat(OWNER)], [link({ creator_id: OWNER, location_is_private: false })]);
     world.unreadable.add("trip_members");
     holdsNoExactPoint([(await call("viewer", `${G}?tripId=${TRIP}`)).body], "the detail");
   });
@@ -709,10 +792,19 @@ describe("a gem's card in a Telegraph chat", () => {
     it(`is unavailable to somebody ${name}, whatever became of the gem`, async () => {
       for (const over of [{}, { status: "hidden" }, { merged_into: id(101) }]) {
         useWorld([gem(over)], { blocks: [{ id: id(9001), blocker_id: pair[0], blocked_id: pair[1] }] });
-        await refused("unauthorized");
+        await refused("not_found");
       }
     });
   }
+  it("says the same whatever keeps it closed as for an id nobody knows", async () => {
+    const said = async (gems: Row[], blocks: Row[] = []) => { useWorld(gems, { blocks }); return JSON.stringify(await card()); };
+    const none = await said([]);
+    assert.match(none, /"not_found"/);
+    for (const over of [{ status: "hidden" }, { status: "pending" }, { merged_into: id(101) }, { visibility: "private" }, { visibility: "circle_only" }, { visibility: "private", moderation_status: "withdrawn" }, { sensitivity_level: "protected" }, { sensitivity_level: "reveal_after_save" }])
+      assert.equal(await said([gem(over)]), none, JSON.stringify(over));
+    assert.equal(await said([gem()], [{ id: id(9001), blocker_id: OWNER, blocked_id: VIEWER }]), none, "blocked");
+    assert.notEqual(await said([gem()]), none, "CONTROL: a gem for everybody has its card");
+  });
   it("is not known when the block list cannot be read", async () => {
     useWorld([gem()]);
     world.unreadable.add("blocks");
@@ -953,4 +1045,631 @@ describe("a gem sent with its exact point only, as the app does", () => {
       }
     });
   }
+});
+
+// ── The id in another spelling ─────────────────────────────────────────
+
+describe("a gem's id written in capitals, or without its hyphens", () => {
+  const LETTERS = "abcdef01-0000-4000-a000-0000000000ab";
+  const SPELLINGS = [LETTERS.toUpperCase(), LETTERS.replace(/-/g, "").toUpperCase()];
+  const start = () => useWorld([gem({ id: LETTERS }), gem({ id: id(101) })]);
+  const admin = (path: string, body: Row) => call("admin", `/admin/hidden-gems/${path}`, { method: "POST", body });
+  const level = () => world.tables.hidden_gems![0]!.sensitivity_level;
+
+  for (const spelling of SPELLINGS) {
+    it(`${spelling}: does not lift the level an administrator set`, async () => {
+      start();
+      assert.equal((await admin(`${LETTERS}/sensitive`, { sensitivityLevel: "protected" })).status, 200);
+      const answer = await call("owner", `/hidden-gems/${spelling}`, { method: "PATCH", body: { sensitivityLevel: "public" } });
+      assert.deepEqual([answer.status, answer.body.error, level()], [403, "forbidden", "protected"]);
+    });
+
+    it(`${spelling}: a level set under it counts as well`, async () => {
+      start();
+      assert.equal((await admin(`${spelling}/sensitive`, { sensitivityLevel: "protected" })).status, 200);
+      assert.equal((await call("owner", `/hidden-gems/${LETTERS}`, { method: "PATCH", body: { sensitivityLevel: "public" } })).status, 403);
+      assert.equal(world.tables.moderation_actions!.at(-1)!.metadata.target_id, LETTERS);
+    });
+
+    it(`${spelling}: is not another gem to merge it into`, async () => {
+      start();
+      for (const [address, canonicalGemId] of [[LETTERS, spelling], [spelling, LETTERS]] as const) {
+        const answer = await admin(`${address}/merge`, { canonicalGemId });
+        assert.deepEqual([answer.status, answer.body.error], [400, "invalid_payload"], `${address} into ${canonicalGemId}`);
+      }
+      assert.equal(world.tables.hidden_gems![0]!.status, "active");
+    });
+
+    it(`${spelling}: is one vote with the gem's own id, and is taken back by either`, async () => {
+      start();
+      const vote = (address: string, v: string | null) => call("viewer", `/places/${address}/votes`, { method: "POST", body: { vote: v, entityType: "gem" } });
+      assert.equal((await vote(spelling, "worth_it")).body.worthItCount, 1);
+      assert.equal((await call("viewer", `/places/${LETTERS}/votes?entityType=gem`)).body.myVote, "worth_it");
+      await vote(spelling, null);
+      assert.deepEqual(world.tables.place_votes, []);
+    });
+  }
+});
+
+// ── The entry of somebody else, and "Trip Members Only" through the real writers ──
+
+describe("a gem for trip members only that its submitter puts into the plan", () => {
+  const G = `/hidden-gems/${id(100)}`;
+  const TRIP = id(800);
+  const THIRD = id(4);
+  const seat = (user_id: string, over: Row = {}) => ({ trip_id: TRIP, user_id, role: "member", status: "accepted", ...over });
+  const start = (kernel: boolean, gems = [gem({ sensitivity_level: "reveal_after_acceptance" })], over: Record<string, Row[]> = {}) => {
+    useWorld(gems, {
+      trips: [{ id: TRIP, owner_id: THIRD, status: "active", destination_city: "Da Nang", plan_edit_permission: "all_members" }],
+      trip_members: [seat(THIRD, { role: "owner" }), seat(OWNER), seat(VIEWER)], trip_plan_items: [], ...over,
+    });
+    if (kernel) world.tables.feature_flags!.push({ flag: "trip_kernel_enabled", enabled: true });
+  };
+  const add = (who: string, tripId = TRIP) => call(who, `${G}/plan`, { method: "POST", body: { tripId } });
+  const items = () => world.tables.trip_plan_items!;
+  const sees = async (who = "viewer") => {
+    const detail = (await call(who, `${G}?tripId=${TRIP}`)).body.gem;
+    const list = (await call(who, `/hidden-gems?tripId=${TRIP}`)).body.gems ?? [];
+    return { exact: detail?.lat === EXACT.lat, listed: list.length, listedExact: list[0]?.lat === EXACT.lat };
+  };
+  const OPEN = { exact: true, listed: 1, listedExact: true };
+
+  it("somebody else's private entry for the gem neither lists it for the trip nor shows its place; the submitter's own does", async () => {
+    const entry = (creator_id: string) => ({ id: id(810), trip_id: TRIP, source_type: "hidden_gem", source_id: id(100), creator_id, removed_at: null, location_is_private: true, privacy_scope: "crew" });
+    start(false, undefined, { trip_plan_items: [entry(THIRD)] });
+    assert.deepEqual(await sees(), { exact: false, listed: 0, listedExact: false });
+    start(false, undefined, { trip_plan_items: [entry(OWNER)] });
+    assert.deepEqual(await sees(), OPEN);
+  });
+
+  for (const kernel of [false, true]) {
+    describe(kernel ? "written by the trip kernel" : "written without the kernel", () => {
+      it("Add to plan: stored private, with its creator, and the trip sees the gem but not the item's place", async () => {
+        start(kernel);
+        assert.deepEqual(await sees(), { exact: false, listed: 0, listedExact: false });
+        assert.equal((await add("owner")).status, 201);
+        const { creator_id, location_is_private, privacy_scope, source_type } = items()[0]!;
+        assert.deepEqual({ creator_id, location_is_private, privacy_scope, source_type }, { creator_id: OWNER, location_is_private: true, privacy_scope: "crew", source_type: "hidden_gem" });
+        assert.deepEqual(await sees(), OPEN);
+        const plan = await call("viewer", `/trips/${TRIP}/plan`);
+        assert.equal(plan.status, 200, JSON.stringify(plan.body));
+        const [shownItem] = plan.body.items;
+        assert.deepEqual([shownItem.title, shownItem.sourceId, shownItem.locationName, shownItem.lat, shownItem.locationWithheld], ["Private plan", null, null, null, true], "the item stays its creator's");
+        assert.ok(!/Quiet cove|16\.06|Da Nang/.test(JSON.stringify(plan.body)) && !JSON.stringify(plan.body).includes(id(100)), JSON.stringify(plan.body));
+      });
+
+      it("attached when it is submitted: the same", async () => {
+        start(kernel, []);
+        const sent = await call("owner", "/hidden-gems", { method: "POST", body: { name: "Quiet cove", category: "nature", city: "Da Nang", latitude: EXACT.lat, longitude: EXACT.lng, sensitivityLevel: "reveal_after_acceptance", tripId: TRIP } });
+        assert.equal(sent.status, 201, JSON.stringify(sent.body));
+        assert.deepEqual([items().length, items()[0]!.creator_id, items()[0]!.location_is_private], [1, OWNER, true]);
+        const stored = world.tables.hidden_gems![0]!;
+        Object.assign(stored, { id: id(100), status: "active", visibility: "public" }); // approved
+        items()[0]!.source_id = id(100);
+        assert.deepEqual(await sees(), OPEN);
+      });
+
+      it("beside the entry of somebody else: the submitter's own is added once, opens the gem, and closes it when it goes", async () => {
+        start(kernel);
+        assert.equal((await add("viewer")).status, 201);
+        assert.equal((await sees()).exact, false, "somebody else's entry is no consent");
+        assert.equal((await add("owner")).status, 201);
+        assert.deepEqual(items().map((r) => [r.creator_id, r.source_type]), [[VIEWER, "hidden_gem"], [OWNER, "hidden_gem_by_submitter"]]);
+        assert.deepEqual(await sees(), OPEN);
+        const again = await add("owner");
+        assert.deepEqual([again.status, again.body.error, items().length], [409, "duplicate", 2]);
+        items()[1]!.removed_at = "2026-10-05T00:00:00Z";
+        assert.equal((await sees()).exact, false);
+        assert.equal((await add("owner")).status, 201, "and can be given again");
+        assert.equal((await sees()).exact, true);
+        items()[0]!.removed_at = "2026-10-05T00:00:00Z";
+        assert.equal((await sees()).exact, true, "it does not hang on the other entry");
+      });
+    });
+  }
+
+  it("a scope the submitter chose keeps the gem from those it leaves out", async () => {
+    start(false);
+    await add("owner");
+    for (const privacy_scope of ["private", "selected_participants"]) {
+      items()[0]!.privacy_scope = privacy_scope;
+      assert.deepEqual(await sees(), { exact: false, listed: 0, listedExact: false }, privacy_scope);
+    }
+  });
+
+  it("only accepted members get it", async () => {
+    for (const mine of [[], [seat(VIEWER, { status: "invited" })], [seat(VIEWER, { status: "left" })]]) {
+      start(false);
+      await add("owner");
+      world.tables.trip_members = [seat(THIRD, { role: "owner" }), seat(OWNER), ...mine];
+      assert.deepEqual(await sees(), { exact: false, listed: 0, listedExact: false }, JSON.stringify(mine));
+    }
+  });
+
+  it("a level made stricter later closes it, and other levels are not opened by an entry", async () => {
+    for (const sensitivity_level of ["approximate", "reveal_after_save", "protected"]) {
+      start(false);
+      await add("owner");
+      world.tables.hidden_gems![0]!.sensitivity_level = sensitivity_level;
+      assert.deepEqual(await sees(), { exact: false, listed: 0, listedExact: false }, sensitivity_level);
+    }
+  });
+
+  it("nobody else's entry opens it, whatever it says of itself, nor does an old one that names no creator", async () => {
+    for (const forged of [{ creator_id: VIEWER, source_type: "hidden_gem_by_submitter" }, { creator_id: VIEWER, added_by: OWNER }, { creator_id: null, added_by: OWNER }]) {
+      start(false);
+      world.tables.trip_plan_items = [{ id: id(810), trip_id: TRIP, source_type: "hidden_gem", source_id: id(100), removed_at: null, location_is_private: false, privacy_scope: "crew", ...forged }];
+      assert.equal((await sees()).exact, false, JSON.stringify(forged));
+    }
+    // The submitter repairs the old one by adding the gem again.
+    assert.equal((await add("owner")).status, 201);
+    assert.equal((await sees()).exact, true);
+  });
+
+  it("the plan's own door does not take the source as a claim", async () => {
+    start(false);
+    for (const sourceType of ["hidden_gem", "hidden_gem_by_submitter"]) {
+      const answer = await call("viewer", `/trips/${TRIP}/plan/items`, { method: "POST", body: { title: "A stop", category: "activity", sourceType, sourceId: id(100) } });
+      assert.equal(answer.status, 400, JSON.stringify(answer.body));
+    }
+    assert.deepEqual(items(), []);
+  });
+
+  it("a gem of any other level is still a duplicate for its submitter when they can see it, and gets no second entry", async () => {
+    start(false, [gem()]);
+    await add("owner");
+    const again = await add("owner");
+    assert.deepEqual([again.status, items().length], [409, 1]);
+  });
+});
+
+// ── Whose trip it is ────────────────────────────────────────────
+
+describe("what a trip's gem doors tell, and to whom", () => {
+  const TRIP = id(800);
+  const start = (mine: Row[], over: Row = {}) => useWorld([gem()], {
+    trips: [{ id: TRIP, owner_id: OWNER, status: "active", destination_city: "Da Nang", plan_edit_permission: "all_members", ...over }],
+    trip_members: [{ trip_id: TRIP, user_id: OWNER, role: "owner", status: "accepted" }, ...mine.map((m) => ({ trip_id: TRIP, user_id: VIEWER, role: "member", status: "accepted", ...m }))],
+    trip_plan_items: [{ id: id(810), trip_id: TRIP, source_type: "hidden_gem", source_id: id(100), creator_id: OWNER, removed_at: null, location_is_private: false, privacy_scope: "crew" }],
+  });
+  const city = (trip = TRIP) => call("viewer", `/hidden-gems/trip-city/${trip}`);
+  const list = (trip = TRIP) => call("viewer", `/hidden-gems?tripId=${trip}`);
+  const attach = () => call("viewer", "/hidden-gems", { method: "POST", body: { name: "New one", category: "nature", city: "Da Nang", tripId: TRIP } });
+
+  it("the city list is the same 404 for a trip one is not on and one that does not exist", async () => {
+    for (const mine of [[], [{ status: "invited" }], [{ status: "left" }]]) {
+      start(mine);
+      const [real, none] = [await city(), await city(id(899))];
+      assert.equal(real.status, 404, JSON.stringify(real.body));
+      assert.deepEqual([real.body.error, real.body.message], [none.body.error, none.body.message]);
+      assert.ok(!/Da Nang/.test(JSON.stringify(real.body)));
+    }
+    start([{}]);
+    assert.equal((await city()).status, 200, "CONTROL: a member");
+  });
+
+  for (const role of ["member", "co_host", "viewer", "owner"]) {
+    it(`an accepted ${role} reads the trip's list and its city's`, async () => {
+      start([{ role }]);
+      const answer = await list();
+      assert.deepEqual([answer.status, answer.body.gems?.length], [200, 1], JSON.stringify(answer.body));
+      assert.equal((await city()).status, 200);
+    });
+  }
+
+  it("the list stays closed to who is not on the trip", async () => {
+    for (const mine of [[], [{ status: "invited" }], [{ status: "left" }]]) {
+      start(mine);
+      assert.equal((await list()).status, 403, JSON.stringify(mine));
+      assert.equal((await attach()).status, 403, JSON.stringify(mine));
+    }
+  });
+
+  it("what cannot be read is said to be unreadable, and nothing is stored", async () => {
+    for (const table of ["trips", "trip_members"]) {
+      for (const ask of [list, city, attach]) {
+        start([{}]);
+        world.unreadable.add(table);
+        const answer = await ask();
+        assert.deepEqual([answer.status, answer.body.error], [503, "degraded_unavailable"], `${table} ${JSON.stringify(answer.body)}`);
+        assert.equal(world.tables.hidden_gems!.length, 1);
+      }
+    }
+  });
+
+  it("attaching a new gem needs the right to edit the plan as well", async () => {
+    start([{}], { plan_edit_permission: "owner_only" });
+    assert.equal((await attach()).status, 403);
+    assert.equal(world.tables.hidden_gems!.length, 1);
+    start([{}]);
+    assert.equal((await attach()).status, 201);
+    assert.equal(world.tables.trip_plan_items!.length, 2);
+  });
+});
+
+// ── Administrators ────────────────────────────────
+
+describe("an administrator and their own gem, or a colleague's decision", () => {
+  const G = `/hidden-gems/${id(100)}`;
+  const mark = (sensitivityLevel: string) => call("admin", `/admin${G}/sensitive`, { method: "POST", body: { sensitivityLevel } });
+  const level = () => world.tables.hidden_gems![0]!.sensitivity_level;
+  const decision = (over: Row = {}) => ({
+    id: id(900), target_user_id: OWNER, performed_by: ADMIN, action_type: "gem_sensitivity_set", created_at: "2026-10-02T00:00:00Z",
+    metadata: { target_type: "hidden_gem", target_id: id(100), sensitivity_level: "protected" }, ...over,
+  });
+
+  it("cannot lift a colleague's level on their own gem, may make it stricter, and leaves no administrator's decision of their own", async () => {
+    const mine = { submitted_by: ADMIN, sensitivity_level: "approximate" };
+    const theirs = decision({ target_user_id: ADMIN, performed_by: id(5), metadata: { target_type: "hidden_gem", target_id: id(100), sensitivity_level: "approximate" } });
+    useWorld([gem(mine)], { moderation_actions: [theirs] });
+    const refused = await mark("public");
+    assert.deepEqual([refused.status, refused.body.error, level()], [403, "forbidden", "approximate"]);
+    assert.equal((await mark("protected")).status, 200);
+    assert.equal(level(), "protected");
+    assert.equal((await mark("approximate")).status, 200, "back to the colleague's level, not past it");
+    assert.deepEqual(world.tables.moderation_actions, [theirs]);
+  });
+
+  it("chooses the level of their own gem like any submitter when no colleague decided", async () => {
+    for (const installed of [false, true]) { // a decision they once recorded on it themself, in the audit and in the draft's table
+      useWorld([gem({ submitted_by: ADMIN, sensitivity_level: "protected" })], { moderation_actions: [decision({ target_user_id: ADMIN })], hidden_gem_admin_levels: [{ gem_id: id(100), sensitivity_level: "protected", set_by: ADMIN, set_at: "2026-10-02T00:00:00Z" }] });
+      if (installed) world.absent.delete("hidden_gem_admin_levels");
+      assert.equal((await mark("public")).status, 200);
+      assert.equal(level(), "public");
+    }
+  });
+
+  it("reads the neighbourhood of an active protected gem of somebody else, and no coordinates; nobody else does", async () => {
+    useWorld([gem({ sensitivity_level: "protected", neighborhood: "Son Tra" })]);
+    const seen = (await call("admin", G)).body.gem;
+    assert.deepEqual([seen.neighborhood, seen.lat, seen.lng], ["Son Tra", null, null]);
+    assert.equal((await call("viewer", G)).body.gem.neighborhood, null);
+  });
+
+  it("an unreadable role shows nothing more, and the gem as everybody sees it", async () => {
+    useWorld([gem({ sensitivity_level: "protected", neighborhood: "Son Tra" })]);
+    const real = clientFor(world);
+    _setTestServiceClient({ ...real, from: (table: string) => {
+      const q = real.from(table);
+      const select = q.select;
+      if (table === "profiles") q.select = (columns: string) => (/\brole\b/.test(columns) ? { eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "unreadable" } }) }) } : select(columns));
+      return q;
+    } });
+    const answer = await call("admin", G);
+    assert.deepEqual([answer.status, answer.body.gem?.neighborhood], [200, null], JSON.stringify(answer.body));
+  });
+
+  it("the confirmation of the level the submitter had chosen is not overwritten by an edit on its way", async () => {
+    useWorld([gem({ sensitivity_level: "protected" })]);
+    // The administrator confirms "protected" between the submitter's check and write: only updated_at says so.
+    const real = clientFor(world);
+    _setTestServiceClient({ ...real, from: (table: string) => {
+      const q = real.from(table);
+      const update = q.update;
+      if (table === "hidden_gems") q.update = (patch: Row) => { world.tables.hidden_gems![0]!.updated_at = "2026-10-02T00:00:00Z"; return update(patch); };
+      return q;
+    } });
+    const answer = await call("owner", G, { method: "PATCH", body: { sensitivityLevel: "public" } });
+    assert.deepEqual([answer.status, answer.body.error, level()], [409, "conflict", "protected"]);
+    useWorld([gem({ sensitivity_level: "protected" })]);
+    await mark("protected");
+    assert.notEqual(world.tables.hidden_gems![0]!.updated_at, gem().updated_at, "vacuity guard: a confirmation does move it");
+  });
+
+  it("the newer of the draft's row and the audit record counts, whichever that is", async () => {
+    const row = (sensitivity_level: string, set_at: string) => ({ gem_id: id(100), sensitivity_level, set_by: ADMIN, set_at });
+    const audit = (sensitivity_level: string, created_at: string) => decision({ created_at, metadata: { target_type: "hidden_gem", target_id: id(100), sensitivity_level } });
+    const [older, newer] = ["2026-10-02T00:00:00Z", "2026-10-03T00:00:00+00:00"];
+    for (const [stored, recorded, wanted, status] of [
+      [row("public", older), audit("protected", newer), "public", 403],
+      [row("protected", older), audit("public", newer), "public", 200],
+      [row("protected", newer), audit("public", older), "public", 403],
+      [row("public", newer), audit("protected", older), "public", 200],
+      [row("public", older), audit("protected", older), "public", 403],
+      [row("protected", older), audit("public", older), "public", 403],
+      [row("public", "no time"), audit("protected", newer), "public", 403],
+    ] as const) {
+      useWorld([gem({ sensitivity_level: "protected" })], { hidden_gem_admin_levels: [stored], moderation_actions: [recorded] });
+      world.absent.delete("hidden_gem_admin_levels");
+      const answer = await call("owner", G, { method: "PATCH", body: { sensitivityLevel: wanted } });
+      assert.equal(answer.status, status, JSON.stringify([stored, recorded, answer.body]));
+    }
+  });
+
+  it("the draft locks the audit before it copies from it, and tells the API about the new table", () => {
+    const sql = (name: string) => readFileSync(new URL(`./db/fixtures/${name}.sql`, import.meta.url), "utf8").replace(/--.*$/gm, "");
+    const draft = sql("hiddenGemAdminLevelProposal");
+    const lock = draft.search(/LOCK TABLE public\.moderation_actions IN SHARE ROW EXCLUSIVE MODE;/);
+    const copy = draft.search(/INSERT INTO public\.hidden_gem_admin_levels/);
+    assert.ok(lock > 0 && copy > lock, `${lock} ${copy}`);
+    for (const text of [draft, sql("hiddenGemAdminLevelRollbackProposal")]) assert.match(text, /NOTIFY pgrst, 'reload schema';\s*COMMIT;\s*$/);
+  });
+});
+
+// ── Reviews, votes and stamps on a gem ─────────────────────────────────
+
+describe("reviews, helpful votes and stamps on a gem follow the gem's own door", () => {
+  const P = `/places/${id(100)}`;
+  const DOING: Array<[string, () => Promise<{ status: number; body: any }>, string]> = [
+    ["a review", () => call("viewer", "/reviews", { method: "POST", body: { entityType: "place", entityId: id(100), rating: 5 } }), "reviews"],
+    ["a vote", () => call("viewer", `${P}/votes`, { method: "POST", body: { vote: "worth_it", entityType: "gem" } }), "place_votes"],
+    ["a gem stamp", () => call("viewer", "/stamps", { method: "POST", body: { entityType: "gem", entityId: id(100) } }), "content_stamps"],
+    ["a media stamp", () => call("viewer", "/stamps", { method: "POST", body: { entityType: "media", entityId: id(100) } }), "content_stamps"],
+  ];
+  const READING = ["reviews", "votes?entityType=gem"];
+  const withdraw = () => call("viewer", `${P}/votes`, { method: "POST", body: { vote: null, entityType: "gem" } });
+  const block = (a: string, b: string) => ({ blocks: [{ id: id(9001), blocker_id: a, blocked_id: b }] });
+  const CLOSED: Array<[string, Row, Record<string, Row[]>]> = [
+    ["whose submitter blocked the caller", {}, block(OWNER, VIEWER)],
+    ["whose submitter the caller blocked", {}, block(VIEWER, OWNER)],
+    ["taken out by moderation", { status: "hidden" }, {}],
+    ["still under review", { status: "pending" }, {}],
+    ["merged", { status: "merged" }, {}],
+    ["for its submitter only", { visibility: "private" }, {}],
+    ["for a circle", { visibility: "circle_only" }, {}],
+  ];
+
+  for (const [name, over, tables] of CLOSED) {
+    it(`a gem ${name}: nothing is written or shown, and a vote can still be withdrawn`, async () => {
+      for (const [what, act, table] of DOING) {
+        useWorld([gem(over)], tables);
+        const answer = await act();
+        assert.equal(answer.status, 404, `${what}: ${JSON.stringify(answer.body)}`);
+        assert.deepEqual(world.tables[table] ?? [], [], what);
+      }
+      const vote = { user_id: VIEWER, entity_type: "gem", entity_id: id(100), vote: "worth_it" };
+      useWorld([gem(over)], { ...tables, place_votes: [vote, { ...vote, user_id: OWNER }] });
+      for (const path of READING) { // the same as for an id nobody knows: a refusal would confirm the gem
+        const [read, unknown] = [await call("viewer", `${P}/${path}`), await call("viewer", `/places/${id(999)}/${path}`)];
+        assert.deepEqual([read.status, read.body], [200, unknown.body], path);
+        assert.deepEqual([read.body.total ?? 0, read.body.worthItCount ?? 0], [0, 0], path);
+      }
+      const gone = await withdraw();
+      assert.deepEqual([gone.status, gone.body], [200, { worthItCount: 0, skipItCount: 0, myVote: null }]);
+      assert.deepEqual(world.tables.place_votes!.map((r) => r.user_id), [OWNER]);
+    });
+  }
+
+  it("an unreadable gem or block list is an outage, and nothing is written; withdrawing still works", async () => {
+    for (const table of ["blocks", "hidden_gems"]) {
+      for (const [what, act, written] of DOING) {
+        useWorld([gem()]);
+        world.unreadable.add(table);
+        const answer = await act();
+        assert.equal(answer.status, 503, `${table}, ${what}: ${JSON.stringify(answer.body)}`);
+        assert.deepEqual(world.tables[written] ?? [], [], what);
+      }
+      useWorld([gem()], { place_votes: [{ user_id: VIEWER, entity_type: "gem", entity_id: id(100), vote: "worth_it" }] });
+      world.unreadable.add(table);
+      for (const path of READING) assert.equal((await call("viewer", `${P}/${path}`)).status, 503, `${table} ${path}`);
+      assert.equal((await withdraw()).status, 200);
+      assert.deepEqual(world.tables.place_votes, []);
+    }
+  });
+
+  it("CONTROL: an open gem takes all of them, and its submitter's own while it is under review", async () => {
+    for (const [what, act, table] of DOING) {
+      for (const over of [{}, { submitted_by: VIEWER, status: "pending", visibility: "private" }]) {
+        useWorld([gem(over)]);
+        const answer = await act();
+        assert.ok(answer.status === 200 || answer.status === 201, `${what} ${JSON.stringify(over)}: ${answer.status} ${JSON.stringify(answer.body)}`);
+        assert.equal(world.tables[table]!.length, 1, what);
+      }
+    }
+  });
+});
+
+// ── "Remove gem" ───────────────────────────────────────────────────────
+
+describe("a gem its submitter removes", () => {
+  const G = `/hidden-gems/${id(100)}`;
+  const TRIP = id(800);
+  const NOW = "2026-10-02T00:00:00Z";
+  const EVERYBODY = ["viewer", "owner", "admin"];
+  const saves = [VIEWER, OWNER, ADMIN].map((user_id) => ({ gem_id: id(100), user_id, saved_at: NOW }));
+  const FLAGS = ["hidden_gems_enabled", "hidden_gem_verification_enabled", "map_search_enabled", "map_projection_enabled", "MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED", "MEDIA_HIDDEN_GEMS_NEARBY_ENABLED"];
+  const start = (over: Row = {}) => useWorld([gem({ canonical_place_id: id(300), ...over })], {
+    feature_flags: FLAGS.map((flag) => ({ flag, enabled: true })),
+    places: [{ id: id(300), moderation_status: "visible", merged_into_place_id: null }],
+    hidden_gem_saves: saves.map((s) => ({ ...s })),
+    trips: [{ id: TRIP, owner_id: OWNER, status: "active", destination_city: "Da Nang", plan_edit_permission: "all_members" }],
+    trip_members: [VIEWER, OWNER, ADMIN].map((user_id) => ({ trip_id: TRIP, user_id, role: "member", status: "accepted" })),
+    trip_plan_items: [{ id: id(810), trip_id: TRIP, title: "Quiet cove", source_type: "hidden_gem", source_id: id(100), creator_id: OWNER, removed_at: null, location_is_private: false, privacy_scope: "crew" }],
+  });
+  const remove = (who: string, what = id(100)) => call(who, `/media/${what}`, { method: "DELETE" });
+  const row = () => world.tables.hidden_gems!.find((g) => g.id === id(100))!;
+  /** Every door that shows this gem to this person, by name. */
+  const doorsShowing = async (who: string): Promise<string[]> => {
+    const open: string[] = [];
+    for (const door of DOORS) if ((await shown(door, who, WIDE())).length) open.push(door.name);
+    for (const path of [`/hidden-gems/saved`, `/hidden-gems?tripId=${TRIP}`, `/hidden-gems/trip-city/${TRIP}`]) {
+      const answer = await call(who, path);
+      assert.equal(answer.status, 200, `${path}: ${JSON.stringify(answer.body)}`);
+      if (answer.body.gems.length) open.push(path);
+    }
+    if ((await call(who, G)).status !== 404) open.push("detail");
+    const feed = await call(who, "/media/gems-feed?areaMode=near_me", { headers: { "x-user-lat": String(EXACT.lat), "x-user-lng": String(EXACT.lng) } });
+    assert.equal(feed.status, 200, JSON.stringify(feed.body));
+    if (JSON.stringify(feed.body).includes(id(100))) open.push("feed");
+    return open;
+  };
+
+  beforeEach(() => start());
+
+  it("CONTROL: before that, every door shows it to everybody", async () => {
+    for (const who of EVERYBODY) assert.equal((await doorsShowing(who)).length, 9, `${who}: ${await doorsShowing(who)}`);
+  });
+
+  for (const over of [{}, { status: "pending" }, { status: "hidden" }, { visibility: "private" }, { visibility: "circle_only" }, { moderation_status: null }, { submitted_by: ADMIN }]) {
+    it(`${JSON.stringify(over)}: 200, and no door shows it to anybody, its submitter included; a second press is 200 too`, async () => {
+      start(over);
+      const who = "submitted_by" in over ? "admin" : "owner";
+      const first = await remove(who);
+      assert.deepEqual([first.status, first.body], [200, { ok: true, mediaId: id(100), deleted: true }]);
+      const stored = { ...row() };
+      // "My circle" stays: it is as closed as "private" there, and it keeps the copies in trip plans for the circle only.
+      assert.deepEqual([stored.visibility, stored.moderation_status, stored.status], ["visibility" in over && over.visibility === "circle_only" ? "circle_only" : "private", "withdrawn", "status" in over ? over.status : "active"]);
+      for (const person of ["viewer", who]) assert.deepEqual(await doorsShowing(person), [], person);
+      const second = await remove(who);
+      assert.deepEqual([second.status, second.body], [200, first.body]);
+      assert.deepEqual(row(), stored, "the second press writes nothing");
+    });
+  }
+
+  it("a stranger, an administrator included, is told what a missing id is told, and nothing changes", async () => {
+    const before = { ...row() };
+    const missing = await remove("viewer", id(999));
+    for (const who of ["viewer", "admin"]) {
+      const answer = await remove(who);
+      assert.deepEqual([answer.status, answer.body], [404, missing.body]);
+      assert.deepEqual(row(), before);
+    }
+    await remove("owner");
+    assert.equal((await remove("viewer")).status, 404, "nor that it was removed");
+  });
+
+  it("an unreadable gem is 503, and a removal the database refuses is told; the gem stays as it was", async () => {
+    const before = { ...row() };
+    world.unreadable.add("hidden_gems");
+    const unread = await remove("owner");
+    assert.deepEqual([unread.status, unread.body.error], [503, "degraded_unavailable"]);
+    world.unreadable.clear();
+    const real = clientFor(world);
+    _setTestServiceClient({ ...real, from: (table: string) => {
+      const q = real.from(table);
+      if (table === "hidden_gems") q.update = () => real.from(table).update({ status: "deleted" }); // what the route wrote before
+      return q;
+    } });
+    const refused = await remove("owner");
+    assert.deepEqual([refused.status, refused.body.error], [500, "db_error"], JSON.stringify(refused.body));
+    assert.deepEqual(row(), before);
+  });
+
+  it("nothing done to it afterwards brings it back", async () => {
+    const admin = (path: string, body: Row = {}) => () => call("admin", `/admin${path}`, { method: "POST", body });
+    const LATER: Array<[string, () => Promise<{ status: number; body: any }>, number]> = [
+      ["edited by its submitter", () => call("owner", G, { method: "PATCH", body: { name: "Back again" } }), 404],
+      ["approved", admin(`${G}/verify`, { result: "approved" }), 404],
+      ["taken out by moderation", admin(`${G}/verify`, { result: "hidden" }), 404],
+      ["given a level", admin(`${G}/sensitive`, { sensitivityLevel: "public" }), 404],
+      ["merged", admin(`${G}/merge`, { canonicalGemId: id(101) }), 404],
+      ["merged into", admin(`/hidden-gems/${id(101)}/merge`, { canonicalGemId: id(100) }), 404],
+      ["its report dismissed", admin(`${G}/resolve-report`, { outcome: "dismissed" }), 200],
+      ["its report upheld", admin(`${G}/resolve-report`, { outcome: "upheld" }), 200],
+      ["saved", () => call("owner", `${G}/save`, { method: "POST" }), 404],
+      ["put into a plan", () => call("owner", `${G}/plan`, { method: "POST", body: { tripId: TRIP } }), 404],
+      ["contributed to", () => call("owner", `${G}/contribute`, { method: "POST", body: { contributionType: "still_here" } }), 404],
+      ["stamped", () => call("owner", "/stamps", { method: "POST", body: { entityType: "gem", entityId: id(100) } }), 404],
+      ["reviewed", () => call("viewer", "/reviews", { method: "POST", body: { entityType: "place", entityId: id(100), rating: 5 } }), 404],
+    ];
+    for (const status of ["active", "pending"]) for (const [what, act, expected] of LATER) {
+      start({ status });
+      world.tables.hidden_gems!.push(gem({ id: id(101), name: "Another one", visibility: "public" }));
+      assert.equal((await remove("owner")).status, 200);
+      const removed = { ...row() };
+      const answer = await act();
+      assert.equal(answer.status, expected, `${what}: ${JSON.stringify(answer.body)}`);
+      if (expected === 404) { assert.deepEqual([row(), world.tables.hidden_gem_verifications ?? []], [removed, []], `${what}: nothing is written, in the audit either`); continue; }
+      assert.deepEqual([row().visibility, row().moderation_status], ["private", "withdrawn"], what);
+      world.tables.hidden_gems = world.tables.hidden_gems!.filter((g) => g.id === id(100));
+      for (const person of ["viewer", "owner"]) assert.deepEqual(await doorsShowing(person), [], `${what}, ${person}`);
+    }
+  });
+
+  it("those one removed take no place in one's own lists", async () => {
+    world.tables.hidden_gems!.unshift(...Array.from({ length: 3 }, (_, n) => gem({ id: id(400 + n), visibility: "private", moderation_status: "withdrawn", created_at: "2026-10-09T00:00:00Z", save_count: 9 })));
+    const answer = await call("owner", "/hidden-gems?city=Da%20Nang&limit=1");
+    assert.deepEqual(answer.body.gems?.map((g: Row) => g.id), [id(100)], JSON.stringify(answer.body));
+  });
+
+  it("an approval that passes the removal on its way does not reach the gem", async () => {
+    await remove("owner");
+    const removed = { ...row() };
+    assert.equal(await recordAdminVerification(clientFor(world), id(100), ADMIN, "approved"), false);
+    assert.deepEqual(row(), removed);
+  });
+
+  it("the submission sent again neither shows it nor makes a second one; a new submission makes a new gem", async () => {
+    const send = (key: string) => call("owner", "/hidden-gems", { method: "POST", headers: { "idempotency-key": key }, body: { name: "Quiet cove", category: "nature", city: "Da Nang", visibility: "public" } });
+    const key = id(777);
+    useWorld([]);
+    assert.equal((await send(key)).status, 201);
+    assert.equal((await send(key)).status, 200, "CONTROL: answered with the gem it made");
+    const made = gemSubmissionId(OWNER, key);
+    assert.equal((await remove("owner", made)).status, 200);
+    const again = await send(key);
+    assert.deepEqual([again.status, again.body.gem], [404, undefined], JSON.stringify(again.body));
+    assert.equal(world.tables.hidden_gems!.length, 1);
+    assert.equal((await send(id(778))).status, 201);
+    assert.equal(world.tables.hidden_gems!.length, 2);
+  });
+
+  it("a chat card, the duplicate check and the submitter's own memories leave it out", async () => {
+    const card = async (who: string) => (await resolveShareProjections(clientFor(world), who, id(850), [{ objectType: "HIDDEN_GEM", objectId: id(100) }]))[0] as any;
+    const same = () => scanDuplicateGems(clientFor(world), { name: "Quiet cove", city: "Da Nang", ...EXACT }, { viewerId: OWNER });
+    const memory = async () => JSON.stringify(await buildMyWorldMemory(clientFor(world), OWNER));
+    const counted = async () => (await buildMyWorldProjection(clientFor(world), { viewerId: OWNER } as any, Date.now())).buckets.find((b) => b.key === "gems")!.count;
+    assert.equal(await counted(), 1, "CONTROL");
+    assert.ok((await card(VIEWER)).projection && /Quiet cove/.test(await memory()) && /Quiet cove/.test(JSON.stringify(await same())), "CONTROL");
+    await remove("owner");
+    for (const who of [VIEWER, OWNER]) {
+      const answer = await card(who);
+      assert.deepEqual([answer.available, answer.projection, answer.reason], [false, null, "not_found"], JSON.stringify(answer));
+    }
+    assert.doesNotMatch(await memory(), /Quiet cove/);
+    assert.equal(await counted(), 0);
+    assert.doesNotMatch(JSON.stringify(await same()), /Quiet cove/);
+  });
+
+  it("the review queues leave it out, but a report about it can still be read and decided", async () => {
+    const queue = async (name: string) => {
+      const { body } = await call("admin", `/admin/${name}`);
+      const listed = body.queue ?? body.gems ?? body.items;
+      assert.ok(listed, `${name}: ${JSON.stringify(body)}`);
+      return listed.map((g: Row) => g.id);
+    };
+    for (const [name, over, after] of [
+      ["hidden-gems/pending", { status: "pending" }, []],
+      ["media/gems-pending", { status: "pending" }, []],
+      ["hidden-gems/sensitive-gems", { sensitivity_level: "protected" }, []],
+      ["hidden-gems/reported", { report_count: 3 }, [id(100)]],
+    ] as const) {
+      start(over);
+      assert.deepEqual(await queue(name), [id(100)], `CONTROL: ${name}`);
+      await remove("owner");
+      assert.deepEqual(await queue(name), after, name);
+    }
+    assert.equal((await call("admin", G)).status, 200);
+  });
+
+  it("a save can be taken back, and the trip keeps its own plan item", async () => {
+    await remove("owner");
+    assert.equal((await call("viewer", `${G}/save`, { method: "DELETE" })).status, 200);
+    assert.deepEqual(world.tables.hidden_gem_saves!.map((s) => s.user_id), [OWNER, ADMIN]);
+    assert.equal(world.tables.trip_plan_items![0]!.removed_at, null);
+  });
+
+  it("a protected one goes on protecting its place: removing it does not publish the exact point of others there", async () => {
+    start({ sensitivity_level: "protected" });
+    const near = async () => (await loadRestrictiveGems(clientFor(world), { cities: ["Da Nang"] })).length;
+    assert.equal(await near(), 1, "CONTROL");
+    await remove("owner");
+    assert.equal(await near(), 1);
+  });
+
+  it("every reader that decides by `visibility` and submitter also asks whether the gem was removed", () => {
+    const root = new URL("../", import.meta.url);
+    const files = ["routes", "services", "lib", "compass"].flatMap((dir) => readdirSync(new URL(dir, root), { recursive: true }).map((f) => `${dir}/${String(f)}`)).filter((f) => f.endsWith(".ts"));
+    let seen = 0;
+    for (const file of files) {
+      const text = readFileSync(new URL(file, root), "utf8");
+      if (!text.includes("hidden_gems") && !text.includes("gemDoor") && !text.includes("GEM_")) continue;
+      for (const [columns] of text.matchAll(/(["'`])(?:(?!\1)[^\n])*\1(?:\s*\+\s*(["'`])(?:(?!\2)[^\n])*\2)*/g)) {
+        if (!/\bvisibility\b/.test(columns) || !/\bsubmitted_by\b/.test(columns) || !/,/.test(columns) || /submitted_by\.eq/.test(columns)) continue;
+        seen += 1;
+        assert.match(columns, /\bmoderation_status\b/, `${file}: ${columns}`);
+      }
+    }
+    assert.ok(seen >= 15, `vacuity guard: ${seen} selects`);
+  });
 });

@@ -367,7 +367,7 @@ describe("forecast — the viewer's own itinerary", () => {
           title: "Dinner",
           structured_location: { label: "Bun Cha", lat: 16.05, lng: 108.2 },
           planned_arrival_time: new Date(now + 58 * MIN).toISOString(),
-          planned_departure_time: new Date(now + 90 * MIN).toISOString(),
+          planned_departure_time: new Date(now + 90 * MIN).toISOString(), source_type: "manual", source_id: null,
         },
       ],
     });

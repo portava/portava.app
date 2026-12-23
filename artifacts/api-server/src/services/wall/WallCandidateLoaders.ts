@@ -483,9 +483,9 @@ export async function loadPostcardCandidates(
     [...postcardIdByPostId.values()],
   );
 
-  const [profiles, places] = await Promise.all([
+  const [profiles, places, nearGem] = await Promise.all([
     batchProfiles(sc, authorIds),
-    batchPlaces(sc, placeIds),
+    batchPlaces(sc, placeIds), gemPlaceTest(sc, placeIds),
   ]);
 
   const out = emptyLoaded();
@@ -511,7 +511,7 @@ export async function loadPostcardCandidates(
       // instant it was captured carries one clock, not two (spec §16).
       experienceAt: capturedAt && capturedAt !== publishedAt ? capturedAt : undefined,
       text: r.content ?? null,
-      place: withPostPlaceMark(placeRef, r), // census-media §43: the same ref, marked (never serialised) when the owner's mode withholds the place
+      place: withPostPlaceMark(placeRef, r, nearGem(placeRef?.placeId)), // census-media §43: the same ref, marked (never serialised) when the owner's mode withholds the place, or it is near a hidden gem
       actor: actorFrom(prof, authorId),
       media: media.length > 0 ? media : undefined,
       authorAccountStatus: prof.accountStatus,
@@ -524,7 +524,7 @@ export async function loadPostcardCandidates(
       saveCount: Number(r.save_count ?? 0),
       isFirstImpression: true,
     });
-    if (placeRef) out.placeByObject.set(id, withPostPlaceMark(placeRef, r)!); // census-media §43: marked as above
+    if (placeRef) out.placeByObject.set(id, withPostPlaceMark(placeRef, r, nearGem(placeRef.placeId))!); // census-media §43: marked as above
   }
   if (profiles.failed) out.failed = true;
   return out;
@@ -746,13 +746,13 @@ export async function loadSharedMomentCandidates(
   }
 
   const participantIds = [...membersByMoment.values()].flat();
-  const [profiles, places, capturedByMomentId] = await Promise.all([
+  const [profiles, places, capturedByMomentId, nearGem] = await Promise.all([
     batchProfiles(sc, [...ownerIds, ...participantIds]),
     batchPlaces(sc, placeIds),
     // Experience time (spec §16): a Shared Moment is a "discovered social memory"
     // — its media's capture instant is exactly the "happened" clock, read through
     // the canonical attachment layer keyed by the moment entity id.
-    loadCapturedAtByEntity(sc, "shared_moment", momentIds),
+    loadCapturedAtByEntity(sc, "shared_moment", momentIds), gemPlaceTest(sc, placeIds),
   ]);
 
   const out = emptyLoaded();
@@ -761,7 +761,7 @@ export async function loadSharedMomentCandidates(
     const ownerId = String(m.owner_id);
     const ownerProfile = profiles.get(ownerId);
     if (!ownerProfile?.accountStatus) { out.failed = true; continue; }
-    const placeRef = m.place_id ? places.get(String(m.place_id)) ?? null : null;
+    const placeRef = withPostPlaceMark(m.place_id ? places.get(String(m.place_id)) ?? null : null, { author_id: ownerId }, nearGem(m.place_id)); // near a hidden gem the accepted members do not get the place, as with a post; its owner does
     const participants = (membersByMoment.get(id) ?? [])
       .filter(uid => profiles.get(uid)?.accountStatus === 'active')
       .map((uid) => actorFrom(profiles.get(uid), uid))
@@ -1469,4 +1469,4 @@ async function resolvePostcardLinksToPosts(
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { withPostPlaceMark } from "../../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../../lib/postLocationDisclosureLifetime.js";
+import { gemPlaceTest, withPostPlaceMark } from "../../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../../lib/postLocationDisclosureLifetime.js";

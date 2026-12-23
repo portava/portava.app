@@ -563,3 +563,67 @@ describe("§13 the opportunity projection reads ids from Discovery and Compass",
     assert.deepEqual(unread.windows[0].uncertain.map((e) => e.reasonCodes.includes("EXPERIENCE_HOURS_UNKNOWN")), [true, true, true]);
   });
 });
+
+describe("an opportunity at a hidden gem", () => {
+  // The routes read the real clock, so it is frozen here as well.
+  before(() => { mock.timers.enable({ apis: ["Date"], now: NOW.getTime() }); });
+  after(() => { mock.timers.reset(); });
+
+  it("a hidden gem that is accepted keeps its own id in the plan, so that the item closes with the gem; one that closed or cannot be read is not added", async () => {
+    const GEM = "dddddddd-dddd-4ddd-8ddd-dddddddddddd", SAVED = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const gem = (over: Row = {}): Row => ({ id: GEM, submitted_by: "44444444-4444-4444-8444-444444444444", visibility: "public", moderation_status: "approved", status: "active", ...over });
+    for (const [name, place_id, gems, copyOf] of [
+      ["marked", `hidden_gem:${GEM}`, [gem()], `hidden_gem:${GEM}`], ["stored before the mark", GEM, [gem()], `hidden_gem:${GEM}`], ["as Compass writes it", `gem:${GEM}`, [gem()], `hidden_gem:${GEM}`], ["an ordinary place", GEM, [], "no_gem"],
+    ] as Array<[string, string, Row[], string]>) {
+      const tables = base(); tables.trip_saved_places = [saved(SAVED, { place_id })]; tables.hidden_gems = gems;
+      const calls: Row[] = [];
+      const kernel = async (fn: string, args: Row) => {
+        if (fn !== "trip_kernel_execute") return { data: null, error: null };
+        calls.push(args.p_command); return { data: { ok: true, duplicate: false, version: 10, event_id: 7, sequence: 3, result: { id: "plan-1", ...args.p_command.payload }, contract_version: 2 }, error: null };
+      };
+      install(tables, [], kernel);
+      const id = (await call("GET", "opportunities")).body.windows.find((w: any) => w.windowId === "fw:A:B").executable[0].id;
+      const accept = () => call("POST", `opportunities/${encodeURIComponent(id)}/accept`, {});
+      const added = await accept();
+      assert.equal(added.status, 201, `${name}: ${JSON.stringify(added.body)}`);
+      assert.deepEqual([calls[0].payload.source_type, calls[0].payload.source_id, calls[0].idempotency_key], ["opportunity", `${id}:${copyOf}`, `opportunity:accept:${id}`], name);
+      assert.doesNotMatch(JSON.stringify(added.body), /hidden_gem|no_gem/, "the mark stays on the server");
+      assert.equal(added.body.planItem.source_id, id, "the app gets the id it knows");
+      if (copyOf === "no_gem") continue;
+      tables.hidden_gems = [gem({ visibility: "private" })]; install(tables, [], kernel);
+      assert.equal((await accept()).status, 404, name);
+      tables.hidden_gems = [gem()];
+      install(tables, ["hidden_gems"], kernel);
+      assert.equal((await accept()).status, 503, name);
+      assert.equal(calls.length, 1, "nothing was added");
+    }
+  });
+
+  it("a hidden gem that closes between the list and the plan is not added", async () => {
+    const GEM = "dddddddd-dddd-4ddd-8ddd-dddddddddddd", row: Row = { id: GEM, submitted_by: OTHER_ID, visibility: "public", moderation_status: "approved", status: "active" };
+    const tables = base(); tables.trip_saved_places = [saved("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", { place_id: GEM })]; tables.hidden_gems = [row];
+    let added = 0, reads = 0, closesAt = 0;
+    const client = install(tables, [], async (fn: string, args: Row) => {
+      if (fn === "trip_kernel_execute") added++;
+      return { data: { ok: true, duplicate: false, version: 10, event_id: 7, sequence: 3, result: { id: "plan-1", ...args.p_command?.payload }, contract_version: 2 }, error: null };
+    }) as any;
+    const from = client.from;
+    client.from = (table: string) => { if (table === "hidden_gems" && ++reads === closesAt) row.visibility = "private"; return from(table); };
+    const id = (await call("GET", "opportunities")).body.windows.find((w: any) => w.windowId === "fw:A:B").executable[0].id;
+    const accept = async () => { reads = 0; return (await call("POST", `opportunities/${encodeURIComponent(id)}/accept`, {})).status; };
+    assert.deepEqual([await accept(), added], [201, 1], "CONTROL");
+    closesAt = reads; // the last question about the gem: may it be added
+    assert.deepEqual([await accept(), added], [404, 1]);
+  });
+
+  it("an opportunity whose place has left the list is not named again as one that is gone", async () => {
+    const GEM = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const tables = base(); tables.trip_saved_places = [saved("Quiet cove", { place_id: GEM })];
+    tables.hidden_gems = [{ id: GEM, submitted_by: OTHER_ID, visibility: "public", moderation_status: "approved", status: "active" }];
+    install(tables);
+    assert.match(JSON.stringify((await call("GET", "opportunities")).body), /Quiet cove/, "CONTROL");
+    tables.hidden_gems[0]!.visibility = "private";
+    const { body } = await call("GET", "opportunities");
+    assert.deepEqual(body.event.opportunitiesRemoved.map((r: Row) => [r.name, r.verdictNow]), [["A place that is no longer on the list", "GONE"]]);
+  });
+});

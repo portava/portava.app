@@ -93,7 +93,7 @@ describe('Gem detail: check-in without the exact place', () => {
     ['approximate', 'approximate', /exact place of this gem is not shown/],
     ['protected', 'hidden', /exact place of this gem is not shown/],
     ['reveal_after_save', 'approximate', /Save this gem to see its exact place/],
-    ['reveal_after_acceptance', 'approximate', /Only members of a trip with this gem/],
+    ['reveal_after_acceptance', 'approximate', /only in a trip where the person who added this gem put it in the plan/],
   ])('%s: the button is off and the reason is on the screen', async (level, precision, reason) => {
     await open(hidden(level, precision));
     expect(button('Check In')).toBeDisabled();

@@ -330,9 +330,9 @@ describe("T448 / T359 — every card is the source as it is NOW, for THIS viewer
     assert.deepEqual(t && t.state === "unavailable" ? t.reason : t, "deleted");
   });
 
-  it("a protected gem shared through a Discovery card is unavailable (unauthorized)", async () => {
+  it("a protected gem shared through a Discovery card is unavailable, like one that does not exist (not_found)", async () => {
     const t = await truthFor(row("system", "discovery_card", snapshotBody("discovery_card", { sourceId: GEM_PROTECTED, sourceType: "hidden_gem" })));
-    assert.deepEqual(t && t.state === "unavailable" ? t.reason : t, "unauthorized");
+    assert.deepEqual(t && t.state === "unavailable" ? t.reason : t, "not_found");
   });
 
   it("a `for_you` pick names no source this server can resolve: withheld", async () => {
@@ -363,7 +363,7 @@ describe("T448 / T359 — every card is the source as it is NOW, for THIS viewer
     const ok = await truthFor(row("card", "hidden_gem", snapshotBody("hidden_gem_card", {})));
     assert.equal(ok?.state, "live");
     const prot = await truthFor(row("card", "hidden_gem", snapshotBody("hidden_gem_card", { gemId: GEM_PROTECTED })));
-    assert.equal(prot?.state === "unavailable" && prot.reason, "unauthorized");
+    assert.equal(prot?.state === "unavailable" && prot.reason, "not_found");
   });
 
   it("a booking card is live for a party, with the booking's CURRENT status beside the transition it records", async () => {

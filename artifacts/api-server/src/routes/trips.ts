@@ -30,7 +30,7 @@ import {
 import { isMissingColumnError } from "../lib/capability/schemaCapability.js";
 import { isIanaTimeZoneName } from "../domain/trips/services/tripStageAnchors.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { withholdPrivatePlanItems, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
+import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
@@ -1658,10 +1658,10 @@ export function computeWarnings(
   // 1. Duplicate source_id across active items
   const sourceCount = new Map<string, number>();
   for (const item of items) {
-    if (item.source_id) sourceCount.set(item.source_id, (sourceCount.get(item.source_id) ?? 0) + 1);
+    if (item.source_id) sourceCount.set(sentCopyId(item.source_id), (sourceCount.get(sentCopyId(item.source_id)) ?? 0) + 1);
   }
   for (const item of items) {
-    if (item.source_id && (sourceCount.get(item.source_id) ?? 0) > 1) {
+    if (item.source_id && (sourceCount.get(sentCopyId(item.source_id)) ?? 0) > 1) {
       warnMap.get(item.id)!.push("duplicate");
     }
   }
@@ -1781,7 +1781,7 @@ router.get("/trips/:tripId/plan", async (req, res) => {
   // Cast to any[] — explicit SELECT string causes Supabase TS to infer GenericStringError
   // for narrowed column sets; the DB-side trim is still in effect at runtime.
   // census-trips §81: another member's private place is listed as a slot, not a place.
-  const rows = withholdPrivatePlanItems((data as any[]) ?? [], await planItemAccessFor(getServiceClient() ?? client, tripId, user.id));
+  const access = await planItemAccessFor(getServiceClient() ?? client, tripId, user.id); const rows = withholdDecidedPlanItems((data as any[]) ?? [], access); if (!rows) { sendError(res, "degraded_unavailable", GEMS_OF_PLAN_UNREAD); return; } // not "Private plan": it may be their own place
 
   // Fetch cancelled meetup IDs for cancelled_source advisory warning
   const meetupSourceIds = rows
@@ -1811,7 +1811,7 @@ router.get("/trips/:tripId/plan", async (req, res) => {
 
   res.json({
     items: rows.map((row) => toCamel(row, { warnings: warnMap.get(row.id) ?? [] })),
-    canEdit,
+    canEdit, ...(unreadPlanSources(access, (data as any[]) ?? []).length ? { incomplete: true } : {}), /* as in planPatchAnswer */
   });
 });
 
@@ -1835,11 +1835,11 @@ router.get("/trips/:tripId/plan/map", async (req, res) => {
     .is("removed_at", null)
     .order("sort_order", { ascending: true });
 
-  if (error) { req.log.error({ err: error }, "get trip plan map"); sendError(res, "db_error", error.message); return; }
+  if (error) { req.log.error({ err: error }, "get trip plan map"); sendError(res, "db_error", error.message); return; } const gemItems = (data ?? []).some(mayCopyGem) ? await closedGemPlanItems(getServiceClient() ?? client, tripId, user.id) : null; if (gemItems?.unread) { sendError(res, "degraded_unavailable", GEMS_OF_PLAN_UNREAD); return; } // "My circle" gems, for the submitter's circle only
 
   // Only items with safe PUBLIC coordinates: this shared map shows no private place to anyone, its creator included (that is the map projection's privateAnchors layer, which applies grants).
   const mapItems = (data ?? []) // census-trips §81: `=== false`, so an UNSET privacy (null) is private here, not public
-    .filter((row) => row.location_is_private === false && planScopeAdmitsCrew(row) && row.lat != null && row.lng != null) // §90 (TR116): and only a plan whose §6.3 scope is the crew's
+    .filter((row) => row.location_is_private === false && !gemItems?.closed?.has(row.id) && planScopeAdmitsCrew(row) && row.lat != null && row.lng != null) // §90 (TR116): and only a plan whose §6.3 scope is the crew's
     .map((row) => toCamel(row, {}));
 
   res.json({ items: mapItems });
@@ -1864,7 +1864,7 @@ router.post("/trips/:tripId/plan/items", async (req, res) => {
   const b = parsed.data; const audienceSc = getServiceClient() ?? client; const scopeGate = await selectedScopeGate(audienceSc, b.privacyScope, b.selectedMemberIds, user.id, true, () => readAcceptedTripMembers(audienceSc, tripId), (store) => privacyScopeRefusal(b.privacyScope, store)); if (!scopeGate.ok) { res.status(scopeGate.status).json(scopeGate.body); return; } // census-trips §90/§96 (TR116, OD-1012-PRIV-5): selected_participants is stored WITH its author's selection, or refused
 
   // Duplicate guard for sourced items
-  if (b.sourceId) {
+  if (b.sourceId) { const gemItem = await asGemPlanItem(audienceSc, user.id, tripId, b); if (gemItem === "unread") { sendError(res, "degraded_unavailable", "We could not check this place right now. Please try again shortly."); return; } Object.assign(b, gemItem); // a gem that is not public, sent as a place, is stored as the gem's item
     // The 409 below is the only duplicate protection on the legacy
     // (kernel-off) path, whose INSERT runs unconditionally. An unreadable
     // trip_plan_items resolves as `{ data: null }` — the same shape as "no
@@ -2042,11 +2042,11 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
     dbPatch.visibility    = visibilityForPrivacyScope(patch.privacyScope);
   }
 
+  const kept = await leaveOutWithheldValues(audienceSc, itemId, user.id, patch, dbPatch, () => planItemAccessFor(audienceSc, tripId, user.id)); if (!kept.ok) { sendError(res, "degraded_unavailable", GEMS_OF_PLAN_UNREAD); return; } // an app that saves every field sends back the slot it was shown
   // census-trips §81: on another member's private item, the fields that locate or name it are its creator's alone,
   // and whatever this caller may change, the answer they get back is the withheld slot.
-  if (Object.keys(dbPatch).length === 1 && audienceToWrite) { const only = await audienceOnlyPatch(audienceSc, itemId, user.id, audienceToWrite); if (!only.ok) { res.status(only.status).json(only.body); return; } res.json({ ...toCamel(only.row), selectedMemberIds: audienceToWrite }); return; } const privateEdit = await privateItemEditRefusal(getServiceClient() ?? client, tripId, itemId, user.id, Object.keys(dbPatch).filter((k) => k !== "privacy_scope" && k !== "visibility")); // §96: a people-only PATCH writes no plan column; the scope keys were decided by decidePlanPatchScope
-  if (privateEdit.refusal) { sendError(res, privateEdit.refusal.code, privateEdit.refusal.message); return; }
-  const answer = async (row: any) => { const a = await planPatchAnswer(audienceSc, row, { isAuthor: scopeDecision.isAuthor, itemId, tripId, withheld: privateEdit.withheld, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); return a.kind === "body" ? a.body : { ...toCamel(a.row), ...a.extra }; }; /* §96: decided on the row AFTER the write, for this caller */ if (patch.locationIsPrivate === false) { const scGrants = getServiceClient(); if (!scGrants || !(await clearAnchorGrantsForItem(scGrants, itemId))) { sendError(res, "degraded_unavailable", "We could not stop sharing this private place right now, so it was not made public. Please try again shortly."); return; } } // §81.3: grants go BEFORE the item goes public — a grant left behind would revive if it went private again
+  if (Object.keys(dbPatch).length === 1 && audienceToWrite) { const only = await audienceOnlyPatch(audienceSc, itemId, user.id, audienceToWrite); if (!only.ok) { res.status(only.status).json(only.body); return; } const own = await planPatchAnswer(audienceSc, only.row, { isAuthor: true, itemId, tripId, withheld: false, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); res.json({ ...(own.kind === "row" ? toCamel(own.row) : own.body), selectedMemberIds: audienceToWrite }); return; } const privateEdit = await privateItemEditRefusal(getServiceClient() ?? client, tripId, itemId, user.id, Object.keys(dbPatch).filter((k) => k !== "privacy_scope" && k !== "visibility")); // §96: a people-only PATCH writes no plan column; the scope keys were decided by decidePlanPatchScope
+  if (privateEdit.refusal) { sendError(res, privateEdit.refusal.code, privateEdit.refusal.message); return; } const answer = async (row: any) => { const a = await planPatchAnswer(audienceSc, row, { isAuthor: scopeDecision.isAuthor, itemId, tripId, withheld: privateEdit.withheld, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); return a.kind === "body" ? a.body : { ...toCamel(a.row), ...a.extra }; }; /* §96: decided on the row AFTER the write, for this caller */ if (kept.row && Object.keys(dbPatch).length === 1) { res.json(await answer(kept.row)); return; } if (patch.locationIsPrivate === false) { const scGrants = getServiceClient(); if (!scGrants || !(await clearAnchorGrantsForItem(scGrants, itemId))) { sendError(res, "degraded_unavailable", "We could not stop sharing this private place right now, so it was not made public. Please try again shortly."); return; } } // §81.3: grants go BEFORE the item goes public — a grant left behind would revive if it went private again
 
   // Trip Kernel path (§3.3: a status change is a command, not a column write).
   // The command type is derived from the patch; the kernel refuses a transition

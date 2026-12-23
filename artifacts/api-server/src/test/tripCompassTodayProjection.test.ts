@@ -31,7 +31,7 @@ describe("TripCompassTodayProjection strict bounded plan contract", () => {
     assert.equal(requests[0]!.url.searchParams.get("id"), `eq.${TRIP}`);
     const reads = requests.filter(({ url }) => isTodayRead(url));
     assert.equal(reads.length, 1);
-    assert.equal(reads[0]!.url.searchParams.get("select"), "id,trip_id,day_date,title,starts_at,sort_order,status,removed_at,creator_id,location_is_private,privacy_scope");
+    assert.equal(reads[0]!.url.searchParams.get("select"), "id,trip_id,day_date,title,starts_at,source_id,sort_order,status,removed_at,creator_id,location_is_private,privacy_scope");
     assert.equal(reads[0]!.url.searchParams.get("trip_id"), `eq.${TRIP}`);
     assert.equal(reads[0]!.url.searchParams.get("day_date"), `eq.${TODAY}`);
     assert.equal(reads[0]!.url.searchParams.get("status"), "neq.cancelled");

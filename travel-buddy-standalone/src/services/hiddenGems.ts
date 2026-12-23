@@ -79,7 +79,7 @@ export interface HiddenGem {
    * §16 bounded evidence confidence ({ score 0..1, band }). A calm indicator,
    * NOT a popularity metric. Optional / degrade-safe like gemState.
    */
-  gemConfidence: GemConfidence | null; /** §16.1 OUTCOME — verified visits linked to what visitors reported (floored). */ visitOutcomes?: GemVisitOutcomes | null;
+  gemConfidence: GemConfidence | null; /** §16.1 OUTCOME — verified visits linked to what visitors reported (floored). */ visitOutcomes?: GemVisitOutcomes | null; /** May the page offer what other people see: a card in a chat (canShare), a public stamp or vote (canReact)? Absent from an older server: yes. */ canShare?: boolean; canReact?: boolean;
 }
 
 export interface GuideProfile {
@@ -173,7 +173,7 @@ function mapGem(r: any): HiddenGem {
     // §16 Phase-8 projections. The backend attaches these camelCase on gem
     // detail + discovery-list responses; absent on older / non-enriched paths.
     gemState:              r.gemState ?? r.gem_state ?? null,
-    gemConfidence:         normalizeGemConfidence(r.gemConfidence ?? r.gem_confidence), visitOutcomes: normalizeGemVisitOutcomes(r.visitOutcomes),
+    gemConfidence:         normalizeGemConfidence(r.gemConfidence ?? r.gem_confidence), visitOutcomes: normalizeGemVisitOutcomes(r.visitOutcomes), ...(typeof r.canShare === 'boolean' ? { canShare: r.canShare } : {}), ...(typeof r.canReact === 'boolean' ? { canReact: r.canReact } : {}),
   };
 }
 
@@ -467,7 +467,7 @@ export function sensitivityLabel(level: GemSensitivity): string {
     case 'public':               return 'Public';
     case 'approximate':          return 'Approximate location';
     case 'reveal_after_save':    return 'Save to reveal location';
-    case 'reveal_after_acceptance': return 'Join trip to reveal';
+    case 'reveal_after_acceptance': return 'Location shown in a trip only';
     case 'protected':            return 'Protected';
   }
 }

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { liveEnvelope, readTripVersion, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
-import { PLAN_ITEM_PRIVACY_COLUMNS, withholdPrivatePlanItems } from "../policies/privateAnchorAccess.js";
+import { PLAN_ITEM_PRIVACY_COLUMNS, withholdDecidedPlanItems } from "../policies/privateAnchorAccess.js";
 import { isTripPlanPrivacyScope, type TripPlanPrivacyScope } from "../policies/tripPlanPrivacy.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
 
@@ -76,7 +76,7 @@ export async function buildTripCompassTodayProjection(
   try {
     const version = await readTripVersion(sc, tripId).catch(() => null);
     const { data, error } = await sc.from("trip_plan_items")
-      .select("id, trip_id, day_date, title, starts_at, sort_order, status, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .select("id, trip_id, day_date, title, starts_at, source_id, sort_order, status, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .eq("day_date", dayDate)
       .neq("status", "cancelled")
@@ -88,10 +88,10 @@ export async function buildTripCompassTodayProjection(
       || !data.every((row: unknown): row is TodayRow => isTodayRow(row, tripId, dayDate))
       || data.length > COMPASS_TODAY_READ_LIMIT || new Set(data.map((row) => row.id)).size !== data.length) return unavailable;
     const access = await planItemAccessFor(sc, tripId, viewerId);
-    if (access.status !== "ok" || access.selectionUnread !== undefined) return unavailable;
+    if (access.status !== "ok" || access.selectionUnread !== undefined) return unavailable; const visible = withholdDecidedPlanItems(data, access); if (!visible) return unavailable;
     return { ok: true, projection: {
       ...liveEnvelope(version, opts.now), tripId, viewerId, dayDate,
-      items: withholdPrivatePlanItems(data, access).map((row) => ({
+      items: visible.map((row) => ({
         id: row.id, title: row.title, startsAt: row.starts_at, sortOrder: row.sort_order,
       })),
       itemBasis: "visible_rows_in_capped_read", readLimit: COMPASS_TODAY_READ_LIMIT,

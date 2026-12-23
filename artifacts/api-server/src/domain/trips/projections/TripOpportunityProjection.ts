@@ -288,7 +288,7 @@ export async function buildTripOpportunityProjection(
   const pa = accept(pulse, "TripPulseProjection"); if (!pa.ok) return pa;
 
   // 2. candidates
-  const { data: saved, error: sErr } = await sc.from("trip_saved_places").select("id, place_id, place_name, place_type, lat, lng").eq("trip_id", tripId);
+  const { data: saved, error: sErr } = await readCrewPlaces(sc, null, sc.from("trip_saved_places").select("id, place_id, user_id, place_name, place_type, lat, lng").eq("trip_id", tripId)); // public gems only: an accepted opportunity is named to the whole crew
   if (sErr) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "trip_saved_places could not be read" };
   const savedRows = ((saved ?? []) as any[]);
   const catalog = await readTripPlaceCatalogIds(sc, savedRows.map((s) => s.place_id)), subjectIds = [...new Set(catalog.ids.values())];
@@ -431,7 +431,7 @@ export async function buildTripOpportunityProjection(
     const first = views[0];
     const nextP = toPortfolio(tripId, first, nowIso, canonicalVersion);
     const prevL = await readPreviousPortfolio(sc, tripId, first.windowId);
-    event = diffOpportunities(prevL ? fromLedgered(tripId, prevL) : null, nextP, opts.trigger ?? (prevL ? "recompute" : "initial"));
+    event = diffOpportunities(prevL ? fromLedgered(tripId, prevL) : null, nextP, opts.trigger ?? (prevL ? "recompute" : "initial")); /* the stored portfolio still names a place that has left the list, and that may be a gem that closed since */ event = { ...event, opportunitiesRemoved: event.opportunitiesRemoved.map((r) => (candidates.some((c) => c.id === r.candidateId) ? r : { ...r, name: GONE_OPPORTUNITY_NAME })) };
     for (const a of event.opportunitiesAdded) incrementTripMetric("opportunity_created_total", { trip: tripId, primitive: a.primitive ?? "unknown" });
     if (suppressed) {
       notify = { wouldNotify: false, kind: null, level: null, reason: `TRIP_DISRUPTION_SUPPRESSED: ${health.attention.suppression.detail}` };
@@ -495,6 +495,9 @@ export async function buildTripOpportunityProjection(
   };
 }
 
+/** What a removed opportunity is called once its place is not on the trip's list any more. */
+export const GONE_OPPORTUNITY_NAME = "A place that is no longer on the list";
+
 /**
  * RECORD_OPPORTUNITY_CHANGE for a significant §13.3 change, keyed by the diff (a second recompute that finds the same
  * change is a duplicate at the receipt). Moved out of the projection build by the follow-up hotfix (2026-10-24): a
@@ -522,4 +525,4 @@ export async function recordOpportunityChange(
   } catch (e: any) { recorded.failed = String(e?.message ?? e); log.warn({ tripId, err: recorded.failed }, "opportunity event threw"); }
   return recorded;
 }
-import { READ_PATH_NOT_ISSUED } from "../events/tripDerivedEvents.js"; // follow-up hotfix 2026-10-24; at the foot so no cited line moves
+import { READ_PATH_NOT_ISSUED } from "../events/tripDerivedEvents.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js"; // follow-up hotfix 2026-10-24; at the foot so no cited line moves

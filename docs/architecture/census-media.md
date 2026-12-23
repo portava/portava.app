@@ -578,7 +578,7 @@ testable structure by §3 and §4.1. Narrative.
 | MD154 | §19 Request a View — a user requests a specific current perspective | **C** | `services/media/MediaViewRequestService.ts:1-27` + `routes/mediaViewRequest.ts:61`; it **consumes** the existing `intel_mission_candidates` machinery rather than forking a parallel mission system. |
 | MD155 | §19 control: opt-in contributor eligibility | **C** | `MediaViewRequestService.ts:20-24` — *"only opted-in + eligible + un-blocked contributors are selected as recipients; block state that cannot be read ⇒ ask nobody"*; opt-in written at `routes/mediaViewRequest.ts:111#/v1/media/view-requests/opt-in`. *(Repointed and ANCHORED 2026-09-15: the line was 94 and the `recipientsDetermined` provenance comment pushed it down 17. `check:doc-citations` did NOT catch it — the citation was UNANCHORED, so the only thing checked was that the file is long enough, which is exactly the blind spot that pass names. Anchored now so the next shift fails loudly.)* |
 | MD156 | §19 control: throttling | **C** | `MediaViewRequestService.ts:14-17` — per-viewer **and** per-place fixed windows via `lib/rateLimit`. |
-| MD157 | §19 control: safety | **C** | `MediaViewRequestService.ts:17-20` — a place hosting a restrictive gem or protected location is refused, and an **undetermined** gem lookup is refused rather than guessed. |
+| MD157 | §19 control: safety | **C** | `MediaViewRequestService.ts:17-20` — a request at or near a restrictive gem is delivered to nobody and answered as any other (since 2026-12-23: the refusal it had named the place), and an **undetermined** gem lookup is refused rather than guessed. |
 | MD158 | §19 control: anti-spam | **C** | `MediaViewRequestService.ts:16` — a near-duplicate OPEN request for the same (place, family) is refused. |
 | MD159 | §20 World / City Visual Pulse | **C** | `MediaProjectionService.ts:456-504` — zones with `perspectiveCount`, `freshness`, and a state label **only** from a gated live claim (`:480-493`), with `changingNow` filtered to zones that actually have one (`:496`). Client `components/CityVisualPulse.tsx` + `ChangingNowCard.tsx`. Caveat: with the intel spine holding zero rows in production (`docs/architecture/intel-spine-liveness.md`), the state labels the §20 mockup shows ("Building ↑", "Peak ●") can never appear. |
 | MD160 | §21 Media Map consumes the canonical Map projection; it does not own a second location engine | **C** | `MediaProjectionService.ts:930-938` — *"This projection deliberately carries NO geometry: geographic placement is delegated to the canonical Map projection (spec §21)"*, and `:958-961` **omits** any cluster without a canonical place id rather than inventing a position. |
@@ -5021,7 +5021,7 @@ the one the Map's own pipeline would publish for it:
   anything. A place in a coarsen-class zone sits at the zone's anchor, where
   the Map would draw it.
 - **The filter.** Distance runs from that position
-  (`artifacts/api-server/src/services/media/MediaSearchService.ts:402#if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched);`),
+  (`artifacts/api-server/src/services/media/MediaSearchService.ts:402#if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched, placesUnknown);`),
   before places, people, gems and experiences are rolled up.
 - **Events and trips.** Those found by name are kept only through a place of
   their own inside the radius
@@ -9521,7 +9521,7 @@ What was wrong:
 - This is the exact use of the bridge that MD197's blocker forbids the ranker.
 
 The fix: the route now answers only for the caller's own account
-(`artifacts/api-server/src/routes/mediaViewRequest.ts:176#if (contributorId.data !== auth.user.id) {`).
+(`artifacts/api-server/src/routes/mediaViewRequest.ts:175#if (contributorId.data !== auth.user.id) {`).
 It refuses before any identity RPC and before any contribution row is read.
 
 Proved over HTTP through the real router, `requireUser` and the real service
@@ -9722,7 +9722,7 @@ be a signal family, because it declares no origin zone.
 | MD66 | **W** | **W** | Follows MD65. | MD65 Questions 4 and 5. | As MD65. |
 | MD71 | **W** | **W** | Deliberately not built (§35.3). | §35.4 MD71: (a) a spec concession, or (b) after MD65. | None for (a). |
 | MD162 | **N** | **N** | Deliberately not built (§35.3). The zone model stays the gateway's (`artifacts/api-server/src/routes/mapProjection.ts:93#THE ZONE MODEL IS THIS ROUTE'S JOB, AND ONLY THIS ROUTE'S.`). | §35.4 MD162: a Map-owner publishing decision. | A publishable flow in production: flags on and families above the floor. |
-| MD197 | **W** | **W** | The boundary is enforced on branch; the display route no longer resolves others' tokens (`artifacts/api-server/src/routes/mediaViewRequest.ts:176#if (contributorId.data !== auth.user.id) {`). The ranker term is deliberately not built. | §35.4 MD197. | None. |
+| MD197 | **W** | **W** | The boundary is enforced on branch; the display route no longer resolves others' tokens (`artifacts/api-server/src/routes/mediaViewRequest.ts:175#if (contributorId.data !== auth.user.id) {`). The ranker term is deliberately not built. | §35.4 MD197. | None. |
 | MD370 | **W** | **W** | Deliberately not built (§35.3). | MD65 Question 1: what a contribution creates. | As MD65. |
 | MD445 | **W** | **W** | Follows MD65; qualification (its first half) is delivered. | MD65. | As MD65. |
 
@@ -15066,21 +15066,21 @@ is exposed today by any reader below. The first `city_only`, `hidden` or
   `artifacts/api-server/src/lib/postSchemas.ts:353#return mapPublicPost(row) !== row;`).
   No reader below has a second rule.
 - **The owner bypass is written once**, in a new module
-  (`artifacts/api-server/src/lib/postPlaceDisclosure.ts:47#export function postPlaceWithheldFrom(`):
+  (`artifacts/api-server/src/lib/postPlaceDisclosure.ts:50#export function postPlaceWithheldFrom(`):
   false for the author, otherwise exactly `postPlaceWithheld(row)`. An absent
   or empty viewer (an anonymous caller) is never the author.
 - **An internal mark, never serialised**, for the readers whose place is still
   needed inside the server after the decision is known
-  (`artifacts/api-server/src/lib/postPlaceDisclosure.ts:55#export const POST_PLACE_WITHHELD`).
+  (`artifacts/api-server/src/lib/postPlaceDisclosure.ts:58#export const POST_PLACE_WITHHELD`).
   - It is a symbol-keyed property: `JSON.stringify` skips it, so it cannot
     reach a response or a cache row; object spread copies it, so it survives
     the pipelines' shallow copies.
   - It is set ONLY on a row the rule withholds
-    (`artifacts/api-server/src/lib/postPlaceDisclosure.ts:67#export function postPlaceMark(`,
-    `artifacts/api-server/src/lib/postPlaceDisclosure.ts:76#export function withPostPlaceMark<`),
+    (`artifacts/api-server/src/lib/postPlaceDisclosure.ts:70#export function postPlaceMark(`,
+    `artifacts/api-server/src/lib/postPlaceDisclosure.ts:80#export function withPostPlaceMark<`),
     so a `none`-mode object is byte for byte what it was — not even a symbol
     key more (A1).
-  - The boundary asks `artifacts/api-server/src/lib/postPlaceDisclosure.ts:86#export function postPlaceMarkedWithheldFrom(`,
+  - The boundary asks `artifacts/api-server/src/lib/postPlaceDisclosure.ts:90#export function postPlaceMarkedWithheldFrom(`,
     which carries the owner bypass for a marked object. A mark with no known
     author is withheld from everyone (E2).
 - **Every reader SELECTs `location_privacy_mode`**, and `post_status` wherever a
@@ -15148,10 +15148,10 @@ kept everywhere, as mapPublicPost keeps them.
   (`artifacts/api-server/src/routes/wall.ts:145#"like_count, comment_count, save_count, location_privacy_mode";`,
   `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:330#"location_city, location_country, save_count, location_privacy_mode";`)
   and mark the ref they hand on
-  (`artifacts/api-server/src/routes/wall.ts:801#place: withPostPlaceMark(placeRef, r),`,
-  `artifacts/api-server/src/routes/wall.ts:815#if (placeRef) placeByObject.set(id, withPostPlaceMark(placeRef, r)!);`,
-  `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:514#place: withPostPlaceMark(placeRef, r),`,
-  `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:527#if (placeRef) out.placeByObject.set(id, withPostPlaceMark(placeRef, r)!);`).
+  (`artifacts/api-server/src/routes/wall.ts:801#place: withPostPlaceMark(placeRef, r, nearGem(placeRef?.placeId)),`,
+  `artifacts/api-server/src/routes/wall.ts:815#if (placeRef) placeByObject.set(id, withPostPlaceMark(placeRef, r, nearGem(placeRef.placeId))!);`,
+  `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:514#place: withPostPlaceMark(placeRef, r, nearGem(placeRef?.placeId)),`,
+  `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:527#if (placeRef) out.placeByObject.set(id, withPostPlaceMark(placeRef, r, nearGem(placeRef.placeId))!);`).
   The media loader was already correct: it builds its ref from Media's choke
   point (`artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:612#const placeRef: PublicPlaceRef | null = proj.placeId`).
 - **Stripped at the response**, after ranking, diversity, the strip and the
@@ -16338,7 +16338,7 @@ rejects a ruling, the row it moved goes back to the verdict §48 gave it.
 | MD71 | **W** | **C** | **Ruling D-26b:** a photo is never labelled "live"; the media freshness class caps at `fresh`, and §10's union is amended to match for media (§35.4 MD71 (a)). The writer already capped it (`artifacts/api-server/src/lib/media/mediaEvidenceEligibility.ts:466#if (age < FRESH_WINDOW_MS) return "fresh";`). **The reader did not:** `toMediaAsset` passed a stored `"live"` through to the §6 MediaAsset. It now serves the cap (`artifacts/api-server/src/lib/media/mediaAssetContract.ts:147#fc === "live" ? "fresh" : "historical"`). **TESTED:** `artifacts/api-server/src/test/mediaFreshnessNeverLive.test.ts:44#describe("B. the reader never serves 'live'"`; reverting the contract line turns it red. |
 | MD77 | **N** | **C** | **Ruling D-26e:** there is no social expiry (§36.4 MD77 (c)). Spec §11's optional `socialExpiresAt` is never set, and a post stays social until its author deletes it or narrows its audience. The member is declared and honestly absent (`artifacts/api-server/src/lib/media/mediaTemporalState.ts:45#export interface MediaTemporalState {`). **TESTED:** `artifacts/api-server/src/test/mediaNoSocialExpiry.test.ts:69#describe("B. a post's age never takes it off a social surface"` (a three-year-old post is admitted exactly as a new one). The same file pins that the member is never served and that no `social_expires_at` column exists. A one-year lifetime added to `filterEligibleMediaCandidates` turns it red, and so does serving the member. |
 | MD37 | **W** | **C** | **Ruling D-26a:** §35.4 MD37 Option 0. §6 gains "undeclared", and the stored sentinel is it (`artifacts/api-server/src/lib/media/mediaEvidenceEligibility.ts:674#export const MEDIA_SOURCE_UNDECLARED = "user"`). No photo changes eligibility or rank. The two values in the tree are confirmed: `community` for gem and event media, and legacy rows stay `'user'`. Every canonical writer states one of the nine. **TESTED:** `artifacts/api-server/src/test/mediaAssetSourceDeclared.test.ts:268#it("every canonical writer call passes an explicit sourceType`, with the inventory at `artifacts/api-server/src/test/mediaAssetSourceDeclared.test.ts:213#const UNDECLARED_INVENTORY`. A writer that stops stating its source turns two cases red. |
-| MD197 | **W** | **C** | **Ruling D-26c:** §35.4 MD197 Option 0. Contribution Value stays marginal coverage (`artifacts/api-server/src/lib/mediaRankingSignals.ts:554#export function contributionTerm(`). §25 trust is shown only to its subject (`artifacts/api-server/src/routes/mediaViewRequest.ts:176#if (contributorId.data !== auth.user.id) {`). §14.4's reputation falsifier is conceded. **TESTED:** `artifacts/api-server/src/test/mediaContributorReputationSelfOnly.test.ts:154#another account's reputation is refused`; with the boundary removed, three cases go red. |
+| MD197 | **W** | **C** | **Ruling D-26c:** §35.4 MD197 Option 0. Contribution Value stays marginal coverage (`artifacts/api-server/src/lib/mediaRankingSignals.ts:554#export function contributionTerm(`). §25 trust is shown only to its subject (`artifacts/api-server/src/routes/mediaViewRequest.ts:175#if (contributorId.data !== auth.user.id) {`). §14.4's reputation falsifier is conceded. **TESTED:** `artifacts/api-server/src/test/mediaContributorReputationSelfOnly.test.ts:154#another account's reputation is refused`; with the boundary removed, three cases go red. |
 | MD255 | **W** | **C** | **Ruling D-26i:** §36.4 MD255 (c). The six §33 audiences are the vocabulary of the §6.1 attachment override (`artifacts/api-server/src/lib/media/mediaAssetContract.ts:73#export const MEDIA_VISIBILITIES = [`), which only narrows its parent. The composer keeps the four post-level audiences (`artifacts/api-server/src/lib/postVisibility.ts:44#export const READABLE_VISIBILITIES`). The following feed refuses any audience it does not know (`artifacts/api-server/src/lib/mediaEligibility.ts:435#if (!FOLLOWING_FEED_ADMITTED_VISIBILITIES.has(visibility)) return false;`). **TESTED:** `artifacts/api-server/src/test/mediaProductDecisionPlumbing.test.ts:109#it("A2:`; with that gate removed it goes red. |
 
 ### 50.2 Rows restated: answered, but not moved
@@ -16565,22 +16565,22 @@ A place is named only if all of these hold:
 - the Map place layer's own choke point serves it, and the §24 gate allows it outright. Coarsened is not
   enough, because an id is exact (`artifacts/api-server/src/routes/mapProjection.ts:1557#classifyAgainstProtected(obj, protectedZones).action === "allow"`);
 - no restrictive Hidden Gem constrains it, by place id or by proximity
-  (`artifacts/api-server/src/routes/mapProjection.ts:1571#if (gemCeilingForItem(gems,`);
+  (`artifacts/api-server/src/routes/mapProjection.ts:1570#if (gemCeilingAtPlace(gems,`);
 - its zone holds at least three such places. **This floor is lane M's, and it is stricter than D-26d.**
   The flow is published per zone so that the place a cohort stood at is never named; the crowd-flow
   suite keeps that place id as a wire sentinel. A one- or two-place list would point at it
   (`artifacts/api-server/src/lib/mapProjection.ts:1764#export const MIN_FLOW_ENDPOINT_PLACES = 3;`).
 
 A failed place, protected-zone or gem read names no place on either end (`placesStatus: "unread"`)
-(`artifacts/api-server/src/routes/mapProjection.ts:1567#return attachFlowEndpoints(flows, zones, null, null);`).
+(`artifacts/api-server/src/routes/mapProjection.ts:1566#return attachFlowEndpoints(flows, zones, null, null);`).
 A list the read could not have seen whole says so (`placesPartial`). The attach function is
 `artifacts/api-server/src/lib/mapProjection.ts:1776#export function attachFlowEndpoints<`.
 
-**TESTED:** `artifacts/api-server/src/test/mapCrowdFlowLayer.test.ts:1010#describe("MD162 (D-26d): a published flow names its ends"`,
+**TESTED:** `artifacts/api-server/src/test/mapCrowdFlowLayer.test.ts:1006#describe("MD162 (D-26d): a published flow names its ends"`,
 nine route cases over the real gateway, plus seven pure cases. Among them:
-`artifacts/api-server/src/test/mapCrowdFlowLayer.test.ts:1045#a PUBLIC origin place alone in its zone is still never named`.
+`artifacts/api-server/src/test/mapCrowdFlowLayer.test.ts:1041#a PUBLIC origin place alone in its zone is still never named`.
 The suite's payload-shape pin now names `endpoints` and pins each end's five keys
-(`artifacts/api-server/src/test/mapCrowdFlowLayer.test.ts:951#["endpoints", "inferred", "observed"]`).
+(`artifacts/api-server/src/test/mapCrowdFlowLayer.test.ts:947#["endpoints", "inferred", "observed"]`).
 Each of these mutants turns a case red:
 - the floor removed;
 - the gem filter removed;

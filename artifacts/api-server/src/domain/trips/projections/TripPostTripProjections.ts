@@ -266,8 +266,8 @@ export function buildTripPassportProjection(inputs: PostTripInputs): TripPasspor
 
 import { tripOperationalProjectionsGate } from "../policies/tripOperationalProjections.js"; import { tripStatusAtRead } from "../invariants/tripStatus.js";
 import { logger } from "../../../lib/logger.js"; import { readStampPresenceView } from "../../../services/passport/stampPresenceView.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { sentCopyId } from "../../../services/hiddenGems/gemPlanItems.js";
 
 const log = logger.child({ mod: "tripPostTrip" });
 
@@ -371,13 +371,14 @@ export async function readPostTripInputs(sc: any, tripId: string, viewerId: stri
     unread.push("trip_outcomes", "trip_meeting_checkpoints");
   }
 
+  const shownItems = withholdDecidedPlanItems((items ?? []) as any[], await planItemAccessFor(sc, tripId, viewerId)); if (!shownItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
   return {
     ok: true,
     inputs: {
       trip: { id: String((trip as any).id), title: (trip as any).title ?? null, status: tripStatusAtRead(trip as any, now), destinationCity: (trip as any).destination_city ?? null, destinationCountry: (trip as any).destination_country ?? null, startDate: (trip as any).start_date ?? null, endDate: (trip as any).end_date ?? null },
       viewerId,
-      planItems: withholdPrivatePlanItems((items ?? []) as any[], await planItemAccessFor(sc, tripId, viewerId)).map((p) => // census-trips §81
- ({ id: String(p.id), title: p.title ?? null, category: p.category ?? null, status: p.status ?? null, dayDate: p.day_date ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, locationName: p.location_name ?? null, sourceType: p.source_type ?? null, sourceId: p.source_id ?? null })),
+      planItems: shownItems.map((p) => // census-trips §81
+ ({ id: String(p.id), title: p.title ?? null, category: p.category ?? null, status: p.status ?? null, dayDate: p.day_date ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, locationName: p.location_name ?? null, sourceType: p.source_type ?? null, sourceId: sentCopyId(p.source_id ?? null) })),
       outcomes, checkpoints,
       crew: ((members ?? []) as any[]).map((m) => ({ userId: String(m.user_id), role: m.role ?? null })),
       memories, stamps, unread, now,

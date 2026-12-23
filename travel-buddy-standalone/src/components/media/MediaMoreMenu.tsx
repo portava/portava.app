@@ -51,7 +51,7 @@ import {
   deleteMedia,
   updateMediaVisibility,
 } from '../../services/mediaInteractions.ts';
-import { muteUser } from '../../services/mutes.ts';
+import { muteUser } from '../../services/mutes.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
 import { unfollowUser } from '../../services/follows.ts';
 import { blockUser } from '../../services/blocks.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
@@ -179,9 +179,9 @@ export function MediaMoreMenu({
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Mute',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             await accepted('Could not mute', () => muteUser(creatorId, ['posts']));
-          },
+          }),
         },
       ],
     );
@@ -197,7 +197,7 @@ export function MediaMoreMenu({
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Unfollow',
-          onPress: async () => { await accepted('Could not unfollow', () => unfollowUser(creatorId)); },
+          onPress: forThisAccount(async () => { await accepted('Could not unfollow', () => unfollowUser(creatorId)); }),
         },
       ],
     );
@@ -214,10 +214,10 @@ export function MediaMoreMenu({
         {
           text: 'Block',
           style: 'destructive',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             const blocked = await accepted('Could not block', () => blockUser(creatorId));
             if (blocked && mediaId) onItemRemoved?.(mediaId);
-          },
+          }),
         },
       ],
     );
@@ -230,10 +230,10 @@ export function MediaMoreMenu({
       'Report this content',
       'Select a reason:',
       [
-        { text: 'Spam', onPress: () => reportMedia(mediaId, 'spam') },
-        { text: 'Misleading', onPress: () => reportMedia(mediaId, 'misinformation') },
-        { text: 'Inappropriate', onPress: () => reportMedia(mediaId, 'nudity') },
-        { text: 'Harassment', onPress: () => reportMedia(mediaId, 'harassment') },
+        { text: 'Spam', onPress: forThisAccount(() => reportMedia(mediaId, 'spam')) },
+        { text: 'Misleading', onPress: forThisAccount(() => reportMedia(mediaId, 'misinformation')) },
+        { text: 'Inappropriate', onPress: forThisAccount(() => reportMedia(mediaId, 'nudity')) },
+        { text: 'Harassment', onPress: forThisAccount(() => reportMedia(mediaId, 'harassment')) },
         { text: 'Cancel', style: 'cancel' },
       ],
     );
@@ -253,24 +253,24 @@ export function MediaMoreMenu({
   }, [mediaId, onClose]);
 
   const handleDelete = useCallback(() => {
-    onClose();
-    if (!mediaId) return;
+    onClose(); const id = isGems ? gemId ?? mediaId : mediaId; const owner = captureObservedOwnerSnapshot({ loginOnly: true });
+    if (!mediaId || !id) return;
     Alert.alert(
-      'Delete this post?',
-      'This cannot be undone.',
+      isGems ? 'Remove this gem?' : 'Delete this post?',
+      isGems ? 'It disappears from the app for everyone, you included, and cannot be brought back. A trip plan it was already added to keeps its entry.' : 'This cannot be undone.',
       [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
+        { text: 'Cancel', style: 'cancel' }, {
+          text: isGems ? 'Remove' : 'Delete',
           style: 'destructive',
-          onPress: async () => {
-            const result = await deleteMedia(mediaId);
-            if (result.ok) onItemRemoved?.(mediaId);
-          },
+          onPress: forThisAccount(async () => {
+            const gone = await accepted(isGems ? 'Could not remove this gem' : 'Could not delete this post', () => deleteMedia(id), 'We could not confirm it. Please try again.');
+            if (!gone || owner?.isCurrent() === false) return; // somebody else has signed in since
+            if (owner) dismissMedia(owner, isGems ? 'gem' : 'post', id); onItemRemoved?.(mediaId);
+          }),
         },
       ],
     );
-  }, [mediaId, onClose, onItemRemoved]);
+  }, [mediaId, gemId, isGems, dismissMedia, onClose, onItemRemoved]);
 
   const handleChangeVisibility = useCallback(() => {
     onClose();
@@ -307,10 +307,10 @@ export function MediaMoreMenu({
         {
           text: 'Report wrong place',
           style: 'destructive',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             const result = await reportMedia(mediaId, 'media_does_not_match_place');
             if (result.ok) onItemRemoved?.(mediaId);
-          },
+          }),
         },
       ],
     );
@@ -506,9 +506,9 @@ const s = StyleSheet.create({
 });
 
 /** These services resolve `ok: false` instead of throwing. A refusal is said, never treated as done. */
-async function accepted(refusal: string, action: () => Promise<{ ok: boolean; error?: string; message?: string }>): Promise<boolean> {
+async function accepted(refusal: string, action: () => Promise<{ ok: boolean; error?: string; message?: string }>, unsure = 'Nothing was changed. Please try again.'): Promise<boolean> {
   const result = await action().catch(() => null);
   if (result?.ok) return true;
-  Alert.alert(refusal, errorCopy(result?.message ?? result?.error, 'Nothing was changed. Please try again.'));
+  Alert.alert(refusal, errorCopy(result?.message ?? result?.error, unsure));
   return false;
 }

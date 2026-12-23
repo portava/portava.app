@@ -3,8 +3,10 @@
 --
 -- The point does not say who derived it, so this also clears the ones the server derived since. Nothing is lost:
 -- the point is computed from the exact one, and comes back with the next edit of the gem or with the proposal.
--- A point a submitter chose is another point and stays. Those gems are then again in no nearby or map result for
--- anybody but their submitter.
+-- What the proposal replaced does not come back: a point that was sent, half missing or the exact one. Bringing
+-- the exact one back would show everybody the place. The gems emptied here are then again in no nearby or map
+-- result for anybody but their submitter. A gem without an exact point keeps its approximate one, because it
+-- could not be computed again.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 UPDATE public.hidden_gems AS gem

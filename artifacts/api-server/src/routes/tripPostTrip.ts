@@ -31,7 +31,7 @@ import { executeTripCommand, isTripKernelEnabled, TRIP_KERNEL_FLAG } from "../do
 import { liveEnvelope, readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js";
 import { buildTripMemoryProjection, buildTripPassportProjection, readPostTripInputs } from "../domain/trips/projections/TripPostTripProjections.js";
 import { reconciliationQuestions } from "../domain/trips/services/TripCloseout.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../domain/trips/policies/privateAnchorAccess.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
 
 const router = Router();
@@ -88,11 +88,11 @@ router.post("/trips/:tripId/closeout/answers", asyncHandler(async (req, res) => 
     return;
   }
   const { data: plan, error: pErr } = await ctx.sc.from("trip_plan_items")
-    .select("id, title, location_name, day_date, starts_at, ends_at, status, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, title, location_name, day_date, starts_at, ends_at, source_type, source_id, status, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("id", parsed.data.planId).eq("trip_id", ctx.tripId).is("removed_at", null).maybeSingle();
   if (pErr) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read"); return; }
   if (!plan) { sendError(res, "not_found", "Plan not found on this trip"); return; }
-  const shown = withholdPrivatePlanItems([plan as any], await planItemAccessFor(ctx.sc, ctx.tripId, ctx.userId))[0]; if (!shown) { sendError(res, "not_found", "Plan not found on this trip"); return; } // census-trips §81; §96: a plan its scope keeps from the caller is not theirs to find
+  const readable = withholdDecidedPlanItems([plan as any], await planItemAccessFor(ctx.sc, ctx.tripId, ctx.userId)); if (!readable) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read"); return; } const shown = readable[0]; if (!shown) { sendError(res, "not_found", "Plan not found on this trip"); return; } // census-trips §81; §96: a plan its scope keeps from the caller is not theirs to find
   // The question in the spec's own words, when the plan is one the closeout
   // would ask about; an answer for a plan already certain is a correction and
   // carries no question.

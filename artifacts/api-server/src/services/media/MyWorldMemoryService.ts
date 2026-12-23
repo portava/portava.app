@@ -32,7 +32,7 @@
  * Pre-launch there is no data; every read degrades to an empty, well-formed
  * grouping rather than throwing. A single failing read never sinks the surface.
  */
-import type { SupabaseClient } from "@supabase/supabase-js"; import { gemVisibleFilter, gemVisibleTo } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { itemIdForms } from "../../compass/CompassOutcomeEngine.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { gemVisibleFilter, gemVisibleTo } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { NOT_WITHDRAWN_FILTER } from "../hiddenGems/gemWithdrawal.js"; import { itemIdForms } from "../../compass/CompassOutcomeEngine.js";
 import {
   buildDerivedMemory,
   loadSuppressions,
@@ -415,7 +415,7 @@ async function buildGemSignals(
     const { data } = await (sc as any)
       .from("hidden_gems")
       .select("id, name, city, status, submitted_by, created_at")
-      .eq("submitted_by", ownerId)
+      .eq("submitted_by", ownerId).or(NOT_WITHDRAWN_FILTER)
       .order("created_at", { ascending: false })
       .limit(LIST_LIMIT);
     // A "discovery" is a live gem — exclude rejected/removed/merged submissions
@@ -481,7 +481,7 @@ async function buildGemSignals(
     await safe(async () => {
       const { data } = await (sc as any)
         .from("hidden_gems")
-        .select("id, name, city, submitted_by, visibility").or(gemVisibleFilter(ownerId)) // a visit grants no read access: a gem that is not public keeps its line without its name
+        .select("id, name, city, submitted_by, visibility, moderation_status").or(gemVisibleFilter(ownerId)) // a visit grants no read access: a gem that is not public keeps its line without its name
         .in("id", unknownIds);
       for (const r of safeArr(data)) { if (!gemVisibleTo(r as any, ownerId)) continue;
         gemMeta.set(String(r.id), {

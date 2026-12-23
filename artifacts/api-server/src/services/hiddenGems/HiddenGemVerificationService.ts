@@ -9,7 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getUserTrustLevel, checkAndRecordSnapshot } from "../location/LocationSafetyService.js";
 import { recordTrustEvent, TRUST_EVENT_TYPES } from "../trust/TrustEventService.js";
 import { recomputeGuideAccuracy } from "./LocalGuideService.js";
-import { logger as rootLogger } from "../../lib/logger.js"; import { gemPointFor, gemVisibleTo, resolveGemCoords, type GemCoordContext } from "./HiddenGemPrivacyGuard.js";
+import { logger as rootLogger } from "../../lib/logger.js"; import { gemPointFor, gemVisibleTo, resolveGemCoords, type GemCoordContext } from "./HiddenGemPrivacyGuard.js"; import { NOT_WITHDRAWN_FILTER } from "./gemWithdrawal.js"; import type { GemReader } from "./gemViewer.js";
 
 const logger = rootLogger.child({ service: "HiddenGemVerificationService" });
 
@@ -48,16 +48,16 @@ export async function recordGpsCheckin(
   gemId: string,
   userId: string,
   userLat: number,
-  userLng: number, tripId?: string | null,
+  userLng: number, tripId?: string | null, viewer: GemReader = userId, // with the circles the route has read (gemPageDoor)
 ): Promise<GpsCheckinResult> {
   // Load gem coords
   const { data: gem, error: gemErr } = await db
     .from("hidden_gems")
-    .select("id, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, submitted_by, verification_level, status")
+    .select("id, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, moderation_status, submitted_by, verification_level, status")
     .eq("id", gemId)
     .maybeSingle();
 
-  if (gemErr || !gem || !gemVisibleTo(gem as any, userId)) {
+  if (gemErr || !gem || !gemVisibleTo(gem as any, viewer)) {
     return { ok: false, visitId: null, distanceM: null, withinRange: false, trustLevel: "unknown", isSuspicious: false, verificationUpgraded: false, error: "gem_not_found" };
   }
   if ((gem as any).status !== "active") {
@@ -358,7 +358,7 @@ export async function recordAdminVerification(
   const { data: updated, error: updErr } = await db
     .from("hidden_gems")
     .update(patch)
-    .eq("id", gemId)
+    .eq("id", gemId).or(NOT_WITHDRAWN_FILTER) // one its submitter removed is not there to decide about
     .select("id")
     .maybeSingle();
   if (updErr) throw updErr;

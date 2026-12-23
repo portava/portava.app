@@ -261,7 +261,7 @@ describe("Accepted membership response integrity", () => {
         assert.equal(init?.method, "GET");
         if (table === errorTable) return Response.json({ code: "42501", message: "fixture read failure" }, { status: 400 });
         if (table === "feature_flags") return Response.json({ enabled: url.searchParams.get("flag") === "eq.trip_private_anchor_sharing_enabled" });
-        if (table === "trip_private_anchor_shares") return Response.json([{ plan_item_id: HOTEL, owner_id: grantOwner }]); if (table === "blocks") return Response.json([]); // and nobody here blocked anybody
+        if (table === "trip_private_anchor_shares") return Response.json([{ plan_item_id: HOTEL, owner_id: grantOwner }]); if (table === "trip_plan_items" && url.searchParams.get("select") === "id,source_id,source_type,creator_id") return Response.json([]); /* of this plan no item is a gem */ if (table === "blocks") return Response.json([]); // and nobody here blocked anybody
         if (table === "trips") {
           assert.equal(url.searchParams.get("id"), `eq.${TRIP}`);
           assert.equal(url.searchParams.get("select"), "owner_id");
@@ -511,6 +511,31 @@ describe("E-§90. census-trips §90 (TR116): another member's PRIVATE-scoped pla
     const r = await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ORGANIZER, { privacyScope: "crew" });
     assert.equal(r.status, 403, JSON.stringify(r.body));
     assert.equal((c._store.trip_plan_items[0] as any).privacy_scope, "private");
+  });
+});
+
+describe("E. what the refusal of such an edit says", () => {
+  it("E4. the refusal names what was changed in plain words, says that nothing was saved and what the organizer may still change", async () => {
+    use(seed());
+    const said = async (body: object) => (await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ORGANIZER, body)).body.message;
+    const rest = "Nothing was saved. Its time and status can still be changed.";
+    assert.equal(await said({ title: "Renamed" }), `Only the person who added this private plan can change its title. ${rest}`);
+    assert.equal(await said({ locationName: "Elsewhere", lat: 1, lng: 1 }), `Only the person who added this private plan can change its place. ${rest}`);
+    assert.equal(await said({ title: "Renamed", notes: "x", locationName: "Elsewhere", status: "confirmed" }), `Only the person who added this private plan can change its title, place or notes. ${rest}`);
+    assert.equal(await said({ locationIsPrivate: false }), `Only the person who added this private plan can change its privacy. ${rest}`);
+  });
+  for (const kernel of [false, true]) it(`E5. what the refusal says is true: ${kernel ? "on the kernel path the time is" : "status, time and order are"} saved, and nothing private comes back`, async () => {
+    const c = use(seed({ kernel }), {}, kernel);
+    const r = await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ORGANIZER, { ...(kernel ? {} : { status: "confirmed" }), dayDate: "2026-10-06", startsAt: "2026-10-06T21:00:00" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.doesNotMatch(JSON.stringify(r.body), SECRET);
+    const row = c._store.trip_plan_items[0] as any;
+    assert.deepEqual([row.status, row.starts_at.slice(0, 16), row.title, row.location_name], [kernel ? "planned" : "confirmed", "2026-10-06T21:00", "Casa Segreta", "Rua do Segredo 7"]);
+    if (kernel) return; // the stand-in models neither CONFIRM_PLAN nor REORDER_PLAN
+    const moved = await call(harness.base, "POST", `/trips/${TRIP}/plan/items/${HOTEL}/reorder`, ORGANIZER, { sortOrder: 7000 });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    assert.doesNotMatch(JSON.stringify(moved.body), SECRET);
+    assert.equal((c._store.trip_plan_items[0] as any).sort_order, 7000);
   });
 });
 

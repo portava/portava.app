@@ -122,7 +122,7 @@ import { readTripStopLayer, type TripLayerReport } from "../lib/mapProjectionTri
 import { DISCOVERY_CANDIDATE_PROJECTION_FLAG, readDiscoveryCandidatesForViewer } from "../lib/discoveryCandidate.js";
 import { foldDiscoveryCandidates, refusedDiscoveryCandidates, selectDiscoveryCandidateRows, type DiscoveryCandidateReport } from "../lib/mapDiscoveryCandidates.js";
 import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js";
-import { applyGemPrivacyBatch } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
+import { applyGemPrivacyBatch } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemViewerFor } from "../services/hiddenGems/gemViewer.js";
 import { readLiveClaims, toLiveClaimEnvelope } from "../lib/liveClaimRead.js";
 import { visibleGemDistanceKm } from "../lib/mapSearch.js"; import { loadNearbyEvents } from "./mapSearch.js";
 import { aggregateForViewport, bboxContains, deriveCrowdFlow, type BBox } from "../lib/mapAggregation.js";
@@ -623,7 +623,7 @@ router.get(
           // yield [] and still push "gems", so a viewer whose gem privacy could
           // not be resolved was told, authoritatively, that there are no gems
           // here — and the client then did not fall back.
-          const ranked = await findNearbyGems(sc, lat, lng, radiusKm, { limit: 100, viewerId: user.id, blockedIds: blockedSet }).catch(() => null);
+          const viewer = await gemViewerFor(sc, user.id); if (!viewer) return; const ranked = await findNearbyGems(sc, lat, lng, radiusKm, { limit: 100, viewer, blockedIds: blockedSet }).catch(() => null); // the viewer's circles, read for this answer: unreadable leaves the layer unclaimed too
           if (ranked === null) return;
           const notBlocked = ranked.filter(
             (r: any) => !r.gem?.submitted_by || !blockedSet.has(r.gem.submitted_by),
@@ -631,7 +631,7 @@ router.get(
           const safe = await applyGemPrivacyBatch(
             notBlocked.map((r: any) => r.gem),
             sc,
-            user.id,
+            viewer,
           ).catch(() => null);
           if (safe === null) return;
           safe.forEach((g: any) =>
@@ -1516,7 +1516,7 @@ void DISCOVERY_CANDIDATE_FLAG_PIN;
 // ── census-media MD162, lead ruling D-26d: naming a published flow's ends ────
 // Declared below `export default router` for the reason given above: nothing
 // inserted here moves an anchored citation in the handler.
-import { gemCeilingForItem, loadRestrictiveGems } from "../lib/mediaLocationVisibility.js";
+import { gemCeilingAtPlace, loadGemPlaceContext } from "../lib/mediaLocationVisibility.js";
 
 /**
  * Attach `payload.endpoints` to flows deriveCrowdFlow has ALREADY published, so
@@ -1528,8 +1528,8 @@ import { gemCeilingForItem, loadRestrictiveGems } from "../lib/mediaLocationVisi
  *      unmerged, a coordinate, servable);
  *   2. the §24 gate ALLOWS it outright — coarsened is not allowed, because an id
  *      is exact whatever the geometry says;
- *   3. no restrictive Hidden Gem constrains it (gemCeilingForItem, by place id
- *      and by proximity) — the rule Media's disclosure choke point applies;
+ *   3. no restrictive Hidden Gem constrains it (gemCeilingAtPlace, by where
+ *      the place is) — the rule Media's disclosure choke point applies;
  *   4. its zone holds at least MIN_FLOW_ENDPOINT_PLACES such places, so a list
  *      can never single out the place a cohort stood at (attachFlowEndpoints).
  * A failed place, protected-zone or gem read names NO place for any endpoint
@@ -1557,18 +1557,17 @@ async function nameFlowEndpoints(
     return obj !== null && classifyAgainstProtected(obj, protectedZones).action === "allow";
   });
 
-  let gems: Awaited<ReturnType<typeof loadRestrictiveGems>>;
+  let gems: Awaited<ReturnType<typeof loadGemPlaceContext>>;
   try {
-    gems = await loadRestrictiveGems(sc, {
-      placeIds: disclosed.map((r) => r.id),
-      cities: disclosed.map((r) => (typeof r.city === "string" ? r.city : null)),
-    });
+    gems = await loadGemPlaceContext(sc, disclosed.map((r) => (
+      { placeId: String(r.id), lat: Number(r.latitude), lng: Number(r.longitude) }
+    )));
   } catch {
     return attachFlowEndpoints(flows, zones, null, null);
   }
   const withheld = new Set<string>();
   for (const r of disclosed) {
-    if (gemCeilingForItem(gems, { placeId: r.id, lat: Number(r.latitude), lng: Number(r.longitude) }) !== null) {
+    if (gemCeilingAtPlace(gems, { placeId: r.id, lat: Number(r.latitude), lng: Number(r.longitude) }) !== null) {
       withheld.add(r.id);
     }
   }

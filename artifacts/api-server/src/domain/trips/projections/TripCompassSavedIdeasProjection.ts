@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { liveEnvelope, readTripVersion, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
+import { liveEnvelope, readTripVersion, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js";
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -57,9 +57,9 @@ export async function buildTripCompassSavedIdeasProjection(
   if (!CANONICAL_UUID.test(tripId.toLowerCase()) || !CANONICAL_UUID.test(viewerId.toLowerCase())) return unavailable;
   try {
     const version = await readTripVersion(sc, tripId).catch(() => null);
-    const { data, error } = await sc.from("trip_saved_places")
+    const { data, error } = await readCrewPlaces(sc, viewerId, sc.from("trip_saved_places")
       .select("id, trip_id, user_id, place_id, place_name, place_type, notes, saved_at")
-      .eq("trip_id", tripId);
+      .eq("trip_id", tripId));
     if (error || !Array.isArray(data)
       || !data.every((row: unknown): row is SavedIdeaRow => isSavedIdeaRow(row, tripId.toLowerCase()))
       || new Set(data.map((row) => row.id)).size !== data.length) return unavailable;

@@ -90,7 +90,7 @@ export function normalizeGem(g: any, distanceKm: number | null = null): MapSearc
         .filter(Boolean) as string[],
     },
     permissions: { canViewExact: g.coordsPrecision === "exact" },
-    actions: ["view", "save", "share", "directions", "add-to-trip", "report"],
+    actions: ["view", "save", ...(g.canShare === false ? [] : ["share" as const]), "directions", "add-to-trip", "report"],
     freshness: null,
     rankingReason: distanceKm != null ? `${distanceKm.toFixed(1)} km away` : null,
   };

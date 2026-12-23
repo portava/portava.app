@@ -276,7 +276,7 @@ async function fetchTodayPlan(
   // once had: an unbound `error` and a `catch` that could never fire). The
   // projection refuses an errored or non-array read; its envelope must pass the
   // §19.1 consumer rule before a single item is used.
-  if (!built.ok || !acceptTripProjection(built.projection, {
+  if (!built.ok || built.projection.accessStatus !== "ok" || !acceptTripProjection(built.projection, {
     acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassDayPlanProjection",
   }).accepted) {
     return { status: "unread" };

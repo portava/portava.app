@@ -15,9 +15,9 @@
  *   2. THROTTLE       per-viewer AND per-place fixed windows (lib/rateLimit);
  *      + DEDUPE       a near-duplicate OPEN request for the same (place, family)
  *                     is refused, and an UNREADABLE ledger is refused too.
- *   3. SAFETY         a place hosting a restrictive Hidden Gem / protected
- *                     location is refused, and an UNDETERMINED gem lookup is
- *                     refused (never guess).
+ *   3. SAFETY         a request at or near a restrictive Hidden Gem is delivered
+ *                     to nobody, and answered as any other (a refusal would name
+ *                     the place). An UNDETERMINED gem lookup is refused.
  *   4. OPT-IN ONLY    only opted-in + eligible + un-blocked contributors are
  *                     selected as recipients; block state that cannot be read
  *                     ⇒ ask nobody.
@@ -31,8 +31,8 @@ import { checkRateLimit } from "../../lib/rateLimit.js";
 import { fetchBlockedSet } from "../../lib/blocks.js";
 import { buildMissionCandidate } from "../../lib/missionGeneration.js";
 import {
-  loadRestrictiveGems,
-  gemCeilingForItem,
+  loadGemPlaceContext,
+  gemCeilingAtPlace,
 } from "../../lib/mediaLocationVisibility.js";
 import {
   selectEligibleRecipients,
@@ -68,7 +68,7 @@ export type ViewRequestRefusal =
   | "disabled"
   | "rate_limited"
   | "duplicate"
-  | "protected_location"
+  // and none for "near a hidden gem": see SAFETY above
   | "safety_undetermined";
 
 export interface CreateViewRequestResult extends ViewRequestRecipientDetermination {
@@ -78,7 +78,7 @@ export interface CreateViewRequestResult extends ViewRequestRecipientDeterminati
   requestId?: string;
   /** The intel_mission_candidates row this request created (on success). */
   missionCandidateId?: string;
-  /** How many opted-in + eligible + un-blocked contributors were asked. */
+  /** How many opted-in + eligible + un-blocked contributors there are to ask. */
   recipientCount?: number;
   /** The recipient ids (never contains a non-opted-in / blocked contributor). */
   recipients?: string[];
@@ -114,31 +114,31 @@ export async function createViewRequest(
   );
   if (!placeGate.allowed) return { ok: false, reason: "rate_limited" };
 
-  // ── 2b. Safety: refuse a request that would pinpoint a protected place ──────
+  // ── 2b. Safety: deliver no request that would pinpoint a protected place ────
   // Fail-closed: an unreadable gem cross-check is UNDETERMINED ⇒ refuse.
   let gemCeiling: string | null = null;
   let gemDetermined = false;
   try {
-    const gems = await loadRestrictiveGems(sc, {
-      placeIds: [input.subjectId],
-      cities: input.city ? [input.city] : [],
-    });
-    gemCeiling = gemCeilingForItem(gems, {
+    // The registered position decides; what the caller says about it can only add.
+    const target = {
       placeId: input.subjectId,
       lat: input.lat ?? null,
       lng: input.lng ?? null,
-    });
+    };
+    const near = await loadGemPlaceContext(sc, [target]);
+    gemCeiling = gemCeilingAtPlace(near, target);
+
     gemDetermined = true;
   } catch {
     gemDetermined = false; // fail-closed
   }
   const safety = requestSafetyDecision({ gemCeiling, gemDetermined });
-  if (!safety.safe) {
-    return {
-      ok: false,
-      reason: safety.reason === "protected_location" ? "protected_location" : "safety_undetermined",
-    };
-  }
+  if (safety.reason === "undetermined") return { ok: false, reason: "safety_undetermined" };
+  // Near a hidden gem the request takes every step below, reads, writes, limits and
+  // answer, so that nothing tells the caller.
+  // Only the stored task differs: it is closed from the start, and a task is
+  // dispatched from 'candidate' alone.
+  const delivered = safety.safe;
 
   // ── 2c. Dedupe near-duplicate open requests ────────────────────────────────
   const openRows = await readOpenRequests(sc, input.subjectId, input.claimFamily);
@@ -177,7 +177,7 @@ export async function createViewRequest(
     budget_units: candidate.budgetUnits,
     budget_committed: candidate.budgetCommitted, // false
     cash_amount: candidate.cashAmount,           // 0
-    status: candidate.status,                    // 'candidate'
+    status: delivered ? candidate.status : "aborted", // 'candidate', or never to be dispatched (2167's CHECK has both)
   };
   const missionRes = await sc.from("intel_mission_candidates").insert(missionRow).select().single();
   if (missionRes.error) return { ok: false, reason: "db_error" };
@@ -193,7 +193,7 @@ export async function createViewRequest(
     question: input.question,
     mission_candidate_id: missionCandidateId ?? null,
     status: "open",
-    recipient_count: recipients.length,
+    recipient_count: delivered ? recipients.length : 0,
   };
   const ledgerRes = await sc.from("media_view_requests").insert(ledgerRow).select().single();
   if (ledgerRes.error) return { ok: false, reason: "db_error" };

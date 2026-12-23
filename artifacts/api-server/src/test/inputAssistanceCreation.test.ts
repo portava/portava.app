@@ -137,7 +137,7 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
                 const re = new RegExp("^" + val.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*") + "$", "i");
                 return re.test(cellStr);
               }
-              if (op === "eq") return cellStr === val;
+              if (op === "eq") return cellStr === val; if (op === "is" && val === "null") return r[col] == null; if (op === "neq") return r[col] != null && cellStr !== val;
               return false;
             }),
           );

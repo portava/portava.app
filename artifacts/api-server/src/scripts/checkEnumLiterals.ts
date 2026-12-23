@@ -197,14 +197,13 @@ export const KNOWN_DEAD_WRITE_LITERALS: Record<string, { count: number; note: st
       "may be right, but it is a product call about whether the postcard is gone or " +
       "merely unlisted.",
   },
-  "src/routes/mediaFeed.ts:hidden_gems.status:deleted": {
-    count: 1,
-    note:
-      "Owner-delete of a hidden gem returns db_error. hidden_gem_status is " +
-      "active | hidden | merged | pending. Note the posts delete on the line above " +
-      "uses the same literal and IS legal, because posts.status is a different enum " +
-      "that does have 'deleted' — the two were written from one mental model.",
-  },
+  // STRUCK OFF (2026-12-23): `src/routes/mediaFeed.ts:hidden_gems.status:deleted`.
+  // "Remove gem" always answered db_error, because hidden_gem_status is active |
+  // hidden | merged | pending. It is not given another label: "hidden" is what
+  // moderation writes. services/hiddenGems/gemWithdrawal.ts leaves `status` alone
+  // and marks the row in visibility and moderation_status, which are plain text.
+  // The posts delete above it uses the same literal and is legal: posts.status is
+  // another enum, which does have 'deleted'.
   "src/services/appeals/resolveAppeal.ts:event_rsvps.status:attending": {
     count: 1,
     note:

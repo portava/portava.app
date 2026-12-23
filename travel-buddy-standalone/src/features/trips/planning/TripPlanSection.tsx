@@ -285,7 +285,7 @@ export function TripPlanSection({
   const scope = JSON.stringify([tripId, currentUserId]);
   const loading = reading === 'initial';
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const [canEdit, setCanEdit] = useState(false);
+  const [canEdit, setCanEdit] = useState(false); const [incomplete, setIncomplete] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -432,7 +432,7 @@ export function TripPlanSection({
       setAccessDenied(false);
       setReadFailed(false);
       storeItems(mergePlanItems(itemsRef.current, result.items).merged);
-      setCanEdit(result.canEdit);
+      setCanEdit(result.canEdit); setIncomplete(result.incomplete === true);
     } catch (error) {
       if (request === loadId.current) handleReadFailure(error);
     } finally {
@@ -467,7 +467,7 @@ export function TripPlanSection({
   const applyServerResult = useCallback((result: TripPlanResult) => {
     reconcileEdit(result, false);
     setRefreshFailed(false);
-    setCanEdit(result.canEdit);
+    setCanEdit(result.canEdit); setIncomplete(result.incomplete === true);
     const { merged, changed } = mergePlanItems(itemsRef.current, result.items);
     if (!changed) return;
     storeItems(merged);
@@ -669,7 +669,7 @@ export function TripPlanSection({
         )}
       </View>
 
-      {/* Read-only notice for members without edit permission */}
+      {!loading && !accessDenied && incomplete && <Text style={[ps.readOnlyText, { flex: 0, marginHorizontal: space.lg, marginBottom: space.sm }]} testID="trip-plan-incomplete">We could not check everything that was shared with you. A plan may be missing, or be shown only as “Private plan”.</Text>}{/* Read-only notice for members without edit permission */}
       {!loading && !accessDenied && !canEdit && !isOwner && items.length > 0 && (
         <View style={ps.readOnlyBanner}>
           <Lock size={12} color={color.mute} />

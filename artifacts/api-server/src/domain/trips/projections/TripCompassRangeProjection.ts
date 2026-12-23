@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
-import { PLAN_ITEM_PRIVACY_COLUMNS, withholdPrivatePlanItems, type PlanItemAccess } from "../policies/privateAnchorAccess.js";
+import { PLAN_ITEM_PRIVACY_COLUMNS, withholdDecidedPlanItems, type PlanItemAccess } from "../policies/privateAnchorAccess.js";
 import { isTripPlanPrivacyScope, type TripPlanPrivacyScope } from "../policies/tripPlanPrivacy.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
 
@@ -99,7 +99,7 @@ export async function buildTripCompassRangeProjection(
     for (const row of data) {
       const access = accessByTrip.get(row.trip_id);
       if (!access) return unavailable;
-      const visible = withholdPrivatePlanItems([row], access)[0];
+      const shown = withholdDecidedPlanItems([row], access); if (!shown) return unavailable; const visible = shown[0];
       if (visible) items.push({ tripId: visible.trip_id, title: visible.title ?? "", dayDate: visible.day_date });
     }
     const now = opts.now ?? new Date();

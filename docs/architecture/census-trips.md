@@ -5882,7 +5882,7 @@ and the column §17.4 needed.
   active subgroup of that trip the caller is currently in
   (`routes/safeReturn.ts:344#source.subgroupId`); the crew alert goes to
   that subgroup's current members rather than the whole crew
-  (`services/safeReturn/SafeReturnNotificationService.ts:415#trip_subgroup_members`).
+  (`services/safeReturn/SafeReturnNotificationService.ts:476#trip_subgroup_members`).
   The column is written only when named, so a database without 2794 still
   starts a solo or full-crew session; `check:flag-schema-prerequisites`
   ledgers the two Safe Return flags' new reads with the runtime guard that
@@ -6629,7 +6629,7 @@ rows stay W with the reason narrowed to the gate alone.
   therefore never withheld, and returns the reading
   (`routes/compass.ts:4798#attention: attentionOnTheWire(tripAttention, attentionWithheld)`);
   the client shows it as read — one line, even with nothing left to show
-  (`travel-buddy-standalone/src/components/TripPage.tsx:864#testID="compass-brief-attention"`).
+  (`travel-buddy-standalone/src/components/TripPage.tsx:865#testID="compass-brief-attention"`).
   Tests through `executeCompassTool` with the health fixture's open regroup
   (`test/tripCompassAttention.test.ts:102#describe("search_places under the §17.2 switch"`):
   the pharmacy offered and the bar withheld under SAFETY_EVENT, both offered
@@ -9038,7 +9038,7 @@ names them. A member who declined the hike is not told about rain on it.
 to the crew, because 2771 is written when someone answers and silence on a
 crew-wide plan is the trip's default, not a declination. An UNREADABLE 2771 falls
 back to the crew too and says so in a new `unreadSources`
-(`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:537#unreadSources: attendanceUnread`)
+(`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:537#unreadSources: [...(attendanceUnread`)
 rather than refusing a whole day's projection over an optional refinement or
 reporting that nobody is going.
 
@@ -10187,7 +10187,7 @@ checks membership only. §85.1's "the invite door carries the hosting gate" left
 trip into a group trip. Each is now closed:
 
 - **R1.** The thread trip context applies the rule
-  (`artifacts/api-server/src/routes/telegraphSharedContext.ts:827#const rows = withholdPrivatePlanItems(`); reader
+  (`artifacts/api-server/src/routes/telegraphSharedContext.ts:827#const rows = withholdDecidedPlanItems(`); reader
   path `telegraph-thread-trip-context` in `tripPrivateAnchorReaders.test.ts`.
 - **R2.** `POST /trips/:tripId/members`
   (`artifacts/api-server/src/routes/trips.ts:2295#if (await refuseIfTrustRestricted(res, getServiceClient() ?? client, user.id, "hosting")) return;`)
@@ -10316,7 +10316,7 @@ refuses. The doors:
 `artifacts/api-server/src/routes/plan.ts:74#findVisibleSourcedPlanItem(client, tripId, user.id, "meetup", meetupId)`,
 `artifacts/api-server/src/routes/plan.ts:180#findVisibleSourcedPlanItem(client, tripId, user.id, "place", placeId)`,
 `artifacts/api-server/src/routes/trips.ts:1875#findVisibleSourcedPlanItem(client, tripId, user.id, b.sourceType, b.sourceId)`,
-`artifacts/api-server/src/routes/hiddenGems.ts:1314#findVisibleSourcedPlanItem(client, tripId, user.id, "hidden_gem"`
+`artifacts/api-server/src/routes/hiddenGems.ts:1314#findOwnOrVisibleGemItem(client, tripId, user.id, gem)`
 and `artifacts/api-server/src/routes/events.ts:6730#findVisibleSourcedPlanItem(sc, tripId, user.id, "event", id)`.
 Proven by `artifacts/api-server/src/test/planDuplicatePrivateItem.test.ts` (25: five doors × another's private item
 added and unnamed / another's public item a duplicate / the caller's own private item a duplicate / a shared item with
@@ -10344,7 +10344,7 @@ count public rows only; each door back on its raw read) each turn the named case
 
 - **F5. The Compass trip tools are built FOR the caller, now proven at every site.** 1a0f6b721 passed the tool caller
   as the projection's viewer at four CompassTools sites and only `get_current_trip` was pinned. Now
-  `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:511#describe("verifier F5: get_route_chain, get_freedom_windows and simulate_plan are built FOR the caller"`
+  `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:529#describe("verifier F5: get_route_chain, get_freedom_windows and simulate_plan are built FOR the caller"`
   drives each tool over §81's fixture: `get_route_chain` keeps the caller's OWN private stay's name for them (built for
   nobody it is withheld from its creator, VC4 R5's over-closure) and gives another member nothing of it; the route
   chain, `get_freedom_windows` and `simulate_plan`'s freedom read run their Routes budget as the caller (§82), never as
@@ -11248,7 +11248,7 @@ through the existing envelope rule
 The producer reads `trips.version` before rows and keeps an unread version null/unattributable
 (`artifacts/api-server/src/domain/trips/projections/TripCompassDisruptionPlanProjection.ts:28#const version = await readTripVersion`).
 It applies the same shared privacy policy before exporting title/place pairs
-(`artifacts/api-server/src/domain/trips/projections/TripCompassDisruptionPlanProjection.ts:37#const visibleRows = withholdPrivatePlanItems`).
+(`artifacts/api-server/src/domain/trips/projections/TripCompassDisruptionPlanProjection.ts:37#const visibleRows = withholdDecidedPlanItems`).
 Five raw rows, no ordering/refill/deduplication, and the original query-error partial versus
 thrown-total-fail-soft distinction remain. Unlike TODAY, safe public/creator-owned candidates
 remain available when sharing/selection is unread; this introduces no new privacy policy.

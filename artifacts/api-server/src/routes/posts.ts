@@ -32,11 +32,11 @@ import {
 } from "../lib/postSchemas";
 import { verifyLocation, shouldCreatePostcard } from "../lib/locationVerify";
 import {
-  loadRestrictiveGems,
-  gemCeilingForItem,
+  loadGemPlaceContext,
+  gemCeilingAtPlace,
   coarsenMediaLocation,
   UNDETERMINED_GEM_CEILING,
-  type RestrictiveGem,
+  type GemPlaceContext,
 } from "../lib/mediaLocationVisibility";
 import { upsertCityStamp } from "../lib/stampHelper";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -467,7 +467,7 @@ const PENDING_POST_COLUMNS =
 // untouched. Fail-closed: if the gem lookup fails, coarsen.
 
 interface PostGemContext {
-  gems: RestrictiveGem[];
+  /** The gems near the page's posts, and where its places are registered: neither is ever served. */ atPlaces: GemPlaceContext;
   /** post id → canonical_place_id (fetched separately so the id is never served). */
   placeById: Map<string, string | null>;
   determined: boolean;
@@ -488,14 +488,14 @@ async function loadPostGemContext(
       if (error) throw error;
       for (const r of (data as any[]) ?? []) placeById.set(r.id, r.canonical_place_id ?? null);
     }
-    const gems = await loadRestrictiveGems(db, {
-      placeIds: Array.from(placeById.values()),
-      cities: rows.map((r) => r?.location_city ?? null),
-    });
-    return { gems, placeById, determined: true };
+    const atPlaces = await loadGemPlaceContext(db, rows.map((r) => (
+      // the city's name is not used: its author writes that
+      { placeId: placeById.get(r?.id) ?? null, lat: r?.public_lat ?? null, lng: r?.public_lng ?? null }
+    )));
+    return { atPlaces, placeById, determined: true };
   } catch {
     // Fail-closed: undetermined ⇒ every non-owner read coarsens.
-    return { gems: [], placeById, determined: false };
+    return { atPlaces: { gems: [] }, placeById, determined: false };
   }
 }
 
@@ -511,7 +511,7 @@ function gemProtectPost(row: any, ctx: PostGemContext, viewerId: string): any {
   const lng = row?.public_lng ?? null;
   const placeId = ctx.placeById.get(row?.id) ?? null;
   const ceiling = ctx.determined
-    ? gemCeilingForItem(ctx.gems, { placeId, lat, lng })
+    ? gemCeilingAtPlace(ctx.atPlaces, { placeId, lat, lng })
     : UNDETERMINED_GEM_CEILING; // fail-closed
   if (ceiling == null) return row; // no gem constraint → unchanged
   const d = coarsenMediaLocation(

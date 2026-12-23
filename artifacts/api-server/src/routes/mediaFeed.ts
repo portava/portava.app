@@ -59,10 +59,10 @@ import { reportRateLimit } from "../lib/rateLimit.js";
 import { hidePostForViewer } from "../lib/postHide.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import {
-  loadRestrictiveGems,
-  gemCeilingForItem,
+  loadGemPlaceContext,
+  gemCeilingAtPlace,
   resolveMediaPlaceDisclosure, // was resolveMediaLocationWithGemProtection: the place-disclosure resolver runs that same gem step AND the owner mode (census-media §36)
-  type RestrictiveGem,
+  type GemPlaceContext,
 } from "../lib/mediaLocationVisibility.js"; import { postLocationDisclosureExpiresAt, AFTER_LOCATION_DISCLOSURE_TIER } from "../lib/postLocationDisclosureLifetime.js"; // census-media MD79 (lead rulings D-26f/D-26g)
 import {
   encodeCursor,
@@ -86,7 +86,7 @@ import {
 import { recordMediaEvent } from "../lib/mediaAnalytics.js";
 import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 import { writeMediaViewReceipt } from "../lib/mediaViewReceipt.js";
-import { gemIdentityFilter, gemVisibleTo, mayDiscloseGemIdentity, mayOpenGem, resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { inRadiusBox, radiusBox } from "../services/hiddenGems/radiusBox.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
+import { gemIdentityFilter, gemVisibleTo, mayDiscloseGemIdentity, mayOpenGem, resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { inRadiusBox, radiusBox } from "../services/hiddenGems/radiusBox.js"; import { withdrawGem } from "../services/hiddenGems/gemWithdrawal.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
 
 const router = Router();
 
@@ -148,14 +148,14 @@ const PROFILE_COLUMNS =
  * means the restrictive-gem lookup FAILED (threw) and every item must be
  * coarsened defensively (fail-closed), never treated as "no gem here".
  */
-interface FeedGemContext {
-  gems: RestrictiveGem[];
+interface FeedGemContext extends GemPlaceContext {
+  // gems and places are what the decision needs: neither is ever served
   determined: boolean;
 }
 
 /**
- * Load the restrictive Hidden Gems that could constrain any row on this page, in
- * ONE query, keyed by the rows' canonical_place_id and city. Fail-closed: a
+ * Load the restrictive Hidden Gems that could constrain any row on this page, as
+ * one batch, by where the rows and their canonical places are. Fail-closed: a
  * lookup error yields determined=false so callers coarsen every item.
  */
 async function loadFeedGemContext(
@@ -164,11 +164,11 @@ async function loadFeedGemContext(
   log?: { warn?: (o: unknown, m?: string) => void },
 ): Promise<FeedGemContext> {
   try {
-    const gems = await loadRestrictiveGems(sc, {
-      placeIds: rows.map((r) => (r as any).canonical_place_id ?? null),
-      cities: rows.map((r) => (r as any).location_city ?? null),
-    });
-    return { gems, determined: true };
+    const near = await loadGemPlaceContext(sc, rows.map((r) => (
+      // the city's name is not used: its author writes that
+      { placeId: (r as any).canonical_place_id ?? null, lat: (r as any).location_lat ?? null, lng: (r as any).location_lng ?? null }
+    )));
+    return { ...near, determined: true };
   } catch (err) {
     log?.warn?.({ err }, "mediaFeed: Hidden-Gem location protection lookup failed; coarsening");
     return { gems: [], determined: false };
@@ -191,7 +191,7 @@ function protectedMediaLocation(
   const lat = (row as any).location_lat ?? null;
   const lng = (row as any).location_lng ?? null;
   const ceiling = ctx.determined
-    ? gemCeilingForItem(ctx.gems, { placeId, lat, lng })
+    ? gemCeilingAtPlace(ctx, { placeId, lat, lng })
     : null;
   return resolveMediaPlaceDisclosure( // census-media §36: the Watch feed, grid and single read now fold in the owner's location_privacy_mode, as every World read already did
     {
@@ -1291,7 +1291,7 @@ router.post("/media/:id/report", asyncHandler(async (req, res) => {
   const source = intent === "preference" ? parsed.data.sourceType : undefined;
   const { data: storedGem, error: gemError } = source === "post"
     ? { data: null, error: null }
-    : await sc.from("hidden_gems").select("id, status, visibility, submitted_by").eq("id", id).maybeSingle();
+    : await sc.from("hidden_gems").select("id, status, visibility, moderation_status, submitted_by").eq("id", id).maybeSingle();
   const gemRow = mayOpenGem(storedGem as any, user.id) ? storedGem : null; if (intent === "preference" && gemError) { // a gem this caller may not see is absent, as at GET /hidden-gems/:id. Blocks are not asked: who was blocked may still report
     sendError(res, "degraded_unavailable", "Could not check this item. Please try again.");
     return;
@@ -2443,7 +2443,7 @@ async function verifyMediaAccess(
   // ── Try hidden_gems ───────────────────────────────────────────────────────
   const { data: gemRow, error: gemReadErr } = await sc
     .from("hidden_gems")
-    .select("id, submitted_by, status, visibility")
+    .select("id, submitted_by, status, visibility, moderation_status")
     .eq("id", id)
     .maybeSingle(); if (gemReadErr) return "unreadable";
 
@@ -2823,7 +2823,7 @@ router.delete("/media/:id", asyncHandler(async (req, res) => {
     .from("posts")
     .select("id, author_id, status")
     .eq("id", id)
-    .maybeSingle(); if (deleteReadErr) { req.log.error({ err: deleteReadErr }, "media delete: post read failed"); sendError(res, "db_error", deleteReadErr.message); return; } // census-media §47: an unread post is not "not found"
+    .maybeSingle(); if (deleteReadErr) { req.log.error({ err: deleteReadErr }, "media delete: post read failed"); sendError(res, "degraded_unavailable", "We could not read this item, so nothing was removed. Please try again shortly."); return; } // census-media §47: an unread post is not "not found"
 
   if (postRow) {
     if ((postRow as any).author_id !== user.id) { sendError(res, "not_found", "Media item not found"); return; } // census-media §28.13: a stranger gets what a missing id gets (was: sendError(res, "forbidden", "Only the owner can delete this post"); return; })
@@ -2833,18 +2833,13 @@ router.delete("/media/:id", asyncHandler(async (req, res) => {
     return;
   }
 
-  // Try hidden_gems
-  const { data: gemRow, error: deleteGemReadErr } = await sc
-    .from("hidden_gems")
-    .select("id, submitted_by")
-    .eq("id", id)
-    .maybeSingle(); if (deleteGemReadErr) { req.log.error({ err: deleteGemReadErr }, "media delete: gem read failed"); sendError(res, "db_error", deleteGemReadErr.message); return; } // §47
-
-  if (!gemRow) { sendError(res, "not_found", "Media item not found"); return; }
-  if ((gemRow as any).submitted_by !== user.id) { sendError(res, "not_found", "Media item not found"); return; } // census-media §28.13 (was: "forbidden", "Only the owner can delete this item")
-
-  const { error } = await sc.from("hidden_gems").update({ status: "deleted" }).eq("id", id);
-  if (error) { req.log.error({ err: error }, "hidden_gem delete failed"); sendError(res, "db_error", error.message); return; }
+  // Try hidden_gems. The row is kept and marked: hidden_gem_status has no label for
+  // a removed gem (services/hiddenGems/gemWithdrawal.ts). Pressing it again is a success.
+  const removal = await withdrawGem(sc, id, user.id);
+  if (removal === "unreadable") { sendError(res, "degraded_unavailable", "We could not read this gem, so nothing was removed. Please try again shortly."); return; } // §47
+  // census-media §28.13: somebody else's gem gets what a missing id gets (was: "forbidden", "Only the owner can delete this item")
+  if (removal === "absent") { sendError(res, "not_found", "Media item not found"); return; }
+  if (removal === "not_stored") { sendError(res, "db_error"); return; }
 
   res.json({ ok: true, mediaId: id, deleted: true });
 }));

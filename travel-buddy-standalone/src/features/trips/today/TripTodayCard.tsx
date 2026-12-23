@@ -24,7 +24,7 @@ import { AlertTriangle, CloudOff, Compass, Navigation } from 'lucide-react-nativ
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import {
-  fetchTripToday, todayHeadline, todayAnswers, attentionBanner, sensingLine, type TodayRead,
+  fetchTripToday, todayHeadline, todayAnswers, attentionBanner, sensingLine, unreadPlansLine, type TodayRead,
 } from './tripToday.ts';
 import { startNavigation, resolveNavigationReturn } from '../crew/tripNavigationHandoff.ts';
 import { phaseView } from './tripPhase.ts';
@@ -162,7 +162,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
           </View>
         );
       })()}
-      <View style={s.answers}>
+      {unreadPlansLine(today) ? <Text style={[s.detail, s.sensing]} testID="trip-today-unread-plans">{unreadPlansLine(today)}</Text> : null}<View style={s.answers}>
         {answers.map((a, i) => (
           <View key={a.key} style={s.answerRow} testID={`trip-today-answer-${i}-${a.key}`}>
             <Text style={s.question}>{a.question}</Text>

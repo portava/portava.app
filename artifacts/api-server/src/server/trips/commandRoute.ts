@@ -48,7 +48,7 @@ import { Router } from "express";
 import { randomUUID } from "node:crypto";
 
 import { requireUser, requireTripMember, sendError } from "../../lib/http.js";
-import { getServiceClient } from "../../lib/supabase.js"; import { planItemAccessFor } from "./privateAnchorShares.js"; import { canSeePlanItemLocation, planScopeAdmitsViewer, PLAN_ITEM_PRIVACY_COLUMNS, WITHHELD_PLAN_TITLE } from "../../domain/trips/policies/privateAnchorAccess.js"; // verifier L4
+import { getServiceClient } from "../../lib/supabase.js"; import { planItemAccessFor } from "./privateAnchorShares.js"; import { canSeePlanItemLocation, gemsUndecided, planScopeAdmitsViewer, PLAN_ITEM_PRIVACY_COLUMNS, WITHHELD_PLAN_TITLE } from "../../domain/trips/policies/privateAnchorAccess.js"; // verifier L4
 import { logger } from "../../lib/logger.js";
 import { asyncHandler } from "../../lib/asyncHandler.js";
 import { executeTripCommand, type TripCommandType } from "../../domain/trips/commands/tripKernel.js"; import { refuseTripActionIfRestricted, refuseIfRetainedRecordOnly } from "../../lib/tripTrustGate.js"; import { proposalCommandPayload } from "../../domain/trips/contracts/TripProposalContract.js";
@@ -333,11 +333,11 @@ router.get("/trips/:tripId/snapshots/:version", asyncHandler(async (req, res) =>
     const eq = (vData as Record<string, unknown>).equal;
     verified = typeof eq === "boolean" ? eq : null;
   }
-
+  const snapshot = await snapshotForViewer(sc, tripId, user.id, (row as { snapshot_json: unknown }).snapshot_json ?? null); if (snapshot === undefined) { res.status(503).json({ ok: false, error: "degraded_unavailable", reason: "SNAPSHOT_READ_FAILED" }); return; }
   res.json({
     tripId,
     aggregateVersion: (row as { aggregate_version: number }).aggregate_version,
-    snapshot: await snapshotForViewer(sc, tripId, user.id, (row as { snapshot_json: unknown }).snapshot_json), // verifier L4: owner-only at the API too
+    snapshot, // verifier L4: owner-only at the API too
     engineVersions: (row as { engine_versions_json: unknown }).engine_versions_json,
     createdAt: (row as { created_at: string }).created_at,
     // Three states, not two: true, false, and "the check could not run".
@@ -362,7 +362,7 @@ async function snapshotForViewer(sc: any, tripId: string, viewerId: string, snap
   if (ids.length === 0) return snapshot;
   const access = await planItemAccessFor(sc, tripId, viewerId);
   const { data, error } = await sc.from("trip_plan_items").select("id, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).in("id", ids);
-  const byId = new Map(((error ? [] : data) ?? []).map((r: Record<string, unknown>) => [String(r.id), r]));
+  if (gemsUndecided(access, error ? null : data)) return undefined; const byId = new Map(((error ? [] : data) ?? []).map((r: Record<string, unknown>) => [String(r.id), r]));
   const out: Record<string, unknown> = {};
   for (const [id, plan] of Object.entries(plans as Record<string, unknown>)) {
     const item = byId.get(id) as Record<string, unknown> | undefined;

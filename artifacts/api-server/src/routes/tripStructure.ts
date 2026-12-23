@@ -63,7 +63,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { logger } from "../lib/logger.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { readTripStageAnchors } from "../domain/trips/services/tripStageAnchors.js";
-import { planScopeAdmitsViewer, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
+import { canSeePlanItemLocation, gemsUndecided, planScopeAdmitsViewer, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
 
 const router = Router();
@@ -143,8 +143,8 @@ router.get("/trips/:tripId/structure", asyncHandler(async (req, res) => {
   // census-trips §96 (OD-1012-PRIV-5, "Time slots inherit plan privacy"): a plan whose §6.3 scope keeps it from
   // this viewer is not in their structure at all — not its id, not who is going, not what happened. Its
   // attendance and outcomes are its own and inherit its privacy; an unread scope keeps it out (fail closed).
-  const access = await planItemAccessFor(sc, tripId, user.id);
-  const hiddenPlanIds = new Set(planItems.filter((p) => !planScopeAdmitsViewer(access, p)).map((p) => p.id as string));
+  const access = await planItemAccessFor(sc, tripId, user.id); if (gemsUndecided(access, planItems)) { sendError(res, "degraded_unavailable", "Could not read this trip's plan items"); return; }
+  const hiddenPlanIds = new Set(planItems.filter((p) => !planScopeAdmitsViewer(access, p)).map((p) => p.id as string)); const placeWithheld = new Set(planItems.filter((p) => !canSeePlanItemLocation(access, p)).map((p) => p.id as string)); // the closeout copies the plan's place name into the outcome
   const livePlanIds = planItems.filter((p) => p.removed_at === null && !hiddenPlanIds.has(p.id as string)).map((p) => p.id as string);
 
   // Attendance is keyed by plan_id, not trip_id, so it needs its own read
@@ -247,7 +247,7 @@ router.get("/trips/:tripId/structure", asyncHandler(async (req, res) => {
     outcomes: outcomes.filter((o) => o.plan_id === null || !hiddenPlanIds.has(o.plan_id as string)).map((o) => ({
       id: o.id, stageId: o.stage_id, planId: o.plan_id,
       outcomeType: o.outcome_type, occurredAt: o.occurred_at,
-      evidence: o.evidence_json ?? {},
+      evidence: placeWithheld.has(o.plan_id as string) ? withoutPlace(o.evidence_json) : o.evidence_json ?? {},
       planPresent: o.plan_id === null ? null : allPlanIds.has(o.plan_id as string),
       stagePresent: o.stage_id === null ? null : stageIds.has(o.stage_id as string),
     })),
@@ -260,3 +260,10 @@ router.get("/trips/:tripId/structure", asyncHandler(async (req, res) => {
 }));
 
 export default router;
+
+/** An outcome's evidence for somebody who may not see the plan's place: without the texts that name it. */
+function withoutPlace(evidence: unknown): Record<string, unknown> {
+  if (!evidence || typeof evidence !== "object") return {};
+  const { title: _title, question: _question, ...rest } = evidence as Record<string, unknown>;
+  return rest;
+}

@@ -159,3 +159,12 @@ describe('TripTodayCard', () => {
     expect(json.indexOf('Safety first')).toBeLessThan(json.indexOf('Free time'));
   });
 });
+
+it('says when it could not be checked what was shared, and nothing about it otherwise', async () => {
+  for (const [unreadSources, said] of [[['trip_private_anchor_shares'], true], [['trip_plan_item_audience'], true], [['trip_plan_participants'], false], [[], false], [undefined, false]] as const) {
+    const view = await render(<TripTodayCard tripId={TRIP_ID} load={loader({ state: 'ok', today: today({ unreadSources: unreadSources as string[] | undefined }), lagSeconds: 1 })} {...navSeams()} />);
+    await view.findByTestId('trip-today-card');
+    expect(Boolean(view.queryByTestId('trip-today-unread-plans'))).toBe(said);
+    await view.unmount();
+  }
+});

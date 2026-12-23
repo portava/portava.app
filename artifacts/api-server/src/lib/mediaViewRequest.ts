@@ -120,7 +120,7 @@ export function isDuplicateOpenRequest(
 export interface RequestSafetyInput {
   /**
    * The strictest Hidden-Gem ceiling that applies to the target place, from
-   * lib/mediaLocationVisibility.gemCeilingForItem. NON-null means a restrictive
+   * lib/mediaLocationVisibility.gemCeilingAtPlace. NON-null means a restrictive
    * (protected / approximate / reveal-gated) gem shares this place — a
    * "show what's happening HERE right now" request would pinpoint it.
    */

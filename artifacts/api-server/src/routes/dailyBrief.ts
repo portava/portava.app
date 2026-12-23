@@ -43,7 +43,7 @@ import { defaultExplicit, defaultInferred } from "../lib/preferenceLearning.js";
 import { getWeatherContext, type WeatherContext, type DailyWeather } from "../lib/weatherCache.js";
 import { getLocalContext, type LocalContext } from "../lib/localContext.js";
 import { getEventsNearDestination, type EventsContext } from "../lib/eventsCache.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, planItemVisibility } from "../domain/trips/policies/privateAnchorAccess.js";
+import { withholdPrivatePlanItems, withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, planItemVisibility } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { createHash } from "node:crypto";
@@ -69,7 +69,7 @@ async function privatePlanAccessKey(tripId: string | null, userId: string): Prom
   // brief may carry — an item its creator turns from public to private changes
   // it too, and no grant moves. So the digest also covers WHICH of the trip's
   // items this viewer may not see, read now.
-  const [{ data, error }, closedMeetups] = await Promise.all([sc.from("trip_plan_items").select("id, creator_id, location_is_private, removed_at, privacy_scope").eq("trip_id", tripId), meetupsClosedTo(sc, tripId, userId)]); // §90: a plan scoped private changes what the brief may carry too, and so does a meetup that closed to this viewer
+  const [{ data, error }, closedMeetups] = await Promise.all([sc.from("trip_plan_items").select("id, creator_id, location_is_private, removed_at, privacy_scope, source_type, source_id").eq("trip_id", tripId), meetupsClosedTo(sc, tripId, userId)]); // §90: a plan scoped private changes what the brief may carry too, and so does a meetup that closed to this viewer
   if (error || !Array.isArray(data) || !closedMeetups) return UNREAD_ACCESS_KEY;
   const withheld = (data as Array<{ id: string; creator_id: string | null; location_is_private: boolean | null; removed_at: string | null; privacy_scope?: string | null }>)
     .flatMap((row) => {
@@ -656,7 +656,7 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
   const [planResult, meetupsResult] = await Promise.all([
     client
       .from("trip_plan_items")
-      .select("id,title,starts_at,ends_at,category,status,location_name,day_date, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .select("id,title,starts_at,ends_at,category,status,location_name,day_date,source_type,source_id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .is("removed_at", null),
     client
@@ -665,7 +665,7 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
       .eq("trip_id", tripId)
       .then((r: any) => r, (error: unknown) => ({ data: null, error: error ?? "rejected" })),
   ]);
-  if (meetupsResult.error) throw meetupsUnreadable(meetupsResult.error); // the brief is kept for the day: "no meetups" must be a finding
+  if (planResult.error) throw new TripAccessUnavailableError("trip_plan_items", "the plan of the brief is unreadable"); if (meetupsResult.error) throw meetupsUnreadable(meetupsResult.error); // the brief is kept for the day: "no meetups" must be a finding
   const meetups = await meetupsOpenTo(client, viewerId, meetupsResult.data ?? []);
 
   // Derive per-meetup attendee counts from meetup_invites (status "going", people still on the trip) —
@@ -683,9 +683,9 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
       countByMeetup.set(id, (countByMeetup.get(id) ?? 0) + 1);
     }
   }
-
+  const planItems = withholdDecidedPlanItems((planResult.data ?? []) as any[], viewerId && getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId ?? "")); if (!planItems) throw new TripAccessUnavailableError("trip_plan_items", "the hidden gems of the plan are unreadable"); // census-trips §81
   return {
-    planItems: withholdPrivatePlanItems(planResult.data ?? [], viewerId && getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId ?? "")), // census-trips §81
+    planItems,
     meetups: meetups.map((m: any) => ({ ...m, attendee_count: countByMeetup.get(m.id) ?? 0 })),
   };
 }

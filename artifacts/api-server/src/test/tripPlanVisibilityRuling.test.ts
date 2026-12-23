@@ -313,6 +313,7 @@ describe("Selected audience response integrity", () => {
         if (url.pathname.endsWith("/feature_flags")) {
           return Response.json({ enabled: url.searchParams.get("flag") === "eq.trip_plan_selected_participants_enabled" && options.enabled !== false });
         }
+        if (url.pathname.endsWith("/trip_plan_items") && url.searchParams.get("select") === "id,source_id,source_type,creator_id") return Response.json([]); // no item of this plan is a gem
         assert.ok(url.pathname.endsWith("/trip_plan_item_audience"));
         assert.equal(url.searchParams.get("select"), "plan_item_id");
         assert.equal(url.searchParams.get("trip_id"), `eq.${TRIP}`);

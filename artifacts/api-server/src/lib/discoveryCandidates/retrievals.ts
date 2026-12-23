@@ -196,7 +196,7 @@ export function retrieveTripDestination(ctx: RetrievalContext): Promise<Retrieva
       .order("place_id", { ascending: true })
       .limit(IN_LIST_CAP));
     if (data.length === 0) return noInput("trip_destination");
-    return ok("trip_destination", data.map((r) => servedPlaceId(r.place_id)).filter((x): x is string => !!x));
+    return ok("trip_destination", data.map((r) => servedPlaceId(sentCopyId(r.place_id))).filter((x): x is string => !!x));
   });
 }
 
@@ -433,7 +433,7 @@ export function retrieveCircleContext(ctx: RetrievalContext): Promise<RetrievalO
 // does: lib/discoveryTrendExplanation imports discoveryPde, which reaches this
 // module, so importing that file here would close an import cycle.
 import { MOMENTUM_CACHE_TTL_MS as TREND_SNAPSHOT_MAX_AGE_MS } from "../discoveryLocalMomentum.js";
-import { unfilteredTrendBlockReason } from "../discoveryTrendProducerPrivacy.js";
+import { unfilteredTrendBlockReason } from "../discoveryTrendProducerPrivacy.js"; import { sentCopyId } from "../../services/hiddenGems/gemPlanItems.js";
 
 /** Is a run computed at `computedAt` current at `nowMs`? The trend API's isCurrentRun, on the same bound. */
 export function momentumRunIsCurrent(computedAt: string, nowMs: number): boolean {

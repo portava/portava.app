@@ -45,7 +45,7 @@ import {
   normalizeLocationName,
   type CanonicalRow,
 } from "../canonicalLocations";
-import { gemVisibleFilter, gemVisibleTo, type SensitivityLevel } from "../../services/hiddenGems/HiddenGemPrivacyGuard.js";
+import { gemVisibleTo, newestFirst, readVisibleGems, type SensitivityLevel } from "../../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemViewerFor, type GemReader } from "../../services/hiddenGems/gemViewer.js"; import { openSavedCopies } from "../../services/hiddenGems/gemPlanItems.js";
 import { nameVisibilitySet } from "../publicIdentity";
 import { buildListIdentityProjections } from "../../services/passport/PassportConsumerProjections.js";
 // The canonical author-side block rule for a `discovery_places` row. Shared with
@@ -87,7 +87,7 @@ import { readDiscoveryPeopleGate } from "../discoveryPeoplePrivacy.js";
 import { buddyAskFrom } from "../discoveryPeopleBuddy.js"; import { relationshipAdmitsType, relationshipPersonIds, withRelationshipOrigin } from "./searchScope.js"; // G116/G98 relationship scope
 import {
   PLAN_ITEM_PRIVACY_COLUMNS,
-  ownerOnlyAccess,
+  ownerOnlyAccess, gemsUndecided,
   planItemAccessFor,
   withholdPrivatePlanItems,
   type PlanItemAccess,
@@ -205,8 +205,8 @@ function position(lat: unknown, lng: unknown): MetadataPosition {
 //   approximate               → the approx_* centroid.
 //   reveal_after_save         → exact only on proof of a save; without it the
 //                               guard's fallback is the approx_* centroid.
-//   reveal_after_acceptance   → exact only on proof of accepted membership AND
-//                               a gem↔trip binding; without both, approx_*.
+//   reveal_after_acceptance   → exact only on a trip the caller is on whose plan
+//                               the submitter put it in themself; else approx_*.
 //   public                    → exact.
 //
 // Search applies that rule AT ITS FLOOR. A search result is a list row a
@@ -1087,7 +1087,7 @@ async function searchPlans(
     const onAdmittedTrip = items.filter((p: any) => visibleTripIds.has(p.trip_id as string));
     const accessByTrip = new Map<string, PlanItemAccess>();
     for (const tripId of new Set<string>(onAdmittedTrip.map((p: any) => p.trip_id as string))) {
-      accessByTrip.set(tripId, await planItemAccessFor(sc, tripId, userId));
+      accessByTrip.set(tripId, await planItemAccessFor(sc, tripId, userId)); if (gemsUndecided(accessByTrip.get(tripId)!, onAdmittedTrip.filter((p: any) => p.trip_id === tripId))) throw new DiscoverySearchReadError("hidden_gems", { message: "who may see the gems of a plan could not be read" }); // a plan left out is not "no result"
     }
     const suggestible = onAdmittedTrip.filter(
       (p: any) => ((shown) => shown !== undefined && shown.location_withheld !== true)(withholdPrivatePlanItems([p], accessByTrip.get(p.trip_id as string) ?? ownerOnlyAccess(userId, "unread"))[0]), // §96: a plan its scope keeps from the viewer is no row at all
@@ -1376,7 +1376,7 @@ async function searchSaved(
     }
     if (wishUnreadable) degradedSources.push("wishlist_places");
     if (dpsUnreadable) degradedSources.push("discovery_place_saves");
-    const wishRows: WishlistSaveRow[] = Array.isArray(wishRes?.data) ? wishRes.data : [];
+    const { rows: wishRows, unread: gemsUnread } = await openSavedCopies<WishlistSaveRow>(sc, userId, Array.isArray(wishRes?.data) ? wishRes.data : []); if (gemsUnread) degradedSources.push("hidden_gems"); // without the "My circle" gems they may no longer see
     const dpsRows: DiscoverySaveRow[] = Array.isArray(dpsRes?.data) ? dpsRes.data : [];
 
     const savedAtOf = (r: { saved_at?: unknown }): string | null =>
@@ -1539,16 +1539,16 @@ async function searchSaved(
 async function searchHiddenGems(
   sc: any, q: string, userId: string,
   blockedSet: Set<string> | null, ageRestrictedSet: Set<string> | null,
-  offset: number, fetchLimit: number,
+  offset: number, fetchLimit: number, ctx?: SearchQueryContext,
 ): Promise<SearchResult[]> {
   if (blockedSet === null || ageRestrictedSet === null) return [];
   try {
-    const pat = sqlPattern(q);
-    const { data, error } = await sc
+    const pat = sqlPattern(q); const viewer: GemReader = ctx?.circleGems ? await gemViewerFor(sc, userId) : userId; if (!viewer) throw new DiscoverySearchReadError("circle_memberships"); // read for this search only; unreadable: the gems are missing from the answer, and it says so
+    const { data, error } = await readVisibleGems(viewer, (visible, _reads, page) => visible(sc
       .from("hidden_gems")
       // sensitivity_level + approx_* feed gemSearchPosition. The EXACT pair
       // (latitude/longitude) is deliberately absent — see the §24 note above.
-      .select("id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, approx_latitude, approx_longitude").or(gemVisibleFilter(userId)) // "Only me" / "My circle": the owner's own search only
+      .select("id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, moderation_status, approx_latitude, approx_longitude")) // "Only me": the owner's own search only
       .or(`name.ilike.${pat},city.ilike.${pat}`)
       // `hidden_gem_status` is an ENUM: pending | active | hidden | merged.
       // "approved" is not one of its labels, and Postgres rejects an unknown
@@ -1557,8 +1557,8 @@ async function searchHiddenGems(
       // search error out and fall into the `return []` below. The gem lived
       // only in a fixture that invented the label.
       .in("status", GEM_SEARCHABLE_STATUSES)
-      .order("created_at", { ascending: false })
-      .range(offset, offset + fetchLimit - 1);
+      .order("created_at", { ascending: false }).order("id")
+      .range(page.from, page.to), { order: newestFirst("created_at"), offset, limit: fetchLimit });
 
     // supabase-js RESOLVES on a read failure, so `error` here is an outage and
     // `return []` makes it byte-identical to a query that matched nothing —
@@ -1569,7 +1569,7 @@ async function searchHiddenGems(
     if (!data) return [];
 
     const rows = (data as any[]).filter(
-      (g: any) => gemVisibleTo(g, userId) && !blockedSet.has(g.submitted_by as string) && !ageRestrictedSet.has(g.submitted_by as string),
+      (g: any) => gemVisibleTo(g, viewer) && !blockedSet.has(g.submitted_by as string) && !ageRestrictedSet.has(g.submitted_by as string),
     );
     if (rows.length === 0) return [];
 
@@ -2381,7 +2381,7 @@ async function dispatchOne(
       for (const s of saved.degradedSources) if (!degradedSink.includes(s)) degradedSink.push(s);
       return rankByMatchTier(saved.results, q);
     }
-    case "hidden_gems": return rankByMatchTier(await searchHiddenGems(sc, q, userId, blockedSet, ageRestrictedSet, offset, fetchLimit), q);
+    case "hidden_gems": return rankByMatchTier(await searchHiddenGems(sc, q, userId, blockedSet, ageRestrictedSet, offset, fetchLimit, ctx), q);
     case "hashtags":    return rankByMatchTier(await searchHashtags(sc, q, offset, fetchLimit),                                         q);
     case "posts":       return rankByMatchTier(await searchPosts(sc, q, userId, blockedSet, ageRestrictedSet, offset, fetchLimit),      q);
     case "circles":     return rankByMatchTier(await searchCircles(sc, q, userId, blockedSet, ageRestrictedSet, offset, fetchLimit),    q);
@@ -2458,7 +2458,7 @@ async function searchAll(
     searchTrips(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT, ctx),            // trips
     searchPlans(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT, ctx),            // plans
     searchPlaces(sc, q, blockedSet, 0, FAN_LIMIT, ctx),                                 // places
-    searchHiddenGems(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT),       // hidden_gems
+    searchHiddenGems(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT, ctx),  // hidden_gems
     searchHashtags(sc, q, 0, FAN_LIMIT),                                               // hashtags
     searchPosts(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT),            // posts
     searchCircles(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT),          // circles

@@ -118,7 +118,7 @@ import {
 } from "../mapObjects.js";
 import type { BBox } from "../mapAggregation.js";
 import { PLACE_SELECT_COLUMNS, type PlaceRowLike } from "../mapProjectPlace.js";
-import { parseServedPlaceId, resolvePlaceIdBridge } from "../placeIdBridge.js";
+import { parseServedPlaceId, resolvePlaceIdBridge } from "../placeIdBridge.js"; import { openSavedCopies } from "../../services/hiddenGems/gemPlanItems.js";
 
 export const SAVED_PLACE_PRIVACY_CLASS: PrivacyClass = "place_level";
 
@@ -360,7 +360,7 @@ export interface SavedPlaceReport {
 
 export type SavedPlaceReadResult =
   | { ok: true; pins: MapObject[]; report: SavedPlaceReport }
-  | { ok: false; reason: "saved_read_failed" | "wishlist_read_failed" | "places_read_failed" };
+  | { ok: false; reason: "saved_read_failed" | "wishlist_read_failed" | "places_read_failed" | "saved_gems_unreadable" };
 
 interface SavedVenueEntry {
   key: string;
@@ -400,7 +400,9 @@ export async function readSavedPlacePins(
     .limit(MAX_SAVED_PLACE_ROWS);
   if (dpsErr || !Array.isArray(dpsRaw)) return { ok: false, reason: "saved_read_failed" };
 
-  const wishlist = (wishRaw as WishlistSaveRowLike[]).filter(
+  const saved = await openSavedCopies(sc, viewerId, wishRaw as WishlistSaveRowLike[]); // without the "My circle" gems they may no longer see
+  if (saved.unread) return { ok: false, reason: "saved_gems_unreadable" };
+  const wishlist = saved.rows.filter(
     (r) => r && typeof r.place_id === "string" && r.place_id !== "",
   );
   const discoverySaves = (dpsRaw as DiscoverySaveRowLike[]).filter(

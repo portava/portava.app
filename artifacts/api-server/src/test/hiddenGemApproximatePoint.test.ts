@@ -94,8 +94,9 @@ describe("which gem gets one", () => {
       assert.deepEqual(at(level, { approx_latitude: EXACT.lat, approx_longitude: EXACT.lng }), derived);
     });
 
-    it(`${level}: a point the submitter chose is kept, and a right one is not written again`, () => {
-      assert.equal(at(level, { approx_latitude: 16.0987, approx_longitude: 108.2345 }), null);
+    it(`${level}: a point that was sent is not kept, however near or far, and a right one is not written again`, () => {
+      assert.deepEqual(at(level, { approx_latitude: 16.0987, approx_longitude: 108.2345 }), derived);
+      assert.deepEqual(at(level, { approx_latitude: EXACT.lat + 0.00001, approx_longitude: EXACT.lng }), derived, "a metre beside the place");
       assert.equal(at(level, derived), null);
     });
 
@@ -109,7 +110,12 @@ describe("which gem gets one", () => {
     it(`never for ${level || "a gem without a level"}`, () => assert.equal(at(level), null));
   }
 
-  it("not without an exact point", () => assert.equal(at("approximate", { latitude: null }), null));
+  it("a gem without a whole exact point: none, and what it has is put on the grid or emptied", () => {
+    assert.equal(at("approximate", { latitude: null }), null);
+    const own = approximateCell(16.0987, 108.2345);
+    assert.deepEqual(at("approximate", { latitude: null, approx_latitude: 16.0987, approx_longitude: 108.2345 }), { approx_latitude: own.lat, approx_longitude: own.lng });
+    assert.deepEqual(at("approximate", { longitude: null, approx_latitude: 16.0987 }), { approx_latitude: null, approx_longitude: null });
+  });
 });
 
 const row = (over: object = {}) => ({
@@ -133,6 +139,20 @@ describe("every door that stores or edits a gem", () => {
       const stored = spec.inserted.hidden_gems[0];
       assert.deepEqual([stored.approx_latitude, stored.approx_longitude], [CELL.lat, CELL.lng]);
       assert.deepEqual([stored.latitude, stored.longitude], [EXACT.lat, EXACT.lng]);
+    });
+
+    it(`a new ${level} gem sent with a point beside the exact one is stored with the derived one`, async () => {
+      const { spec, db } = database(row());
+      await submitGem(db, { ...input(level), approxLatitude: EXACT.lat + 0.00001, approxLongitude: EXACT.lng - 0.00001 });
+      const stored = spec.inserted.hidden_gems[0];
+      assert.deepEqual([stored.approx_latitude, stored.approx_longitude], [CELL.lat, CELL.lng]);
+    });
+
+    it(`an edit of a ${level} gem that sends such a point leaves the derived one stored`, async () => {
+      const { spec, db } = database(row({ sensitivity_level: level, approx_latitude: CELL.lat, approx_longitude: CELL.lng }));
+      const gem: any = await updateGem(db, GEM, OWNER, { approxLatitude: EXACT.lat + 0.00001, approxLongitude: EXACT.lng } as any);
+      assert.deepEqual([gem.approx_latitude, gem.approx_longitude], [CELL.lat, CELL.lng]);
+      for (const written of spec.updated.hidden_gems) assert.equal("approx_latitude" in written || "approx_longitude" in written, false, "nothing but the derived point is ever written");
     });
   }
 
@@ -196,8 +216,10 @@ describe("the same submission sent twice", () => {
   it("also for a gem stored before the server derived points", async () => {
     assert.equal(await replay(row({ sensitivity_level: "approximate" }), sent), 200);
   });
-  it("is still refused when another approximate point was sent", async () => {
-    assert.equal(await replay(row({ sensitivity_level: "approximate", approx_latitude: CELL.lat, approx_longitude: CELL.lng }), { ...sent, approxLatitude: 16.0987, approxLongitude: 108.2345 }), 409);
+  it("a sent approximate point is not kept, so another one is no other gem; another exact point is", async () => {
+    const stored = row({ sensitivity_level: "approximate", approx_latitude: CELL.lat, approx_longitude: CELL.lng });
+    assert.equal(await replay(stored, { ...sent, approxLatitude: 16.0987, approxLongitude: 108.2345 }), 200);
+    assert.equal(await replay(stored, { ...sent, latitude: 16.0987, longitude: 108.2345 }), 409);
   });
 });
 
@@ -218,6 +240,7 @@ describe("the SQL proposed for the rows already stored", () => {
   /** The SQL expression as JavaScript. Division and the functions mean the same on doubles; round(x, 5) becomes toFixed. */
   const asFunction = (sql: string, args: string[]) => {
     const js = sql
+      .replace(/\bpoints\./g, "")
       .replace(/^round\((.*)::numeric, 5\)::float8$/, "Number(($1).toFixed(5))")
       .replace(/::float8/g, "")
       .replace(/\bleast\(/g, "Math.min(").replace(/\bgreatest\(/g, "Math.max(").replace(/\bfloor\(/g, "Math.floor(")
@@ -252,8 +275,45 @@ describe("the SQL proposed for the rows already stored", () => {
     });
   }
 
-  it("the proposal fills only rows without a point, the rollback empties only rows with this one", () => {
-    assert.match(forward, /gem\.approx_latitude IS NULL AND gem\.approx_longitude IS NULL;/);
+  /** The proposal's own condition, as JavaScript. */
+  const needed = new Function("gem", "cell", `return ${part(forward, "needed")
+    .replace(/ IS DISTINCT FROM /g, " !== ").replace(/\bOR\b/g, "||")};`) as (gem: object, cell: object) => boolean;
+  /** The point it derives the cell from: the exact one, or the approximate one of a gem without a whole exact one. */
+  const base = (alias: string) => new Function("source", `return ${expression(forward, "base", alias)
+    .replace(/CASE WHEN (.*) THEN (.*) ELSE (.*) END/, "($1) ? $2 : $3").replace(/ IS NOT NULL/g, " !== null").replace(/\bAND\b/g, "&&")};`) as (source: object) => number | null;
+
+  it("the proposal changes the rows the server would change, and no other", () => {
+    const chosen = { lat: 16.0987, lng: 108.2345 };
+    let changed = 0;
+    let kept = 0;
+    for (const exact of points(300)) {
+      const cell = approximateCell(exact.lat, exact.lng);
+      const elsewhere = approximateCell(exact.lat > 0 ? exact.lat - 1 : exact.lat + 1, exact.lng);
+      const approximates = [
+        { lat: null, lng: null }, { lat: exact.lat, lng: null }, { lat: null, lng: cell.lng }, { lat: cell.lat, lng: null },
+        exact, cell, elsewhere, chosen, { lat: exact.lat, lng: cell.lng }, { lat: cell.lat, lng: elsewhere.lng + 0.001 },
+        { lat: exact.lat > 0 ? exact.lat - 0.00001 : exact.lat + 0.00001, lng: exact.lng },
+      ];
+      for (const a of approximates) {
+        for (const half of [{}, { latitude: null }, { longitude: null }, { latitude: null, longitude: null }]) {
+          const gem = { sensitivity_level: "approximate", latitude: exact.lat, longitude: exact.lng, approx_latitude: a.lat, approx_longitude: a.lng, ...half };
+          const [lat, lng] = [base("latitude")(gem), base("longitude")(gem)];
+          const joined = lat === null || lng === null ? { lat: null, lng: null } : approximateCell(lat, lng); // LEFT JOIN: no cell, no point
+          const server = approximatePointToStore(gem);
+          assert.equal(needed(gem, joined), server !== null, JSON.stringify(gem));
+          if (server) { changed += 1; assert.deepEqual(server, { approx_latitude: joined.lat, approx_longitude: joined.lng }); } else kept += 1;
+        }
+      }
+    }
+    assert.ok(changed > 5000 && kept > 1500, `vacuity guard: ${changed} changed, ${kept} kept`);
+  });
+
+  it("the proposal reads no other condition on the approximate point, the rollback empties only rows with this one", () => {
+    const outside = forward.replace(/--.*$/gm, (line) => (/needed:(begin|end)/.test(line) ? line : "")).replace(/-- needed:begin[\s\S]*-- needed:end/, "");
+    assert.doesNotMatch(outside, /approx_\w+ (IS|=|<>) (?!cell\.l)/);
+    // Every gem of the three levels is looked at, one without a cell included, unless it was edited meanwhile.
+    assert.match(forward, /LEFT JOIN cells AS cell ON cell\.id = stored\.id\nWHERE gem\.id = stored\.id\n/);
+    assert.match(forward, /AND \(gem\.latitude, gem\.longitude, gem\.approx_latitude, gem\.approx_longitude\)\n\s+IS NOT DISTINCT FROM \(stored\.latitude, stored\.longitude, stored\.approx_latitude, stored\.approx_longitude\)/);
     assert.match(back, /gem\.approx_latitude = cell\.lat AND gem\.approx_longitude = cell\.lng;/);
   });
 });

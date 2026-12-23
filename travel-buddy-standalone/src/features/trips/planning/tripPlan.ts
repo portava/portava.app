@@ -63,7 +63,7 @@ export type PlanEditPermission = 'owner_only' | 'all_members' | 'specific_member
 
 export interface TripPlanResult {
   items: TripPlanItem[];
-  canEdit: boolean;
+  canEdit: boolean; /** The server could not check everything that was shared with this person: something may be missing, or be shown only as "Private plan". */ incomplete?: boolean;
 }
 
 export async function fetchTripPlan(tripId: string): Promise<TripPlanResult> {
@@ -71,7 +71,7 @@ export async function fetchTripPlan(tripId: string): Promise<TripPlanResult> {
   const res = await authedFetch(planUrl(tripId));
   if (!res.ok) throw new TripPlanReadError(res.status, await res.json().catch(() => null));
   const json = await res.json();
-  return { items: json.items as TripPlanItem[], canEdit: json.canEdit === true };
+  return { items: json.items as TripPlanItem[], canEdit: json.canEdit === true, ...(json.incomplete === true ? { incomplete: true } : {}) };
 }
 
 export interface TripPlanPermissionResult {

@@ -16997,7 +16997,7 @@ function byte for byte. Proven, with every Discovery door's restriction cases an
 The trip's gems list (`GET /hidden-gems?tripId=`) and a gem's exact-coordinates reveal
 (`reveal_after_acceptance`) both treated a gem linked by ANOTHER member's private plan item as linked for
 the whole trip — and the gem is the place. Both now apply census-trips §81's rule
-(`artifacts/api-server/src/services/hiddenGems/HiddenGemPrivacyGuard.ts:158#const planRow = linkAccess ? links.find((r) => canSeePlanItemLocation(linkAccess, r)) : undefined;`).
+(`artifacts/api-server/src/services/hiddenGems/HiddenGemPrivacyGuard.ts:160#const planRow = linkAccess ? links.find((r) => gemSharedByItsSubmitter(linkAccess, r, {`). Since 2026-12-23 the exact-coordinates reveal also asks that the plan item was created by the gem's submitter: that the submitter is on the trip is no proof, because a trip owner can add anybody without asking them. Both gem writers store that item as private, so for the submitter's own item the private value alone does not withhold the gem from accepted members (its scope still does); the item itself stays private.
 
 - NOT-GRADED: artifacts/api-server/src/test/trustRestrictionDoors.test.ts — §109's door and allowance suite (shared with census-trips §84); no Discovery row's verdict rests on it.
 

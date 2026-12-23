@@ -86,9 +86,10 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     let _orderAsc = true;
     let _single = false;
     let _maybeSingle = false;
+    let columns = ["*"];
 
     const obj: any = {
-      select() { return obj; },
+      select(c = "*") { columns = String(c).split(",").map((name) => name.trim()); return obj; },
       insert(data: Row | Row[]) { _insert = data; return obj; },
       upsert(data: Row | Row[], opts?: any) { _upsert = { data, opts }; return obj; },
       update(patch: Row) { _update = patch; return obj; },
@@ -178,6 +179,8 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
           );
         }
         if (_limitN !== null) rows = rows.slice(0, _limitN);
+        // the selected columns only, as the database gives them
+        if (columns.every((c) => /^\w+$/.test(c))) rows = rows.map((r) => Object.fromEntries(columns.map((c) => [c, r[c] ?? null])));
         if (_single || _maybeSingle) return { data: rows[0] ?? null, error: null };
         return { data: rows, error: null };
       });

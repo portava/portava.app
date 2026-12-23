@@ -32,9 +32,9 @@ import { deriveIntentMode } from "../compass/CompassIntentModeEngine.js";
 import type { CompassContext } from "../compass/types.js";
 import { makeConfidence } from "../lib/liveIntelligence.js";
 import { resolveLocalHour } from "../lib/localTime.js";
-import { canSeePlanItemLocation, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
+import { canSeePlanItemLocation, gemsUndecided, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor, withheldPlanItemStopIds } from "../server/trips/privateAnchorShares.js";
-import { ownerOnlyAccess, WITHHELD_PLAN_TITLE } from "../domain/trips/policies/privateAnchorAccess.js";
+import { ownerOnlyAccess, WITHHELD_PLAN_TITLE } from "../domain/trips/policies/privateAnchorAccess.js"; import { bareGemId, gemIdsAmong } from "../services/hiddenGems/gemPlanItems.js";
 import { logger } from "../lib/logger.js"; import { readPlanItemsInOrder } from "./plan.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 
 import { completeRouteQuote, publishMeasuredFare, requestRouteQuote, pendingRouteQuotes } from "../lib/masterRanking/publish.js";
@@ -137,7 +137,7 @@ router.post("/route-plans", asyncHandler(async (req, res) => {
       }
     }
   }
-
+  const gemStops = await gemIdsAmong(getServiceClient() ?? client, stops.map((s) => s.sourceType === "plan_item" ? null : s.sourceId)); if (!gemStops) { sendError(res, "degraded_unavailable", "We could not check these places right now. Please try again shortly."); return; } // a stop made from a gem is stored as one, whatever the app calls it: the readers close it by the gem, also once the gem is gone
   // sourceId is carried on CandidateStop so the optimizer preserves it through
   // reordering; stopInserts reads from os.stop directly (not stops[os.index]).
   const candidates: CandidateStop[] = stops.map((s) => ({
@@ -207,11 +207,11 @@ router.post("/route-plans", asyncHandler(async (req, res) => {
   // optimizer). Read sourceType/sourceId from it directly — never use os.index to
   // re-index into the original stops[] array, which breaks after NN + 2-opt reorder.
   const stopInserts = optimized.stops.map((os, i) => {
-    const canonicalType = canonicalizeSourceType(os.stop.sourceType);
+    const gemId = os.stop.sourceType !== "plan_item" && os.stop.sourceId && gemStops.has(os.stop.sourceId) ? bareGemId(os.stop.sourceId) : null; const canonicalType = gemId ? "hidden_gem" : canonicalizeSourceType(os.stop.sourceType);
     return {
       route_plan_id: planId,
       source_type: canonicalType,
-      source_id: canonicalType !== "manual" ? (os.stop.sourceId ?? null) : null,
+      source_id: gemId ?? (canonicalType !== "manual" ? (os.stop.sourceId ?? null) : null),
       title: os.stop.title,
       structured_location: {
         label: os.stop.title,
@@ -665,7 +665,7 @@ router.patch("/route-plans/:id/stops/:stopId", asyncHandler(async (req, res) => 
     if (svc) void import("../lib/mediaAnalytics.js").then((m) => m.recordMediaArrivalIfAttributable(svc, { userId: user.id, routePlanId: id, source: "route_stop" })).catch(() => {});
   }
 
-  res.json(toCamel(updated as Record<string, unknown>));
+  res.json(toCamel(shownStop(updated as Record<string, unknown>, await withheldPlanItemStopIds(client, [updated as Record<string, unknown>], tripId, user.id, () => ownerId)))); // the app puts this answer in the place of the stop it has, so it says no more than GET does
 }));
 
 // ── GET /api/route-plans/:id/members ─────────────────────────────────────────
@@ -869,14 +869,14 @@ async function fetchFullPlan(client: ReturnType<typeof import("../lib/supabase.j
     // error is bound: an unreadable plan is no stay shown, not someone's.
     const { data: stays, error: stayErr } = await (client as any)
       .from("trip_plan_items")
-      .select("id, title, location_name, lat, lng, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .select("id, title, location_name, lat, lng, source_id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .eq("category", "accommodation")
       .is("removed_at", null)
       .order("day_date", { ascending: true })
       .limit(20);
     if (stayErr) logger.warn({ err: stayErr.message, tripId }, "route plan: accommodation unreadable — no stay shown");
-    const access = getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread");
+    const access = getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread"); if (!partial && !stayErr && gemsUndecided(access, stays as any[])) return "unread" as const; // the stay left out may be the reader's own hotel
     const accommodationItem = stayErr ? null : ((stays ?? []) as any[]).find((s) => canSeePlanItemLocation(access, s)) ?? null;
 
     if (accommodationItem?.lat != null && accommodationItem?.lng != null) {
@@ -900,9 +900,9 @@ async function fetchFullPlan(client: ReturnType<typeof import("../lib/supabase.j
   // unreadable item or access read withholds every plan-item stop.
   const rawStops = (stopsResult.data ?? []) as Array<Record<string, unknown>>;
   const withheldStopIds = await withheldPlanItemStopIds(client, rawStops, tripId, viewerId, () => (plan as Record<string, unknown>).owner_user_id as string | null);
-  const visibleStops = rawStops.map((s) => withheldStopIds.has(String(s.id))
-    ? { ...s, title: WITHHELD_PLAN_TITLE, structured_location: {}, notes: null, source_id: null, location_withheld: true }
-    : s);
+  if (!partial && withheldStopIds.gemsUnread) return "unread" as const; // what is withheld may be the reader's own places
+  const visibleStops = rawStops.map((s) => shownStop(s, withheldStopIds)); // The scenic style writes the titles of stops into the explanation, so it goes with the stop.
+  if (withheldStopIds.size) (plan as Record<string, unknown>).compass_explanation = null;
   const visibleLegs = ((legsResult.data ?? []) as Array<Record<string, unknown>>)
     .filter((l) => !withheldStopIds.has(String(l.from_stop_id)) && !withheldStopIds.has(String(l.to_stop_id)));
 
@@ -1058,4 +1058,11 @@ async function planItemStopsAllowed(req: import("express").Request, res: import(
     return null;
   }
   return planned;
+}
+
+/** A stop as this viewer receives it: the slot without its place when it is withheld from them. */
+function shownStop(stop: Record<string, unknown>, withheld: ReadonlySet<string>): Record<string, unknown> {
+  return withheld.has(String(stop.id))
+    ? { ...stop, title: WITHHELD_PLAN_TITLE, structured_location: {}, notes: null, source_id: null, ...("source_type" in stop ? { source_type: "manual" } : {}), location_withheld: true }
+    : stop;
 }

@@ -155,7 +155,7 @@ describe('Reviews/votes HTTP moderation admission and reads', () => {
       profiles: [{ id: id(20), account_status: 'active' }],
       places: [canonical(1, { moderation_status: 'withheld' })],
       discovery_places: [community(1)],
-      hidden_gems: [{ id: id(10), canonical_place_id: id(1), visibility: 'public' }],
+      hidden_gems: [{ id: id(10), canonical_place_id: id(1), visibility: 'public', status: 'active', submitted_by: id(21) }],
       reviews: [{ id: id(30), reviewer_id: id(20), entity_type: 'place', entity_id: id(1), state: 'published' }],
       place_votes: [{ user_id: id(20), entity_type: 'place', entity_id: id(1), vote: 'worth_it' },
         { user_id: id(21), entity_type: 'place', entity_id: id(1), vote: 'worth_it' }],
@@ -192,6 +192,35 @@ describe('Reviews/votes HTTP moderation admission and reads', () => {
     assert.equal((await readMine()).status, 404);
     assert.equal(db._store.reviews!.find(row => row.entity_id === id(10)), review);
   });
+
+  for (const over of [{ status: 'pending' }, { status: 'hidden' }, { status: 'merged' }, { visibility: 'private' }, { visibility: 'circle_only' }]) {
+    for (const linked of [id(1), null]) {
+      it(`a gem somebody may not open takes and shows no reviews or votes: ${JSON.stringify(over)}, ${linked ? 'linked' : 'freehand'}`, async () => {
+        const db = fixture();
+        db._store.places![0]!.moderation_status = 'visible';
+        const gem = db._store.hidden_gems![0]!;
+        gem.canonical_place_id = linked;
+        const path = `/places/${gem.id}`;
+        const all = async () => [
+          (await call(harness.base, 'POST', '/reviews', id(20), { entityType: 'place', entityId: gem.id, rating: 5 })).status,
+          (await call(harness.base, 'POST', `${path}/votes`, id(20), { vote: 'worth_it', entityType: 'gem' })).status,
+          (await call(harness.base, 'GET', `${path}/reviews`, id(20))).status,
+          (await call(harness.base, 'GET', `${path}/votes?entityType=gem`, id(20))).status,
+        ];
+        Object.assign(gem, over);
+        assert.deepEqual((await all()).slice(0, 2), [404, 404]);
+        // The reads say what they say for an id nobody knows: a refusal would confirm the gem.
+        for (const suffix of ['reviews', 'votes?entityType=gem']) {
+          const [read, unknown] = [await call(harness.base, 'GET', `${path}/${suffix}`, id(20)), await call(harness.base, 'GET', `/places/${id(999)}/${suffix}`, id(20))];
+          assert.deepEqual([read.status, read.body], [unknown.status, unknown.body]);
+          assert.equal(unknown.status, 200);
+        }
+        assert.equal(db._observed.inserts.length + db._observed.upserts.length, 0);
+        gem.submitted_by = id(20);
+        assert.deepEqual((await all()).slice(2), [200, 200], 'CONTROL: who submitted it still reads its page');
+      });
+    }
+  }
 
   it('refuses owner edits and my-review reads while a place is held', async () => {
     const db = fixture();

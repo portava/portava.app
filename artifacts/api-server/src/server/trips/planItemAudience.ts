@@ -21,7 +21,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isAbsentTableError } from "../../lib/absentTableError.js";
-import { planItemVisibility, redactWithheldPlanItem, type PlanItemAccess } from "../../domain/trips/policies/privateAnchorAccess.js";
+import { gemItemClosedTo, gemsUndecided, planItemVisibility, redactWithheldPlanItem, WITHHELD_PLAN_TITLE, type PlanItemAccess } from "../../domain/trips/policies/privateAnchorAccess.js"; import { mayCopyGem } from "../../services/hiddenGems/gemPlanItems.js";
 import {
   planScopeChangeRefusal, privacyScopeRefusal, PLAN_AUDIENCE_AUTHOR_ONLY_REASON, type TripPlanPrivacyScope,
 } from "../../domain/trips/policies/tripPlanPrivacy.js";
@@ -248,13 +248,64 @@ export async function planPatchAnswer(
   ctx: { isAuthor: boolean; itemId: string; tripId: string; withheld: boolean; audienceWritten: string[] | null; loadAccess: () => Promise<PlanItemAccess> },
 ): Promise<{ kind: "row"; row: Record<string, unknown>; extra: Record<string, unknown> } | { kind: "body"; body: Record<string, unknown> }> {
   const r = row ?? {};
-  if (ctx.isAuthor) {
+  if (ctx.isAuthor) { const access = mayCopyGem(r) ? await ctx.loadAccess() : null; if (access && gemsUndecided(access, [r])) return { kind: "row", row: uncheckedItem(r, String(r.creator_id)), extra: { incomplete: true } }; if (access && gemItemClosedTo(access, r)) return { kind: "row", row: redactWithheldPlanItem(r, String(r.creator_id)), extra: {} }; // they added a "My circle" gem and are no longer in that circle
     if (r.privacy_scope !== "selected_participants") return { kind: "row", row: r, extra: {} };
     return { kind: "row", row: r, extra: { selectedMemberIds: ctx.audienceWritten ?? (await readPlanItemAudience(sc, ctx.itemId)) ?? [] } };
   }
-  const v = planItemVisibility(await ctx.loadAccess(), r);
+  const access = await ctx.loadAccess(); if (!ctx.withheld && gemsUndecided(access, [r])) return { kind: "row", row: uncheckedItem(r), extra: { incomplete: true } };
+  const v = planItemVisibility(access, r);
   if (v === "hidden") return { kind: "body", body: { id: ctx.itemId, tripId: ctx.tripId, privacyScope: r.privacy_scope ?? null, hidden: true } };
   return { kind: "row", row: ctx.withheld || v === "slot" ? redactWithheldPlanItem(r) : r, extra: {} };
+}
+
+/** Said when `gemsUndecided`: nothing is shown, and no name or place is saved. It names no gem: the plan may hold none. */
+export const GEMS_OF_PLAN_UNREAD = "We could not check this plan right now. Please try again shortly.";
+/**
+ * The title of an item whose change (its status, its order, its time) was saved while `gemsUndecided`: the app puts the
+ * answer in the place of the item it holds. It may be the caller's own booking, so it is not called "Private plan".
+ */
+export const UNCHECKED_PLAN_TITLE = "Plan not loaded";
+const uncheckedItem = (row: Record<string, unknown>, author?: string): Record<string, unknown> => ({ ...redactWithheldPlanItem(row, author), title: UNCHECKED_PLAN_TITLE });
+
+/** The fields a slot shows in place of the stored value: column, and name in the request. */
+const SLOT_FIELDS = [["title", "title"], ["category", "category"], ["location_name", "locationName"], ["lat", "lat"], ["lng", "lng"], ["notes", "notes"]] as const;
+
+/**
+ * An app that saves its whole form sends back what it was shown. To somebody who is shown the withheld slot, "Private
+ * plan" is not a title they chose and an empty place is not one they took away: a value that is exactly the slot's
+ * leaves both forms of the patch, and what is stored stays. Any other value is a change, and is judged and saved as
+ * before. `row`: the item as stored, when something was left out. `ok: false`: it could not be read, or not be
+ * decided what this caller is shown, so nothing may be written. A patch without any of these fields has nothing to
+ * leave out, and is not judged.
+ *
+ * The app may still hold the slot after the item has opened again. A patch that carries the slot's title over another
+ * one, with an empty place or with every field of the form, is that slot, and is left out in the same way.
+ */
+export async function leaveOutWithheldValues(
+  sc: SupabaseClient, itemId: string, viewerId: string, patch: Record<string, unknown>, dbPatch: Record<string, unknown>, loadAccess: () => Promise<PlanItemAccess>,
+): Promise<{ ok: true; row: Record<string, unknown> | null } | { ok: false }> {
+  if (!SLOT_FIELDS.some(([column]) => column in dbPatch)) return { ok: true, row: null };
+  const { data, error } = await sc.from("trip_plan_items").select("*").eq("id", itemId).maybeSingle();
+  if (error) return { ok: false };
+  const stored = data as Record<string, unknown> | null;
+  if (!stored || (stored.creator_id === viewerId && !mayCopyGem(stored))) return { ok: true, row: null };
+  const access = await loadAccess();
+  if (gemsUndecided(access, [stored])) return { ok: false };
+  if (planItemVisibility(access, stored) !== "slot" && !isHeldSlot(stored, dbPatch)) return { ok: true, row: null };
+  const shown = redactWithheldPlanItem(stored, viewerId);
+  let left = false;
+  for (const [column, name] of SLOT_FIELDS) {
+    if (!(column in dbPatch) || ((dbPatch[column] === "" ? null : dbPatch[column]) !== (shown[column] ?? null) && !(column === "title" && dbPatch[column] === UNCHECKED_PLAN_TITLE))) continue;
+    delete dbPatch[column]; delete patch[name]; left = true;
+  }
+  return { ok: true, row: left ? stored : null };
+}
+
+/** The slot an app still holds, sent back over an item that this caller may see by now. */
+function isHeldSlot(stored: Record<string, unknown>, dbPatch: Record<string, unknown>): boolean {
+  const title = dbPatch.title;
+  if ((title !== WITHHELD_PLAN_TITLE && title !== UNCHECKED_PLAN_TITLE) || stored.title === title) return false;
+  return ("location_name" in dbPatch && !dbPatch.location_name) || ["category", "location_name", "notes"].every((column) => column in dbPatch);
 }
 
 /** The selection of a plan just CREATED as selected_participants; the 503 body when it failed (the plan stays its author's alone). */

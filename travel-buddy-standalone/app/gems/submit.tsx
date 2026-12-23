@@ -130,7 +130,7 @@ const SENSITIVITY_OPTIONS: Array<{ key: GemSensitivity; label: string; desc: str
   { key: 'public',               label: 'Public',              desc: 'Exact location visible to everyone',          icon: 'globe-outline' },
   { key: 'approximate',          label: 'Approximate',         desc: 'Neighbourhood area only — exact hidden',      icon: 'navigate-circle-outline' },
   { key: 'reveal_after_save',    label: 'Save to Reveal',      desc: 'Location revealed only after someone saves',  icon: 'bookmark-outline' },
-  { key: 'reveal_after_acceptance', label: 'Trip Members Only', desc: 'Exact location for accepted trip members only', icon: 'people-outline' },
+  { key: 'reveal_after_acceptance', label: 'Trip Members Only', desc: 'Exact location only in trips where you add it to the plan yourself', icon: 'people-outline' },
   { key: 'protected',            label: 'Protected',           desc: 'Location never shared — name + city only',   icon: 'lock-closed-outline' },
 ];
 
