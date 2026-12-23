@@ -316,9 +316,9 @@ export function TripRoamPanel({
           )}
           {!l.approvalEndedAt && !l.myConsent && !l.receipt && l.currentState == null && again.includes(l.id) && (
             <Text accessibilityRole="alert">
-              Earlier approvals no longer count. Everyone in this group
-              confirms again before places are requested. Confirm your place
-              if you still want to join.
+              Approvals given before a Roam update no longer count. Places
+              are requested only when everyone in this group has confirmed.
+              Confirm your place if you still want to join.
             </Text>
           )}
           {canReview(l) && l.currentState !== "checked_in" &&

@@ -132,6 +132,25 @@ export async function syncTripChatMembers(
     }
   }
 
+  // Who may be marked as left below, read before the crew: a chat that an acceptance opens in between is no candidate (D17-2).
+  //
+  // Dropped, this read failed in the other direction from the roster read
+  // above: an unreadable `message_thread_members` produced an empty `toRemove`,
+  // so a member the trip had removed kept access to the crew thread and nothing
+  // anywhere said so. Removal that silently does not happen is the same defect
+  // as removal that wrongly does.
+  const { data: activeMembers, error: activeMembersErr } = await sc
+    .from('message_thread_members')
+    .select('user_id, role')
+    .eq('thread_id', threadId)
+    .is('left_at', null);
+
+  if (activeMembersErr) {
+    throw new Error(
+      `syncTripChatMembers: active-member read from message_thread_members failed for trip ${tripId}: ` +
+        `${activeMembersErr.message} — refusing rather than reporting nobody to remove`,
+    );
+  }
   // Get accepted trip members (owner + member, not invited).
   //
   // ── AN UNREADABLE ROSTER IS NOT AN EMPTY ROSTER ────────────────────────────
@@ -210,25 +229,6 @@ export async function syncTripChatMembers(
   }
 
   // Mark any thread members no longer in the accepted set as left.
-  //
-  // Dropped, this read failed in the other direction from the roster read
-  // above: an unreadable `message_thread_members` produced an empty `toRemove`,
-  // so a member the trip had removed kept access to the crew thread and nothing
-  // anywhere said so. Removal that silently does not happen is the same defect
-  // as removal that wrongly does.
-  const { data: activeMembers, error: activeMembersErr } = await sc
-    .from('message_thread_members')
-    .select('user_id, role')
-    .eq('thread_id', threadId)
-    .is('left_at', null);
-
-  if (activeMembersErr) {
-    throw new Error(
-      `syncTripChatMembers: active-member read from message_thread_members failed for trip ${tripId}: ` +
-        `${activeMembersErr.message} — refusing rather than reporting nobody to remove`,
-    );
-  }
-
   const toRemove = ((activeMembers ?? []) as any[])
     .filter((m) => !(tripErr && m.role === 'admin')).map((m) => m.user_id as string) // fix to #803: with trips.owner_id unreadable (tripErr) the owner is UNKNOWN, not absent — the sync still runs, but never evicts a thread admin, the only row the owner can hold
     .filter((id) => !acceptedIds.has(id));

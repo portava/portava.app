@@ -20,10 +20,11 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
 }));
 
+const mockReplace = jest.fn();
 let mockParams: Record<string, string> = { shareId: 'share-1' };
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: jest.fn(), back: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), replace: (...a: unknown[]) => mockReplace(...a) },
   useLocalSearchParams: () => mockParams,
   useFocusEffect: (fn: () => void) => require('react').useEffect(fn, [fn]),
 }));
@@ -249,4 +250,20 @@ test('a stop confirmation cannot follow the traveler into another session', asyn
   await view.rerender(<LiveShareStatusCard sessionId="s2" shareId="b" expiresAt={null} />);
   await act(async () => { await answer?.(); });
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test('an ended share that was replaced leads to the current one; anything but a share id does not', async () => {
+  const id = '99999999-0000-4000-8000-000000000001';
+  fetchMock.mockReturnValueOnce(reply(404, { error: 'not_found', message: 'A newer live share with you is open. Look for it in your notifications', newerShareId: id }));
+  const view = await render(<SafeReturnLiveShareScreen />);
+  const button = await waitFor(() => view.getByRole('button', { name: 'Open the current share' }));
+  expect(view.getByText('This live share has ended. A newer live share with you is open.')).toBeTruthy();
+  await act(async () => { fireEvent.press(button); });
+  expect(mockReplace).toHaveBeenCalledWith(`/safe-return/${id}`);
+  await view.unmount();
+
+  fetchMock.mockReturnValueOnce(reply(404, { error: 'not_found', message: 'Live share is no longer active', newerShareId: '../settings' }));
+  const other = await render(<SafeReturnLiveShareScreen />);
+  await waitFor(() => expect(other.getByTestId('live-share-ended')).toBeTruthy());
+  expect(other.queryByRole('button', { name: 'Open the current share' })).toBeNull();
 });

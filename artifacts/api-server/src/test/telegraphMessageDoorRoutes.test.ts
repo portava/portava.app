@@ -169,9 +169,9 @@ describe("1. POST /threads/:id/messages — a client cannot post in the platform
   }
 
   it("1.5 CONTROL: the subtypes the app itself authors are still accepted, and stored as named", async () => {
-    const c = use(store(SOURCES)); // D35-2: the two cards with a source name one (section 5)
+    const c = use(store(SOURCES)); // D35-2: the cards with a source name one (section 5)
     for (const subtype of ["discovery_card", "post_card", "compass_card", "meetup", "e2ee_welcome"]) {
-      const r = await post(`/threads/${GROUP}/messages`, A, { msgType: "system", subtype, body: JSON.stringify(CARDS[subtype] ?? { title: "x" }) });
+      const r = await post(`/threads/${GROUP}/messages`, A, { msgType: "system", subtype, body: JSON.stringify(CARDS[subtype] ?? { title: "x", postId: EVENT, meetupId: EVENT }) });
       assert.equal(r.status, 201, `${subtype}: ${JSON.stringify(r.body)}`);
       const row = rowsIn(c, "messages", (m) => m.id === r.body.id)[0];
       assert.ok(row, `${subtype}: the accepted message is not in the store`);
@@ -399,6 +399,9 @@ describe("5. D35-2 — a card that names nothing the chat can open is not sent",
     ["a body that is not JSON", "discovery_card", "not json"],
     ["a Compass place", "compass_card", { type: "compass_card", id: `place:${PLACE}`, cardType: "place" }],
     ["a Compass activity", "compass_card", { type: "compass_card", id: EVENT, cardType: "activity" }],
+    ["a post card without a post", "post_card", { title: "x" }],
+    ["a post card whose id cannot be one", "post_card", { postId: "p1" }],
+    ["a meetup card without a meetup", "meetup", { type: "meetup_card", title: "x" }],
     ["a Compass event that does not exist", "compass_card", { type: "compass_card", id: NOWHERE, cardType: "event" }],
   ];
   for (const [name, subtype, body] of unusable) {

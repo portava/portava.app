@@ -16,7 +16,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 
 interface Props {
   shareId: string;
-  onMessage?: (userName: string) => void;
+  onMessage?: (userName: string) => void; /** Opens the share that replaced this one. */ onOpenShare?: (shareId: string) => void;
 }
 
 function formatCountdown(secs: number): string {
@@ -65,7 +65,7 @@ export function LiveShareRecipientView(props: Props) {
   return <RecipientView key={JSON.stringify([scope, props.shareId])} {...props} />;
 }
 
-function RecipientView({ shareId, onMessage }: Props) {
+function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
   const [outcome, setOutcome] = useState<RecipientOutcome | null>(null);
   const [updatedAt, setUpdatedAt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -170,7 +170,7 @@ function RecipientView({ shareId, onMessage }: Props) {
           <Pressable style={styles.retryBtn} onPress={() => load(false)} accessibilityRole="button" accessibilityLabel="Retry">
             <Text style={styles.retryText}>Retry</Text>
           </Pressable>
-        )}
+        )}{outcome.kind === 'ended' && outcome.newerShareId && onOpenShare && <Pressable style={styles.retryBtn} onPress={() => onOpenShare(outcome.newerShareId!)} accessibilityRole="button" accessibilityLabel="Open the current share"><Text style={styles.retryText}>Open the current share</Text></Pressable>}
       </View>
     );
   }

@@ -1079,7 +1079,7 @@ describe("a review whose approvals started again (D13-2)", () => {
     reviewedCheckpoint: null, memberCheckpoint: null, booker: "friend", attendees: ["friend", "me"], consentCount: 0,
     myConsent: false, currentState: null, wholePartyApproved: false, meetUntil: "2040-05-01T03:00:00Z", receipt: null,
   };
-  const note = /Earlier approvals no longer count\. Everyone in this group confirms again/;
+  const note = /Approvals given before a Roam update no longer count\. Places are requested only when everyone in this group has confirmed\./;
   async function open(changes: object = {}, panel: object = { approveAgain: ["link"] }) {
     jest.mocked(tripOutingPanel).mockResolvedValue({ choices: [], links: ["link"], ...panel });
     jest.mocked(getTripMembers).mockResolvedValue({ ok: true, data: { members: [] } });

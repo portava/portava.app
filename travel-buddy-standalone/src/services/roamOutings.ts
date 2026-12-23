@@ -339,7 +339,7 @@ export interface TripPartyReview {
   receipt: { outcome: string } | null;
 }
 export const tripOutingPanel = (trip: string) =>
-  call<{ choices: TripOutingChoice[]; links: string[]; /** Reviews whose earlier approvals no longer count and that the viewer has not approved since. Absent on an older server. */ approveAgain?: string[] }>(
+  call<{ choices: TripOutingChoice[]; links: string[]; /** Restarted reviews that the viewer has not approved now; the viewer may never have approved them. Absent on an older server. */ approveAgain?: string[] }>(
     `/api/roam/trips/${trip}`,
   );
 export const tripPartyAction = (link: string, command: { action: string; [field: string]: unknown }) => {

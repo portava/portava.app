@@ -117,7 +117,7 @@ describe('ActiveSafeReturnCard — was the recipient told?', () => {
     const [title, body] = alertSpy.mock.calls[0] as [string, string];
     // The house copy (src/lib/liveShareRecipient.ts liveShareNoticeCopy), shared with the rent-a-buddy screen.
     expect(title).toBe('Contact not notified');
-    expect(body).toBe("Sharing started, but Ana wasn't notified in the app. Let them know another way.");
+    expect(body).toBe("Sharing started, but Ana wasn't notified in the app. A link you shared with them earlier may have stopped. Let them know another way.");
   });
 
   it('adds nothing when the contact WAS notified', async () => {

@@ -556,8 +556,8 @@ export function watchStreamSession(o: {
   let unanswered = 0;
   let stopped = false;
   let timer: NodeJS.Timeout;
-  const schedule = (ms: number) => { timer = setTimeout(() => void check(), ms); timer.unref?.(); };
-  const check = async () => {
+  const schedule = (ms: number) => { timer = setTimeout(() => void checkSession(), ms); timer.unref?.(); };
+  const checkSession = async () => {
     const expiresAt = tokenExpiryMs(o.token);
     if (expiresAt !== null && expiresAt - Date.now() <= 5_000) return o.reconnect();
     let verdict: "ok" | "refused" | "unanswered";

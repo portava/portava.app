@@ -1496,6 +1496,16 @@ const EXEMPT = [
       'voids this exemption and requires the normal guarded database entry point.',
   },
   {
+    file: 'src/test/tripLeave.route.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test of the leave route. One describe hands the real notification service a client ' +
+      'with the literal http://supabase.test and "key", a name reserved never to resolve; its injected fetch ' +
+      'answers every path from memory and never forwards a request. The package.json test invocation pin is ' +
+      'independently enforced by pinnedTestEnv. EXEMPTION MEANS UNGUARDED, NOT SAFE: changing the literal ' +
+      'target or removing the injected transport voids this exemption and requires a guarded entry point.',
+  },
+  {
     file: 'src/test/compassTripProjectionReads.test.ts',
     pinnedTestEnv: true,
     reason:

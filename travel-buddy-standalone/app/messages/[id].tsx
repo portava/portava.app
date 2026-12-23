@@ -864,7 +864,7 @@ function MessageBubble({
 
   const metadata = (
     <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: mine ? 'flex-end' : 'flex-start' }}>
-      {timestamp}
+      {timestamp}{mine && deliveryStatus === 'failed' && <>{onRetry && <Pressable accessibilityRole="button" accessibilityLabel="Not sent. Try again" onPress={onRetry} style={styles.deliveryRow} hitSlop={8}><Text style={styles.deliveryFailed}>{failedSendCopy(sendFailure)}</Text></Pressable>}{onCancelPending && <Pressable accessibilityRole="button" accessibilityLabel="Stop retrying this message" onPress={onCancelPending} style={styles.deliveryRow} hitSlop={8}><Text style={styles.deliveryFailed}>Stop retrying</Text></Pressable>}</>}
       {openActions && <Pressable ref={actionsRef} accessibilityRole="button" accessibilityLabel="Message actions"
         style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} onPress={onLongPress}>
         <MoreVertical size={16} color={palette.mute} />

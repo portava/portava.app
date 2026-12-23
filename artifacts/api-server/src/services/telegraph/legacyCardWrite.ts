@@ -18,16 +18,17 @@ export const CARD_NOT_SHAREABLE = { code: 'invalid_payload', reason: 'card_sourc
 const CARD_NOT_CHECKED = { code: 'degraded_unavailable', reason: undefined, message: 'We could not check this item right now. Please try again shortly.' } as const;
 
 /**
- * D35-2: a place or Compass card must name an object the chat can open; stored
- * without one it reaches every reader withheld. Null means send it. Only a
- * source that does not exist is refused: one that is private, deleted or
- * moderated keeps its reference, and each reader gets their own answer. The
- * other cards keep their own rules.
+ * D35-2: a card a person shares must name an object the chat can open; stored
+ * without one it reaches every reader withheld. Null means send it. For a place
+ * or Compass card the source must exist too: one that is private, deleted or
+ * moderated keeps its reference, and each reader gets their own answer. A post
+ * or meetup card must only name an id. The other cards keep their own rules.
  */
 export async function legacyCardSendRefusal(
   client: SupabaseClient, viewerId: string, row: Parameters<typeof prepareLegacyCardWrite>[0], contentRef: string | null, ctx: ShareLoadContext,
 ): Promise<typeof CARD_NOT_SHAREABLE | typeof CARD_NOT_CHECKED | null> {
   const kind = sharedCardKindOf(row);
+  if (kind === 'post_card' || kind === 'meetup_card') return contentRef ? null : CARD_NOT_SHAREABLE;
   if (kind !== 'discovery_card' && kind !== 'compass_card') return null;
   const ref = decodeObjectReference(contentRef);
   const source = ref && shareableFor(client, ref.objectType, ref.objectId, undefined, ctx);

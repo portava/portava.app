@@ -20,6 +20,10 @@
 -- removal, and waited for it, has a creation time before the mark. Its acceptance opens the chat as usual, but the
 -- switch does not.
 --
+-- Two limits. Removed from a trip that has no chat yet: nothing can be marked, and a chat made later has no start for
+-- them; with telegraph_history_bound_enabled on, the API still limits them by the new acceptance. And a membership that
+-- was turned back into an invitation, and accepted again while the switch was off, is not opened by the switch.
+--
 -- Needs 4329. Independent of tripReturnChatRecoveryProposal.sql: either order. Undo this before 4329 is undone; the
 -- 4329 rollback refuses while the changed trigger function is installed.
 -- Removals made before this file have no mark and stay closed, as 4329 says of older exits.
@@ -50,10 +54,32 @@ DECLARE
   needle text:=$old$         trip_access_ended_at = CASE WHEN TG_OP='UPDATE' AND NEW.status='left'
            AND OLD.status='accepted' AND OLD.role::text IN ('member','viewer','co_host')
            AND OLD.trip_id=NEW.trip_id AND OLD.user_id=NEW.user_id THEN now() END
+    FROM public.message_threads th
+   WHERE th.id = tm.thread_id
+     AND th.thread_type = 'trip'
+     AND th.trip_id = OLD.trip_id
+     AND tm.user_id = OLD.user_id
+     AND tm.left_at IS NULL;
 $old$;
   replacement text:=$new$         trip_access_ended_at = CASE WHEN coalesce(OLD.status,'accepted')='accepted'
            AND OLD.role::text IN ('member','viewer','co_host') AND (TG_OP='DELETE'
              OR (OLD.trip_id=NEW.trip_id AND OLD.user_id=NEW.user_id)) THEN now() END
+    FROM public.message_threads th
+   WHERE th.id = tm.thread_id
+     AND th.thread_type = 'trip'
+     AND th.trip_id = OLD.trip_id
+     AND tm.user_id = OLD.user_id
+     AND tm.left_at IS NULL;
+  -- Removed before their chat row was ever written: a closed, marked one gives a return its start.
+  -- A trip or an account that is itself being deleted gets none.
+  INSERT INTO public.message_thread_members(thread_id,user_id,role,joined_at,left_at,trip_access_ended_at)
+    SELECT th.id,OLD.user_id,'member',now(),now(),now() FROM public.message_threads th
+     WHERE th.thread_type='trip' AND th.trip_id=OLD.trip_id AND coalesce(OLD.status,'accepted')='accepted'
+       AND OLD.role::text IN ('member','viewer','co_host') AND (TG_OP='DELETE'
+         OR (OLD.trip_id=NEW.trip_id AND OLD.user_id=NEW.user_id AND NEW.status IS DISTINCT FROM 'left'))
+       AND EXISTS (SELECT FROM public.trips WHERE id=OLD.trip_id)
+       AND EXISTS (SELECT FROM public.profiles WHERE id=OLD.user_id)
+    ON CONFLICT DO NOTHING;
 $new$;
 BEGIN
   IF length(body)-length(replace(body,needle,''))<>length(needle) THEN
@@ -61,7 +87,7 @@ BEGIN
   END IF;
   EXECUTE replace(body,needle,replacement);
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_members_end_thread_membership()'::regprocedure)
-     IS DISTINCT FROM '8328f78b455ceb19fd1839d8a5f0bc3f' THEN
+     IS DISTINCT FROM '216c37c60034df89e2fca89934b27e63' THEN
     RAISE EXCEPTION 'the trip departure trigger is not the proposed body';
   END IF;
 END $patch$;
@@ -70,6 +96,7 @@ CREATE FUNCTION public.resume_trip_chat_after_removal()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
 DECLARE
   stamp timestamptz:=clock_timestamp();
+  by_4329 boolean:=false; -- resume_trip_chat_after_acceptance fires only for a membership whose status was 'invited'
 BEGIN
   -- Only a pending invitation that became a membership, or a new row. A role change opens nothing.
   IF TG_OP='UPDATE' AND (OLD.role IS DISTINCT FROM 'invited'
@@ -77,6 +104,7 @@ BEGIN
       OR OLD.trip_id IS DISTINCT FROM NEW.trip_id OR OLD.user_id IS DISTINCT FROM NEW.user_id) THEN
     RETURN NULL;
   END IF;
+  IF TG_OP='UPDATE' THEN by_4329:=OLD.status IS NOT DISTINCT FROM 'invited'; END IF;
   -- A restored record of an ended trip is not a return to the crew.
   IF NEW.permissions->>'access' IS NOT DISTINCT FROM 'retained_record_only' THEN RETURN NULL; END IF;
   IF EXISTS (SELECT FROM public.feature_flags WHERE flag='telegraph_history_bound_enabled' AND enabled) THEN
@@ -87,8 +115,8 @@ BEGIN
       WHERE m.thread_id=t.id AND t.trip_id=NEW.trip_id AND t.thread_type='trip'
         AND m.user_id=NEW.user_id AND m.trip_access_ended_at IS NOT NULL
         AND m.left_at=m.trip_access_ended_at AND m.removed_at IS NULL
-        AND NOT EXISTS (SELECT FROM public.trip_return_invitations r
-          WHERE r.trip_id=NEW.trip_id AND r.traveler_id=NEW.user_id AND r.invited_at=NEW.created_at);
+        AND NOT (by_4329 AND EXISTS (SELECT FROM public.trip_return_invitations r
+          WHERE r.trip_id=NEW.trip_id AND r.traveler_id=NEW.user_id AND r.invited_at=NEW.created_at));
   END IF;
   RETURN NULL;
 END;

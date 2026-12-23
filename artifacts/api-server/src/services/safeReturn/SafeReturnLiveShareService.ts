@@ -14,7 +14,7 @@
  *   - The recipient view never returns raw lat/lng; only approximate area is returned.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger as rootLogger } from "../../lib/logger";
+import { randomUUID } from "node:crypto"; import { logger as rootLogger } from "../../lib/logger";
 import { nameVisibilitySet, presentedName, resolveHandle } from "../../lib/publicIdentity.js";
 import type { SafeReturnStatus } from "./SafeReturnService"; import { fetchBlockedSet } from "../../lib/blocks.js"; import { classifyPresence, type PresenceFreshnessClass } from "../../domain/trips/policies/tripPresenceFreshness.js";
 
@@ -113,10 +113,10 @@ export async function startShare(
 ): Promise<LiveShare | "refused" | null> {
   const expiresAt = new Date(Date.now() + durationMinutes * 60_000).toISOString();
   try {
-    const { data, error } = await db
+    const id = randomUUID(); const { data: stored, error } = await db
       .from("safe_return_live_shares")
       .insert({
-        session_id:           sessionId,
+        id, session_id:           sessionId,
         user_id:              userId,
         recipient_user_id:    recipientUserId,
         recipient_contact_id: recipientContactId,
@@ -125,7 +125,7 @@ export async function startShare(
       .select("*")
       .single();
 
-    if (error || !data) { logger.warn({ err: error }, "startShare: insert failed"); return isRefusedStart(error) ? "refused" : null; }
+    if (error) logger.warn({ err: error }, "startShare: insert failed"); if (isRefusedStart(error)) return "refused"; const data = error || !stored ? await storedShare(db, id, sessionId, userId) : stored; if (!data) return null; // a lost reply may hide a share that has already replaced the earlier one
 
     // Write event on the session (non-fatal)
     {
@@ -559,4 +559,15 @@ export async function listSenderShares(db: SupabaseClient, sessionId: string, us
 function isRefusedStart(error: unknown): boolean {
   const e = error as { code?: unknown; message?: unknown } | null;
   return e?.code === "PT409" && e.message === "safe_return_share_refused";
+}
+
+/** Whether a start whose reply was lost was stored after all. Not found proves nothing: the insert may still be waiting. */
+async function storedShare(db: SupabaseClient, id: string, sessionId: string, userId: string): Promise<Record<string, any> | null> {
+  for (const wait of [0, 100, 300]) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    const { data, error } = await db.from("safe_return_live_shares").select("*")
+      .eq("id", id).eq("session_id", sessionId).eq("user_id", userId).eq("status", "active").maybeSingle();
+    if (data && !error) return data as Record<string, any>;
+  }
+  return null;
 }

@@ -102,7 +102,27 @@ export async function syncTripChatMembers(
     threadId = (created as any).id;
   }
 
-  // 2. Read currently-accepted trip members.
+  // 2. Read current thread members (including those who already left), before the crew: a chat that a returning
+  // traveler's acceptance opens in between was read as closed here, so step 5 cannot close it again (D17-2).
+  // Dropped, this read fails in BOTH directions at once: an unreadable roster
+  // looks like a thread with no members, so step 4 re-INSERTS every accepted
+  // member (a duplicate row, or a unique-violation for the whole sync) and step
+  // 5 removes nobody, so a member the trip really removed keeps thread access
+  // with nothing said. Same refusal as above.
+  const { data: currentMembers, error: currentErr } = await sc
+    .from('message_thread_members')
+    .select('user_id, left_at, role')
+    .eq('thread_id', threadId);
+
+  if (currentErr) {
+    console.error(
+      `syncTripChatMembers: thread roster read failed for trip ${tripId}: ${currentErr.message} ` +
+        `— refusing to reconcile against a roster this read could not see`,
+    );
+    return null;
+  }
+
+  // 3. Read currently-accepted trip members.
   //
   // ── AN UNREADABLE ROSTER IS NOT AN EMPTY ROSTER ────────────────────────────
   // census T344/T363. This read is the INPUT to step 5, which sets
@@ -138,26 +158,6 @@ export async function syncTripChatMembers(
 
   const { data: ownerRow, error: ownerErr } = await sc.from('trips').select('owner_id').eq('id', tripId).maybeSingle(); if (ownerErr) { console.error(`syncTripChatMembers: trip owner read failed for trip ${tripId}: ${ownerErr.message} — refusing to reconcile without the owner`); return null; } /* fix to #803 (verifier finding 4): the OWNER is crew with or without a trip_members row (see withTripOwner at the foot); an unreadable owner is refused like an unreadable roster, since reconciling without it could evict the owner from their own chat */ const accepted = withTripOwner(((acceptedRows ?? []) as Array<{ user_id: string; role: string; status?: string | null }>).filter(isAcceptedTripRow).map((r) => ({ user_id: r.user_id, role: tripChatThreadRole(r.role) })), (ownerRow as any)?.owner_id ?? null); // follow-up hotfix 2026-10-24: an invited, declined, removed or left row is not crew, and the owner is the thread's admin (the CHECK allows member | admin)
   const acceptedIds = new Set(accepted.map((r) => r.user_id));
-
-  // 3. Read current thread members (including those who already left).
-  //
-  // Dropped, this read fails in BOTH directions at once: an unreadable roster
-  // looks like a thread with no members, so step 4 re-INSERTS every accepted
-  // member (a duplicate row, or a unique-violation for the whole sync) and step
-  // 5 removes nobody, so a member the trip really removed keeps thread access
-  // with nothing said. Same refusal as above.
-  const { data: currentMembers, error: currentErr } = await sc
-    .from('message_thread_members')
-    .select('user_id, left_at, role')
-    .eq('thread_id', threadId);
-
-  if (currentErr) {
-    console.error(
-      `syncTripChatMembers: thread roster read failed for trip ${tripId}: ${currentErr.message} ` +
-        `— refusing to reconcile against a roster this read could not see`,
-    );
-    return null;
-  }
 
   const currentById = new Map(
     ((currentMembers ?? []) as any[]).map((m) => [m.user_id, m]),

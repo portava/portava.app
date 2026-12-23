@@ -30,12 +30,12 @@ export interface RecipientShareData {
 
 export type RecipientOutcome =
   | { kind: 'ok'; share: RecipientShareData }
-  | { kind: 'ended'; message: string }
+  | { kind: 'ended'; message: string; /** The share that replaced it, when this contact may open it. */ newerShareId?: string }
   | { kind: 'forbidden'; message: string }
   | { kind: 'disabled'; message: string }
   | { kind: 'error'; message: string };
 
-const RETRY_COPY = "We couldn't load this live share. Check your connection and try again.";
+const RETRY_COPY = "We couldn't load this live share. Check your connection and try again."; const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function classifyRecipientResponse(status: number | null, body: unknown): RecipientOutcome {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
@@ -51,7 +51,7 @@ export function classifyRecipientResponse(status: number | null, body: unknown):
     return { kind: 'disabled', message: 'Live location sharing is not available right now.' };
   }
   if (status === 404) {
-    const m = serverMessage ?? 'This live share is no longer available';
+    if (typeof b.newerShareId === 'string' && UUID.test(b.newerShareId)) return { kind: 'ended', message: 'A newer live share with you is open.', newerShareId: b.newerShareId }; const m = serverMessage ?? 'This live share is no longer available';
     return { kind: 'ended', message: m.endsWith('.') ? m : `${m}.` };
   }
   if (status === 403) {
@@ -85,5 +85,5 @@ export function liveShareNoticeCopy(
   }
   // Blocked, suppressed by a privacy setting, or the notice failed: the sharer
   // is told only that the contact was not notified. A block is never disclosed.
-  return `Sharing started, but ${contactName} wasn't notified in the app. Let them know another way.`;
+  return `Sharing started, but ${contactName} wasn't notified in the app. A link you shared with them earlier may have stopped. Let them know another way.`;
 }

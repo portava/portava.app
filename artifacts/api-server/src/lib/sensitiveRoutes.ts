@@ -132,11 +132,9 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
   ],
   // Where a person is, was or will be; Safe Return.
   location: [
-    "GET /threads/:threadId/conversation-header",
     "GET /trips/:tripId/meeting-checkpoints",
     "POST /trips/:tripId/meeting-checkpoints/:checkpointId/close",
     "GET /trips/:tripId/offline-bundle",
-    "PATCH /me/availability-windows/:id",
     // admin.ts
     "POST /admin/geofence/:tripId/override-reveal",
     "GET /admin/geofence/:tripId/suspicious-checkins",
@@ -146,6 +144,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /admin/suspicious-gps",
     "POST /admin/suspicious-gps/:id/resolve",
     // airport.ts
+    "GET /airport/sessions/:id/overview",
     "GET /airport/sessions/:id/presence",
     "PUT /airport/sessions/:id/presence/intents",
     "GET /airport/sessions/:id/safe-return",
@@ -178,6 +177,10 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /circle/pause-on-session-end",
     "GET /circle/settings",
     "PATCH /circle/settings",
+    // compass.ts
+    "POST /compass/ask",
+    // compassHome.ts
+    "GET /compass/home",
     // emergencyContacts.ts
     "GET /me/emergency-contacts",
     "POST /me/emergency-contacts",
@@ -191,6 +194,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /trips/:tripId/geofence/attendance/:userId/override",
     "POST /trips/:tripId/geofence/check-in",
     "POST /trips/:tripId/geofence/reveal",
+    // hiddenGems.ts
+    "POST /hidden-gems/:id/verify-visit",
     // layoverCrewLocation.ts
     "GET /airport/sessions/:id/crew/location",
     "POST /airport/sessions/:id/crew/location",
@@ -233,6 +238,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /posts/:postId/location-event",
     "PATCH /posts/:postId/location-privacy",
     "POST /posts/:postId/publish-now-without-location",
+    // pulse.ts
+    "GET /pulse/live",
     // rentABuddy.ts
     "GET /rent-a-buddy/admin/bookings/:bookingId/sensitive",
     "POST /rent-a-buddy/bookings/:bookingId/approach",
@@ -255,10 +262,21 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "PUT /v1/sensing/consent/:scope",
     // sensingSession.ts
     "POST /v1/sensing/session",
+    // server/trips/readRoutes/tripProjections.ts
+    "GET /trips/:tripId/bored",
+    "GET /trips/:tripId/health",
+    "GET /trips/:tripId/opportunities",
+    "POST /trips/:tripId/opportunities/:experienceId/accept",
+    "GET /trips/:tripId/pulse",
+    "POST /trips/:tripId/replan",
+    "GET /trips/:tripId/telegraph-context",
+    "GET /trips/:tripId/today",
     // telegraphCommands.ts
     "POST /telegraph/commands",
     // telegraphKinds.ts
     "POST /threads/:threadId/typed-messages",
+    // telegraphSharedContext.ts
+    "GET /threads/:threadId/conversation-header",
     // tripAnchorShares.ts
     "GET /trips/:tripId/anchors/:itemId/shares",
     "POST /trips/:tripId/anchors/:itemId/shares",
@@ -297,8 +315,6 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
   ],
   // The account, its keys, and who can see or reach somebody.
   account: [
-    "POST /trips/:tripId/invite-link",
-    "GET /trips/:tripId/invite-links",
     "PATCH /appeals/:id",
     "POST /appeals/:id/restoration/retry",
     "POST /events/:id/cohosts",
@@ -324,6 +340,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /admin/deletion-receipts",
     "POST /admin/deletion-receipts/:id/close",
     "GET /admin/deletion-requests/:id/reconciliation",
+    // availability.ts
+    "PATCH /me/availability-windows/:id",
     // blocks.ts
     "POST /users/:userId/block",
     // calls.ts
@@ -457,6 +475,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "PATCH /me/telegraph-chat-settings",
     // trips-expansion.ts
     "PATCH /trips/:tripId/documents/:docId",
+    "POST /trips/:tripId/invite-link",
+    "GET /trips/:tripId/invite-links",
     "PATCH /trips/:tripId/notes/:noteId",
     "PATCH /trips/:tripId/settings",
     // trips.ts
@@ -479,6 +499,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     // compass.ts
     "POST /compass/me/memory/reset",
     "POST /compass/me/passport/remembers/forget",
+    // memories.ts
+    "PATCH /memories/:id/tags/:userId",
     // memoryGraph.ts
     "POST /memories/merge",
     // passport.ts

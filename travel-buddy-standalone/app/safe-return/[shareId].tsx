@@ -25,7 +25,7 @@ export default function SafeReturnLiveShareScreen() {
     <View style={[styles.container, { paddingBottom: insets.bottom }]}>
       <AppHeader variant="detail" title="Live location" onBack={router.back} />
       {id ? (
-        <LiveShareRecipientView shareId={id} />
+        <LiveShareRecipientView shareId={id} onOpenShare={(next) => router.replace(`/safe-return/${next}`)} />
       ) : (
         <View style={styles.center} testID="live-share-bad-link">
           <Text style={styles.text}>This link is incomplete. Open the live share from your notification again.</Text>

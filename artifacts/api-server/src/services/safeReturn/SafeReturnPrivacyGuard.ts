@@ -166,7 +166,7 @@ export async function requireSafeReturnRecipient(
   if (s.expires_at && new Date(s.expires_at) < new Date()) {
     // The gate RAN and refused: zero coordinates left for an expired share.
     recordTelegraphMetric("expired_precise_location_leakage", "ok");
-    sendError(res, "not_found", await endedShareMessage(db, s, auth.user.id, "Live share has expired"));
+    await refuseEndedShare(res, db, s, auth.user.id, "Live share has expired");
     return;
   }
 
@@ -174,7 +174,7 @@ export async function requireSafeReturnRecipient(
     // Revocation is the same guarantee reached by the other door — `stopped`
     // and `expired` are both terminal states of the same CHECK constraint.
     recordTelegraphMetric("expired_precise_location_leakage", "ok");
-    sendError(res, "not_found", await endedShareMessage(db, s, auth.user.id, "Live share is no longer active"));
+    await refuseEndedShare(res, db, s, auth.user.id, "Live share is no longer active");
     return;
   }
 
@@ -222,18 +222,28 @@ export async function requireSafeReturnRecipient(
 
 import { readCurrentGrant } from "./SafeReturnLiveShareService.js";
 
-/** A contact with an old link must not read "ended" as the end of sharing while a newer share to them is open. */
-async function endedShareMessage(db: any, old: any, callerId: string, ended: string): Promise<string> {
-  if (old.recipient_user_id !== callerId || !old.session_id) return ended;
+/**
+ * A contact with an old link must not read "ended" as the end of sharing while a newer share to them is open.
+ * `newerShareId` leads them to it, because the notice of the newer share may never have reached them. It tells them
+ * nothing more: only a contact whom that share admits right now gets it.
+ */
+async function refuseEndedShare(res: Response, db: any, old: any, callerId: string, ended: string): Promise<void> {
+  const newerShareId = await newerShareFor(db, old, callerId);
+  if (!newerShareId) { sendError(res, "not_found", ended); return; }
+  res.status(404).json({ error: "not_found", newerShareId,
+    message: "A newer live share with you is open. Look for it in your notifications, or ask them to share again" });
+}
+
+async function newerShareFor(db: any, old: any, callerId: string): Promise<string | null> {
+  if (old.recipient_user_id !== callerId || !old.session_id) return null;
   try {
     const { data, error } = await db.from("safe_return_live_shares").select("id")
       .eq("session_id", old.session_id).eq("user_id", old.user_id)
       .eq("recipient_user_id", callerId).eq("status", "active")
       .order("started_at", { ascending: false }).limit(1).maybeSingle();
-    if (error || !data || data.id === old.id) return ended;
-    const grant = await readCurrentGrant(db, data.id, callerId);
-    return "error" in grant ? ended : "A newer live share is open. Check your notifications";
+    if (error || !data || data.id === old.id) return null;
+    return "error" in await readCurrentGrant(db, data.id, callerId) ? null : data.id;
   } catch {
-    return ended;
+    return null;
   }
 }

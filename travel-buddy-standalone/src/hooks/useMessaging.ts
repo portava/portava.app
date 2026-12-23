@@ -483,7 +483,7 @@ export function useThreadMessages(threadId: string | null) {
     });
   }, [threadId, userId, denyHistory, accessLost, saveSnapshot, clearRetries, sessionRevision]);
 
-  useThreadOutbox(accessLost ? null : threadId, userId, (pending) => setMessages((previous) => mergePendingMessages(previous, pending)), () => { void reload(); }, setError);
+  useThreadOutbox(accessLost ? null : threadId, userId, (pending) => setMessages((previous) => mergePendingMessages(previous, pending)), () => { void reload(); }, setError, (ids) => setMessages((previous) => previous.filter((message) => !message.clientId || !ids.includes(message.clientId))));
 
   // T233 (§17.2): catch up from the last acknowledged sequence before the ordinary poll, so a gap longer
   // than one page is closed instead of skipped. No cursor (server capability OFF) ⇒ no request at all.

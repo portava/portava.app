@@ -247,7 +247,7 @@ export function useGroupChat(
 
   useThreadOutbox(canAct() ? thread?.id ?? null : null, userId, (pending) => {
     if (canAct()) setMessages(previous => mergePendingMessages(previous, pending));
-  }, () => { if (canAct()) void silentRefresh(); }, message => { if (canAct()) setErrorMessage(message); });
+  }, () => { if (canAct()) void silentRefresh(); }, message => { if (canAct()) setErrorMessage(message); }, ids => { if (canAct()) setMessages(previous => previous.filter((message) => !message.clientId || !ids.includes(message.clientId))); });
 
   // TEL-F10 — a member who was offline or backgrounded catches up on return.
   // See useReconnectCatchUp for why this is a re-read and not the owner-only

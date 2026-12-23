@@ -279,4 +279,40 @@ describe("PROPOSED: the trip chat of a traveler who was removed and came back", 
     protect(true);
     assert.deepEqual([own, taken, both].map(seat), were);
   });
+
+  it("removed before their chat row was ever written: the return still starts at the new acceptance", () => {
+    protect(true);
+    for (const mode of ["kernel", "legacy"] as const) {
+      const t = crew();
+      exec(`DELETE FROM public.message_thread_members WHERE ${t.chat}`);
+      remove(t, mode);
+      assert.deepEqual([open(t), marked(t)], [false, true], mode);
+      const away = say(t);
+      invite(t); accept(t, mode);
+      assert.deepEqual([open(t), reads(t, t.earlier), reads(t, away), reads(t)], [true, "false", "false", "true"], mode);
+    }
+    const t = crew();
+    exec(`DELETE FROM public.message_thread_members WHERE ${t.chat}`);
+    remove(t, "kernel"); invite(t);
+    exec(`DELETE FROM public.message_thread_members WHERE ${t.chat}; DELETE FROM public.trip_members WHERE ${t.row}`);
+    assert.equal(seat(t), null, "an invitation that is taken back was never a place in the crew");
+  });
+
+  it("deleting the trip or the account is not held up by that row, and leaves none", () => {
+    const gone = crew(), closed = crew();
+    for (const t of [gone, closed]) exec(`DELETE FROM public.message_thread_members WHERE ${t.chat}`);
+    exec(`DELETE FROM auth.users WHERE id='${gone.guest}'`);
+    exec(`DELETE FROM public.message_threads WHERE id='${closed.thread}'; DELETE FROM public.trip_members WHERE ${closed.row}`);
+    for (const t of [gone, closed]) assert.equal(scalar(`SELECT count(*) FROM public.message_thread_members WHERE ${t.chat}`), "0");
+  });
+
+  it("returned by a reviewed invitation, turned back into an invitation, accepted: the chat opens again", () => {
+    protect(true);
+    const t = crew();
+    depart(t); inviteAgain(t); accept(t, "kernel");
+    exec(`UPDATE public.trip_members SET role='invited' WHERE ${t.row}`);
+    assert.deepEqual([open(t), marked(t)], [false, true]);
+    exec(`UPDATE public.trip_members SET role='member' WHERE ${t.row}`);
+    fresh(t);
+  });
 });

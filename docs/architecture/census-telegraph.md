@@ -5435,10 +5435,10 @@ and an unreadable `circle_memberships` there evicted every other member.
 
 | piece | where |
 | --- | --- |
-| The trip roster read, now a refusal | `artifacts/api-server/src/lib/chatSync.ts:131#if (acceptedErr) {` |
+| The trip roster read, now a refusal | `artifacts/api-server/src/lib/chatSync.ts:151#if (acceptedErr) {` |
 | The circle roster read, now a refusal | `artifacts/api-server/src/lib/chatSync.ts:306#if (memberErr) {` |
-| The second implementation's roster read, now a throw | `artifacts/api-server/src/services/groupChatSync.ts:152#if (tripMembersErr) {` |
-| Its removal read, which failed in the OTHER direction — unreadable meant remove nobody, so a member the trip removed kept thread access | `artifacts/api-server/src/services/groupChatSync.ts:225#if (activeMembersErr) {` |
+| The second implementation's roster read, now a throw | `artifacts/api-server/src/services/groupChatSync.ts:171#if (tripMembersErr) {` |
+| Its removal read, which failed in the OTHER direction — unreadable meant remove nobody, so a member the trip removed kept thread access | `artifacts/api-server/src/services/groupChatSync.ts:148#if (activeMembersErr) {` |
 | The whole thing, both files, both discriminators, with a CONTROL beside every failure case | `artifacts/api-server/src/test/telegraphRosterReadEviction.test.ts:127#it("CONTROL: a healthy sync evicts the member the trip really removed, and nobody else", async () => {` |
 
 The CONTROLs are not decoration: a "fix" that simply stopped removing anybody

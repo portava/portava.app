@@ -135,7 +135,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     // invite-only.  Full detail loads after the user opens the app.
     body: () => "You received an event invitation.",
     actionUrl: ({ eventId }) => eventId ? `/event/${eventId}` : '/notifications',
-  }), tpl({ eventType: 'trip.member_left', category: 'trips', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ actor }) => `${actor || 'Someone'} left your trip`, body: () => 'They no longer see the plan or the chat.', actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications' }), // D18-2: the name only, never the trip's
+  }),
   tpl({
     eventType: 'trip.join_approved',
     category: 'trips',
@@ -1372,3 +1372,7 @@ TEMPLATES.push(buddySafetyAlertTemplate); TEMPLATE_MAP.set(buddySafetyAlertTempl
 // Owner, 2026-12-19: a Buddy who keeps writing words like "my whatsapp" is an administrator's decision. Not an emergency: category `rent_buddy` and not `admin`, `important` and not `urgent`, so quiet hours and a switched-off push hold. Names nobody. Appended to preserve all existing template indexes.
 const offAppCaseTemplate = tpl({ eventType: 'rent_buddy.off_app_case_open', category: 'rent_buddy', defaultPriority: 'important', defaultChannels: ['in_app', 'push'], title: () => 'A Buddy to review', body: ({ count }) => `${count ?? 'Several'} messages of a Buddy ask to pay or talk outside the app. Please decide in Safety Flags.`, actionUrl: () => '/(rent-a-buddy)/admin/flags' });
 TEMPLATES.push(offAppCaseTemplate); TEMPLATE_MAP.set(offAppCaseTemplate.eventType, offAppCaseTemplate);
+
+// Owner, D18-2 (2026-12-22): somebody left the trip. Names the person and never the trip. Appended to preserve all existing template indexes.
+const memberLeftTemplate = tpl({ eventType: 'trip.member_left', category: 'trips', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ actor }) => `${actor || 'Someone'} left your trip`, body: () => 'They no longer see the plan or the chat.', actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications' });
+TEMPLATES.push(memberLeftTemplate); TEMPLATE_MAP.set(memberLeftTemplate.eventType, memberLeftTemplate);

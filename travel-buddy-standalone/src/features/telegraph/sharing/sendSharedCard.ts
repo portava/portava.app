@@ -25,7 +25,7 @@ export async function sendSharedCard(
       return { state: 'refused', title: "Couldn't share", message: result.message ?? "This can't be shared in a chat yet." };
     }
     if (result.retryable || result.errorKind === 'network_unreachable') {
-      return { state: 'waiting', title: 'Not sent yet', message: "It is saved on this device and will be sent from the chat when the connection is back. You don't need to share it again." };
+      return { state: 'waiting', title: 'Not sent yet', message: "It is saved on this device. Open the chat when you are back online and it will be sent. You don't need to share it again." };
     }
     return FAILED;
   } catch { return FAILED; }

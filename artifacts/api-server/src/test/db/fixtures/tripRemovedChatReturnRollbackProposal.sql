@@ -7,11 +7,11 @@ SET LOCAL lock_timeout = '3s';
 DO $guard$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.resume_trip_chat_after_removal()'))
-       IS DISTINCT FROM '435c5522adeba72b05c0205993aaac12'
+       IS DISTINCT FROM '718c1103d75b5070ac8e034dcac5d05e'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.resume_removed_trip_chats_after_protection()'))
        IS DISTINCT FROM '9982606e14d4844219932a56951536d5'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.trip_members_end_thread_membership()'))
-       IS DISTINCT FROM '8328f78b455ceb19fd1839d8a5f0bc3f' THEN
+       IS DISTINCT FROM '216c37c60034df89e2fca89934b27e63' THEN
     RAISE EXCEPTION 'the trip chat return after a removal is not the proposed one';
   END IF;
 END
@@ -26,10 +26,32 @@ DECLARE
   needle text:=$new$         trip_access_ended_at = CASE WHEN coalesce(OLD.status,'accepted')='accepted'
            AND OLD.role::text IN ('member','viewer','co_host') AND (TG_OP='DELETE'
              OR (OLD.trip_id=NEW.trip_id AND OLD.user_id=NEW.user_id)) THEN now() END
+    FROM public.message_threads th
+   WHERE th.id = tm.thread_id
+     AND th.thread_type = 'trip'
+     AND th.trip_id = OLD.trip_id
+     AND tm.user_id = OLD.user_id
+     AND tm.left_at IS NULL;
+  -- Removed before their chat row was ever written: a closed, marked one gives a return its start.
+  -- A trip or an account that is itself being deleted gets none.
+  INSERT INTO public.message_thread_members(thread_id,user_id,role,joined_at,left_at,trip_access_ended_at)
+    SELECT th.id,OLD.user_id,'member',now(),now(),now() FROM public.message_threads th
+     WHERE th.thread_type='trip' AND th.trip_id=OLD.trip_id AND coalesce(OLD.status,'accepted')='accepted'
+       AND OLD.role::text IN ('member','viewer','co_host') AND (TG_OP='DELETE'
+         OR (OLD.trip_id=NEW.trip_id AND OLD.user_id=NEW.user_id AND NEW.status IS DISTINCT FROM 'left'))
+       AND EXISTS (SELECT FROM public.trips WHERE id=OLD.trip_id)
+       AND EXISTS (SELECT FROM public.profiles WHERE id=OLD.user_id)
+    ON CONFLICT DO NOTHING;
 $new$;
   replacement text:=$old$         trip_access_ended_at = CASE WHEN TG_OP='UPDATE' AND NEW.status='left'
            AND OLD.status='accepted' AND OLD.role::text IN ('member','viewer','co_host')
            AND OLD.trip_id=NEW.trip_id AND OLD.user_id=NEW.user_id THEN now() END
+    FROM public.message_threads th
+   WHERE th.id = tm.thread_id
+     AND th.thread_type = 'trip'
+     AND th.trip_id = OLD.trip_id
+     AND tm.user_id = OLD.user_id
+     AND tm.left_at IS NULL;
 $old$;
 BEGIN
   IF length(body)-length(replace(body,needle,''))<>length(needle) THEN

@@ -9,6 +9,9 @@
  *   the list        a route of a sensitive file, one with a telling name, or one
  *                   whose handler changes who can see something, is either
  *                   sensitive or listed below as ordinary with its reason
+ *   the reach       a handler that can come to a stored position or to a Safe
+ *                   Return through any chain of calls is sensitive, or listed
+ *                   below with what it does there instead of showing it
  *   the edges       HEAD, several paths, no route, calls for help
  *
  * A NEW ROUTE FAILS HERE? If it moves money, shows or changes where a person is
@@ -31,18 +34,19 @@ import { _markHotPathCacheableForTest } from "../lib/hotPathCache.js";
 import { SENSITIVE_ROUTES, isSensitiveRoute } from "../lib/sensitiveRoutes.js";
 import composedRouter from "../routes/index.js";
 import { startRouter, type RouterHarness } from "./telegraphCertificationHarness.js";
+import { handlersReaching } from "./helpers/routeReach.js";
 
 /** Every route in these files is classified, whatever it is called. */
 const SENSITIVE_FILES = [
   "payments", "rentABuddyPayments", "rentABuddyRefundRequests", "creatorEconomy", "adminCreatorLedger", "adminTrailPayments",
   "rentABuddy", "rentABuddyMarketplace", "rentABuddySpec", "location", "locationPreferences", "locateFriends", "mapPrivacy",
   "mapTravelers", "nearbyReachable", "tripCrewLocation", "layoverCrewLocation", "layoverCurrentPosition", "safeReturn",
-  "emergencyContacts", "geofence", "circle", "availabilitySignal", "tripNearby", "tripPresence", "tripAnchorShares",
+  "emergencyContacts", "geofence", "circle", "availability", "availabilitySignal", "tripNearby", "tripPresence", "tripAnchorShares",
   "sensingConsent", "sensingSession", "profile", "personalDataExport", "devices", "keyPackages", "phoneVerification",
   "verification", "blocks", "mutes", "restrict", "closeFriends", "circleAgeSettings", "admin", "trust-admin", "adminDeletionReconciliation",
 ];
 
-const TELLING = /pay|payout|refund|tip\b|earning|ledger|location|position|live-share|safe-return|safety|presence|check-?in|ghost|privacy|visibility|audience|consent|permission|opt-in|delet|remov|forget|reset|revoke|unsend|block|restrict|mute|suspend|passports|e2ee|public-key|meeting-point|regroup|\bmap\b|crew|nearby|leave|geofence|settings|link-circle|export|coordination/i;
+const TELLING = /pay|payout|refund|tip\b|earning|ledger|location|position|live-share|safe-return|safety|presence|check-?in|ghost|privacy|visibility|audience|consent|permission|opt-in|delet|remov|forget|reset|revoke|unsend|block|restrict|mute|suspend|passports|e2ee|public-key|meeting-point|regroup|\bmap\b|crew|nearby|leave|geofence|settings|link-circle|export|coordination|availab|(invite|share)-link|\/tags\b/i;
 
 const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[]]> = [
   ["Admin work outside the four groups: catalogue, settings, queues, analytics", [
@@ -429,6 +433,32 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
   ["Counts and prompts without names or places", [
     "GET /circle/compass-suggestions",
   ]],
+  ["When somebody has time, by their own setting; no position. Who may see a window is set by PATCH /me/availability-windows/:id", [
+    "GET /circles/:circleId/availability",
+    "PATCH /circles/:circleId/availability",
+    "GET /me/availability",
+    "PATCH /me/availability",
+    "GET /me/availability-nudges",
+    "GET /me/availability-windows",
+    "POST /me/availability-windows",
+    "GET /me/quick-availability",
+    "PATCH /me/quick-availability",
+    "GET /trips/:tripId/availability",
+    "PATCH /trips/:tripId/availability",
+  ]],
+  ["Looks at an invitation that is already in hand, or answers it", [
+    "GET /events/share-link/:token/preview",
+    "GET /trips/invite-link/:token/preview",
+    "POST /trips/invite-link/:token/accept",
+  ]],
+  ["Asks for a tag, or answers one's own", [
+    "GET /me/tags/pending",
+    "GET /memories/:id/tags",
+    "POST /tags",
+    "POST /tags/:id/approve",
+    "GET /tags/places/:id",
+    "GET /tags/suggestions",
+  ]],
 ];
 
 /** Handlers that write a visibility field, and why they stay ordinary. */
@@ -452,6 +482,40 @@ const WRITES_VISIBILITY: Readonly<Record<string, string>> = {
   "POST /threads/:threadId/messages": "an admin-only moderation record beside the message",
   "PATCH /admin/portava/posts/:id": "official content, not a person's",
   "PATCH /admin/stamps/definitions/:id": "the catalogue's default, not a person's stamp",
+};
+
+/** Where somebody is or was, and Safe Return. */
+const POSITIONS = ["circle_presence", "circle_checkins", "trip_crew_location_sessions", "trip_crew_location_events",
+  "layover_crew_location_grants", "user_locations", "location_sessions", "location_snapshots"];
+const SAFE_RETURN = ["safe_return_sessions", "safe_return_live_shares", "safe_return_events"];
+
+/** Functions that name one of these tables and give nobody a position or a Safe Return. */
+const SHOWS_NOTHING: Readonly<Record<string, string>> = {
+  "sources.ts:PRESENCE_SOURCES": "a list of table names",
+  "sources.ts:PRESENCE_SOURCE_CONTRACTS": "a list of table names",
+  "schemaDriftCheck.ts:CRITICAL_COLUMNS": "a list of table names",
+  "pushRetryQueue.ts:PushRetryQueue": "decides whether a push that failed may still be sent, and to its own reader",
+  "CompassProfileService.ts:buildProfile": "whether the caller's own Safe Return is on, to rank suggestions",
+  "conversationCapabilityPolicy.ts:resolveConversationCapabilities": "how precisely the caller shares, not where they are",
+  "PresenceVerifier.ts:verifyPresence": "compares the caller's report with their own last positions",
+  "GeoZoneService.ts:checkNearPrivateStay": "keeps a private stay out of the caller's new post",
+  "TripImpactState.ts:loadImpactState": "which plans a change would disturb",
+};
+
+/** Handlers that come to one of these tables and stay ordinary. The ones in ORDINARY have their reason there. */
+const REACHES: Readonly<Record<string, string>> = {
+  "POST /airport/sessions/:id/return-now": "goes back to the airport and tells the crew: it must not gain another way to fail",
+  "POST /airport/sessions/:id/checkpoints": "arriving closes the Safe Return: a refusal would let a false alarm go out",
+  "POST /trips/:tripId/complete": "ends the trip, and with it the sharing",
+  "GET /trips/:tripId/closeout": "ends the sharing of a trip that is over",
+  "GET /compass/recommendations": "ideas; the health of the trip only holds some of them back",
+  "GET /trips/:tripId/lifecycle": "the stage of the whole trip; names nobody",
+  "GET /threads/:threadId/telegraph/suggestions": "ideas for the group; the trip's health only filters them",
+  "POST /threads/:threadId/telegraph/suggestions": "ideas for the group; the trip's health only filters them",
+  "POST /threads/:threadId/telegraph/suggestions/:suggestionId/add-to-plan": "a new plan item from an idea",
+  "POST /threads/:threadId/telegraph/suggestions/:suggestionId/create-meetup": "a new meetup from an idea",
+  "POST /threads/:threadId/telegraph/suggestions/:suggestionId/start-poll": "a new poll from an idea",
+  "POST /": "leaving a trip (tripLeave.ts): the route passes \"current\" itself",
 };
 
 const strict: string[] = Object.values(SENSITIVE_ROUTES).flat();
@@ -522,6 +586,16 @@ describe("D32-1 — the list is complete", () => {
     }
     assert.ok(seen >= 10, `only ${seen} handlers found: the scan is broken`);
     assert.deepEqual(missing, []);
+  });
+
+  it("every handler that can come to a position or a Safe Return is sensitive, or listed with a reason", () => {
+    const { handlers, reached } = handlersReaching(["routes", "server"], new Set([...POSITIONS, ...SAFE_RETURN]), new Set(Object.keys(SHOWS_NOTHING)));
+    assert.ok(handlers > 1900, `only ${handlers} handlers found: the scan is broken`);
+    // CONTROL: straight, through two modules, through a registry of tools, and by a dynamic import.
+    for (const key of ["GET /pulse/live", "GET /trips/:tripId/pulse", "POST /compass/ask", "DELETE /trips/:tripId/members/:userId"])
+      assert.ok(reached.some((r) => r.key === key), `the scan does not see ${key}`);
+    assert.deepEqual(reached.filter((r) => unclassified([r.key]).length && !REACHES[r.key]).map((r) => `${r.file}: ${r.key} (${r.via.join(" > ")})`), []);
+    assert.deepEqual(Object.keys(REACHES).filter((key) => !reached.some((r) => r.key === key)), [], "no exception is stale");
   });
 
   it("no entry is stale, doubled, or without a reason", () => {

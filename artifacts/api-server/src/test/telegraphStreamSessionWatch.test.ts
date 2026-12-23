@@ -9,13 +9,16 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *   node --import tsx/esm --test src/test/telegraphStreamSessionWatch.test.ts
  */
-import { describe, it, beforeEach, afterEach, mock } from "node:test";
+import { describe, it, before, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import streamRouter, { watchStreamSession } from "../routes/telegraphStream.js";
 import { _markHotPathCacheableForTest, rememberVerifiedUser, authCacheGeneration, _resetHotPathCachesForTest } from "../lib/hotPathCache.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { _setTestClient, _clearTestClient } from "../lib/http.js";
 import { startRouter } from "./telegraphCertificationHarness.js";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
+
+before(async () => { await awaitLoggerTransportReady(); });
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const NOW = Date.parse("2026-12-22T12:00:00Z");
