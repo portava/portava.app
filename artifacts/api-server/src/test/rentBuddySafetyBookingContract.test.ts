@@ -117,7 +117,7 @@ before(async () => {
   app.use(express.json({ limit: "256kb" })); // as in app.ts
   app.use((req, _res, next) => { (req as any).log = { info() {}, warn() {}, error() {}, debug() {} }; next(); });
   app.use("/api", router); app.use("/api", spec); app.use("/api", alerts);
-  server = createServer(app);
+  server = createServer(app); server.keepAliveTimeout = 300_000; // the long cases of P ask nothing for many seconds, and the next request uses the same connection
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -318,6 +318,7 @@ describe("P one rule, for the app and for the server", () => {
     assert.equal(describeSafetyBooking({ booking: yesterday, kind: "today" }).endsWith("which is over"), true);
     // Up to four hours over the length it is the end.
     assert.equal((await both([booking("long", "completed", -6 * HOUR, ended(5 * MIN, 6 * HOUR))]))!.kind, "ended");
+    assert.equal((await both([booking("longer", "completed", -7.5 * HOUR, ended(5 * MIN, 7.5 * HOUR))]))!.kind, "today"); // of three hours
   });
   it("what was cancelled in its booked time is never named by itself, and is offered; one that was never accepted is not", async () => {
     const gone = booking("gone", "cancelled_by_buddy", -HOUR, cancelled(10 * MIN));
@@ -899,6 +900,12 @@ describe("N who is told of an alert without a booking", () => {
         assert.deepEqual(told().sort(), [ADA, CARL, CARL].sort());
         assert.equal(events()[0]!.booking_id, ADA_IS_ON);
       }
+    });
+    it("an administrator who pressed the button is not sent that notice about their own alert", async () => {
+      unreadable.add("rent_buddy_bookings");
+      alert({ actor_user_id: ADA, created_at: iso(Date.now() - 61_000), metadata: { about: { session: "unreadable" } } });
+      assert.equal((await tell()).complete, false);
+      assert.deepEqual(told(), [CARL]);
     });
     it("the notice that named nobody does not hold back the first one about an alert of the same person", async () => {
       const [first, second] = many(2, { booking_id: OTHER, metadata: {} });

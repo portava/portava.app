@@ -1067,7 +1067,7 @@ describe("the events on somebody's profile", () => {
     assert.deepEqual((await ids(w, CAM, "?limit=3")).ids, [uuid(61), uuid(62), uuid(100)]);
   });
   it("when the blocks cannot be read it is a 503, not a shorter list", async () => {
-    for (const n of [2, 3]) { // the first is the profile's own; then the events of the host, then those they go to
+    for (const n of [2, 3, 4, 5]) { // the first is the profile's own; then two for the events of the host, one for each direction, and two for those they go to
       const r = await call(profile({ fail: (op) => op.table === "blocks" && op.n === n }), BEN, "GET", PATH);
       assert.deepEqual([r.status, r.body.error, r.body.message], [503, "degraded_unavailable", "We could not check which events you can see. Please try again."], String(n));
     }
@@ -1090,6 +1090,16 @@ describe("the events on somebody's profile", () => {
     w.tables.event_rsvps = others.map((e) => ({ event_id: e.id, user_id: CAM, event: e, "event.visibility": "public", status: "going", created_at: JOINED }));
     const order = [99, 100, 102, 104, 110, 61, 62, 101, 103, 111].map(uuid);
     for (const limit of [1, 2, 3, 9]) for (const who of [BEN, CAM]) assert.deepEqual((await pages(w, "events", limit, "eventId", who)).all.flat(), order, `${limit} ${who}`);
+  });
+  it("fifty that were read and fill the page exactly do not end the list, neither the own events nor the others", async () => {
+    const some = [...times(48, { ...LIMITED, starts_at: at(30) }), { starts_at: at(30) }, { starts_at: at(30) }], shown = [[uuid(148), uuid(149)], [uuid(61), uuid(62)]];
+    assert.deepEqual((await pages(hosting(some), "events", 2, "eventId")).all, shown);
+    const w = hosting([]), others = some.map((r, i) => event(uuid(100 + i), r));
+    w.tables.event_rsvps = others.map((e) => ({ event_id: e.id, user_id: CAM, event: e, "event.visibility": "public", status: "going", created_at: JOINED }));
+    assert.deepEqual((await pages(w, "events", 2, "eventId")).all, shown);
+  });
+  it("the cursor of an older server, only a time, goes on after it, with the own events and the others", async () => {
+    for (const [time, left] of [[at(4), REST], [at(3), REST.slice(1)], [at(2), REST.slice(2)]] as const) assert.deepEqual((await ids(profile(), BEN, `?cursor=${encodeURIComponent(time)}`)).ids, left);
   });
   it("somebody who goes to many events, most of them called off: none that is on is left out, whenever they said yes", async () => {
     const w = hosting([]), many = Array.from({ length: 130 }, (_, i) => event(uuid(500 + i), { starts_at: at(200 - i), state: i % 4 ? "cancelled" : "open" }));

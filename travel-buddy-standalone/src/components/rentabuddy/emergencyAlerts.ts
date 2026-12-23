@@ -81,8 +81,12 @@ export const alertToShow = (known: EmergencyAlert[]): EmergencyAlert | undefined
 export const maybeEarlierBooking = (alert: EmergencyAlert, bookingId: string | null | undefined): boolean =>
   !!alert.bookingId && alert.bookingId !== bookingId;
 
-/** The same for a screen, which is drawn again when anything about them changes. */
+/**
+ * The same for a screen, which is drawn again when anything about them changes. Not compiled: React Compiler would keep the
+ * first answer of knownAlerts for as long as the booking is the same, and the strip on the screen would stand still.
+ */
 export function useEmergencyAlerts(bookingId: string | null | undefined): EmergencyAlert[] {
+  'use no memo';
   useSyncExternalStore(subscribe, () => alerts);
   return knownAlerts(bookingId);
 }
