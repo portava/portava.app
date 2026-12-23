@@ -102,6 +102,11 @@ A refund can fail, be paid by bank transfer, and then go through at Stripe after
 - **`already_has_money`**: support asked for another amount on the same payment while such a refund waits. Nothing was recorded or sent. `refundIds` names the refunds, `hadMinor` is what the traveller already has, and `leftMinor` is what can still be refunded. If the traveller should get the new amount as well, send the request again with `alreadyHasMinor` set to the figure of `hadMinor`. Otherwise give the refund up as above.
 - **`full_refund_incomplete`**: a refund of everything was sent smaller, because the traveller had a part twice, and that part is gone since. The traveller returned it, or the transfer counts for another refund. The charge is kept out of payouts until support makes a new refund for the listed amount, under a new request.
 
+When a confirmed transfer is taken back, the answer has a list `countsFor`. It names each earlier refund for which that transfer counts again, `amountMinor` as its part of what the traveller has twice there, and `settledBy`, the decision on record. Find out why it was taken back:
+
+- It had only been confirmed for the wrong refund, and belongs to the one in the list. Nothing is left to do.
+- The bank sent the money back, or it belongs to neither. Then the traveller does not have it. Settle each refund in the list again, with what the traveller still has twice without this transfer, 0 when that is nothing. Otherwise a later refund sends that much too little.
+
 ### Given up, and listed again
 
 Money given back by hand may have covered a refund when you gave it up. When that money comes back as well, the traveller is owed it again. The report lists the same refund once more as `refund_failed_not_repeated`, and its charge is kept out of payouts again. `repeat-refund` still answers `refund_given_up`. Let support make a new refund under a new request, or pay the traveller outside Stripe. Then give this one up again, with what the report shows and how much of it was paid outside. Add `--after` with the id of the decision on record, so that a command that was only run twice decides nothing:

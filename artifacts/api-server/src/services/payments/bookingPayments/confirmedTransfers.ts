@@ -105,7 +105,7 @@ const REFUSED: Record<string, readonly [number, string]> = {
   taken_back_since: [409, "This transfer was confirmed for this refund before, and that was ended since. Nothing was changed. Look at it again: to confirm it once more, name the decision that ended it."],
   not_confirmed_before: [409, "This transfer was not confirmed for this refund before, so no decision can be named for it. Nothing was changed."],
   refund_not_made: [409, "The provider has not reported this refund as made. Confirm the transfer, or open the refund again."],
-  more_than_entered: [409, "That is more than was entered as paid outside Stripe for this refund and does not count for another one since."],
+  more_than_entered: [409, "That is more than was entered as paid outside Stripe for this refund."],
   reference_needed: [409, "Part of that is not on record as a confirmed transfer. Name the bank's reference of the transfer that brought it. Nothing was changed."],
   reference_not_needed: [409, "The transfers on record explain that amount already, and the one named is not among them. Nothing was changed."],
   returned_since: [409, "The traveller got this transfer for another refund that was made after all, and returned it, or a part. What they returned pays for no refund. Nothing was changed."],
@@ -149,7 +149,10 @@ export async function confirmTransfer(finance: TransferFinance, req: {
   return answered(await finance.confirm({ operatorUserId: req.operatorUserId, refundId: req.refundId, amountMinor: req.amountMinor, currency: req.currency, reference: req.reference, paidOn, reason: admitted.reason, afterDecisionId: after }));
 }
 
-/** The transfer came back, or was confirmed wrongly. */
+/**
+ * The transfer came back, or was confirmed wrongly. `countsFor` names the earlier refunds for which it counts again. When the bank
+ * sent it back, nobody has that money: each of them is settled again without it, with its `settledBy` as `closedBy`.
+ */
 export async function takeBackTransfer(finance: TransferFinance, req: { readonly confirmationId: string; readonly operatorUserId: string; readonly reason: unknown }): Promise<SliceOutcome> {
   const admitted = await admitOperator(finance, req.operatorUserId, req.reason);
   if (!admitted.ok) return admitted.answer;
