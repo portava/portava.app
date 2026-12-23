@@ -404,6 +404,14 @@ describe("the reader's grammar", () => {
     }
   });
 
+  it("reads the columns of the event lists: their window, and where the next page begins", () => {
+    // A name is kept once for each statement, under the first method that uses it. These two are read nowhere else.
+    const statements = (name: string) => new Set(scan.refs.filter(r => r.file.endsWith("routes/events.ts") &&
+      r.table === "events" && r.method === "or" && r.name === name).map(r => r.line)).size;
+    assert.equal(statements("ends_at"), 4);
+    assert.equal(statements("id"), 1);
+  });
+
   it("logicTreeColumns reads columns through and()/or()/not., and marks a dynamic column", () => {
     assert.deepEqual(logicTreeColumns("a.eq.1,and(b.is.null,not.c.in.(x,y)),or(d.gt.2)"), ["a", "b", "c", "d"]);
     assert.deepEqual(logicTreeColumns("\u0000.eq.1,e.eq.\u0000"), [null, "e"]);

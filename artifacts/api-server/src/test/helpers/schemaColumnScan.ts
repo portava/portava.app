@@ -590,7 +590,7 @@ function filterParts(expr: ts.Expression, sf: ts.SourceFile, env: Env, depth = 0
   }
   if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) {
     const fn = functionNamed(sf, e.expression.text);
-    if (!fn || !/(?:HiddenGemPrivacyGuard|HiddenGemDiscoveryService|radiusBox)\.ts$/.test(fn.sf.fileName)) return null;
+    if (!fn || !/(?:HiddenGemPrivacyGuard|HiddenGemDiscoveryService|radiusBox|eventListWindow)\.ts$/.test(fn.sf.fileName)) return null;
     const bindings = new Map(env);
     fn.decl.parameters.forEach((p, i) => {
       const arg = e.arguments[i];
