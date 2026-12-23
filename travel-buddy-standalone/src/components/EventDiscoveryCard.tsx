@@ -91,7 +91,7 @@ function formatDate(iso: string | null): string {
 }
 
 export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSaved, onToggleSave }: Props) {
-  const displayState = effectiveEventState(event.state, event.startsAt, event.endsAt);
+  'use no memo'; const displayState = effectiveEventState(event.state, event.startsAt, event.endsAt);
   const stateColor = STATE_COLOR[displayState] ?? color.mute;
   const stateLabel = STATE_LABEL[displayState] ?? displayState;
   const catColor = event.category ? (CATEGORY_COLORS[event.category] ?? color.signal) : color.signal;

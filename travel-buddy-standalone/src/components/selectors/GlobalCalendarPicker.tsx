@@ -77,7 +77,7 @@ function buildGrid(year: number, month: number): (Date | null)[][] {
 }
 
 export function GlobalCalendarPicker(props: Props) {
-  const { visible, mode, minDate, maxDate, allowPast = false, disabledDates, disabledDatesNote, onCancel, title } = props;
+  'use no memo'; const { visible, mode, minDate, maxDate, allowPast = false, disabledDates, disabledDatesNote, onCancel, title } = props;
   const disabledSet = React.useMemo(() => new Set(disabledDates ?? []), [disabledDates]);
   const insets = useSafeAreaInsets();
   const today = toMidnight(new Date());

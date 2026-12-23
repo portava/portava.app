@@ -247,7 +247,7 @@ function KillSwitchBanner({ activeFlags }: { activeFlags: string[] }) {
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function FeatureFlagsScreen() {
-  const { isAuthed, role, userId } = useSession();
+  'use no memo'; const { isAuthed, role, userId } = useSession();
   const adminLoading = useRequireAdmin();
   const scope = usePrivateSurfaceKey();
   const gate = resolveAdminGate({ adminLoading, isAuthed, role });

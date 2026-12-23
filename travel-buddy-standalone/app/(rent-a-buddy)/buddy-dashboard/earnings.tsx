@@ -74,7 +74,7 @@ export default function BuddyEarningsScreen() {
 }
 
 function EarningsView() {
-  const insets = useSafeAreaInsets();
+  'use no memo'; const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [earnings, setEarnings] = useState<BuddyEarnings | null>(null);

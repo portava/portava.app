@@ -107,7 +107,7 @@ function runAction(slug: ActionSlug, userId: string, reason: string, current: ()
 }
 
 export default function UserModerationScreen() {
-  const adminLoading = useRequireAdmin();
+  'use no memo'; const adminLoading = useRequireAdmin();
   const { isAuthed, userId, role, loading, roleLoaded } = useSession();
   const scope = usePrivateSurfaceKey();
   const [operator] = useState(captureMessagingOwnerRequest);

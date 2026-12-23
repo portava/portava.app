@@ -127,7 +127,7 @@ function ActivityCard({
   /** The Featured entry panel above is answering this exact request; one decision surface at a time. */
   decisionElsewhere?: boolean;
 }) {
-  const isFeaturedReq = isFeaturedPermissionRequest(notification);
+  'use no memo'; const isFeaturedReq = isFeaturedPermissionRequest(notification);
   // The exact Featured record the server created. Without it nothing is offered.
   const featured = isFeaturedReq ? featuredRequestOf(notification, notification.userId) : null;
   const [permBusy, setPermBusy] = useState<'accept' | 'decline' | null>(null);

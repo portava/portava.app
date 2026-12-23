@@ -85,7 +85,7 @@ export function statusLine(status: InboxBandsData['status'], nowMs: number): str
 }
 
 export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: InboxContextBandsProps) {
-  const palette = useTelegraphPalette();
+  'use no memo'; const palette = useTelegraphPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   // What the server answered, kept so every render can re-decide the bands
   // against its own clock (re-verification R4).

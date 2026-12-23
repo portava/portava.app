@@ -149,7 +149,7 @@ function Reachable({ ctx, now }: { ctx: Context; now: number }) {
 }
 
 export function NearbyScreen() {
-  const p = useTelegraphPalette();
+  'use no memo'; const p = useTelegraphPalette();
   const insets = useSafeAreaInsets();
   const { userId } = useSession();
   const [context, setContext] = useState<Context | null>(null);

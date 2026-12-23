@@ -30,7 +30,7 @@ function formatWhen(iso: string): string {
 }
 
 function ReminderRow({ reminder, current }: { reminder: Reminder; current: () => boolean }) {
-  const Icon = TARGET_ICON[reminder.targetType];
+  'use no memo'; const Icon = TARGET_ICON[reminder.targetType];
   const overdue = reminder.status === 'upcoming' && new Date(reminder.remindAt).getTime() < Date.now();
   return (
     <Pressable style={styles.row} onPress={() => current() && router.push(`/reminders/${reminder.id}` as any)}>

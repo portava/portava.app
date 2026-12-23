@@ -207,7 +207,7 @@ interface CollectionItemsViewProps {
 }
 
 function CollectionItemsView({ collection, onBack, onOrganize, revision }: CollectionItemsViewProps) {
-  const navBarScrollHandler = useNavBarScrollHandler();
+  'use no memo'; const navBarScrollHandler = useNavBarScrollHandler();
   const [items, setItems]     = useState<CollectionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(false);

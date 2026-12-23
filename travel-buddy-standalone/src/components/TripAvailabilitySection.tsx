@@ -137,7 +137,7 @@ function TripAvailability({
   endDate,
   onPlanMeetup,
 }: Props) {
-  const [members,     setMembers]     = useState<MemberAvailability[]>([]);
+  'use no memo'; const [members,     setMembers]     = useState<MemberAvailability[]>([]);
   const [bestDays,    setBestDays]    = useState<{ date: string; count: number }[]>([]);
   const [loading,     setLoading]     = useState(true);
   const [error,       setError]       = useState<string | null>(null);

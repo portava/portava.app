@@ -154,7 +154,7 @@ function SectionHeader({ title, count }: { title: string; count: number }) {
 // ── Main screen ───────────────────────────────────────────────────────────────
 
 function MeetupsScreenInner() {
-  const insets = useSafeAreaInsets();
+  'use no memo'; const insets = useSafeAreaInsets();
   const navBarScrollHandler = useNavBarScrollHandler();
   const bottomInset = useLayoverAwareBottomInset();
   const { isAuthed, configured } = useSession();

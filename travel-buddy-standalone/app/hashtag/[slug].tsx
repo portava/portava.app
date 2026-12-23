@@ -65,7 +65,7 @@ function timeAgo(iso: string): string {
 // ── Feed item renderers ────────────────────────────────────────────────────────
 
 function PostRow({ item, position }: { item: FeedPostItem; position: number }) {
-  const openPost = () => router.push(`/post/${item.id}` as any);
+  'use no memo'; const openPost = () => router.push(`/post/${item.id}` as any);
   const authorName = item.author ? item.author.name ?? item.author.handle : null;
   return (
     // Touching anywhere on the row opens the post, but the row is not one

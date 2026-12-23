@@ -38,7 +38,7 @@ export function compassCardKey(item: CompassFeedItem, session?: { ownerId: strin
 
 /** Keep card actions attached to the exact response that produced the view. */
 export function useCompassCards(feed: ReturnType<typeof useCompassFeed>, enabled: boolean) {
-  const { data, owner } = feed;
+  'use no memo'; const { data, owner } = feed;
   const allowed = enabled && feed.compassEnabled && !feed.fallback && !data?.fallback;
   const page = useMemo(() => {
     const raw = data?.sections?.flatMap(section => section.items ?? []) ?? [];

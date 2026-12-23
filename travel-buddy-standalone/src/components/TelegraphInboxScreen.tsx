@@ -172,7 +172,7 @@ function ThreadAvatarIcon({ item, currentUserId }: { item: ThreadSummary; curren
   return <DmThreadAvatar item={item} currentUserId={currentUserId} />;
 }
 function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | null }) {
-  const { palette, styles: s } = useTelegraphTheme(makeStyles);
+  'use no memo'; const { palette, styles: s } = useTelegraphTheme(makeStyles);
   const isGroup = item.threadType !== 'direct' && item.threadType !== 'rent_buddy_booking';
   const otherMember = item.otherMembers[0];
   const displayName = isGroup

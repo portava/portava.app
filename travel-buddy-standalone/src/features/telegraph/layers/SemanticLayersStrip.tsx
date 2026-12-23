@@ -124,7 +124,7 @@ export function SemanticLayersStrip({
   panelDrawnIds = null, onChanged,
   initialResponse = null,
 }: SemanticLayersStripProps) {
-  const palette = useTelegraphPalette();
+  'use no memo'; const palette = useTelegraphPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const [layers, setLayers] = useState<LayersResponse | null>(initialResponse);
   const [error, setError] = useState<string | null>(null);

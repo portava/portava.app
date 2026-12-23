@@ -83,7 +83,7 @@ export interface FreshnessBadgeProps {
 }
 
 export function FreshnessBadge({ object, now, compact = false, style }: FreshnessBadgeProps) {
-  const band: FreshnessState = object.freshness ?? 'unknown';
+  'use no memo'; const band: FreshnessState = object.freshness ?? 'unknown';
   const label = freshnessLabel(object.freshness, object.observedAt, now);
   const tint = FRESHNESS_COLORS[band];
   const unknowable = UNKNOWABLE.includes(band);

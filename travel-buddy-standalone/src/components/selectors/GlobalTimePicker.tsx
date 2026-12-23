@@ -51,7 +51,7 @@ interface Props {
 export function GlobalTimePicker({
   visible, value, onChange, onClose, title, presets, allowClear = false,
 }: Props) {
-  const insets = useSafeAreaInsets();
+  'use no memo'; const insets = useSafeAreaInsets();
   const list = presets ?? DEFAULT_PRESETS;
 
   const [showNative, setShowNative] = useState(false);

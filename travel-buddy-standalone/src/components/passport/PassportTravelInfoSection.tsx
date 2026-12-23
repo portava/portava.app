@@ -180,7 +180,7 @@ interface Props {
 }
 
 export function PassportTravelInfoSection({ trips }: Props) {
-  const [infos, setInfos] = useState<TripInfo[] | null>(null);
+  'use no memo'; const [infos, setInfos] = useState<TripInfo[] | null>(null);
 
   const tripKey = trips
     .filter(isUpcomingOrActive)

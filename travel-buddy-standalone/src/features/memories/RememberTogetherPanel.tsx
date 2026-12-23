@@ -26,7 +26,7 @@ import {
 type State = { s: 'loading' } | { s: 'hidden' } | { s: 'error'; message: string } | { s: 'ok'; view: SharedExperienceView };
 
 export function RememberTogetherPanel({ memoryId, viewerId, access }: { memoryId: string; viewerId: string; access: MemoryDetailAccess }) {
-  const [state, setState] = useState<State>({ s: 'loading' });
+  'use no memo'; const [state, setState] = useState<State>({ s: 'loading' });
   const load = useCallback(async () => {
     if (!access.isCurrent() || viewerId !== access.viewerId) return;
     setState({ s: 'loading' });

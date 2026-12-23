@@ -486,6 +486,6 @@ const styles = StyleSheet.create({
 
 /** Each account starts empty: a query or list typed by one is never shown to the next. */
 export default function DiscoverScreen() {
-  const epoch = useInputAccountEpoch();
+  'use no memo'; const epoch = useInputAccountEpoch();
   return <FindTravelers key={currentDiscoveryScope().viewer ?? 'unknown'} epoch={epoch} />;
 }

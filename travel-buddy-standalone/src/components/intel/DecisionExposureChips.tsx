@@ -163,7 +163,7 @@ export interface DecisionExposureChipsProps {
 }
 
 export function DecisionExposureChips({ living, enabled, onResolveConflict }: DecisionExposureChipsProps) {
-  const claims = useMemo(() => (enabled ? buildLiveClaims(living) : []), [enabled, living]);
+  'use no memo'; const claims = useMemo(() => (enabled ? buildLiveClaims(living) : []), [enabled, living]);
   const [openClaim, setOpenClaim] = useState<ChipClaim | null>(null);
 
   if (!enabled || claims.length === 0) return null;
@@ -228,7 +228,7 @@ function WhySheet({
   onClose: () => void;
   onResolveConflict?: (claim: LiveIntelClaim) => void;
 }) {
-  if (!claim) return null;
+  'use no memo'; if (!claim) return null;
   const state = liveState(claim);
   const stateColor = liveStateColor(state, claim.conflictState);
   const showBand = !claim.synthesized;

@@ -39,7 +39,7 @@ export const PulseLiveBanner = React.memo(function PulseLiveBanner({
   events: CityEvent[];
   availabilityLabel: string;
 }) {
-  const now = Date.now();
+  'use no memo'; const now = Date.now();
   let upcoming = 0, ongoing = 0, startingSoon = 0, endsSoon = 0;
   for (const ev of events) {
     const start = new Date(ev.startAt).getTime();

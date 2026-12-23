@@ -202,7 +202,7 @@ export function CompassPassportSuggestions({ isOwner, ownerId }: CompassPassport
 }
 
 function OwnerSuggestions({ ownerId, isActive }: { ownerId: string; isActive: () => boolean }) {
-  const [owner] = useState(captureObservedOwnerSnapshot);
+  'use no memo'; const [owner] = useState(captureObservedOwnerSnapshot);
   const [page, setPage] = useState<{ items: CompassRecommendation[]; request: PassportRequest } | null>(null);
 
   useEffect(() => {

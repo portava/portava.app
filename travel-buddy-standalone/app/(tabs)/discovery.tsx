@@ -1676,7 +1676,7 @@ const styles = StyleSheet.create({
 });
 
 export default function DiscoveryHub() {
-  const audienceEpoch = useInputAccountEpoch();
+  'use no memo'; const audienceEpoch = useInputAccountEpoch();
   return (
     <ScreenErrorBoundary>
       <DiscoveryHubScreen key={currentDiscoveryScope().viewer} audienceEpoch={audienceEpoch} />

@@ -42,7 +42,7 @@ import {
 type Load = { state: 'idle' } | { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: AdminUserStamp[]; total: number };
 
 export default function AdminUserStampsScreen() {
-  const pending = useRequireAdmin();
+  'use no memo'; const pending = useRequireAdmin();
   const { isAuthed, role, userId } = useSession();
   const scope = usePrivateSurfaceKey();
   if (pending) return <ActivityIndicator accessibilityLabel="Checking admin access" />;

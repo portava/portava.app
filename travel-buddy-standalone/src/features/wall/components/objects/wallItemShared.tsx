@@ -389,7 +389,7 @@ export function ActorByline({
   experienceAt?: string;
   accent?: boolean;
 }) {
-  const name = actor?.displayName ?? 'Someone';
+  'use no memo'; const name = actor?.displayName ?? 'Someone';
   const showExperience = !!experienceAt && experienceAt !== publishedAt;
   return (
     <View style={s.byline} accessible accessibilityRole="header">

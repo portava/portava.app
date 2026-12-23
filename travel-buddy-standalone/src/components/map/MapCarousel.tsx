@@ -365,7 +365,7 @@ function BuddyCardBody({ obj }: { obj: MapObject }) {
 }
 
 function EventCardBody({ obj }: { obj: MapObject }) {
-  const cfg = MAP_LAYER_CONFIG.events;
+  'use no memo'; const cfg = MAP_LAYER_CONFIG.events;
   const p = eventCardPayload(obj);
 
   // LIVE is the PROJECTOR's call (`hasStarted`, decided against its own clock)

@@ -7,7 +7,7 @@ import {removeAllOutcomeResponses} from './memoryApi.ts';
 import {PP} from '../../../theme/passportTokens.ts';
 export function ClearOutcomeFeedback(){const scope=usePrivateSurfaceKey();return <OwnedClear key={scope}/>;}
 function OwnedClear(){
- const owner=useMemo(()=>captureMessagingOwnerRequest(),[]),controller=useRef<AbortController|null>(null),lock=useRef(false);
+ 'use no memo'; const owner=useMemo(()=>captureMessagingOwnerRequest(),[]),controller=useRef<AbortController|null>(null),lock=useRef(false);
  const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  useEffect(()=>()=>controller.current?.abort(),[]);
  const activity=useMediaSurfaceActivity(()=>{controller.current?.abort();lock.current=false;setBusy(false);setConfirm(false);setMessage('');});

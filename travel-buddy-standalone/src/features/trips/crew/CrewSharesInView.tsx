@@ -20,7 +20,7 @@ export function CrewSharesInView({ shares }: { shares: CrewShareInView[] | null 
 }
 
 function Share({ share }: { share: CrewShareInView }) {
-  const [stop, setStop] = useState<'no' | 'sent' | 'unsure' | 'done'>('no');
+  'use no memo'; const [stop, setStop] = useState<'no' | 'sent' | 'unsure' | 'done'>('no');
   const [over, setOver] = useState(false);
   const [asked] = useState(moment);
   useEffect(() => {

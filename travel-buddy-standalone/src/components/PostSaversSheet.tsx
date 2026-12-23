@@ -21,7 +21,7 @@ interface Props {
 }
 
 export function PostSaversSheet({ visible, postId, onClose }: Props) {
-  const insets = useSafeAreaInsets();
+  'use no memo'; const insets = useSafeAreaInsets();
   const [savers, setSavers] = useState<PostSaver[]>([]);
   const [loading, setLoading] = useState(false);
 

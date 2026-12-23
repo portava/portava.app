@@ -35,7 +35,7 @@ function day(iso: string | null): string {
 }
 
 export default function AdminDeletionRequestsScreen() {
-  const pending = useRequireAdmin();
+  'use no memo'; const pending = useRequireAdmin();
   const { isAuthed, role, userId } = useSession();
   const scope = usePrivateSurfaceKey();
   if (pending) return <ActivityIndicator accessibilityLabel="Checking admin access" />;

@@ -205,7 +205,7 @@ export function AvailabilityGrid({
   selectedDay: externalSelectedDay,
   onSelectedDayChange,
 }: AvailabilityGridProps) {
-  const [internalDay, setInternalDay] = useState<string | null>(null);
+  'use no memo'; const [internalDay, setInternalDay] = useState<string | null>(null);
   // Support controlled (selectedDay prop) and uncontrolled (internal state) modes
   const isControlled = externalSelectedDay !== undefined;
   const selectedDay = isControlled ? (externalSelectedDay ?? null) : internalDay;

@@ -97,11 +97,11 @@ function TripDetailScreen() {
   // §17.2's mode as the Today card last read it; §17.3's entry mounts under it when not NORMAL.
   const [attentionMode, setAttentionMode] = useState<string | null>(null); const [canonicalTripPlace, setCanonicalTripPlace] = useState<CanonicalPlace | null>(null);
   const { data: realTrip, accessRevision, editBuffer, refreshDelayed, loading, error: tripError, reload: reloadTrip } = useTrip(live ? id : undefined); const { todayDate, windowEnded, displayStatus } = useTripClock(realTrip);
-  const cardReads = React.useMemo(() => live && userId ? {
-    feasibility: shareCardRead(fetchTripFeasibility),
-    decisions: shareCardRead(fetchTripDecisions),
-    plan: shareCardRead(fetchTripPlan),
-  } : undefined, [live, userId, eventOwnerEpoch, id, accessRevision]);
+  const readFor = JSON.stringify([userId, eventOwnerEpoch, id, accessRevision]); const cardReads = React.useMemo(() => live && userId ? {
+    feasibility: shareCardRead(fetchTripFeasibility, readFor),
+    decisions: shareCardRead(fetchTripDecisions, readFor),
+    plan: shareCardRead(fetchTripPlan, readFor),
+  } : undefined, [live, userId, readFor]);
   // An invite can replace the only route. Keep prior history when it exists.
   const returnFromTrip = useCallback(() => {
     if (router.canGoBack()) router.back(); else router.replace('/(tabs)/trips' as any);
@@ -143,7 +143,7 @@ function TripDetailScreen() {
   const [chatLoading, setChatLoading] = useState(false);
   const pendingChat = useRef<AbortController | null>(null);
   useFocusEffect(useCallback(() => {
-    setChatLoading(false);
+    if (id) setChatLoading(false);
     return () => {
       pendingChat.current?.abort();
       pendingChat.current = null;
@@ -584,7 +584,7 @@ function TripDetailScreen() {
           )}
           </ScrollView>
         </View>
-        <TripHero trip={trip} timezone={realTrip.timezone} />
+        <TripHero trip={trip} timezone={realTrip.timezone} shownStatus={displayStatus} />
 
         {/* Destination city overview card — shows city/country heading + any
             trip notes as a city description; tappable to open in maps */}

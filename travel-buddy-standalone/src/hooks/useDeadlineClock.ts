@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 
 /** The current time, re-rendering at the nearest given deadline and on return from the background. */
 export function useDeadlineClock(deadlines: ReadonlyArray<string | null | undefined>): number {
-  const [tick, setTick] = useState(Date.now);
+  'use no memo'; const [tick, setTick] = useState(Date.now);
   const key = deadlines.join();
   useEffect(() => {
     const now = Date.now();

@@ -45,7 +45,7 @@ function SuggestTimeModal({ visible, onClose, onSend }: {
   onClose: () => void;
   onSend: (p: { proposedDate?: string; proposedTime?: string }) => void;
 }) {
-  const [date, setDate] = useState('');
+  'use no memo'; const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [showDate, setShowDate] = useState(false);
   const [showTime, setShowTime] = useState(false);

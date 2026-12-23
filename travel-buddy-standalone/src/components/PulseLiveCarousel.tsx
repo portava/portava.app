@@ -64,7 +64,7 @@ export interface PulseLiveCarouselProps {
 // ── Component ────────────────────────────────────────────────────────────────
 
 export function PulseLiveCarousel({ events, now: nowProp }: PulseLiveCarouselProps) {
-  const now = nowProp ?? Date.now();
+  'use no memo'; const now = nowProp ?? Date.now();
   const reduceMotion = useReducedMotion();
 
   // Filter to ongoing events only

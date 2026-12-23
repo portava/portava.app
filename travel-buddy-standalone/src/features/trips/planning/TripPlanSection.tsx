@@ -109,7 +109,7 @@ function DayChipBar({
   onPick: (key: string) => void;
   tripStartDate?: string | null;
 }) {
-  if (buckets.length <= 1) return null;
+  'use no memo'; if (buckets.length <= 1) return null;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={dc.strip} style={dc.scroll}>
       <Pressable

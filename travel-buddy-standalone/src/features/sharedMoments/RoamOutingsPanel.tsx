@@ -67,7 +67,7 @@ export function DeadlineButton({
   busy: boolean;
   run: () => void;
 }) {
-  const [, setNow] = useState(Date.now);
+  "use no memo"; const [, setNow] = useState(Date.now);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
@@ -408,7 +408,7 @@ function HostMeetingControls({
   busy: boolean;
   submit: (row: RoamOuting, command: SeatCommand) => void;
 }) {
-  const [mode, setMode] = useState<"move" | "end" | null>(null);
+  "use no memo"; const [mode, setMode] = useState<"move" | "end" | null>(null);
   const [meeting, setMeeting] = useState(row.meeting);
   const [until, setUntil] = useState(row.meetUntil);
   const point = meeting.trim(),
@@ -495,7 +495,7 @@ export function Outing({
   submit: (row: RoamOuting, cmd: SeatCommand) => void;
   busy: boolean;
 }) {
-  const [size, setSize] = useState("1");
+  "use no memo"; const [size, setSize] = useState("1");
   const qty = Number(size),
     valid = Number.isSafeInteger(qty) && qty > 0 && qty <= row.capacity,
     mine = row.mine;

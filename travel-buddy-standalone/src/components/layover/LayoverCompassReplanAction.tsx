@@ -4,7 +4,7 @@ import { applyCompassReplan, compassReplanAction } from '../../services/layoverC
 import { color, space, type as t } from '../../theme/tokens.ts';
 
 export function LayoverCompassReplanAction({ sessionId, action: value, onRechecked }: { sessionId: string; action: unknown; onRechecked: (message: string) => void }) {
-  const action = compassReplanAction(value);
+  'use no memo'; const action = compassReplanAction(value);
   const busyRef = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);

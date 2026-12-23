@@ -84,7 +84,7 @@ function openPlacePerspectiveViewer({ media, view }: { media: MediaProjection; v
 }
 
 function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng, initialLens = null, experienceIds: linkedExperienceIds, headerAccessory = null }: MediaWorldShellProps) {
-  const [nav, dispatch] = useReducer(lensNavReducer, INITIAL_LENS_NAV, (s) => initialNav(s, initialLens));
+  'use no memo'; const [nav, dispatch] = useReducer(lensNavReducer, INITIAL_LENS_NAV, (s) => initialNav(s, initialLens));
   const { state: worldState, reload } = useMediaWorld({ cityId, city: cityNameProp, lat, lng });
   const [why, setWhy] = useState<{ visible: boolean; explanation: string | null }>({
     visible: false,

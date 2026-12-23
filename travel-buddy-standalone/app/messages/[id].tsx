@@ -793,7 +793,7 @@ function AddToPlanSheet({
   suggestion: TelegraphSuggestion;
   onClose: () => void;
   onConfirm: (tripId: string) => void;
-}) { const { palette, styles: sheetStyles } = useTelegraphTheme(makeAddToPlanStyles);
+}) { 'use no memo'; const { palette, styles: sheetStyles } = useTelegraphTheme(makeAddToPlanStyles);
   const plainInsetForSheets = usePlainBottomInset();
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
 

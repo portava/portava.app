@@ -62,7 +62,7 @@ function timeAgo(iso: string): string {
 // ── Report row ────────────────────────────────────────────────────────────────
 
 function ReportRow({ report }: { report: ModerationReport }) {
-  const subjectLabel = MODERATION_SUBJECT_LABELS[report.subject_type as ModerationSubjectType]
+  'use no memo'; const subjectLabel = MODERATION_SUBJECT_LABELS[report.subject_type as ModerationSubjectType]
     ?? report.subject_type;
   const categoryLabel = MODERATION_CATEGORY_LABELS[report.category as ModerationCategory]
     ?? report.category;

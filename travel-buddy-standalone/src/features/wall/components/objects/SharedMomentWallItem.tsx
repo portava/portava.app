@@ -22,7 +22,7 @@ import { ContextThreadView } from '../ContextThreadView.tsx';
 import type { SharedMomentProjection } from '../../types/wallProjection.ts';
 
 export function SharedMomentWallItem({ projection }: { projection: SharedMomentProjection }) {
-  const media = projection.media?.[0];
+  'use no memo'; const media = projection.media?.[0];
   const people = projection.participants ?? [];
   const names = people.map((p) => p.displayName);
   const who =

@@ -32,7 +32,7 @@ export function TripCard({
   title, destinationCity, destinationCountry, startDate, endDate,
   status, timezone, coverUrl, memberCount, onPress,
 }: TripCardProps) {
-  const [imgFailed, setImgFailed] = useState(false);
+  'use no memo'; const [imgFailed, setImgFailed] = useState(false);
   const displayStatus = deriveTripDisplayStatus(status, endDate, timezone);
   const statusColor = tripStatusColor(displayStatus);
   const statusLabel = tripStatusLabel(displayStatus);

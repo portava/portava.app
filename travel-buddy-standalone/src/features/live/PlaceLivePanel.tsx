@@ -54,7 +54,7 @@ function Failed({ read, what, onRetry, testID }: { read: Extract<Read<unknown>, 
 const LIVE_STATE_WORDS: Record<string, string> = { live: 'Live now', emerging: 'Emerging', typical: 'Typical for now (not live)', unknown: 'No current reading' };
 
 export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
-  const [session, setSession] = useState<Read<SessionView | null> | undefined>(undefined);
+  'use no memo'; const [session, setSession] = useState<Read<SessionView | null> | undefined>(undefined);
   const [decision, setDecision] = useState<Read<CompassDecisionView> | undefined>(undefined);
   const [live, setLive] = useState<Read<LiveStateView> | undefined>(undefined);
   const [typical, setTypical] = useState<Read<TypicalPattern[]> | undefined>(undefined);

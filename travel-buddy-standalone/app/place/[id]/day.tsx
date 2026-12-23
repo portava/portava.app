@@ -17,7 +17,7 @@ function shiftDate(value: string, days: number): string {
 }
 
 export default function PlaceDayScreen() {
-  const { id, date: initialDate } = useLocalSearchParams<{ id: string; date?: string }>();
+  'use no memo'; const { id, date: initialDate } = useLocalSearchParams<{ id: string; date?: string }>();
   const placeId = Array.isArray(id) ? id[0] : id;
   const [day, setDay] = useState<PlaceDay | null | undefined>(undefined);
   const [items, setItems] = useState<PlaceDayFeedItem[]>([]);

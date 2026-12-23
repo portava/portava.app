@@ -33,7 +33,7 @@ export function MemoryCollection({ children }: { children: Content }) {
 function FocusedCollection({ viewer, social, children }: {
   viewer: MessagingOwnerRequest; social: number; children: Content;
 }) {
-  const active = useRef<AbortController | null>(null);
+  'use no memo'; const active = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const [visit, setVisit] = useState<{ id: number; access: MemoryDetailAccess } | null>(null);
   useLayoutEffect(() => () => active.current?.abort(), []);

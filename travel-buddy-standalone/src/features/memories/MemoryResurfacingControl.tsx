@@ -23,7 +23,7 @@ export function MemoryResurfacingControl({ ownerId, memoryId }: Props) {
 }
 
 function OwnerControl({ ownerId, memoryId, isTargetCurrent }: Props & { isTargetCurrent: () => boolean }) {
-  const scopeRef = useRef<MemoryResurfacingRequest | null>(null);
+  'use no memo'; const scopeRef = useRef<MemoryResurfacingRequest | null>(null);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(true);
   const [result, setResult] = useState<MemoryResurfacingResult | null>(null);

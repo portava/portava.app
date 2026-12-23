@@ -336,7 +336,7 @@ function pinFreshnessTreatment(freshness: FreshnessState | undefined): 'live' | 
 }
 
 function FriendMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
-  const cfg = MAP_LAYER_CONFIG.friends;
+  'use no memo'; const cfg = MAP_LAYER_CONFIG.friends;
   // Same shape as BuddyMarker: the avatar is on the projected payload, not on
   // the envelope. An avatar is the whole point of a friend pin — §23 puts these
   // at `approximate`, the rung where mayRenderIdentity() permits a face — so

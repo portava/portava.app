@@ -34,7 +34,7 @@ type Picker = { s: 'closed' } | { s: 'loading'; invitationId: string } | { s: 'e
 
 /** The signed-in person's pending invitations; nothing when signed out. */
 export function SharedExperienceInvitations({ access }: { access: MemoryDetailAccess }) {
-  const { userId } = useSession();
+  'use no memo'; const { userId } = useSession();
   return userId === access.viewerId && access.isCurrent() ? <InvitationsList access={access} /> : null;
 }
 

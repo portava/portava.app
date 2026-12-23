@@ -408,7 +408,7 @@ function PendingRow({
   visual: AdminVisual;
   onPress: () => void;
 }) {
-  const thumb = visual.source_image_url ?? visual.sourceImageUrl ?? null;
+  'use no memo'; const thumb = visual.source_image_url ?? visual.sourceImageUrl ?? null;
   return (
     <Pressable style={({ pressed }) => [sc.listRow, pressed && { opacity: 0.7 }]} onPress={onPress}>
       {!!thumb && (

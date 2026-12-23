@@ -45,7 +45,7 @@ export type NotificationScope = ReturnType<typeof useNotificationScope>;
 
 /** A new scope must render empty even before the new effect runs. */
 export function useNotificationState<T>(scope: NotificationScope, initial: T) {
-  const [saved, setSaved] = useState({ scope, value: initial });
+  'use no memo'; const [saved, setSaved] = useState({ scope, value: initial });
   const update = useCallback((fn: (prev: T) => T) => {
     if (!scope.isCurrent()) return;
     setSaved(prev => prev.scope === scope ? { scope, value: fn(prev.value) } : { scope, value: fn(initial) });

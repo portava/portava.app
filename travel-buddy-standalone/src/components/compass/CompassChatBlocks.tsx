@@ -444,7 +444,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
 // ── Event ─────────────────────────────────────────────────────────────────────
 
 function EventBlockCard({ event }: { event: CompassUiEvent }) {
-  const router = useRouter();
+  'use no memo'; const router = useRouter();
   const [whyOpen, setWhyOpen] = useState(false);
   const whyButton = useRef<View>(null);
   useFocusEffect(useCallback(() => () => setWhyOpen(false), []));

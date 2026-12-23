@@ -47,7 +47,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 const MAX_TIMER_MS = 2_147_483_647;
 
 export function DiscoveryCandidateChips({ candidate }: { candidate?: unknown }) {
-  const parsed = parseDiscoveryCandidate(candidate);
+  'use no memo'; const parsed = parseDiscoveryCandidate(candidate);
   // The why-now line is judged at the device clock AT RENDER, never at mount: a
   // card that re-renders with a page painted from the device cache must not
   // judge that page's claims at the moment the card first appeared. `nowMs` is

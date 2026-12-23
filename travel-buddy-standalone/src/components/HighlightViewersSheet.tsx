@@ -21,7 +21,7 @@ interface Props {
 }
 
 export function HighlightViewersSheet({ visible, highlightId, onClose }: Props) {
-  const insets = useSafeAreaInsets();
+  'use no memo'; const insets = useSafeAreaInsets();
   const [viewers, setViewers] = useState<HighlightViewer[]>([]);
   const [loading, setLoading] = useState(false);
   // §28.11. A failed read used to render "👁 0 viewers" and "No views yet." —

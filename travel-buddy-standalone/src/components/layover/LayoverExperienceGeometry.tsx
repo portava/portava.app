@@ -7,7 +7,7 @@ import {color,space,type as t} from '../../theme/tokens.ts';
 interface Props{sessionId:string;plan:ExperiencePlan;usable:boolean;offline?:boolean}
 export function LayoverExperienceGeometry(props:Props){return <CurrentPlanGeometry key={`${props.sessionId}:${props.plan.id}:${props.plan.version}:${props.plan.contract.snapshotId}:${props.plan.stopIds.join(',')}`} {...props}/>;}
 function CurrentPlanGeometry({sessionId,plan,usable,offline=false}:Props){
- const [map,setMap]=useState<ExperienceGeometry|null>(null),[busy,setBusy]=useState(false),[reason,setReason]=useState<string|null>(null);
+ 'use no memo'; const [map,setMap]=useState<ExperienceGeometry|null>(null),[busy,setBusy]=useState(false),[reason,setReason]=useState<string|null>(null);
  useEffect(()=>{
   setMap(null);setReason(null);if(!usable||offline||plan.contract.insideAirport)return;
   let current=true;const controller=new AbortController();setBusy(true);

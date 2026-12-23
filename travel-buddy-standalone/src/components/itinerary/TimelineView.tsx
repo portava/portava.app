@@ -563,7 +563,7 @@ function DayGroup({
   categoryFiltered?: boolean;
   onOrderUncertain?: () => void;
 }) {
-  const label = dayLabel(bucket.key, tripStartDate);
+  'use no memo'; const label = dayLabel(bucket.key, tripStartDate);
   const isUnscheduled = bucket.key === '__unscheduled__';
 
   const handleRemove = (itemId: string) => {

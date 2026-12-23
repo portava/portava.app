@@ -392,7 +392,7 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
 
 /** The last filing of the signed-in account, kept on this device. */
 function useLastFiling() {
-  const { userId } = useSession();
+  "use no memo"; const { userId } = useSession();
   const viewer = currentDiscoveryScope().viewer;
   // The session can change a moment before the account id on screen does.
   const owner = userId && (viewer === undefined || viewer === viewerKeyForUser(userId)) ? userId : null;

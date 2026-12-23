@@ -38,7 +38,7 @@ const cancelled = (state: string) => state === 'withdrawn' ? 'The payment is can
   : 'The request was recorded. The payment is not confirmed as cancelled. The release is tried again every minute.';
 
 export default function AdminTrailPaymentsScreen() {
-  const pending = useRequireAdmin();
+  'use no memo'; const pending = useRequireAdmin();
   const { isAuthed, role, userId } = useSession();
   const scope = usePrivateSurfaceKey();
   if (pending) return <ActivityIndicator accessibilityLabel="Checking admin access" />;

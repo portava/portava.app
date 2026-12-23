@@ -124,7 +124,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
 }
 
 export default function BuddyProfileScreen() {
-  const insets = useSafeAreaInsets();
+  'use no memo'; const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [data, setData] = useState<{

@@ -845,7 +845,7 @@ function CircleCard({ item }: { item: PulseFeedItem }) {
 
 /* ── Compass Suggestion (stub-real: only with explicit reason) ── */
 function CompassCard({ item, onWhyPress }: { item: PulseFeedItem; onWhyPress?: OnWhyPress }) {
-  const planPicker = usePlanPicker();
+  'use no memo'; const planPicker = usePlanPicker();
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
   return (

@@ -94,7 +94,7 @@ export function TypedMessageRenderer({
   onAcknowledge,
   acknowledged = false,
 }: TypedMessageRendererProps) {
-  const palette = useTelegraphPalette();
+  'use no memo'; const palette = useTelegraphPalette();
   const reduceMotion = useReducedMotionSetting();
   const styles = React.useMemo(() => makeStyles(palette), [palette]);
   const envelope = parseKindEnvelope(msgType, body);

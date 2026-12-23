@@ -107,7 +107,7 @@ function SuggestSheet({
     message?: string;
   }) => void;
 }) {
-  const [date, setDate] = useState(booking.bookingDate.slice(0, 10));
+  'use no memo'; const [date, setDate] = useState(booking.bookingDate.slice(0, 10));
   const [time, setTime] = useState(booking.startTime ?? '');
   const [duration, setDuration] = useState(String(booking.durationH));
   const [location, setLocation] = useState(booking.city);

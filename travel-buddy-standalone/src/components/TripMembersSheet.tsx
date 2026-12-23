@@ -87,7 +87,7 @@ function MemberRow({
 }
 
 export function TripMembersSheet(props: Props) {
-  const { userId } = useSession();
+  'use no memo'; const { userId } = useSession();
   const scope = useNotificationScope(JSON.stringify([props.type, props.id, userId]));
   if (!scope.isCurrent() || scope.owner?.ownerId !== userId) return null;
   return <Members key={scope.key} {...props} scope={scope} />;

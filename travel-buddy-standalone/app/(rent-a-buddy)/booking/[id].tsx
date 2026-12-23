@@ -222,7 +222,7 @@ function expandBlockedRanges(ranges: BuddyBlockedRange[]): string[] {
 }
 
 function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: boolean; onClose: () => void; onRebook: (date: string, time: string) => void; disabledDates?: string[] }) {
-  const [date, setDate] = useState('');
+  'use no memo'; const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);

@@ -51,7 +51,7 @@ interface Props {
 }
 
 export function DiscoveryEventPostCard({ post, onOpen }: Props) {
-  const thumbnail = post.mediaUrls[0] ?? null;
+  'use no memo'; const thumbnail = post.mediaUrls[0] ?? null;
   const label = post.linkedEventTitle ?? post.venueLabel ?? post.venueName ?? null;
 
   return (

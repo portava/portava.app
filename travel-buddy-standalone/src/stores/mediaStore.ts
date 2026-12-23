@@ -285,7 +285,7 @@ export function useMediaStore(): MediaStoreContextValue {
 export function useVisibleMedia<T extends { id: string; gemId?: string | null }>(
   source: PreferenceSource, items: T[],
 ): T[] {
-  const { dismissals } = useMediaStore();
+  'use no memo'; const { dismissals } = useMediaStore();
   const ids = dismissals?.owner.isCurrent() ? dismissals.ids : undefined;
   return useMemo(() => {
     if (!ids) return items;

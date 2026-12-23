@@ -12,7 +12,7 @@ export function SavedGemsList(props: Props) {
   return <SavedGemsForViewer key={scope} {...props} />;
 }
 function SavedGemsForViewer({ onBack, onOrganize, revision = 0 }: Props) {
-  const [gems, setGems] = useState<SavedGem[]>([]);
+  'use no memo'; const [gems, setGems] = useState<SavedGem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);

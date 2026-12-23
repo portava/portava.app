@@ -88,7 +88,7 @@ function formatExpiry(iso: string): string | null {
 }
 
 export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSuccess }: Props) {
-  const [hidden, setHidden] = useState(false);
+  'use no memo'; const [hidden, setHidden] = useState(false);
 
   if (hidden) return null;
 

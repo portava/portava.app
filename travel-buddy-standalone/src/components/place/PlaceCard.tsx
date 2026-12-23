@@ -102,7 +102,7 @@ export interface PlaceCardProps {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function PlaceCard({ place }: PlaceCardProps) {
-  if (!place) return null;
+  'use no memo'; if (!place) return null;
 
   const hasBothRatings = place.rating != null && place.travelerScore != null;
   const todayHours = getTodayHours(place.openingHours);

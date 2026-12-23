@@ -37,7 +37,7 @@ const NOTIF_POLL_MS  = 120_000;
 
 // A foreground screen can outlive the alert. Retire it exactly at expiry, including while offline.
 function useVisibleRows(rows: AppNotification[]) {
-  const [now, tick] = useState(Date.now);
+  'use no memo'; const [now, tick] = useState(Date.now);
   const visible = rows.filter(row => row.expiresAt == null || Date.parse(row.expiresAt) > Math.max(now, Date.now()));
   const next = visible.reduce((time, row) => row.expiresAt ? Math.min(time, Date.parse(row.expiresAt)) : time, Infinity);
   useEffect(() => {

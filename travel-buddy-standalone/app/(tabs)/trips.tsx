@@ -218,7 +218,7 @@ function PendingInvitesSection({ onAccepted, inbox }: {
   onAccepted: () => void;
   inbox: ReturnType<typeof usePendingTripInvites>;
 }) {
-  const { invites, reload, error, isCurrent } = inbox;
+  'use no memo'; const { invites, reload, error, isCurrent } = inbox;
 
   const now = useTripWindowClock(invites);
   const currentInvites = invites.filter(invite => !tripWindowEnded(invite, now));

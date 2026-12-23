@@ -22,7 +22,7 @@ const CompassCtx = createContext<CompassContextValue>({
 });
 
 export function CompassProvider({ children }: { children: React.ReactNode }) {
-  const { isAuthed, userId } = useSession();
+  'use no memo'; const { isAuthed, userId } = useSession();
   const key = usePrivateSurfaceKey();
   const { active, isCurrent } = useMediaSurfaceActivity(() => {});
   // Keep the navigation tree mounted. Only the data owned by this session

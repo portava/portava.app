@@ -10,7 +10,7 @@ export function OfflineMeetingCard({ bookingId }: { bookingId?: string }) {
   ) : null;
 }
 function SavedCard({ user, booking }: { user: string; booking?: string }) {
-  const [card, setCard] = useState<MeetingCard | null>(null);
+  'use no memo'; const [card, setCard] = useState<MeetingCard | null>(null);
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout>;

@@ -127,7 +127,7 @@ function next14Days(): string[] {
 // If a circle bio/description is added in the future, render it with:
 //   <RichText content={circle.description} tags={circle.descriptionTags} hashtagUsages={circle.descriptionHashtags} />
 export default function Circle() {
-  const { userId, isAuthed, configured, sessionRevision } = useSession();
+  'use no memo'; const { userId, isAuthed, configured, sessionRevision } = useSession();
   const { tripId } = useLocalSearchParams<{ tripId?: string }>();
   const scope = useNotificationScope(JSON.stringify([userId, tripId, isAuthed, configured]));
   if (!scope.isCurrent() || scope.owner?.ownerId !== userId || !configured || !isAuthed) {

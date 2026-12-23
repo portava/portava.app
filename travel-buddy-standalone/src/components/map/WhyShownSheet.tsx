@@ -48,7 +48,7 @@ export interface WhyShownSheetProps {
 }
 
 export function WhyShownSheet({ visible, object, onClose, now }: WhyShownSheetProps) {
-  const insets = useSafeAreaInsets();
+  'use no memo'; const insets = useSafeAreaInsets();
   const model = buildWhyPanel(object, now);
 
   return (

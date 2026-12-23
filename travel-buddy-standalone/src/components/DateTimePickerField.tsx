@@ -46,7 +46,7 @@ function formatTime(d: Date): string {
 export function DatePickerField({
   value, onChange, onClear, minimumDate, placeholder = 'Pick a date', mode = 'date',
 }: Props) {
-  const [show, setShow] = useState(false);
+  'use no memo'; const [show, setShow] = useState(false);
 
   function handleChange(event: DateTimePickerEvent, selectedDate?: Date) {
     if (Platform.OS === 'android') {

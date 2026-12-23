@@ -23,7 +23,7 @@ import { isCrewSave } from './tripSavedPlacesSync.ts';
  * shown. False until known; a read that failed is made again when the list is next read.
  */
 export function useOwnsTripOfCrewSaves(tripId: string, places: readonly BookmarkedPlace[]): boolean {
-  const hasCrewSave = places.some(isCrewSave);
+  'use no memo'; const hasCrewSave = places.some(isCrewSave);
   const [read, setRead] = useState<{ tripId: string; ownerId: string } | null>(null);
   const known = read?.tripId === tripId;
   useEffect(() => {
@@ -45,7 +45,7 @@ export function SavedPlaceRemoveButton({ place, isOwner, isRemoving, remove, sty
   remove: (place: BookmarkedPlace) => Promise<void>;
   style: StyleProp<ViewStyle>;
 }) {
-  const crew = isCrewSave(place);
+  'use no memo'; const crew = isCrewSave(place);
   if (crew && !isOwner) return null;
   // Also on the card of a crewmate's save that took the line: nothing else can be removed until this removal has ended.
   const busy = isRemoving(place);

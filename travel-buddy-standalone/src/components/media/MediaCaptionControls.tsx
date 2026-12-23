@@ -22,7 +22,7 @@ export function MediaCaptionControls({ source, status, active = true, onSourceCh
 }
 
 function CaptionSession({ source, status, onSourceChanged }: { source: string; status: CaptionPlaybackStatus | null; onSourceChanged?: () => void }) {
-  const { preferredLanguage } = useLanguagePreference();
+  'use no memo'; const { preferredLanguage } = useLanguagePreference();
   const [descriptor, setDescriptor] = useState<CaptionSource | null>(null);
   const [sourceAttempt, setSourceAttempt] = useState(0);
   const [sourceFailed, setSourceFailed] = useState(false);

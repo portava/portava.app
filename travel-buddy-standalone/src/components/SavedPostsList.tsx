@@ -108,7 +108,7 @@ type ListState =
   | { state: 'ok'; postIds: string[] };
 
 export function SavedPostsList({ onBack, onOrganize, revision = 0 }: { onBack: () => void; onOrganize?: (postId: string) => void; revision?: number }) {
-  const navBarScrollHandler = useNavBarScrollHandler();
+  'use no memo'; const navBarScrollHandler = useNavBarScrollHandler();
   const [list, setList] = useState<ListState>({ state: 'loading' });
   const generation = useRef(0);
 

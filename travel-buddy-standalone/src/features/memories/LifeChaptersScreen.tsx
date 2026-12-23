@@ -12,7 +12,7 @@ import { color, radius, space, type as typography } from '../../theme/tokens.ts'
 type State = { ownerId: string; result: LifeChaptersResult; current: () => boolean } | null;
 
 export function LifeChaptersScreen() {
-  const { userId, sessionRevision } = useSession();
+  'use no memo'; const { userId, sessionRevision } = useSession();
   const social = useSocialVersion();
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<State>(null);

@@ -4,7 +4,7 @@ import { currentPlaceClaims, type PlaceLiveInformation as LiveInformation } from
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
 
 export function PlaceLiveInformation({ value, textColor }: { value?: LiveInformation; textColor?: string }) {
-  const palette = useTelegraphPalette();
+  'use no memo'; const palette = useTelegraphPalette();
   const [now, setNow] = useState(Date.now);
   const expiry = value?.expiresAtMs;
   useEffect(() => {

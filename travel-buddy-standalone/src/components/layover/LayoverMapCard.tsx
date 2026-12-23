@@ -200,7 +200,7 @@ function toPlace(partial: Partial<DiscoveryPlace> & { id: string; name: string; 
 export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { return isCachedMapProps(props) ? <LayoverMapCardCached {...props} /> : <LayoverMapCardLive {...props} />; } /* census-layover L126: the offline mode is declared at the tail */ function LayoverMapCardLive({
   airport, stops: certifiedStops, airportReturn, envelope, envelopeGate, candidateFeasibility, offline, nowMs, budgetChips, sessionId, crewLocations, routedMap, currentSnapshotId,
 }: Props) {
-  const hasAirportCoords =
+  'use no memo'; const hasAirportCoords =
     airport.lat != null && airport.lng != null && !(airport.lat === 0 && airport.lng === 0);
   const airportPlaceId = `airport-${airport.iataCode}`;
 

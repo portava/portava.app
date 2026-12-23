@@ -87,7 +87,7 @@ function MemberAvatar({ member }: { member: CrewMemberCard }) {
 // ── Single arrival row ────────────────────────────────────────────────────────
 
 function ArrivalRow({ row, member }: { row: ArrivalRow; member?: CrewMemberCard }) {
-  if (!row.arrival) return null;
+  'use no memo'; if (!row.arrival) return null;
 
   const timeLabel = humaniseArrival(row.arrival.time);
   const memberLabel = member?.name ?? member?.handle ?? row.arrival.label ?? 'Member';

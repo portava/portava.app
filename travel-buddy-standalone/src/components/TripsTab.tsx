@@ -60,7 +60,7 @@ function fmtRange(trip: TripRow): string {
 }
 
 function TripCard({ trip }: { trip: TripRow }) {
-  const displayStatus = deriveTripDisplayStatus(trip.status, trip.endDate, trip.timezone);
+  'use no memo'; const displayStatus = deriveTripDisplayStatus(trip.status, trip.endDate, trip.timezone);
   const statusColor = tripStatusColor(displayStatus);
   const dates = fmtDates(trip);
   return (
@@ -102,7 +102,7 @@ export function TripsTab({
   error?: boolean;
   onRetry?: () => void;
 }) {
-  const visible = isOwner ? trips : trips.filter((t) => t.visibility === 'public');
+  'use no memo'; const visible = isOwner ? trips : trips.filter((t) => t.visibility === 'public');
   const [filter, setFilter] = useState<Filter>('all');
   const bottomInset = useBottomInset();
 

@@ -12,7 +12,7 @@ import { deadlinePassed, useDeadlineClock } from '../../../src/hooks/useDeadline
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
 
 function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => void }) {
-  const timeLeft = item.expiresAt
+  'use no memo'; const timeLeft = item.expiresAt
     ? Math.max(0, Math.round((new Date(item.expiresAt).getTime() - Date.now()) / 60000))
     : null;
   const hoursLeft = timeLeft != null ? Math.floor(timeLeft / 60) : null;

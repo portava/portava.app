@@ -29,7 +29,7 @@ function formatTimeAgo(iso: string): string {
 }
 
 export function NotificationCard({ notification, onPress, actionLabel, onAction }: NotificationCardProps) {
-  const isUnread = !notification.readAt;
+  'use no memo'; const isUnread = !notification.readAt;
 
   return (
     <View style={[styles.card, isUnread && styles.cardUnread]}>

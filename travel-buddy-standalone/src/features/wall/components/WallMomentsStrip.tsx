@@ -38,7 +38,7 @@ function ago(iso: string): string {
 }
 
 export function WallMomentsStrip({ liveItems, load = fetchWallMoments }: Props) {
-  const subjectIds = useMemo(() => Array.from(new Set(liveItems.map((i) => i.subjectId).filter(Boolean))).sort(), [liveItems]);
+  'use no memo'; const subjectIds = useMemo(() => Array.from(new Set(liveItems.map((i) => i.subjectId).filter(Boolean))).sort(), [liveItems]);
   const key = subjectIds.join(',');
   const names = useMemo(() => new Map(liveItems.map((i) => [i.subjectId, i.subject?.name ?? null])), [liveItems]);
   const [read, setRead] = useState<MomentsRead | undefined>(undefined);

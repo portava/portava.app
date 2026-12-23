@@ -29,7 +29,7 @@ function ConsentRow({
   disabled,
   runDecision,
 }: ConsentControls & { surface: Surface }) {
-  const title = surface === 'pulse' ? 'Pulse' : 'Trips/Plan';
+  'use no memo'; const title = surface === 'pulse' ? 'Pulse' : 'Trips/Plan';
   const [data, setData] = useState<Consent | null>(null),
     [days, setDays] = useState<number | null>(null);
   const [message, setMessage] = useState(''),

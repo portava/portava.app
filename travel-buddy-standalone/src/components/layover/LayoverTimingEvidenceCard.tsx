@@ -18,7 +18,7 @@ export function LayoverTimingEvidenceCard({estimates,nowMs}:{estimates:unknown;n
 }
 const commitment=z.object({interruptibility:z.enum(['interruptible','committed']),minimumCommitmentMinutes:minutes,exitDelayMinutes:minutes,expiresAt:instant});
 export function LayoverActivityTimingNote({routing,nowMs=Date.now()}:{routing:unknown;nowMs?:number}){
- if(!routing||typeof routing!=='object')return null;const raw=routing as Record<string,unknown>;if(!Object.hasOwn(raw,'activityCommitment'))return null;
+ 'use no memo'; if(!routing||typeof routing!=='object')return null;const raw=routing as Record<string,unknown>;if(!Object.hasOwn(raw,'activityCommitment'))return null;
  const p=commitment.safeParse(raw.activityCommitment);if(!p.success||Date.parse(p.data.expiresAt)<=nowMs)return <Text style={{...t.small,color:color.mute}}>The activity's minimum commitment and exit time could not be confirmed.</Text>;
  return <Text style={{...t.small,color:color.ink}}>{p.data.interruptibility==='committed'?`Cannot leave early: ${p.data.minimumCommitmentMinutes} min minimum commitment.`:'The source says this activity can be interrupted.'} Allow {p.data.exitDelayMinutes} min to leave. These terms are included in the checked visit time.</Text>;
 }

@@ -11,7 +11,7 @@ import { ModerationReviewError } from '../../services/reportsAdmin.ts';
 export type ReportQueueProps = { operator: MessagingOwnerRequest };
 
 export function ReportQueueGate({ queue: Queue }: { queue: React.ComponentType<ReportQueueProps> }) {
-  const adminLoading = useRequireAdmin();
+  'use no memo'; const adminLoading = useRequireAdmin();
   const { userId, role, loading, roleLoaded, isAuthed } = useSession();
   const scope = usePrivateSurfaceKey();
   const [operator] = useState(captureMessagingOwnerRequest);
@@ -30,7 +30,7 @@ export function ReportQueueGate({ queue: Queue }: { queue: React.ComponentType<R
 export function FocusedAdminRecord({operator,children}: ReportQueueProps & {
   children: (context: Required<OwnedApiContext>) => React.ReactNode;
 }) {
-  const [context, setContext] = useState<{ id: number; request: Required<OwnedApiContext> } | null>(null);
+  'use no memo'; const [context, setContext] = useState<{ id: number; request: Required<OwnedApiContext> } | null>(null);
   const focus = useRef(0);
   const active = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => { active.current?.abort(); }, []);

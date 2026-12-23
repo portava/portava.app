@@ -214,7 +214,7 @@ export function PassportHomePreviews({
   isOwner,
   hookOverride,
 }: PassportHomePreviewsProps) {
-  // Only self-fetch when no projection was handed in (avoids a double request in
+  'use no memo'; // Only self-fetch when no projection was handed in (avoids a double request in
   // the viewer screen, and keeps injected-data tests off the network).
   const internal = usePassportProjection(hookOverride ? null : userId);
   const hook = hookOverride ?? internal;

@@ -159,7 +159,7 @@ export function EventPassportBody({
   passport: EventPassportProjectionView;
   expiresAt: string;
 }) {
-  const remaining = shareRemainingLabel({ expiresAt });
+  'use no memo'; const remaining = shareRemainingLabel({ expiresAt });
   const restricted = Boolean(passport.restricted);
   return (
     <ScrollView contentContainerStyle={s.body}>

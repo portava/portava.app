@@ -122,7 +122,7 @@ export function CohostInvitations({
   changed: () => Promise<void>;
   revision: number;
 }) {
-  const [rows, setRows] = useState<
+  "use no memo"; const [rows, setRows] = useState<
       Awaited<ReturnType<typeof cohostInvites>>["invites"]
     >([]),
     [message, setMessage] = useState("");

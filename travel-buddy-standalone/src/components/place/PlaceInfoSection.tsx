@@ -44,7 +44,7 @@ function ProvisionalNote() {
 // ── Hours block ───────────────────────────────────────────────────────────────
 
 function HoursDisplay({ hours }: { hours: NormalizedOpeningHours }) {
-  const [expanded, setExpanded] = useState(false);
+  'use no memo'; const [expanded, setExpanded] = useState(false);
   const today = new Date().getDay();
   const todayEntry = hours.find((h) => h.dayOfWeek === today);
 

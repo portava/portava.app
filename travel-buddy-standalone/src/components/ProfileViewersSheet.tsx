@@ -20,7 +20,7 @@ interface Props {
 }
 
 export function ProfileViewersSheet({ visible, onClose }: Props) {
-  const insets = useSafeAreaInsets();
+  'use no memo'; const insets = useSafeAreaInsets();
   const [viewers, setViewers] = useState<ProfileViewer[]>([]);
   const [loading, setLoading] = useState(false);
 

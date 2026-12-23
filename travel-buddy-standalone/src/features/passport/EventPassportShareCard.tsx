@@ -46,7 +46,7 @@ export function EventPassportShareCard({
   initialShare,
   initialAvailable,
 }: EventPassportShareCardProps) {
-  const [available, setAvailable] = React.useState<boolean | null>(
+  'use no memo'; const [available, setAvailable] = React.useState<boolean | null>(
     initialAvailable === undefined ? null : initialAvailable,
   );
   const [share, setShare] = React.useState<EventPassportShare | null>(initialShare ?? null);

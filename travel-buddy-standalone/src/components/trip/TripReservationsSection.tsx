@@ -95,7 +95,7 @@ function isDeadlineSoon(deadlineIso: string | null): boolean {
 // ── Reservation card ──────────────────────────────────────────────────────────
 
 function ReservationCard({ item }: { item: TripReservation }) {
-  const soon = isDeadlineSoon(item.cancellationDeadlineAt);
+  'use no memo'; const soon = isDeadlineSoon(item.cancellationDeadlineAt);
   return (
     <View style={s.card}>
       <View style={s.cardRow}>

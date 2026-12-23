@@ -40,7 +40,7 @@ function removeExpired(state: Snapshot): Snapshot {
 
 /** `onPoll` runs with every poll, so that what stands beside the map needs no timer of its own. */
 export function useTripCrewMap(tripId: string | null, refreshKey = 0, onPoll?: () => void): UseTripCrewMapResult {
-  const beside = useRef(onPoll);
+  'use no memo'; const beside = useRef(onPoll);
   useEffect(() => { beside.current = onPoll; });
   const viewer = usePrivateSurfaceKey();
   const scope = JSON.stringify([viewer, tripId]);
