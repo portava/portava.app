@@ -2069,7 +2069,7 @@ A Trip Crew member was therefore structurally absent from this lens no matter
 what they posted. Meanwhile the client's own copy named both populations to the
 user — *"Perspectives from people you follow, your Trip Crew, and Shared Moments
 will appear here"*
-(`` `travel-buddy-standalone/src/features/media/screens/MediaPeopleScreen.tsx:45#message="Perspectives from people you follow, your Trip Crew, and Shared Moments will appear here."` ``)
+(`` `travel-buddy-standalone/src/features/media/screens/MediaPeopleScreen.tsx:45#'Perspectives from people you follow, your Trip Crew, and Shared Moments will appear here.'` ``)
 — so the lens was advertising two populations the server could not supply.
 
 **Built.** `` `artifacts/api-server/src/services/media/MediaProjectionService.ts:1079#export async function loadPeopleAffinities(` ``
@@ -5380,7 +5380,7 @@ not say anything the ranking did not use.
 - `artifacts/api-server/src/test/mediaRankingObjectives.test.ts:921#describe("MD428 — GET /media/world serves`: runs the real loader, ranker and World builder over a fake database. One case goes over HTTP: `GET /api/media/world` with the router mounted.
 
 **Client test.** One case,
-`travel-buddy-standalone/src/features/media/__tests__/MediaWorldShell.component.test.tsx:302#it('NOW: "Why this?" opens the §47 reasons the SERVER derived`.
+`travel-buddy-standalone/src/features/media/__tests__/MediaWorldShell.component.test.tsx:321#it('NOW: "Why this?" opens the §47 reasons the SERVER derived`.
 A zone in the served shape shows its reasons word for word in the sheet. A zone
 served without one offers no "Why this?".
 
