@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { SettingsScreen, SettingsSection, SettingsRow } from '../../src/components/settings/SettingsUI';
 import { accountAppealContact } from '../../src/lib/accountAppealContact';
 import { supabase } from '../../src/lib/supabase';
-import { useSession } from '../../src/context/SessionContext';
+import { useSession } from '../../src/context/SessionContext'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
 import { unregisterPushDeviceOnSignOut, requestPushRegistration } from '../../src/services/pushTokenService';
 
 /** Public route: a GoTrue-locked account must not need a working login to find help. */
@@ -24,6 +24,7 @@ export default function AccountAccessScreen() {
     if (busy) return;
     setBusy(true); setError(null);
     try {
+      if (!(await mayLogOut())) return; // asked first: after "Cancel" this phone still gets its notifications
       await unregisterPushDeviceOnSignOut({ timeoutMs: 2500 }).catch(() => 'failed'); // D38-1, review N54: this sign-out removes the push registration too (bounded; a failure is finished later)
       const result = await supabase.auth.signOut({ scope: 'local' });
       if (result.error) throw result.error;

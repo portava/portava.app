@@ -427,3 +427,24 @@ describe("GET /trips/:id/safety across a block", () => {
     assert.deepEqual([(await safety(store)).status, (await safety(store, "alice")).status], [503, 200]);
   });
 });
+
+describe("GET /me/location-preferences?crewShares=1, which the app asks before it logs out", () => {
+  const PATH = "/me/location-preferences", asks = (store: CrewStore, path = `${PATH}?crewShares=1`) => ask(store, "alice", "GET", path);
+  const shares = () => [share(), share({ id: "s-2", trip_id: OTHER, expires_at: at(2 * HOUR) }), share({ id: "bobs", user_id: BOB })];
+  for (const [who, row] of [["with", { location_mode: "nearby", sharing_paused: false }], ["without", null]] as const) it(`names the own running shares for somebody ${who} saved settings, beside the settings, and only when asked`, async () => {
+    const store = world({ [SESSIONS]: shares() }); set(store, row);
+    const { status, body: { crewSharesInView, ...rest } } = await asks(store), plain = (await asks(store, PATH)).body;
+    assert.deepEqual([status, crewSharesInView.map((s: any) => [s.tripId, s.tripTitle])], [200, [[TRIP, "Cebu"], [OTHER, "Bohol"]]]);
+    assert.deepEqual(rest, plain, "the settings are the same, and unasked no share is read");
+    assert.equal("crewSharesInView" in plain, false);
+  });
+  it("names none while a pause hides them, and none after they have ended", async () => {
+    for (const [why, how] of HIDDEN) assert.deepEqual((await asks(world({ [SESSIONS]: shares(), ...how }))).body.crewSharesInView, [], why);
+    assert.deepEqual((await asks(world({ [SESSIONS]: [share({ expires_at: at(-1) }), share({ id: "s-2", status: "ended" })] }))).body.crewSharesInView, []);
+  });
+  it("says that it does not know when they cannot be read", async () => {
+    const store = world({ [SESSIONS]: shares() }); store.fails = (q) => q.table === SESSIONS;
+    const { status, body } = await asks(store);
+    assert.deepEqual([status, body.crewSharesInView], [200, null]);
+  });
+});

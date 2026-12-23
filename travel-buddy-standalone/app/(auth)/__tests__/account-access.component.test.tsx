@@ -78,3 +78,35 @@ it('asks for the push registration again after a sign-out that failed or threw, 
     expect(asked).toBe(2);
   } finally { stop(); }
 });
+
+const mockMayLogOut = jest.fn(async () => true);
+// NOTE: intentionally exhaustive. The question itself is covered by app/settings/__tests__/logOut.crewShares.
+jest.mock('../../../src/features/trips/crew/ownShares.ts', () => ({ mayLogOut: () => mockMayLogOut() }));
+it('asks about a running location share first, and signs out only on a yes', async () => {
+  mockAuthed = true;
+  mockMayLogOut.mockResolvedValueOnce(false);
+  mockSignOut.mockResolvedValue({ error: null });
+  await render(<AccountAccessScreen />);
+  fireEvent.press(screen.getByText('Sign out of this device'));
+  await waitFor(() => expect(mockMayLogOut).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.getByText('Sign out of this device')).toBeTruthy()); // not busy any more
+  expect(mockSignOut).not.toHaveBeenCalled();
+  expect(router.replace).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByText('Sign out of this device'));
+  await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
+});
+it('leaves the push registration of this phone alone until the question is answered with yes', async () => {
+  const push = require('../../../src/services/pushTokenService') as typeof import('../../../src/services/pushTokenService');
+  const remove = jest.spyOn(push, 'unregisterPushDeviceOnSignOut').mockResolvedValue('removed');
+  mockAuthed = true;
+  mockMayLogOut.mockResolvedValueOnce(false);
+  mockSignOut.mockResolvedValue({ error: null });
+  await render(<AccountAccessScreen />);
+  fireEvent.press(screen.getByText('Sign out of this device'));
+  await waitFor(() => expect(mockMayLogOut).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.getByText('Sign out of this device')).toBeTruthy());
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByText('Sign out of this device'));
+  await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
+  expect(remove.mock.invocationCallOrder[0]).toBeLessThan(mockSignOut.mock.invocationCallOrder[0]);
+});

@@ -64,7 +64,7 @@ import { DestinationsTab } from '../../src/components/passport/DestinationsTab';
 import { groupByDestination } from '../../src/utils/destinationGrouping';
 import { useAvailabilityStore } from '../../src/context/AvailabilityStore';
 import { usePassportProjection } from '../../src/hooks/usePassportProjection.ts';
-import { openAvailabilityEditor } from '../../src/features/passport/passportNav.ts';
+import { openAvailabilityEditor } from '../../src/features/passport/passportNav.ts'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
 import { usePassportViewedTelemetry } from '../../src/features/passport/usePassportViewedTelemetry.ts';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
 
@@ -336,7 +336,7 @@ function ViewerPassport() {
         onChangeAvatar={handleChangeAvatarViaCamera}
         onSignOut={async () => {
           try {
-            await signOut();
+            if (!(await mayLogOut())) return; await signOut();
             router.replace('/(auth)/sign-in');
           } catch {
             Alert.alert('Sign out failed', 'Could not sign you out — please try again.');

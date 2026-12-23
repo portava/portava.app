@@ -5,12 +5,9 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
-import { answerWithin } from '../../../lib/answerWithin.ts';
 import { moment, timeLeftMs } from '../../../lib/liveShareTime.ts';
 import type { CrewShareInView } from '../../../services/map.ts';
-import { stopLiveShare } from './tripCrewLocation.ts';
-import { recordFor } from './sharingRecord.ts';
-import { ANSWER_LIMIT_MS, sendStop } from './useCrewSharing.ts';
+import { stopShareOn, untilText, whereShared } from './ownShares.ts';
 
 /** `shares`: null when nobody could say whether one is in view. */
 export function CrewSharesInView({ shares }: { shares: CrewShareInView[] | null }) {
@@ -20,12 +17,6 @@ export function CrewSharesInView({ shares }: { shares: CrewShareInView[] | null 
     </Text>
   );
   return <>{shares.map(share => <Share key={share.tripId + share.expiresAt} share={share} />)}</>;
-}
-
-/** The hour, and the day when it is not today. */
-function untilText(expiresAt: string): string {
-  const end = new Date(expiresAt), hour = { hour: '2-digit', minute: '2-digit' } as const;
-  return end.toDateString() === new Date().toDateString() ? end.toLocaleTimeString([], hour) : end.toLocaleString([], { weekday: 'short', ...hour });
 }
 
 function Share({ share }: { share: CrewShareInView }) {
@@ -38,14 +29,12 @@ function Share({ share }: { share: CrewShareInView }) {
     return () => clearTimeout(timer);
   }, [asked, share.secondsRemaining]);
 
-  const where = share.tripTitle ? `on your trip “${share.tripTitle}”` : 'on one of your trips';
+  const where = whereShared(share);
   if (stop === 'done') return <Text style={s.text} accessibilityRole="alert">{`Your location share ${where} was stopped.`}</Text>;
   if (over) return null;
   const press = async () => {
     setStop('sent');
-    const record = recordFor(share.tripId); // the trip learns of this Stop too; there is none while nobody is known to be signed in
-    const result = record ? await sendStop(share.tripId, record) : await answerWithin(ANSWER_LIMIT_MS, signal => stopLiveShare(share.tripId, signal), null);
-    setStop(result?.ok && result.data?.ok === true ? 'done' : 'unsure');
+    setStop(await stopShareOn(share.tripId) ? 'done' : 'unsure');
   };
   return (
     <View style={s.wrap}>

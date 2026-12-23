@@ -34,7 +34,7 @@ import {
 } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { CreateHubSheet } from '../src/components/create/CreateHubSheet';
-import { useSession } from '../src/context/SessionContext';
+import { useSession } from '../src/context/SessionContext'; import { mayLogOut } from '../src/features/trips/crew/ownShares.ts';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import { useBottomInset } from '../src/hooks/useBottomInset'; import { useRentABuddyFlag } from '../src/hooks/useRentABuddyFlag'; import { useFeatureFlags } from '../src/context/FeatureFlagsContext';
 
@@ -323,7 +323,7 @@ export default function ExplorePortavaScreen() {
           text: 'Sign Out',
           style: 'destructive',
           onPress: async () => {
-            await signOut();
+            if (await mayLogOut()) await signOut();
           },
         },
       ]);

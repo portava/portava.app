@@ -1,7 +1,7 @@
 /**
  * Location preference routes
  *
- * GET  /api/me/location-preferences   — load user's location mode + feature overrides
+ * GET  /api/me/location-preferences   — load user's location mode + feature overrides; with ?crewShares=1 also the own trip crew shares in view (null: unknown)
  * PATCH /api/me/location-preferences  — update mode, pause, per-feature visibility
  */
 import { Router } from "express";
@@ -49,7 +49,7 @@ router.get("/me/location-preferences", asyncHandler(async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-
+  const own = req.query.crewShares === "1" ? { crewSharesInView: await ownSharesInView(db, user.id) } : {}; // the app asks before "Log out"
   if (!data) {
     // Return defaults — no row yet
     res.status(200).json({
@@ -60,7 +60,7 @@ router.get("/me/location-preferences", asyncHandler(async (req, res) => {
       safeReturnEnabled:   true,
       trustedCircleShare:  false,
       hotelBlurEnabled:    true,
-      modeDescriptions:    LOCATION_MODE_DESCRIPTIONS,
+      modeDescriptions:    LOCATION_MODE_DESCRIPTIONS, ...own,
     });
     return;
   }
@@ -74,7 +74,7 @@ router.get("/me/location-preferences", asyncHandler(async (req, res) => {
     trustedCircleShare:  Boolean(data.trusted_circle_share),
     hotelBlurEnabled:    data.hotel_blur_enabled !== false,
     updatedAt:           data.updated_at ?? null,
-    modeDescriptions:    LOCATION_MODE_DESCRIPTIONS,
+    modeDescriptions:    LOCATION_MODE_DESCRIPTIONS, ...own,
   });
 }));
 

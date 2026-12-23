@@ -156,3 +156,17 @@ it.each(['new-viewer', null])('routes to sign-in only when logout leaves the vie
     await act(async () => { setDiscoveryViewerFromSession(null); });
   }
 });
+
+const mockMayLogOut = jest.fn(async () => true);
+// NOTE: intentionally exhaustive. The question itself is covered by app/settings/__tests__/logOut.crewShares.
+jest.mock('../../../../src/features/trips/crew/ownShares.ts', () => ({ mayLogOut: () => mockMayLogOut() }));
+it('"Log out" asks about a running location share first, and logs out only on a yes', async () => {
+  mockMayLogOut.mockClear();
+  await render(<AccountScreen />);
+  mockMayLogOut.mockResolvedValueOnce(false);
+  await act(async () => { fireEvent.press(await screen.findByText('Log out')); });
+  expect(mockMayLogOut).toHaveBeenCalledTimes(1);
+  expect(mockSignOut).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.press(screen.getByText('Log out')); });
+  expect(mockSignOut).toHaveBeenCalledTimes(1);
+});

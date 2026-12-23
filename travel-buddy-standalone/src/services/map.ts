@@ -208,3 +208,19 @@ export async function listVisibleCircleLocations(): Promise<CircleMemberLocation
     return [];
   }
 }
+
+/**
+ * This person's trip crew shares that the people they chose can see now. Null: not known (no answer in time, no valid
+ * login, an older server, or one that could not look). A restricted account has none: the server has ended them.
+ */
+export async function ownCrewSharesInView(): Promise<CrewShareInView[] | null> {
+  if (!isSupabaseConfigured) return [];
+  return answerWithin(5_000, async signal => {
+    const token = await authToken();
+    if (!token) return null;
+    const res = await fetch(`${apiBase()}/api/me/location-preferences?crewShares=1`, { signal, headers: { Authorization: `Bearer ${token}` } });
+    if (res.status === 403) return [];
+    const shares = res.ok ? ((await res.json()) as { crewSharesInView?: unknown } | null)?.crewSharesInView : null;
+    return Array.isArray(shares) ? shares as CrewShareInView[] : null;
+  }, null).catch(() => null);
+}

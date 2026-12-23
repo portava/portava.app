@@ -278,3 +278,9 @@ export function notMember(record: SharingRecord, answer: unknown, asked: Moment)
   const guess = late.length ? { at: new Date(Date.now() + Math.max(...late)).toISOString(), left: { asked: moment(), ms: Math.max(...late) } } : undefined;
   record.shares = { is: 'not_member', running: [], end: guess ?? (end && timeLeftMs(end.left) > 0 ? end : undefined) };
 }
+
+/** The trips where a start of this login may still arrive. It would share after the login has ended as well. */
+export function startsToCome(): string[] {
+  const open = (c: Change) => c.kind === 'start' && !c.over && !(c.gaveUp && surelyElapsedMs(c.gaveUp) >= c.lateMs);
+  return [...records].flatMap(([tripId, record]) => (record.login.isCurrent() && record.changes.some(open) ? [tripId] : []));
+}

@@ -1,6 +1,6 @@
 import { ANONYMOUS_VIEWER, currentDiscoveryScope } from '../../../src/services/discoveryViewerScope.ts';
 import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey.ts';
-import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwnerRequest.ts'; import { mayLogOut } from '../../../src/features/trips/crew/ownShares.ts';
 /**
  * Account — email display, download your data, account status,
  * reactivate/deactivate/delete flows, and log out. All confirmation flows are preserved verbatim from
@@ -163,7 +163,7 @@ function ViewerSettings() {
   }, [exporting, current, owner]);
 
   const handleLogout = useCallback(async () => {
-    if (!current()) return;
+    if (!current() || !(await mayLogOut()) || !current()) return;
     await signOut();
     if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
   }, [signOut, current]);
