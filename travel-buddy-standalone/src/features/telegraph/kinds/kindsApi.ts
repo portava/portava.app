@@ -9,7 +9,7 @@
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts';
 import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
 
 export const DRAWER_TABS = ['MEDIA', 'PLACES', 'PORTAVA', 'VOICE', 'GIFS', 'LINKS', 'FILES'] as const;
@@ -111,7 +111,9 @@ export async function sendTypedMessage(
   kind: SendableKind,
   payload: unknown,
 ): Promise<KindsResult<{ id: string; msgType: string; subtype: string | null }>> {
-  return call(`/api/threads/${encodeURIComponent(threadId)}/typed-messages`, {
+  const path = `/api/threads/${encodeURIComponent(threadId)}/typed-messages`;
+  if (kind === 'SAFETY') return sendSafety(path, threadId, payload);
+  return call(path, {
     method: 'POST',
     body: { kind, payload },
   });
@@ -160,4 +162,41 @@ export function parseKindEnvelope(
   }
   if (!parsed || parsed.kind !== kind || parsed.envelopeVersion !== '1') return null;
   return { kind, envelopeVersion: '1', payload: parsed.payload };
+}
+
+
+async function sendSafety(path: string, threadId: string, payload: unknown): Promise<KindsResult<{id:string;msgType:string;subtype:string|null}>> {
+  const unsent = {ok:false, error:'not_sent', message:'Your status was not sent. Check your sign-in and try again.'} as const;
+  const uncertain = {ok:false, error:'unconfirmed', message:'We could not confirm your status. Check the conversation before sending again.'} as const;
+  if (!isSupabaseConfigured || !apiBase()) return unsent;
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return unsent;
+  const end = Date.now() + 10000;
+  // Keep the exact status across the one retry allowed before the write.
+  const body = {kind:'SAFETY', payload:{...payload as Record<string,unknown>}};
+  const subtype = body.payload.kind;
+  if (typeof subtype !== 'string' || !subtype) return unsent;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const timeoutMs = end - Date.now();
+    if (!owner.isCurrent() || timeoutMs <= 0) return unsent;
+    try {
+      const res = await fetchOwnedApi(path, {owner, timeoutMs, method:'POST', body});
+      const receipt = await res.json();
+      if (res.status === 503 && receipt?.error === 'degraded_unavailable' &&
+          receipt.reason === 'sign_in_unchecked' && receipt.retryable === true) {
+        if (attempt || end - Date.now() <= 500) return unsent;
+        await new Promise(resolve => setTimeout(resolve, 500));
+        continue;
+      }
+      if (res.status >= 500) return uncertain;
+      if (!res.ok) return {ok:false, error:String(receipt?.error ?? res.status), message:receipt?.message};
+      if (typeof receipt?.id !== 'string' || !receipt.id.trim() || receipt.msgType !== 'safety' ||
+          receipt.kind !== 'SAFETY' || receipt.threadId !== threadId || receipt.senderId !== owner.ownerId ||
+          receipt.subtype !== subtype || !owner.isCurrent()) return uncertain;
+      return {ok:true, data:receipt};
+    } catch (error) {
+      return requestNotSent(error) ? unsent : uncertain;
+    }
+  }
+  return unsent;
 }

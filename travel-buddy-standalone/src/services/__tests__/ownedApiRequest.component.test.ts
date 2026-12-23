@@ -14,6 +14,7 @@ import { usePendingTripInvites } from '../../hooks/useBackend.ts';
 import { rsvpEvent, acceptWaitlistOffer, deleteDraft, listEvents, readEventBookmarks, saveEvent, selfCheckIn, unsaveEvent } from '../events.ts';
 import { blockUser } from '../blocks.ts';
 import { leaveThread } from '../messaging.ts';
+import { sendTypedMessage } from '../../features/telegraph/kinds/kindsApi.ts';
 import { fetchOwnedApi, requestNotSent } from '../ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
@@ -740,5 +741,53 @@ describe('says whether a failed request was ever sent', () => {
     await jest.advanceTimersByTimeAsync(10_000);
     expect(requestNotSent(await result)).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('Telegraph safety messages', () => {
+  const refused = { ok:false, status:503, json:async () => ({
+    error:'degraded_unavailable', reason:'sign_in_unchecked',retryable:true,
+  }) };
+  const receipt = {id:'message',msgType:'safety',subtype:'need_help',threadId:'thread',kind:'SAFETY',senderId:'owner-a'};
+  const send = () => sendTypedMessage('thread','SAFETY',{kind:'need_help',label:'I need help'});
+
+  it('sends again only after a confirmed pre-action refusal', async () => {
+    jest.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(refused).mockResolvedValueOnce({ok:true,status:201,json:async()=>receipt});
+    const answer = send();
+    await jest.advanceTimersByTimeAsync(500);
+    expect(await answer).toEqual({ok:true,data:receipt});
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][1].body).toEqual(fetchMock.mock.calls[1][1].body);
+  });
+
+  it('cannot retry across a login change', async () => {
+    jest.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(refused);
+    const answer = send();
+    await jest.advanceTimersByTimeAsync(100);
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a','different'));
+    await jest.advanceTimersByTimeAsync(500);
+    expect(await answer).toMatchObject({ok:false,error:'not_sent'});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a lost reply and mismatched receipts as uncertain without replay', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('lost'));
+    const wrong = [{...receipt,subtype:'check_in'},{...receipt,id:''},{...receipt,msgType:'text'},
+      {...receipt,threadId:'other'},{...receipt,senderId:'other'},{...receipt,kind:'ACTION'}];
+    for (const invalid of wrong) {
+      fetchMock.mockResolvedValueOnce({ok:true,status:201,json:async()=>invalid});
+    }
+    for (let i=1;i<=wrong.length+1;i++) {
+      expect(await send()).toMatchObject({ok:false,error:'unconfirmed'});
+      expect(fetchMock).toHaveBeenCalledTimes(i);
+    }
+  });
+
+  it('does not repeat ordinary typed messages', async () => {
+    fetchMock.mockResolvedValueOnce(refused);
+    expect(await sendTypedMessage('thread','ANNOUNCEMENT',{})).toMatchObject({ok:false});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

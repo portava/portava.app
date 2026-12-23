@@ -106,13 +106,17 @@ export function SafetyModeBar({
     onModeChangeRef.current?.({ raised, deprioritizeEntertainment: deprioritize });
   }, [raised, deprioritize]);
 
+  const posting = useRef(false);
   const postStatus = useCallback(
     async (kind: 'check_in' | 'need_help') => {
+      if (posting.current) return;
+      posting.current = true;
       setStatusBusy(true);
       const r = await sendTypedMessage(threadId, 'SAFETY', {
         kind,
         label: kind === 'check_in' ? "I'm OK" : 'I need help',
       });
+      posting.current = false;
       setStatusBusy(false);
       if (!r.ok) {
         setStatusError(r.message ?? 'Your status was not sent.');
