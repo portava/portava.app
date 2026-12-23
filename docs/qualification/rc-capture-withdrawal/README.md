@@ -216,7 +216,7 @@ again (K67l). Not within the hour, and not while it is being sent. The app offer
 
 | `asks` | Because |
 | --- | --- |
-| `new` | The carrier credited it after a case was closed, after something was recorded, while another credit was held or could be taken (K83, K87), or for more than is left (K72). It may be money that went back already (K57) |
+| `new` | The carrier credited it after a case was closed, after something was recorded, while another credit was held or could be taken (K83, K87), after the carrier changed one that was asked for or the processor took a refund back (K87), or for more than is left (K72). It may be money that went back already (K57) |
 | `back` | Money went back without a name since somebody last spoke about it: the payer's bank took some, or the processor refunded some that nobody asked for here. It may be this money (K67h). That also holds the carrier's first credit, without any case or entry before it (K66w) |
 | `changed` | The carrier changed an amount after somebody had said that two of them are the same money. What was said holds for the amounts that they had (K67f). Both are asked about, whatever was sent for either of them (K71) |
 

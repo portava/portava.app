@@ -2937,6 +2937,9 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     await w.deliver(other); await credits(h.f, "three-802", 100); await credits(h.f, "one-802", 300); assert.deepEqual([(await h.f.row("ben")).refund_offer, await waitsNow(h.f), await refundOf(h.f, "three-802")], [null, [true, 100, 0, 0], ["held", 100, "new"]]);
     // Another amount for the same credit is a question as well.
     const k = await paidBy("ben"); await credits(k.f, "one-803", 300); await credits(k.f, "one-803", 200); assert.deepEqual([await takes(k.f), await refundOf(k.f, "one-803")], [[null, null], ["held", 200, "new"]]);
+    // So is the next credit once the carrier states another amount for one that went back, and once the processor took one back.
+    const m = await paidBy("ben"); await credits(m.f, "one-804", 300); assert.equal((await takes(m.f))[0], 300); await w.deliver(other); await credits(m.f, "one-804", 250); await credits(m.f, "two-804", 50); assert.deepEqual(await refundOf(m.f, "two-804"), ["held", 50, "new"]);
+    const n = await paidBy("ben"); await credits(n.f, "one-805", 300); assert.equal((await takes(n.f))[0], 300); await w.deliver(other); await reports(n.id, 0, 1); await credits(n.f, "two-805", 300); assert.deepEqual([(await n.f.row("ben")).refund_offer, await refundOf(n.f, "two-805")], [null, ["held", 300, "new"]]);
   });
   /** Nobody had asked for a refund when the case was closed, so what it promised was for something that nobody had credited. A credit came after that. */
   const promisedFirst = async (ref: string) => {
@@ -3022,6 +3025,35 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     // An operator had said what the money without a name was. Then it is not this refund, and it is sent.
     const d = await paidBy("ben"); await refusedRefund(d.f, "ben", 300); const [old] = await named(d.f, "ben"); await onItsSite(d.id, 300); await w.deliver(other); await d.f.row("ben"); await sameMoney(d.id, old!, null, "CASE-851"); const next = await credits(d.f, "next-851", 400); await nought(d.f, "ben", next, "CASE-851");
     w.loseReply("refundPayment", "before"); await assert.rejects(asksFor(d.f, "ben", await w.worker()), WorkerGone); await again(d.id); assert.deepEqual([await refundOf(d.f, next), (await w.standing(d.id))!.refunded, await d.f.listed("ben")], [["done", 0, null], 700, null]);
+    // A search can start before a parallel worker attaches the operation.
+    // The negative search result must not cause even one more refund call.
+    const race = await lost(500, "before");
+    await onItsSite(race.id, 300); await w.deliver(other);
+    const sentBefore = await refundsSent(race.id);
+    await triesAgain(race.id); await alone(race.id);
+    const lookup = w.stall("findRefund"), sweep = other.call("tick");
+    try {
+      await Promise.race([lookup.arrived, sweep.then(() => assert.fail("worker skipped refund lookup"))]);
+      await w.all("UPDATE public.trail_fare_credit_requests SET operation='parallel-92' WHERE instruction=$1", [race.id]);
+    } finally { lookup.release(); lookup.cancel(); }
+    await sweep;
+    assert.deepEqual(await refundsSent(race.id), sentBefore);
+    assert.equal(await w.one("SELECT operation FROM public.trail_fare_credit_requests WHERE instruction=$1", [race.id]), "parallel-92");
+    await assert.rejects(w.one("SELECT public.trail_fare_credit_refused($1,'missing-command','not_made')", [race.id]), /trail_fare_refund_search_stale/);
+    // Even a complete answer is inconclusive if it is for another charge.
+    const wrong = await lost(500, "before");
+    await onItsSite(wrong.id, 300); await w.deliver(other);
+    const prior = await refundsSent(wrong.id);
+    let changed = false;
+    w.distort((method, real) => {
+      if (method !== "findRefund" || real.status !== "ok") return real;
+      changed = true;
+      return { ...real, value: { ...real.value, intent: { ...real.value.intent, intentRef: "different-92" } } };
+    });
+    try { await again(wrong.id); } finally { w.distort(null); }
+    assert.ok(changed);
+    assert.deepEqual(await refundsSent(wrong.id), prior);
+    assert.equal((await refundOf(wrong.f, wrong.credit))![0], "asked");
     // The processor cannot look: nothing is sent.
     const e = await lost(500, "before"); await onItsSite(e.id, 300); await w.deliver(other); const before = (await refundsSent(e.id)).length; await triesAgain(e.id); await alone(e.id); w.refuse({ method: "findRefund", answer: { status: "unavailable", provider: "fake", reason: "timeout", detail: "slow", retriable: true } });
     try { await other.call("tick"); } finally { w.refuse(null); } assert.deepEqual([(await refundsSent(e.id)).length - before, (await refundOf(e.f, e.credit))![0]], [0, "asked"]);

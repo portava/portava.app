@@ -1235,10 +1235,19 @@ async function sendRefund(scope:FareScope,row:History,asked:{credit:string;amoun
   if(unsure) {
     const looked=await provider.findRefund?.({intent:row.intent,requestKey:command_key,refundRef:null});
     if(!looked || looked.provider!==provider.id || looked.status!=='ok') {unfinished?.(looked?.status==='ok' || !looked ? 'the processor cannot look for this refund' : refusal(looked)); return null;}
+    const found=looked.value.intent;
+    if(found.reference.kind!=='trail_fare' || found.reference.id!==row.id ||
+      !isDeepStrictEqual(intentHandle(found),intentHandle(row.intent)) ||
+      found.amount.currency!==row.currency || found.amount.amountMinor!==row.amount) {
+      unfinished?.('the refund search did not identify this payment'); return null;
+    }
     refund=looked.value.refund;
+    if(refund && refund.requestKey!==command_key) {unfinished?.('the refund search did not identify this request'); return null;}
     if(!refund) {
       if(!looked.value.complete || looked.value.seen.some(seen=>seen.requestKey===command_key)) {unfinished?.('the processor did not say whether it has this refund'); return null;}
-      if(await rpc('trail_fare_credit_refused',{instruction_id:row.id,command:command_key,reason:'not_made'})===true) {unfinished?.('money went back at the processor, and an operator has to say what it was for'); return 'refused';}
+      const ended=await rpc('trail_fare_credit_refused',{instruction_id:row.id,command:command_key,reason:'not_made'});
+      if(ended===true) {unfinished?.('money went back at the processor, and an operator has to say what it was for'); return 'refused';}
+      if(ended!==false) {unfinished?.('the refund could not be checked again'); return null;}
     }
   }
   if(!refund) {

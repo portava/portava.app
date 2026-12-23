@@ -953,7 +953,7 @@ const historicalChecks: Record<string, { lines: number[]; hash: string; successo
   },
   "4385_trail_capture_withdrawal_fence.sql": {
     lines: [165], hash: "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b",
-    successor: "4395_trail_payment_cancellation.sql", successorHash: "0e2af0e6f658cfd3bc4a6e1ad302c5d5490fe51e86d4132a8f8eb62c3b0416d5",
+    successor: "4395_trail_payment_cancellation.sql", successorHash: "f7ca979eb64723f4a4ccaecbd07406f038c87221d61f6bea213df9a8a13697ad",
   },
 };
 
@@ -994,7 +994,7 @@ const privateHelpers = [
   ["4385_trail_capture_withdrawal_fence.sql", "387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b", [
     "public.trail_fare_instruction_unfenced(uuid,uuid,uuid,text,jsonb)",
   ]],
-  ["4395_trail_payment_cancellation.sql", "0e2af0e6f658cfd3bc4a6e1ad302c5d5490fe51e86d4132a8f8eb62c3b0416d5", [
+  ["4395_trail_payment_cancellation.sql", "f7ca979eb64723f4a4ccaecbd07406f038c87221d61f6bea213df9a8a13697ad", [
     "public.trail_fare_payment_ended(uuid)",
     "public.trail_fare_share_ended(uuid,uuid,integer)",
     "public.trail_fare_returned(uuid,boolean)",

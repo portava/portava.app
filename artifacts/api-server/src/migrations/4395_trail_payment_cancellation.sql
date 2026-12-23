@@ -1156,6 +1156,12 @@ DECLARE asked public.trail_fare_credit_requests;
 BEGIN
  PERFORM 1 FROM public.trail_fare_instructions g WHERE g.id=instruction_id FOR UPDATE;
  SELECT * INTO asked FROM public.trail_fare_credit_requests c WHERE c.instruction=instruction_id AND c.command_key=command FOR UPDATE;
+ -- Only an unanswered request that is still owed may return false for
+ -- not_made. Older workers also interpret false as permission to resend.
+ -- A stale search must stop the attempt, without changing a newer answer.
+ IF reason='not_made' AND (NOT FOUND OR asked.operation IS NOT NULL) THEN
+  RAISE EXCEPTION 'trail_fare_refund_search_stale';
+ END IF;
  IF NOT FOUND THEN RETURN false; END IF;
  IF reason='not_made' THEN
   IF asked.operation IS NULL AND asked.no_effect_event IS NULL THEN
