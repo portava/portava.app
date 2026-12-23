@@ -8,7 +8,7 @@
 --
 -- It installs ON TOP of Codex's rehearsal fixtures, which it does not change:
 --   src/test/db/fixtures/bookingRoamExpiryRehearsal.sql    (roam_core_jobs.enqueued_at, roam_end_unsubmitted)
---   src/test/db/fixtures/bookingPairedExpiryRehearsal.sql  (trail_mixed_recoveries.stopped_for), where present
+--   src/test/db/fixtures/bookingPairedExpiryRehearsal.sql  (trail_mixed_recoveries.stopped_for) (required)
 -- Migrations 4253, 4257 and 4391 are not edited: the reader is patched in place,
 -- the way 4391 patches its functions, and the patch refuses to install when the
 -- text it expects is not there.
@@ -37,6 +37,16 @@
 --    clone. It preserves later membership restrictions in the reader.
 
 -- No BEGIN/COMMIT here, like the fixtures it follows: the caller owns the transaction.
+
+-- N79. Reject a partial install before changing the reader or its topics.
+DO $prerequisite$
+BEGIN
+ IF NOT EXISTS (SELECT FROM pg_catalog.pg_attribute
+   WHERE attrelid='public.trail_mixed_recoveries'::regclass
+     AND attname='stopped_for' AND NOT attisdropped AND atttypid='text'::regtype) THEN
+   RAISE EXCEPTION 'roam_notices_require_paired_expiry';
+ END IF;
+END $prerequisite$;
 
 ALTER TABLE public.roam_activity_deliveries DROP CONSTRAINT roam_activity_deliveries_topic_check;
 ALTER TABLE public.roam_activity_deliveries ADD CONSTRAINT roam_activity_deliveries_topic_check
@@ -158,14 +168,9 @@ BEGIN
  RETURN NULL;
 END $pair$;
 REVOKE ALL ON FUNCTION public.roam_notice_stopped_pair() FROM PUBLIC,anon,authenticated,service_role;
-DO $pair_trigger$
-BEGIN
- IF EXISTS(SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='trail_mixed_recoveries' AND column_name='stopped_for') THEN
-   EXECUTE $t$CREATE TRIGGER roam_notice_stopped_pair AFTER UPDATE OF stopped_for ON public.trail_mixed_recoveries
-     FOR EACH ROW WHEN (OLD.stopped_for IS NULL AND NEW.stopped_for IS NOT NULL)
-     EXECUTE FUNCTION public.roam_notice_stopped_pair()$t$;
- END IF;
-END $pair_trigger$;
+CREATE TRIGGER roam_notice_stopped_pair AFTER UPDATE OF stopped_for ON public.trail_mixed_recoveries
+ FOR EACH ROW WHEN (OLD.stopped_for IS NULL AND NEW.stopped_for IS NOT NULL)
+ EXECUTE FUNCTION public.roam_notice_stopped_pair();
 
 -- The hosts changed. Codex's BEFORE trigger (roam_review_changed_hosts) has by
 -- now put every admitted group into 'reconfirm' with its time limit; this AFTER
@@ -190,3 +195,20 @@ REVOKE ALL ON FUNCTION public.roam_notice_changed_hosts() FROM PUBLIC,anon,authe
 CREATE TRIGGER roam_notice_changed_hosts AFTER UPDATE OF cohosts ON public.roam_occurrences
  FOR EACH ROW WHEN (NOT (OLD.cohosts @> NEW.cohosts AND NEW.cohosts @> OLD.cohosts))
  EXECUTE FUNCTION public.roam_notice_changed_hosts();
+
+DO $verify_notices$
+BEGIN
+ IF EXISTS (
+   SELECT FROM (VALUES
+     ('public.roam_core_jobs'::regclass,'roam_notice_unsent_job'),
+     ('public.trail_mixed_recoveries'::regclass,'roam_notice_stopped_pair'),
+     ('public.roam_occurrences'::regclass,'roam_notice_changed_hosts')
+   ) AS required(rel,fn)
+   WHERE NOT EXISTS (
+     SELECT FROM pg_catalog.pg_trigger t
+     WHERE t.tgrelid=required.rel AND t.tgname=required.fn
+       AND t.tgfoid=to_regprocedure('public.' || required.fn || '()')
+       AND NOT t.tgisinternal AND t.tgenabled IN ('O','A')
+   )
+ ) THEN RAISE EXCEPTION 'roam_notice_trigger_missing_or_disabled'; END IF;
+END $verify_notices$;

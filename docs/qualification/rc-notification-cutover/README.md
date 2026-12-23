@@ -1043,10 +1043,13 @@ nothing has to run for that. Hence "no longer on the outing".
 
 Open, and said plainly:
 
-- No database has run the draft yet. The nine cases run only on GitHub.
-- The trigger for a PAIRED request (`trail_mixed_recoveries.stopped_for`) is
-  written but not exercised: the test world has no pair. The three reasons are
-  tested through the one writer it calls.
+- GitHub run 51223212671 passed the first nine cases. Run 51241690636
+  passed those and two withdrawal hold cases. The paired case failed in setup.
+- The N79 rehearsal now installs Buddy, Roam and paired expiry before notices
+  on one disposable clone. It rejects a missing stopped_for column, verifies
+  all three enabled triggers and exercises the paired path without reinstalling
+  the draft. The revised cases still need a GitHub run. Keep that order when
+  numbering the migrations.
 - A request without a payment carries no stored reason, and a refused worker
   ends it the same way as a removed coordinator (review N71). The draft says
   "not sent in time" only when the 15 minutes are over and no worker held the

@@ -5183,7 +5183,7 @@
         "artifacts/api-server/src/test/db/fixtures/tripRemovedChatReturnProposal.sql": "57c98c26e6facb1ea39adcda6d9f0b10ceacdb96",
         "artifacts/api-server/src/test/db/fixtures/tripRemovedChatReturnRollbackProposal.sql": "1b025a17231b1bdfedb96737d625bceabac4f06b",
         "artifacts/api-server/src/test/db/tripRemovedChatReturn.db.test.ts": "37fed30e4dff85b5e2c1759125c4d625faa62414",
-        "artifacts/api-server/src/test/db/roamStopAndHostNotices.db.test.ts": "f70882e04cdffdc252aa5ac25e6f0cfd6b55d8f1",
+        "artifacts/api-server/src/test/db/roamStopAndHostNotices.db.test.ts": "248826c110298a1bc57c09350a270f0058657347",
         "artifacts/api-server/src/services/safeReturn/SafeReturnPrivacyGuard.ts": "3fdb454d87a3f387c7794445defde22866eeb9fe",
         "artifacts/api-server/src/test/db/fixtures/safeReturnShareReplacementProposal.sql": "8d7c057b1f2f030b54a2c9a3a9f4214ff3dbbd98",
         "artifacts/api-server/src/test/db/fixtures/safeReturnShareReplacementRollbackProposal.sql": "054bd2f785a2155bf64e0b5c07243f95904929e9",

@@ -6,7 +6,7 @@
  * The last three cases were asked for by the review after hosted run 51223212671: a member's withdrawal that puts the
  * group on hold (4391), a host change during such a hold, and the trigger on a PAIRED request
  * (trail_mixed_recoveries.stopped_for). The pair has no world of its own: it is seeded the way
- * trailRetiredReplacement.db.test.ts seeds one, in a transaction on LOCAL_DB_URL that is rolled back.
+ * trailRetiredReplacement.db.test.ts seeds one, in a transaction on the same disposable clone that is rolled back.
  */
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, it } from "node:test";
@@ -26,12 +26,35 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
   let w: World, r: RoamWorld;
   const reader = () => w.root.one<string>("SELECT pg_get_functiondef('public.roam_activity_rows(uuid,text,integer,uuid[])'::regprocedure)");
   let originalReader: string;
+  const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`, import.meta.url), "utf8");
+  const draft = readFileSync(new URL("../../../../../docs/qualification/rc-notification-cutover/roam-notices-draft.sql", import.meta.url), "utf8");
   before(async () => {
     w = await bookingOwnerWorld("roam_notices");
     r = await roamWorld(w);
-    await w.root.all(readFileSync(new URL("./fixtures/bookingRoamExpiryRehearsal.sql", import.meta.url), "utf8"));
+    await w.root.all(fixture("bookingBuddyReleaseRehearsal"));
+    await w.root.all(fixture("bookingRoamExpiryRehearsal"));
     originalReader = await reader();
-    await w.root.all(readFileSync(new URL("../../../../../docs/qualification/rc-notification-cutover/roam-notices-draft.sql", import.meta.url), "utf8"));
+    await w.root.all("BEGIN");
+    try {
+      await assert.rejects(w.root.all(draft), /roam_notices_require_paired_expiry/);
+    } finally {
+      await w.root.all("ROLLBACK");
+    }
+    assert.equal(await reader(), originalReader);
+    await w.root.all(fixture("bookingPairedExpiryRehearsal"));
+    await w.root.all(draft);
+  });
+  it("N79 refuses a disabled paired trigger and restores it on rollback", async () => {
+    const verify = /DO \$verify_notices\$[\s\S]*?\$verify_notices\$;/.exec(draft)?.[0];
+    assert.ok(verify);
+    await w.root.all("BEGIN");
+    try {
+      await w.root.all("ALTER TABLE public.trail_mixed_recoveries DISABLE TRIGGER roam_notice_stopped_pair");
+      await assert.rejects(w.root.all(verify), /roam_notice_trigger_missing_or_disabled/);
+    } finally {
+      await w.root.all("ROLLBACK");
+    }
+    await w.root.all(verify);
   });
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
@@ -273,8 +296,6 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
   });
 
   it("a paired request that stops: the sender is told the stored reason, the other member that it stopped, each once, and nothing is stored for the other pair", () => {
-    const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`, import.meta.url), "utf8");
-    const draft = readFileSync(new URL("../../../../../docs/qualification/rc-notification-cutover/roam-notices-draft.sql", import.meta.url), "utf8");
     const trip = randomUUID(), booker = randomUUID(), guest = randomUUID(), stranger = randomUUID(), principal = randomUUID(), item = randomUUID();
     const pair = () => ({ id: randomUUID(), rab: randomUUID(), roam: randomUUID(), booking: randomUUID(), buddy: randomUUID(), outing: randomUUID(), link: randomUUID() });
     const first = pair(), next = pair();
@@ -307,10 +328,6 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
       FROM public.roam_activity_deliveries d WHERE d.outing='${p.outing}')`;
     /** The pair stops for `why`; the claim runs twice, as a second worker's would. */
     const stopped = (age: string, change = "", revoke = "") => JSON.parse(exec(`BEGIN;
-      ${fixture("bookingBuddyReleaseRehearsal")}
-      ${fixture("bookingRoamExpiryRehearsal")}
-      ${fixture("bookingPairedExpiryRehearsal")}
-      ${draft}
       INSERT INTO public.feature_flags(flag,enabled) VALUES ('roam_activity_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true;
       SET LOCAL session_replication_role=replica;
       INSERT INTO trip_plan_items(id,trip_id,title) VALUES ('${item}','${trip}','Museum');
