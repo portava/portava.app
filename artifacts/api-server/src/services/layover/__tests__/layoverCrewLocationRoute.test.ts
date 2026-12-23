@@ -562,7 +562,7 @@ describe("a Stop that comes while an earlier share is still being worked on", ()
   });
   const old = { label: "Old town", minutes: 60 };
 
-  for (const [when, table, op] of [["before", "layover_crew_location_controls", "select"], ["during", "layover_crew_location_grants", "upsert"]] as const) {
+  for (const [when, table, op] of [["while the layover itself is still being read, before", "layover_sessions", "select"], ["before", "layover_crew_location_controls", "select"], ["during", "layover_crew_location_grants", "upsert"]] as const) {
     it(`${when} its write: the share does not run and says why`, async () => {
       let stop: Reply | undefined;
       const { tables } = stage({ wrap: pausing(table, op, async () => { stop = await call(TOKENS.a, "DELETE", loc(SESS.a)); }) });
@@ -572,6 +572,17 @@ describe("a Stop that comes while an earlier share is still being worked on", ()
       assert.equal(share.status, 409, JSON.stringify(share.body));
       assert.equal(share.body.reason, "stopped");
       assert.equal(tables.layover_events.some((e) => e.event_type === "crew_location_shared"), false);
+    });
+  }
+
+  for (const [method, path, body] of [["POST", loc(SESS.a), old], ["PUT", `${loc(SESS.a)}/precise-control`, { enabled: true }]] as const) {
+    it(`${method} ${path.split("/").at(-1)}: its time limit runs from its arrival, not from when the layover was read`, async () => {
+      const timeout = AbortSignal.timeout, limits: number[] = [];
+      let byThen: number[] | undefined;
+      stage({ wrap: pausing("layover_sessions", "select", async () => { byThen = [...limits]; }) });
+      AbortSignal.timeout = (ms) => { limits.push(ms); return timeout.call(AbortSignal, ms); };
+      try { assert.equal((await call(TOKENS.a, method, path, body)).status, 200); } finally { AbortSignal.timeout = timeout; }
+      assert.deepEqual(byThen, [20_000]);
     });
   }
 

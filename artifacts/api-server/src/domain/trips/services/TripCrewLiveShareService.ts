@@ -360,9 +360,9 @@ export async function readOwnShare(
   db: SupabaseClient, tripId: string, userId: string,
 ): Promise<{ ok: true; share: { sessionId: string; expiresAt: string; secondsRemaining: number } | null } | { ok: false }> {
   const { data, error } = await db.from("trip_crew_location_sessions").select("id, expires_at")
-    .eq("trip_id", tripId).eq("user_id", userId).eq("status", "active").gt("expires_at", new Date().toISOString());
+    .eq("trip_id", tripId).eq("user_id", userId).eq("status", "active"); const now = Date.now(); // read once, when the answer is here
   if (error) { logger.warn({ err: error, tripId }, "readOwnShare: could not read the caller's own share"); return { ok: false }; }
-  const last = ((data as any[]) ?? []).sort((a, b) => Date.parse(b.expires_at) - Date.parse(a.expires_at))[0];
+  const last = ((data as any[]) ?? []).filter((row) => Date.parse(row.expires_at) > now).sort((a, b) => Date.parse(b.expires_at) - Date.parse(a.expires_at))[0];
   return { ok: true, share: last ? { sessionId: last.id, expiresAt: last.expires_at,
-    secondsRemaining: Math.max(0, Math.ceil((Date.parse(last.expires_at) - Date.now()) / 1000)) } : null };
+    secondsRemaining: Math.max(0, Math.ceil((Date.parse(last.expires_at) - now) / 1000)) } : null };
 }
