@@ -7,6 +7,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { Plus, Lock, Map as MapIcon, List, RotateCcw, AlertTriangle, Settings2, RefreshCw, Route } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../../types/models.ts';
 import { fetchTripPlan, fetchTripPlanMap, type TripPlanResult } from './tripPlan.ts';
+import { useTripPlanMap, visibleMapStops } from './useTripPlanMap.ts';
 import { usePlanSync } from '../../../hooks/usePlanSync.ts';
 import { color, space, radius, type as t, avatar, dot } from '../../../theme/tokens.ts';
 import { AddToPlanSheet } from '../../../components/AddToPlanSheet.tsx';
@@ -214,6 +215,9 @@ function planItemEqual(a: TripPlanItem, b: TripPlanItem): boolean {
   return (
     a.id === b.id &&
     a.updatedAt === b.updatedAt &&
+    a.locationIsPrivate === b.locationIsPrivate &&
+    a.locationName === b.locationName && a.lat === b.lat && a.lng === b.lng &&
+    a.title === b.title && a.notes === b.notes &&
     a.sortOrder === b.sortOrder &&
     a.dayDate === b.dayDate &&
     (a.warnings?.join('|') ?? '') === (b.warnings?.join('|') ?? '')
@@ -268,8 +272,6 @@ export function TripPlanSection({
   const [items, setItems] = useState<TripPlanItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
-  const [mapItems, setMapItems] = useState<TripPlanItem[]>([]);
-  const [mapLoading, setMapLoading] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -297,17 +299,8 @@ export function TripPlanSection({
       .catch(() => {});
   }, [tripId]);
 
-  const loadMap = useCallback(async () => {
-    setMapLoading(true);
-    try {
-      const data = await fetchTripPlanMap(tripId);
-      setMapItems(data);
-    } catch {
-      // Map is advisory — silently ignore errors
-    } finally {
-      setMapLoading(false);
-    }
-  }, [tripId]);
+  const map = useTripPlanMap(tripId, currentUserId, items,
+    viewMode === 'map' && !accessDenied && !loading && !isPendingInvite, fetchTripPlanMap);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -352,7 +345,6 @@ export function TripPlanSection({
     if (!changed) return;
     itemsRef.current = merged;
     setItems(merged);
-    setMapItems([]);        // invalidate map cache so it refetches fresh coords
     showUpdatedToast();
   }, [showUpdatedToast]);
 
@@ -361,13 +353,6 @@ export function TripPlanSection({
     intervalMs: 10_000,
     onResult: applyServerResult,
   });
-
-  // Auto-load map when entering map mode or when mapItems is cleared by a mutation
-  useEffect(() => {
-    if (viewMode === 'map' && mapItems.length === 0 && !mapLoading) {
-      loadMap();
-    }
-  }, [viewMode, mapItems.length, mapLoading, loadMap]);
 
   const handleViewModeChange = useCallback((m: ViewMode) => {
     setViewMode(m);
@@ -413,14 +398,12 @@ export function TripPlanSection({
 
   const handleAdded = useCallback((item: TripPlanItem) => {
     setItems((prev) => [...prev, item]);
-    setMapItems([]);   // invalidate map cache so it refetches on next map view
     setAddSheetOpen(false);
   }, []);
 
   const handleItemsChanged = useCallback(
     (updater: (prev: TripPlanItem[]) => TripPlanItem[]) => {
       setItems(updater);
-      setMapItems([]);  // invalidate map cache
     },
     [],
   );
@@ -611,6 +594,8 @@ export function TripPlanSection({
       {!loading && !accessDenied && hasContent && viewMode === 'timeline' && (
         <TimelineView
           buckets={visibleBuckets}
+          categoryFiltered={activeCat !== 'all'}
+          onOrderUncertain={load}
           tripStartDate={tripStartDate}
           tripId={tripId}
           currentUserId={currentUserId}
@@ -627,14 +612,21 @@ export function TripPlanSection({
       )}
 
       {!loading && !accessDenied && hasContent && viewMode === 'map' && (
-        <ItineraryMapView
-          items={mapItems.length > 0
-            ? mapItems.filter((item) => activeCat === 'all' || item.category === activeCat)
-            : filteredItems.filter((item) => item.lat != null && item.lng != null && !item.locationIsPrivate)}
-          onItemPress={setDetailItem}
-          selectedDay={activeDay}
-          loading={mapLoading}
-        />
+        map.failed ? (
+          <View style={ps.empty}>
+            <Text accessibilityRole="alert" style={ps.emptyBody}>Could not load the shared map.</Text>
+            <Pressable accessibilityRole="button" style={ps.emptyBtn} onPress={map.retry}>
+              <Text style={ps.emptyBtnText}>Retry map</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <ItineraryMapView
+            items={visibleMapStops(tripId, map.rows, filteredItems)}
+            onItemPress={setDetailItem}
+            selectedDay="all"
+            loading={map.loading}
+          />
+        )
       )}
 
       {/* Active Safe Return session card */}
@@ -680,13 +672,11 @@ export function TripPlanSection({
         }}
         onUpdated={(updated) => {
           setItems((prev) => prev.map((i) => i.id === updated.id ? updated : i));
-          setMapItems([]);  // invalidate map cache
           setDetailItem(updated);
           setDetailStartInEditMode(false);
         }}
         onRemoved={(id) => {
           setItems((prev) => prev.filter((i) => i.id !== id));
-          setMapItems([]);  // invalidate map cache
           setDetailItem(null);
           setDetailStartInEditMode(false);
         }}

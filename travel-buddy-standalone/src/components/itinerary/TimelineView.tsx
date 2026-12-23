@@ -264,6 +264,7 @@ function PlanItemCard({
 
 interface DraggableItemListProps {
   filtered: boolean;
+  onOrderUncertain?: () => void;
   items: TripPlanItem[];
   tripId: string;
   currentUserId: string;
@@ -281,7 +282,7 @@ interface DraggableItemListProps {
 }
 
 function DraggableItemList({
-  items, tripId, currentUserId, isOwner, canEdit, filtered,
+  items, tripId, currentUserId, isOwner, canEdit, filtered, onOrderUncertain,
   onItemPress, onEditPress, onItemsChanged,
   onRemove, onMarkDone, onMarkTentative, onMoveToUnscheduled,
   firstWarnedId, warnedItemRef,
@@ -372,12 +373,15 @@ function DraggableItemList({
         });
       });
     } catch {
-      if (mounted.current) Alert.alert('Order not confirmed', 'Refresh the plan to check the order before trying again.');
+      if (mounted.current) {
+        Alert.alert('Order not confirmed', 'Check the refreshed plan before trying again.');
+        onOrderUncertain?.();
+      }
     } finally {
       moving.current = false;
       if (mounted.current) setSaving(false);
     }
-  }, [allowed, itemMap, onItemsChanged, order, sameTime, tripId]);
+  }, [allowed, itemMap, onItemsChanged, onOrderUncertain, order, sameTime, tripId]);
 
   // Build one PanResponder per slot; recreate when order changes so index is correct.
   const panResponders = useMemo(() => {
@@ -537,7 +541,7 @@ function DraggableItemList({
 
 function DayGroup({
   bucket, tripStartDate, tripId, currentUserId, isOwner, canEdit,
-  onItemPress, onEditPress, onItemsChanged, firstWarnedId, warnedItemRef, hideEmptyPlaceholder,
+  onItemPress, onEditPress, onItemsChanged, firstWarnedId, warnedItemRef, hideEmptyPlaceholder, categoryFiltered, onOrderUncertain,
 }: {
   bucket: DayBucket;
   tripStartDate?: string | null;
@@ -551,6 +555,8 @@ function DayGroup({
   firstWarnedId?: string;
   warnedItemRef?: React.RefObject<View | null>;
   hideEmptyPlaceholder?: boolean;
+  categoryFiltered?: boolean;
+  onOrderUncertain?: () => void;
 }) {
   const label = dayLabel(bucket.key, tripStartDate);
   const isUnscheduled = bucket.key === '__unscheduled__';
@@ -612,7 +618,8 @@ function DayGroup({
       ) : (
         <DraggableItemList
           key={JSON.stringify([tripId, currentUserId, isOwner, canEdit, bucket.key])}
-          filtered={!!hideEmptyPlaceholder}
+          filtered={!!hideEmptyPlaceholder || !!categoryFiltered}
+          onOrderUncertain={onOrderUncertain}
           items={bucket.items}
           tripId={tripId}
           currentUserId={currentUserId}
@@ -650,12 +657,14 @@ export interface TimelineViewProps {
   /** When true (warnings-only filter active), suppress "Nothing planned yet" placeholders on
    * days that only look empty because their items were filtered out, and show a shown/total hint. */
   showWarningsOnly?: boolean;
+  categoryFiltered?: boolean;
+  onOrderUncertain?: () => void;
   totalItemsCount?: number;
 }
 
 export function TimelineView({
   buckets, tripStartDate, tripId, currentUserId, isOwner, canEdit, onItemPress, onEditPress, onItemsChanged,
-  firstWarnedId, warnedItemRef, showWarningsOnly, totalItemsCount,
+  firstWarnedId, warnedItemRef, showWarningsOnly, totalItemsCount, categoryFiltered, onOrderUncertain,
 }: TimelineViewProps) {
   const visibleItemsCount = buckets.reduce((sum, b) => sum + b.items.length, 0);
 
@@ -689,6 +698,8 @@ export function TimelineView({
           firstWarnedId={firstWarnedId}
           warnedItemRef={warnedItemRef}
           hideEmptyPlaceholder={showWarningsOnly}
+          categoryFiltered={categoryFiltered}
+          onOrderUncertain={onOrderUncertain}
         />
       ))}
     </View>

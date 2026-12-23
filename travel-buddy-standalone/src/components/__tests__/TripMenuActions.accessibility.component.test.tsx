@@ -256,8 +256,9 @@ describe('Trip availability',()=>{
 describe('itinerary ordering without dragging',()=>{
   const second={...item,id:'later',title:'Gallery'};
   const other={...item,id:'next',dayDate:next,sortOrder:41};
-  const list=(owner=true,b=second)=><TimelineView buckets={[{key:day,items:[item,b]}]}
-    tripId="trip" currentUserId="author" canEdit isOwner={owner} onItemPress={details}
+  const refresh=jest.fn();
+  const list=(owner=true,b=second,categoryFiltered=false)=><TimelineView buckets={[{key:day,items:[item,b]}]}
+    onOrderUncertain={refresh} categoryFiltered={categoryFiltered} tripId="trip" currentUserId="author" canEdit isOwner={owner} onItemPress={details}
     onEditPress={edit} onItemsChanged={changed}/>;
   const options=async()=>fireEvent.press(checkButton('Options for Museum'));
   it('confirms one move, preserves other days and never restores a deleted stop',async()=>{
@@ -284,7 +285,13 @@ describe('itinerary ordering without dragging',()=>{
     await options();
     await fireEvent.press(checkButton('Move later'));
     await waitFor(()=>expect(notice).toHaveBeenCalled());
+    expect(refresh).toHaveBeenCalledTimes(1);
     expect(changed).not.toHaveBeenCalled();
+  });
+  it('does not offer a move through hidden categories',async()=>{
+    await render(list(true,second,true));
+    await options();
+    expect(screen.queryByText('Move later')).toBeNull();
   });
   it('leaves collaborators and timed visits the reschedule action',async()=>{
     const view=await render(list(false));
