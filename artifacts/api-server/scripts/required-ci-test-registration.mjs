@@ -8,7 +8,7 @@ const apiJobHeader = [
   "  api-server-tests:",
   "    name: api-server · node:test suite",
   "    runs-on: ubuntu-24.04",
-  "    timeout-minutes: 60",
+  "    timeout-minutes: 90",
   "    needs: preflight",
   "    steps:",
 ].join("\n");

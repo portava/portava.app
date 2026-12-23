@@ -423,8 +423,8 @@ jobs:
     # signal, not on the clock.
     # Raised 30 -> 60 (2026-10-16): the suite alone took 24.5 min on main
     # (run of 324ed0dd2b), and the required native Postgres / real-encoder
-    # steps below build their toolchains from source on every run.
-    timeout-minutes: 60
+    # steps below build their toolchains from source on every run. Raised 60 -> 90 (2026-12-23): 50 minutes on 1e1d66b47, with eleven required steps skipped.
+    timeout-minutes: 90
     needs: preflight
     steps:
       - uses: actions/checkout@v4

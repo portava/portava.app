@@ -245,7 +245,7 @@ describe("Memory native CI persistent gate contract", () => {
     const workflow = await readFile(join(repository, ".github/workflows/ci.yml"), "utf8");
     const job = workflow.slice(workflow.indexOf("\n  api-server-tests:"), workflow.indexOf("\n  api-server-local-db:"));
     assert.match(job, /runs-on: ubuntu-24\.04/);
-    assert.match(job, /\n    timeout-minutes: 60\n/);
+    assert.match(job, /\n    timeout-minutes: 90\n/);
     assert.doesNotMatch(job, /\n    services:|secrets\./);
     assert.match(workflow, /NODE_VERSION: '24'/);
     const steps = job.split(/\n      - /);

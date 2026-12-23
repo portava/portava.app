@@ -137,7 +137,7 @@ describe('canonical place governance: real PostgreSQL17',{skip:!binary?'PORTAVA_
     const venue={id:randomUUID(),name:'Market',city:'Lisbon',lat:38.71,lng:-9.13,status:'active',canonical_location_id:place};
     const pin=projectSavedPlace({key:'dp:'+venue.id,savedAt:at(-7200)},resolveDiscoveryVenue(venue));
     assert.ok(pin);
-    const gem={id:randomUUID(),name:'Market walk',status:'active',submitted_by:author,sensitivity_level:'public',
+    const gem={id:randomUUID(),name:'Market walk',status:'active',submitted_by:author,visibility:'public',sensitivity_level:'public',
       canonical_place_id:place,latitude:venue.lat,longitude:venue.lng};
     const db=makeFakeClient({
       profiles:viewers.map(id=>({id,account_status:'active'})),places:[catalog()],discovery_places:[venue],
