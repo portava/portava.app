@@ -8,6 +8,8 @@ export interface Turn {
   /** The message has left the phone, so cancelling cannot stop it any more. */
   left: boolean;
   readonly upload: AbortController;
+  /** Fulfilled when it is over, however it ended. */
+  readonly ended: Promise<void>;
 }
 
 /** One recording from its first Send on. Every try of it goes under the same id and says the same, so the server can answer a repeated one with the first. */
@@ -17,15 +19,13 @@ export interface VoiceAttempt {
   readonly localUri: string;
   readonly seconds: number;
   readonly waveform: number[];
-  /** The sends of it that still run, also from a sheet that was closed since. */
-  readonly turns: Set<Turn>;
+  /** The send of it that still runs, also from a sheet that was closed since. There is never a second one. */
+  running?: Turn;
   payload?: Parameters<typeof sendVoiceMessage>[1];
   /** A try of it got no answer, so it may be in the chat, whatever a later try is told. */
   unconfirmed?: true;
   /** This chat cannot take it at all, in the words the person was told. */
   refused?: string;
-  /** The person threw it away. It does not come back, however a send of it ends. */
-  discarded?: true;
 }
 
 /**
@@ -45,7 +45,7 @@ const place = (threadId: string) => JSON.stringify([currentAccountKey() ?? null,
 export function keepRecording(threadId: string, attempt: VoiceAttempt): void {
   const key = place(threadId);
   const here = kept.get(key) ?? [];
-  if (attempt.discarded || here.some((one) => one.attempt === attempt)) return;
+  if (here.some((one) => one.attempt === attempt)) return;
   kept.set(key, [...here, { attempt, letGo: holdRecording(attempt.localUri) }]);
 }
 

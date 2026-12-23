@@ -351,7 +351,7 @@ const dependencies: Record<string, readonly string[]> = {
     "trip_open_return_invite()", "trail_fare_pending_payers()",
   ],
   rent_buddy_enabled: ["notification_dispatch_pending", "notification_dispatch_pending.claim_id", "notification_dispatch_pending.notification_id", "notification_dispatch_start()", // the safety alert's notice to administrators
-    "rab_attach_booking_addons()", "rab_accept_team_role()",
+    "rab_attach_booking_addons()", "rab_accept_team_role()", "rab_approach()", "rab_assignment_unavailable()", "rab_attest_payer_reservation()", "rab_device_meetup()", "rab_elect_replacement()", "rab_late_rescues", "rab_late_rescues.arrival_by", "rab_late_rescues.offer_id", "rab_late_rescues.outcome", "rab_owner_action()", "rab_owner_reserve()", "rab_owner_review()", "rab_prestart_wait()", "rab_publish_from_source()", "rab_publish_rescue_route()", "rab_reconcile_owner_operation()", "rab_report_delay()", "rab_rescue_inbox()", "rab_shorten_rescue()", "rab_withdraw_unsubmitted()",
     "rab_answer_open_request()",
     "rab_appointment_notices",
     "rab_appointment_notices.id",

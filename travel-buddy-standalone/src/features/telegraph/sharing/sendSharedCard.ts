@@ -42,12 +42,12 @@ function refusedByServer(result: MsgResult<unknown>): SharedCardSend | null {
   return why ? { state: 'refused', title: 'Could not send', message: `${why.replace(/[^.!?]$/, '$&.')} It stays in the chat as a message that was not sent.` } : null;
 }
 
-/** What the caller already knows wins; otherwise the server is asked. Null: no answer, so do not send. */
-export async function chatIsEncrypted(threadId: string, known?: boolean | null): Promise<boolean | null> {
-  // Whoever has words for it asks encryptionOf, which also says why it is not known.
-  const answer = await encryptionOf(threadId, known);
-  return typeof answer === 'boolean' ? answer : null;
-}
+/** What the caller already knows wins; otherwise the server is asked. Null: no answer, so do not send. `sayWhy` gets the words for it. */
+export async function chatIsEncrypted(threadId: string, known?: boolean | null, sayWhy?: SayWhy): Promise<boolean | null> {
+  const answer = await encryptionOf(threadId, known); if (typeof answer === 'boolean') return answer;
+  sayWhy?.(answer); return null;
+} /** One of two fixed texts, and nothing of the chat. */
+type SayWhy = (words: typeof CHAT_NOT_CHECKED | typeof MAY_NOT_SEND) => void;
 
 interface SendOptions {
   /** Asked when the answer is in, because the person can leave the chat before that. */

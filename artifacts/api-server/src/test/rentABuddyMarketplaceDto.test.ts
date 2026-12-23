@@ -493,7 +493,7 @@ it("publishes reviewed rescue routes and availability loss through the scoped so
   const booking = "00000000-0000-4000-8000-000000000019";
   const calls: { name: string; args: Record<string,unknown> }[] = [];
   let authorized = true;
-  const client = { ...makeClient([]), rpc: async (name:string,args:Record<string,unknown>) => {
+  const client = { ...makeClient([]), from: (table: string) => buildQuery(table === "feature_flags" ? [{ flag: "rent_buddy_enabled", enabled: true }] : []), rpc: async (name:string,args:Record<string,unknown>) => {
     calls.push({name,args});
     return {data:null,error:authorized ? null : {message:"source_not_authorized"}};
   }};

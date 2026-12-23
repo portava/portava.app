@@ -137,10 +137,10 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
         return;
       }
       // The share route reads what it is given, so an encrypted chat gets an encrypted link or nothing.
-      const encrypted = await chatIsEncrypted(thread.id, listedEncryption(thread));
+      let why: { title: string; message: string } = CHAT_NOT_CHECKED; const encrypted = await chatIsEncrypted(thread.id, listedEncryption(thread), (words) => { why = words; });
       if (!session.isCurrent()) { stoppedBeforeSending(); return; }
       if (encrypted === null) {
-        showAlert(CHAT_NOT_CHECKED.title, CHAT_NOT_CHECKED.message);
+        showAlert(why.title, why.message);
         return;
       }
       if (encrypted) {

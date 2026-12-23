@@ -2722,7 +2722,7 @@ async function rescueInbox(req: Request,res: Response) {
   if(!auth)return;
   const input=req.body;
   if(req.method==="POST" && (!UUID_RE.test(String(input?.offer)) || !/^[a-f0-9]{64}$/.test(String(input?.proof)) || typeof input?.accept!=="boolean"))
-    return res.status(400).json({error:"invalid_payload"});
+    return res.status(400).json({error:"invalid_payload"}); if(req.method==="POST" && input.accept && !await requireRentBuddyEnabled(sc(auth.client),res))return; // to say no goes on
   const {data,error}=await sc(auth.client).rpc("rab_rescue_inbox",{p_actor:auth.user.id,p_offer:req.method==="POST"?input.offer:null,
     p_proof:req.method==="POST"?input.proof:null,accept:req.method==="POST"?input.accept:null});
   if(error)return res.status(error.message==="rescue_changed"?409:503).json({error:"rescue_unavailable"});
@@ -2765,7 +2765,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/late-rescue", async (req, res) =>
   )
     return res.status(400).json({ error: "invalid_payload" });
   const args = { p_actor: auth.user.id, p_offer: id, p_generation: generation, p_revision: revision };
-  const db = sc(auth.client);
+  const db = sc(auth.client); if (action === "elect" && !await requireRentBuddyEnabled(db, res)) return; // another Buddy is a new meeting; the rest settles this one
   const result =
     action === "elect" ? await db.rpc("rab_elect_replacement",args) : action === "wait" ? await db.rpc("rab_prestart_wait",{...args,minutes:req.body.minutes}) : action === "report"
       ? await db.rpc("rab_report_delay", { ...args, p_eta: eta })
@@ -2803,7 +2803,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/approach",async(req,res)=>{
       !validNumber(data.accuracy,0,100000) || (data.eta!=null && !validTime(data.eta)))))
     return res.status(400).json({error:"invalid_grant"});
   const device=rabDevice(req);
-  if(!device&&action!=="stop")return res.status(409).json({error:"registered_device_required"});
+  if(!device&&action!=="stop")return res.status(409).json({error:"registered_device_required"}); if((action==="offer"||action==="accept")&&!await requireRentBuddyEnabled(sc(auth.client),res))return; // one that runs goes on until its own end, a few minutes later
   const answer=await sc(auth.client).rpc("rab_approach",{p_actor:auth.user.id,...(device??{p_device:null,p_key:null}),p_booking:id,p_action:action,p_data:data}); return planReply(res,answer.error||!answer.data?.expiresAt?answer:{...answer,data:{...answer.data,secondsRemaining:Math.max(0,Math.ceil((Date.parse(answer.data.expiresAt)-Date.now())/1000))}}); // the phone's clock may be wrong
 });
 
@@ -2822,7 +2822,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rescue-meetup", async (req, res) 
     (code !== null && (typeof code !== "string" || !/^[0-9A-F]{12}$/.test(code)))
   )
     return res.status(400).json({ error: "invalid_payload" });
-  res.set("Cache-Control", "private, no-store");
+  res.set("Cache-Control", "private, no-store"); if (!await requireRentBuddyEnabled(sc(auth.client), res)) return; // it begins the service, like /start
   const { data, error } = await sc(auth.client).rpc("rab_device_meetup", {
     ...device,p_prepare:req.body?.prepare===true,
     p_actor: auth.user.id,
@@ -2959,7 +2959,7 @@ router.post("/rent-a-buddy/coordination/:bookingId/payer-reservation", async (re
   }
   const parsed = payerReservation.safeParse(req.body);
   if (!UUID_RE.test(bookingId) || !parsed.success) return res.status(400).json({error: "invalid_reservation"});
-  const r = parsed.data;
+  const r = parsed.data; if (!await requireRentBuddyEnabled(sc(auth.client), res)) return;
   const result = await sc(auth.client).rpc("rab_attest_payer_reservation", {
     p_actor: auth.user.id, p_booking: bookingId, p_operation: r.operation, p_coordinator: r.coordinator,
     p_payer: r.payer, p_effect: r.effect, p_review: r.review, p_reservation: r.reservation, p_approval: r.approval,
@@ -2985,7 +2985,7 @@ router.post("/rent-a-buddy/coordination/:bookingId",async(req,res)=>{
   if(action==="reserve"){
     if(![body.effect,body.approval,body.reservation].every(v=>typeof v==="string" && v.trim() && v.length<=160) ||
       typeof body.review!=="string" || !/^[a-f0-9]{64}$/.test(body.review) || !Number.isSafeInteger(body.amountMinor)||body.amountMinor<0 ||
-      body.currency!=="USD"||typeof body.validUntil!=="string"||!Number.isFinite(Date.parse(body.validUntil)))return res.status(400).json({error:"invalid_reservation"});
+      body.currency!=="USD"||typeof body.validUntil!=="string"||!Number.isFinite(Date.parse(body.validUntil)))return res.status(400).json({error:"invalid_reservation"}); if(!await requireRentBuddyEnabled(db,res))return;
     return planReply(res,await db.rpc("rab_owner_reserve",{...base,p_id:body.operation,p_effect:body.effect,p_review:body.review,
       p_reservation:body.reservation,p_approval:body.approval,p_amount:body.amountMinor,p_currency:body.currency,p_until:body.validUntil}));
   }
@@ -9881,8 +9881,8 @@ router.post("/rent-a-buddy/buddies/:buddyId/booking-link-taps", asyncHandler(asy
  * THE PRODUCT CAN BE SWITCHED OFF. On purpose this route does NOT ask the master
  * switch (requireRentBuddyEnabled): it is a call for help. The switch closes the
  * product. It must not leave a person alone who is standing with a stranger in the
- * moment it is turned. This is the decision of 2026-12-23, and the only write of
- * Rent a Buddy with this exception (test/rentBuddyHandlerGating.test.ts knows it by name).
+ * moment it is turned. This is the decision of 2026-12-23. What only ends or settles
+ * something that runs goes on as well (test/rentBuddyHandlerGating.test.ts names each).
  */
 router.post("/rent-a-buddy/safety/alert", asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);

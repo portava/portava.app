@@ -34,7 +34,7 @@
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, Modal, ActivityIndicator, AppState, Platform } from 'react-native';
-import { Mic, Square, Trash2, Send } from 'lucide-react-native';
+import { Mic, Square, Trash2, Send } from 'lucide-react-native'; import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import {
@@ -123,15 +123,21 @@ function throwAway(rec: VoiceRecorderHandle): void {
 }
 const deleteUnlessHeld = (uri: string | null) => { if (uri) holdRecording(uri)(); };
 
+/** The press on Cancel stopped it, and has said so. */
+const stoppedIn = (turn: Turn) => turn.cancelled && !turn.left;
+
 const MAY_BE_THERE = 'We could not confirm it. Your voice message may be in the chat or still arrive.';
 /** In the sheet, which lies over the newest messages. */
 const LOST_HERE = `${MAY_BE_THERE} Close this and look in the chat before sending again. The recording is kept for this chat until you send it, discard it, sign out or close the app.`;
-const WAY_BACK = 'The recording is kept: open Voice in that chat to send it again or discard it.';
+const WAY_BACK = 'The recording is kept: open Voice in that chat to send it again or discard it. It is lost when you sign out or the app closes.';
 /** The sheet was closed before that was known. */
 const LOST_AWAY = `${MAY_BE_THERE} Look in the chat before sending again. ${WAY_BACK}`;
 const KEPT = 'We could not confirm this voice message. If it is in the chat, discard this recording. If it is not, you can send it again.';
 const NOT_SENT = 'This voice message was not sent. You can send it again or discard it.';
-const LEFT_APP = 'The recording ended when you left the app. What you said before that is here.';
+const HAS_LEFT = 'It has already left your phone. When we know whether it arrived, you can take it back.';
+const LEFT_APP = 'The recording ended when the app went to the background. What you said before that is here.';
+/** Nobody touches the screen while speaking. A phone that locks itself sends the app to the background, and that ends the recording. */
+const SCREEN_ON = 'telegraph-voice-recording';
 /** A double tap on Cancel: its second tap falls on Discard, which has taken that place. */
 const DOUBLE_TAP_MS = 500;
 
@@ -185,6 +191,8 @@ export function VoiceRecorderSheet({
   const closedRef = React.useRef(0);
   const startingRef = React.useRef<number | null>(null);
   const cancelledAtRef = React.useRef(0);
+  const closeRef = React.useRef(onClose);
+  React.useEffect(() => { closeRef.current = onClose; }, [onClose]);
 
   const reset = React.useCallback(() => {
     setPhase('idle');
@@ -217,8 +225,18 @@ export function VoiceRecorderSheet({
     finalSecondsRef.current = waiting.seconds;
     finalWaveRef.current = waiting.waveform;
     setLocalUri(waiting.localUri);
-    setPhase('review');
-    setError(waiting.unconfirmed ? KEPT : waiting.refused ?? NOT_SENT);
+    const waits = () => { setPhase('review'); setError(waiting.unconfirmed ? KEPT : waiting.refused ?? NOT_SENT); };
+    const running = waiting.running;
+    if (!running || stoppedIn(running)) { waits(); return; }
+    // The sheet that sent it was closed, perhaps with its chat, so it cannot tell this one how that ends.
+    turnRef.current = running;
+    setPhase('sending');
+    if (running.cancelled) setError(HAS_LEFT);
+    const at = closedRef.current;
+    void running.ended.then(() => {
+      if (closedRef.current !== at || stoppedIn(running)) return;
+      if (keptRecording(threadId) === waiting) waits(); else closeRef.current();
+    });
   }, [visible, threadId, letGo, reset]);
   // Somebody else's sheet does not show what the person before them recorded.
   React.useEffect(() => onObservedLoginChange(() => { letGo(); reset(); }), [letGo, reset]);
@@ -264,6 +282,11 @@ export function VoiceRecorderSheet({
     const watch = AppState.addEventListener('change', (state) => { if (state === 'background' && recorderRef.current) void finishRecording(LEFT_APP); });
     return () => watch.remove();
   }, [visible, inApp, finishRecording]);
+  React.useEffect(() => {
+    if (phase !== 'recording') return;
+    const on = activateKeepAwakeAsync(SCREEN_ON).catch(() => undefined); // a browser may refuse it
+    return () => { void on.then(() => deactivateKeepAwake(SCREEN_ON)).catch(() => undefined); };
+  }, [phase]);
 
   const startRecording = React.useCallback(async () => {
     const at = closedRef.current;
@@ -320,14 +343,16 @@ export function VoiceRecorderSheet({
     }
     setPhase('sending');
     setError(null);
-    const attempt = (attemptRef.current ??= { clientId: newClientEventId(), replyToId, localUri, seconds, waveform, turns: new Set() });
-    const turn: Turn = (turnRef.current = { cancelled: false, left: false, upload: new AbortController() });
-    attempt.turns.add(turn);
+    const attempt = (attemptRef.current ??= { clientId: newClientEventId(), replyToId, localUri, seconds, waveform });
+    let end!: () => void;
+    const turn: Turn = (turnRef.current = { cancelled: false, left: false, upload: new AbortController(), ended: new Promise<void>((resolve) => { end = resolve; }) });
+    attempt.running = turn;
     const letFileGo = holdRecording(localUri);
     const unwatchLogin = onObservedLoginChange(() => turn.upload.abort()); // the voice of one person is not uploaded as another's
-    const stopped = () => turn.cancelled && !turn.left; // the press on Cancel has said so already
+    const stopped = () => stoppedIn(turn);
     const account = currentAccountKey();
-    const open = () => attemptRef.current === attempt;
+    const at = closedRef.current;
+    const open = () => closedRef.current === at && attemptRef.current === attempt;
     /** Said in the sheet, or, when it was closed meanwhile, over what the person does now. Somebody else who signed in is told nothing. */
     const tell = (title: string, message: string) => {
       if (open()) { setError(message); setPhase('review'); }
@@ -336,7 +361,7 @@ export function VoiceRecorderSheet({
     /** It is known that this try sent nothing. A closed sheet has let go of the recording, so it is kept, and the alert names the way back. */
     const notSent = (title: string, message: string) => {
       if (open()) { tell(title, message); return; }
-      if (attempt.discarded || currentAccountKey() !== account) return;
+      if (currentAccountKey() !== account) return;
       keepRecording(threadId, attempt);
       tell(title, `${message.replace(/[^.!?]$/, '$&.')} ${attempt.refused ? 'The recording is kept: open Voice in that chat to discard it.' : WAY_BACK}`);
     };
@@ -372,7 +397,7 @@ export function VoiceRecorderSheet({
         if (sent.unconfirmed) attempt.unconfirmed = true;
         if (attempt.unconfirmed) {
           keepRecording(threadId, attempt);
-          tell(UNCONFIRMED.title, open() ? LOST_HERE : attempt.discarded ? `${MAY_BE_THERE} Look in the chat.` : LOST_AWAY);
+          tell(UNCONFIRMED.title, open() ? LOST_HERE : LOST_AWAY);
           onUnconfirmed?.();
           return;
         }
@@ -392,7 +417,8 @@ export function VoiceRecorderSheet({
       if (open()) onClose();
       if (turn.cancelled) tellSentAnyway({ anyway: { id: sent.data.id } }, 'VOICE', null, onUnconfirmed);
     } finally {
-      attempt.turns.delete(turn);
+      if (attempt.running === turn) attempt.running = undefined;
+      end();
       unwatchLogin();
       letFileGo();
     }
@@ -402,7 +428,7 @@ export function VoiceRecorderSheet({
     const turn = turnRef.current;
     if (!turn || turn.cancelled) return;
     turn.cancelled = true;
-    if (turn.left) { setError('It has already left your phone. When we know whether it arrived, you can take it back.'); return; }
+    if (turn.left) { setError(HAS_LEFT); return; }
     turn.upload.abort();
     cancelledAtRef.current = Date.now();
     setError(attemptRef.current?.unconfirmed ? KEPT : 'Cancelled. Nothing was sent.');
@@ -411,12 +437,7 @@ export function VoiceRecorderSheet({
 
   const discard = () => {
     if (Date.now() - cancelledAtRef.current < DOUBLE_TAP_MS) return;
-    const attempt = attemptRef.current;
-    if (attempt) {
-      attempt.discarded = true;
-      for (const turn of attempt.turns) { turn.cancelled = true; turn.upload.abort(); } // a send that a closed sheet left running
-      forgetRecording(threadId, attempt);
-    }
+    forgetRecording(threadId, attemptRef.current); // no send of it runs: that is shown as "Sending", with Cancel
     reset();
   };
 

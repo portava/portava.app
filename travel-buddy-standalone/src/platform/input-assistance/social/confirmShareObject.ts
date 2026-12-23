@@ -31,10 +31,10 @@ export function confirmShareObject(threadId: string, object: MeetAtSharedObject,
     const account = currentAccountKey();
     try {
       // Asked now, not when the chip was drawn: the server would refuse the item in an encrypted chat, but only after it was told of it.
-      const encrypted = await deps.encrypted(threadId);
+      let why: { title: string; message: string } = CHAT_NOT_CHECKED; const encrypted = await deps.encrypted(threadId, null, (words) => { why = words; });
       if (currentAccountKey() !== account) return;
       if (encrypted !== false) {
-        const why = encrypted === null ? CHAT_NOT_CHECKED : NOT_IN_ENCRYPTED;
+        if (encrypted) why = NOT_IN_ENCRYPTED;
         deps.alert(why.title, why.message);
         return;
       }

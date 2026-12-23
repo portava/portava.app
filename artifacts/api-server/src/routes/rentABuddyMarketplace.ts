@@ -414,7 +414,7 @@ router.post("/rent-a-buddy/sources/:kind/publications",async(req,res)=>{
   const kind=String(req.params.kind);
   if(kind!=="provider" && kind!=="inventory")return res.status(400).json({error:"invalid_source"});
   const doc=kind==="provider"?providerPublication.safeParse(req.body):inventoryPublication.safeParse(req.body);
-  if(!doc.success)return res.status(400).json({error:"invalid_publication"});
+  if(!doc.success)return res.status(400).json({error:"invalid_publication"}); if(!await requireRentBuddyEnabled(sc()??auth.client,res))return;
   const out=await (sc()??auth.client).rpc("rab_publish_from_source",{p_actor:auth.user.id,p_kind:kind,p_doc:doc.data,
     p_digest:"appointment" in doc.data ? requestDigest(doc.data.appointment) : null});
   res.set("Cache-Control","private, no-store");
@@ -3174,7 +3174,7 @@ router.post("/rent-a-buddy/sources/bookings/:id/:event",async(req,res)=>{
   let result;
   if(req.params.event==="reviewed-rescue-route"){
     const plan=rescueRoute.safeParse(req.body);
-    if(!plan.success)return res.status(400).json({error:"invalid_rescue_route"});
+    if(!plan.success)return res.status(400).json({error:"invalid_rescue_route"}); if(!await requireRentBuddyEnabled(db,res))return;
     result=await db.rpc("rab_publish_rescue_route",{actor:auth.user.id,booking:booking.data,plan:plan.data});
   }else if(req.params.event==="assignment-unavailable"){
     const loss=z.object({generation:z.number().int().positive()}).strict().safeParse(req.body);

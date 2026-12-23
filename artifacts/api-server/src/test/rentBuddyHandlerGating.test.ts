@@ -90,6 +90,10 @@ const OTHER_BUDDY_ID = "rab-gate-other-buddy-1";
 interface WriteRecord { table: string; verb: string }
 
 interface State {
+  /** The database functions that were called, and what they answer (the default: an error). */
+  calls: string[];
+  answers: Record<string, unknown>;
+  booking: Record<string, unknown> | null;
   masterEnabled: boolean;
   flagsRead: string[];
   writes: WriteRecord[];
@@ -98,7 +102,7 @@ interface State {
 let state: State;
 
 function freshState(enabled: boolean): State {
-  return { masterEnabled: enabled, flagsRead: [], writes: [] };
+  return { masterEnabled: enabled, flagsRead: [], writes: [], calls: [], answers: {}, booking: null };
 }
 
 // ── Fake Supabase client ──────────────────────────────────────────────────────
@@ -182,6 +186,7 @@ function makeClient() {
           return { data: this._maybeSingle ? row : [row], count: 1, error: null };
         }
 
+        if (this._table === "rent_buddy_bookings" && this._maybeSingle) return { data: state.booking, error: null };
         if (this._maybeSingle) return { data: null, error: null };
         return { data: [], count: 0, error: null };
       },
@@ -190,7 +195,10 @@ function makeClient() {
 
   return {
     from: (t: string) => fakeTable(t),
-    rpc: async () => ({ data: null, error: { message: "no rpc in fake" } }),
+    rpc: async (name: string) => {
+      state.calls.push(name);
+      return name in state.answers ? { data: state.answers[name], error: null } : { data: null, error: { message: "no rpc in fake" } };
+    },
     auth: {
       getUser: async (token: string) =>
         token === TOKEN
@@ -205,14 +213,14 @@ function makeClient() {
 let server: http.Server;
 let base: string;
 
-function req(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
+function req(method: string, path: string, body?: unknown, more: Record<string, string> = {}): Promise<{ status: number; body: any }> {
   return new Promise((resolve_, reject) => {
     const url = new URL(path, base);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const r = http.request(
       {
         hostname: url.hostname, port: Number(url.port), path: url.pathname + url.search, method,
-        headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` },
+        headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}`, ...more },
       },
       (inRes) => {
         let raw = "";
@@ -360,6 +368,86 @@ describe("positive control — with the switch ON the same handlers do write", (
   }
 });
 
+// ── The writes that are made by a database function ───────────────────────────
+// They name no table, so for a long time nothing here saw them. What begins something
+// new is refused; what ends or settles something that runs goes on.
+
+const ID = "11111111-1111-4111-8111-111111111111", SHA = "a".repeat(64);
+const DEVICE = { "x-portava-device-id": ID, "x-rab-device-key": SHA };
+const LATER = "2099-01-01T00:00:00.000Z";
+const RAB = "/api/rent-a-buddy";
+const rescue = { generation: 1, revision: 1 };
+const reservation = {
+  operation: ID, effect: "x", review: SHA, reservation: "x", approval: "x", amountMinor: 1, currency: "USD", validUntil: LATER,
+};
+const appointment = { actionKey: "key", buddyId: ID, quoteVersion: 1, generation: 1 };
+const TERMS = { rab_quote_version: 1, buddy_id: BUDDY_PROFILE_ID };
+
+interface Call { name: string; path: string; body: unknown; fn: string; reads?: string[]; answers?: Record<string, unknown>; booking?: Record<string, unknown> }
+
+const BEGINS: Call[] = [
+  { name: "a rescue offer is accepted", path: `${RAB}/rescue-alerts`, body: { offer: ID, proof: SHA, accept: true }, fn: "rab_rescue_inbox" },
+  { name: "another Buddy is looked for", path: `${RAB}/bookings/${ID}/late-rescue`, body: { action: "elect", ...rescue }, fn: "rab_elect_replacement" },
+  { name: "a location share is offered", path: `${RAB}/bookings/${ID}/approach`, body: { action: "offer", data: { viewer: ID, purpose: "meetup", expiresAt: LATER, staleSeconds: 60 } }, fn: "rab_approach" },
+  { name: "a location share is accepted", path: `${RAB}/bookings/${ID}/approach`, body: { action: "accept", data: { grant: ID } }, fn: "rab_approach" },
+  { name: "a rescue Buddy is met", path: `${RAB}/bookings/${ID}/rescue-meetup`, body: { ...rescue, seconds: 60, totalMinor: 1, code: null }, fn: "rab_device_meetup" },
+  { name: "a payer's reservation is stated", path: `${RAB}/coordination/${ID}/payer-reservation`, body: { ...reservation, coordinator: ID, payer: ID, collectionOwner: "rab_booking_payments" }, fn: "rab_attest_payer_reservation" },
+  { name: "a coordinator reserves", path: `${RAB}/coordination/${ID}`, body: { action: "reserve", ...reservation }, fn: "rab_owner_reserve", reads: ["rab_owner_review"], answers: { rab_owner_review: {} } },
+  { name: "a source publishes", path: `${RAB}/sources/provider/publications`, body: { buddyId: ID, sourceVersion: 1, issuedAt: 1, expiresAt: 2, facts: { market: "x", services: ["x"], account_ok: true, verified: true, market_open: true, transport: { clearances: null, seats: {} } } }, fn: "rab_publish_from_source" },
+  { name: "a source publishes a rescue route", path: `${RAB}/sources/bookings/${ID}/reviewed-rescue-route`, body: { receipt: "x", generation: 1, quote: 1, digest: SHA, party: 1, origin: "x", meeting: "x", returnPlace: "x", adultParty: true, walkingOnly: true, accessibilityVerified: true, outboundSeconds: 1, meetupSeconds: 1, returnSeconds: 1, bufferSeconds: 1, observedAt: LATER, validUntil: LATER, returnBy: LATER }, fn: "rab_publish_rescue_route" },
+];
+const GOES_ON: Call[] = [
+  { name: "a rescue offer is declined", path: `${RAB}/rescue-alerts`, body: { offer: ID, proof: SHA, accept: false }, fn: "rab_rescue_inbox" },
+  { name: "a delay is reported", path: `${RAB}/bookings/${ID}/late-rescue`, body: { action: "report", eta: null, ...rescue }, fn: "rab_report_delay" },
+  { name: "a rescue is closed", path: `${RAB}/bookings/${ID}/late-rescue`, body: { action: "close", ...rescue }, fn: "rab_close_late_rescue" },
+  { name: "what was not served is taken back", path: `${RAB}/bookings/${ID}/late-rescue`, body: { action: "withdraw", ...rescue }, fn: "rab_withdraw_unserved" },
+  { name: "a rescue is shortened", path: `${RAB}/bookings/${ID}/late-rescue`, body: { action: "shorten", returnBy: LATER, ...rescue }, fn: "rab_shorten_rescue" },
+  { name: "the traveler waits a little longer", path: `${RAB}/bookings/${ID}/late-rescue`, body: { action: "wait", minutes: 5, ...rescue }, fn: "rab_prestart_wait" },
+  { name: "a running share sends a position", path: `${RAB}/bookings/${ID}/approach`, body: { action: "publish", data: { grant: ID, measuredAt: LATER, latitude: 1, longitude: 1, accuracy: 1 } }, fn: "rab_approach" },
+  { name: "a running share is read", path: `${RAB}/bookings/${ID}/approach`, body: { action: "read", data: {} }, fn: "rab_approach" },
+  { name: "a share is stopped", path: `${RAB}/bookings/${ID}/approach`, body: { action: "stop", data: { grant: ID } }, fn: "rab_approach" },
+  { name: "a reservation is taken back", path: `${RAB}/coordination/${ID}/payer-reservation`, body: { action: "withdraw_unsubmitted", operation: ID, approval: "x", review: SHA }, fn: "rab_withdraw_unsubmitted" },
+  { name: "a coordinator ends an operation", path: `${RAB}/coordination/${ID}`, body: { action: "fence", operation: ID }, fn: "rab_owner_action", answers: { rab_owner_review: {} } },
+  { name: "a coordinator settles an operation", path: `${RAB}/coordination/${ID}`, body: { action: "reconcile", operation: ID }, fn: "rab_reconcile_owner_operation", answers: { rab_owner_review: {} } },
+  { name: "a Buddy takes an answer back", path: `${RAB}/bookings/${ID}/appointment-actions`, body: { action: "withdraw", ...appointment }, fn: "rab_quote_action", answers: { rab_replay_quote_action: null }, booking: TERMS },
+  { name: "a Buddy gives an appointment up", path: `${RAB}/bookings/${ID}/appointment-actions`, body: { action: "release", ...appointment }, fn: "rab_quote_action", answers: { rab_replay_quote_action: null }, booking: TERMS },
+  { name: "cash is reported", path: `${RAB}/bookings/${ID}/cash-reports`, body: { transferId: ID, revision: 1, amountMinor: 1, currency: "USD", direction: "to_buddy" }, fn: "rab_record_cash" },
+  { name: "a review is appealed", path: `${RAB}/reviews/${ID}/appeal`, body: { reason: "x" }, fn: "rab_appeal_review" },
+  { name: "a Buddy cannot come", path: `${RAB}/sources/bookings/${ID}/assignment-unavailable`, body: { generation: 1 }, fn: "rab_assignment_unavailable" },
+];
+// These two ask the switch where the appointment itself is checked (positiveAppointmentProof).
+const BEGINS_WITH_PROOF: Call[] = [
+  { name: "a Buddy accepts an appointment", path: `${RAB}/bookings/${ID}/appointment-actions`, body: { action: "accept", ...appointment }, fn: "rab_quote_action", reads: ["rab_replay_quote_action"], answers: { rab_replay_quote_action: null }, booking: TERMS },
+  { name: "a coordinator confirms", path: `${RAB}/coordination/${ID}`, body: { action: "execute", operation: ID }, fn: "rab_owner_action", reads: ["rab_owner_review", "rab_owner_action"], answers: { rab_owner_review: {}, rab_owner_action: { state: "held" } }, booking: TERMS },
+];
+
+describe("a write that is made by a database function", () => {
+  const send = (c: Call, on: boolean) => {
+    state = { ...freshState(on), answers: c.answers ?? {}, booking: c.booking ?? null };
+    return req("POST", c.path, c.body, DEVICE);
+  };
+  for (const c of [...BEGINS, ...BEGINS_WITH_PROOF]) {
+    it(`switched off, nothing new begins: ${c.name}`, async () => {
+      const res = await send(c, false);
+      assert.deepEqual([res.status, res.body?.error], [403, "feature_disabled"], JSON.stringify(res.body));
+      assert.deepEqual([state.calls, state.writes], [c.reads ?? [], []], "it was refused only after something was written");
+    });
+  }
+  for (const c of GOES_ON) {
+    it(`switched off, what runs can be ended and settled: ${c.name}`, async () => {
+      const res = await send(c, false);
+      assert.notEqual(res.body?.error, "feature_disabled");
+      assert.ok(state.calls.includes(c.fn), `${c.fn} was not reached: ${res.status} ${JSON.stringify(res.body)}, called ${state.calls.join(", ")}`);
+    });
+  }
+  for (const c of BEGINS) {
+    it(`switched on, the same call is made (positive control): ${c.name}`, async () => {
+      const res = await send(c, true);
+      assert.ok(state.calls.includes(c.fn), `${c.fn} was not reached: ${res.status} ${JSON.stringify(res.body)}`);
+    });
+  }
+});
+
 // ── Part 3: structural coverage ───────────────────────────────────────────────
 
 interface Handler {
@@ -400,32 +488,58 @@ const RAB_ROUTERS = [
 ];
 
 /**
- * The one write that works although the product is switched off, by decision and for
- * good: it is a call for help. The switch must not leave a person alone who is with a
- * stranger in the moment it is turned. Nothing else belongs here.
+ * The one call for help. It works although the product is switched off, by decision and
+ * for good: the switch must not leave a person alone who is with a stranger in the
+ * moment it is turned. Nothing else belongs here.
  */
 const CALL_FOR_HELP = "rentABuddy.ts POST /rent-a-buddy/safety/alert";
+
+/**
+ * They settle a meeting that took place: what was paid in cash, and an objection to a
+ * review. The switch closes the product; it does not close these. Each needs its case in
+ * GOES_ON above. A route that also begins something asks the switch for that part and is
+ * not listed here.
+ */
+const SETTLES = [
+  "rentABuddy.ts POST /rent-a-buddy/bookings/:bookingId/cash-reports",
+  "rentABuddy.ts POST /rent-a-buddy/reviews/:reviewId/appeal",
+];
 
 /** Helpers that write a table of the lane, so that a handler which only calls one is seen too. */
 const WRITING_HELPERS: Array<[RegExp, string]> = [[/\b(?:storeSafetyAlert|storeCallForHelp|alertOnDistress)\s*\(/, "rent_buddy_safety_events"], [/\bstoreCallForHelp\s*\(/, "rent_buddy_bookings"]];
 
-/** Every `router.<verb>("<path>", …)` block and the RAB tables it mutates. */
+/** The functions of the lane that PostgreSQL itself keeps from writing (STABLE or IMMUTABLE in their last definition). All others count as a write. */
+const READS_ONLY: Set<string> = (() => {
+  const dir = resolve(ROUTES, "../migrations"), stable = new Map<string, boolean>();
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) {
+    const sql = readFileSync(resolve(dir, f), "utf8");
+    if (!sql.includes("rab_")) continue;
+    for (const m of sql.matchAll(/CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?(rab_\w+)\s*\(([\s\S]*?)\bAS\s+\$/gi)) {
+      stable.set(m[1], /\b(?:STABLE|IMMUTABLE)\b/i.test(m[2]));
+    }
+  }
+  return new Set([...stable].filter(([, s]) => s).map(([n]) => n));
+})();
+
+/** Every `router.<verb>("<path>", …)` block, and the RAB tables and writing functions it uses. */
 function collectHandlers(): Handler[] {
   const out: Handler[] = [];
   for (const file of RAB_ROUTERS) {
     const lines = readFileSync(resolve(ROUTES, file), "utf8").split("\n");
     const starts: Array<{ i: number; method: string; path: string }> = [];
     lines.forEach((l, i) => {
-      const m = l.match(/^\s*router\.(get|post|patch|put|delete)\(\s*["'`]([^"'`]+)["'`]/);
+      const m = l.match(/^\s*router\.(get|post|patch|put|delete|route)\(\s*["'`]([^"'`]+)["'`]/);
       if (m) starts.push({ i, method: m[1].toUpperCase(), path: m[2] });
     });
     for (let k = 0; k < starts.length; k++) {
       const from = starts[k].i;
       const to = k + 1 < starts.length ? starts[k + 1].i : lines.length;
       const writes = new Set<string>();
+      const block = lines.slice(from, to).join("\n"); // the name can stand on a later line than `.rpc(`, or in a condition
+      if (/\.rpc\s*\(/.test(block)) for (const m of block.matchAll(/(\.from\(\s*)?["'`](rab_\w+)["'`]/g)) if (!m[1] && !READS_ONLY.has(m[2])) writes.add(`${m[2]}()`);
       for (let j = from; j < to; j++) {
         for (const [call, table] of WRITING_HELPERS) if (call.test(lines[j])) writes.add(table);
-        const m = lines[j].match(/\.from\(\s*["'`]((?:rent_)?buddy_[a-z_]*)["'`]\s*\)/);
+        const m = lines[j].match(/\.from\(\s*["'`]((?:(?:rent_)?buddy|rab)_[a-z_]*)["'`]\s*\)/);
         if (!m) continue;
         // The verb may sit a few lines below the .from(...) in this codebase's
         // formatting; take the FIRST method that follows it.
@@ -441,9 +555,9 @@ function collectHandlers(): Handler[] {
   return out;
 }
 
-/** The master switch, directly or through checkRentBuddyAccess (whose step 1 is the same flag). */
+/** The master switch, directly or through checkRentBuddyAccess (whose step 1 is the same flag) or positiveAppointmentProof (which asks it first). */
 function hasMasterGate(h: Handler): boolean {
-  return /requireRentBuddyEnabled\s*\(/.test(h.body) || /checkRentBuddyAccess\s*\(/.test(h.body);
+  return /requireRentBuddyEnabled\s*\(/.test(h.body) || /(?:checkRentBuddyAccess|positiveAppointmentProof)\s*\(/.test(h.body);
 }
 
 /**
@@ -477,12 +591,31 @@ describe("every Rent-a-Buddy write handler is gated", () => {
     const stillUngated = handlers
       .filter((h) => !hasMasterGate(h) && !hasAdminGate(h))
       .map((h) => `${h.file} ${h.method} ${h.path}`)
-      .filter((h) => h !== CALL_FOR_HELP);
+      .filter((h) => h !== CALL_FOR_HELP && !SETTLES.includes(h));
     assert.deepEqual(
       stillUngated,
       IN_FLIGHT_EXCEPTIONS,
       "the recorded exception list must match reality exactly — shrink it when #420 merges, never grow it",
     );
+  });
+
+  it("what settles a meeting is listed, still there, and has its case above", () => {
+    for (const name of SETTLES) {
+      const h = handlers.find((x) => `${x.file} ${x.method} ${x.path}` === name);
+      assert.ok(h, `${name}: the scan no longer sees it`);
+      assert.equal(hasMasterGate(h), false, `${name}: it asks the switch now, so take it off the list`);
+      assert.ok(h.writes.length > 0 && h.writes.every((w) => GOES_ON.some((c) => `${c.fn}()` === w)), `${name}: ${h.writes.join(", ")}`);
+    }
+  });
+
+  it("every action that a route lets go on is one of a function that is tried above", () => {
+    // These routes ask the switch for a part of what they do. The scan sees only that they ask,
+    // so each writing function in them must be in one of the lists.
+    // The one more brings the trip plan in step with a decision that was just made.
+    const tried = new Set(["rab_repair_trip_projection", ...[...BEGINS, ...BEGINS_WITH_PROOF, ...GOES_ON].flatMap((c) => [c.fn, ...(c.reads ?? [])])]);
+    const inPart = handlers.filter((h) => h.writes.some((w) => GOES_ON.some((c) => `${c.fn}()` === w)));
+    assert.ok(inPart.length >= 9, `only ${inPart.length} routes found`);
+    assert.deepEqual(inPart.flatMap((h) => h.writes.filter((w) => w.endsWith("()") && !tried.has(w.slice(0, -2))).map((w) => `${h.path} ${w}`)), []);
   });
 
   it("the call for help is the only other one, and it writes nothing but the alert and its mark on the booking", () => {
@@ -496,7 +629,7 @@ describe("every Rent-a-Buddy write handler is gated", () => {
   it("no non-admin handler writes Rent-a-Buddy state without the master switch", () => {
     const ungated = handlers
       .filter((h) => !hasMasterGate(h) && !hasAdminGate(h))
-      .filter((h) => ![...IN_FLIGHT_EXCEPTIONS, CALL_FOR_HELP].includes(`${h.file} ${h.method} ${h.path}`));
+      .filter((h) => ![...IN_FLIGHT_EXCEPTIONS, CALL_FOR_HELP, ...SETTLES].includes(`${h.file} ${h.method} ${h.path}`));
     assert.deepEqual(
       ungated.map((h) => `${h.file}:${h.line} ${h.method} ${h.path} → ${h.writes.join(",")}`),
       [],

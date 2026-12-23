@@ -28,8 +28,8 @@ const originalFetch = global.fetch;
 let answers: (() => unknown)[];
 let bodies: Record<string, unknown>[];
 let alert: jest.SpyInstance;
-/** What the server says about the chat's encryption; null: it does not answer. */
-let encrypted: boolean | null;
+/** What the server says about the chat's encryption; null: it does not answer. It does not tell somebody who may not write there. */
+let encrypted: boolean | null | 'may not write';
 let asked: number;
 /** Of the chat that is open. */
 let attempts: ShareAttempts;
@@ -43,6 +43,7 @@ beforeEach(() => {
     if (url === 'https://api.test/api/threads/chat/capabilities') {
       asked += 1;
       if (encrypted === null) return lost();
+      if (encrypted === 'may not write') return answer(200, { capabilities: { canSendMessage: false }, degraded: false, conversation: { memberCount: null, isE2ee: null, degraded: false } })();
       return answer(200, { capabilities: {}, conversation: { memberCount: 2, isE2ee: encrypted, degraded: false } })();
     }
     expect(url).toBe('https://api.test/api/threads/chat/share');
@@ -139,6 +140,7 @@ it.each([
 it.each([
   [true, ["Couldn't share", "This chat is encrypted, and this can't be shared there yet. Nothing was sent."]],
   [null, ['Could not send', 'We could not check whether this chat is encrypted, so nothing was sent. Please try again.']],
+  ['may not write', ['Could not send', "You can't send messages in this chat, so nothing was sent."]],
 ] as const)('asks first whether the chat is encrypted (%s), and tells the server nothing of the event', async (state, words) => {
   encrypted = state;
   await share();

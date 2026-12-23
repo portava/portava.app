@@ -5,6 +5,7 @@
  * It never says that there are no chats, or that nothing was found in them.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 const mockThreads = jest.fn();
@@ -20,6 +21,9 @@ jest.mock('../../services/memorySocial.ts', () => ({
   ...jest.requireActual('../../services/memorySocial.ts'),
   prepareMemoryShare: async () => ({ ok: true, share: { objectType: 'MEMORY', objectId: 'm', deepLink: '/memory/m', public: false } }),
 }));
+const mockProjection = jest.fn();
+// NOTE: intentional stub — what the server knows about one chat; the real one reaches the network.
+jest.mock('../../features/telegraph/conversation/conversationProjection.ts', () => ({ fetchConversationProjection: () => mockProjection() }));
 jest.mock('../../services/memoryOwnerRequest.ts', () => ({ ...jest.requireActual('../../services/memoryOwnerRequest.ts'), detailSession: () => ({ isCurrent: () => true }) }));
 // NOTE: the native safe-area provider is unavailable in the test renderer.
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -119,5 +123,25 @@ describe.each(SHEETS.slice(0, 2))('the search of %s', (_name, _none, _hidden, op
     await fireEvent.press(screen.getByRole('button', RETRY));
     await screen.findByText('Chat b');
     expect(send()).toBeDisabled();
+  });
+});
+
+describe.each([SHEETS[0], SHEETS[3]])('%s: the server does not say whether the chosen chat is encrypted', (_name, _none, _hidden, open) => {
+  const facts = { capabilities: { canSendMessage: false }, degraded: false, conversation: { memberCount: null, isE2ee: null, degraded: false } };
+  it.each([
+    ['somebody who may not write there is told that, and not to try again', facts, "You can't send messages in this chat, so nothing was sent."],
+    ['CONTROL: a check that was not complete can be tried again', { ...facts, degraded: true }, 'We could not check whether this chat is encrypted, so nothing was sent. Please try again.'],
+    ['CONTROL: so can one without an answer', null, 'We could not check whether this chat is encrypted, so nothing was sent. Please try again.'],
+  ])('%s', async (_what, projection, words) => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    try {
+      mockThreads.mockResolvedValue(answer([chat('a')]));
+      mockProjection.mockReset().mockResolvedValue(projection);
+      await open();
+      await fireEvent.press(await screen.findByText('Chat a'));
+      if (screen.queryByRole('button', { name: 'Send' })) await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+      expect(mockProjection).toHaveBeenCalledTimes(1);
+      expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Could not send', words]]);
+    } finally { alert.mockRestore(); }
   });
 });

@@ -310,9 +310,9 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   async function sendToChat(threadId: string, knownEncryption: boolean | undefined, source: ReturnType<typeof prepareShare>): Promise<SharedCardSend> {
     // Closing the sheet before anything went out takes the share back; nothing more is said then.
-    const encrypted = await chatIsEncrypted(threadId, knownEncryption);
+    let why: SharedCardSend = CHAT_NOT_CHECKED; const encrypted = await chatIsEncrypted(threadId, knownEncryption, (words) => { why = words; });
     if (!isCurrentAction() || !shareUrl) { stoppedBeforeSending(); return { state: 'ended' }; }
-    if (encrypted === null) return CHAT_NOT_CHECKED;
+    if (encrypted === null) return why;
     const allowed = await source.allowed(false); if (!isCurrentAction() || !source.current()) { stoppedBeforeSending(); return { state: 'ended' }; }
     if (!allowed) return { state: 'failed', ...UNAVAILABLE };
     const note = caption.trim(); const link = [note, shareUrl].filter(Boolean).join('\n');

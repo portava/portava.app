@@ -30,6 +30,7 @@ jest.mock('@supabase/supabase-js', () => {
     onAuthStateChange: (listener: unknown) => { listeners.add(listener); return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } }; },
   } }) };
 });
+jest.mock('expo-keep-awake', () => ({ activateKeepAwakeAsync: jest.fn(async () => {}), deactivateKeepAwake: jest.fn(async () => {}) }));
 let mockToken: string | null = null;
 let mockHeldToken: Promise<string> | null = null;
 jest.mock('../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../services/apiToken.ts'), freshToken: async () => mockHeldToken ?? mockToken }));
@@ -38,6 +39,7 @@ jest.mock('../gifs/giphyApi.ts', () => ({ ...jest.requireActual('../gifs/giphyAp
 
 import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { GifPickerSheet } from '../gifs/GifPickerSheet.tsx';
 import { sendTypedFromChat } from '../kinds/sendTypedFromChat.ts';
 import { fetchDrawer, sendTypedMessage } from '../kinds/kindsApi.ts';
@@ -385,10 +387,10 @@ describe('a GIF', () => {
 describe('a voice message', () => {
   const MAY_BE_THERE = 'We could not confirm it. Your voice message may be in the chat or still arrive.';
   const LOST_HERE = `${MAY_BE_THERE} Close this and look in the chat before sending again. The recording is kept for this chat until you send it, discard it, sign out or close the app.`;
-  const LOST_AWAY = `${MAY_BE_THERE} Look in the chat before sending again. The recording is kept: open Voice in that chat to send it again or discard it.`;
   const KEPT = 'We could not confirm this voice message. If it is in the chat, discard this recording. If it is not, you can send it again.';
   const NOT_SENT = 'This voice message was not sent. You can send it again or discard it.';
-  const WAY_BACK = 'The recording is kept: open Voice in that chat to send it again or discard it.';
+  const WAY_BACK = 'The recording is kept: open Voice in that chat to send it again or discard it. It is lost when you sign out or the app closes.';
+  const LOST_AWAY = `${MAY_BE_THERE} Look in the chat before sending again. ${WAY_BACK}`;
   const upload = jest.fn();
   beforeEach(() => { upload.mockReset().mockImplementation(async () => ({ ok: true, data: { url: `post-media/me/voice/${upload.mock.calls.length}.m4a`, mimeType: 'audio/mp4', sizeBytes: 9 } })); });
   async function record(thread = 't') {
@@ -642,73 +644,93 @@ describe('a voice message', () => {
     });
   });
 
-  describe('a discarded recording stays discarded', () => {
-    /** One that waits is sent again, the sheet is closed over it, and it is discarded in the next one. */
-    async function discardedWhileSending() {
+  describe('a sheet that is opened again while the recording is being sent', () => {
+    const UPLOADED = { ok: true, data: { url: 'u', mimeType: 'audio/mp4', sizeBytes: 9 } };
+    /** One that waits is sent again, and the sheet is closed over the upload. Then it is opened again: in the same chat, or in one that was closed too. */
+    async function again(chat: 'open' | 'closed too' = 'open') {
       const it = await record();
-      request.mockRejectedValueOnce(new Error('Network request failed'));
+      let uploaded!: (v: unknown) => void;
+      upload.mockResolvedValueOnce({ ok: false, error: 'network' });
       await press('Send voice message');
-      const second = held();
+      upload.mockReturnValueOnce(new Promise((resolve) => { uploaded = resolve; }));
       await press('Send voice message');
-      await it.view.rerender(it.sheet(false)); await it.view.rerender(it.sheet());
-      await press('Discard recording');
-      return { ...it, second };
+      await it.view.rerender(it.sheet(false));
+      await act(async () => { uploaded({ ok: false, error: 'network' }); });
+      alert.mockClear();
+      await it.view.rerender(it.sheet());
+      upload.mockReturnValueOnce(new Promise((resolve) => { uploaded = resolve; }));
+      await press('Send voice message');
+      await it.view.rerender(it.sheet(false));
+      const onClose = jest.fn();
+      if (chat === 'open') await it.view.rerender(it.sheet());
+      else { await it.view.unmount(); await render(<VoiceRecorderSheet visible threadId="t" encrypted={false} onClose={onClose} upload={upload} />); }
+      return { ...it, onClose: chat === 'open' ? it.onClose : onClose, uploaded: (v: unknown = UPLOADED) => act(async () => { uploaded(v); }) };
     }
 
-    it('its send gets no answer: that is said, without a recording that would be kept', async () => {
-      const { view, sheet, second, onUnconfirmed } = await discardedWhileSending();
-      await act(async () => { second.lose(new Error('Network request failed')); });
-      expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Not confirmed', `${MAY_BE_THERE} Look in the chat.`]]);
-      expect(onUnconfirmed).toHaveBeenCalledTimes(2);
+    it.each(['open', 'closed too'] as const)('it says so, and closes when it is sent: one upload, one message (the chat was %s)', async (chat) => {
+      const { onSent, onClose, uploaded } = await again(chat);
+      expect(phase()).toBe('Sending…');
+      expect(screen.queryByTestId('telegraph-voice-recorder-error')).toBeNull();
+      expect(screen.queryByLabelText('Send voice message')).toBeNull();
+      const uploads = upload.mock.calls.length;
+      request.mockResolvedValueOnce(answer(201, { id: 'm' }));
+      await uploaded();
+      expect([upload.mock.calls.length - uploads, bodies().length, onSent.mock.calls.length, onClose.mock.calls.length, alert.mock.calls.length]).toEqual([0, 1, 1, 1, 0]);
+      await screen.unmount(); await render(only());
+      expect(phase()).toBe('Ready');
+    });
+
+    it.each(['open', 'closed too'] as const)('it is refused, or gets no answer: the sheet shows the recording again (the chat was %s)', async (chat) => {
+      const { onClose, uploaded } = await again(chat);
+      request.mockResolvedValueOnce(answer(429, { error: 'rate_limited', message: 'Slow down' }));
+      await uploaded();
+      expect([phase(), error(), onClose.mock.calls.length]).toEqual(['Ready to send · 0:04', NOT_SENT, 0]);
+      expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Voice message not sent', `Slow down. ${WAY_BACK}`]]);
+      request.mockRejectedValueOnce(new Error('Network request failed'));
+      await press('Send voice message');
+      expect([phase(), error()]).toEqual(['Ready to send · 0:04', LOST_HERE]);
+    });
+
+    it('Cancel stops the upload there too, and then it can be discarded for good', async () => {
+      const { view, sheet, uploaded } = await again();
+      await press('Cancel sending');
+      expect([phase(), error()]).toEqual(['Ready to send · 0:04', 'Cancelled. Nothing was sent.']);
+      expect(upload.mock.calls.at(-1)?.[2].aborted).toBe(true);
+      await view.rerender(sheet(false)); await view.rerender(sheet()); // the stopped upload has not ended yet
+      expect([phase(), error()]).toEqual(['Ready to send · 0:04', NOT_SENT]);
+      const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 900);
+      try { await press('Discard recording'); } finally { now.mockRestore(); }
+      await uploaded();
+      expect([phase(), request.mock.calls.length, alert.mock.calls.length]).toEqual(['Ready', 0, 0]);
       await view.rerender(sheet(false)); await view.rerender(sheet());
       expect(phase()).toBe('Ready');
     });
 
-    it('it goes out all the same: the person learns it, and can take it back', async () => {
-      const { second } = await discardedWhileSending();
-      await act(async () => { second.give(answer(201, { id: 'm' })); });
+    it('the end of an upload that was cancelled there changes nothing in the sheet', async () => {
+      const { onClose, uploaded } = await again();
+      await press('Cancel sending');
+      await uploaded();
+      expect([phase(), error(), onClose.mock.calls.length]).toEqual(['Ready to send · 0:04', 'Cancelled. Nothing was sent.', 0]);
+    });
+
+    it('Cancel after it left the phone: it says so, also when the sheet is opened once more, and it can be taken back', async () => {
+      const { view, sheet, uploaded, onClose } = await again();
+      const it = held();
+      await uploaded();
+      await press('Cancel sending');
+      await view.rerender(sheet(false)); await view.rerender(sheet());
+      expect([phase(), error()]).toEqual(['Sending…', 'It has already left your phone. When we know whether it arrived, you can take it back.']);
+      await act(async () => { it.give(answer(201, { id: 'm' })); });
       expect(alert.mock.calls.map((call) => call[0])).toEqual(['Your voice message was sent']);
+      expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it('its send is refused: nothing is said of a recording that would be kept', async () => {
-      const { view, sheet } = await record();
-      let uploaded!: (v: unknown) => void;
-      upload.mockReturnValueOnce(new Promise((resolve) => { uploaded = resolve; }));
-      await press('Send voice message');
-      await view.rerender(sheet(false));
-      await act(async () => { uploaded({ ok: false, error: 'network' }); });
-      expect(alert).toHaveBeenCalledTimes(1); // CONTROL: it is kept, and the person is told so
-      alert.mockClear();
-      await view.rerender(sheet());
-      const second = held();
-      await press('Send voice message');
-      expect(request).toHaveBeenCalledTimes(1); // CONTROL: it has left the phone
-      await view.rerender(sheet(false)); await view.rerender(sheet());
-      await press('Discard recording');
-      await act(async () => { second.give(answer(429, { error: 'rate_limited', message: 'Slow down' })); });
-      expect(alert).not.toHaveBeenCalled();
-      await view.rerender(sheet(false)); await view.rerender(sheet());
+    it('somebody else signed in: their sheet does not show it, and is not closed by its end', async () => {
+      const { onClose, uploaded } = await again();
+      await act(async () => { signIn('other'); });
       expect(phase()).toBe('Ready');
-    });
-
-    it('a send that has not left yet is stopped', async () => {
-      const { view, sheet } = await record();
-      upload.mockResolvedValueOnce({ ok: false, error: 'network' });
-      await press('Send voice message'); // the upload fails in the open sheet
-      let uploaded!: (v: unknown) => void;
-      upload.mockReturnValueOnce(new Promise((resolve) => { uploaded = resolve; }));
-      await press('Send voice message');
-      await view.rerender(sheet(false));
-      await act(async () => { uploaded({ ok: false, error: 'network' }); }); // kept
-      await view.rerender(sheet());
-      upload.mockReturnValueOnce(new Promise((resolve) => { uploaded = resolve; }));
-      await press('Send voice message');
-      await view.rerender(sheet(false)); await view.rerender(sheet());
-      await press('Discard recording');
-      expect(upload.mock.calls[2][2].aborted).toBe(true);
-      alert.mockClear();
-      await act(async () => { uploaded({ ok: true, data: { url: 'u', mimeType: 'audio/mp4', sizeBytes: 9 } }); });
-      expect([request.mock.calls.length, alert.mock.calls.length]).toEqual([0, 0]);
+      await uploaded();
+      expect([phase(), request.mock.calls.length, alert.mock.calls.length, onClose.mock.calls.length]).toEqual(['Ready', 0, 0, 0]);
     });
 
     it('the second tap of a double tap on Cancel does not discard', async () => {
@@ -809,6 +831,33 @@ describe('a voice message', () => {
       expect(late.stop).toHaveBeenCalledTimes(1);
     });
 
+    describe('the screen stays on while it records', () => {
+      const awake = () => { const n = [(activateKeepAwakeAsync as jest.Mock).mock.calls.length, (deactivateKeepAwake as jest.Mock).mock.calls.length]; return n; };
+      beforeEach(() => { (activateKeepAwakeAsync as jest.Mock).mockClear(); (deactivateKeepAwake as jest.Mock).mockClear(); });
+
+      it.each([
+        ['Stop', () => press('Stop recording')],
+        ['Close', (it: Awaited<ReturnType<typeof starting>>) => it.view.rerender(it.sheet(false))],
+        ['the screen goes away', (it: Awaited<ReturnType<typeof starting>>) => it.view.unmount()],
+        ['somebody else signs in', () => act(async () => { signIn('other'); })],
+      ])('until %s', async (_how, end) => {
+        const it = await starting();
+        expect(awake()).toEqual([0, 0]);
+        await it.ready();
+        expect(awake()).toEqual([1, 0]);
+        await act(async () => { await end(it); });
+        expect(awake()).toEqual([1, 1]);
+        expect((deactivateKeepAwake as jest.Mock).mock.calls[0]).toEqual((activateKeepAwakeAsync as jest.Mock).mock.calls[0]);
+      });
+
+      it('a browser that refuses it records all the same', async () => {
+        (activateKeepAwakeAsync as jest.Mock).mockRejectedValueOnce(new Error('NotAllowedError'));
+        const { ready } = await starting();
+        await ready();
+        expect(phase()).toMatch(/^Recording/);
+      });
+    });
+
     describe('the person leaves the app', () => {
       let went: (state: string) => void;
       const { currentState, addEventListener } = AppState;
@@ -828,7 +877,7 @@ describe('a voice message', () => {
         await go('background');
         expect(stop).toHaveBeenCalledTimes(1);
         expect(phase()).toMatch(/^Ready to send/);
-        expect(error()).toBe('The recording ended when you left the app. What you said before that is here.');
+        expect(error()).toBe('The recording ended when the app went to the background. What you said before that is here.');
         await go('active'); await go('background');
         expect(stop).toHaveBeenCalledTimes(1);
       });
