@@ -390,7 +390,7 @@ describe('D38-1 review: two accounts on one phone, a late answer, and the name t
     as(B);
     const asked: string[] = [];
     assert.equal(await unregisterPushDeviceOnSignOut({ unregister: async (id) => { asked.push(id); return true; } }), 'none');
-    assert.deepEqual(asked, []);
+    assert.equal(asked.length, 0);
     as(A); await register('row-A2', 'key-A2');
     assert.equal(await unregisterPushDeviceOnSignOut({ unregister: async (id) => { asked.push(id); return true; } }), 'removed');
     assert.deepEqual(asked, ['row-A2']);
