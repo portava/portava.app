@@ -4,7 +4,7 @@
  * Integrates with the existing /api/feature-flags endpoint.
  * Returns true only when the flag is explicitly enabled server-side.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react'; import { answerWithin, READ_ANSWER_MS } from '../lib/answerWithin.ts';
 
 const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -43,7 +43,7 @@ export async function _resolveFlag(apiBase: string, nowMs = Date.now()): Promise
   }
 
   try {
-    const r = await fetch(`${apiBase}/api/feature-flags`);
+    const r = await readFlags(apiBase);
     const body = await r.json() as { flags?: Record<string, boolean> };
     const val = body?.flags?.['rent_buddy_enabled'] ?? false;
     _cachedEnabled = val;
@@ -102,8 +102,8 @@ export async function _resolveFlagState(apiBase: string, nowMs = Date.now(), onT
     return _cachedEnabled ? 'on' : 'off';
   }
   try {
-    let r:Response;
-    try { r=await fetch(`${apiBase}/api/feature-flags`); }
+    let r:FlagsReply;
+    try { r=await readFlags(apiBase); }
     catch { onTransportFailure?.(); return 'unknown'; }
     if (!r.ok) return 'unknown';
     const body = await r.json() as { flags?: Record<string, boolean> };
@@ -143,4 +143,17 @@ export function useRentABuddyGate(): { state: RentABuddyFlagState | 'loading'; t
   // A retry re-reads the flag: it drops the cached ON/OFF, so "Check again" on
   // the OFF state sees an admin's flip without waiting out the TTL.
   return { state, transportFailed, retry: () => { _resetFlagCache(); setAttempt((a) => a + 1); } };
+}
+
+type FlagsReply = { ok: boolean; json: () => Promise<unknown> };
+/** Without an answer it fails as a broken connection does: every booking screen waits behind this read. */
+async function readFlags(apiBase: string): Promise<FlagsReply> {
+  const reply = await answerWithin(READ_ANSWER_MS, async (signal): Promise<FlagsReply> => {
+    const r = await fetch(`${apiBase}/api/feature-flags`, { signal });
+    const body: Promise<unknown> = r.json();
+    await body.catch(() => {}); // the caller reads it, and its failure
+    return { ok: r.ok, json: () => body };
+  }, null);
+  if (!reply) throw new Error('no answer');
+  return reply;
 }

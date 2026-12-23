@@ -11,6 +11,7 @@ import {
   type ServicePlan,
   type ServiceOccurrence,
 } from '../../services/rentABuddy.ts';
+import { noReply } from '../../services/rentABuddyBookingErrors.ts';
 import { color, space, type as typography } from '../../theme/tokens.ts';
 
 const money = (minor: number) => 'USD ' + (minor / 100).toFixed(2);
@@ -253,7 +254,7 @@ export function ServicePlanPanel({
   const read = useCallback(async () => {
     const n = ++seq.current;
     const r = await bookingServicePlans(booking.id);
-    if (n !== seq.current) return;
+    if (n !== seq.current) return false;
     if (r.ok) {
       setPlans(r.data);
       setError('');
@@ -266,6 +267,7 @@ export function ServicePlanPanel({
           : null,
       );
     } else setError('Service plans could not be loaded.');
+    return r.ok;
   }, [booking.id, onManaged]);
   useEffect(() => {
     void read();
@@ -280,11 +282,13 @@ export function ServicePlanPanel({
     setError('');
     try {
       const r = await fn();
-      await read();
+      const current = await read();
       if (r.ok) {
         setChoices(null);
-        await reload();
-      } else setError('The plan could not be applied. Review the current dates, terms and consent.');
+        if (!current) setError('Your choice was saved, but the current plan could not be loaded. Refresh it to see it.');
+      } else if (noReply(r)) setError('Portava did not answer, so your choice may or may not have been saved. ' + (current ? 'The plan above is the current one.' : 'Refresh the plan to see it.'));
+      else setError('The plan could not be applied. Review the current dates, terms and consent.');
+      if (r.ok || noReply(r)) void reload(); // not waited for: these buttons do not depend on the booking page
     } catch {
       setError('Could not update the service plan. Refresh to check its status.');
     } finally {

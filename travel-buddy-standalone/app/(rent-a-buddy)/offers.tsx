@@ -16,7 +16,7 @@ import {
   type BuddyOffer, getRequest, type BuddyRequest,
 } from '../../src/services/rentABuddy';
 import { deadlinePassed, useDeadlineClock } from '../../src/hooks/useDeadlineClock';
-import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { changeNotice } from '../../src/services/rentABuddyBookingErrors'; import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
 
 function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }: {
   offer: BuddyOffer;
@@ -126,7 +126,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
   const answering = useRef(false); // one answer at a time, across every card
   const reads = useRef(0); // the newest read wins
   const visits = useRef(0); // a reply that arrives after leaving must not navigate
-  const loaded = useRef(false);
+  const loaded = useRef(false), [stale, setStale] = useState(false);
   const now = useDeadlineClock([request?.expiresAt, ...offers.map((offer) => offer.expiresAt)]);
 
   const load = useCallback(async (silent = false) => {
@@ -143,9 +143,9 @@ function RequestOffers({ requestId }: { requestId?: string }) {
     setLoading(false);
     setRefreshing(false);
     setError(null);
-
-    if (!reqRes.ok) { setError(reqRes.error); return; }
-    if (!offersRes.ok) { setError(offersRes.error); return; }
+    const failed = !reqRes.ok ? reqRes : !offersRes.ok ? offersRes : null, unknown = failed ? isTemporaryFailure(failed) : offersRes.ok && offersRes.data.unavailable === true;
+    setStale(loaded.current && unknown); if (loaded.current && unknown) return; // the offers that were shown stay
+    if (!reqRes.ok || !offersRes.ok) { setError(bookingErrorCopy(failed!.error, 'Please try again.')); return; }
     if (offersRes.data.unavailable) { setError('Offers could not be checked. Please try again.'); return; }
 
     loaded.current = true;
@@ -170,7 +170,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
     setAcceptingId(null);
     if (visit !== visits.current) return;
     if(!result.ok){
-      Alert.alert(isBookingUnavailable(result.error)?'Not available yet':'Proposal unavailable',bookingErrorCopy(result.error));
+      if (isTemporaryFailure(result)) Alert.alert('Could not check this proposal', 'Portava did not answer, so nothing was accepted. Please try again.'); else Alert.alert(isBookingUnavailable(result.error)?'Not available yet':'Proposal unavailable',bookingErrorCopy(result.error));
       void load(true);
       return;
     }
@@ -201,7 +201,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
     // Declining is not KYC-gated, but a raw code must not reach a user here
     // either.
     if (!res.ok && res.error === 'invalid_transition') Alert.alert('Offer already settled', 'This offer was accepted, withdrawn or expired before your answer arrived. Its current status is shown here.');
-    else if (!res.ok) Alert.alert('Error', bookingErrorCopy(res.error));
+    else if (!res.ok) Alert.alert(...changeNotice(res, 'Error'));
     void load(true); // also after a failure: the answer may have been recorded and only its reply lost
   }, [load]);
 
@@ -230,7 +230,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
           </View>
         )}
       </View>
-
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
       <ScrollView
         contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]}
         showsVerticalScrollIndicator={false}

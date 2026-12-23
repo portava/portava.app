@@ -31,11 +31,12 @@ beforeEach(() => {
 it('offers no form and no Save for a calendar that could not be read; read again, it saves what is stored', async () => {
   read.mockResolvedValueOnce({ ok: false, error: 'db_error' } as never).mockResolvedValueOnce({ ok: true, data: { availability: [], settings } } as never);
   await render(<BuddyAvailabilityScreen />);
-  expect(await screen.findByText('Your availability could not be loaded. Nothing you saved was changed.')).toBeTruthy();
+  expect(await screen.findByText("Couldn't load your availability")).toBeTruthy();
+  expect(screen.getByText('Availability')).toBeTruthy(); // the head with the way back stays
   expect(screen.queryByText('Save availability')).toBeNull();
   expect(screen.queryByText('Weekly schedule')).toBeNull();
 
-  await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+  await fireEvent.press(screen.getByText('Try again'));
   expect(await screen.findByText('Weekly schedule')).toBeTruthy();
   expect(read).toHaveBeenCalledTimes(2);
   expect(setAvailabilitySettings).not.toHaveBeenCalled();

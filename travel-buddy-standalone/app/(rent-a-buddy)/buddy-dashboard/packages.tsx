@@ -15,7 +15,7 @@ import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyPackage, BuddyCategory } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 
 const CATEGORIES: { value: string; label: string }[] = [
   { value: 'arrival', label: 'Arrival Support' },
@@ -249,8 +249,8 @@ export default function BuddyPackages() {
     setLoading(true);
     const res = await rentABuddy.getDashboardPackages();
     setLoading(false);
+    setError(res.ok ? null : bookingErrorCopy(res.error, 'Please try again.'));
     if (res.ok) setPackages(res.data.packages);
-    else setError(res.error);
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -273,10 +273,19 @@ export default function BuddyPackages() {
     try {
       if (editing.pkg) {
         const res = await rentABuddy.updatePackage(editing.pkg.id, payload);
-        if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
+        if (!res.ok) { Alert.alert(...changeNotice(res, 'Error', undefined, REPEAT_IS_SAFE)); return; }
         setPackages((prev) => prev.map((p) => p.id === editing.pkg!.id ? { ...p, ...payload } : p));
       } else {
         const res = await rentABuddy.createPackage(payload as any);
+        if (noReply(res)) {
+          // The server adds one each time: look for it before it can be saved again.
+          const now = await rentABuddy.getDashboardPackages();
+          const added = now.ok && now.data.packages.some((p) => p.title === payload.title && !packages.some((was) => was.id === p.id));
+          if (now.ok) setPackages(now.data.packages);
+          if (!added) { Alert.alert('No reply yet', now.ok ? 'Portava does not have this package. You can save it again.' : 'This package may or may not have been saved, and that could not be checked. Close this and look at your list before you save it again.'); return; }
+          setEditing(null);
+          return;
+        }
         if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
         if (!res.data.pkg) { Alert.alert('Error', 'Could not create package'); return; }
         setPackages((prev) => [...prev, res.data.pkg!]);
@@ -295,7 +304,7 @@ export default function BuddyPackages() {
         onPress: async () => {
           const res = await rentABuddy.deletePackage(id);
           if (res.ok) setPackages((prev) => prev.filter((p) => p.id !== id));
-          else Alert.alert('Error', bookingErrorCopy(res.error));
+          else { Alert.alert(...changeNotice(res, 'Error')); if (noReply(res)) void load(); }
         },
       },
     ]);

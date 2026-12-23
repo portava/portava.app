@@ -53,14 +53,14 @@ function req(
   method: string,
   path: string,
   body?: unknown,
-  token: string = FAKE_TOKEN,
+  token: string = FAKE_TOKEN, more: Record<string, string> = {},
 ): Promise<{ status: number; body: any }> {
   return new Promise((resolve, reject) => {
     const url     = new URL(path, base);
     const payload = body ? JSON.stringify(body) : undefined;
     const headers: Record<string, string> = {
       "content-type":  "application/json",
-      "authorization": `Bearer ${token}`,
+      "authorization": `Bearer ${token}`, ...more,
     };
     const r = http.request(
       { hostname: url.hostname, port: Number(url.port), path: url.pathname + url.search, method, headers },
@@ -5991,4 +5991,31 @@ describe("Rent a Buddy — answering a date change", () => {
       assert.deepEqual([(await answer("decline")).status, open()], [200, "declined"], "it can still be declined");
     });
   }
+});
+
+// ── The approach to a meetup ──────────────────────────────────────────────────
+
+describe("the approach answer says how many seconds of the grant are left", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const device = { "x-portava-device-id": id, "x-rab-device-key": "a".repeat(64) };
+  const read = (data: unknown, error: unknown = null) => {
+    setupState({}, async (name) => (name === "rab_approach" ? { data, error } : { data: null, error: null }));
+    return req("POST", `/api/rent-a-buddy/bookings/${id}/approach`, { action: "read", data: {} }, FAKE_TOKEN, device);
+  };
+
+  it("beside everything that it said before; never less than none", async () => {
+    const grant = { state: "current", grant: id, expiresAt: new Date(Date.now() + 240_000).toISOString() };
+    const r = await read(grant);
+    assert.equal(r.status, 200);
+    const { secondsRemaining, ...rest } = r.body;
+    assert.deepEqual(rest, grant);
+    assert.ok(Number.isInteger(secondsRemaining) && secondsRemaining > 230 && secondsRemaining <= 240, String(secondsRemaining));
+    assert.equal((await read({ ...grant, expiresAt: new Date(Date.now() - 5_000).toISOString() })).body.secondsRemaining, 0);
+  });
+
+  it("an answer without a grant's end, and an error, stay as they were", async () => {
+    for (const data of [{ state: "off" }, { state: "new_device", grant: id }]) assert.deepEqual((await read(data)).body, data);
+    const refused = await read(null, { code: "P0001", message: "registered_device_required" });
+    assert.deepEqual([refused.status, refused.body], [409, { error: "registered_device_required" }]);
+  });
 });

@@ -10,6 +10,7 @@ import { router } from 'expo-router';
 import { Shield, ExternalLink, Clock, MapPin, Plus, Languages } from 'lucide-react-native';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { getBooking, type BuddyBooking } from '../../services/rentABuddy.ts';
+import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 
 // Ordered lifecycle stages used by the status progress bar
 const STAGES: Array<{ key: string; label: string }> = [
@@ -53,12 +54,19 @@ interface Props {
 export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTranslateToggle }: Props) {
   const [booking, setBooking] = useState<BuddyBooking | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unread, setUnread] = useState(false);
+  const [turn, setTurn] = useState(0);
 
   useEffect(() => {
+    let current = true;
+    setLoading(true);
     getBooking(bookingId).then((res) => {
+      if (!current) return;
       if (res.ok) setBooking(res.data.booking);
-    }).finally(() => setLoading(false));
-  }, [bookingId]);
+      setUnread(isTemporaryFailure(res));
+    }).finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [bookingId, turn]);
 
   if (loading) {
     return (
@@ -68,6 +76,13 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
     );
   }
 
+  if (!booking && unread) {
+    return (
+      <Pressable accessibilityRole="button" style={styles.wrap} onPress={() => setTurn((n) => n + 1)}>
+        <Text style={styles.metaText}>This booking could not be loaded. Try again</Text>
+      </Pressable>
+    );
+  }
   if (!booking) return null;
 
   const statusColor = STATUS_COLORS[booking.status] ?? color.mute;

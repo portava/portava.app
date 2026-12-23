@@ -21,6 +21,7 @@ import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import {
   getMyBuddyProfile, updateMyBuddyProfile, bookingErrorCopy
 } from '../../../src/services/rentABuddy';
+import { changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { roundMeetupPin, buildMeetupPinPatch } from '../../../src/lib/meetupPin.ts';
 
 export default function BuddyMeetupPin() {
@@ -46,7 +47,7 @@ export default function BuddyMeetupPin() {
     setLoadError(null);
     const res = await getMyBuddyProfile();
     if (!res.ok) {
-      setLoadError(res.error);
+      setLoadError(bookingErrorCopy(res.error, 'Please try again.'));
     } else {
       const p = res.data.profile;
       const lat = typeof p?.meetupBaseLat === 'number' ? p.meetupBaseLat : null;
@@ -82,7 +83,7 @@ export default function BuddyMeetupPin() {
     const res = await updateMyBuddyProfile(buildMeetupPinPatch(draftLat, draftLng));
     setSaving(false);
     if (!res.ok) {
-      Alert.alert('Could not save', bookingErrorCopy(res.error, 'Please try again.'));
+      Alert.alert(...changeNotice(res, 'Could not save', 'Please try again.', REPEAT_IS_SAFE));
       return;
     }
     setSavedLat(draftLat);

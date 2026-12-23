@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, ArrowRight, CheckCircle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { saveMatchPreferences, bookingErrorCopy } from '../../src/services/rentABuddy';
+import { changeNotice, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 
 interface QuizStep {
   id: string;
@@ -160,7 +161,8 @@ export default function MatchQuiz() {
           ),
         };
 
-        await saveMatchPreferences(prefs);
+        const saved = await saveMatchPreferences(prefs);
+        if (!saved.ok) { Alert.alert(...changeNotice(saved, 'Could not save', 'Your answers were not saved. Please try again.', REPEAT_IS_SAFE)); return; }
         router.replace({ pathname: '/(rent-a-buddy)/marketplace', params: { fromQuiz: '1' } } as any);
       } catch (err: any) {
         Alert.alert('Error', bookingErrorCopy(err?.message, 'Something went wrong'));

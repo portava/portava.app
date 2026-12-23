@@ -19,7 +19,7 @@ import { toISODate, fromISODate } from '../../../src/lib/dateTime/formatters';
 import { color, space, radius, type as t, icon, avatar, dot } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 
 const DECLINE_REASONS = [
   'Unavailable on this date',
@@ -92,28 +92,27 @@ function DeclineSheet({
 
 // ── Suggest changes sheet ─────────────────────────────────────────────────────
 
+type Suggested = Parameters<typeof rentABuddy.suggestChanges>[1];
+
+/** `typed`: a suggestion that was not sent, to send it again. */
 function SuggestSheet({
   booking,
+  typed,
   onClose,
   onConfirm,
 }: {
   booking: BuddyBooking;
+  typed?: Suggested;
   onClose: () => void;
-  onConfirm: (payload: {
-    proposedDate?: string;
-    proposedTime?: string;
-    proposedDurationH?: number;
-    proposedLocation?: string;
-    message?: string;
-  }) => void;
+  onConfirm: (payload: Suggested) => void;
 }) {
-  'use no memo'; const [date, setDate] = useState(booking.bookingDate.slice(0, 10));
-  const [time, setTime] = useState(booking.startTime ?? '');
-  const [duration, setDuration] = useState(String(booking.durationH));
-  const [location, setLocation] = useState(booking.city);
+  'use no memo'; const [date, setDate] = useState(typed?.proposedDate ?? booking.bookingDate.slice(0, 10));
+  const [time, setTime] = useState(typed?.proposedTime ?? booking.startTime ?? '');
+  const [duration, setDuration] = useState(String(typed?.proposedDurationH ?? booking.durationH));
+  const [location, setLocation] = useState(typed?.proposedLocation ?? booking.city);
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(typed?.message ?? '');
   const [blockedDates, setBlockedDates] = useState<string[]>([]);
   const insets = useSafeAreaInsets();
 
@@ -389,17 +388,17 @@ export default function BuddyRequests() {
   const [declineId, setDeclineId] = useState<string | null>(null);
   const [suggestBooking, setSuggestBooking] = useState<BuddyBooking | null>(null);
   const [acting, setActing] = useState<string | null>(null);
-  const actingLockRef = useRef(false);
+  const actingLockRef = useRef(false), loaded = useRef(false), unsure = useRef(new Map<string, { payload: Suggested; at: number }>()), unsent = useRef(new Map<string, Suggested>()), [stale, setStale] = useState(false); // unsure: a suggestion got no answer; unsent: it did not arrive
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
-    const res = await rentABuddy.getDashboardRequests();
-    if (!silent) setLoading(false);
+    const res = await rentABuddy.getDashboardRequests(); setStale(loaded.current && isTemporaryFailure(res));
+    if (!silent) setLoading(false); if (res.ok) loaded.current = true;
     if (res.ok) {
       setRequests(res.data.requests.filter((r) => awaitingAnswer(r, Date.now()))); // both waiting statuses (rebook writes pending), still inside their answer window
-    } else {
-      setError(res.error);
+    } else if (!loaded.current || !isTemporaryFailure(res)) { // without an answer the requests that were read stay
+      setError(bookingErrorCopy(res.error, 'Please try again.'));
     }
   }, []);
 
@@ -449,7 +448,8 @@ export default function BuddyRequests() {
       const res = booking.quoteVersion ? await rentABuddy.appointmentAction(booking, 'accept') : await rentABuddy.acceptBooking(id);
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
-        Alert.alert('Error', bookingErrorCopy(res.error, 'Could not accept booking.'));
+        if (noReply(res)) await load(true); // the server takes one answer only
+        Alert.alert(...changeNotice(res, 'Error', 'Could not accept booking.', WAITING_IF_LISTED));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.id !== id));
@@ -459,7 +459,7 @@ export default function BuddyRequests() {
       actingLockRef.current = false;
       setActing(null);
     }
-  }, [requests, dropClosed]);
+  }, [requests, dropClosed, load]);
 
   const handleDecline = useCallback(async (reason: string) => {
     if (!declineId) return;
@@ -474,7 +474,8 @@ export default function BuddyRequests() {
       const res = booking.quoteVersion ? await rentABuddy.appointmentAction(booking,'withdraw') : await rentABuddy.declineBooking(id, reason || undefined);
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
-        Alert.alert('Error', bookingErrorCopy(res.error, 'Could not decline booking.'));
+        if (noReply(res)) await load(true);
+        Alert.alert(...changeNotice(res, 'Error', 'Could not decline booking.', WAITING_IF_LISTED));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.id !== id));
@@ -482,15 +483,34 @@ export default function BuddyRequests() {
       actingLockRef.current = false;
       setActing(null);
     }
-  }, [declineId, requests, dropClosed]);
+  }, [declineId, requests, dropClosed, load]);
 
-  const handleSuggest = useCallback(async (payload: {
-    proposedDate?: string;
-    proposedTime?: string;
-    proposedDurationH?: number;
-    proposedLocation?: string;
-    message?: string;
-  }) => {
+  // The server files every suggestion it gets, so no second one leaves before the first was looked for.
+  const findSuggestion = useCallback(async (booking: BuddyBooking): Promise<void> => {
+    const { id } = booking, last = unsure.current.get(id);
+    if (!last) return;
+    const res = await rentABuddy.getBookingChangeRequests(id), found = res.ok ? rentABuddy.sentSuggestion(res, last.payload, last.at) : undefined;
+    const keep = () => { unsure.current.delete(id); unsent.current.set(id, last.payload); }, reopen = () => { keep(); setSuggestBooking(booking); };
+    if (found === undefined) { Alert.alert('No reply yet', 'Your suggestion may or may not have been sent, and that could not be checked. Try again to check it.'); return; }
+    if (typeof found === 'string') {
+      unsure.current.delete(id);
+      setRequests((prev) => prev.filter((r) => r.id !== id));
+      Alert.alert('Suggestion sent', 'The traveller has been notified of your proposed changes.');
+      return;
+    }
+    if (found) {
+      Alert.alert('Not known yet', 'Portava did not answer. It has a suggestion of yours for this request, but that may be an earlier one. Open the booking and look before you send another.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Open booking', onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id } }) },
+        { text: 'Send another', onPress: reopen },
+      ]);
+      return;
+    }
+    keep();
+    Alert.alert('Suggestion not sent', 'Portava does not have your suggestion. You can send it again.', [{ text: 'Not now', style: 'cancel' }, { text: 'Send it again', onPress: reopen }]);
+  }, []);
+
+  const handleSuggest = useCallback(async (payload: Suggested) => {
     if (!suggestBooking) return;
     if (actingLockRef.current) return;
     const id = suggestBooking.id;
@@ -501,19 +521,21 @@ export default function BuddyRequests() {
       // A suggestion answers the request too: the same recheck as Accept and Decline.
       const booking = requests.find(row => row.id === id);
       if (!booking || !awaitingAnswer(booking, Date.now())) { dropClosed(id); return; }
-      const res = await rentABuddy.suggestChanges(id, payload);
+      const at = Date.now(), res = await rentABuddy.suggestChanges(id, payload);
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
+        if (noReply(res)) { unsure.current.set(id, { payload, at }); await findSuggestion(booking); return; }
         Alert.alert('Error', bookingErrorCopy(res.error, 'Could not send suggestion.'));
         return;
       }
+      unsent.current.delete(id);
       setRequests((prev) => prev.filter((r) => r.id !== id));
       Alert.alert('Suggestion sent', 'The traveller has been notified of your proposed changes.');
     } finally {
       actingLockRef.current = false;
       setActing(null);
     }
-  }, [suggestBooking, requests, dropClosed]);
+  }, [suggestBooking, requests, dropClosed, findSuggestion]);
 
   return (
     <View style={s.wrap}>
@@ -528,6 +550,7 @@ export default function BuddyRequests() {
           </View>
         )}
       </View>
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       {loading ? (
         <TravelLoadingState label="Loading requests…" />
@@ -542,7 +565,7 @@ export default function BuddyRequests() {
               booking={item}
               onAccept={(id) => acting !== id && handleAccept(id)}
               onDecline={(id) => setDeclineId(id)}
-              onSuggest={(bk) => setSuggestBooking(bk)}
+              onSuggest={(bk) => { if (!unsure.current.has(bk.id)) setSuggestBooking(bk); else void findSuggestion(bk); }}
             />
           )}
           contentContainerStyle={{
@@ -571,6 +594,7 @@ export default function BuddyRequests() {
       {suggestBooking && (
         <SuggestSheet
           booking={suggestBooking}
+          typed={unsent.current.get(suggestBooking.id)}
           onClose={() => setSuggestBooking(null)}
           onConfirm={handleSuggest}
         />
@@ -659,3 +683,5 @@ const modal = StyleSheet.create({
   multiline: { height: 80, textAlignVertical: 'top' },
   fieldLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13, marginBottom: space.xs },
 });
+
+const WAITING_IF_LISTED = 'Portava did not answer, so your answer may or may not have arrived. If the request is still in this list, you can answer it again.';

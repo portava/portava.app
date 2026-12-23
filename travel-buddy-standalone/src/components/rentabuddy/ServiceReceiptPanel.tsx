@@ -1,4 +1,5 @@
-import { bookingErrorCopy } from '../../services/rentABuddyBookingErrors.ts';
+import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../services/rentABuddyBookingErrors.ts';
+import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import React, { useCallback, useRef, useState } from 'react';
 import { Alert, Button, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -27,7 +28,8 @@ function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; re
     try {
       const result = await appealServiceReview(receipt.id, reason.trim());
       if (result.ok) refresh();
-      else Alert.alert('Appeal could not be filed', bookingErrorCopy(result.error));
+      else Alert.alert(...changeNotice(result, 'Appeal could not be filed', undefined, REPEAT_IS_SAFE));
+      if (noReply(result)) refresh(); // a review has one appeal: the panel shows whether it was filed
     } finally {
       sending.current = false;
       setBusy(false);
@@ -89,7 +91,8 @@ function CashEntry({
         revision: (transfer.mine?.revision ?? 0) + 1,
       });
       if (result.ok) refresh();
-      else Alert.alert('Cash report could not be saved', bookingErrorCopy(result.error));
+      else Alert.alert(...changeNotice(result, 'Cash report could not be saved', undefined, REPEAT_IS_SAFE));
+      if (noReply(result)) refresh(); // the report carries its revision, so a repeat never counts twice
     } finally {
       saving.current = false;
       setBusy(false);
@@ -154,8 +157,10 @@ function Receipts({ bookingId }: { bookingId: string }) {
       void Promise.allSettled([getReviewRight(bookingId), readSegmentSettlement(bookingId)]).then(
         ([rights, finance]) => {
           if (!active) return;
-          setReview(rights.status === 'fulfilled' && rights.value.ok ? rights.value.data : null);
-          setSettlement(finance.status === 'fulfilled' && finance.value.ok ? finance.value.data : null);
+          // A read without an answer says nothing about what was shown: it stays, above the retry.
+          const unread = (read: typeof rights | typeof finance) => read.status === 'rejected' || isTemporaryFailure(read.value);
+          setReview((was) => (rights.status === 'fulfilled' && rights.value.ok ? rights.value.data : unread(rights) ? was : null));
+          setSettlement((was) => (finance.status === 'fulfilled' && finance.value.ok ? finance.value.data : unread(finance) ? was : null));
           setError(
             rights.status === 'rejected' ||
               !rights.value.ok ||
@@ -243,6 +248,7 @@ function Receipts({ bookingId }: { bookingId: string }) {
           <Button title="Refresh settlement" onPress={refresh} />
         </View>
       )}
+      {error && (review || settlement) && <Text accessibilityRole="alert">Some of this could not be refreshed and may be out of date.</Text>}
       {error && <Button title="Retry service receipts" onPress={refresh} />}
     </View>
   );

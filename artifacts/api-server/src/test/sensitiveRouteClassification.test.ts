@@ -412,6 +412,7 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "GET /rent-a-buddy/me/profile/checklist",
     "GET /rent-a-buddy/me/requests",
     "GET /rent-a-buddy/me/saved-buddies",
+    "GET /rent-a-buddy/me/sent-requests",
     "GET /rent-a-buddy/me/training-checklist",
     "GET /rent-a-buddy/me/waitlist/v2",
     "GET /rent-a-buddy/saved",

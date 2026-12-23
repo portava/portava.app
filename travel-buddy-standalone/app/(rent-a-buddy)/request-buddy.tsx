@@ -20,7 +20,10 @@ import type { Place } from '../../src/lib/location/placeTypes';
 import { ArrowLeft, Send } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { TravelChip } from '../../src/components/primitives';
-import { createRequest, bookingErrorCopy } from '../../src/services/rentABuddy';
+import { createRequest, bookingErrorCopy, findSentRequest } from '../../src/services/rentABuddy';
+import { noReply } from '../../src/services/rentABuddyBookingErrors';
+import { useOneAtATime } from '../../src/hooks/useOneAtATime';
+import { SentCheckNotice, useSentCheck } from '../../src/components/rentabuddy/SentCheck';
 
 // ── Open-request form (Mode B) ─────────────────────────────────────────────
 
@@ -52,11 +55,13 @@ function OpenRequestForm() {
   const [loading, setLoading]                 = useState(false);
 
   const budget = BUDGET_OPTS[budgetIdx];
+  const form = JSON.stringify([city, cityCoords, category, durationMinutes, budgetIdx, language, groupSize, notes, publicOnly]);
+  const once = useOneAtATime(), check = useSentCheck(form), { look, clear } = check;
 
   const submit = useCallback(async () => {
     if (!city.trim()) { Alert.alert('Missing city', 'Please enter the city for your request.'); return; }
-    setLoading(true);
-    const result = await createRequest({
+    setLoading(true); clear();
+    const asked = {
       city: city.trim(),
       lat: cityCoords?.lat,
       lng: cityCoords?.lng,
@@ -66,15 +71,17 @@ function OpenRequestForm() {
       languageNeeded: language.trim() || undefined,
       safetyPrefs: { publicOnly },
       notes: notes.trim() || undefined,
-    });
+    };
+    const at = Date.now(), result = await createRequest(asked);
     setLoading(false);
+    if (noReply(result)) { await look(() => findSentRequest(asked, at)); return; } // a second one would be a second request
     if (!result.ok) { Alert.alert('Error', bookingErrorCopy(result.error)); return; }
     Alert.alert(
       'Request Posted!',
       'Eligible Buddies in your city will see your request and can send you offers.',
       [{ text: 'View Offers', onPress: () => router.replace({ pathname: '/(rent-a-buddy)/offers' as any, params: { requestId: result.data.request.id } }) }]
     );
-  }, [city, cityCoords, category, durationMinutes, groupSize, budget, language, publicOnly, notes]);
+  }, [city, cityCoords, category, durationMinutes, groupSize, budget, language, publicOnly, notes, look, clear]);
 
   return (
     <KeyboardSafeScrollView style={[s.root, { paddingTop: insets.top }]}>
@@ -149,7 +156,8 @@ function OpenRequestForm() {
           <Switch value={publicOnly} onValueChange={setPublicOnly} trackColor={{ false: color.haze, true: color.deep }} />
         </View>
 
-        <Pressable style={[s.submitBtn, (loading || !city.trim()) && s.submitBtnDisabled]} onPress={submit} disabled={loading || !city.trim()}>
+        <SentCheckNotice check={check} what="request" onOpen={(requestId, sure) => router[sure ? 'replace' : 'push']({ pathname: '/(rent-a-buddy)/offers' as any, params: { requestId } })} />
+        <Pressable style={[s.submitBtn, (loading || check.locked || !city.trim()) && s.submitBtnDisabled]} onPress={() => void once(submit)} disabled={loading || check.locked || !city.trim()}>
           <Send size={16} color="#fff" />
           <Text style={s.submitBtnLabel}>{loading ? 'Posting…' : 'Post Request'}</Text>
         </Pressable>

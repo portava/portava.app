@@ -7,6 +7,7 @@ import {
   getLateRescue,
   changeLateRescue,
   setCashRescueWait,
+  verifyRescueMeetup,
   type BuddyBooking,
   type LateRescue,
 } from '../../../src/services/rentABuddy';
@@ -17,6 +18,7 @@ jest.mock('../../../src/services/rentABuddy', () => ({
   getLateRescue: jest.fn(),
   changeLateRescue: jest.fn(),
   setCashRescueWait: jest.fn(),
+  verifyRescueMeetup: jest.fn(),
 }));
 const booking = {
   id: 'original',
@@ -182,4 +184,133 @@ it('shows nothing of the booking after signing out, although the next read gets 
     await act(async () => { setDiscoveryViewerFromSession(null); });
     expect(screen.queryByText('Arrival time unknown')).toBeNull();
   } finally { _resetDiscoveryViewerScopeForTests(); }
+});
+
+const NO_ANSWER = { ok: false as const, error: 'network_error', transportFailed: true };
+const MAYBE = /Portava did not answer, so the change may or may not have been made/;
+const waiting = { ...report, arrivalBy: report.finish, meetup: { available: true, seconds: 3600, totalMinor: 4000 } };
+const confirmed = (label: string) => jest.mocked(Alert.alert).mock.calls.at(-1)![2]!.find((button) => button.text === label)!.onPress!;
+
+describe('what an action of the delay panel says, and that it locks nothing', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.mocked(getLateRescue).mockReset().mockResolvedValue({ ok: true, data: waiting });
+    jest.mocked(changeLateRescue).mockReset(); jest.mocked(setCashRescueWait).mockReset(); jest.mocked(verifyRescueMeetup).mockReset();
+  });
+  afterEach(() => { jest.mocked(Alert.alert).mockRestore(); jest.useRealTimers(); });
+  const later = async (ms: number) => { await act(async () => { await jest.advanceTimersByTimeAsync(ms); }); };
+  const disabled = (label: string) => screen.getByRole('button', { name: label }).props.accessibilityState?.disabled === true;
+  async function open(over: Partial<BuddyBooking> = {}) {
+    const reload = jest.fn(async () => {});
+    await render(<LateRescuePanel booking={{ ...booking, ...over }} reload={reload} />);
+    await later(0);
+    return reload;
+  }
+
+  it.each([
+    ['traveler closes', true, changeLateRescue, async () => { await fireEvent.press(screen.getByText('Close unstarted appointment')); await act(async () => { confirmed('Close appointment')(); }); }],
+    ['traveler sets the return', true, changeLateRescue, async () => { await fireEvent.changeText(screen.getByLabelText('Minutes until required return'), '5'); await fireEvent.press(screen.getByText('Set earlier return')); }],
+    ['traveler sets the arrival limit', true, setCashRescueWait, async () => { await fireEvent.changeText(screen.getByLabelText('Minutes you can wait'), '12'); await fireEvent.press(screen.getByText('Update arrival limit')); }],
+    ['Buddy reports', false, changeLateRescue, async () => { await fireEvent.press(screen.getByText('Report updated arrival')); }],
+    ['a device is prepared', true, verifyRescueMeetup, async () => { await fireEvent.press(screen.getByText('Prepare this device for meetup')); }],
+    ['Buddy enters the code', false, verifyRescueMeetup, async () => { await fireEvent.press(screen.getByText('Agree and start service')); }],
+  ])('without an answer the change may have been made, it is read again and not sent again: %s', async (_what, viewerIsTraveler, sends, press) => {
+    let give!: (value: typeof NO_ANSWER) => void;
+    jest.mocked(sends as typeof changeLateRescue).mockImplementation(() => new Promise((resolve) => { give = resolve; }));
+    const reload = await open({ viewerIsTraveler });
+    await press();
+    expect(disabled('Refresh delay details')).toBe(true);
+    const reads = jest.mocked(getLateRescue).mock.calls.length;
+    jest.mocked(getLateRescue).mockResolvedValue(NO_ANSWER);
+    await act(async () => { give(NO_ANSWER); });
+    expect(screen.getByText(MAYBE)).toHaveTextContent(/Refresh the delay details/);
+    expect(jest.mocked(getLateRescue).mock.calls.length).toBe(reads + 1);
+    expect(disabled('Refresh delay details')).toBe(false);
+    jest.mocked(getLateRescue).mockResolvedValue({ ok: true, data: waiting });
+    await later(15_000);
+    expect(screen.getByText(MAYBE)).toHaveTextContent(/were read after that/);
+    expect(sends).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Refresh delay details'));
+    await later(0);
+    expect(screen.queryByText(MAYBE)).toBeNull();
+  });
+
+  it('a double tap sends an action once', async () => {
+    jest.mocked(changeLateRescue).mockImplementation(() => new Promise(() => {}));
+    await open({ viewerIsTraveler: false });
+    const button = screen.getByText('Report updated arrival');
+    await act(async () => { fireEvent.press(button); fireEvent.press(button); }); // both before the screen is drawn again
+    expect(changeLateRescue).toHaveBeenCalledTimes(1);
+  });
+
+  it('when the details show that it was done, the booking is read again, and a booking that does not answer locks nothing', async () => {
+    jest.mocked(changeLateRescue).mockResolvedValue(NO_ANSWER);
+    const reload = await open();
+    reload.mockImplementation(() => new Promise(() => {}));
+    jest.mocked(getLateRescue).mockResolvedValue({ ok: true, data: { ...waiting, outcome: 'closed' } });
+    await fireEvent.press(screen.getByText('Close unstarted appointment'));
+    await act(async () => { confirmed('Close appointment')(); });
+    expect(screen.getByText(/This unstarted appointment was closed/)).toBeTruthy();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(disabled('Refresh delay details')).toBe(false);
+  });
+
+  it.each([
+    ['the meetup is verified', { ...waiting, outcome: 'met' as const, meetup: { ...waiting.meetup, verifiedAt: new Date().toISOString() } }, false, async () => { await fireEvent.press(screen.getByText('Agree and start service')); }, verifyRescueMeetup],
+    ['the appointment is closed', { ...waiting, outcome: 'closed' as const }, true, async () => { await fireEvent.press(screen.getByText('Close unstarted appointment')); await act(async () => { confirmed('Close appointment')(); }); }, changeLateRescue],
+    ['only the revision has moved', { ...waiting, revision: waiting.revision + 1 }, false, async () => { await fireEvent.press(screen.getByText('Report updated arrival')); }, changeLateRescue],
+  ])('the booking is read again once when a later answer shows that an unanswered action was done: %s', async (_what, after, viewerIsTraveler, press, sends) => {
+    jest.mocked(sends as typeof changeLateRescue).mockResolvedValue(NO_ANSWER);
+    const reload = await open({ viewerIsTraveler });
+    jest.mocked(getLateRescue).mockResolvedValue(NO_ANSWER); // the first read after it gets no answer either
+    await press();
+    await later(0);
+    expect(screen.getByText(MAYBE)).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    jest.mocked(getLateRescue).mockResolvedValue({ ok: true, data: after });
+    await later(15_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+    await later(60_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('a success after an unanswered action reads the booking again once, also when that action alone would not', async () => {
+    jest.mocked(setCashRescueWait).mockResolvedValueOnce(NO_ANSWER).mockResolvedValue({ ok: true, data: { ok: true } });
+    const reload = await open();
+    jest.mocked(getLateRescue).mockResolvedValue(NO_ANSWER);
+    await fireEvent.changeText(screen.getByLabelText('Minutes you can wait'), '12');
+    await fireEvent.press(screen.getByText('Update arrival limit'));
+    await later(0);
+    expect(reload).not.toHaveBeenCalled();
+    jest.mocked(getLateRescue).mockResolvedValue({ ok: true, data: { ...waiting, revision: waiting.revision + 1 } });
+    await fireEvent.press(screen.getByText('Update arrival limit'));
+    await later(30_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('without a sign-in to check nothing was changed, and that is what it says', async () => {
+    jest.mocked(changeLateRescue).mockResolvedValue({ ok: false, error: 'unauthenticated', transportFailed: true });
+    await open({ viewerIsTraveler: false });
+    await fireEvent.press(screen.getByText('Report updated arrival'));
+    await later(0);
+    expect(screen.getByText('Could not check your sign-in, so nothing was changed. Please try again.')).toBeTruthy();
+    expect(screen.queryByText(MAYBE)).toBeNull();
+  });
+
+  it('a refused arrival limit stays on screen after the read that follows and after the next poll, until something new is asked', async () => {
+    jest.mocked(setCashRescueWait).mockResolvedValue({ ok: false, error: 'rescue_changed', httpStatus: 409 });
+    await open();
+    await fireEvent.changeText(screen.getByLabelText('Minutes you can wait'), '12');
+    await fireEvent.press(screen.getByText('Update arrival limit'));
+    await later(0);
+    expect(screen.getByText('The search changed. Review the current deadline.')).toBeTruthy();
+    await later(15_000);
+    expect(screen.getByText('The search changed. Review the current deadline.')).toBeTruthy();
+    jest.mocked(setCashRescueWait).mockResolvedValue({ ok: true, data: { ok: true } });
+    await fireEvent.press(screen.getByText('Update arrival limit'));
+    await later(0);
+    expect(screen.queryByText('The search changed. Review the current deadline.')).toBeNull();
+  });
 });

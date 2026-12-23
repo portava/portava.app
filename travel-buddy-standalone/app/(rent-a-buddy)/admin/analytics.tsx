@@ -12,6 +12,8 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, RefreshCw } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../../src/theme/tokens';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { TravelErrorState } from '../../../src/components/primitives';
 import { fetchAdminAnalytics, type AdminAnalytics } from '../../../src/services/rentABuddyAdmin';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 
@@ -52,18 +54,20 @@ export default function AdminAnalyticsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [forbidden, setForbidden] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const result = await fetchAdminAnalytics(days);
-      setData(result);
+      setFailed(!result);
+      if (result) setData(result); // figures that were read stay, marked as old
     } catch (e: any) {
       if (e?.message === 'forbidden') setForbidden(true);
     }
   }, [days]);
 
   useEffect(() => {
-    setLoading(true);
+    setLoading(true); setData(null); // another period
     load().finally(() => setLoading(false));
   }, [load]);
 
@@ -118,8 +122,7 @@ export default function AdminAnalyticsScreen() {
         <View style={styles.center}><ActivityIndicator color={color.signal} /></View>
       ) : !data ? (
         <View style={styles.center}>
-          <Text style={styles.empty}>Analytics unavailable.</Text>
-          <Text style={styles.emptySub}>The analytics endpoint may need real data to populate.</Text>
+          <TravelErrorState title="Couldn't load the analytics" onRetry={() => { setLoading(true); void load().finally(() => setLoading(false)); }} />
         </View>
       ) : (
         <ScrollView
@@ -127,6 +130,7 @@ export default function AdminAnalyticsScreen() {
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
         >
+          <StaleNote show={failed} onRetry={() => { void onRefresh(); }} />
           <Text style={styles.section}>Overview</Text>
           <View style={styles.grid}>
             <StatCard label="Total Bookings" value={String(data.totalBookings)} />

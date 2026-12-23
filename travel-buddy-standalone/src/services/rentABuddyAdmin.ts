@@ -9,11 +9,11 @@ import {
   adminPost as sharedAdminPost,
   adminPatch as sharedAdminPatch,
   type AdminApiResult,
-} from './adminApi.ts';
-
+} from './adminApi.ts'; import { PROVIDER_ANSWER_MS } from '../lib/answerWithin.ts';
+type Saved = { ok: boolean; error?: string; /** No answer came: it may have been made. */ uncertain?: boolean };
 // Rent a Buddy admin endpoints signal missing admin role with HTTP 403, which
 // callers detect via the 'forbidden' sentinel error.
-const FORBIDDEN = { treat403AsForbidden: true } as const;
+const FORBIDDEN = { treat403AsForbidden: true } as const, saved = (r: AdminApiResult<unknown>): Saved => (r.ok ? { ok: true } : { ok: false, error: r.error, ...(r.uncertain && { uncertain: true }) });
 
 function adminGet<T>(path: string): Promise<AdminApiResult<T>> {
   return sharedAdminGet<T>(path, FORBIDDEN);
@@ -125,8 +125,8 @@ export async function listAdminApplications(
   const res = await adminGet<{ applications: AdminApplication[]; total: number }>(
     `/api/rent-a-buddy/admin/applications?${qs}`,
   );
-  if (!res.ok && res.error === 'forbidden') throw new Error('forbidden');
-  return res.ok && res.data ? res.data : { applications: [], total: 0 };
+  if (!res.ok || !Array.isArray(res.data?.applications)) throw new Error(!res.ok && res.error === 'forbidden' ? 'forbidden' : 'unreadable'); // never an empty list
+  return res.data;
 }
 
 export async function reviewApplication(
@@ -134,20 +134,20 @@ export async function reviewApplication(
   status: 'approved' | 'rejected' | 'under_review',
   reviewNotes?: string,
   approvedCategories?: string[],
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<Saved> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/applications/${appId}`, {
     status,
     reviewNotes: reviewNotes ?? null,
     ...(approvedCategories !== undefined ? { approvedCategories } : {}),
   });
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
-export async function limitApplication(appId: string): Promise<{ ok: boolean; error?: string }> {
+export async function limitApplication(appId: string): Promise<Saved> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/applications/${appId}`, {
     adminStatus: 'limited',
   });
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
 // ── Buddies ────────────────────────────────────────────────────────────────────
@@ -163,8 +163,8 @@ export async function listAdminBuddies(
   const res = await adminGet<{ buddies: AdminBuddy[]; total: number }>(
     `/api/rent-a-buddy/admin/buddies?${qs}`,
   );
-  if (!res.ok && res.error === 'forbidden') throw new Error('forbidden');
-  return res.ok && res.data ? res.data : { buddies: [], total: 0 };
+  if (!res.ok || !Array.isArray(res.data?.buddies)) throw new Error(!res.ok && res.error === 'forbidden' ? 'forbidden' : 'unreadable'); // never an empty list
+  return res.data;
 }
 
 // ── Bookings ───────────────────────────────────────────────────────────────────
@@ -199,7 +199,7 @@ export function listBookingPayments(bookingId: string): Promise<AdminApiResult<{
 /** Support's refund of one named payment. The same `requestKey` again is the same refund. */
 export function refundBookingPayment(bookingId: string, r: { paymentId: string; amountMinor: number; seenRemainingMinor: number; seenFailedRefundIds: readonly string[]; requestKey: string }): Promise<AdminApiResult<{ message?: string }>> {
   return sharedAdminPost(`/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/payment/refund`,
-    { trigger: 'support_decision', paymentId: r.paymentId, amountMinor: r.amountMinor, seenRemainingMinor: r.seenRemainingMinor, seenFailedRefundIds: r.seenFailedRefundIds }, { requestKey: r.requestKey });
+    { trigger: 'support_decision', paymentId: r.paymentId, amountMinor: r.amountMinor, seenRemainingMinor: r.seenRemainingMinor, seenFailedRefundIds: r.seenFailedRefundIds }, { requestKey: r.requestKey, limitMs: PROVIDER_ANSWER_MS });
 }
 
 /**
@@ -227,8 +227,8 @@ export async function listAdminBookings(
   const res = await adminGet<{ bookings: AdminBooking[]; total: number }>(
     `/api/rent-a-buddy/admin/bookings?${qs}`,
   );
-  if (!res.ok && res.error === 'forbidden') throw new Error('forbidden');
-  return res.ok && res.data ? res.data : { bookings: [], total: 0 };
+  if (!res.ok || !Array.isArray(res.data?.bookings)) throw new Error(!res.ok && res.error === 'forbidden' ? 'forbidden' : 'unreadable'); // never an empty list
+  return res.data;
 }
 
 // ── Safety flags ───────────────────────────────────────────────────────────────
@@ -247,51 +247,51 @@ export async function listAdminFlags(
 export async function confirmFlag(
   flagId: string,
   notes?: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<Saved> {
   const res = await adminPost(
     `/api/rent-a-buddy/admin/safety/flags/${flagId}/confirm`,
     { notes: notes ?? null },
   );
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
 export async function dismissFlag(
   flagId: string,
   notes?: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<Saved> {
   const res = await adminPost(
     `/api/rent-a-buddy/admin/safety/flags/${flagId}/dismiss`,
     { notes: notes ?? null },
   );
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
 export async function escalateFlag(
   flagId: string,
   notes?: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<Saved> {
   const res = await adminPost(
     `/api/rent-a-buddy/admin/safety/flags/${flagId}/escalate`,
     { notes: notes ?? null },
   );
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
-export async function suspendApplication(appId: string): Promise<{ ok: boolean; error?: string }> {
+export async function suspendApplication(appId: string): Promise<Saved> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/applications/${appId}`, {
     adminStatus: 'suspended',
   });
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
-export async function setBuddyLevel(buddyId: string, level: 'standard' | 'pro' | 'elite'): Promise<{ ok: boolean; error?: string }> {
+export async function setBuddyLevel(buddyId: string, level: 'standard' | 'pro' | 'elite'): Promise<Saved> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/buddies/${buddyId}/level`, { level });
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
-export async function updateBuddyCategories(buddyId: string, categories: string[]): Promise<{ ok: boolean; error?: string }> {
+export async function updateBuddyCategories(buddyId: string, categories: string[]): Promise<Saved> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/buddies/${buddyId}/categories`, { categories });
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
 // ── Compliance: support reports ────────────────────────────────────────────────
@@ -319,9 +319,9 @@ export async function getAdminSupportReports(
 export async function updateSupportReport(
   reportId: string,
   updates: { status?: string; adminNotes?: string },
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<Saved> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/support/reports/${reportId}`, updates as Record<string, unknown>);
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
 export async function getAdminResponseTemplates(): Promise<Array<{ id: string; category: string; title: string; body: string }>> {
@@ -351,22 +351,22 @@ export async function updateRiskStatus(
   userId: string,
   status: 'normal' | 'watch' | 'limited' | 'under_review' | 'suspended',
   note?: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<Saved> {
   const res = await adminPost(`/api/rent-a-buddy/admin/users/${userId}/risk-status`, { status, note: note ?? null });
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
-export async function approveNightlife(buddyId: string, approved: boolean, note?: string): Promise<{ ok: boolean; error?: string }> {
+export async function approveNightlife(buddyId: string, approved: boolean, note?: string): Promise<Saved> {
   const res = await adminPost(`/api/rent-a-buddy/admin/buddies/${buddyId}/nightlife-approve`, { approved, note: note ?? null });
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
 export async function updateUserVerification(
   userId: string,
   fields: { phoneVerified?: boolean; idVerified?: boolean; ageVerified?: boolean; dateOfBirth?: string | null; note?: string },
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<Saved> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/users/${userId}/verification`, fields as Record<string, unknown>);
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
 // ── Compliance: launch controls ────────────────────────────────────────────────
@@ -395,17 +395,17 @@ export async function getLaunchControls(): Promise<AdminApiResult<LaunchControl[
 
 export async function createLaunchControl(
   data: LaunchControlInput,
-): Promise<{ ok: boolean; control?: LaunchControl; error?: string }> {
+): Promise<Saved & { control?: LaunchControl }> {
   const res = await adminPost<{ control: LaunchControl }>('/api/rent-a-buddy/admin/launch-controls', { ...data });
-  return res.ok ? { ok: true, control: res.data?.control } : { ok: false, error: res.error };
+  return res.ok ? { ok: true, control: res.data?.control } : saved(res);
 }
 
 export async function updateLaunchControl(
   controlId: string,
   data: Partial<LaunchControlInput>,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<Saved> {
   const res = await adminPatch(`/api/rent-a-buddy/admin/launch-controls/${controlId}`, { ...data });
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
 // ── Analytics ──────────────────────────────────────────────────────────────────
@@ -481,14 +481,14 @@ export function holdServiceReview(reviewId: string, basis: 'attendance' | 'deliv
   return adminPost<string>(`/api/rent-a-buddy/admin/reviews/${reviewId}/eligibility-hold`, {basis, reason});
 }
 
-export async function approveReview(reviewId: string): Promise<{ ok: boolean; error?: string }> {
+export async function approveReview(reviewId: string): Promise<Saved> {
   const res = await adminPost(`/api/rent-a-buddy/admin/reviews/${reviewId}/approve`, {});
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
-export async function rejectReview(reviewId: string, reason?: string): Promise<{ ok: boolean; error?: string }> {
+export async function rejectReview(reviewId: string, reason?: string): Promise<Saved> {
   const res = await adminPost(`/api/rent-a-buddy/admin/reviews/${reviewId}/reject`, { reason: reason ?? null });
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }
 
 // ── Safety alerts (api-server routes/rentABuddySafetyAlerts.ts) ───────────────
@@ -544,7 +544,7 @@ export interface OffAppDetails {
   messages: Array<{ bookingId: string; excerpt: string | null; at: string }> | null;
 }
 
-export async function suspendBuddy(buddyId: string, reason?: string): Promise<{ ok: boolean; error?: string }> {
+export async function suspendBuddy(buddyId: string, reason?: string): Promise<Saved> {
   const res = await adminPost(`/api/rent-a-buddy/admin/buddies/${buddyId}/suspend`, { reason: reason ?? null });
-  return res.ok ? { ok: true } : { ok: false, error: res.error };
+  return saved(res);
 }

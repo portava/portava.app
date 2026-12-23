@@ -20,8 +20,8 @@ import {
   type BuddyBooking, type BuddyProfile, type BuddyPackage, type BuddyCategory, type BuddyBlockedRange,
   type BookingRefusalAction,
 } from '../../src/services/rentABuddy';
-import { noReply } from '../../src/services/rentABuddyBookingErrors';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { bookingErrorCopy, noReply } from '../../src/services/rentABuddyBookingErrors'; import { findSentBooking } from '../../src/services/rentABuddy'; import { SentCheckNotice, useSentCheck } from '../../src/components/rentabuddy/SentCheck';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
 import { useOneAtATime } from '../../src/hooks/useOneAtATime';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
@@ -164,7 +164,7 @@ export default function RentABuddyCheckout() {
   const pendingKeys=useRef(new Map<string,string>());
   const [offers, setOffers] = useState<{options: AppointmentOption[]; acceptSafety: boolean} | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const once = useOneAtATime();
+  const once = useOneAtATime(), sent = useSentCheck(), filed = sent.state?.is === 'sent', forget = sent.clear; // `sent`: a request without a key got no reply
 
   const [category, setCategory] = useState<BuddyCategory>(params.layoverSessionId ? 'layover' : (params.exactService as BuddyCategory ?? 'city'));
   const [date, setDate] = useState(params.exactDate ?? '');
@@ -199,7 +199,7 @@ export default function RentABuddyCheckout() {
   // census-trust TV-2a.
   const [actionableRefusal, setActionableRefusal] =
     useState<{ body: string; action: BookingRefusalAction } | null>(null); const [ineligibleRefusal, setIneligibleRefusal] = useState<{ context: string; body: string } | null>(null);
-  const ageRequestContext = JSON.stringify([buddy?.id, buddy?.city, buddy?.country, category]);
+  const ageRequestContext = JSON.stringify([buddy?.id, buddy?.city, buddy?.country, category]); useEffect(() => { if (filed) forget(); /* another time is another booking */ }, [date, time, forget]); // eslint-disable-line react-hooks/exhaustive-deps
   const location = zoneIndex != null ? PUBLIC_ZONES[zoneIndex] : customZone;
   const ineligibleReason = ineligibleRefusal?.context === ageRequestContext ? ineligibleRefusal.body : null;
   const load = useCallback(async (preferredPackageId?: string) => {
@@ -227,7 +227,7 @@ export default function RentABuddyCheckout() {
       setCategory(b.category as BuddyCategory); setCustomZone(b.meetingPlace ?? ''); setZoneIndex(null);
     }
     setLoading(false);
-    if (!res.ok) { setError(res.error); return; }
+    if (!res.ok) { setError(bookingErrorCopy(res.error, 'The Buddy could not be loaded. Please try again.')); return; }
     setBuddy(res.data.buddy);
     setPackages(res.data.packages);
     const packageId = preferredPackageId ?? params.packageId;
@@ -283,7 +283,7 @@ export default function RentABuddyCheckout() {
   } : undefined;
   useEffect(() => { setIneligibleRefusal(null); }, [ageRequestContext]);
   const submitBooking = async (acceptSafety = false, offer?: AppointmentOption) => {
-    if (!buddy || reviewedTotalMinor === null || submitting || unavailableReason || ineligibleReason) return;
+    if (!buddy || reviewedTotalMinor === null || submitting || unavailableReason || ineligibleReason) return; if (sent.locked) return;
     if (settlementTerms && (settlementTerms.tipMinor < 0 || settlementTerms.milestones.some(m=>!m.label || m.amountMinor<0) ||
         (settlementTerms.milestones.length>0 && settlementTerms.milestones.reduce((sum,m)=>sum+m.amountMinor,0)!==reviewedTotalMinor))) {
       Alert.alert('Check the amounts', 'Enter USD amounts to the cent. The named milestones must add up to the service price.');
@@ -305,8 +305,8 @@ export default function RentABuddyCheckout() {
       const options = result.ok ? result.data.options.filter(o =>
         (!params.exactDigest || o.termsDigest === params.exactDigest) &&
         (!pinned || String(o.sourceVersion) === params.exactSourceVersion)) : [];
-      if (!result.ok || !options.length) {
-        Alert.alert('Appointment unavailable', !result.ok && result.error === 'invalid_appointment_time'
+      if (!result.ok || !options.length) { if (!result.ok && isTemporaryFailure(result)) Alert.alert('Could not check this appointment', 'Portava did not answer, so nothing was sent. Please try again.');
+        else Alert.alert('Appointment unavailable', !result.ok && result.error === 'invalid_appointment_time'
           ? 'Check the local time and choose an occurrence if the hour repeats.'
           : 'There is no verified offer for this meeting place, time, party and price.');
         return;
@@ -324,7 +324,7 @@ export default function RentABuddyCheckout() {
       pendingKeys.current.set(material,openKey);
       await storage?.setItem(storageKey,openKey).catch(()=>{});
     }
-    const res = await createBooking({
+    const asked: Parameters<typeof createBooking>[0] = {
       buddyId: buddy.id,
       packageId: bookingPackage?.id,
       ...(params.marketOfferId && params.marketVersion ? {marketOffer:{id:params.marketOfferId,version:params.marketVersion},paymentMode:params.marketPayment} : {}),
@@ -347,14 +347,14 @@ export default function RentABuddyCheckout() {
       category: params.layoverSessionId ? 'layover' : category,
       notes: notes || undefined,
       acceptSafety,
-    });
+    }, sentAt = Date.now(), res = await createBooking(asked);
     setSubmitting(false);
 
     if (!res.ok) {
       if (noReply(res)) {
         Alert.alert('No reply yet', openKey
           ? 'Your request may have been sent. You can send this offer again: it will not book twice.'
-          : 'Your request may have been sent. Check your bookings before you send it again.');
+          : 'Your request may have been sent. Check your bookings before you send it again.'); if (!openKey) await sent.look(() => findSentBooking({ ...asked, packageId: asked.packageId ?? null, tripId: asked.tripId ?? null, notes: params.layoverSessionId ? undefined : asked.notes ?? null /* the server adds the meeting place to those of a layover */ }, sentAt));
         return;
       }
       if (res.error === 'invalid_appointment_time') {
@@ -749,14 +749,15 @@ export default function RentABuddyCheckout() {
 
       {/* Confirm button */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]} onLayout={onBarLayout}>
+        <SentCheckNotice check={sent} what="booking request" onOpen={(id, sure) => router[sure ? 'replace' : 'push']({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id } })} />
         <Pressable
           style={({ pressed }) => [
             styles.confirmBtn,
-            (!policyAccepted || submitting || !!unavailableReason || !!ineligibleReason) && styles.confirmBtnDisabled,
+            (!policyAccepted || submitting || sent.locked || !!unavailableReason || !!ineligibleReason) && styles.confirmBtnDisabled,
             pressed && { opacity: layout.pressedOpacity },
           ]}
           onPress={() => void once(handleBook)}
-          disabled={!policyAccepted || reviewedTotalMinor === null || submitting || !!unavailableReason || !!ineligibleReason}
+          disabled={!policyAccepted || reviewedTotalMinor === null || submitting || sent.locked || !!unavailableReason || !!ineligibleReason}
           testID="checkout-confirm-btn"
         >
           <CalendarCheck size={16} color={color.onInk} />

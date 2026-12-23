@@ -8,6 +8,7 @@ import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalen
 import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicker';
 import type { Place } from '../../src/lib/location/placeTypes';
 import { appointmentCriteria, requestAppointmentInventory } from '../../src/services/rentABuddy';
+import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
 
 const categories = ['city', 'language', 'shopping', 'arrival', 'content', 'adventure', 'nightlife', 'other'];
@@ -146,7 +147,7 @@ function AppointmentForm() {
       setMessage(
         r.error === 'invalid_appointment_time'
           ? 'Check the date and local time. If this hour repeats, choose the intended occurrence.'
-          : 'The request could not be recorded. Check the details and try again.',
+          : noReply(r) ? REPEAT_IS_SAFE : 'The request could not be recorded. Check the details and try again.',
       );
       return;
     }

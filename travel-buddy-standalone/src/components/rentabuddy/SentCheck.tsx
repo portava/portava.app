@@ -1,0 +1,61 @@
+/**
+ * For a request the server would file a second time (it has no key that makes a repeat the same request). When no reply
+ * came, the button stays shut until what the server holds has been read, and the app never sends it again by itself.
+ */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { color, space, type as typography } from '../../theme/tokens.ts';
+import type { SentFound } from '../../services/rentABuddy.ts';
+
+/** `like`: the server has one that may be this one or an earlier one. The person looks; it is never called sent. */
+type SentState = { is: 'checking' | 'unread' | 'absent' } | { is: 'sent'; id: string; form: string } | { is: 'like'; id: string };
+export type FindSent = () => Promise<SentFound>;
+export interface SentCheck { state: SentState | null; locked: boolean; look: (find: FindSent) => Promise<void>; again: () => void; clear: () => void }
+
+/** `form` is what would be sent now, as text. "Sent" is said only of the form that was sent: another one is another request. */
+export function useSentCheck(form = ''): SentCheck {
+  const [found, setState] = useState<SentState | null>(null);
+  const last = useRef<{ find: FindSent; form: string } | null>(null), turn = useRef(0);
+  useEffect(() => () => { turn.current += 1; }, []);
+  const run = useCallback(async (asked: { find: FindSent; form: string }) => {
+    const mine = ++turn.current;
+    last.current = asked;
+    setState({ is: 'checking' });
+    const id = await asked.find().catch(() => undefined);
+    if (mine !== turn.current) return;
+    setState(id === undefined ? { is: 'unread' } : id === null ? { is: 'absent' } : typeof id === 'string' ? { is: 'sent', id, form: asked.form } : { is: 'like', id: id.like });
+  }, []);
+  const look = useCallback((find: FindSent) => run({ find, form }), [run, form]);
+  const again = useCallback(() => { if (last.current) void run(last.current); }, [run]);
+  const clear = useCallback(() => { turn.current += 1; setState(null); }, []);
+  const state = found?.is === 'sent' && found.form !== form ? null : found;
+  return { state, locked: state !== null && state.is !== 'absent', look, again, clear };
+}
+
+/** `what` names it in the middle of a sentence: "booking request". `sure`: it was sent, so the form is not needed again. */
+export function SentCheckNotice({ check, what, onOpen }: { check: SentCheck; what: string; onOpen?: (id: string, sure: boolean) => void }) {
+  const { state } = check;
+  if (!state) return null;
+  const said = {
+    checking: `Portava did not answer. Checking whether your ${what} was sent…`,
+    unread: `Your ${what} may or may not have been sent, and that could not be checked. Check again before you send another.`,
+    absent: `Portava does not have your ${what}. You can send it again.`,
+    sent: `Your ${what} was sent. You do not need to send it again.`,
+    like: `It is not known whether your ${what} was sent. Portava has one that looks like it, but that may be an earlier one. Open it and look before you send another.`,
+  }[state.is];
+  return (
+    <View style={s.wrap} testID="sent-check">
+      <Text accessibilityRole="alert" style={s.text}>{said}</Text>
+      {state.is === 'unread' && <Pressable accessibilityRole="button" onPress={check.again} style={s.button}><Text style={s.label}>Check again</Text></Pressable>}
+      {(state.is === 'sent' || state.is === 'like') && onOpen && <Pressable accessibilityRole="button" onPress={() => onOpen(state.id, state.is === 'sent')} style={s.button}><Text style={s.label}>Open it</Text></Pressable>}
+      {state.is === 'like' && <Pressable accessibilityRole="button" onPress={check.clear} style={s.button}><Text style={s.label}>Let me send another one</Text></Pressable>}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  wrap: { gap: space.xs },
+  text: { ...typography.small, color: color.ink },
+  button: { paddingVertical: space.sm },
+  label: { ...typography.bodyStrong, color: color.deep },
+});

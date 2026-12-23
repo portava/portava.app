@@ -18,6 +18,9 @@ import {
   searchBuddies, saveMatchPreferences, runMatch,
   type BuddyProfile, type BuddyCategory, type CoordPair, type MatchPreferences,
 } from '../../src/services/rentABuddy';
+import { isTemporaryFailure } from '../../src/lib/refreshFailure';
+import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
+import { bookingErrorCopy } from '../../src/services/rentABuddyBookingErrors';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CompassBuddyRow } from '../../src/components/compass/CompassBuddyRow';
@@ -139,6 +142,7 @@ export default function RentABuddySearch() {
 
   const searchGeneration = useRef(0);
   const paging = useRef(false);
+  const [stale, setStale] = useState(false);
   const [imageWindow, setImageWindow] = useState({ first: 0, last: 5 });
   const updateImageWindow = useRef(({ viewableItems }: { viewableItems: { index: number | null }[] }) => {
     const indices = viewableItems.flatMap(row => row.index == null ? [] : [row.index]);
@@ -148,7 +152,8 @@ export default function RentABuddySearch() {
     setImageWindow(old => old.first === first && old.last === last ? old : { first, last });
   }).current;
 
-  const doSearch = useCallback(async (reset = true) => {
+  /** `again`: the same search as the results on screen, which stay when it gets no answer. */
+  const doSearch = useCallback(async (reset = true, again = !reset) => {
     if (!city.trim() || (!reset && paging.current)) return;
     const generation = reset ? ++searchGeneration.current : searchGeneration.current;
     paging.current = true;
@@ -167,7 +172,10 @@ export default function RentABuddySearch() {
       ...(bookingDate ? { date: bookingDate } : {}),
     });
     if (generation !== searchGeneration.current) return;
-    if (!res.ok) { setError(res.error); return; }
+    const kept = again && isTemporaryFailure(res);
+    setStale(kept);
+    if (kept) return;
+    if (!res.ok) { setError(bookingErrorCopy(res.error, 'Search failed. Please try again.')); return; }
     const newBuddies = res.data.buddies;
     setBuddies(reset ? newBuddies : prev => [...prev, ...newBuddies]);
     setTotal(res.data.total);
@@ -231,7 +239,7 @@ export default function RentABuddySearch() {
     saveMatchPreferences(prefs).catch(() => {});
     const res = await runMatch(city, prefs, 10);
     setQuizMatching(false);
-    if (!res.ok) { setQuizMatchError(res.error); return; }
+    if (!res.ok) { setQuizMatchError(bookingErrorCopy(res.error, 'Search failed. Please try again.')); return; }
     setQuizMatches(res.data.results);
     setQuizRanBadge(true);
   }, [city]);
@@ -506,6 +514,7 @@ export default function RentABuddySearch() {
               contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 40 + insets.bottom }}
               ListHeaderComponent={
                 <View style={styles.resultsHeader}>
+                  <StaleNote show={stale} onRetry={() => { void doSearch(true, true); }} />
                   <Text style={styles.resultsCount}>
                     {total} verified Buddies {city ? `in ${city}` : ''}
                   </Text>
@@ -527,7 +536,7 @@ export default function RentABuddySearch() {
               refreshControl={
                 <RefreshControl
                   refreshing={refreshing}
-                  onRefresh={() => { setRefreshing(true); doSearch(true); }}
+                  onRefresh={() => { setRefreshing(true); doSearch(true, true); }}
                   tintColor={color.signal}
                 />
               }

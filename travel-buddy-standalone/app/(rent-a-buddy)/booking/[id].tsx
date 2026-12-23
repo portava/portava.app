@@ -19,8 +19,11 @@ import { ServicePlanPanel } from '../../../src/components/rentabuddy/ServicePlan
 import { LateRescuePanel } from '../../../src/components/rentabuddy/LateRescuePanel';
 import { BookingRecoveryOptions } from '../../../src/components/rentabuddy/BookingRecoveryOptions';
 import { Stamp } from '../../../src/components/ui';
-import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
-import { noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, findSentBooking, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
+import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
+import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { disputeErrorMessage } from '../../../src/lib/disputeErrorMessage';
 import { buddyCancelledPaymentText, buddyPaymentSettled } from '../../../src/lib/buddyCancelledPayment';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
@@ -426,17 +429,23 @@ function BookingForViewer() {
   const [blockedRanges, setBlockedRanges] = useState<BuddyBlockedRange[]>([]);
 
   const reads=useRef(0);
+  /** 'old': the last read failed. 'checking': a change got no answer and the booking is being read. Either way a second "Add time" could add it twice. */
+  const [stale,setStale]=useState<'old'|'checking'|null>(null);
+  const shown=useRef(false); shown.current=!!booking;
+  const rebooked=useSentCheck();
   const cancelOnce=useOneAtATime(), disputeOnce=useOneAtATime(), addTimeOnce=useOneAtATime(), rebookOnce=useOneAtATime(); // a slow one must not swallow the others
   const [offline,setOffline]=useState(false);
   const [cardNotice,setCardNotice]=useState('');
   const load = useCallback(async (saveCard=false): Promise<BuddyBooking | undefined> => {
     const generation=++reads.current;
     setOffline(false);
-    setLoading(true); setError(null); setLoadGate(null);
+    if (!shown.current) setLoading(true); // a page that shows the booking keeps it while it is read again
+    setError(null); setLoadGate(null);
     const res = await getBooking(id);
     if(generation!==reads.current)return;
     setLoading(false);
     if (!res.ok) {
+      if (shown.current && isTemporaryFailure(res) && !describeGateRefusal(res.error, res.gate)) { setStale('old'); if (saveCard===true) setCardNotice('Meeting card could not be saved.'); return; }
       setBooking(null);
       setOffline(res.transportFailed===true);
       if(userId && !res.transportFailed && (res.gate || [401,403,404,410].includes(res.httpStatus??0) || ['forbidden','not_found','unauthorized','feature_disabled'].includes(res.error)))
@@ -446,7 +455,7 @@ function BookingForViewer() {
       setError(bookingErrorCopy(res.error, "Couldn't load this booking."));
       return;
     }
-    setBooking(res.data.booking);
+    setBooking(res.data.booking); setStale(null);
     if(userId && res.data.booking) {
       const saved=await updateMeetingCard(userId,res.data.booking,saveCard===true).catch(()=>false);
       if(generation===reads.current && saveCard===true)setCardNotice(saved?'Meeting card saved on this device.':'Meeting card could not be saved.');
@@ -492,6 +501,7 @@ function BookingForViewer() {
   /** The server may have done it, so it is not called a failure: the booking is read again and shows what is true. */
   const unanswered = async (res: Parameters<typeof noReply>[0]) => {
     if (!noReply(res)) return false;
+    setStale('checking');
     Alert.alert('No reply yet', 'It may have gone through. Check this booking before you try again.');
     await load();
     return true;
@@ -510,6 +520,7 @@ function BookingForViewer() {
     if (res.ok) {
       if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
       const fresh = await load(); // read after the cancellation was answered, so it is the later word on the payment
+      if (!fresh && !(booking.quoteVersion && booking.viewerIsTraveler===false)) setBooking(prev => prev ? { ...prev, status: 'cancelled' } : prev); // answered, only not read back
       const payment = fresh ? fresh.cancelledPayment : (res.data as { payment?: unknown } | undefined)?.payment, told = buddyCancelledPaymentText(payment), said = ['Your booking has been cancelled.', told].filter(Boolean).join(' ');
       if (told && !buddyPaymentSettled(payment)) Alert.alert('Booking cancelled', said, [{ text: 'OK' }, { text: 'Ask for a refund', onPress: askForRefund }]); else Alert.alert('Booking cancelled', said);
     } else if (res.error === 'review_required' || res.error === 'terms_changed') {
@@ -584,6 +595,8 @@ function BookingForViewer() {
         </View>
       )}
 
+      <StaleNote show={stale === 'old'} onRetry={() => void load()} />
+
       <ScrollView
         contentContainerStyle={{ paddingBottom: plainInset }}
         showsVerticalScrollIndicator={false}
@@ -638,6 +651,7 @@ function BookingForViewer() {
                   setConfirmingOffer(true);
                   try {
                     const result = await appointmentAction(booking, 'confirm');
+                    if (await unanswered(result)) return;
                     if (!result.ok) Alert.alert('Appointment needs review', bookingErrorCopy(result.error));
                     await load();
                   } finally { setConfirmingOffer(false); }
@@ -722,6 +736,8 @@ function BookingForViewer() {
                         const res = await reportBooking(id as string, { reason: 'safety_concern' });
                         if (res.ok) {
                           Alert.alert('Report submitted', 'Our safety team will review this booking.');
+                        } else if (noReply(res)) {
+                          Alert.alert('No reply yet', 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.');
                         } else {
                           Alert.alert('Error', 'Could not submit report. Please try again.');
                         }
@@ -763,7 +779,8 @@ function BookingForViewer() {
 
           {!booking.quoteVersion && (isActive || booking.status === 'scheduled') && (
             <Pressable
-              style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
+              style={({ pressed }) => [styles.actionBtn, (pressed || !!stale) && { opacity: layout.pressedOpacity }]}
+              disabled={!!stale} accessibilityState={{ disabled: !!stale }}
               onPress={() => setAddTimeVisible(true)}
             >
               <Plus size={16} color={color.deep} />
@@ -816,22 +833,21 @@ function BookingForViewer() {
           {isCompleted && (
             <>
               <Pressable
-                style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
+                style={({ pressed }) => [styles.actionBtn, (pressed || rebooked.locked) && { opacity: layout.pressedOpacity }]}
+                disabled={rebooked.locked} accessibilityState={{ disabled: rebooked.locked }}
                 onPress={() => setRebookVisible(true)}
               >
                 <Calendar size={16} color={color.deep} />
                 <Text style={styles.actionBtnText}>Book again</Text>
               </Pressable>
+              <SentCheckNotice check={rebooked} what="booking request" onOpen={(sentId) => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: sentId } })} />
               <Pressable
                 style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={async () => {
                   const res = await optInStayConnected(id as string);
-                  Alert.alert(
-                    res.ok ? 'Stay Connected opted in' : 'Error',
-                    res.ok
-                      ? 'You\'ve opted to keep the chat open. If your Buddy also opts in, the thread will stay active.'
-                      : (res.error ?? 'Could not opt in'),
-                  );
+                  if (res.ok) Alert.alert('Stay Connected opted in', 'You\'ve opted to keep the chat open. If your Buddy also opts in, the thread will stay active.');
+                  else if (noReply(res)) Alert.alert('No reply yet', 'Portava did not answer, so this may or may not have been saved. You can press it again: it is only saved once.');
+                  else Alert.alert(...changeNotice(res, 'Error', 'Could not opt in'));
                 }}
               >
                 <MessageCircle size={16} color={color.deep} />
@@ -906,9 +922,11 @@ function BookingForViewer() {
               timezone:booking.timeZone,publicPlace:booking.meetingPlace}});
             return;
           }
-          const res = await rebookBooking(id as string, { bookingDate: date, startTime: time });
+          rebooked.clear();
+          const sentAt = Date.now(), res = await rebookBooking(id as string, { bookingDate: date, startTime: time });
           if (!res.ok && noReply(res)) {
             Alert.alert('No reply yet', 'Your request may have been sent. Check your bookings before you send it again.');
+            await rebooked.look(() => findSentBooking({ buddyId: booking.buddyId, bookingDate: date, startTime: time, durationH: booking.durationH, groupSize: booking.groupSize, category: booking.category, packageId: null, tripId: null, notes: booking.notes }, sentAt));
           } else if (!res.ok) {
             // /api/buddy-bookings/:id/rebook is rewritten to the KYC-gated
             // /rent-a-buddy/bookings/:id/rebook, so this path can answer 503

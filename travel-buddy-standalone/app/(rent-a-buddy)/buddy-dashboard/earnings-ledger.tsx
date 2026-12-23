@@ -11,6 +11,9 @@ import {
   getEarningsSummary, getEarningsLedger,
   type EarningsSummary, type LedgerEntry,
 } from '../../../src/services/rentABuddy';
+import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
 import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd';
 
 
@@ -149,6 +152,8 @@ function Ledger() {
   // Which read is the current one, and whether a page is already on its way. Refs: two events can arrive before a render.
   const run = useRef(0);
   const paging = useRef(false);
+  const loaded = useRef(false);
+  const [stale, setStale] = useState(false);
   useEffect(() => () => { run.current++; }, []);
 
   const load = useCallback(async (silent = false) => {
@@ -163,8 +168,12 @@ function Ledger() {
     if (run.current !== mine) return;
     setLoadingData(false);
     setRefreshing(false);
-    if (!sumRes.ok) { setError(sumRes.error); return; }
-    if (!ledRes.ok) { setError(ledRes.error); return; }
+    const failed = !sumRes.ok ? sumRes : !ledRes.ok ? ledRes : null;
+    const kept = loaded.current && !!failed && isTemporaryFailure(failed);
+    setStale(kept);
+    if (kept) return;
+    if (!sumRes.ok || !ledRes.ok) { setError(bookingErrorCopy(failed!.error, 'Please try again.')); return; }
+    loaded.current = true;
     setSummary(sumRes.data);
     setLedger(ledRes.data.ledger);
     setTotal(ledRes.data.total);
@@ -178,6 +187,7 @@ function Ledger() {
     const res = await getEarningsLedger(PAGE_SIZE, offset);
     if (run.current !== mine) return;
     paging.current = false;
+    setStale(!res.ok); // scrolling further asks again
     if (!res.ok) return;
     setLedger((prev) => [...prev, ...res.data.ledger]);
     setOffset((o) => o + PAGE_SIZE);
@@ -196,6 +206,7 @@ function Ledger() {
         </Pressable>
         <Text style={s.title}>Earnings</Text>
       </View>
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       <FlatList
         testID="earnings-ledger"

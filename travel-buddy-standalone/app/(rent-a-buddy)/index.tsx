@@ -15,7 +15,7 @@ import {
   TravelSectionHeader, HorizontalScrollStrip,
 } from '../../src/components/primitives';
 import { Stamp } from '../../src/components/ui';
-import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusScope } from '../../src/components/interaction/MenuFocusScope';
+import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusScope } from '../../src/components/interaction/MenuFocusScope'; import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { searchBuddies, getLaunchStatus, getAvailableNow, type BuddyProfile, type LaunchStatusResponse } from '../../src/services/rentABuddy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { OfflineMeetingCard } from '../../src/components/rentBuddy/OfflineMeetingCard';
@@ -196,6 +196,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [topBuddies, setTopBuddies] = useState<BuddyProfile[]>([]);
   const [loadingTop, setLoadingTop] = useState(false);
+  const [topUnread, setTopUnread] = useState(false);
   const [availableNow, setAvailableNow] = useState<BuddyProfile[]>([]);
   const [availableNowCity, setAvailableNowCity] = useState<string | null>(null);
 
@@ -216,6 +217,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
     setLoadingTop(true);
     const res = await searchBuddies({ city: searchCity, perPage: 4 });
     setLoadingTop(false);
+    setTopUnread(isTemporaryFailure(res)); // unread is not "none in this city"
     if (res.ok) setTopBuddies(res.data.buddies);
     else setTopBuddies([]);
   }, []);
@@ -492,6 +494,11 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
                   onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
                 />
               ))}</MenuFocusScope>
+            ) : topUnread ? (
+              <View style={styles.noCity}>
+                <Text style={styles.noCityText}>Buddies in {city} could not be loaded.</Text>
+                <Pressable onPress={() => { void loadTopBuddies(city); }}><Text style={styles.noCityLink}>Try again</Text></Pressable>
+              </View>
             ) : (
               <View style={styles.noCity}>
                 <Text style={styles.noCityText}>No verified Buddies in {city} yet.</Text>

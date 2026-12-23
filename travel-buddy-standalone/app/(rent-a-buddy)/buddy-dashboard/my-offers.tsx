@@ -23,6 +23,9 @@ import { getMyOffers, withdrawOffer, bookingErrorCopy, type BuddyOffer } from '.
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
 import { deadlinePassed, useDeadlineClock } from '../../../src/hooks/useDeadlineClock';
+import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
+import { changeNotice } from '../../../src/services/rentABuddyBookingErrors';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
 
 const OFFER_STATUS_LABEL: Record<string, string> = {
@@ -55,6 +58,7 @@ function BuddyOffers() {
   const reads = useRef(0); // the newest read wins
   const visits = useRef(0);
   const loaded = useRef(false);
+  const [stale, setStale] = useState(false);
   const now = useDeadlineClock(offers.map((offer) => offer.expiresAt));
 
   const load = useCallback(async (silent = false) => {
@@ -64,9 +68,11 @@ function BuddyOffers() {
     if (read !== reads.current) return;
     setLoading(false); setRefreshing(false);
     setError(null); setGate(null);
+    setStale(false);
     if (res.ok) { loaded.current = true; setOffers(res.data.offers ?? []); return; }
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return; }
+    if (loaded.current && isTemporaryFailure(res)) { setStale(true); return; }
     setError(bookingErrorCopy(res.error, "Couldn't load your offers."));
   }, []);
 
@@ -100,7 +106,7 @@ function BuddyOffers() {
         await load(true);
         return;
       }
-      Alert.alert("Couldn't withdraw", bookingErrorCopy(res.error, 'Please try again.'));
+      Alert.alert(...changeNotice(res, "Couldn't withdraw", 'Please try again.'));
       await load(true); // the withdrawal may have been recorded and only its reply lost
     } finally {
       lock.current = false;
@@ -179,6 +185,7 @@ function BuddyOffers() {
   return (
     <View style={s.wrap}>
       {header}
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
       {body}
     </View>
   );

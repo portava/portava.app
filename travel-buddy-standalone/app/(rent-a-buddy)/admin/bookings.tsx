@@ -16,6 +16,8 @@ import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import { listAdminBookings, type AdminBooking } from '../../../src/services/rentABuddyAdmin';
 import { BookingRefundPanel } from '../../../src/components/rentabuddy/BookingRefundPanel';
+import { TravelErrorState } from '../../../src/components/primitives';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { DatePickerField } from '../../../src/components/DatePickerField';
 
 const STATUS_FILTERS = ['all', 'pending', 'confirmed', 'in_progress', 'completed', 'cancelled', 'disputed'] as const;
@@ -88,6 +90,7 @@ export default function AdminBookingsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<AdminBooking | null>(null);
   const [forbidden, setForbidden] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async (p = 1, append = false) => {
     try {
@@ -104,13 +107,15 @@ export default function AdminBookingsScreen() {
       setItems(prev => append ? [...prev, ...data.bookings] : data.bookings);
       setTotal(data.total);
       setPage(p);
+      setFailed(false);
     } catch (e: any) {
       if (e?.message === 'forbidden') setForbidden(true);
+      else setFailed(true); // the rows that were read stay, and none is not "no bookings"
     }
   }, [statusFilter, cityFilter, categoryFilter, paymentFilter, dateFrom, dateTo]);
 
   useEffect(() => {
-    setLoading(true);
+    setLoading(true); setItems([]); setTotal(0); // another filter: what was shown is not its answer
     load(1).finally(() => setLoading(false));
   }, [load]);
 
@@ -204,7 +209,8 @@ export default function AdminBookingsScreen() {
           onEndReached={() => { if (items.length < total) load(page + 1, true); }}
           onEndReachedThreshold={0.3}
           contentContainerStyle={styles.list}
-          ListEmptyComponent={<Text style={styles.empty}>No bookings found.</Text>}
+          ListHeaderComponent={<StaleNote show={failed && items.length > 0} onRetry={() => { void onRefresh(); }} />}
+          ListEmptyComponent={failed ? <TravelErrorState title="Couldn't load the bookings" onRetry={() => { void onRefresh(); }} /> : <Text style={styles.empty}>No bookings found.</Text>}
         />
       )}
 

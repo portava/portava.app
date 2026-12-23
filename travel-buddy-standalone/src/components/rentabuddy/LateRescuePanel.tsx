@@ -9,7 +9,7 @@ import {
   type BuddyBooking,
   type LateRescue,
 } from '../../services/rentABuddy.ts';
-import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts'; import { useAccountKey } from '../../hooks/useAccountKey.ts';
+import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts'; import { noReply } from '../../services/rentABuddyBookingErrors.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts'; import { useAccountKey } from '../../hooks/useAccountKey.ts';
 import { color, space, type as typography } from '../../theme/tokens.ts'; import { buddyPaymentSettled } from '../../lib/buddyCancelledPayment.ts';
 
 function Button({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
@@ -32,6 +32,11 @@ const settlement = {
   cash_review: 'The reported cash payment is under review.',
   payment_review: 'Finance is reviewing the payment dispute.',
 };
+/** Whether an action, by anybody, has changed the details since. */
+function moved(before: LateRescue, now: LateRescue): boolean {
+  return now.generation !== before.generation || now.revision !== before.revision || now.outcome !== before.outcome
+    || !!now.meetup?.verifiedAt !== !!before.meetup?.verifiedAt;
+}
 /** Mounted anew for another account and after signing out, so that nothing read before stays. */
 export function LateRescuePanel(props: { booking: BuddyBooking; reload: () => Promise<unknown> }) {
   return <LateRescueDetails key={useAccountKey() ?? 'none'} {...props} />;
@@ -39,7 +44,10 @@ export function LateRescuePanel(props: { booking: BuddyBooking; reload: () => Pr
 
 function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload: () => Promise<unknown> }) {
   const [state, setState] = useState<LateRescue | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(''); // about the reads
+  const [said, setSaid] = useState<string | null>(null); // about what the person did: a read does not take it away
+  const [unsure, setUnsure] = useState<'reading' | 'read' | null>(null); // an action got no answer, and whether a later read did
+  const unanswered = useRef<{ bookingId: string; before: LateRescue } | null>(null); const reloadRef = useRef(reload); reloadRef.current = reload; // what was on screen before an action without an answer
   const sequence = useRef(0); const shownFor = useRef<string | null>(null); // the booking whose details are on screen
   const [returnMinutes, setReturnMinutes] = useState('');
   const [minutes, setMinutes] = useState('');
@@ -51,7 +59,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
     expiresAt: string;
     revision: number;
   } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false); const sending = useRef(false); // a second tap can arrive before `busy` renders
   const [compare, setCompare] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -66,8 +74,13 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
   const read = useCallback(async (changed = false) => { // changed: the details on screen are known to be out of date
     const request = ++sequence.current;
     const result = await getLateRescue(booking.id);
-    if (request !== sequence.current) return;
+    if (request !== sequence.current) return null;
     if (result.ok) {
+      setUnsure((old) => old && 'read');
+      if (unanswered.current?.bookingId === booking.id && moved(unanswered.current.before, result.data)) {
+        unanswered.current = null;
+        void reloadRef.current(); // once, and not waited for: these buttons do not depend on the booking page
+      }
       setState(result.data); shownFor.current = booking.id;
       setError('');
     } else if (!changed && shownFor.current === booking.id && isTemporaryFailure(result)) setError('Could not refresh the delay details. Showing the last answer.');
@@ -75,6 +88,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
       setState(null); shownFor.current = null;
       setError('Delay details could not be loaded.');
     }
+    return result.ok ? result.data : null;
   }, [booking.id]);
   useEffect(() => {
     if (!due && !prestart && !checkPilot) return;
@@ -102,6 +116,40 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
   const fullDurationFits = remainingMs >= booking.durationH * 3600000;
   const active = ['scheduled', 'confirmed'].includes(booking.status);
   if (!active && (!state || state.outcome === 'unreported') && !state?.meetup?.verifiedAt) return null;
+  /**
+   * Sends one action, once. Without an answer nobody knows whether it was done: that is said, and the details are read
+   * again. Pressing again is for the person to decide; Portava refuses an action on details that have changed.
+   */
+  async function act<T>(
+    send: () => Promise<{ ok: true; data: T } | { ok: false; error: string; transportFailed?: boolean; httpStatus?: number }>,
+    refusal: (error: string) => string,
+    done: (data: T) => Promise<boolean>, // whether the booking page has to be read again too
+  ) {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true); setSaid(null); setUnsure(null);
+    let reloads = false;
+    try {
+      const r = await send();
+      if (r.ok) {
+        const missed = unanswered.current !== null; // this reload covers the earlier action too
+        unanswered.current = null;
+        reloads = await done(r.data) || missed;
+      } else {
+        const unsent = r.transportFailed === true && r.error === 'unauthenticated';
+        if (noReply(r) && !unsent) {
+          setUnsure('reading');
+          if (state) unanswered.current ??= { bookingId: booking.id, before: state };
+        }
+        else setSaid(unsent ? 'Could not check your sign-in, so nothing was changed. Please try again.' : refusal(r.error));
+        await read();
+      }
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+    if (reloads) void reload(); // not waited for: these buttons do not depend on it
+  }
   async function change(action: 'report' | 'close' | 'withdraw' | 'shorten' | 'elect') {
     if (!state || busy) return;
     const input = (action === 'shorten' ? returnMinutes : minutes).trim();
@@ -111,16 +159,15 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
         Number(input) < 1 ||
         Date.now() + Number(input) * 60000 >= Date.parse(state.finish!))
     ) {
-      setError('Enter a return time earlier than the current finish.');
+      setSaid('Enter a return time earlier than the current finish.');
       return;
     }
     if (action === 'report' && input && (!/^\d{1,4}$/.test(input) || Number(input) < 1)) {
-      setError('Enter the number of minutes until arrival, or leave it blank.');
+      setSaid('Enter the number of minutes until arrival, or leave it blank.');
       return;
     }
-    setBusy(true);
-    try {
-      const r = await changeLateRescue(
+    await act(
+      () => changeLateRescue(
         booking.id,
         action,
         state.generation,
@@ -128,59 +175,47 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
         (action === 'report' || action === 'shorten') && input
           ? new Date(Date.now() + Number(input) * 60000).toISOString()
           : null,
-      );
-      await read(r.ok);
-      if (r.ok) await reload();
-      else
-        setError(
-          r.error === 'rescue_policy_unavailable'
-            ? 'This market has no approved recovery cutoff. Contact booking support.'
-            : 'The booking changed or could not be updated. Review its current status.',
-        );
-    } finally {
-      setBusy(false);
-    }
+      ),
+      (error) => error === 'rescue_policy_unavailable'
+        ? 'This market has no approved recovery cutoff. Contact booking support.'
+        : 'The booking changed or could not be updated. Review its current status.',
+      async () => { await read(true); return true; },
+    );
   }
   async function meetup() {
     if (!state?.meetup || busy) return;
     const seconds = traveler ? Number(serviceMinutes) * 60 : state.meetup.seconds;
     if (!seconds || !Number.isSafeInteger(seconds) || seconds <= 0 || seconds > booking.durationH * 3600) {
-      setError('Choose a service duration that fits before the booked finish.');
+      setSaid('Choose a service duration that fits before the booked finish.');
       return;
     }
-    setBusy(true);
-    setError('');
     setPrivateCode(null);
-    try {
-      const r = await verifyRescueMeetup(
+    await act(
+      () => verifyRescueMeetup(
         booking.id,
         state.generation,
         state.revision,
         seconds,
-        state.meetup.totalMinor,
+        state.meetup!.totalMinor,
         traveler ? null : enteredCode.trim().toUpperCase(),
-      );
-      if (!r.ok) {
-        await read();
-        setError(
-          r.error === 'duration_no_longer_fits'
-            ? 'That duration no longer fits before the finish. Review a shorter service together.'
-            : 'Meetup could not be verified. Refresh the terms and check the code.',
-        );
-        return;
-      }
-      if (r.data.code && r.data.expiresAt)
-        setPrivateCode({ code: r.data.code, expiresAt: r.data.expiresAt, revision: state.revision });
-      await read(!!r.data.verifiedAt);
-      if (r.data.verifiedAt) await reload();
-    } finally {
-      setBusy(false);
-    }
+      ),
+      (error) => error === 'duration_no_longer_fits'
+        ? 'That duration no longer fits before the finish. Review a shorter service together.'
+        : 'Meetup could not be verified. Refresh the terms and check the code.',
+      async (data) => {
+        if (data.code && data.expiresAt)
+          setPrivateCode({ code: data.code, expiresAt: data.expiresAt, revision: state.revision });
+        await read(!!data.verifiedAt);
+        return !!data.verifiedAt;
+      },
+    );
   }
   return (
     <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
       <Text style={typography.bodyStrong}>{state?.arrivalBy || !due ? "Find a replacement Buddy" : "Late meetup"}</Text>
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      {!!said && <Text accessibilityRole="alert">{said}</Text>}
+      {unsure && <Text accessibilityRole="alert">Portava did not answer, so the change may or may not have been made. {unsure === 'read' ? 'The details below were read after that. Check them before you try again.' : 'Refresh the delay details before you try again.'}</Text>}
       {state?.outcome === 'unreported' && traveler && !state.delayEta && <Text>Your Buddy has not reported a delay.</Text>}
       {state?.outcome === 'unreported' && state.delayEta && traveler && <>
         <Text>Buddy’s estimated arrival · {format(state.delayEta)}</Text>
@@ -212,14 +247,11 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
           {traveler && state.arrivalBy && <>
             <Text>How long can you wait for a Buddy to arrive? The current arrival limit is {format(state.arrivalBy)}. Confirm your choice by {format(state.cutoff!)}.</Text>
             <TextInput accessibilityLabel="Minutes you can wait" value={wait} onChangeText={setWait} keyboardType="number-pad"/>
-            <Button label="Update arrival limit" disabled={busy || !/^\d{1,4}$/.test(wait) || Number(wait)<1 || Number(wait)>1440} onPress={async()=>{
-              setBusy(true);
-              try {
-                const result=await setCashRescueWait(booking.id,state.generation,state.revision,Number(wait));
-                if(!result.ok)setError('The search changed. Review the current deadline.');
-                await read(result.ok);
-              }finally{setBusy(false);}
-            }}/>
+            <Button label="Update arrival limit" disabled={busy || !/^\d{1,4}$/.test(wait) || Number(wait)<1 || Number(wait)>1440} onPress={()=>void act(
+              ()=>setCashRescueWait(booking.id,state.generation,state.revision,Number(wait)),
+              ()=>'The search changed. Review the current deadline.',
+              async()=>{await read(true);return false;},
+            )}/>
             <Text>Only Buddies who accept the alert appear. If the search expires, start a new booking.</Text>
           </>}
           {traveler && (
@@ -343,12 +375,13 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
         ['waiting', 'unreported'].includes(state.outcome) && (
           <>
             <Text style={typography.bodyStrong}>Verify meetup in person</Text>
-            <Button label={devicePrepared?'Refresh this device for meetup':'Prepare this device for meetup'} disabled={busy} onPress={async()=>{
-              setBusy(true);
-              const r=await verifyRescueMeetup(booking.id,state.generation,state.revision,1,state.meetup!.totalMinor,null,true);
-              setDevicePrepared(r.ok);setPrivateCode(null);
-              setError(r.ok?'':'This device could not be prepared. Both parties need a registered device.');
-              setBusy(false);
+            <Button label={devicePrepared?'Refresh this device for meetup':'Prepare this device for meetup'} disabled={busy} onPress={()=>{
+              setDevicePrepared(false);setPrivateCode(null);
+              void act(
+                ()=>verifyRescueMeetup(booking.id,state.generation,state.revision,1,state.meetup!.totalMinor,null,true),
+                ()=>'This device could not be prepared. Both parties need a registered device.',
+                async()=>{setDevicePrepared(true);return false;},
+              );
             }}/>
             <Text>Both parties prepare their devices before the traveler requests a code. Switching devices requires a fresh code.</Text>
             <Text>
@@ -454,7 +487,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
           )}
         </>
       )}
-      <Button label="Refresh delay details" disabled={busy} onPress={() => void read()} />
+      <Button label="Refresh delay details" disabled={busy} onPress={() => { setSaid(null); setUnsure((old) => (old === 'read' ? null : old)); void read(); }} />
     </View>
   );
 }

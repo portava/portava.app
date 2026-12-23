@@ -20,7 +20,8 @@ import {
   listAdminReviews, approveReview, rejectReview, holdServiceReview,
   type AdminReview, type ReviewModerationStatus,
 } from '../../../src/services/rentABuddyAdmin';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
 
 const TABS: ReadonlyArray<{ key: ReviewModerationStatus; label: string }> = [
@@ -39,6 +40,7 @@ export default function AdminReviews() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
   const [holdReasons, setHoldReasons] = useState<Record<string,string>>({});
   const [acting, setActing] = useState<string | null>(null);
   const lock = useRef(false);
@@ -48,6 +50,9 @@ export default function AdminReviews() {
     setError(null);
     const res = await listAdminReviews(tab);
     if (!silent) setLoading(false);
+    const kept = silent && !res.ok && res.temporary === true; // the rows on screen stay
+    setStale(kept);
+    if (kept) return;
     if (!res.ok) { setError(res.error); return; }
     setRows(res.data.reviews);
     setTotal(res.data.total);
@@ -61,7 +66,11 @@ export default function AdminReviews() {
     setActing(id);
     try {
       const r = await call();
-      if (!r.ok) { Alert.alert("That didn't save", bookingErrorCopy(r.error, 'Please try again.')); return; }
+      if (!r.ok) {
+        if (noReply(r)) await load(true); // it may have been saved: the list shows what the server holds
+        Alert.alert(...changeNotice(r, "That didn't save", 'Please try again.'));
+        return;
+      }
       Alert.alert(done);
       await load(true);
     } finally {
@@ -85,6 +94,7 @@ export default function AdminReviews() {
       activeTab={tab}
       onTab={(k) => setTab(k as ReviewModerationStatus)}
     >
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
       {state ?? (
         <FlatList
           data={rows}

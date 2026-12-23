@@ -12,7 +12,8 @@ import { DatePickerField as TimePickerField } from '../../../src/components/Date
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyCategory } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
 
 const CATEGORIES: { value: BuddyCategory; label: string }[] = [
   { value: 'arrival', label: 'Arrival Support' },
@@ -55,6 +56,7 @@ export default function BuddyOffer() {
   const [sent, setSent] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const sendLockRef = useRef(false);
+  const check = useSentCheck(JSON.stringify([price, date, time, location, message, included]));
 
   function toggleIncluded(item: string) {
     setIncluded((prev) => prev.includes(item) ? prev.filter((i) => i !== item) : [...prev, item]);
@@ -92,20 +94,23 @@ export default function BuddyOffer() {
       );
       return;
     }
-    if (sendLockRef.current) return;
+    if (sendLockRef.current || check.locked) return;
     sendLockRef.current = true;
-    setSending(true);
+    setSending(true); check.clear();
     try {
-      const res = await rentABuddy.createBuddyOffer(requestId, {
+      const offer = {
         priceUsd: parseFloat(price),
         proposedDate: date.trim(),
         proposedTime: time.trim() || undefined,
         meetupLocation: location.trim() || undefined,
         includedServices: included,
         message: message.trim() || undefined,
-      });
+      }, at = Date.now();
+      const res = await rentABuddy.createBuddyOffer(requestId, offer);
       if (res.ok) {
         setSent(true);
+      } else if (noReply(res)) {
+        await check.look(() => rentABuddy.findSentOffer(requestId, rentABuddy.buddyOfferBody(offer), at)); // a second one would be a second offer
       } else {
         Alert.alert('Could not send offer', bookingErrorCopy(res.error, 'Please try again.'));
       }
@@ -275,10 +280,11 @@ export default function BuddyOffer() {
       </KeyboardSafeView>
 
       <View style={[s.footer, { paddingBottom: insets.bottom + space.md }]}>
+        <SentCheckNotice check={check} what="offer" onOpen={(_, sure) => router[sure ? 'replace' : 'push']('/(rent-a-buddy)/buddy-dashboard/my-offers' as any)} />
         <TravelButton
           label={sending ? 'Sending…' : 'Send offer'}
-          onPress={handleSend}
-          variant={canSend() ? 'primary' : 'ghost'}
+          onPress={check.locked ? undefined : handleSend}
+          variant={canSend() && !check.locked ? 'primary' : 'ghost'}
           full
           icon={sending
             ? <ActivityIndicator size="small" color={color.onInk} />

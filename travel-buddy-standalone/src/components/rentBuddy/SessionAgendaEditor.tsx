@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button, Text, TextInput, View } from 'react-native';
 import { sessionAgenda, type AgendaStop, type SessionAgenda } from '../../services/rentABuddy.ts';
 
+import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
+import { noReply } from '../../services/rentABuddyBookingErrors.ts';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 
 export function SessionAgendaEditor({ id }: { id: string }) {
@@ -28,13 +30,24 @@ function AgendaForBooking({ id }: { id: string }) {
     const seq = ++sequence.current;
     setBusy(true);
     try {
-      const reply = await sessionAgenda(id, command);
+      let reply = await sessionAgenda(id, command);
       if (seq !== sequence.current) return;
+      if (command.action === 'read' && view && isTemporaryFailure(reply)) {
+        setNotice('The agenda could not be refreshed. What you see may be out of date.');
+        return;
+      }
+      const lost = command.action !== 'read' && noReply(reply);
+      if (lost) { // read what the server holds; the change is never sent again by itself
+        setNotice('Portava did not answer. Reading the agenda again…');
+        reply = await sessionAgenda(id, { action: 'read' });
+        if (seq !== sequence.current) return;
+      }
       if (!reply.ok) throw new Error('unconfirmed agenda');
       setView(reply.data);
-      if (command.action !== 'read' || reply.data.proposals.some(proposal =>
+      if ((command.action !== 'read' && !lost) || reply.data.proposals.some(proposal =>
         JSON.stringify(proposal.stops) === JSON.stringify(draft))) setDraft(undefined);
-      setNotice(command.action === 'read' && draft ? 'Review the current agenda before sending any further edits.' : '');
+      if (lost) setNotice('Portava did not answer, so your change may or may not have been made. This is the current agenda.');
+      else setNotice(command.action === 'read' && draft ? 'Review the current agenda before sending any further edits.' : '');
     } catch {
       if (seq !== sequence.current) return;
       setView(undefined);

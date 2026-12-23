@@ -5,7 +5,7 @@
  * cannot do: they are in rentABuddy.approachAnswers.test.ts.
  */
 import { freshToken } from '../apiToken.ts';
-import { getCrewLocation, stopCrewLocation, CREW_LOCATION_ANSWER_MS } from '../layoverCrewLocation.ts';
+import { getCrewLocation, shareCrewLocation, stopCrewLocation, CREW_LOCATION_ANSWER_MS } from '../layoverCrewLocation.ts';
 import { approachAction, getLateRescue } from '../rentABuddy.ts';
 import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
@@ -17,7 +17,7 @@ jest.mock('../apiToken.ts', () => ({ ...jest.requireActual('../apiToken.ts'), fr
 const token = freshToken as jest.Mock;
 const fetchMock = jest.fn();
 const realFetch = global.fetch;
-const refused = { ok: false, status: 401, json: async () => ({ error: 'unauthenticated' }) };
+const refused = { ok: false, status: 401, json: async () => ({ error: 'unauthenticated', message: 'Missing or malformed Authorization header' }) };
 beforeAll(() => { global.fetch = fetchMock; });
 afterAll(() => { global.fetch = realFetch; });
 beforeEach(() => {
@@ -39,6 +39,13 @@ it('no token for a moment: no answer, also while Discovery counts the viewer as 
   expect(await kept()).toEqual([true, true]);
   setDiscoveryViewerFromSession(null);
   expect(await kept()).toEqual([true, true]);
+});
+
+it('what the layover card says about a share or a Stop without a token is the app\'s own sentence, not the server\'s', async () => {
+  const notSaved = { ok: false, reason: 'unavailable', message: 'Could not check your sign-in, so nothing was changed. Please try again.' };
+  expect(await stopCrewLocation('l')).toEqual(notSaved);
+  expect(await shareCrewLocation('l', { label: 'Gate', precision: 'area', expiresAt: '2026-12-23T12:00:00Z' })).toEqual(notSaved);
+  expect(await getLateRescue('b')).toMatchObject({ error: 'unauthenticated' }); // the booking panels get a code and have their own words
 });
 
 it('a 401 to a token that was sent is a refusal', async () => {

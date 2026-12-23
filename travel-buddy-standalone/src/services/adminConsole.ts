@@ -48,7 +48,7 @@ export type GemVerifyResult = 'approved' | 'rejected';
 
 export async function listPendingGems(): Promise<AdminApiResult<PendingGem[]>> {
   const r = await adminGet<{ queue?: PendingGem[] }>('/api/admin/hidden-gems/pending');
-  if (!r.ok) return r;
+  if (!r.ok) return { ok: false, error: r.error, ...(r.denied && { denied: r.denied }) };
   if (!Array.isArray(r.data?.queue)) return { ok: false, error: 'The pending-gem queue came back in a shape this build does not understand.' };
   return { ok: true, data: r.data.queue };
 }

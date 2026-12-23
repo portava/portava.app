@@ -290,7 +290,7 @@ async function authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; transportFailed?:boolean; httpStatus?:number; /** The server's `gate` field: which gate refused (see rentABuddyGates.ts). */ gate?: string; /** Safety exit only: is the person's own report stored? */ reportStored?: boolean };
+type ApiResult<T> = { ok: true; data: T; /** The server's clock when it answered (its Date header), where it can be read. */ serverMs?: number } | { ok: false; error: string; transportFailed?:boolean; httpStatus?:number; /** The server's `gate` field: which gate refused (see rentABuddyGates.ts). */ gate?: string; /** Safety exit only: is the person's own report stored? */ reportStored?: boolean };
 
 /** For the panels that ask every few seconds: a request may stay open without an answer, and Stop must not wait for it. */
 const ANSWER_LIMIT_MS = 10_000, NO_ANSWER = {ok:false as const,error:'network_error',transportFailed:true};
@@ -326,7 +326,7 @@ async function sendOnce<T>(path: string, opts: RequestInit): Promise<ApiResult<T
       }
       return { ok: false, ...(lackedToken(res.status, headers, account) ? {transportFailed:true} : {httpStatus:res.status}), error: bookingFailureCode(body, res.status), ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}), ...(typeof (body as any)?.reportStored === 'boolean' ? { reportStored: (body as any).reportStored as boolean } : {}) };
     }
-    try { return { ok: true, data: await res.json() as T }; }
+    try { const data = await res.json() as T, serverMs = Date.parse(res.headers?.get?.('date') ?? ''); return { ok: true, data, ...(Number.isNaN(serverMs) ? {} : { serverMs }) }; }
     catch { return { ok: false, error: 'network_error', transportFailed:true }; } // accepted, but the reply was cut short
   } catch (err: any) {
     return { ok: false, error: err?.message ?? 'network_error' };
@@ -930,7 +930,7 @@ export function verifyRescueMeetup(id:string,generation:number,revision:number,s
 }
 export interface ApproachGrant {
   state:'off'|'closed'|'offered'|'current'|'stale'|'awaiting_position'|'new_device'|'stopped';
-  grant?:string; expiresAt?:string; validUntil?:string; measuredAt?:string; latitude?:number|null; longitude?:number|null; accuracy?:number|null; eta?:string|null;
+  grant?:string; expiresAt?:string; /** Until expiresAt, from a newer server. */ secondsRemaining?:number; validUntil?:string; measuredAt?:string; latitude?:number|null; longitude?:number|null; accuracy?:number|null; eta?:string|null;
 }
 export function approachAction(id:string,action:'offer'|'accept'|'publish'|'read'|'stop',data:Record<string,unknown>={}){
   const path=`/api/rent-a-buddy/bookings/${id}/approach`;
@@ -1071,20 +1071,20 @@ export async function createBuddyOffer(
   requestId: string,
   payload: BuddyOfferPayload,
 ): Promise<ApiResult<{ offer: BuddyOffer }>> {
-  const proposedStart = payload.proposedDate
-    ? `${payload.proposedDate}T${payload.proposedTime ?? '00:00'}:00`
-    : undefined;
-  return apiFetch(`/api/rent-a-buddy/requests/${requestId}/offers`, {
-    method: 'POST',
-    body: JSON.stringify({
-      proposedPriceUsd: payload.priceUsd,
-      proposedStart,
-      meetupLocation: payload.meetupLocation,
-      includedServices: payload.includedServices,
-      message: payload.message,
-      addonsOffered: payload.addonIds,
-    }),
-  });
+  return submitOffer(requestId, buddyOfferBody(payload));
+}
+/** The same offer as the server takes it, also to look for it when the reply was lost. */
+export function buddyOfferBody(payload: BuddyOfferPayload): Parameters<typeof submitOffer>[1] {
+  return {
+    proposedPriceUsd: payload.priceUsd,
+    proposedStart: payload.proposedDate
+      ? `${payload.proposedDate}T${payload.proposedTime ?? '00:00'}:00`
+      : undefined,
+    meetupLocation: payload.meetupLocation,
+    includedServices: payload.includedServices,
+    message: payload.message,
+    addonsOffered: payload.addonIds,
+  };
 }
 
 // ── Safety routes ─────────────────────────────────────────────────────────────
@@ -2165,7 +2165,7 @@ export interface BookingChangeRequest {
 export async function getBookingChangeRequests(
   bookingId: string,
 ): Promise<ApiResult<{ bookingStatus: string; changeRequests: BookingChangeRequest[] }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/change-requests`);
+  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/change-requests`, { cache: 'no-store' });
 }
 
 /** Accept or decline the other party's suggestion. Accepting applies it to the booking server-side. */
@@ -2367,9 +2367,100 @@ export function submitRefundRequest(bookingId: string, body: { reason: RefundRea
   return apiFetch<RefundRequestView>(refundRequestPath(bookingId), { method: 'POST', body: JSON.stringify(body), limitMs: PROVIDER_ANSWER_MS });
 }
 
+/**
+ * What was sent and got no reply, looked for on the server: its id, null where the server has none, undefined where that
+ * could not be read. `like` is one that may be it or an earlier one: nobody may call that sent.
+ */
+export type SentFound = string | null | undefined | { like: string };
+/** The difference between the clocks of the API and the database, and the part of a second that a Date header leaves out. */
+const CLOCK_SLACK_MS = 2_000;
+/** Whether a row was made after `sentAt` on this phone, or undefined. By the server's clock: that of a phone can be wrong. */
+const madeSince = (sentAt: number, r: { serverMs?: number }, createdAt?: string | null) => { const made = Date.parse(createdAt ?? '');
+  return r.serverMs === undefined || Number.isNaN(made) ? undefined : made >= r.serverMs - (Date.now() - sentAt) - CLOCK_SLACK_MS; };
+/** Only a row that is new and equal was sent, whatever became of it since. An equal one that is over counts for nothing only if it is surely older. */
+function sentAmong<T extends { id: string; createdAt?: string | null }>(rows: T[], r: { serverMs?: number }, sentAt: number, open: (row: T) => boolean, equal: (row: T) => boolean): SentFound {
+  const since = (row: T) => madeSince(sentAt, r, row.createdAt), sure = rows.find((row) => equal(row) && since(row));
+  if (sure) return sure.id;
+  const like = rows.find((row) => since(row) || (equal(row) && (open(row) || since(row) === undefined)));
+  return like ? { like: like.id } : null;
+}
+/** Nothing sent is stored as null. */
+const alike = (sent: unknown, stored: unknown) => String(sent ?? '') === String(stored ?? '');
+const nearly = (sent?: number | null, stored?: number | null) => (sent == null || stored == null ? sent == stored : Math.abs(sent - Number(stored)) < 0.001);
+/** The server reads a time without an offset as UTC. */
+const instant = (v?: string | null) => (v ? Date.parse(/([zZ]|[+-]\d\d:?\d\d)$/.test(v) ? v : `${v}Z`) : null);
+
+/** A booking request whose reply was lost, for the requests that the server would file twice. What is not given is not compared. */
+export async function findSentBooking(sent: {
+  buddyId: string; bookingDate: string; startTime?: string | null; durationH?: number; groupSize?: number; category?: string; packageId?: string | null; tripId?: string | null; notes?: string | null;
+}, sentAt: number): Promise<SentFound> {
+  const r = await apiFetch<{ bookings: BuddyBooking[] }>('/api/rent-a-buddy/bookings', { cache: 'no-store' });
+  if (!r.ok || !Array.isArray(r.data?.bookings)) return undefined;
+  const open = (b: BuddyBooking) => !['declined', 'expired', 'cancelled', 'cancelled_by_buddy', 'cancelled_by_traveler'].includes(b.status);
+  const same = r.data.bookings.filter((b) => b.buddyId === sent.buddyId && String(b.bookingDate).slice(0, 10) === sent.bookingDate);
+  return sentAmong(same, r, sentAt, open, (b) => String(b.startTime ?? '').slice(0, 5) === (sent.startTime ?? '').slice(0, 5)
+    && (['durationH', 'groupSize', 'category', 'packageId', 'tripId', 'notes'] as const).every((k) => sent[k] === undefined || alike(sent[k], b[k])));
+}
+
+/** The same for a request to Buddies. An older server has no such list: then it could not be read. */
+export async function findSentRequest(sent: Parameters<typeof createRequest>[0], sentAt: number): Promise<SentFound> {
+  const r = await apiFetch<{ requests: BuddyRequest[] }>('/api/rent-a-buddy/me/sent-requests', { cache: 'no-store' });
+  if (!r.ok || !Array.isArray(r.data?.requests)) return undefined;
+  return sentAmong(r.data.requests.filter((q) => q.city === sent.city && q.category === sent.category), r, sentAt, (q) => q.status === 'open' && !(Date.parse(q.expiresAt ?? '') <= (r.serverMs ?? Date.now())), (q) => alike(sent.durationMinutes ?? 120, q.durationMinutes)
+    && alike(sent.groupSize ?? 1, q.groupSize) && nearly(sent.lat, q.lat) && nearly(sent.lng, q.lng)
+    && alike(sent.budgetMinUsd || null, q.budgetMinUsd || null) && alike(sent.budgetMaxUsd || null, q.budgetMaxUsd || null) // the server gives 0 back as null
+    && alike(sent.languageNeeded, q.languageNeeded) && alike(sent.notes, q.notes) && alike(sent.desiredDate, q.desiredDate) && alike(sent.energyType, q.energyType));
+}
+
+/** The same for a Buddy's offer: the server takes several on one request. */
+export async function findSentOffer(requestId: string, sent: Parameters<typeof submitOffer>[1], sentAt: number): Promise<SentFound> {
+  const r = await apiFetch<{ offers: BuddyOffer[] }>('/api/rent-a-buddy/me/offers', { cache: 'no-store' });
+  if (!r.ok || !Array.isArray(r.data?.offers)) return undefined;
+  return sentAmong(r.data.offers.filter((o) => o.requestId === requestId), r, sentAt, (o) => o.status === 'pending', (o) => nearly(sent.proposedPriceUsd, o.proposedPriceUsd)
+    && nearly(sent.depositAmountUsd ?? 0, o.depositAmountUsd ?? 0) && nearly(sent.cashBalanceDue ?? 0, o.cashBalanceUsd ?? 0)
+    && Object.is(instant(sent.proposedStart), instant(o.proposedStart)) && Object.is(instant(sent.proposedEnd), instant(o.proposedEnd))
+    && alike(sent.meetupLocation, o.meetupLocation) && alike(sent.message, o.message) && alike(sent.paymentMode ?? 'full_in_app', o.paymentMode ?? 'full_in_app')
+    && JSON.stringify(sent.includedServices ?? []) === JSON.stringify(o.includedServices ?? []));
+}
+
+/** The same for suggested changes, in the suggestions that were read. The server files one row for every changed field. */
+export function sentSuggestion(r: { data: { changeRequests: BookingChangeRequest[] }; serverMs?: number }, sent: Parameters<typeof suggestChanges>[1], sentAt: number): SentFound {
+  const mine = r.data.changeRequests.filter((c) => c.requestedByMe), since = (c: BookingChangeRequest) => madeSince(sentAt, r, c.createdAt);
+  const wanted: Array<[string, unknown]> = [];
+  if (sent.proposedDate) wanted.push(['date', sent.proposedDate]);
+  if (sent.proposedTime) wanted.push(['start_time', sent.proposedTime.slice(0, 5)]);
+  if (sent.proposedDurationH !== undefined) wanted.push(['duration_h', sent.proposedDurationH]);
+  const equal = wanted.map(([field, value]) => mine.filter((c) => c.changeField === field && alike(sent.message, c.reason)
+    && alike(value, field === 'start_time' ? String(c.proposedValue?.[field] ?? '').slice(0, 5) : c.proposedValue?.[field])));
+  if (wanted.length > 0 && equal.every((rows) => rows.some(since))) return equal[0]!.find(since)!.id;
+  const maybe = equal.map((rows) => rows.find((c) => c.status === 'pending' || since(c) !== false)); // an answered one that is surely older is not it
+  const like = wanted.length > 0 && maybe.every(Boolean) ? maybe[0] : mine.find(since);
+  return like ? { like: like.id } : null;
+}
+
 /** A booking as the server saw it when the alert was stored. `kind`: its place in the rule of rentABuddySafetyBooking.ts, or null. */
 export interface AlertBooking { bookingId: string; kind: SafetyBookingKind | null; status: string; date: string; startTime: string | null; endedAt: string | null; person: string | null }
 /** The booking an alert names (`bookingId` null: none), whether that is certain, and the others that are plausible. `unread`: the server could not read the bookings and looks again. */
 export type AlertAbout = (AlertBooking | { bookingId: null }) & { certain: boolean; unread?: boolean; others: AlertBooking[] };
 /** An alert the safety team has. An older server says nothing about the booking. */
 export interface SafetyAlertStored { ok: boolean; about?: AlertAbout }
+
+/**
+ * The bookings of the person as a Buddy, in these statuses, all of them. Not listMyBookings: those are the bookings the
+ * person made as a traveller. A page that could not be read fails the list, because a part of it would look like all of it.
+ */
+export async function listMyBuddyBookings(statuses: readonly BookingStatus[]): Promise<ApiResult<{ bookings: BuddyBooking[] }>> {
+  const lists = await Promise.all(statuses.map(async (status): Promise<ApiResult<BuddyBooking[]>> => {
+    const all = new Map<string, BuddyBooking>();
+    for (let page = 1; ; page += 1) {
+      const r = await apiFetch<{ requests: Array<Record<string, any>> }>(`/api/me/buddy-requests?status=${encodeURIComponent(status)}&limit=50&page=${page}`);
+      if (!r.ok) return r;
+      if (!Array.isArray(r.data?.requests)) return { ok: false, error: 'no_list' };
+      for (const row of r.data.requests) all.set(row.id, mapBuddyBookingRow(row));
+      if (r.data.requests.length < 50) return { ok: true, data: [...all.values()] };
+    }
+  }));
+  const failed = lists.find((r) => !r.ok);
+  if (failed && !failed.ok) return failed;
+  return { ok: true, data: { bookings: lists.flatMap((r) => (r.ok ? r.data : [])) } };
+}

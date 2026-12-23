@@ -49,11 +49,12 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
     try { setOpen(await readOpenRefund(bookingId)); setUnread(false); } catch { setUnread(true); }
     const r = await listBookingPayments(bookingId);
     if (r.ok) { setPayments(r.data.payments); setOwn(r.data.ownBooking); }
-    else setFailed(r.error === 'forbidden' ? 'You may not see the payments of this booking.' : r.error);
+    else if (r.error === 'forbidden') setPayments(null);
+    if (!r.ok) setFailed(r.error === 'forbidden' ? 'You may not see the payments of this booking.' : r.error);
   }, [bookingId]);
   useEffect(() => { void load(); }, [load]);
 
-  const payment = open || unread || own ? null : payments?.find((p) => p.paymentId === chosen) ?? null;
+  const payment = open || unread || own || failed ? null : payments?.find((p) => p.paymentId === chosen) ?? null;
   const minor = payment ? toMinor(amount, payment.currency) : null;
   const ready = payment !== null && minor !== null && minor <= payment.remainingMinor && !sending;
   const failures = payments?.flatMap((p) => p.failedRefunds.map((f) => ({ ...f, currency: p.currency }))) ?? [];
@@ -97,10 +98,10 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
     <View style={s.root}>
       <Text style={s.label}>PAYMENTS</Text>
       {failed ? (
-        <Pressable onPress={() => { void load(); }} accessibilityRole="button"><Text style={s.error}>{failed} Tap to try again.</Text></Pressable>
+        <Pressable onPress={() => { void load(); }} accessibilityRole="button"><Text style={s.error}>{failed}{payments?.length ? ' Below is what was read before, and nothing can be refunded from it.' : ''} Tap to try again.</Text></Pressable>
       ) : !payments ? <ActivityIndicator color={color.signal} /> : payments.length === 0 ? <Text style={s.small}>No payment was taken.</Text> : null}
-      {!failed && payments?.map((p) => {
-        const on = p.paymentId === chosen, can = p.remainingMinor > 0 && !p.refundUnderWay && !open && !unread && !own;
+      {payments?.map((p) => {
+        const on = p.paymentId === chosen, can = p.remainingMinor > 0 && !p.refundUnderWay && !open && !unread && !own && !failed;
         return (
           <Pressable key={p.paymentId} testID={`payment-${p.paymentId}`} disabled={!can || sending} accessibilityRole="radio" accessibilityState={{ selected: on, disabled: !can || sending }}
             onPress={() => { setChosen(p.paymentId); setAmount(''); setSaid(null); }} style={[s.payment, on && s.on, !can && s.off]}>
@@ -113,7 +114,7 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
           </Pressable>
         );
       })}
-      {!failed && payment && (
+      {payment && (
         <>
           <TextInput style={s.input} value={amount} onChangeText={setAmount} editable={!sending} keyboardType="decimal-pad" placeholder={`Amount in ${payment.currency}`} placeholderTextColor={color.faint} accessibilityLabel="Amount to refund" />
           {amount !== '' && (minor === null || minor > payment.remainingMinor) && <Text style={s.error}>Enter an amount up to {money(payment.remainingMinor, payment.currency)}.</Text>}
@@ -124,7 +125,7 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
       )}
       {!failed && payments && own && <Text style={s.small}>This is a booking of your own. Another administrator has to refund it.</Text>}
       {!failed && unread && <Pressable onPress={() => { void load(); }} accessibilityRole="button"><Text style={s.error}>This device cannot say whether a refund of this booking is still open, so nothing can be refunded here. Tap to try again.</Text></Pressable>}
-      {!failed && open && !unread && (
+      {open && !unread && (
         <>
           <Text style={s.error}>It is not known whether the refund of {money(open.amountMinor, open.currency)} was made. {own ? 'Another administrator has to ask again about it.' : 'Ask again about it before anything else is refunded. Asking again does not refund it twice.'}</Text>
           {!own && <Pressable testID="ask-again" disabled={sending} onPress={() => { void send(open, true); }} accessibilityRole="button" accessibilityState={{ disabled: sending }} style={[s.button, sending && s.off]}>

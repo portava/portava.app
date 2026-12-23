@@ -16,6 +16,8 @@ import {
   type AppointmentSort,
 } from '../../src/services/rentABuddy';
 
+import { isTemporaryFailure } from '../../src/lib/refreshFailure';
+import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
 
 const factorLabels = {
@@ -159,9 +161,10 @@ function AppointmentSearch() {
   async function loadAlerts(after?:string) {
     const seq=++alertSeq.current;
     const r=await listSlotAlerts(after);
-    if(seq!==alertSeq.current) return;
+    if(seq!==alertSeq.current) return false;
     if(r.ok){setWatchPage(r.data);setAlertNotice('');}
-    else {setWatchPage(undefined);setAlertNotice('Slot alerts could not be loaded.');}
+    else {if(!isTemporaryFailure(r))setWatchPage(undefined);setAlertNotice('Slot alerts could not be loaded.');}
+    return r.ok;
   }
   async function resolveAlert(id:string) {
     const seq=++alertSeq.current;
@@ -172,6 +175,7 @@ function AppointmentSearch() {
         reviewOffer(r.data.request,r.data.match,tripId);
       else setAlertNotice('A verified price in USD is needed to open checkout.');
     }
+    else if(isTemporaryFailure(r)) setAlertNotice('This slot could not be checked. Please try again.');
     else setAlertNotice('This slot is no longer verified. Check the current appointments.');
   }
   const [requests, setRequests] = useState<PublishedAppointment[]>([]);
@@ -200,7 +204,6 @@ function AppointmentSearch() {
   const loadRequests = useCallback(async () => {
     const seq = ++sequence.current;
     setCurrent(null);
-    setRequests([]);
     setLoading(true);
     setError('');
     const rows: PublishedAppointment[] = [];
@@ -210,6 +213,7 @@ function AppointmentSearch() {
       if (sequence.current !== seq) return;
       if (!r.ok) {
         setLoading(false);
+        if (!isTemporaryFailure(r)) setRequests([]); // without an answer the last list stays, under the notice
         setError('Your appointment requests could not be loaded.');
         return;
       }
@@ -221,6 +225,7 @@ function AppointmentSearch() {
     setLoading(false);
   }, [market, occurrences]);
   useEffect(() => {
+    setRequests([]); // another market or another set of starts
     void loadRequests();
     return () => {
       sequence.current++;
@@ -246,6 +251,7 @@ function AppointmentSearch() {
     );
     if (sequence.current !== seq) return;
     setLoading(false);
+    if (!r.ok && more && isTemporaryFailure(r)) { setError('More offers could not be loaded. Please try again.'); return; }
     if (!r.ok) {
       setMatches([]);
       setTotal(0);
@@ -275,7 +281,9 @@ function AppointmentSearch() {
             const seq=++alertSeq.current;
             const r=await changeSlotAlert('cancel',w.buddy_id,w.digest);
             if(seq!==alertSeq.current)return;
-            if(r.ok) await loadAlerts(); else setAlertNotice('Cancellation could not be confirmed.');
+            if(r.ok) await loadAlerts();
+            else if(noReply(r)) {if(await loadAlerts())setAlertNotice('Portava did not answer. The alerts below were read again just now.');else setAlertNotice(REPEAT_IS_SAFE);}
+            else setAlertNotice('Cancellation could not be confirmed.');
           }}/>
         </View>)}
         {watchPage.next && <Button label="More alerts" onPress={()=>void loadAlerts(watchPage.next!)} />}
@@ -323,7 +331,7 @@ function AppointmentSearch() {
             <Button label="Alert me about this Buddy at the original time" onPress={async()=>{
               const seq=++alertSeq.current;
               const r=await changeSlotAlert('watch',buddyId,current.termsDigest,current.sourceVersion);
-              if(seq===alertSeq.current) setAlertNotice(r.ok && r.data.watchId?'Slot alert saved. You will still need to review and request the offer.':'The alert could not be saved. Refresh this appointment.');
+              if(seq===alertSeq.current) setAlertNotice(r.ok && r.data.watchId?'Slot alert saved. You will still need to review and request the offer.':noReply(r)?REPEAT_IS_SAFE:'The alert could not be saved. Refresh this appointment.');
             }}/>
             <LaterBuddyTimes key={buddyId + current.termsDigest + current.sourceVersion} original={current} buddyId={buddyId} tripId={tripId} />
             <Text style={styles.label}>All eligible Buddies at the original time</Text>

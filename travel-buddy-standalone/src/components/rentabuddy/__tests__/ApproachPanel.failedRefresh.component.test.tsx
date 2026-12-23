@@ -11,9 +11,15 @@ import { ApproachPanel } from '../ApproachPanel.tsx';
 import { approachAction, type BuddyBooking } from '../../../services/rentABuddy.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
-// NOTE: only the focus event is replaced; the panel is on screen throughout.
+const mockFocus: { leave?: () => void; enter?: () => void } = {};
+// NOTE: only the focus event is replaced; the panel is on screen unless a test leaves it.
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'),
-  useFocusEffect: (start: () => void | (() => void)) => jest.requireActual('react').useEffect(start, [start]) }));
+  useFocusEffect: (start: () => undefined | (() => void)) => jest.requireActual('react').useEffect(() => {
+    let stop = start();
+    mockFocus.leave = () => { stop?.(); stop = undefined; };
+    mockFocus.enter = () => { stop = start(); };
+    return () => stop?.();
+  }, [start]) }));
 jest.mock('../../../services/rentABuddy.ts', () => ({ ...jest.requireActual('../../../services/rentABuddy.ts'), approachAction: jest.fn() }));
 jest.mock('expo-location', () => ({ ...jest.requireActual('expo-location'),
   requestForegroundPermissionsAsync: jest.fn(async () => ({ status: 'granted' })), watchPositionAsync: jest.fn() }));
@@ -60,6 +66,18 @@ it('reads and sends that get no answer leave the approach and the sharing runnin
   await ticks(30_000); // the grant itself has ended
   expect(remove).toHaveBeenCalled();
   expect(screen.queryByText('Stop approach sharing')).toBeNull();
+});
+
+it('a read without an answer does not end them on a phone that is an hour ahead either', async () => {
+  jest.setSystemTime(NOW + 3_600_000);
+  act_.mockResolvedValue({ ok: true, data: { ...grant().data, secondsRemaining: 60 } });
+  await sharing();
+  act_.mockResolvedValue(unanswered);
+  await ticks(57_000);
+  expect(remove).not.toHaveBeenCalled();
+  expect(screen.getByText('Stop approach sharing')).toBeTruthy();
+  await ticks(6_000); // the grant itself has ended
+  expect(remove).toHaveBeenCalled();
 });
 
 it('a refusal ends both at once', async () => {
@@ -206,6 +224,170 @@ describe('a Stop or another action that gets no answer', () => {
     await ticks(0);
     expect(sent('stop')).toEqual(['g1', 'g1']);
     expect(screen.queryByText('Retry stopping the grant')).toBeNull();
+  });
+
+  it('another grant in its place shows that the stopped one is gone', async () => {
+    const now = server({ stop: [lost] });
+    await open();
+    await fireEvent.press(screen.getByText('Stop approach sharing'));
+    await ticks(0);
+    expect(screen.getByText('Retry stopping the grant')).toBeTruthy(); // CONTROL
+    now.grant = 'g2'; // offered from the other phone
+    await ticks(3_000);
+    expect(screen.queryByText('Retry stopping the grant')).toBeNull();
+    expect(sent('stop')).toEqual(['g1']);
+  });
+
+  const mayBeOn = 'Portava did not answer. Sharing may still be on. Try again.';
+  const unavailable = 'Approach sharing is unavailable. Use the agreed meeting point.';
+
+  it.each([['fail', true], ['still show the grant', false]] as const)('the warning stays with Retry while the reads %s', async (_how, offline) => {
+    server({ stop: offline ? [] : [lost] }, false);
+    const online = act_.getMockImplementation()!;
+    await open();
+    if (offline) act_.mockImplementation(async () => lost);
+    await fireEvent.press(screen.getByText('Stop approach sharing'));
+    await ticks(0);
+    for (const _ of [3_000, 6_000]) {
+      await ticks(3_000);
+      expect(screen.getByText(mayBeOn)).toBeTruthy();
+      expect(screen.getByText('Retry stopping the grant')).toBeTruthy();
+      expect(screen.queryByText(unavailable)).toBeNull();
+    }
+    act_.mockImplementation(online);
+    await fireEvent.press(screen.getByText('Retry stopping the grant')); // this one is confirmed
+    await ticks(0);
+    for (const gone of [mayBeOn, 'Retry stopping the grant', unavailable]) expect(screen.queryByText(gone)).toBeNull();
+  });
+
+  it.each(['off', 'closed'])('a Stop that arrived but gets no answer warns of nothing once a read says %s', async (state) => {
+    act_.mockImplementation((_id, action) => (action === 'stop' ? new Promise((yes) => { setTimeout(() => yes(lost), 10_000); })
+      : Promise.resolve(act_.mock.calls.some(([, asked]) => asked === 'stop') ? { ok: true, data: { state } } : grant())));
+    await open();
+    await fireEvent.press(screen.getByText('Stop approach sharing'));
+    await ticks(3_000);
+    expect(screen.queryByText('Retry stopping the grant')).toBeNull();
+    await ticks(7_000); // the Stop itself is given up now, between two reads
+    expect(screen.queryByText(/Sharing may still be on/)).toBeNull();
+    expect(screen.queryByText(/did not answer/)).toBeNull();
+  });
+
+  it('nothing is claimed about a Stop that is still on its way, also after leaving the screen and coming back', async () => {
+    let release!: (answer: unknown) => void;
+    act_.mockImplementation((_id, action) => (action === 'stop' ? new Promise((yes) => { release = yes; }) : Promise.resolve(lost)));
+    act_.mockResolvedValueOnce(grant());
+    await open();
+    await fireEvent.press(screen.getByText('Stop approach sharing'));
+    await ticks(3_000);
+    expect(screen.queryByText(unavailable)).toBeNull();
+    await act(async () => { mockFocus.leave!(); });
+    await act(async () => { mockFocus.enter!(); });
+    await ticks(3_000);
+    expect(screen.queryByText(mayBeOn)).toBeNull();
+    await act(async () => { mockFocus.leave!(); });
+    await act(async () => { release(lost); }); // its end is not lost while the screen is away
+    await act(async () => { mockFocus.enter!(); });
+    await ticks(0);
+    expect(screen.getByText(mayBeOn)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Retry stopping the grant'));
+    expect(sent('stop')).toEqual(['g', 'g']);
+  });
+
+  describe('offline, the warning ends with the grant itself', () => {
+    const HOUR = 3_600_000, warned = () => screen.queryByText(mayBeOn) !== null && screen.queryByText('Retry stopping the grant') !== null;
+    /** The grant is answered once, and nothing after that. */
+    async function stopOffline(data: object = grant().data) {
+      act_.mockReset().mockResolvedValue(lost).mockResolvedValueOnce({ ok: true, data });
+      await open();
+      await fireEvent.press(screen.getByText('Stop approach sharing'));
+      await ticks(0);
+    }
+
+    it('and not before; also when Retry was pressed', async () => {
+      await stopOffline();
+      await ticks(30_000);
+      await fireEvent.press(screen.getByText('Retry stopping the grant'));
+      await ticks(27_000);
+      expect(warned()).toBe(true);
+      await ticks(6_000);
+      expect(screen.queryByText(/may still be on/)).toBeNull();
+      expect(screen.queryByText('Retry stopping the grant')).toBeNull();
+      expect(screen.getByText(unavailable)).toBeTruthy();
+    });
+
+    it.each([['an hour ahead', HOUR], ['an hour behind', -HOUR]])('although the phone\'s clock is %s', async (_how, wrong) => {
+      jest.setSystemTime(NOW + wrong);
+      await stopOffline();
+      await ticks(57_000);
+      expect(warned()).toBe(true);
+      await ticks(6_000);
+      expect(warned()).toBe(false);
+    });
+
+    it('although the phone\'s clock is set forward meanwhile', async () => {
+      await stopOffline();
+      jest.setSystemTime(NOW + HOUR);
+      await ticks(57_000);
+      expect(warned()).toBe(true);
+      await ticks(6_000);
+      expect(warned()).toBe(false);
+    });
+
+    it('a later answer about the same grant does not move the end', async () => {
+      act_.mockReset().mockResolvedValue(lost).mockResolvedValueOnce(grant());
+      await open();
+      await ticks(27_000);
+      act_.mockResolvedValueOnce({ ok: true, data: { ...grant().data, state: 'stale' } }); // the position is still the old one
+      await ticks(3_000);
+      await fireEvent.press(screen.getByText('Stop approach sharing'));
+      await ticks(27_000);
+      expect(warned()).toBe(true);
+      await ticks(6_000);
+      expect(warned()).toBe(false);
+    });
+
+    it.each([['offered', { expiresAt: new Date(NOW + 300_000).toISOString() }], ['new_device', {}]])(
+      'without a position (%s) it lasts at least as long as the longest grant, on a phone that is an hour ahead', async (state, end) => {
+        jest.setSystemTime(NOW + HOUR);
+        await stopOffline({ state, grant: 'g', ...end });
+        await ticks(300_000);
+        expect(warned()).toBe(true);
+        await ticks(66_000);
+        expect(warned()).toBe(false);
+      });
+
+    it.each([['an hour ahead', HOUR], ['an hour behind', -HOUR]])('without a position too when the server says how long, on a phone that is %s', async (_how, wrong) => {
+      jest.setSystemTime(NOW + wrong);
+      await stopOffline({ state: 'offered', grant: 'g', expiresAt: new Date(NOW + 60_000).toISOString(), secondsRemaining: 60 });
+      await ticks(57_000);
+      expect(warned()).toBe(true);
+      await ticks(6_000);
+      expect(warned()).toBe(false);
+    });
+
+    it('a position tells more about the end than a guess before it', async () => {
+      const end = new Date(NOW + 20 * 60_000).toISOString();
+      jest.setSystemTime(NOW + HOUR);
+      act_.mockReset().mockResolvedValue(lost).mockResolvedValueOnce({ ok: true, data: { state: 'awaiting_position', grant: 'g', expiresAt: end } });
+      await open();
+      act_.mockResolvedValueOnce({ ok: true, data: { ...grant().data, expiresAt: end } });
+      await ticks(3_000);
+      await fireEvent.press(screen.getByText('Stop approach sharing'));
+      await ticks(19 * 60_000);
+      expect(warned()).toBe(true);
+      await ticks(66_000);
+      expect(warned()).toBe(false);
+    });
+  });
+
+  it('a Stop that was turned away does not say that nobody answered', async () => {
+    server({ stop: [{ ok: false, error: 'plan_changed', httpStatus: 409 }] }, false);
+    await open();
+    await fireEvent.press(screen.getByText('Stop approach sharing'));
+    await ticks(6_000);
+    expect(screen.getByText('Portava did not accept the Stop. Sharing may still be on. Refresh the booking or try again.')).toBeTruthy();
+    expect(screen.getByText('Retry stopping the grant')).toBeTruthy();
+    expect(screen.queryByText(mayBeOn)).toBeNull();
   });
 
   it('an offer without an answer does not claim that anything changed; a refusal still does', async () => {

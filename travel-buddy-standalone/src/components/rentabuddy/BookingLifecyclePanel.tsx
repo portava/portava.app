@@ -32,13 +32,14 @@ import {
   type BookingChangeRequest,
   type CheckInStatus,
 } from '../../services/rentABuddy.ts';
+import { changeNotice, noReply } from '../../services/rentABuddyBookingErrors.ts';
 import { describeGateRefusal, type GateRefusal } from '../../services/rentABuddyGates.ts';
 import { lifecycleActions, describeChangeRequest, type BookingParty } from '../../services/rentABuddyLifecycle.ts';
 import { RabGateRefusalState } from './RabGateRefusalState.tsx';
 import { GlobalCalendarPicker } from '../selectors/GlobalCalendarPicker.tsx';
 import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx';
 
-type Failure = { ok: false; error: string; gate?: string };
+type Failure = { ok: false; error: string; gate?: string; transportFailed?: boolean; httpStatus?: number };
 
 function SuggestTimeModal({ visible, onClose, onSend }: {
   visible: boolean;
@@ -106,7 +107,7 @@ export function BookingLifecyclePanel({
 }: {
   booking: BuddyBooking;
   party: BookingParty | null;
-  /** Reload the booking — called only after the server accepted a transition. */
+  /** Reload the booking: after the server accepted a transition, or when no answer came and it may have. */
   onChanged: () => void;
   /** Open the screen's dispute sheet (traveller, awaiting confirmation). */
   onOpenDispute?: () => void;
@@ -120,6 +121,7 @@ export function BookingLifecyclePanel({
   const [changes, setChanges] = useState<BookingChangeRequest[] | null>(null);
   const [changesLoading, setChangesLoading] = useState(false);
   const [changesError, setChangesError] = useState<string | null>(null);
+  const [unsure, setUnsure] = useState(false); // a suggestion got no answer: a second one would be a second suggestion
   const showChanges = actions.suggestChange || actions.respondToChange;
 
   const loadChanges = useCallback(async () => {
@@ -128,7 +130,7 @@ export function BookingLifecyclePanel({
     setChangesError(null);
     const res = await getBookingChangeRequests(booking.id);
     setChangesLoading(false);
-    if (res.ok) { setChanges(res.data.changeRequests); return; }
+    if (res.ok) { setChanges(res.data.changeRequests); setUnsure(false); return; }
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); setChanges(null); return; }
     setChangesError(bookingErrorCopy(res.error, "Couldn't load suggestions for this booking."));
@@ -157,7 +159,8 @@ export function BookingLifecyclePanel({
       }
       const g = describeGateRefusal(res.error, res.gate);
       if (g) { setGate(g); return; }
-      Alert.alert("That didn't go through", bookingErrorCopy(res.error, fallback));
+      Alert.alert(...changeNotice(res, "That didn't go through", fallback));
+      if (noReply(res)) { if (key === 'suggest') setUnsure(true); onChanged(); void loadChanges(); } // read what the server holds; never sent again by itself
     } finally {
       lock.current = false;
       setBusy(null);
@@ -291,7 +294,7 @@ export function BookingLifecyclePanel({
           <View style={p.changesHead}>
             <Text style={p.subheading}>Suggested changes</Text>
             {actions.suggestChange ? (
-              <Pressable onPress={() => setSuggestOpen(true)} testID="lifecycle-suggest" hitSlop={8}>
+              <Pressable onPress={() => setSuggestOpen(true)} disabled={unsure} accessibilityState={{ disabled: unsure }} testID="lifecycle-suggest" hitSlop={8}>
                 <Text style={p.link}>Suggest another time</Text>
               </Pressable>
             ) : null}

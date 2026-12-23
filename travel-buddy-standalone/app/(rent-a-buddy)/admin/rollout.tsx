@@ -14,6 +14,10 @@ import { ArrowLeft, Shield, Globe, Users, Settings, FileText, ChevronRight, Chev
 import { color, space, radius, type as t, shadow, dot} from '../../../src/theme/tokens';
 import { ReasonPromptModal } from '../../../src/components/ReasonPromptModal';
 import { supabase } from '../../../src/lib/supabase';
+import { TravelErrorState } from '../../../src/components/primitives';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { useOneAtATime } from '../../../src/hooks/useOneAtATime';
+import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -27,15 +31,31 @@ async function authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-async function apiFetch<T>(path: string, opts: RequestInit = {}): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+type Answer<T> = { ok: true; data: T } | { ok: false; error: string; /** A change that may have been made. */ uncertain?: boolean };
+/** Every request ends. A change without an answer is neither made nor refused. */
+function apiFetch<T>(path: string, opts: RequestInit = {}): Promise<Answer<T>> {
+  const late: Answer<T> = opts.method ? { ok: false, error: 'no_answer', uncertain: true } : { ok: false, error: 'network_error' };
+  return answerWithin(opts.method ? CHANGE_ANSWER_MS : READ_ANSWER_MS, (signal) => send<T>(path, { ...opts, signal }, late), late);
+}
+
+/** For the changes that only read their list again: says when one was refused or got no answer. */
+async function change(path: string, opts: RequestInit): Promise<Answer<unknown>> {
+  const r = await apiFetch<unknown>(path, opts);
+  if (!r.ok) Alert.alert(...changeNotice(r, 'Not saved', 'Please try again.'));
+  return r;
+}
+
+async function send<T>(path: string, opts: RequestInit, late: Answer<T>): Promise<Answer<T>> {
   try {
     const headers = await authHeaders();
+    if (opts.signal?.aborted) return late; // never send a late request
     const res = await fetch(`${API_BASE}${path}`, { ...opts, headers: { ...headers, ...(opts.headers as any) } });
     const body = await res.json().catch(() => ({}));
+    if (!res.ok && (res.status === 502 || res.status === 504) && !(body as any)?.message) return late;
     if (!res.ok) return { ok: false, error: (body as any)?.message ?? `HTTP ${res.status}` };
     return { ok: true, data: body as T };
   } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'network_error' };
+    return opts.method ? late : { ok: false, error: e?.message ?? 'network_error' };
   }
 }
 
@@ -83,12 +103,14 @@ const chipStyles = StyleSheet.create({
 
 function CityBoard() {
   const [cities, setCities] = useState<any[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [newCity, setNewCity] = useState('');
   const [adding, setAdding] = useState(false);
   const [overrideCity, setOverrideCity] = useState<string | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
+  const unanswered = useRef(new Map<string, string>()); // of every city whose override got no answer: the reason that was sent, for the next try there
   const [cityMetrics, setCityMetrics] = useState<Record<string, any>>({});
   const [metricsLoading, setMetricsLoading] = useState<string | null>(null);
   const [metricsExpanded, setMetricsExpanded] = useState<string | null>(null);
@@ -100,12 +122,14 @@ function CityBoard() {
     setLoading(true);
     const r = await apiFetch<{ cities: any[] }>('/api/admin/rent-buddy/rollout/cities');
     setLoading(false);
+    setFailed(!r.ok);
     if (r.ok) setCities(r.data.cities);
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
-  const advance = async (id: string, reason?: string) => {
+  const once = useOneAtATime(); // the server moves the city one status further for every request
+  const advance = (id: string, reason?: string) => once(async () => {
     const r = await apiFetch<any>(`/api/admin/rent-buddy/rollout/cities/${id}/advance-status`, {
       method: 'POST',
       body: JSON.stringify(reason ? { overrideReason: reason } : {}),
@@ -118,17 +142,20 @@ function CityBoard() {
             text: 'Override with reason',
             style: 'destructive',
             onPress: () => {
+              setOverrideReason(unanswered.current.get(id) ?? ''); unanswered.current.delete(id);
               setOverrideCity(id);
             },
           },
         ]);
       } else {
-        Alert.alert('Error', bookingErrorCopy(r.error));
+        if (noReply(r)) { if (reason) unanswered.current.set(id, reason); await load(); } // a second press would move the city one status further
+        Alert.alert(...changeNotice(r, 'Error', undefined, 'Portava did not answer, so the city may or may not have moved to its next status. Look at its status before you advance it.'));
       }
     } else {
-      load();
+      await load();
     }
-  };
+    if (reason) setOverrideCity((open) => (open === id ? null : open)); // here, so that a press that was dropped closes nothing
+  });
 
   const pause = (id: string) => {
     // Ignore the call entirely while a pause POST is already in flight.
@@ -143,7 +170,7 @@ function CityBoard() {
           if (pausingRef.current) return;
           pausingRef.current = true;
           try {
-            await apiFetch(`/api/admin/rent-buddy/rollout/cities/${id}/pause`, { method: 'POST', body: '{}' });
+            await change(`/api/admin/rent-buddy/rollout/cities/${id}/pause`, { method: 'POST', body: '{}' });
           } finally {
             pausingRef.current = false;
           }
@@ -154,7 +181,7 @@ function CityBoard() {
   };
 
   const resume = async (id: string) => {
-    await apiFetch(`/api/admin/rent-buddy/rollout/cities/${id}/resume`, { method: 'POST', body: JSON.stringify({ resumeStatus: 'public_mvp' }) });
+    await change(`/api/admin/rent-buddy/rollout/cities/${id}/resume`, { method: 'POST', body: JSON.stringify({ resumeStatus: 'public_mvp' }) });
     load();
   };
 
@@ -168,23 +195,26 @@ function CityBoard() {
       setCityMetrics(prev => ({ ...prev, [cityId]: r.data }));
       setMetricsExpanded(cityId);
     } else {
-      Alert.alert('Metrics Error', (r as any).error || 'Could not load metrics.');
+      Alert.alert('Metrics Error', bookingErrorCopy(r.error, 'Could not load metrics.'));
     }
   }, [cityMetrics, metricsExpanded]);
 
   const addCity = async () => {
     if (!newCity.trim()) return;
     setAdding(true);
-    await apiFetch('/api/admin/rent-buddy/rollout/cities', { method: 'POST', body: JSON.stringify({ city: newCity.trim() }) });
-    setNewCity('');
+    const r = await change('/api/admin/rent-buddy/rollout/cities', { method: 'POST', body: JSON.stringify({ city: newCity.trim() }) });
+    if (r.ok) setNewCity('');
     setAdding(false);
     load();
   };
 
   if (loading) return <ActivityIndicator color={color.signal} style={{ marginTop: space.xl }} />;
 
+  if (failed && !cities.length) return <TravelErrorState title="Couldn't load the cities" onRetry={() => { void load(); }} />;
+
   return (
     <View>
+      <StaleNote show={failed} onRetry={() => { void load(); }} />
       {/* Add city */}
       <View style={bStyles.addRow}>
         <TextInput
@@ -217,12 +247,7 @@ function CityBoard() {
             </Pressable>
             <Pressable
               style={[bStyles.overrideBtn, !overrideReason.trim() && { opacity: 0.4 }]}
-              onPress={async () => {
-                if (!overrideReason.trim()) return;
-                await advance(overrideCity, overrideReason);
-                setOverrideCity(null);
-                setOverrideReason('');
-              }}
+              onPress={() => { if (overrideReason.trim()) void advance(overrideCity, overrideReason); }}
               disabled={!overrideReason.trim()}
             >
               <Text style={bStyles.overrideBtnText}>Confirm Override</Text>
@@ -249,7 +274,7 @@ function CityBoard() {
               {city.notes && <Text style={bStyles.meta}>{city.notes}</Text>}
 
               <View style={bStyles.btnRow}>
-                <Pressable style={bStyles.actionBtn} onPress={() => advance(city.id)}>
+                <Pressable style={[bStyles.actionBtn, failed && { opacity: 0.4 }]} disabled={failed} accessibilityState={{ disabled: failed }} onPress={() => { void advance(city.id); }}>
                   <ChevronRight size={13} color={color.onInk} />
                   <Text style={bStyles.actionBtnText}>Advance</Text>
                 </Pressable>
@@ -365,6 +390,7 @@ const mtrStyles = StyleSheet.create({
 
 function BetaManager() {
   const [entries, setEntries] = useState<any[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState('');
   const [city, setCity] = useState('');
@@ -374,6 +400,7 @@ function BetaManager() {
     setLoading(true);
     const r = await apiFetch<{ betaAccess: any[] }>('/api/admin/rent-buddy/beta-access');
     setLoading(false);
+    setFailed(!r.ok);
     if (r.ok) setEntries(r.data.betaAccess);
   }, []);
 
@@ -382,13 +409,12 @@ function BetaManager() {
   const grant = async () => {
     if (!userId.trim() || !city.trim()) return;
     setGranting(true);
-    const r = await apiFetch('/api/admin/rent-buddy/beta-access', {
+    const r = await change('/api/admin/rent-buddy/beta-access', {
       method: 'POST',
       body: JSON.stringify({ userId: userId.trim(), city: city.trim(), accessType: 'invited' }),
     });
+    if (r.ok) { setUserId(''); setCity(''); }
     setGranting(false);
-    if (!r.ok) { Alert.alert('Not granted', bookingErrorCopy(r.error)); return; }
-    setUserId(''); setCity('');
     load();
   };
 
@@ -398,8 +424,7 @@ function BetaManager() {
       {
         text: 'Revoke', style: 'destructive',
         onPress: async () => {
-          const r = await apiFetch(`/api/admin/rent-buddy/beta-access/${id}/revoke`, { method: 'POST', body: '{}' });
-          if (!r.ok) Alert.alert('Not revoked', bookingErrorCopy(r.error));
+          await change(`/api/admin/rent-buddy/beta-access/${id}/revoke`, { method: 'POST', body: '{}' });
           load();
         },
       },
@@ -419,6 +444,7 @@ function BetaManager() {
         </Pressable>
       </View>
 
+      {failed && !entries.length ? <TravelErrorState title="Couldn't load the beta access list" onRetry={() => { void load(); }} /> : <StaleNote show={failed} onRetry={() => { void load(); }} />}
       {entries.map(e => (
         <View key={e.id} style={betaStyles.row}>
           <View style={{ flex: 1 }}>
@@ -433,7 +459,7 @@ function BetaManager() {
           )}
         </View>
       ))}
-      {entries.length === 0 && (
+      {!failed && entries.length === 0 && (
         <Text style={{ ...t.body, color: color.mute, textAlign: 'center', marginTop: space.xl }}>No beta access grants yet.</Text>
       )}
     </View>
@@ -458,6 +484,7 @@ const betaStyles = StyleSheet.create({
 
 function GlobalControlsPanel() {
   const [controls, setControls] = useState<any>(null);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // Ref-based guard: prevents a second toggle (or a stacked Alert confirm)
@@ -468,6 +495,7 @@ function GlobalControlsPanel() {
     setLoading(true);
     const r = await apiFetch<{ controls: any }>('/api/admin/rent-buddy/global-controls');
     setLoading(false);
+    setFailed(!r.ok);
     if (r.ok) setControls(r.data.controls);
   }, []);
 
@@ -489,7 +517,7 @@ function GlobalControlsPanel() {
           savingRef.current = true;
           setSaving(true);
           try {
-            await apiFetch('/api/admin/rent-buddy/global-controls', { method: 'PATCH', body: JSON.stringify({ [field]: val }) });
+            await change('/api/admin/rent-buddy/global-controls', { method: 'PATCH', body: JSON.stringify({ [field]: val }) });
           } finally {
             savingRef.current = false;
             setSaving(false);
@@ -500,6 +528,7 @@ function GlobalControlsPanel() {
     ]);
   };
 
+  if (!loading && failed && !controls) return <TravelErrorState title="Couldn't load the global controls" onRetry={() => { void load(); }} />;
   if (loading || !controls) return <ActivityIndicator color={color.signal} style={{ marginTop: space.xl }} />;
 
   const CONTROLS = [
@@ -514,6 +543,7 @@ function GlobalControlsPanel() {
 
   return (
     <View style={gcStyles.wrap}>
+      <StaleNote show={failed} onRetry={() => { void load(); }} />
       {saving && <ActivityIndicator color={color.signal} style={{ marginBottom: space.sm }} />}
       {CONTROLS.map(c => (
         <View key={c.field} style={gcStyles.row}>
@@ -545,6 +575,7 @@ const gcStyles = StyleSheet.create({
 
 function QAPanel() {
   const [checklists, setChecklists] = useState<any[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   // Cross-platform failure-reason prompt (Alert.prompt is iOS-only — a
   // silent no-op on Android/web).
@@ -554,13 +585,14 @@ function QAPanel() {
     setLoading(true);
     const r = await apiFetch<{ checklists: any[] }>('/api/admin/rent-buddy/qa/checklists');
     setLoading(false);
+    setFailed(!r.ok);
     if (r.ok) setChecklists(r.data.checklists);
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
   const markPassed = async (id: string) => {
-    await apiFetch(`/api/admin/rent-buddy/qa/checklists/${id}/mark-passed`, { method: 'POST', body: '{}' });
+    await change(`/api/admin/rent-buddy/qa/checklists/${id}/mark-passed`, { method: 'POST', body: '{}' });
     load();
   };
 
@@ -577,7 +609,7 @@ function QAPanel() {
     if (!id || !reason || failInFlight.current) return;
     failInFlight.current = true;
     try {
-      await apiFetch(`/api/admin/rent-buddy/qa/checklists/${id}/mark-failed`, { method: 'POST', body: JSON.stringify({ reason }) });
+      await change(`/api/admin/rent-buddy/qa/checklists/${id}/mark-failed`, { method: 'POST', body: JSON.stringify({ reason }) });
       load();
     } finally {
       failInFlight.current = false;
@@ -593,6 +625,7 @@ function QAPanel() {
 
   return (
     <View>
+      {failed && !checklists.length ? <TravelErrorState title="Couldn't load the QA checklists" onRetry={() => { void load(); }} /> : <StaleNote show={failed} onRetry={() => { void load(); }} />}
       {checklists.map(cl => (
         <View key={cl.id} style={qaStyles.card}>
           <View style={qaStyles.header}>
@@ -626,7 +659,7 @@ function QAPanel() {
           </View>
         </View>
       ))}
-      {checklists.length === 0 && (
+      {!failed && checklists.length === 0 && (
         <Text style={{ ...t.body, color: color.mute, textAlign: 'center', marginTop: space.xl }}>No QA checklists yet. Create city rollouts first.</Text>
       )}
 
@@ -660,12 +693,14 @@ const qaStyles = StyleSheet.create({
 
 function AuditLogPanel() {
   const [logs, setLogs] = useState<any[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     const r = await apiFetch<{ logs: any[] }>('/api/admin/rent-buddy/audit-log');
     setLoading(false);
+    setFailed(!r.ok);
     if (r.ok) setLogs(r.data.logs);
   }, []);
 
@@ -675,6 +710,7 @@ function AuditLogPanel() {
 
   return (
     <View>
+      {failed && !logs.length ? <TravelErrorState title="Couldn't load the audit log" onRetry={() => { void load(); }} /> : <StaleNote show={failed} onRetry={() => { void load(); }} />}
       {logs.map(log => (
         <View key={log.id} style={auditStyles.row}>
           <View style={auditStyles.actionDot} />
@@ -690,7 +726,7 @@ function AuditLogPanel() {
           </View>
         </View>
       ))}
-      {logs.length === 0 && (
+      {!failed && logs.length === 0 && (
         <Text style={{ ...t.body, color: color.mute, textAlign: 'center', marginTop: space.xl }}>No audit log entries yet.</Text>
       )}
     </View>
@@ -717,7 +753,7 @@ const TABS: { key: Tab; label: string; icon: any }[] = [
 ];
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 
 export default function AdminRolloutDashboard() {
   useRequireAdmin();

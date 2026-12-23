@@ -16,6 +16,9 @@ import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import {
   searchBuddies, type BuddyProfile, type BuddyCategory, type BuddySortBy, type CoordPair,
 } from '../../src/services/rentABuddy';
+import { isTemporaryFailure } from '../../src/lib/refreshFailure';
+import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
+import { bookingErrorCopy } from '../../src/services/rentABuddyBookingErrors';
 
 type SessionMode = 'any' | 'in_person' | 'remote';
 
@@ -87,6 +90,7 @@ export default function Marketplace() {
   const [error, setError]                     = useState<string | null>(null);
   const [cityNotLaunched, setCityNotLaunched] = useState(false);
   const resultCount                           = useRef<Text>(null);
+  const [stale, setStale]                     = useState(false);
 
   const budget = BUDGET_OPTS[budgetIdx];
   const rating = RATING_OPTS[ratingIdx];
@@ -121,11 +125,14 @@ export default function Marketplace() {
     } else {
       setLoadingMore(false);
     }
+    const kept = (pg > 1 || silent) && isTemporaryFailure(res); // the Buddies on screen stay
+    setStale(kept);
+    if (kept) return;
     if (!res.ok) {
       if (res.error === 'city_not_available' || res.error === 'city_not_launched') {
         setCityNotLaunched(true);
       } else {
-        setError(res.error);
+        setError(bookingErrorCopy(res.error, 'Please try again.'));
       }
       if (pg === 1) setBuddies([]);
       return;
@@ -345,6 +352,7 @@ export default function Marketplace() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={[s.list, { paddingBottom: plainInset }]}
         >
+          <StaleNote show={stale} onRetry={onRefresh} />
           <Text ref={resultCount} style={s.resultCount}>{total} Buddies in {city}</Text>
           <MenuFocusScope order={buddies.map(buddy => buddy.id)} fallback={resultCount}>
           {buddies.map(buddy => (

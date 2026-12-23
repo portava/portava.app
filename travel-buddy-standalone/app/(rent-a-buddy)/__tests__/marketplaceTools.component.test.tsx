@@ -167,3 +167,56 @@ it('an administrator may not publish an experience of their own, and reads why',
   await fireEvent.press(await screen.findByText('Approve and publish'));
   await screen.findByText(/your own Buddy profile or account\. Another administrator has to decide it\. Nothing was changed\./);
 });
+it('a tool that could not be read can be read again', async () => {
+  mockParams = { mode: 'insights' };
+  call.mockResolvedValue({ ok: false, error: 'network_error', transportFailed: true });
+  await render(<Tools />);
+  expect(await screen.findByText('Portava did not answer. Please try again.')).toBeTruthy();
+  const reads = call.mock.calls.length;
+  await fireEvent.press(screen.getByText('Try again'));
+  expect(call.mock.calls.length).toBeGreaterThan(reads);
+});
+it('a change without an answer is not called failed, is sent once, and the tool is read again', async () => {
+  mockParams = { mode: 'radar' };
+  call.mockImplementation(async (_p, b) => (b ? { ok: false, error: 'no_answer', transportFailed: true } : ok({ market: 'Fixture', services: ['culture'], prefs: null })));
+  await render(<Tools />);
+  await screen.findByText('Fixture');
+  const reads = () => call.mock.calls.filter((c) => !c[1]).length;
+  const before = reads();
+  await fireEvent(screen.getByLabelText('culture'), 'valueChange', true);
+  await fireEvent.press(screen.getByText('Save Radar settings'));
+  expect(await screen.findByText(/did not answer, and your changes are not saved yet. What you entered is still here/)).toBeTruthy();
+  expect(screen.getByLabelText('culture').props.value).toBe(true);
+  expect(call.mock.calls.filter((c) => c[1])).toHaveLength(1);
+  expect(reads()).toBe(before + 1);
+});
+it('Radar settings without an answer: typed values stay, and are called saved only when the server holds them', async () => {
+  mockParams = { mode: 'radar' };
+  const old = { enabled: true, notify: true, services: ['culture'], radius_km: 10, daily_limit: 2, opens: '09:00:00', closes: '17:00:00', zone: 'Europe/Lisbon' };
+  let prefs = old;
+  call.mockImplementation(async (_p, b) => (b ? { ok: false, error: 'no_answer', transportFailed: true } : ok({ market: 'Fixture', services: ['culture'], prefs })));
+  await render(<Tools />);
+  await screen.findByText('Fixture');
+  await fireEvent.changeText(screen.getByLabelText('Radius from your public service base (km)'), '25');
+  await fireEvent.press(screen.getByText('Save Radar settings'));
+  expect(await screen.findByText(/your changes are not saved yet/)).toBeTruthy();
+  expect(screen.getByDisplayValue('25')).toBeTruthy();
+  prefs = { ...old, radius_km: 25 };
+  await fireEvent.press(screen.getByText('Save Radar settings'));
+  expect(await screen.findByText('Radar settings saved')).toBeTruthy();
+});
+it('a replacement alert whose reply got no answer is read again, not answered again', async () => {
+  mockParams = { mode: 'radar' };
+  call.mockResolvedValue(ok({ market: 'Fixture', services: ['culture'], prefs: null }));
+  const row = { offer: 'fixture-offer', proof: 'fixture-proof', service: 'culture', market: 'Fixture', meeting: 'Public station',
+    party: 2, start: '2030-12-10T13:00:00Z', end: '2030-12-10T14:00:00Z', expires: '2030-12-10T12:59:00Z', price: 5000, responded: false };
+  const alerts = jest.mocked(cashRescueAlerts);
+  alerts.mockReset().mockResolvedValueOnce({ ok: true, data: { alerts: [row] } })
+    .mockResolvedValueOnce({ ok: false, error: 'no_answer', transportFailed: true } as never)
+    .mockResolvedValue({ ok: true, data: { alerts: [{ ...row, responded: true }] } });
+  await render(<Tools />);
+  await fireEvent.press(await screen.findByText('Accept this replacement alert'));
+  expect(await screen.findByText('Withdraw availability')).toBeTruthy();
+  expect(screen.getByText(/The requests below show whether your reply was saved/)).toBeTruthy();
+  expect(alerts.mock.calls.filter((c) => c[0])).toHaveLength(1);
+});

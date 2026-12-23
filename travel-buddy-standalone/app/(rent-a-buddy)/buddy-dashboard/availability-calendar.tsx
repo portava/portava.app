@@ -6,6 +6,8 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Zap, ZapOff, Save } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
+import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { TravelLoadingState, TravelErrorState } from '../../../src/components/primitives';
 import {
   getAvailabilitySettings, updateAvailabilitySettings,
@@ -40,40 +42,47 @@ export default function AvailabilityCalendar() {
   const [availableNowDuration, setAvailableNowDuration] = useState(60);
   const [togglingNow, setTogglingNow] = useState(false);
 
-  useEffect(() => {
-    async function load() {
+  const load = useCallback(async () => {
+      setLoading(true);
       const [settRes, profileRes] = await Promise.all([
         getAvailabilitySettings(),
         getMyBuddyProfile(),
       ]);
       setLoading(false);
-      if (!settRes.ok) { setError(settRes.error); return; }
+      const failed = !settRes.ok ? settRes : !profileRes.ok && isTemporaryFailure(profileRes) ? profileRes : null;
+      setError(failed ? bookingErrorCopy(failed.error, 'Please try again.') : null);
+      if (!settRes.ok) return;
       setSettings(settRes.data.settings ?? {});
       if (profileRes.ok) {
         setIsAvailableNow(profileRes.data.profile?.availableNow ?? false);
       }
-    }
-    load();
   }, []);
+  useEffect(() => { void load(); }, [load]);
 
   const save = useCallback(async () => {
     setSaving(true);
     const res = await updateAvailabilitySettings(settings);
     setSaving(false);
-    if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
+    if (!res.ok) { Alert.alert(...changeNotice(res, 'Error', undefined, REPEAT_IS_SAFE)); return; }
     Alert.alert('Saved', 'Availability settings updated.');
   }, [settings]);
 
   const toggleAvailableNow = useCallback(async () => {
     setTogglingNow(true);
+    // Without an answer the switch shows what the server holds, where that can be read.
+    const notDone = async (res: { ok: boolean; error: string }) => {
+      const now = noReply(res) ? await getMyBuddyProfile() : null;
+      if (now?.ok) setIsAvailableNow(now.data.profile?.availableNow ?? false);
+      Alert.alert(...changeNotice(res, 'Error', undefined, now?.ok ? 'Portava did not answer. The switch was read again and shows what is saved now.' : REPEAT_IS_SAFE));
+    };
     if (isAvailableNow) {
       const res = await clearAvailableNow();
       if (res.ok) setIsAvailableNow(false);
-      else Alert.alert('Error', bookingErrorCopy(res.error));
+      else await notDone(res);
     } else {
       const res = await setAvailableNow(availableNowDuration);
       if (res.ok) setIsAvailableNow(true);
-      else Alert.alert('Error', bookingErrorCopy(res.error));
+      else await notDone(res);
     }
     setTogglingNow(false);
   }, [isAvailableNow, availableNowDuration]);
@@ -83,7 +92,7 @@ export default function AvailabilityCalendar() {
   }, []);
 
   if (loading) return <TravelLoadingState label="Loading availability…" />;
-  if (error) return <TravelErrorState title="Failed to load" sub={error} />;
+  if (error) return <TravelErrorState title="Failed to load" sub={error} onRetry={() => { void load(); }} />;
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, FlatList, Pressable, StyleSheet, Alert,
   RefreshControl,
@@ -13,6 +13,9 @@ import { Stamp } from '../../src/components/ui';
 import {
   getMySavedBuddies, unsaveBuddy, type BuddyProfile,
 } from '../../src/services/rentABuddy';
+import { isTemporaryFailure } from '../../src/lib/refreshFailure';
+import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
+import { bookingErrorCopy, changeNotice, noReply } from '../../src/services/rentABuddyBookingErrors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
@@ -92,6 +95,8 @@ export default function RentABuddySaved() {
   const [saved, setSaved] = useState<BuddyProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const loaded = useRef(false);
+  const [stale, setStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (isRefresh = false) => {
@@ -100,7 +105,11 @@ export default function RentABuddySaved() {
     const res = await getMySavedBuddies();
     setLoading(false);
     setRefreshing(false);
-    if (!res.ok) { setError(res.error); return; }
+    const kept = loaded.current && isTemporaryFailure(res);
+    setStale(kept);
+    if (kept) return;
+    if (!res.ok) { setError(bookingErrorCopy(res.error, 'Please try again.')); return; }
+    loaded.current = true;
     setSaved(res.data.saved);
   }, []);
 
@@ -117,6 +126,7 @@ export default function RentABuddySaved() {
           onPress: async () => {
             const res = await unsaveBuddy(buddy.id);
             if (res.ok) setSaved(prev => prev.filter(b => b.id !== buddy.id));
+            else { Alert.alert(...changeNotice(res, 'Could not remove', 'Please try again.')); if (noReply(res)) void load(true); }
           },
         },
       ]
@@ -132,6 +142,7 @@ export default function RentABuddySaved() {
         <Text style={styles.headerTitle}>Saved Buddies</Text>
         {saved.length > 0 && <Text style={styles.headerCount}>{saved.length}</Text>}
       </View>
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       {loading ? (
         <TravelLoadingState label="Loading saved Buddies…" />

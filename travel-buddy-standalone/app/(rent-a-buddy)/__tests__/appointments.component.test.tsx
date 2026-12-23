@@ -148,3 +148,15 @@ it('displays partial publication for the selected window without mixing other re
   expect(await screen.findByText('Published results for 1 of 2 requested starts. Refresh to check the others.')).toBeTruthy();
   expect(screen.queryByText(/Another market/)).toBeNull();
 });
+
+it('a new alert without an answer is not called failed, and matches stay when more could not be loaded', async () => {
+  mockParams = { buddyId: 'buddy' };
+  const rab = require('../../../src/services/rentABuddy');
+  rab.changeSlotAlert.mockReset().mockResolvedValue({ ok: false, error: 'no_answer', transportFailed: true });
+  await open('USD');
+  await fireEvent.press(screen.getByText('Alert me about this Buddy at the original time'));
+  expect(await screen.findByText(/may or may not/)).toBeTruthy();
+  expect(screen.queryByText(/could not be saved/)).toBeNull();
+  expect(rab.changeSlotAlert).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('USD 40.00')).toBeTruthy();
+});

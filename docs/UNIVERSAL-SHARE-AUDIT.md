@@ -299,7 +299,7 @@ Worth noting as precedent: `app/review/[entityType]/[entityId].tsx` already esta
 | `app.travel-buddy.io` | `artifacts/api-server/src/app.ts:32` | Allowed CORS origin |
 | `www.travel-buddy.io` | `artifacts/api-server/src/app.ts:33` | Allowed CORS origin |
 | `portava.replit.app` | `artifacts/api-server/src/app.ts:34` | Allowed CORS origin; also the (stale) production deployment |
-| `portava.app` | `src/routes/mediaFile.ts:37` (asset URL), `buddy-dashboard/safety.tsx:246` (support email) | Brand domain, used for assets only |
+| `portava.app` | `src/routes/mediaFile.ts:37` (asset URL), `buddy-dashboard/safety.tsx:372` (support email) | Brand domain, used for assets only |
 | `internal.portava.app` | `src/scripts/seed-portava-account.ts:32` | Internal seed account email |
 
 **`travelbuddy.app` is not in the CORS allowlist. None of the three allowed origins is ever emitted in a share URL.** Every link the app produces points at a domain the API will not accept a browser request from.

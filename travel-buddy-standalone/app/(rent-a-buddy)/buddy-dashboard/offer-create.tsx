@@ -12,8 +12,10 @@ import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { TravelChip, TravelErrorState, TravelLoadingState } from '../../../src/components/primitives';
 import {
   rabProduct,submitOffer, getRequest, getPricingSuggestion,
-  getMyBuddyProfile, type BuddyRequest, type PricingSuggestion, bookingErrorCopy
+  getMyBuddyProfile, type BuddyRequest, type PricingSuggestion, bookingErrorCopy, findSentOffer
 } from '../../../src/services/rentABuddy';
+import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
 
 const EXPIRY_OPTIONS = [
   { label: '6 hours', value: 6 },
@@ -46,6 +48,8 @@ export default function OfferCreate() {
   const [paymentMode, setPaymentMode] = useState<'full_in_app' | 'deposit_plus_cash'>('full_in_app');
   const [expiresInHours, setExpiresInHours] = useState(12);
   const submitLockRef = useRef(false);
+  const form = JSON.stringify([route, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours]);
+  const check = useSentCheck(form), { look, clear } = check;
 
   useEffect(() => {
     async function init() {
@@ -80,9 +84,9 @@ export default function OfferCreate() {
       return;
     }
     submitLockRef.current = true;
-    setSubmitting(true);
+    setSubmitting(true); clear();
     try {
-      const result = await submitOffer(requestId, {
+      const offer = {
         ...(request?.gap?{proposedStart:route.start,proposedEnd:route.end,gapPlan:{finishArea:request.gap.shared.finishArea,expensesMinor:Math.round(Number(route.expenses)*100),fallback:route.fallback,
           stops:[...[...route.required.split('\n')].filter(Boolean).map(v=>({v,required:true})),...route.optional.split('\n').filter(Boolean).map(v=>({v,required:false}))].map(({v,required})=>{const i=v.lastIndexOf('|');return {area:i<0?'':v.slice(0,i).trim(),minutes:Number(v.slice(i+1)),required};})}}:{}),
         proposedPriceUsd: Number(proposedPriceUsd),
@@ -95,8 +99,9 @@ export default function OfferCreate() {
         includedServices: includedServices.trim() ? includedServices.split(',').map((sv) => sv.trim()) : [],
         paymentMode,
         expiresInHours:request?.gap?Math.min(expiresInHours,(Date.parse(route.start)-Date.now()-60000)/3600000):expiresInHours,
-      });
+      }, at = Date.now(), result = await submitOffer(requestId, offer);
       if (!result.ok && result.error === 'not_found') { Alert.alert('Request no longer open', 'This request was filled, cancelled or expired, so the offer was not sent.', [{ text: 'Back to Inbox', onPress: () => router.back() }]); return; }
+      if (noReply(result)) { await look(() => findSentOffer(requestId, offer, at)); return; } // a second one would be a second offer
       if (!result.ok) { Alert.alert('Error', bookingErrorCopy(result.error)); return; }
       const diary=await recordEffort('submitted');
       Alert.alert('Offer Sent!', diary&&!diary.ok?'The offer was sent. Your optional time entry could not be saved.':'Your proposal is available for the traveler to review.', [
@@ -106,7 +111,7 @@ export default function OfferCreate() {
       submitLockRef.current = false;
       setSubmitting(false);
     }
-  }, [request,effort,route,requestId, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours]);
+  }, [request,effort,route,requestId, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours, look, clear]);
 
   if (loading) return <TravelLoadingState label="Loading request…" />;
   // Without the request there is nothing to price, so the form is not offered.
@@ -152,7 +157,7 @@ export default function OfferCreate() {
 
         {request?.gap&&<><ProductTerms title="Traveler-approved brief" value={request.gap}/>{Object.entries({start:'Start time with offset',end:'Finish time with offset',required:'Required stops, one per line: area | minutes including travel',optional:'Optional stops, one per line: area | minutes including travel',expenses:'Estimated external expenses (USD)',fallback:'Fallback route'}).map(([k,l])=><View key={k}><Text style={s.label}>{l}</Text><TextInput accessibilityLabel={l} style={s.input} multiline value={route[k as keyof typeof route]} onChangeText={v=>setRoute(old=>({...old,[k]:v}))}/></View>)}</>}
         {request?.gap&&<><Text style={s.label}>Optional time spent preparing this offer (minutes)</Text><TextInput accessibilityLabel="Preparation minutes" keyboardType="decimal-pad" style={s.input} value={effort} onChangeText={setEffort}/>
-        <Pressable onPress={async()=>{const r=await recordEffort('abandoned');if(r&&!r.ok)Alert.alert('Time entry could not be saved');else router.back();}}><Text>Leave without submitting</Text></Pressable></>}
+        <Pressable onPress={async()=>{const r=await recordEffort('abandoned');if(r&&!r.ok)Alert.alert(...changeNotice(r,'Time entry could not be saved',undefined,REPEAT_IS_SAFE));else router.back();}}><Text>Leave without submitting</Text></Pressable></>}
         <Text style={s.label}>Your price (total) *</Text>
         <View style={s.inputRow}>
           <Text style={s.currencySign}>$</Text>
@@ -240,10 +245,11 @@ export default function OfferCreate() {
           ))}
         </View>
 
+        <SentCheckNotice check={check} what="offer" onOpen={(_, sure) => router[sure ? 'replace' : 'push']('/(rent-a-buddy)/buddy-dashboard/my-offers' as any)} />
         <Pressable
-          style={[s.submitBtn, (submitting || !proposedPriceUsd) && s.submitBtnDisabled]}
+          style={[s.submitBtn, (submitting || check.locked || !proposedPriceUsd) && s.submitBtnDisabled]}
           onPress={submit}
-          disabled={submitting || !proposedPriceUsd}
+          disabled={submitting || check.locked || !proposedPriceUsd}
         >
           <Send size={16} color="#fff" />
           <Text style={s.submitBtnLabel}>{submitting ? 'Sending…' : 'Send Offer'}</Text>

@@ -25,9 +25,9 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('../../../src/services/rentABuddy', () => ({
   ...jest.requireActual('../../../src/services/rentABuddy'),
-  getEarningsSummary: jest.fn(), getEarningsLedger: jest.fn(), getDashboardEarnings: jest.fn(), listMyBookings: jest.fn(),
+  getEarningsSummary: jest.fn(), getEarningsLedger: jest.fn(), getDashboardEarnings: jest.fn(), listMyBuddyBookings: jest.fn(),
   getBuddyDashboard: jest.fn(), getDashboardRequests: jest.fn(), getProfileChecklist: jest.fn(), getDashboardAvailability: jest.fn(),
-  getReviewRight: jest.fn(), readSegmentSettlement: jest.fn(), reportSegmentCash: jest.fn(), appealServiceReview: jest.fn(),
+  getReviewRight: jest.fn(), readSegmentSettlement: jest.fn(), reportSegmentCash: jest.fn(), appealServiceReview: jest.fn(), reportBooking: jest.fn(),
 }));
 
 const maya = 'af000000-0000-4000-8000-000000000005', ben = 'af000000-0000-4000-8000-000000000006';
@@ -56,7 +56,7 @@ const end = () => act(async () => { const list = screen.getByTestId('earnings-le
 
 beforeEach(() => {
   noteDiscoveryViewer('u:' + maya);
-  for (const f of ['getEarningsSummary', 'getEarningsLedger', 'getDashboardEarnings', 'listMyBookings', 'getBuddyDashboard', 'getDashboardRequests', 'getProfileChecklist', 'getDashboardAvailability', 'getReviewRight', 'readSegmentSettlement', 'reportSegmentCash', 'appealServiceReview'] as const) on(f).mockReset();
+  for (const f of ['getEarningsSummary', 'getEarningsLedger', 'getDashboardEarnings', 'listMyBuddyBookings', 'getBuddyDashboard', 'getDashboardRequests', 'getProfileChecklist', 'getDashboardAvailability', 'getReviewRight', 'readSegmentSettlement', 'reportSegmentCash', 'appealServiceReview'] as const) on(f).mockReset();
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(() => { jest.restoreAllMocks(); });
@@ -122,7 +122,7 @@ describe('the Buddy earnings screen', () => {
   const earnings = (thisMonthUsd: number) => ok({ totalUsd: thisMonthUsd, thisMonthUsd, completedBookings: 1, pendingUsd: 0 });
   it('a booking list that could not be read is an error, not an empty one', async () => {
     on('getDashboardEarnings').mockResolvedValue(earnings(36));
-    on('listMyBookings').mockResolvedValue(lost);
+    on('listMyBuddyBookings').mockResolvedValue(lost);
     await render(<Earnings />);
     expect(await screen.findByText("Couldn't load earnings")).toBeTruthy();
     expect(screen.queryByText('No pending earnings')).toBeNull();
@@ -131,7 +131,7 @@ describe('the Buddy earnings screen', () => {
   it('a completed booking shows what the server says the Buddy keeps, never a rate this screen assumed', async () => {
     const booking = (id: string) => ({ id, status: 'completed', category: 'city', city: 'Lisbon', bookingDate: '2026-08-01', completedAt: new Date().toISOString(), durationH: 2, totalUsd: 40 });
     on('getDashboardEarnings').mockResolvedValue(ok({ totalUsd: 21.6, thisMonthUsd: 0, completedBookings: 2, breakdown: [], bookings: [{ bookingId: 'b1', netUsd: 21.6 }] }));
-    on('listMyBookings').mockResolvedValue(ok({ bookings: [booking('b1'), booking('b2')] }));
+    on('listMyBuddyBookings').mockResolvedValue(ok({ bookings: [booking('b1'), booking('b2')] }));
     await render(<Earnings />);
     expect(await screen.findAllByText('$21.60')).toHaveLength(2); // the total, and the one booking it comes from
     expect(screen.getByText('−$18.40')).toBeTruthy();
@@ -139,9 +139,42 @@ describe('the Buddy earnings screen', () => {
     expect(screen.getAllByText('—')).toHaveLength(2); // b2: the server gave no figure, so the screen gives none
   });
 
+  it('reads the bookings of the person as a Buddy, all pages, and never those made as a traveller', async () => {
+    const real = jest.requireActual('../../../src/services/rentABuddy') as typeof api, original = global.fetch, asked: string[] = [];
+    const row = (id: string, status: string) => ({ id, status, booking_date: '2026-08-01', total_usd: 40, duration_h: 2, city: 'Lisbon', category: 'city', traveler_id: 'guest' });
+    let fail = '';
+    global.fetch = (async (url: string) => {
+      asked.push(url.replace(/^.*\/api/, '/api'));
+      const q = new URL(url, 'http://x').searchParams, status = q.get('status')!, n = Number(q.get('page'));
+      if (`${status}${n}` === fail) return { ok: false, status: 500, headers: new Headers(), json: async () => ({ error: 'db_error' }) };
+      const requests = status !== 'completed' ? [row('d1', status)] : n === 1 ? Array.from({ length: 50 }, (_, i) => row(`c${i}`, status)) : [row('c50', status)];
+      return { ok: true, status: 200, headers: new Headers(), json: async () => ({ requests, total: 51, page: n, pageSize: 50 }) };
+    }) as never;
+    try {
+      const got = await real.listMyBuddyBookings(['completed', 'disputed']);
+      expect(got.ok && got.data.bookings.map((b) => b.status).sort()).toEqual([...Array(51).fill('completed'), 'disputed']);
+      expect(asked).toHaveLength(3);
+      for (const url of asked) expect(url).toMatch(/^\/api\/me\/buddy-requests\?/);
+      fail = 'completed2'; // a part of the list would look like all of it
+      expect((await real.listMyBuddyBookings(['completed', 'disputed'])).ok).toBe(false);
+    } finally { global.fetch = original; }
+  });
+
+  it('"Flag for review" is about a disputed booking of the Buddy', async () => {
+    on('getDashboardEarnings').mockResolvedValue(earnings(36));
+    on('listMyBuddyBookings').mockResolvedValue(ok({ bookings: [{ id: 'mine', status: 'disputed', category: 'city', city: 'Lisbon', bookingDate: '2026-08-01', durationH: 2, totalUsd: 40 }] }));
+    on('reportBooking').mockReset().mockResolvedValue(ok({}));
+    await render(<Earnings />);
+    await fireEvent.press(await screen.findByText('Flag for review'));
+    const [, , buttons] = (Alert.alert as jest.Mock).mock.calls.at(-1)! as [string, string, Array<{ text: string; onPress?: () => void }>];
+    await act(async () => { buttons.find((b) => b.text === 'Send')!.onPress!(); });
+    expect(on('reportBooking')).toHaveBeenCalledWith('mine', expect.anything());
+    expect(on('listMyBuddyBookings').mock.calls[0][0]).toEqual(expect.arrayContaining(['completed', 'disputed']));
+  });
+
   it('the next account starts from nothing', async () => {
     on('getDashboardEarnings').mockResolvedValueOnce(earnings(36));
-    on('listMyBookings').mockResolvedValue(ok({ bookings: [] }));
+    on('listMyBuddyBookings').mockResolvedValue(ok({ bookings: [] }));
     await render(<Earnings />);
     expect((await screen.findAllByText('$36.00')).length).toBeGreaterThan(0);
     const next = later<unknown>();

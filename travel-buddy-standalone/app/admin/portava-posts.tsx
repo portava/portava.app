@@ -165,7 +165,7 @@ export default function PortavaPostsScreen() {
             if (!mounted.current) return;
             setDeleting(null);
             if (!res.ok) {
-              Alert.alert('Error', res.error);
+              Alert.alert(res.uncertain ? 'No reply yet' : 'Error', res.error); if (res.uncertain) void load(1); // the list shows what was done
               return;
             }
             setPosts((prev) => prev.filter((p) => p.id !== post.id));

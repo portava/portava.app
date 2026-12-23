@@ -9,6 +9,7 @@ import { afterEach, before, beforeEach, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
+import * as bookingErrors from '../rentABuddyBookingErrors.ts';
 
 const session = { listener: null as null | ((event: string, session: unknown) => void), token: null as string | null };
 (globalThis as Record<string, unknown>).__approachSession = session;
@@ -24,8 +25,9 @@ registerHooks({
   },
 });
 let approachAction: typeof import('../rentABuddy.ts').approachAction;
+let delay: typeof import('../rentABuddy.ts');
 let owner: typeof import('../messagingOwnerRequest.ts');
-before(async () => { ({ approachAction } = await import('../rentABuddy.ts')); owner = await import('../messagingOwnerRequest.ts'); });
+before(async () => { ({ approachAction } = delay = await import('../rentABuddy.ts')); owner = await import('../messagingOwnerRequest.ts'); });
 
 const jwt = `e30.${btoa(JSON.stringify({ sub: 'me', session_id: 's' }))}.x`;
 const realFetch = globalThis.fetch;
@@ -78,4 +80,36 @@ it('Stop says whether the connection failed or the server refused', async () => 
     globalThis.fetch = (async () => ({ ok: false, status, json: async () => ({}) })) as never;
     assert.equal(await stop(), temporary, String(status));
   }
+});
+
+/** Everything the delay panel can send. */
+const delayActions = () => [
+  delay.changeLateRescue('b', 'close', 1, 2), delay.changeLateRescue('b', 'report', 1, 2, null), delay.setCashRescueWait('b', 1, 2, 5),
+  delay.verifyRescueMeetup('b', 1, 2, 60, 100, null), delay.verifyRescueMeetup('b', 1, 2, 1, 100, null, true),
+];
+
+it('an action of the delay panel that stays open ends as no answer, and is sent once', async () => {
+  session.token = jwt;
+  const signals: AbortSignal[] = [];
+  globalThis.fetch = ((_url: string, init: RequestInit) => { signals.push(init.signal!); return new Promise(() => {}); }) as never;
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const open = delayActions();
+    for (let i = 0; i < 100 && signals.length < open.length; i += 1) await new Promise((yes) => setImmediate(yes));
+    mock.timers.tick(10_000);
+    const ended: unknown[] = [];
+    for (const one of open) void one.then((r) => ended.push(bookingErrors.noReply(r)));
+    for (let i = 0; i < 100 && ended.length < open.length; i += 1) await new Promise((yes) => setImmediate(yes));
+    assert.deepEqual(ended, open.map(() => true));
+    assert.equal(signals.length, open.length);
+    assert.ok(signals.every((signal) => signal.aborted));
+  } finally { mock.timers.reset(); }
+});
+
+it('a refusal of a delay action is a refusal, a broken connection is no answer', async () => {
+  session.token = jwt;
+  globalThis.fetch = (async () => ({ ok: false, status: 409, json: async () => ({ error: 'rescue_changed' }) })) as never;
+  assert.deepEqual((await Promise.all(delayActions())).map((r) => !r.ok && [r.error, bookingErrors.noReply(r)]), delayActions().map(() => ['rescue_changed', false]));
+  globalThis.fetch = (async () => { throw new TypeError('Network request failed'); }) as never;
+  assert.ok((await Promise.all(delayActions())).every((r) => bookingErrors.noReply(r)));
 });

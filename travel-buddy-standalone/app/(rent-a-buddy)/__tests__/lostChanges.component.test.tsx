@@ -1,0 +1,462 @@
+/**
+ * A change that gets no answer is neither done nor failed: the person hears that it may have been made, the app reads
+ * what the server holds, and it never sends it again by itself. Where the server would file a second press a second
+ * time, the button stays shut until that has been read.
+ */
+import React from 'react';
+import { Alert } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router } from 'expo-router';
+
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+  useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
+  useLocalSearchParams: () => ({ requestId: 'req-1', id: 'bk-1', bookingId: 'bk-1', buddyId: 'buddy-77' }),
+  useFocusEffect: (effect: () => void | (() => void)) => require('react').useEffect(effect, [effect]),
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+// The form reads the module's `default`, which the shared mock does not have.
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true, default: jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+}));
+jest.mock('../../../src/hooks/useBottomInset', () => ({
+  ...jest.requireActual('../../../src/hooks/useBottomInset'),
+  useStickyBarInset: () => ({ inset: 100, onBarLayout: () => {} }), useBottomInset: () => 100, usePlainBottomInset: () => 100,
+}));
+/** The real pickers are full modals; each confirms one fixed value, and the one for the time this one. */
+let mockTime = '10:00';
+const mockPicker = (testID: string, choose: (props: any) => void) => (props: any) => {
+  const { createElement } = require('react'), { Pressable } = require('react-native');
+  return props.visible ? createElement(Pressable, { testID, onPress: () => choose(props) }) : null;
+};
+jest.mock('../../../src/components/selectors/GlobalCalendarPicker', () => ({
+  ...jest.requireActual('../../../src/components/selectors/GlobalCalendarPicker'),
+  GlobalCalendarPicker: (props: any) => mockPicker('pick-date', (p) => p.onConfirm('2099-06-01'))(props),
+}));
+jest.mock('../../../src/components/selectors/GlobalTimePicker', () => ({
+  ...jest.requireActual('../../../src/components/selectors/GlobalTimePicker'),
+  GlobalTimePicker: (props: any) => mockPicker('pick-time', (p) => p.onChange(mockTime))(props),
+}));
+jest.mock('../../../src/components/selectors/GlobalPlacePicker', () => ({
+  ...jest.requireActual('../../../src/components/selectors/GlobalPlacePicker'),
+  GlobalPlacePicker: (props: any) => mockPicker('pick-place', (p) => { p.onSelect({ city: 'Lisbon', name: 'Lisbon', lat: 1, lng: 1 }); p.onClose?.(); })(props),
+}));
+jest.mock('../../../src/components/DatePickerField', () => ({
+  ...jest.requireActual('../../../src/components/DatePickerField'),
+  DatePickerField: ({ onChange }: any) => mockPicker('pick-offer-date', () => onChange('2099-06-01'))({ visible: true }),
+}));
+jest.mock('../../../src/services/safeReturn', () => ({
+  ...jest.requireActual('../../../src/services/safeReturn'), getActiveSession: jest.fn().mockResolvedValue({ session: null }),
+}));
+jest.mock('../../../src/services/rentABuddy', () => ({
+  ...jest.requireActual('../../../src/services/rentABuddy'),
+  getBooking: jest.fn(), addExtraTime: jest.fn(), rebookBooking: jest.fn(), findSentBooking: jest.fn(), completeBooking: jest.fn(), getBuddyBlockedDates: jest.fn(),
+  getBuddyProfile: jest.fn(), createBooking: jest.fn(), checkoutAppointmentOptions: jest.fn(), createRequest: jest.fn(), findSentRequest: jest.fn(), createBuddyOffer: jest.fn(), findSentOffer: jest.fn(),
+  submitReview: jest.fn(), getReviewRight: jest.fn(), getRequest: jest.fn(), getRequestOffers: jest.fn(), acceptOffer: jest.fn(), declineOffer: jest.fn(),
+  getDashboardRequests: jest.fn(), acceptBooking: jest.fn(), suggestChanges: jest.fn(), getBookingChangeRequests: jest.fn(), listMyBuddySessions: jest.fn(), startBooking: jest.fn(),
+  getDashboardPackages: jest.fn(), createPackage: jest.fn(), getMySavedBuddies: jest.fn(), unsaveBuddy: jest.fn(), getMyRequests: jest.fn(), feelUnsafe: jest.fn(),
+  getDashboardAddons: jest.fn(), createAddon: jest.fn(), joinWaitlist: jest.fn(), updateOffer: jest.fn(), getAvailabilitySettings: jest.fn(), getMyBuddyProfile: jest.fn(), setAvailableNow: jest.fn(),
+  endBookingEarly: jest.fn(), saveMatchPreferences: jest.fn(), searchBuddies: jest.fn(), getAvailableNow: jest.fn(), getLaunchStatus: jest.fn(),
+}));
+
+import * as service from '../../../src/services/rentABuddy';
+import Checkout from '../checkout';
+import BookingDetail from '../booking/[id]';
+import Active from '../active';
+import RequestBuddy from '../request-buddy';
+import BuddyOffer from '../buddy-dashboard/offer';
+import Review from '../review';
+import Offers from '../offers';
+import Requests from '../buddy-dashboard/requests';
+import Sessions from '../buddy-dashboard/sessions';
+import Packages from '../buddy-dashboard/packages';
+import Saved from '../saved';
+import Safety from '../buddy-dashboard/safety';
+import Addons from '../buddy-dashboard/addons';
+import Calendar from '../buddy-dashboard/availability-calendar';
+import Waitlist from '../waitlist';
+import { LayoverSpecialistDeclaration } from '../../../src/components/layover/LayoverSpecialistDeclaration';
+
+const on = (name: string) => (service as unknown as Record<string, jest.Mock>)[name]!;
+const ok = (data: unknown) => ({ ok: true, data });
+/** What the shared request answers when nothing came within its limit: to a read, and to a change. */
+const lost = { ok: false, error: 'network_error', transportFailed: true };
+const unanswered = { ok: false, error: 'no_answer', transportFailed: true };
+const settle = () => act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); });
+const press = async (what: Parameters<typeof fireEvent.press>[0]) => { await fireEvent.press(what); await settle(); };
+const calls = () => (Alert.alert as unknown as jest.Mock).mock.calls;
+const alerts = () => calls().map((c) => c.slice(0, 2).join(': '));
+const answerAlert = async (text: string | RegExp) => { const b = (calls().at(-1)![2] as Array<{ text: string; onPress?: () => void }>).find((x) => (typeof text === 'string' ? x.text === text : text.test(x.text)))!; await act(async () => { b.onPress?.(); }); await settle(); };
+/** Whether a control with this text is shut. */
+const shut = (what: string | RegExp | object) => {
+  for (let node: any = typeof what === 'string' || what instanceof RegExp ? screen.getAllByText(what).at(-1) : what; node; node = node.parent) if (node.props.accessibilityState?.disabled || node.props['aria-disabled']) return true;
+  return false;
+};
+
+const row = (over: object = {}) => ({
+  id: 'bk-1', buddyId: 'buddy-77', travelerId: 't', packageId: null, tripId: null, bookingDate: '2099-06-01', startTime: '10:00', durationH: 2, groupSize: 1, city: 'Lisbon', category: 'city',
+  notes: null, totalUsd: 60, status: 'in_progress', cancelledAt: null, confirmedAt: null, completedAt: null, createdAt: '', updatedAt: '', routePlan: [], telegraphThreadId: null, ...over,
+});
+const booking = (over: object = {}) => ok({ booking: row(over) });
+const buddy = {
+  id: 'buddy-77', userId: 'user-77', displayName: 'Carlos', city: 'Lisbon', country: 'PT', categories: ['city'], languages: ['English'], verified: true, averageRating: 4.8, reviewCount: 18,
+  hourlyRateUsd: 22, status: 'active', tagline: null, bio: null, coverPhotoUrl: null, responseTimeH: 1, distanceKm: null, buddyLevel: null, meetupBaseLat: null, meetupBaseLng: null, galleryUrls: [],
+};
+
+beforeEach(async () => {
+  mockTime = '10:00';
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  for (const f of Object.values(service)) if (jest.isMockFunction(f)) (f as unknown as jest.Mock).mockReset().mockResolvedValue(lost);
+  (router.replace as jest.Mock).mockClear(); (router.push as jest.Mock).mockClear();
+  await AsyncStorage.clear();
+  await AsyncStorage.setItem('rab_safety_tutorial_shown', '1');
+  on('getBuddyBlockedDates').mockResolvedValue(ok({ blocked: [] }));
+});
+afterEach(() => { jest.restoreAllMocks(); });
+
+describe('booking page and live session', () => {
+  it.each([['booking page', BookingDetail], ['live session', Active]] as const)('the %s keeps the booking on a failed read, and adds no second hour before the booking was read', async (_, Screen) => {
+    on('getBooking').mockResolvedValue(booking());
+    on('addExtraTime').mockResolvedValue(unanswered);
+    await render(<Screen />); await settle();
+    on('getBooking').mockResolvedValue(lost);
+    await press(screen.getByText(/^Add (extra )?time$/));
+    await press(screen.getByText(/^Add (1|\d) ?h/));
+    expect(alerts()).toEqual([expect.stringMatching(/^No reply yet/)]);
+    expect(screen.getByTestId('stale-note')).toBeTruthy();
+    expect(shut(/^Add (extra )?time$/)).toBe(true);
+    await press(screen.getByText(/^Add (extra )?time$/));
+    expect(on('addExtraTime')).toHaveBeenCalledTimes(1);
+    on('getBooking').mockResolvedValue(booking({ durationH: 3 }));
+    await press(screen.getByText('Try again'));
+    expect(screen.queryByTestId('stale-note')).toBeNull();
+    expect(shut(/^Add (extra )?time$/)).toBe(false);
+  });
+
+  it.each([['booking page', BookingDetail], ['live session', Active]] as const)('the %s shows a failure with a retry when the booking was never read', async (_, Screen) => {
+    await render(<Screen />); await settle();
+    expect(screen.queryByText(/network_error/)).toBeNull();
+    on('getBooking').mockResolvedValue(booking());
+    await press(screen.getByText(/^(Try again|Retry)$/i));
+    expect(screen.getByText(/^Add (extra )?time$/)).toBeTruthy();
+  });
+
+  it('a new booking without an answer is looked for before another can be sent', async () => {
+    on('getBooking').mockResolvedValue(booking({ status: 'completed' }));
+    on('rebookBooking').mockResolvedValue(unanswered);
+    on('findSentBooking').mockResolvedValue(undefined);
+    await render(<BookingDetail />); await settle();
+    await press(screen.getByText('Book again'));
+    await press(screen.getByText('Select date')); await press(screen.getByTestId('pick-date'));
+    await press(screen.getByText('Select start time')); await press(screen.getByTestId('pick-time'));
+    await press(screen.getByText('Book'));
+    expect(on('findSentBooking')).toHaveBeenCalledWith({ buddyId: 'buddy-77', bookingDate: '2099-06-01', startTime: '10:00', durationH: 2, groupSize: 1, category: 'city', packageId: null, tripId: null, notes: null }, expect.any(Number));
+    expect(shut('Book again')).toBe(true);
+    on('findSentBooking').mockResolvedValue(null);
+    await press(screen.getByText('Check again'));
+    expect(shut('Book again')).toBe(false);
+    expect(on('rebookBooking')).toHaveBeenCalledTimes(1);
+  });
+
+  it('a session whose end got no answer is not ended a second time when the server already did', async () => {
+    on('getBooking').mockResolvedValueOnce(booking()).mockResolvedValue(booking({ status: 'completed' }));
+    on('completeBooking').mockResolvedValue(unanswered);
+    await render(<Active />); await settle();
+    await press(screen.getByText('End session'));
+    await press(screen.getAllByText('End session').at(-1)!);
+    expect(on('completeBooking')).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/(rent-a-buddy)/review' }));
+  });
+});
+
+/** The suggestions on the server: one row for each changed field. */
+const stored = (sent: any, at: number) => ({ ...ok({ changeRequests: [['date', sent.proposedDate], ['start_time', sent.proposedTime], ['duration_h', sent.proposedDurationH]].map(([changeField, value]) => ({
+  id: `c-${changeField}`, changeField, proposedValue: { [changeField]: value }, reason: sent.message ?? null, requestedByMe: true, status: 'pending', createdAt: new Date(at).toISOString(),
+})) }), serverMs: Date.now() });
+
+describe('what the server would file twice', () => {
+  async function fill() {
+    on('getBuddyProfile').mockResolvedValue(ok({ buddy, packages: [], addons: [], availability: [], reviews: [], savedByMe: false }));
+    await render(<Checkout />); await settle();
+    await press(screen.getByText('Select date')); await press(screen.getByTestId('pick-date'));
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. Louvre main entrance, near the pyramid'), 'Rossio, by the fountain');
+    await press(screen.getByText(/I confirm this booking is for cultural, social, or practical travel support only/));
+  }
+  const cases: Array<[string, string, string, () => Promise<void>, () => any]> = [
+    ['a booking request without a key', 'createBooking', 'findSentBooking', fill, () => screen.getByTestId('checkout-confirm-btn')],
+    ['a request to Buddies', 'createRequest', 'findSentRequest', async () => {
+      await render(<RequestBuddy />); await settle();
+      await press(screen.getByText('e.g. Tokyo, Barcelona…')); await press(screen.getByTestId('pick-place'));
+    }, () => screen.getByText('Post Request')],
+    ['an offer', 'createBuddyOffer', 'findSentOffer', async () => {
+      await render(<BuddyOffer />); await settle();
+      await press(screen.getAllByText(/food/i)[0]!);
+      await fireEvent.changeText(screen.getByPlaceholderText('e.g. 75'), '40');
+      await press(screen.getByTestId('pick-offer-date'));
+    }, () => screen.getByText('Send offer')],
+  ];
+  it.each(cases)('%s: shut while unknown, open again once it is known to be missing', async (_, send, find, open, button) => {
+    on(send).mockResolvedValue(unanswered);
+    on(find).mockResolvedValue(undefined);
+    await open();
+    await press(button());
+    expect(screen.getByTestId('sent-check')).toBeTruthy();
+    if (send !== 'createBuddyOffer') expect(shut(button())).toBe(true); // the shared button of the offer has no such state: a press does nothing
+    await press(button());
+    expect(on(send)).toHaveBeenCalledTimes(1);
+    on(find).mockResolvedValue(null);
+    await press(screen.getByText('Check again'));
+    expect(on(send)).toHaveBeenCalledTimes(1);
+    expect(shut(button())).toBe(false);
+    await press(button());
+    expect(on(send)).toHaveBeenCalledTimes(2);
+  });
+  it('a booking request: another time is another booking once the first was found, and not before', async () => {
+    on('createBooking').mockResolvedValue(unanswered);
+    on('findSentBooking').mockResolvedValue(undefined);
+    await fill();
+    const button = () => screen.getByTestId('checkout-confirm-btn');
+    await press(button());
+    await press(screen.getByText('Select (optional)')); await press(screen.getByTestId('pick-time'));
+    expect([screen.queryByTestId('sent-check') !== null, shut(button())]).toEqual([true, true]); // still not known
+    on('findSentBooking').mockResolvedValue('found-1');
+    await press(screen.getByText('Check again'));
+    expect(shut(button())).toBe(true);
+    await press(screen.getByText(/10:00/)); await press(screen.getByTestId('pick-time')); // the same time again
+    expect(shut(button())).toBe(true);
+    mockTime = '11:00';
+    await press(screen.getByText(/10:00/)); await press(screen.getByTestId('pick-time'));
+    expect([screen.queryByTestId('sent-check'), shut(button())]).toEqual([null, false]);
+  });
+  it.each(cases)('%s: shut for good once it was found', async (_, send, find, open, button) => {
+    on(send).mockResolvedValue(unanswered);
+    on(find).mockResolvedValue('found-1');
+    await open();
+    await press(button());
+    expect(screen.getByText(/was sent. You do not need to send it again/)).toBeTruthy();
+    await press(button());
+    expect(on(send)).toHaveBeenCalledTimes(1);
+  });
+
+  it('a suggestion: the next press looks for the first one instead of sending another', async () => {
+    on('getDashboardRequests').mockResolvedValue(ok({ requests: [row({ status: 'pending' })] }));
+    on('suggestChanges').mockResolvedValue(unanswered);
+    await render(<Requests />); await settle();
+    await press(screen.getByText('Suggest changes'));
+    await press(screen.getByText('Send suggestion'));
+    expect(alerts().at(-1)).toMatch(/^No reply yet: .*could not be checked/);
+    on('getBookingChangeRequests').mockResolvedValue(stored(on('suggestChanges').mock.calls[0]![1], Date.now()));
+    await press(screen.getByText('Suggest changes'));
+    expect(alerts().at(-1)).toMatch(/^Suggestion sent/);
+    expect(on('suggestChanges')).toHaveBeenCalledTimes(1);
+  });
+
+  it('a suggestion: an earlier one is not called sent, and what was typed can be sent again', async () => {
+    on('getDashboardRequests').mockResolvedValue(ok({ requests: [row({ status: 'pending' })] }));
+    on('suggestChanges').mockResolvedValue(unanswered);
+    on('getBookingChangeRequests').mockResolvedValue(stored({ proposedDate: '2099-05-05', proposedTime: '08:00', proposedDurationH: 1 }, Date.now() - 600_000));
+    await render(<Requests />); await settle();
+    await press(screen.getByText('Suggest changes'));
+    await fireEvent.changeText(screen.getByPlaceholderText('Explain the suggested change…'), 'Rain in the morning');
+    await press(screen.getByText('Send suggestion'));
+    expect(alerts()).toEqual([expect.stringMatching(/^Suggestion not sent/)]);
+    await answerAlert('Send it again');
+    expect(screen.getByDisplayValue('Rain in the morning')).toBeTruthy();
+    on('getBookingChangeRequests').mockResolvedValue(stored({ ...on('suggestChanges').mock.calls[0]![1] }, Date.now() - 600_000));
+    await press(screen.getByText('Send suggestion'));
+    expect(alerts().at(-1)).toMatch(/^Not known yet: .*may be an earlier one/);
+    await answerAlert('Open booking');
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/booking/[id]', params: { id: 'bk-1' } });
+    expect(alerts().join()).not.toMatch(/Suggestion sent/);
+  });
+
+  it.each(cases)('%s: one that may be an earlier one is not called sent, and the person looks', async (_, send, find, open, button) => {
+    on(send).mockResolvedValue(unanswered);
+    on(find).mockResolvedValue({ like: 'old-1' });
+    await open();
+    await press(button());
+    expect(screen.getByText(/It is not known whether your .* was sent.*may be an earlier one/)).toBeTruthy();
+    expect(screen.queryByText(/You do not need to send it again/)).toBeNull();
+    await press(button());
+    expect(on(send)).toHaveBeenCalledTimes(1);
+    await press(screen.getByText('Open it'));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled(); // the form is still needed
+    await press(screen.getByText('Let me send another one'));
+    await press(button());
+    expect(on(send)).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(cases)('%s: what is looked for is what was sent, from the time it was sent', async (_, send, find, open, button) => {
+    const before = Date.now();
+    on(send).mockResolvedValue(unanswered);
+    await open();
+    await press(button());
+    const at = on(find).mock.calls[0]!.at(-1);
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(at).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('a request to Buddies: "sent" is said of the form that was sent, not of an edited one', async () => {
+    on('createRequest').mockResolvedValue(unanswered);
+    on('findSentRequest').mockResolvedValue('found-1');
+    await cases[1]![3]();
+    await press(screen.getByText('Post Request'));
+    expect(screen.getByText(/was sent. You do not need/)).toBeTruthy();
+    await fireEvent.changeText(screen.getByPlaceholderText(/Describe what you're looking for/), 'Another evening'); await settle();
+    expect(screen.queryByTestId('sent-check')).toBeNull();
+    await press(screen.getByText('Post Request'));
+    expect(on('createRequest')).toHaveBeenCalledTimes(2);
+    expect(on('createRequest').mock.calls[1]![0]).toMatchObject({ notes: 'Another evening' });
+  });
+
+  it('a package: found in the list, it is not saved again', async () => {
+    on('getDashboardPackages').mockResolvedValueOnce(ok({ packages: [] })).mockResolvedValue(ok({ packages: [{ id: 'p1', title: 'Night market', category: 'food', durationH: 2, maxGroup: 4, priceUsd: 60, isActive: true, stops: [] }] }));
+    on('createPackage').mockResolvedValue(unanswered);
+    await render(<Packages />); await settle();
+    await press(screen.getAllByText(/(Create|Add|New).*package/i).at(-1)!);
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. Bangkok Night Market Tour'), 'Night market');
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. 60'), '60');
+    await press(screen.getByText('Save package'));
+    expect(on('createPackage')).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Save package')).toBeNull();
+    expect(screen.getByText('Night market')).toBeTruthy();
+  });
+});
+
+it('an add-on that Portava does not have can be saved again, and one that could not be looked for is said to be unknown', async () => {
+  on('getDashboardAddons').mockResolvedValueOnce(ok({ addons: [] }));
+  on('createAddon').mockResolvedValue(unanswered);
+  await render(<Addons />); await settle();
+  await press(screen.getAllByText(/(Create|Add|New).*add-on/i).at(-1)!);
+  await fireEvent.changeText(screen.getByPlaceholderText('e.g. VIP Club Access'), 'Pickup');
+  await fireEvent.changeText(screen.getByPlaceholderText('e.g. 20'), '20');
+  await press(screen.getByText('Save add-on'));
+  expect(alerts().at(-1)).toMatch(/^No reply yet: .*could not be checked/);
+  on('getDashboardAddons').mockResolvedValue(ok({ addons: [] }));
+  await press(screen.getByText('Save add-on'));
+  expect(alerts().at(-1)).toMatch(/^No reply yet: Portava does not have this add-on/);
+  expect(on('createAddon')).toHaveBeenCalledTimes(2);
+});
+
+describe('what the server takes once', () => {
+  it('the waitlist says that it is safe to press again', async () => {
+    on('joinWaitlist').mockResolvedValue(unanswered);
+    await render(<Waitlist />); await settle();
+    await press(screen.getByText('Which city are you visiting?')); await press(screen.getByTestId('pick-place'));
+    await press(screen.getByText('Notify me when a Buddy is matched'));
+    expect(alerts()).toEqual([expect.stringMatching(/^No reply yet/)]);
+    expect(screen.queryByText("We'll find you a Buddy")).toBeNull();
+    expect(on('joinWaitlist')).toHaveBeenCalledTimes(1);
+  });
+
+  it('the "available now" switch of the calendar shows what the server holds', async () => {
+    on('getAvailabilitySettings').mockResolvedValue(ok({ settings: {} }));
+    on('getMyBuddyProfile').mockResolvedValueOnce(ok({ profile: { availableNow: false } })).mockResolvedValue(ok({ profile: { availableNow: true } }));
+    on('setAvailableNow').mockResolvedValue(unanswered);
+    await render(<Calendar />); await settle();
+    await press(screen.getByText('Turn On'));
+    expect(on('setAvailableNow')).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Turn Off')).toBeTruthy();
+    expect(alerts()).toEqual([expect.stringMatching(/shows what is saved now/)]);
+  });
+
+  it('the layover declaration reads the profile again', async () => {
+    on('updateOffer').mockResolvedValue(unanswered);
+    const saved = jest.fn();
+    await render(<LayoverSpecialistDeclaration categories={['city'] as never} onSaved={saved} />);
+    await fireEvent(screen.getByLabelText('Offer layover specialist services'), 'valueChange', true); await settle();
+    expect(saved).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(/may or may not/);
+  });
+
+  async function rate() {
+    await render(<Review />); await settle();
+    const stars = (node: any): any[] => (!node?.props ? [] : [...(node.props.onClick ? [node] : []), ...(node.children ?? []).flatMap(stars)]);
+    await press(stars(screen.container)[1]);
+  }
+  it('a review that arrived is shown as received, one that did not can be submitted again', async () => {
+    on('submitReview').mockResolvedValue(unanswered);
+    await rate();
+    await press(screen.getByText(/^Submit/));
+    expect(alerts()).toEqual([expect.stringMatching(/^No reply yet: .*may or may not have been received/)]);
+    on('getReviewRight').mockResolvedValue(ok({ reviews: [{ id: 'r', authored: true }] }));
+    await press(screen.getByText(/^Submit/));
+    expect(screen.getByText('Thank you for your review!')).toBeTruthy();
+    expect(alerts()).toHaveLength(1);
+  });
+
+  it.each([[true, 'the first one arrived'], [false, 'CONTROL: there was one before']])('"already reviewed" after a press without an answer: %s, %s', async (after) => {
+    if (after) on('submitReview').mockResolvedValueOnce(unanswered);
+    on('submitReview').mockResolvedValue({ ok: false, error: 'already_reviewed' });
+    await rate();
+    if (after) await press(screen.getByText(/^Submit/)); // the reviews cannot be read either
+    await press(screen.getByText(/^Submit/));
+    expect(screen.queryByText('Thank you for your review!') !== null).toBe(after);
+    expect(alerts()).toEqual([expect.stringMatching(after ? /^No reply yet/ : /^Error/)]);
+  });
+
+  it('a proposal that could not be checked was not accepted', async () => {
+    on('getRequest').mockResolvedValue(ok({ request: { id: 'req-1', city: 'Porto', category: 'food', durationMinutes: 60, status: 'open', expiresAt: '2099-01-01T00:00:00Z' } }));
+    on('getRequestOffers').mockResolvedValue(ok({ offers: [{ id: 'a', requestId: 'req-1', proposedPriceUsd: 40, depositAmountUsd: 0, cashBalanceUsd: 0, meetupLocation: 'Rossio', includedServices: [], addonsOffered: [], paymentMode: 'full_in_app', expiresAt: '2099-01-01T00:00:00Z', status: 'pending', createdAt: '' }] }));
+    await render(<Offers />); await settle();
+    await press(screen.getByText(/^(Accept|Review)/));
+    expect(alerts()).toEqual([expect.stringMatching(/nothing was accepted/)]);
+    expect(router.push).not.toHaveBeenCalled();
+    on('declineOffer').mockResolvedValue(unanswered);
+    const before = on('getRequestOffers').mock.calls.length;
+    await press(screen.getByText(/^Decline/));
+    if ((calls().at(-1)![2] ?? []).length) await answerAlert(/^Decline/);
+    expect(alerts().at(-1)).toMatch(/^No reply yet/);
+    expect(on('getRequestOffers').mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it('an accepted booking request: the list is read again, nothing is sent twice', async () => {
+    on('getDashboardRequests').mockResolvedValueOnce(ok({ requests: [row({ status: 'pending' })] })).mockResolvedValue(ok({ requests: [] }));
+    on('acceptBooking').mockResolvedValue(unanswered);
+    await render(<Requests />); await settle();
+    await press(screen.getByText('Accept'));
+    if (calls().length && (calls().at(-1)![2] ?? []).length) await answerAlert(/accept/i);
+    expect(on('acceptBooking')).toHaveBeenCalledTimes(1);
+    expect(on('getDashboardRequests')).toHaveBeenCalledTimes(2);
+    expect(alerts().at(-1)).toMatch(/^No reply yet: .*still in this list/);
+    expect(screen.queryByText('Accept')).toBeNull();
+  });
+
+  it('a started session: the list is read again', async () => {
+    on('listMyBuddySessions').mockResolvedValue(ok([row({ status: 'scheduled' })]));
+    on('startBooking').mockResolvedValue(unanswered);
+    await render(<Sessions />); await settle();
+    await press(screen.getByTestId('session-start-bk-1'));
+    await answerAlert('Start session');
+    expect(on('startBooking')).toHaveBeenCalledTimes(1);
+    expect(on('listMyBuddySessions')).toHaveBeenCalledTimes(2);
+    expect(alerts().at(-1)).toMatch(/^No reply yet: .*may or may not have started/);
+  });
+
+  it('a Buddy who may have been removed from the saved ones: the list is read again', async () => {
+    on('getMySavedBuddies').mockResolvedValue(ok({ saved: [buddy] }));
+    on('unsaveBuddy').mockResolvedValue(unanswered);
+    await render(<Saved />); await settle();
+    await press(screen.getByText(/^(Remove|Unsave)/));
+    if (calls().length) await answerAlert(/remove|unsave/i);
+    expect(on('unsaveBuddy')).toHaveBeenCalledTimes(1);
+    expect(on('getMySavedBuddies')).toHaveBeenCalledTimes(2);
+    expect(alerts().at(-1)).toMatch(/^No reply yet/);
+  });
+});
+
+describe('safety', () => {
+  it('bookings that could not be read are not "no active booking", and the alert goes out without one', async () => {
+    await render(<Safety />); await settle();
+    await press(screen.getByText('Emergency'));
+    await answerAlert('Notify safety team');
+    expect(alerts().at(-1)).toMatch(/^No reply yet: Portava did not answer.*emergency services/);
+    expect(on('feelUnsafe')).toHaveBeenCalledWith(null, 'Emergency button pressed from Safety Tools.');
+  });
+});

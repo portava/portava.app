@@ -22,7 +22,8 @@ import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeV
 import {
   getAdminRiskReview, updateRiskStatus, updateUserVerification, type AdminRiskBuddy,
 } from '../../../src/services/rentABuddyAdmin';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { changeNotice, ENTRY_KEPT, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
 
 const STATUSES = ['watch', 'limited', 'under_review', 'suspended', 'normal'] as const;
@@ -40,11 +41,16 @@ type Editing =
   | { kind: 'verify'; buddy: AdminRiskBuddy }
   | null;
 
-function EditSheet({ editing, onClose, onRisk, onVerify }: {
+/** What was saved for one change. Not what the sheet holds later: that can be about another person by then. */
+type Entered = { status: RiskStatus; note: string; idV: Choice; phoneV: Choice; ageV: Choice };
+
+/** `unanswered`: what was entered for every change that got no answer. Only the sheet of that change opens with it. */
+function EditSheet({ editing, unanswered, onClose, onRisk, onVerify }: {
   editing: Editing;
+  unanswered: React.RefObject<Map<string, Entered>>;
   onClose: () => void;
-  onRisk: (status: RiskStatus, note: string) => void;
-  onVerify: (fields: { idVerified?: boolean; phoneVerified?: boolean; ageVerified?: boolean; note: string }) => void;
+  onRisk: (status: RiskStatus, note: string, entered: Entered) => void;
+  onVerify: (fields: { idVerified?: boolean; phoneVerified?: boolean; ageVerified?: boolean; note: string }, entered: Entered) => void;
 }) {
   const [status, setStatus] = useState<RiskStatus>('watch');
   const [note, setNote] = useState('');
@@ -56,10 +62,12 @@ function EditSheet({ editing, onClose, onRisk, onVerify }: {
   const [ageV, setAgeV] = useState<Choice>('keep');
   useEffect(() => {
     if (!editing) return;
-    setNote('');
-    setStatus(editing.buddy.risk_review_status as RiskStatus);
-    setIdV('keep'); setPhoneV('keep'); setAgeV('keep');
-  }, [editing]);
+    const key = editing.kind + editing.buddy.id, again = unanswered.current.get(key);
+    unanswered.current.delete(key);
+    setNote(again?.note ?? '');
+    setStatus(again?.status ?? editing.buddy.risk_review_status as RiskStatus);
+    setIdV(again?.idV ?? 'keep'); setPhoneV(again?.phoneV ?? 'keep'); setAgeV(again?.ageV ?? 'keep');
+  }, [editing, unanswered]);
   const changedVerification = idV !== 'keep' || phoneV !== 'keep' || ageV !== 'keep';
   const canSave = note.trim().length > 0 && (editing?.kind === 'risk' || changedVerification);
   // The Modal stays mounted and toggles `visible`: unmounting a visible Modal
@@ -122,13 +130,13 @@ function EditSheet({ editing, onClose, onRisk, onVerify }: {
                 disabled={!canSave}
                 testID="risk-save"
                 onPress={() => (editing.kind === 'risk'
-                  ? onRisk(status, note.trim())
+                  ? onRisk(status, note.trim(), { status, note, idV, phoneV, ageV })
                   : onVerify({
                     ...(idV !== 'keep' ? { idVerified: idV === 'yes' } : {}),
                     ...(phoneV !== 'keep' ? { phoneVerified: phoneV === 'yes' } : {}),
                     ...(ageV !== 'keep' ? { ageVerified: ageV === 'yes' } : {}),
                     note: note.trim(),
-                  }))}
+                  }, { status, note, idV, phoneV, ageV }))}
               >
                 <Text style={c.btnTextPrimary}>Save</Text>
               </Pressable>
@@ -148,27 +156,35 @@ export default function AdminRiskReview() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
   const [editing, setEditing] = useState<Editing>(null);
-  const lock = useRef(false);
+  const lock = useRef(false), unanswered = useRef(new Map<string, Entered>());
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
     const res = await getAdminRiskReview(tab);
     if (!silent) setLoading(false);
+    const kept = silent && !res.ok && res.temporary === true; // the rows on screen stay
+    setStale(kept);
+    if (kept) return;
     if (!res.ok) { setError(res.error); return; }
     setRows(res.data);
   }, [tab]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const write = useCallback(async (call: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
+  const write = useCallback(async (what: string, entered: Entered, call: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
     if (lock.current) return;
     lock.current = true;
     setEditing(null);
     try {
-      const r = await call();
-      if (!r.ok) { Alert.alert("That didn't save", bookingErrorCopy(r.error, 'Please try again.')); return; }
+      const r = await call(); if (!noReply(r)) unanswered.current.delete(what); // answered: what was kept from before is out of date
+      if (!r.ok) {
+        if (noReply(r)) { unanswered.current.set(what, entered); await load(true); } // it may have been saved: the list shows what the server holds
+        Alert.alert(...changeNotice(r, "That didn't save", 'Please try again.', ENTRY_KEPT));
+        return;
+      }
       Alert.alert(done);
       await load(true);
     } finally {
@@ -185,6 +201,7 @@ export default function AdminRiskReview() {
 
   return (
     <RabAdminScaffold title="Risk review" tabs={TABS} activeTab={tab} onTab={(k) => setTab(k as RiskStatus)}>
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
       {state ?? (
         <FlatList
           data={rows}
@@ -213,14 +230,15 @@ export default function AdminRiskReview() {
       )}
       <EditSheet
         editing={editing}
+        unanswered={unanswered}
         onClose={() => setEditing(null)}
-        onRisk={(status, note) => {
+        onRisk={(status, note, entered) => {
           const b = editing?.buddy; if (!b) return;
-          void write(() => updateRiskStatus(b.user_id, status, note), `Risk status set to ${LABEL[status]}.`);
+          void write('risk' + b.id, entered, () => updateRiskStatus(b.user_id, status, note), `Risk status set to ${LABEL[status]}.`);
         }}
-        onVerify={(f) => {
+        onVerify={(f, entered) => {
           const b = editing?.buddy; if (!b) return;
-          void write(() => updateUserVerification(b.user_id, f), 'Verification recorded.');
+          void write('verify' + b.id, entered, () => updateUserVerification(b.user_id, f), 'Verification recorded.');
         }}
       />
     </RabAdminScaffold>

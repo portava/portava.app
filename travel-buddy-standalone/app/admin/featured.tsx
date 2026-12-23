@@ -22,7 +22,7 @@ import {
 import { router } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
-import { adminGet, adminPost } from '../../src/services/adminApi';
+import { adminGet, adminPost } from '../../src/services/adminApi'; import { PROVIDER_ANSWER_MS } from '../../src/lib/answerWithin';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -189,7 +189,7 @@ export default function AdminFeaturedScreen() {
             if (!mounted.current) return;
             setReseeding(true);
             setReseedResult(null);
-            const res = await adminPost<ReseedResponse>('/api/admin/featured/reseed');
+            const res = await adminPost<ReseedResponse>('/api/admin/featured/reseed', undefined, { limitMs: PROVIDER_ANSWER_MS });
             if (!mounted.current) return;
             setReseeding(false);
             if (!res.ok) {

@@ -6,11 +6,11 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Save, Minus, Plus } from 'lucide-react-native';
 import {
-  TravelButton, TravelCard, TravelChip, TravelLoadingState, TravelSectionHeader,
+  TravelButton, TravelCard, TravelChip, TravelLoadingState, TravelErrorState, TravelSectionHeader,
 } from '../../../src/components/primitives';
-import { ErrorState } from '../../../src/components/ui/ErrorState';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
+import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { fromISODate, formatDisplayDate } from '../../../src/lib/dateTime/formatters';
 import { weekdayKeyFromISODate } from '../../../src/lib/weekdayFromISODate';
@@ -48,9 +48,9 @@ const BUFFER_OPTIONS = ['None', '30 min', '1 hour'];
 export default function BuddyAvailabilityScreen() {
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
-  // Saving sends eight weeks and all settings, so nothing may be edited that was not read.
-  const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Saving sends eight weeks and all settings: from a schedule that was not read it would switch every day off.
+  const [error, setError] = useState<string | null>(null);
   const saveLockRef = useRef(false);
   const [availableNow, setAvailableNow] = useState(false);
   const [grid, setGrid] = useState<Record<string, Record<string, boolean>>>({});
@@ -65,7 +65,7 @@ export default function BuddyAvailabilityScreen() {
     setLoading(true);
     const res = await rentABuddy.getDashboardAvailability();
     setLoading(false);
-    setFailed(!res.ok);
+    setError(res.ok ? null : bookingErrorCopy(res.error, 'Please try again.'));
     if (res.ok) {
       const g: Record<string, Record<string, boolean>> = {};
       res.data.availability.forEach((a) => {
@@ -156,8 +156,8 @@ export default function BuddyAvailabilityScreen() {
           { text: 'OK', onPress: () => { if (router.canGoBack()) router.back(); } },
         ]);
       } else {
-        const errMsg = !gridRes.ok ? gridRes.error : (!settingsRes.ok ? settingsRes.error : undefined);
-        Alert.alert('Error', errMsg ?? 'Could not save availability.');
+        const failed = [gridRes, settingsRes].filter((r) => !r.ok);
+        Alert.alert(...changeNotice(failed.find((r) => !noReply(r)) ?? failed[0], 'Error', 'Could not save availability.', REPEAT_IS_SAFE));
       }
     } finally {
       saveLockRef.current = false;
@@ -175,11 +175,11 @@ export default function BuddyAvailabilityScreen() {
       <Text style={s.headerTitle}>Availability</Text>
     </View>
   );
-  if (failed) {
+  if (error) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         {header}
-        <ErrorState message="Your availability could not be loaded. Nothing you saved was changed." onRetry={() => { void load(); }} />
+        <TravelErrorState title="Couldn't load your availability" sub={error} onRetry={() => { void load(); }} />
       </View>
     );
   }

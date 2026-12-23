@@ -47,7 +47,7 @@ async function invite() {
 it('a refused invitation is shown with its reason, and what was typed stays', async () => {
   decision = { ok: false, status: 403, body: { error: 'own_buddy_profile', message: OWN } };
   await invite();
-  await waitFor(() => expect(alert).toHaveBeenCalledWith('Not granted', OWN));
+  await waitFor(() => expect(alert).toHaveBeenCalledWith('Not saved', OWN));
   expect(screen.getByDisplayValue('me')).toBeTruthy();
 });
 
@@ -64,5 +64,5 @@ it('a removal that failed is not shown as made', async () => {
   await fireEvent.press(await screen.findByText('Beta'));
   await fireEvent.press(await screen.findByText('Revoke'));
   await alert.mock.calls[0][2].find((b: { text: string }) => b.text === 'Revoke').onPress();
-  await waitFor(() => expect(alert).toHaveBeenLastCalledWith('Not revoked', 'It could not be saved.'));
+  await waitFor(() => expect(alert).toHaveBeenLastCalledWith('Not saved', 'It could not be saved.'));
 });

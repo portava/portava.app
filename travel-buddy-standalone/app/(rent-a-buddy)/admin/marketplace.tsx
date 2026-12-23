@@ -7,19 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, BarChart2, AlertTriangle, Map, DollarSign, Users } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../../src/components/primitives';
-import { supabase } from '../../../src/lib/supabase';
-
-const apiBase = () => (process.env.EXPO_PUBLIC_API_BASE_URL ?? '');
-
-async function fetchAnalytics() {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
-  const res = await fetch(`${apiBase()}/api/rent-a-buddy/admin/marketplace/analytics`, {
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-  });
-  if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error((b as any)?.error ?? `HTTP ${res.status}`); }
-  return res.json();
-}
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { adminGet } from '../../../src/services/adminApi';
+import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
 
 function StatCard({ icon, label, value, sub }: { icon: React.ReactNode; label: string; value: string | number; sub?: string }) {
   return (
@@ -56,19 +46,19 @@ export default function AdminMarketplace() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [stale, setStale] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
-    try {
-      const result = await fetchAnalytics();
-      setData(result);
-    } catch (err: any) {
-      setError(err?.message ?? 'Failed to load analytics');
-    } finally {
-      if (!silent) setLoading(false);
-      setRefreshing(false);
-    }
+    const res = await adminGet<any>('/api/rent-a-buddy/admin/marketplace/analytics');
+    if (!silent) setLoading(false);
+    setRefreshing(false);
+    const kept = silent && !res.ok && res.temporary === true; // the figures on screen stay
+    setStale(kept);
+    if (kept) return;
+    if (!res.ok) { setError(bookingErrorCopy(res.error, 'Please try again.')); return; }
+    setData(res.data);
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -98,6 +88,7 @@ export default function AdminMarketplace() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} />}
       >
+        <StaleNote show={stale} onRetry={() => { void load(true); }} />
         <Text style={s.period}>Last 30 days</Text>
         {data?.warning ? <Text style={s.period}>{data.warning}</Text> : null}
 

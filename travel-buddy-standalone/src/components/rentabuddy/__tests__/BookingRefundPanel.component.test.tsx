@@ -65,7 +65,7 @@ it('sends the chosen payment after a confirmation; its answer is lost, the booki
   expect(refunds()).toEqual([]);
   refund = () => { throw new Error('Network error'); };
   await confirm();
-  expect(ui.getByText('Network error')).toBeTruthy();
+  expect(ui.getByText(/^Portava did not answer, so this may or may not have been saved/)).toBeTruthy();
   await ui.unmount();
   payments = [payment(1), payment(2, { refundedMinor: 4400, refundNotReportedMinor: 3300, remainingMinor: 0 })];
   const next = await render(<BookingRefundPanel bookingId="b1" />);

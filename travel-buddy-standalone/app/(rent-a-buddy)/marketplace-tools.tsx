@@ -3,12 +3,13 @@ import { Text, View, TextInput, Pressable, ScrollView, Switch } from 'react-nati
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { uuid } from 'expo-modules-core';
-import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/services/rentABuddy'; import { isTemporaryFailure } from '../../src/lib/refreshFailure';
-import { bookingErrorCopy } from '../../src/services/rentABuddyBookingErrors';
+import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/services/rentABuddy'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { bookingErrorCopy, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProductTerms } from '../../src/components/rentabuddy/ProductTerms';
 import { color, space, radius } from '../../src/theme/tokens';
 type Row = Record<string, any>;
+/** A change that got no answer: it may have been made. */
+class Unanswered extends Error {}
 function Action({
   label,
   onPress,
@@ -49,6 +50,13 @@ function ScopedRescueAlerts() {
     try {
       const result=await cashRescueAlerts(response);
       if(current!==seq.current)return;
+      if(response&&noReply(result)){
+        const now=await cashRescueAlerts(); // the reply may have been saved: read, never sent again by itself
+        if(current!==seq.current)return;
+        if(now.ok)setRows(now.data.alerts);
+        setError('Portava did not answer. '+(now.ok?'The requests below show whether your reply was saved.':'Your reply may or may not have been saved. Refresh before you press again.'));
+        return;
+      }
       const kept=!response&&isTemporaryFailure(result); // a poll that got no answer says nothing about the open requests
       setRows(old=>result.ok?result.data.alerts:kept?old.filter(r=>Date.parse(r.expires)>Date.now()):[]);
       setError(result.ok?'':kept?'Could not refresh. These are the last requests that loaded.':'Refresh to see current replacement requests.');
@@ -138,6 +146,18 @@ const previousMonth = () => {
   const d = new Date();
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
 };
+/** The stored Radar settings as the form holds them. */
+const radarForm = (p: Row): Row => ({
+  enabled: p.enabled,
+  notify: p.notify,
+  services: p.services,
+  radiusKm: String(p.radius_km),
+  dailyLimit: String(p.daily_limit),
+  opens: p.opens.slice(0, 5),
+  closes: p.closes.slice(0, 5),
+  zone: p.zone,
+});
+const radarText = (f: Row) => JSON.stringify([!!f.enabled, !!f.notify, [...(f.services ?? [])].sort(), Number(f.radiusKm), Number(f.dailyLimit), f.opens, f.closes, f.zone]);
 const split = (s: string) =>
   s
     .split('\n')
@@ -190,6 +210,7 @@ export default function MarketplaceTools() {
     [windows, setWindows] = useState<Row[]>([]),
     [enroll, setEnroll] = useState<Row | null>(null),
     [colleagues, setColleagues] = useState<Row[]>([]);
+  const [unread, setUnread] = useState(false);
   const lock = useRef(false);
   const key = useRef<string>('');
   const editionKey = () => key.current || (key.current = uuid.v4());
@@ -199,7 +220,8 @@ export default function MarketplaceTools() {
   };
   const request = async (path: string, body?: unknown) => {
     const r = await rabProduct<any>(path, body);
-    if (!r.ok) throw new Error(r.error === 'own_buddy_profile' ? bookingErrorCopy(r.error) : r.error);
+    if (!r.ok && noReply(r)) throw body === undefined ? new Error('Portava did not answer. Please try again.') : new Unanswered();
+    if (!r.ok) throw new Error(r.error === 'unauthenticated' || r.error === 'own_buddy_profile' ? bookingErrorCopy(r.error) : r.error);
     return r.data.data;
   };
   const perform = async (fn: () => Promise<void>) => {
@@ -210,7 +232,13 @@ export default function MarketplaceTools() {
     try {
       await fn();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Unable to complete this action');
+      if (!(e instanceof Unanswered)) { setMsg(e instanceof Error ? e.message : 'Unable to complete this action'); return; }
+      setMsg(REPEAT_IS_SAFE); // each of these has its own id, or replaces what is stored
+      if (['gaps', 'feedback'].includes(mode)) return; // nothing to read back, and a new read would empty the form
+      const now = await refresh(true).then((stored) => ({ stored }), () => null);
+      if (mode === 'radar' && now) setMsg(now.stored?.prefs && radarText(radarForm(now.stored.prefs)) === radarText(f) ? 'Radar settings saved'
+        : 'Portava did not answer, and your changes are not saved yet. What you entered is still here, so you can save it again.');
+      else setMsg(now ? 'Portava did not answer, so this may or may not have been saved. What you entered is still here, and the rest was read again just now.' : bookingErrorCopy('no_answer'));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -232,7 +260,8 @@ export default function MarketplaceTools() {
       returnBy: w.end,
     }));
   };
-  const refresh = useCallback(async () => {
+  /** `keepTyped`: after a change without an answer, what was read must not replace what was entered. */
+  const refresh = useCallback(async (keepTyped = false) => {
     let path: string = mode;
     if (mode === 'moderation') path = 'studio/moderation';
     if (mode === 'gaps') path = 'trip-options';
@@ -242,7 +271,7 @@ export default function MarketplaceTools() {
     if (mode === 'introductions' && booking) {
       const r = await request('referral-request?booking=' + booking);
       setReferral(r);
-      if (r.scope)
+      if (r.scope && !keepTyped)
         setF((old) => ({ ...old, market: r.scope.market, service: r.scope.service, kind: r.scope.kind }));
     }
     if (mode === 'studio') setCatalog(await request('studio/catalog'));
@@ -265,26 +294,14 @@ export default function MarketplaceTools() {
         chooseWindow(w);
       }
     }
-    if (mode === 'radar' && d.prefs) {
-      const p = d.prefs;
-      setF((old) => ({
-        ...old,
-        enabled: p.enabled,
-        notify: p.notify,
-        services: p.services,
-        radiusKm: String(p.radius_km),
-        dailyLimit: String(p.daily_limit),
-        opens: p.opens.slice(0, 5),
-        closes: p.closes.slice(0, 5),
-        zone: p.zone,
-      }));
-    }
+    if (mode === 'radar' && d.prefs && !keepTyped) setF((old) => ({ ...old, ...radarForm(d.prefs) }));
+    return d;
   }, [mode, f.month, booking, tripParam, windowParam, recovery]);
   useEffect(() => {
     let live = true;
-    setData(null);
+    setData(null); setUnread(false);
     refresh().catch((e) => {
-      if (live) setMsg(String(e.message));
+      if (live) { setMsg(String(e.message)); setUnread(true); }
     });
     return () => {
       live = false;
@@ -348,6 +365,7 @@ export default function MarketplaceTools() {
         {titles[mode]}
       </Text>
       {!!msg && <Text accessibilityLiveRegion="polite">{msg.replaceAll('_', ' ')}</Text>}
+      {unread && action('Try again', async () => { await refresh(); setUnread(false); })}
       {mode === 'studio' && (
         <>
           {catalog

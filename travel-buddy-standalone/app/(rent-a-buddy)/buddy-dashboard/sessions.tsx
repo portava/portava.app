@@ -25,6 +25,9 @@ import {
   listMyBuddySessions, startBooking, completeBooking, bookingErrorCopy, type BuddyBooking,
 } from '../../../src/services/rentABuddy';
 import { lifecycleActions, bookingStatusLabel } from '../../../src/services/rentABuddyLifecycle';
+import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
+import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
 
@@ -38,16 +41,20 @@ export default function BuddySessions() {
   const [gate, setGate] = useState<GateRefusal | null>(null);
   const [acting, setActing] = useState<string | null>(null);
   const lock = useRef(false);
+  const loaded = useRef(false);
+  const [stale, setStale] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError(null); setNoProfile(false); setGate(null);
     const res = await listMyBuddySessions();
     if (!silent) setLoading(false);
-    if (res.ok) { setSessions(res.data); return; }
+    setStale(false);
+    if (res.ok) { loaded.current = true; setSessions(res.data); return; }
     if (res.error === 'not_found') { setNoProfile(true); return; }
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return; }
+    if (loaded.current && isTemporaryFailure(res)) { setStale(true); return; }
     setError(bookingErrorCopy(res.error, "Couldn't load your sessions."));
   }, []);
 
@@ -77,7 +84,9 @@ export default function BuddySessions() {
       }
       const g = describeGateRefusal(res.error, res.gate);
       if (g) { setGate(g); return; }
-      Alert.alert("That didn't go through", bookingErrorCopy(res.error, kind === 'start' ? 'Could not start the session.' : 'Could not complete the session.'));
+      if (noReply(res)) await load(true); // both happen only once; the list says what the server holds
+      Alert.alert(...changeNotice(res, "That didn't go through", kind === 'start' ? 'Could not start the session.' : 'Could not complete the session.',
+        `Portava did not answer, so the session may or may not have ${kind === 'start' ? 'started' : 'been completed'}. If its button is still here, you can press it again.`));
     } finally {
       lock.current = false;
       setActing(null);
@@ -183,6 +192,7 @@ export default function BuddySessions() {
   return (
     <View style={s.wrap}>
       {header}
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
       {body}
     </View>
   );

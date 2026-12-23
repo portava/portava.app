@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, Pressable, RefreshControl, Alert,
 } from 'react-native';
@@ -13,7 +13,9 @@ import { Stamp } from '../../../src/components/ui';
 import { color, space, radius, type as t, shadow } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice } from '../../../src/services/rentABuddyBookingErrors';
+import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd';
 
 function EarningBanner() {
@@ -81,19 +83,24 @@ function EarningsView() {
   const [bookings, setBookings] = useState<BuddyBooking[]>([]);
   const [filter, setFilter] = useState('This month');
   const [refreshing, setRefreshing] = useState(false);
+  const loaded = useRef(false);
+  const [stale, setStale] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
     const [earningsRes, bookingsRes] = await Promise.all([
       rentABuddy.getDashboardEarnings(),
-      rentABuddy.listMyBookings(),
+      rentABuddy.listMyBuddyBookings(['completed', 'scheduled', 'in_progress', 'disputed']), // as a Buddy, not what this person booked as a traveller
     ]);
     if (!silent) setLoading(false);
     if (earningsRes.ok) setEarnings(earningsRes.data);
-    else setError(earningsRes.error);
     if (bookingsRes.ok) setBookings(bookingsRes.data.bookings);
-    else setError(bookingsRes.error); // an unread list is not an empty one
+    const failed = [bookingsRes, earningsRes].filter((r) => !r.ok) as { ok: false; error: string }[]; // an unread list is not an empty one
+    if (!failed.length) loaded.current = true;
+    const kept = loaded.current && failed.every(isTemporaryFailure);
+    setStale(kept && failed.length > 0);
+    if (failed.length && !kept) setError(bookingErrorCopy(failed[0].error, 'Please try again.'));
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -145,6 +152,7 @@ function EarningsView() {
           <Text style={s.headerTitle}>Earnings</Text>
         </View>
       </View>
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       {/* Payout warning banner */}
       <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
@@ -266,7 +274,7 @@ function EarningsView() {
                         onPress: async () => {
                           const res = await rentABuddy.reportBooking(b.id, { reason: 'Earnings dispute', details: 'Flagged from the earnings screen.' });
                           if (res.ok) Alert.alert('Sent for review', 'Our team will look at this booking.');
-                          else Alert.alert('Could not send', bookingErrorCopy(res.error, 'Please try again.'));
+                          else Alert.alert(...changeNotice(res, 'Could not send', 'Please try again.', 'Portava did not answer, so this may or may not have arrived. If you send it again, our team may see it twice. That does no harm.'));
                         },
                       },
                     ]);

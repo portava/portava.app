@@ -16,7 +16,7 @@ import { color, space, radius, type as t, icon, aspect, avatar } from '../../../
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyCategory, TrainingItem, ChecklistItem, ProfileSubmitResult } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, bookingRefusalAction } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives';
 
 // census-trust TV-2a. Both verification refusals below told the applicant to
 // verify — one of them to "contact support to begin the verification process" —
@@ -130,14 +130,19 @@ export default function ApplyToBeBuddy() {
   const [profileComplete, setProfileComplete] = useState(false);
   const [showProfileChecklist, setShowProfileChecklist] = useState(false);
 
-  useEffect(() => {
-    (async () => {
+  // An application that could not be read must not open as an empty form: sending that would replace it.
+  const [notRead, setNotRead] = useState(false);
+  const readMine = async () => {
+      setNotRead(false);
+      setTrainingLoading(true);
       const [appRes, trainRes, profileRes, buddyProfileRes] = await Promise.all([
         rentABuddy.getMyApplication(),
         rentABuddy.getTrainingChecklist(),
         rentABuddy.getProfileChecklist(),
         rentABuddy.getMyBuddyProfile(),
       ]);
+      const unanswered = (r: { ok: boolean; error?: string; gate?: string }) => isTemporaryFailure(r) && !describeGateRefusal(r.error ?? null, r.gate);
+      if (unanswered(appRes) || unanswered(buddyProfileRes)) { setNotRead(true); setTrainingLoading(false); return; }
       const hasExistingApplication = appRes.ok && !!appRes.data?.application;
 
       // Pre-fill photo tray with any previously submitted gallery photos so the
@@ -224,8 +229,8 @@ export default function ApplyToBeBuddy() {
         if (hasExistingApplication) setShowTraining(true);
       }
       setTrainingLoading(false);
-    })();
-  }, []);
+  };
+  useEffect(() => { void readMine(); }, []);
 
   async function handleCheckItem(key: string) {
     if (checkingLockRef.current.has(key)) return;
@@ -239,6 +244,8 @@ export default function ApplyToBeBuddy() {
           setTrainingComplete(true);
           setShowTraining(false);
         }
+      } else if (!res.ok) {
+        Alert.alert(...changeNotice(res, 'Could not save', 'Please try again.', REPEAT_IS_SAFE));
       }
     } finally {
       checkingLockRef.current.delete(key);
@@ -307,15 +314,9 @@ export default function ApplyToBeBuddy() {
     try {
       // Check city rollout status before submitting — gracefully degrade if check fails
       try {
-        const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-        const { supabase } = await import('../../../src/lib/supabase');
-        const { data: sessionData } = await supabase.auth.getSession();
-        const token = sessionData.session?.access_token;
-        const statusRes = await fetch(`${API_BASE}/api/rent-buddy/launch-status?city=${encodeURIComponent(city)}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        const statusData = await statusRes.json();
-        if (!statusData.applicationsOpen) {
+        const launch = await rentABuddy.getLaunchStatus(city);
+        const statusData = launch.ok ? launch.data : null;
+        if (statusData && !statusData.applicationsOpen) {
           const msg = statusData.status === 'waitlist_only'
             ? `Buddy applications for ${city} aren't open yet. You can join the waitlist to be notified when they open.`
             : statusData.status === 'disabled'
@@ -345,11 +346,11 @@ export default function ApplyToBeBuddy() {
 
       // Upload idle items and get authoritative results from the return value.
       const uploadResultMap = photoItemsBefore.some((i) => i.uploadState === 'idle')
-        ? await photoComposer.uploadAll()
+        ? await answerWithin(UPLOAD_ANSWER_MS, () => photoComposer.uploadAll(), null) ?? new Map(photoItemsBefore.filter((i) => i.uploadState === 'idle').map((i) => [i.id, null])) // not finished: not uploaded
         : new Map<string, import('../../../src/services/media').MediaUploadResult | null>();
 
       // Count failures: pre-existing errors (not retried) + new failures from result map.
-      const preExistingErrorCount = photoItemsBefore.filter((i) => i.uploadState === 'error').length;
+      const preExistingErrorCount = photoItemsBefore.filter((i) => i.uploadState !== 'idle' && !(i.uploadState === 'done' && i.uploadedUrl)).length;
       const newFailCount = [...uploadResultMap.values()].filter((r) => r === null || !r.ok).length;
       const failedPhotoCount = preExistingErrorCount + newFailCount;
 
@@ -415,7 +416,7 @@ export default function ApplyToBeBuddy() {
         const labels = missing.map((k) => fieldNames[k] ?? k).join('\n• ');
         Alert.alert('Profile Incomplete', `Please complete the following before submitting:\n\n• ${labels}`);
       } else {
-        Alert.alert('Could not submit', bookingErrorCopy(result.error, 'Please try again.'));
+        Alert.alert(...changeNotice(result, 'Could not submit', 'Please try again.', REPEAT_IS_SAFE));
       }
     } finally {
       submitLockRef.current = false;
@@ -459,7 +460,7 @@ export default function ApplyToBeBuddy() {
         const labels = (ip.missing ?? []).map((k) => fieldNames[k] ?? k).join('\n• ');
         Alert.alert('Profile Incomplete', `Please complete the following before submitting:\n\n• ${labels}`);
       } else {
-        Alert.alert('Could not submit', (result as any).error ?? 'Please try again.');
+        Alert.alert(...changeNotice(result, 'Could not submit', 'Please try again.', REPEAT_IS_SAFE));
       }
     } finally {
       setSubmitting(false);
@@ -471,6 +472,15 @@ export default function ApplyToBeBuddy() {
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: color.paper }}>
         <ActivityIndicator size="large" color={color.signal} />
         <Text style={{ marginTop: space.md, color: color.mute, fontSize: 14 }}>Checking your profile…</Text>
+      </View>
+    );
+  }
+
+  if (notRead) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: color.paper, paddingTop: insets.top }}>
+        <TravelErrorState title="Couldn't load your application" sub="Please try again." onRetry={() => { void readMine(); }} />
+        <TravelButton label="Back" variant="ghost" onPress={() => router.back()} />
       </View>
     );
   }

@@ -2492,12 +2492,12 @@ router.get("/rent-a-buddy/bookings", async (req, res) => {
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  const { data } = await serviceClient
+  const { data, error } = await serviceClient
     .from("rent_buddy_bookings")
     .select("*")
     .eq("traveler_id", auth.user.id)
     .order("created_at", { ascending: false });
-
+  if (error) return sendError(res, "db_error", error.message); // never "no bookings": the app looks here for one whose reply was lost
   return res.json({ bookings: (data ?? []).map(mapBooking) });
 });
 import { sendDueCancellations } from '../lib/rentBuddyEndingNotices.js';
@@ -2804,7 +2804,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/approach",async(req,res)=>{
     return res.status(400).json({error:"invalid_grant"});
   const device=rabDevice(req);
   if(!device&&action!=="stop")return res.status(409).json({error:"registered_device_required"});
-  return planReply(res,await sc(auth.client).rpc("rab_approach",{p_actor:auth.user.id,...(device??{p_device:null,p_key:null}),p_booking:id,p_action:action,p_data:data}));
+  const answer=await sc(auth.client).rpc("rab_approach",{p_actor:auth.user.id,...(device??{p_device:null,p_key:null}),p_booking:id,p_action:action,p_data:data}); return planReply(res,answer.error||!answer.data?.expiresAt?answer:{...answer,data:{...answer.data,secondsRemaining:Math.max(0,Math.ceil((Date.parse(answer.data.expiresAt)-Date.now())/1000))}}); // the phone's clock may be wrong
 });
 
 router.post("/rent-a-buddy/bookings/:bookingId/rescue-meetup", async (req, res) => {
@@ -5924,10 +5924,10 @@ router.get("/rent-a-buddy/dashboard/requests", async (req, res) => {
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  const { data: bp } = await serviceClient.from("rent_buddy_profiles").select("id").eq("user_id", auth.user.id).maybeSingle();
-  if (!bp) return res.json({ requests: [] });
+  const { data: bp, error: profileErr } = await serviceClient.from("rent_buddy_profiles").select("id").eq("user_id", auth.user.id).maybeSingle();
+  if (profileErr) return sendError(res, "db_error", profileErr.message); if (!bp) return res.json({ requests: [] });
 
-  const { data } = await serviceClient
+  const { data, error } = await serviceClient
     .from("rent_buddy_bookings")
     .select("*")
     .eq("buddy_id", (bp as any).id)
@@ -5935,7 +5935,7 @@ router.get("/rent-a-buddy/dashboard/requests", async (req, res) => {
     // booking never appeared here at all — it just expired unseen.
     .in("status", AWAITING_BUDDY_STATUSES as unknown as string[])
     .order("created_at", { ascending: false });
-
+  if (error) return sendError(res, "db_error", error.message); // never "nobody is waiting for an answer"
   const nowMs = Date.now(); return res.json({ requests: (data ?? []).filter((row: any) => answerWindowOpen(row, nowMs)).map(mapBooking) }); // withhold a request whose window has closed, before the sweeper changes its status (lib/rentBuddyAnswerWindow.ts)
 });
 

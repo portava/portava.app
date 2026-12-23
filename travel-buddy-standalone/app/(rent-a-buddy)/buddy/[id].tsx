@@ -18,6 +18,8 @@ import {
   type BuddyPackage, type BuddyAddon, type BuddyReview, type BuddyAvailability,
   type BuddyBlockedRange,
 } from '../../../src/services/rentABuddy';
+import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
+import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { ReportSheet } from '../../../src/components/ReportSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../../src/hooks/useBottomInset';
@@ -35,12 +37,14 @@ function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [hasMore, setHasMore] = useState(initialReviews.length < total);
+  const [failed, setFailed] = useState(false);
 
   const loadMore = async () => {
     setLoading(true);
     const next = page + 1;
     const res = await getBuddyReviews(buddyId, next);
     setLoading(false);
+    setFailed(!res.ok);
     if (!res.ok) return;
     setReviews(prev => [...prev, ...res.data.reviews]);
     setPage(next);
@@ -68,6 +72,7 @@ function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
           {r.body && <Text style={styles.reviewBody}>{r.body}</Text>}
         </View>
       ))}
+      {failed && <Text accessibilityRole="alert" style={styles.reviewBody}>More reviews could not be loaded. Please try again.</Text>}
       {hasMore && (
         <Pressable
           style={[styles.loadMoreBtn, loading && { opacity: 0.5 }]}
@@ -149,7 +154,7 @@ export default function BuddyProfileScreen() {
       getBuddyBlockedDates(id),
     ]);
     setLoading(false);
-    if (!res.ok) { setError(res.error); return; }
+    if (!res.ok) { setError(bookingErrorCopy(res.error, 'Please try again.')); return; }
     setData(res.data);
     setSaved(res.data.savedByMe);
     // Blocked dates are supplementary — a failure here shouldn't block the profile.
@@ -177,8 +182,14 @@ export default function BuddyProfileScreen() {
     setSavingToggle(true);
     const fn = saved ? unsaveBuddy : saveBuddy;
     const res = await fn(id);
-    setSavingToggle(false);
     if (res.ok) setSaved(s => !s);
+    else {
+      // Without an answer the button shows what the server holds, where that can be read.
+      const now = noReply(res) ? await getBuddyProfile(id) : null;
+      if (now?.ok) setSaved(now.data.savedByMe);
+      else Alert.alert(...changeNotice(res, 'Could not save', 'Please try again.', REPEAT_IS_SAFE));
+    }
+    setSavingToggle(false);
   };
 
   if (loading) return <TravelLoadingState label="Loading Buddy profile…" />;

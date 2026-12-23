@@ -6,7 +6,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Star, Lock } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout } from '../../src/theme/tokens';
 import { Stamp } from '../../src/components/ui';
-import { submitReview, bookingErrorCopy } from '../../src/services/rentABuddy';
+import { submitReview, getReviewRight, bookingErrorCopy } from '../../src/services/rentABuddy';
+import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 
@@ -46,6 +47,7 @@ export default function RentABuddyReview() {
   const [isPublic, setIsPublic] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const submitLockRef = useRef(false);
+  const unanswered = useRef(false); // an earlier press got no reply
   const [submitted, setSubmitted] = useState(false);
 
   const setCategoryRating = (id: string, val: number) => {
@@ -75,7 +77,14 @@ export default function RentABuddyReview() {
         communicationScore: categoryRatings.communication || undefined,
         punctualityScore: categoryRatings.onTime || undefined,
       });
-      if (!res.ok) {
+      if (noReply(res)) {
+        unanswered.current = true;
+        const right = await getReviewRight(bookingId);
+        if (right.ok && right.data.reviews?.some((r) => r.authored)) { setSubmitted(true); return; }
+        Alert.alert('No reply yet', 'Portava did not answer, so your review may or may not have been received. You can submit it again: a booking takes one review from you.');
+        return;
+      }
+      if (!res.ok && !(unanswered.current && res.error === 'already_reviewed')) {
         Alert.alert('Error', bookingErrorCopy(res.error));
         return;
       }

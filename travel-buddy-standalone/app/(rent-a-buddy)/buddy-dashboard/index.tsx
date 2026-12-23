@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Switch, RefreshControl, Alert, AppState,
 } from 'react-native';
@@ -16,7 +16,9 @@ import { Stamp } from '../../../src/components/ui';
 import { color, space, radius, type as t, shadow, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyDashboardSummary, BuddyBooking, ChecklistItem } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors'; import { LayoverSpecialistDeclaration } from '../../../src/components/layover/LayoverSpecialistDeclaration'; import { signedUsd } from '../../../src/lib/signedUsd';
+import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { LayoverSpecialistDeclaration } from '../../../src/components/layover/LayoverSpecialistDeclaration'; import { signedUsd } from '../../../src/lib/signedUsd';
 
 function StatusBanner({ status }: { status: string }) {
   if (status === 'active') return null;
@@ -109,9 +111,13 @@ export default function BuddyDashboard() {
   const [availableNow, setAvailableNow] = useState(false);
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const loaded = useRef(false);
+  // What could not be read: `all` is the dashboard shown from an earlier read, the others are parts that were never read.
+  const [unread, setUnread] = useState({ all: false, upcoming: false, checklist: false });
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [checklistComplete, setChecklistComplete] = useState(false);
 
+  const hadRequests = useRef(false), hadChecklist = useRef(false);
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
@@ -123,10 +129,17 @@ export default function BuddyDashboard() {
     ]);
     if (!silent) setLoading(false);
     if (dashRes.ok) {
+      loaded.current = true;
       setSummary(dashRes.data);
-    } else {
-      setError(dashRes.error);
+    } else if (!loaded.current || !isTemporaryFailure(dashRes)) {
+      setError(bookingErrorCopy(dashRes.error, 'Please try again.'));
     }
+    setUnread((was) => ({
+      all: loaded.current && !dashRes.ok,
+      upcoming: !reqRes.ok && (was.upcoming || !hadRequests.current), checklist: !clRes.ok && (was.checklist || !hadChecklist.current),
+    }));
+    if (reqRes.ok) hadRequests.current = true;
+    if (clRes.ok) hadChecklist.current = true;
     // Hydrate the header switch from the saved setting so it reflects reality.
     if (availRes.ok && availRes.data?.settings) {
       setAvailableNow(availRes.data.settings.availableNow === true);
@@ -254,8 +267,11 @@ export default function BuddyDashboard() {
               setAvailableNow(v);
               const res = await rentABuddy.setAvailabilitySettings({ availableNow: v });
               if (!res.ok) {
-                setAvailableNow(!v);
-                Alert.alert('Could not update', bookingErrorCopy(res.error, 'Please try again.'));
+                // Without an answer the switch shows what the server holds, where that can be read.
+                const now = noReply(res) ? await rentABuddy.getDashboardAvailability() : null;
+                const known = now?.ok && now.data.settings ? now.data.settings.availableNow === true : null;
+                setAvailableNow(known ?? !v);
+                Alert.alert(...changeNotice(res, 'Could not update', 'Please try again.', known === null ? undefined : 'Portava did not answer. The switch was read again and shows what is saved now.'));
               }
             }}
             trackColor={{ false: color.haze, true: color.success }}
@@ -264,6 +280,7 @@ export default function BuddyDashboard() {
         </View>
       </View>
 
+      <StaleNote show={unread.all} onRetry={() => { void load(true); }} />
       <StatusBanner status={status} />{summary?.profile ? <LayoverSpecialistDeclaration categories={summary.profile.categories ?? []} onSaved={() => { void load(true); }} /> : null}
 
       {/* Stats */}
@@ -302,7 +319,9 @@ export default function BuddyDashboard() {
         onAction={isActive ? () => router.push('/(rent-a-buddy)/buddy-dashboard/requests' as any) : undefined}
         actionLabel="See all"
       />
-      {upcoming.length === 0 ? (
+      {unread.upcoming ? (
+        <TravelErrorState title="Couldn't load your bookings" onRetry={() => { void load(true); }} />
+      ) : upcoming.length === 0 ? (
         <TravelEmptyState
           title="No upcoming bookings"
           sub="New booking requests will appear here."
@@ -399,7 +418,9 @@ export default function BuddyDashboard() {
       <TravelCard style={{ marginHorizontal: space.lg, marginBottom: space.xl }}>
         {checklist.length === 0 ? (
           <View style={cl.row}>
-            <Text style={[cl.label, { color: color.mute }]}>Loading checklist…</Text>
+            {unread.checklist
+              ? <Pressable accessibilityRole="button" onPress={() => { void load(true); }}><Text style={cl.label}>The checklist could not be loaded. Try again</Text></Pressable>
+              : <Text style={[cl.label, { color: color.mute }]}>Loading checklist…</Text>}
           </View>
         ) : (
           checklist.map((item, i) => (

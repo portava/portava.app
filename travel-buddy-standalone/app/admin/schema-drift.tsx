@@ -20,7 +20,7 @@ import {
 import { router } from 'expo-router';
 import { ArrowLeft, CheckCircle2, Database, RefreshCw, TriangleAlert } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { adminGet } from '../../src/services/adminApi';
+import { adminGet } from '../../src/services/adminApi'; import { PROVIDER_ANSWER_MS } from '../../src/lib/answerWithin';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
@@ -102,7 +102,7 @@ export default function SchemaDriftScreen() {
     const path = opts?.refresh
       ? '/api/admin/health/schema-drift?refresh=true'
       : '/api/admin/health/schema-drift';
-    const res = await adminGet<SchemaDriftReport>(path);
+    const res = await adminGet<SchemaDriftReport>(path, opts?.refresh ? { limitMs: PROVIDER_ANSWER_MS } : undefined);
     const { report: loaded, error: loadError } = applyDriftLoadResult(res);
     if (loaded) setReport(loaded);
     setError(loadError);

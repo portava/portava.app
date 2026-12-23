@@ -165,7 +165,7 @@ export default function PortavaPostEditScreen() {
     setSubmitting(false);
 
     if (!res.ok) {
-      Alert.alert('Error', res.error);
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Error', res.error);
       return;
     }
 

@@ -11,7 +11,7 @@
  *
  * A list that could not be read says so, and never "No open flags."
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, Pressable, Modal, TextInput,
   StyleSheet, ActivityIndicator, Alert, RefreshControl, ScrollView,
@@ -150,7 +150,7 @@ function FlagRow({
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { changeNotice, ENTRY_KEPT, noReply } from '../../../src/services/rentABuddyBookingErrors';
 
 export default function AdminFlagsScreen() {
   useRequireAdmin();
@@ -167,6 +167,7 @@ export default function AdminFlagsScreen() {
   const [failed, setFailed] = useState(false);
   const [actionTarget, setActionTarget] = useState<{ id: string; type: ActionType; buddyId?: string } | null>(null);
   const [notes, setNotes] = useState('');
+  const unanswered = useRef(new Map<string, string>()); // of every action that got no answer: the notes that were sent, for the next try of that action
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async (p = 1, append = false) => {
@@ -194,7 +195,8 @@ export default function AdminFlagsScreen() {
   }, [load]);
 
   function initAction(id: string, type: ActionType, buddyId?: string) {
-    setNotes('');
+    setNotes(unanswered.current.get(type + id) ?? '');
+    unanswered.current.delete(type + id);
     setActionTarget({ id, type, buddyId });
   }
 
@@ -210,10 +212,11 @@ export default function AdminFlagsScreen() {
           : await dismissFlag(actionTarget.id, notes || undefined);
     setSaving(false);
     if (!res.ok) {
-      Alert.alert('Error', bookingErrorCopy(res.error, 'Failed'));
-      return;
-    }
-    setActionTarget(null);
+      Alert.alert(...changeNotice(res, 'Error', 'Failed', ENTRY_KEPT));
+      if (!noReply(res)) { unanswered.current.delete(actionTarget.type + actionTarget.id); return; }
+      unanswered.current.set(actionTarget.type + actionTarget.id, notes);
+    } else for (const type of actionTarget.type === 'suspend' ? ['suspend'] : ['confirm', 'escalate', 'dismiss']) unanswered.current.delete(type + actionTarget.id); // these three write the same notes
+    setActionTarget((open) => (open === actionTarget ? null : open)); // meanwhile another form may have been opened
     load(1);
   }
 

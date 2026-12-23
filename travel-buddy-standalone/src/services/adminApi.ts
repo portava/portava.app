@@ -10,10 +10,11 @@
  */
 import { freshToken } from './apiToken.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../lib/answerWithin.ts';
 
 export { freshToken };
 
-export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: string; uncertain?: boolean; denied?: boolean; reason?: string; warnings?: string[]; refusal?: AdminRefusal };
+export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: string; uncertain?: boolean; /** A read that got no answer, or an error of the server itself: what is on screen may stay, as old. */ temporary?: true; denied?: boolean; reason?: string; warnings?: string[]; refusal?: AdminRefusal };
 
 /** What the server itself answered. Only with `requestKey`; without it no answer of the server arrived. */
 export interface AdminRefusal { status: number; code: string; unresolved: boolean }
@@ -23,8 +24,13 @@ export interface AdminRequestOptions {
   treat403AsForbidden?: boolean;
   /** Sent as `Idempotency-Key`: the same key again is the same request. Not used with `session`. */
   requestKey?: string;
+  /** Not used with `session`, which has its own. More time than a read or a change normally gets: an upload, a payment. */
+  limitMs?: number;
   session?: OwnedApiContext;
 }
+
+/** A change that got no answer: the server may have made it. `uncertain` says the same to code. */
+export const CHANGE_UNANSWERED = 'Portava did not answer, so this may or may not have been saved. Check it here before you try again.';
 
 export function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -64,11 +70,22 @@ async function request<T>(
       return { ok: false, error: 'Request could not be confirmed.', uncertain: init?.method === 'POST' };
     }
   }
+  const change = !!init?.method;
+  const unanswered: AdminApiResult<T> = change
+    ? { ok: false, error: CHANGE_UNANSWERED, uncertain: true } : { ok: false, error: 'Portava did not answer. Please try again.', temporary: true };
+  return answerWithin(opts?.limitMs ?? (change ? CHANGE_ANSWER_MS : READ_ANSWER_MS), signal => send<T>(path, init, opts, signal, unanswered), unanswered);
+}
+
+async function send<T>(
+  path: string, init: { method?: string; body?: unknown } | undefined, opts: AdminRequestOptions | undefined,
+  signal: AbortSignal, unanswered: AdminApiResult<T>,
+): Promise<AdminApiResult<T>> {
   const token = await freshToken();
   if (!token) return { ok: false, error: 'Not authenticated' };
+  if (signal.aborted) return unanswered; // never send a late request
   try {
     const headers: Record<string, string> = { Authorization: `Bearer ${token}`, ...(opts?.requestKey && { 'Idempotency-Key': opts.requestKey }) };
-    const fetchOpts: RequestInit = { headers };
+    const fetchOpts: RequestInit = { headers, signal };
     if (init?.method) fetchOpts.method = init.method;
     if (init?.body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -84,7 +101,8 @@ async function request<T>(
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
       const error = (b as any)?.message ?? `HTTP ${res.status}`, code = (b as any)?.error;
-      if (!opts?.requestKey || typeof code !== 'string') return { ok: false, error };
+      if (init?.method && typeof code !== 'string' && (res.status === 502 || res.status === 504)) return unanswered; // a gateway stopped waiting
+      if (!opts?.requestKey || typeof code !== 'string') return { ok: false, error, ...(!init?.method && res.status >= 500 && { temporary: true as const }) };
       return { ok: false, error, refusal: { status: res.status, code, unresolved: (b as any).unresolved !== undefined } };
     }
     // 204 No Content (e.g. DELETE) — no body to parse; return null as data.
@@ -92,7 +110,7 @@ async function request<T>(
       return { ok: true, data: null as unknown as T };
     }
     return { ok: true, data: await res.json() as T };
-  } catch (e: any) { return { ok: false, error: e?.message ?? 'Network error' }; }
+  } catch (e: any) { return init?.method || signal.aborted ? unanswered : { ok: false, error: e?.message ?? 'Network error', temporary: true }; }
 }
 
 /** Authenticated GET against the API server. */

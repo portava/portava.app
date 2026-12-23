@@ -94,7 +94,8 @@ export default function AdminHashtagsScreen() {
     const res = await adminPost(`/api/admin/hashtags/${encodeURIComponent(ht.slug)}/${action}`);
     setBusy(ht.id, false);
     if (!res.ok) {
-      Alert.alert('Action failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', res.error ?? 'Please try again.');
+      if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
     setHashtags((prev) =>
@@ -110,7 +111,8 @@ export default function AdminHashtagsScreen() {
     );
     setBusy(ht.id, false);
     if (!res.ok) {
-      Alert.alert('Action failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', res.error ?? 'Please try again.');
+      if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
     setHashtags((prev) =>
@@ -126,7 +128,8 @@ export default function AdminHashtagsScreen() {
     });
     setRenameBusy(false);
     if (!res.ok) {
-      Alert.alert('Rename failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Rename failed', res.error ?? 'Please try again.');
+      if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
     setHashtags((prev) =>
@@ -151,7 +154,8 @@ export default function AdminHashtagsScreen() {
     });
     setMergeBusy(false);
     if (!res.ok) {
-      Alert.alert('Merge failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Merge failed', res.error ?? 'Please try again.');
+      if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
     setMergeSource(null);

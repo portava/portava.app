@@ -8,8 +8,8 @@ import { ArrowLeft, Save, DollarSign, Percent } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { TravelButton, TravelLoadingState, TravelErrorState } from '../../../src/components/primitives';
 import { supabase } from '../../../src/lib/supabase';
+import { adminPatch } from '../../../src/services/adminApi'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
 
-const apiBase = () => (process.env.EXPO_PUBLIC_API_BASE_URL ?? '');
 
 /**
  * A schedule row as the editor holds it.
@@ -46,36 +46,36 @@ const LEVEL_LABELS: Record<string, string> = {
   city_ambassador: 'City Ambassador',
 };
 
-async function authToken(): Promise<string | undefined> {
-  const { data: s } = await supabase.auth.getSession();
-  return s.session?.access_token;
-}
+// Both requests end when no answer comes. Saving writes the rates below as
+// they are, so the same save again changes nothing more.
+const NO_READ = { data: null, error: new Error('Portava did not answer. Please try again.') };
+
 
 async function loadFeeRules(): Promise<FeeRule[]> {
-  const { data, error } = await supabase
+  const { data, error } = await answerWithin(READ_ANSWER_MS, async (signal) => supabase
     .from('rent_buddy_fee_rules')
     .select('buddy_level, platform_fee_basis_points, traveler_service_fee_usd, traveler_service_fee_pct')
-    .order('buddy_level', { ascending: true });
+    .order('buddy_level', { ascending: true }).abortSignal(signal), NO_READ);
   if (error) throw error;
   return (data ?? []) as FeeRule[];
 }
 
 async function saveFeeRules(rules: FeeRule[]) {
-  const token = await authToken();
-  const res = await fetch(`${apiBase()}/api/rent-a-buddy/admin/fee-rules`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify({
+  // Neither saved nor refused is a third answer: `uncertain`.
+  return adminPatch(
+    '/api/rent-a-buddy/admin/fee-rules',
+    // The names as the route reads them.
+    {
       updates: rules.map((r) => ({
         buddyLevel: r.buddy_level,
         platformFeeBasisPoints: r.platform_fee_basis_points,
         travelerServiceFeeUsd: r.traveler_service_fee_usd,
         travelerServiceFeePct: r.traveler_service_fee_pct,
       })),
-    }),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as any)?.error ?? `HTTP ${res.status}`);
+    },
+    // The answer is judged by the caller, which
+    // also reads the rates again.
+  );
 }
 
 function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) => void }) {
@@ -141,7 +141,7 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 
 export default function FeeRulesEditor() {
   useRequireAdmin();
@@ -154,7 +154,7 @@ export default function FeeRulesEditor() {
   useEffect(() => {
     loadFeeRules()
       .then(setRules)
-      .catch((err) => setError(err?.message ?? 'Failed to load'))
+      .catch((err) => setError(bookingErrorCopy(err?.message, 'Please try again.')))
       .finally(() => setLoading(false));
   }, []);
 
@@ -164,18 +164,21 @@ export default function FeeRulesEditor() {
 
   const save = useCallback(async () => {
     setSaving(true);
-    try {
-      await saveFeeRules(rules);
-      Alert.alert('Saved', 'Fee rules updated successfully.');
-    } catch (err: any) {
-      Alert.alert('Error', bookingErrorCopy(err?.message));
-    } finally {
-      setSaving(false);
-    }
+    const res = await saveFeeRules(rules);
+    const now = noReply(res) ? await loadFeeRules().catch(() => null) : null;
+    setSaving(false);
+    if (res.ok) { Alert.alert('Saved', 'Fee rules updated successfully.'); return; }
+    // The typed rates stay: they are either what is saved now, or still to be saved.
+    const saved = now && rules.every((r) => now.some((n) => n.buddy_level === r.buddy_level && ([
+      'platform_fee_basis_points', 'traveler_service_fee_usd', 'traveler_service_fee_pct',
+    ] as const).every((k) => Number(n[k]) === Number(r[k]))));
+    Alert.alert(...changeNotice(res, 'Error', undefined, !now ? REPEAT_IS_SAFE : saved
+      ? 'Portava did not answer. The rules were read again and show what is saved now.'
+      : 'Portava did not answer, and your changes are not saved yet. What you entered is still here, so you can save it again.'));
   }, [rules]);
 
   if (loading) return <TravelLoadingState label="Loading fee rules…" />;
-  if (error) return <TravelErrorState title="Failed to load" sub={error} onRetry={() => { setLoading(true); setError(null); loadFeeRules().then(setRules).catch((e) => setError(e.message)).finally(() => setLoading(false)); }} />;
+  if (error) return <TravelErrorState title="Failed to load" sub={error} onRetry={() => { setLoading(true); setError(null); loadFeeRules().then(setRules).catch((e) => setError(bookingErrorCopy(e?.message, 'Please try again.'))).finally(() => setLoading(false)); }} />;
 
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>

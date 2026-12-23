@@ -15,7 +15,9 @@ import { ArrowLeft, Search, Shield, ShieldOff, Star } from 'lucide-react-native'
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import { listAdminBuddies, setBuddyLevel, updateBuddyCategories, type AdminBuddy } from '../../../src/services/rentABuddyAdmin';
-import { supabase } from '../../../src/lib/supabase';
+import { adminPost } from '../../../src/services/adminApi';
+import { TravelErrorState } from '../../../src/components/primitives';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 
 const STATUS_FILTERS = ['all', 'active', 'paused', 'suspended'] as const;
 type StatusFilter = typeof STATUS_FILTERS[number];
@@ -33,31 +35,9 @@ const ADMIN_STATUS_COLORS: Record<string, string> = {
   disabled: '#EF4444',
 };
 
-async function freshToken(): Promise<string | null> {
-  try {
-    const { data: r } = await supabase.auth.refreshSession();
-    const s = r?.session ?? (await supabase.auth.getSession()).data.session;
-    return s?.access_token ?? null;
-  } catch { return null; }
-}
-
-async function buddyAction(buddyId: string, action: 'suspend' | 'reactivate' | 'feature' | 'unfeature'): Promise<{ ok: boolean; error?: string }> {
-  const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
-  const base = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  try {
-    const res = await fetch(`${base}/api/rent-a-buddy/admin/buddies/${buddyId}/${action}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    });
-    if (!res.ok) {
-      const b = await res.json().catch(() => ({}));
-      return { ok: false, error: (b as any)?.message ?? `HTTP ${res.status}` };
-    }
-    return { ok: true };
-  } catch (e: any) {
-    return { ok: false, error: e?.message };
-  }
+/** Each of these sets a state, so the same one twice changes nothing more. */
+function buddyAction(buddyId: string, action: 'suspend' | 'reactivate' | 'feature' | 'unfeature') {
+  return adminPost(`/api/rent-a-buddy/admin/buddies/${buddyId}/${action}`, {}, { treat403AsForbidden: true });
 }
 
 function BuddyRow({ item, onPress }: { item: AdminBuddy; onPress: () => void }) {
@@ -105,7 +85,7 @@ function FeatureDisabled() {
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 
 export default function AdminBuddiesScreen() {
   useRequireAdmin();
@@ -123,6 +103,7 @@ export default function AdminBuddiesScreen() {
   const [selected, setSelected] = useState<AdminBuddy | null>(null);
   const [acting, setActing] = useState(false);
   const [forbidden, setForbidden] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async (p = 1, append = false) => {
     try {
@@ -136,13 +117,15 @@ export default function AdminBuddiesScreen() {
       setItems(prev => append ? [...prev, ...data.buddies] : data.buddies);
       setTotal(data.total);
       setPage(p);
+      setFailed(false);
     } catch (e: any) {
       if (e?.message === 'forbidden') setForbidden(true);
+      else setFailed(true); // the rows that were read stay, and none is not "no Buddy profiles"
     }
   }, [search, statusFilter, categoryFilter, levelFilter]);
 
   useEffect(() => {
-    setLoading(true);
+    setLoading(true); setItems([]); setTotal(0); // another filter: what was shown is not its answer
     const t = setTimeout(() => load(1).finally(() => setLoading(false)), 300);
     return () => clearTimeout(t);
   }, [load]);
@@ -153,23 +136,33 @@ export default function AdminBuddiesScreen() {
     setRefreshing(false);
   }, [load]);
 
-  /** Also in the list: opened again from an old row, the next change would store what this one took away. */
-  function showChanged(b: AdminBuddy) {
-    setSelected(b);
-    setItems(prev => prev.map(i => (i.id === b.id ? b : i)));
-  }
-
   async function handleAction(action: 'suspend' | 'reactivate' | 'feature' | 'unfeature') {
     if (!selected) return;
     setActing(true);
     const res = await buddyAction(selected.id, action);
     setActing(false);
     if (!res.ok) {
-      Alert.alert('Error', bookingErrorCopy(res.error, 'Failed'));
+      Alert.alert(...changeNotice(res, 'Error', 'Failed'));
+      if (!noReply(res)) return;
+    }
+    setSelected(null); // the list is read again
+    load(1);
+  }
+
+  /** The sheet and its row show a new level or category only once it is saved. From an old row the next change would store what this one took away. */
+  async function saveDetail(send: () => Promise<{ ok: boolean; error?: string; uncertain?: boolean }>, change: Partial<AdminBuddy>) {
+    const id = selected?.id;
+    setActing(true);
+    const res = await send();
+    setActing(false);
+    if (res.ok) {
+      const changed = (b: AdminBuddy) => (b.id === id ? { ...b, ...change } : b);
+      setSelected((was) => was && changed(was));
+      setItems((rows) => rows.map(changed));
       return;
     }
-    setSelected(null);
-    load(1);
+    Alert.alert(...changeNotice(res, 'Error', 'Failed'));
+    if (noReply(res)) { setSelected(null); load(1); }
   }
 
   if (!flagLoading && (forbidden || !featureEnabled)) {
@@ -245,7 +238,8 @@ export default function AdminBuddiesScreen() {
           onEndReached={() => { if (items.length < total) load(page + 1, true); }}
           onEndReachedThreshold={0.3}
           contentContainerStyle={styles.list}
-          ListEmptyComponent={<Text style={styles.empty}>No Buddy profiles found.</Text>}
+          ListHeaderComponent={<StaleNote show={failed && items.length > 0} onRetry={() => { void onRefresh(); }} />}
+          ListEmptyComponent={failed ? <TravelErrorState title="Couldn't load the Buddy profiles" onRetry={() => { void onRefresh(); }} /> : <Text style={styles.empty}>No Buddy profiles found.</Text>}
         />
       )}
 
@@ -280,13 +274,7 @@ export default function AdminBuddiesScreen() {
                       return (
                         <Pressable key={lvl} disabled={acting}
                           style={[detail.btn, active && { backgroundColor: '#3B82F620', borderColor: '#3B82F6' }]}
-                          onPress={async () => {
-                            setActing(true);
-                            const res = await setBuddyLevel(selected.id, lvl);
-                            setActing(false);
-                            if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error, 'Failed')); return; }
-                            showChanged({ ...selected, buddyLevel: lvl });
-                          }}>
+                          onPress={() => { void saveDetail(() => setBuddyLevel(selected.id, lvl), { buddyLevel: lvl }); }}>
                           <Text style={[detail.btnText, active && { color: '#3B82F6' }]}>{lvl}</Text>
                         </Pressable>
                       );
@@ -297,13 +285,9 @@ export default function AdminBuddiesScreen() {
                     {selected.categories.map(cat => (
                       <Pressable key={cat} disabled={acting}
                         style={[detail.btn, { backgroundColor: '#10B98120' }]}
-                        onPress={async () => {
-                          setActing(true);
+                        onPress={() => {
                           const next = selected.categories.filter(c => c !== cat);
-                          const res = await updateBuddyCategories(selected.id, next);
-                          setActing(false);
-                          if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error, 'Failed')); return; }
-                          showChanged({ ...selected, categories: next });
+                          void saveDetail(() => updateBuddyCategories(selected.id, next), { categories: next });
                         }}>
                         <Text style={[detail.btnText, { color: '#10B981' }]}>{cat} ✕</Text>
                       </Pressable>

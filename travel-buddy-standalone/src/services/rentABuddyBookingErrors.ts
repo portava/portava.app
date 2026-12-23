@@ -271,6 +271,9 @@ export function noReply(res: { ok: boolean; error?: string; transportFailed?: bo
 /** After no reply, for a change that the server makes only once however often it arrives. */
 export const REPEAT_IS_SAFE = 'Portava did not answer, so this may or may not have been saved. You can do it again: it is only saved once.';
 
+/** After no reply, where the form closed so that the list can be seen. It opens again with what was entered. */
+export const ENTRY_KEPT = 'Portava did not answer, so this may or may not have been saved. Check it here before you try again. What you entered is still there when you do.';
+
 /** What an alert says about a change that did not succeed, title and text. Without an answer it was neither made nor refused. */
 export function changeNotice(res: Parameters<typeof noReply>[0], title: string, fallback?: string, unanswered = bookingErrorCopy('no_answer')): [string, string] {
   return noReply(res) ? ['No reply yet', unanswered] : [title, bookingErrorCopy(res.error, fallback)];

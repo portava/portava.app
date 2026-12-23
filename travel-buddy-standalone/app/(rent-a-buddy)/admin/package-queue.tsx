@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, Pressable, StyleSheet, Alert, RefreshControl,
 } from 'react-native';
@@ -8,20 +8,9 @@ import { ArrowLeft, Check, X, Package } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
 import { supabase } from '../../../src/lib/supabase';
-
-const apiBase = () => (process.env.EXPO_PUBLIC_API_BASE_URL ?? '');
-
-async function adminFetch(path: string, opts: RequestInit = {}) {
-  const { data: s } = await supabase.auth.getSession();
-  const token = s.session?.access_token;
-  const res = await fetch(`${apiBase()}${path}`, {
-    ...opts,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(opts.headers as Record<string, string> ?? {}) },
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as any)?.error ?? `HTTP ${res.status}`);
-  return body;
-}
+import { adminPost } from '../../../src/services/adminApi';
+import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 
 interface PendingPackage {
   id: string;
@@ -36,33 +25,13 @@ interface PendingPackage {
   buddyId: string;
 }
 
-async function loadPendingPackages(): Promise<PendingPackage[]> {
-  const { data: s } = await supabase.auth.getSession();
-  const token = s.session?.access_token;
-  const res = await fetch(`${apiBase()}/api/rent-a-buddy/admin/marketplace/analytics`, {
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-  });
-  if (!res.ok) throw new Error('Failed to load');
-  return [];
-}
-
-async function directFetch<T>(path: string): Promise<T> {
-  const { data: s } = await supabase.auth.getSession();
-  const token = s.session?.access_token;
-  const res = await fetch(`${apiBase()}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-  });
-  const body = await res.json();
-  if (!res.ok) throw new Error((body as any)?.error ?? `HTTP ${res.status}`);
-  return body as T;
-}
-
 async function fetchPendingPackagesDirect(): Promise<PendingPackage[]> {
-  const { data, error } = await supabase
+  const { data, error } = await answerWithin(READ_ANSWER_MS, async (signal) => supabase
     .from('rent_buddy_packages')
     .select('id, title, category, city, price_usd, max_group, duration_h, admin_review_status, created_at, buddy_id')
     .eq('admin_review_status', 'pending')
-    .order('created_at', { ascending: true });
+    .order('created_at', { ascending: true })
+    .abortSignal(signal), { data: null, error: new Error('Portava did not answer. Please try again.') });
 
   if (error) throw error;
   return (data ?? []).map((p: any) => ({
@@ -125,7 +94,7 @@ function PackageItem({ pkg, onApprove, onDisable, actioning }: {
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 
 export default function PackageQueue() {
   useRequireAdmin();
@@ -135,15 +104,20 @@ export default function PackageQueue() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [actioningId, setActioningId] = useState<string | null>(null);
+  const loaded = useRef(false);
+  const [stale, setStale] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
     try {
       const pkgs = await fetchPendingPackagesDirect();
+      loaded.current = true;
+      setStale(false);
       setPackages(pkgs);
     } catch (err: any) {
-      setError(err?.message ?? 'Failed to load');
+      if (silent && loaded.current) setStale(true); // the packages on screen stay
+      else setError(bookingErrorCopy(err?.message, 'Please try again.'));
     } finally {
       if (!silent) setLoading(false);
       setRefreshing(false);
@@ -152,37 +126,27 @@ export default function PackageQueue() {
 
   useEffect(() => { load(); }, [load]);
 
-  const approve = useCallback(async (pkg: PendingPackage) => {
+  const decide = useCallback(async (pkg: PendingPackage, action: 'approve' | 'disable') => {
     setActioningId(pkg.id);
-    try {
-      await adminFetch(`/api/rent-a-buddy/admin/packages/${pkg.id}/approve`, { method: 'POST' });
-      setPackages((prev) => prev.filter((p) => p.id !== pkg.id));
-    } catch (err: any) {
-      Alert.alert('Error', bookingErrorCopy(err?.message));
-    } finally {
-      setActioningId(null);
+    const res = await adminPost(`/api/rent-a-buddy/admin/packages/${pkg.id}/${action}`, {});
+    if (res.ok) setPackages((prev) => prev.filter((p) => p.id !== pkg.id));
+    else {
+      if (noReply(res)) await load(true); // a decided package is no longer pending
+      Alert.alert(...changeNotice(res, 'Error'));
     }
-  }, []);
+    setActioningId(null);
+  }, [load]);
+  const approve = useCallback((pkg: PendingPackage) => decide(pkg, 'approve'), [decide]);
 
   const disable = useCallback(async (pkg: PendingPackage) => {
     Alert.alert('Disable Package', `Disable "${pkg.title}"?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Disable', style: 'destructive',
-        onPress: async () => {
-          setActioningId(pkg.id);
-          try {
-            await adminFetch(`/api/rent-a-buddy/admin/packages/${pkg.id}/disable`, { method: 'POST' });
-            setPackages((prev) => prev.filter((p) => p.id !== pkg.id));
-          } catch (err: any) {
-            Alert.alert('Error', bookingErrorCopy(err?.message));
-          } finally {
-            setActioningId(null);
-          }
-        },
+        onPress: () => { void decide(pkg, 'disable'); },
       },
     ]);
-  }, []);
+  }, [decide]);
 
   if (loading) return <TravelLoadingState label="Loading package queue…" />;
   if (error) return <TravelErrorState title="Failed to load" sub={error} onRetry={() => load()} />;
@@ -198,6 +162,7 @@ export default function PackageQueue() {
           <Text style={s.sub}>{packages.length} pending</Text>
         </View>
       </View>
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       <FlatList
         data={packages}

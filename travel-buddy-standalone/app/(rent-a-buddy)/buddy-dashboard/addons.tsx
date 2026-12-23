@@ -14,7 +14,7 @@ import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyAddon } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 
 const PRESET_ADDONS: Array<{ title: string; description: string; defaultPrice: number }> = [
   { title: 'Extra Hour', description: 'Extend the booking by one additional hour', defaultPrice: 25 },
@@ -190,8 +190,8 @@ export default function BuddyAddons() {
     setLoading(true);
     const res = await rentABuddy.getDashboardAddons();
     setLoading(false);
+    setError(res.ok ? null : bookingErrorCopy(res.error, 'Please try again.'));
     if (res.ok) setAddons(res.data.addons);
-    else setError(res.error);
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -201,10 +201,19 @@ export default function BuddyAddons() {
     const payload = { title: form.title, description: form.description || null, priceUsd: form.priceUsd, isActive: form.isActive };
     if (editing.addon) {
       const res = await rentABuddy.updateAddon(editing.addon.id, payload);
-      if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
+      if (!res.ok) { Alert.alert(...changeNotice(res, 'Error', undefined, REPEAT_IS_SAFE)); return; }
       setAddons((prev) => prev.map((a) => a.id === editing.addon!.id ? { ...a, ...payload } : a));
     } else {
       const res = await rentABuddy.createAddon({ title: form.title, description: form.description || null, priceUsd: form.priceUsd });
+      if (noReply(res)) {
+        // The server adds one each time: look for it before it can be saved again.
+        const now = await rentABuddy.getDashboardAddons();
+        const added = now.ok && now.data.addons.some((a) => a.title === form.title && !addons.some((was) => was.id === a.id));
+        if (now.ok) setAddons(now.data.addons);
+        if (!added) { Alert.alert('No reply yet', now.ok ? 'Portava does not have this add-on. You can save it again.' : 'This add-on may or may not have been saved, and that could not be checked. Close this and look at your list before you save it again.'); return; }
+        setEditing(null);
+        return;
+      }
       if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
       if (!res.data.addon) { Alert.alert('Error', 'Could not create add-on'); return; }
       setAddons((prev) => [...prev, res.data.addon!]);
@@ -220,7 +229,7 @@ export default function BuddyAddons() {
         onPress: async () => {
           const res = await rentABuddy.deleteAddon(id);
           if (res.ok) setAddons((prev) => prev.filter((a) => a.id !== id));
-          else Alert.alert('Error', bookingErrorCopy(res.error));
+          else { Alert.alert(...changeNotice(res, 'Error')); if (noReply(res)) void load(); }
         },
       },
     ]);

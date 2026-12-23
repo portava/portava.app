@@ -3213,3 +3213,18 @@ async function sendOfferSettled(svc: any, res: any, offerId: string, wanted: "de
   if (data.status === wanted) return res.json({ ok: true });
   return res.status(409).json({ error: "invalid_transition", message: "Only a pending offer can be answered or withdrawn.", currentStatus: data.status });
 }
+
+/**
+ * The traveller's own newest requests, whatever became of them. The app asks this when the reply to POST /requests was lost,
+ * before it lets the person send one again. One that was matched or has expired meanwhile did arrive, so it is listed too.
+ */
+router.get("/rent-a-buddy/me/sent-requests", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const svc = sc() ?? auth.client;
+  const { data, error } = await svc.from("rent_buddy_requests").select("*")
+    .eq("traveler_id", auth.user.id)
+    .order("created_at", { ascending: false }).limit(50);
+  if (error) return sendError(res, "db_error", error.message);
+  res.set("Cache-Control", "private, no-store").json({ requests: (data ?? []).map(mapRequest) });
+});

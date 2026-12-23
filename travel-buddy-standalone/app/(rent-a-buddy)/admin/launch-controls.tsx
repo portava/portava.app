@@ -28,7 +28,8 @@ import {
   getLaunchControls, createLaunchControl, updateLaunchControl,
   type LaunchControl, type LaunchControlInput,
 } from '../../../src/services/rentABuddyAdmin';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
 
 type BoolField = 'enabled' | 'waitlistOnly' | 'requireIdVerification' | 'requirePhoneVerification';
@@ -44,8 +45,10 @@ function keyLabel(lc: LaunchControl): string {
   return parts.join(' · ');
 }
 
-function NewControlSheet({ visible, onClose, onCreate }: {
+/** `unanswered`: what was sent for the last control that got no answer and is not in the list. The sheet opens with it once. */
+function NewControlSheet({ visible, unanswered, onClose, onCreate }: {
   visible: boolean;
+  unanswered: React.RefObject<LaunchControlInput | null>;
   onClose: () => void;
   onCreate: (input: LaunchControlInput) => void;
 }) {
@@ -56,8 +59,11 @@ function NewControlSheet({ visible, onClose, onCreate }: {
   const [requireId, setRequireId] = useState(true);
   const [requirePhone, setRequirePhone] = useState(true);
   useEffect(() => {
-    if (visible) { setCountryCode(''); setCity(''); setCategory(''); setEnabled(true); setRequireId(true); setRequirePhone(true); }
-  }, [visible]);
+    if (!visible) return;
+    const again = unanswered.current;
+    unanswered.current = null;
+    setCountryCode(again?.countryCode ?? ''); setCity(again?.city ?? ''); setCategory(again?.category ?? ''); setEnabled(again?.enabled ?? true); setRequireId(again?.requireIdVerification ?? true); setRequirePhone(again?.requirePhoneVerification ?? true);
+  }, [visible, unanswered]);
   const hasKey = countryCode.trim() || city.trim() || category.trim();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -103,17 +109,22 @@ export default function AdminLaunchControls() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const lock = useRef(false);
+  const lock = useRef(false), unanswered = useRef<LaunchControlInput | null>(null);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
     const res = await getLaunchControls();
     if (!silent) setLoading(false);
-    if (!res.ok) { setError(res.error); return; }
+    const kept = silent && !res.ok && res.temporary === true; // the rows on screen stay
+    setStale(kept);
+    if (kept) return null;
+    if (!res.ok) { setError(res.error); return null; }
     setRows(res.data);
+    return res.data;
   }, []);
 
   useEffect(() => { void load(); }, [load]);
@@ -124,7 +135,11 @@ export default function AdminLaunchControls() {
     setSaving(lc.id);
     try {
       const r = await updateLaunchControl(lc.id, change);
-      if (!r.ok) { Alert.alert("That didn't save", bookingErrorCopy(r.error, 'Please try again.')); return; }
+      if (!r.ok) {
+        if (noReply(r)) await load(true); // it may have been saved: the list shows what the server holds
+        Alert.alert(...changeNotice(r, "That didn't save", 'Please try again.'));
+        return;
+      }
       await load(true);
     } finally {
       lock.current = false;
@@ -135,7 +150,14 @@ export default function AdminLaunchControls() {
   const create = useCallback(async (input: LaunchControlInput) => {
     setCreating(false);
     const r = await createLaunchControl(input);
-    if (!r.ok) { Alert.alert("Couldn't create the control", bookingErrorCopy(r.error, 'Please try again.')); return; }
+    if (!r.ok) {
+      if (noReply(r)) {
+        const same = (lc: LaunchControl) => ([['country_code', 'countryCode'], ['city', 'city'], ['category', 'category']] as const).every(([col, key]) => (lc[col] ?? '') === (input[key] ?? ''));
+        if (!(await load(true))?.some(same)) unanswered.current = input;
+      }
+      Alert.alert(...changeNotice(r, "Couldn't create the control", 'Please try again.', 'Portava did not answer, so the control may or may not have been created. Look for it in this list before you create it again.'));
+      return;
+    }
     await load(true);
   }, [load]);
 
@@ -172,6 +194,7 @@ export default function AdminLaunchControls() {
           <Text style={c.btnTextPrimary}>New control</Text>
         </Pressable>
       </View>
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
       {state ?? (
         <FlatList
           data={rows}
@@ -215,7 +238,7 @@ export default function AdminLaunchControls() {
           }}
         />
       )}
-      <NewControlSheet visible={creating} onClose={() => setCreating(false)} onCreate={confirmCreate} />
+      <NewControlSheet visible={creating} unanswered={unanswered} onClose={() => setCreating(false)} onCreate={confirmCreate} />
     </RabAdminScaffold>
   );
 }

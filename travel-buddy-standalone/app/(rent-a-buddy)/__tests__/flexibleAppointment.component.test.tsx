@@ -78,3 +78,19 @@ it('submits a flexible window with the original constraints and opens only its r
     expect.objectContaining({ params: expect.objectContaining({ occurrences: 'first,second,third' }) }),
   );
 });
+
+it('a request without an answer is not called unrecorded, and says that pressing again is safe', async () => {
+  jest.mocked(appointmentCriteria).mockResolvedValue({ ok: true, data: { criteria: [] } });
+  jest.mocked(requestAppointmentInventory).mockReset().mockResolvedValue({ ok: false, error: 'no_answer', transportFailed: true } as never);
+  jest.mocked(router.replace).mockClear();
+  await render(<RequestAppointment />);
+  await fireEvent.press(screen.getByText('Select public meeting place'));
+  await fireEvent.press(screen.getByText('Use station'));
+  await fireEvent.press(screen.getByText('Select local time'));
+  await fireEvent.press(screen.getByText('Use 09:00'));
+  await fireEvent.press(screen.getByText('Request matching offers'));
+  expect(await screen.findByText(/may or may not/)).toBeTruthy();
+  expect(screen.queryByText(/could not be recorded/)).toBeNull();
+  expect(requestAppointmentInventory).toHaveBeenCalledTimes(1);
+  expect(router.replace).not.toHaveBeenCalled();
+});

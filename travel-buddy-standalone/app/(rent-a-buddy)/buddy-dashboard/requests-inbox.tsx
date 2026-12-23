@@ -7,7 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Clock, Users, DollarSign, MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
-import { getMatchingRequests, type BuddyRequest } from '../../../src/services/rentABuddy';
+import { bookingErrorCopy, getMatchingRequests, type BuddyRequest } from '../../../src/services/rentABuddy';
+import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { deadlinePassed, useDeadlineClock } from '../../../src/hooks/useDeadlineClock';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
 
@@ -81,6 +83,7 @@ function OpenRequests() {
   const [refreshing, setRefreshing] = useState(false);
   const reads = useRef(0); // the newest read wins
   const loaded = useRef(false);
+  const [stale, setStale] = useState(false);
   const now = useDeadlineClock(requests.map((request) => request.expiresAt));
   const open = requests.filter((request) => !deadlinePassed(request.expiresAt, now));
 
@@ -92,7 +95,10 @@ function OpenRequests() {
     setLoading(false);
     setRefreshing(false);
     setError(null);
-    if (!res.ok) { setError(res.error); return; }
+    const kept = loaded.current && isTemporaryFailure(res);
+    setStale(kept);
+    if (kept) return;
+    if (!res.ok) { setError(bookingErrorCopy(res.error, 'Please try again.')); return; }
     loaded.current = true;
     setRequests(res.data.requests);
   }, []);
@@ -118,6 +124,7 @@ function OpenRequests() {
           <Text style={s.sub}>{open.length} open in your city</Text>
         </View>
       </View>
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       <FlatList
         data={open}

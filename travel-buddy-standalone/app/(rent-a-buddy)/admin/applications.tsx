@@ -5,7 +5,7 @@
  * Each row: applicant user ID, city, categories, submission date, action buttons.
  * Approve/Reject/Under Review calls the PATCH /admin/applications/:id endpoint.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, Pressable, Modal, TextInput,
   StyleSheet, ActivityIndicator, Alert, RefreshControl, ScrollView,
@@ -100,7 +100,9 @@ function ApplicationRow({
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { changeNotice, ENTRY_KEPT, noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { TravelErrorState } from '../../../src/components/primitives';
+import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 
 export default function AdminApplicationsScreen() {
   useRequireAdmin();
@@ -119,7 +121,9 @@ export default function AdminApplicationsScreen() {
   const [approvedCategories, setApprovedCategories] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [forbidden, setForbidden] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [limiting, setLimiting] = useState(false);
+  const unanswered = useRef(new Map<string, { notes: string; categories: string[] }>()); // of every decision that got no answer: what was sent, for the next try of that decision
 
   const load = useCallback(async (p = 1, append = false) => {
     try {
@@ -127,13 +131,15 @@ export default function AdminApplicationsScreen() {
       setItems(prev => append ? [...prev, ...data.applications] : data.applications);
       setTotal(data.total);
       setPage(p);
+      setFailed(false);
     } catch (e: any) {
       if (e?.message === 'forbidden') setForbidden(true);
+      else setFailed(true); // the rows that were read stay, and none is not "no applications"
     }
   }, [tab]);
 
   useEffect(() => {
-    setLoading(true);
+    setLoading(true); setItems([]); setTotal(0); // the rows of the tab just left are not the rows of this one
     load(1).finally(() => setLoading(false));
   }, [load]);
 
@@ -156,8 +162,10 @@ export default function AdminApplicationsScreen() {
   }
 
   function initiateAction(id: string, action: 'approved' | 'rejected' | 'under_review') {
-    setNotes('');
-    setApprovedCategories(selected?.categories ?? []);
+    const again = unanswered.current.get(action + id);
+    unanswered.current.delete(action + id);
+    setNotes(again?.notes ?? '');
+    setApprovedCategories(again?.categories ?? selected?.categories ?? []);
     setActionTarget({ id, action });
   }
 
@@ -168,10 +176,11 @@ export default function AdminApplicationsScreen() {
     const res = await reviewApplication(actionTarget.id, actionTarget.action, notes || undefined, cats);
     setSaving(false);
     if (!res.ok) {
-      Alert.alert('Error', bookingErrorCopy(res.error, 'Failed to update'));
-      return;
-    }
-    setActionTarget(null);
+      Alert.alert(...changeNotice(res, 'Error', 'Failed to update', ENTRY_KEPT));
+      if (!noReply(res)) { unanswered.current.delete(actionTarget.action + actionTarget.id); return; }
+      unanswered.current.set(actionTarget.action + actionTarget.id, { notes, categories: approvedCategories });
+    } else for (const action of ['approved', 'rejected', 'under_review']) unanswered.current.delete(action + actionTarget.id); // all of them write the same notes
+    setActionTarget((open) => (open === actionTarget ? null : open)); // meanwhile another form may have been opened
     load(1);
   }
 
@@ -183,7 +192,8 @@ export default function AdminApplicationsScreen() {
           setLimiting(true);
           const res = await limitApplication(id);
           setLimiting(false);
-          if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error, 'Failed to update')); return; }
+          if (!res.ok) Alert.alert(...changeNotice(res, 'Error', 'Failed to update'));
+          if (!res.ok && !noReply(res)) return;
           setSelected(null);
           load(1);
         },
@@ -230,7 +240,8 @@ export default function AdminApplicationsScreen() {
           onEndReached={() => { if (items.length < total) load(page + 1, true); }}
           onEndReachedThreshold={0.3}
           contentContainerStyle={styles.list}
-          ListEmptyComponent={<Text style={styles.empty}>No {tab.replace('_', ' ')} applications.</Text>}
+          ListHeaderComponent={<StaleNote show={failed && items.length > 0} onRetry={() => { void onRefresh(); }} />}
+          ListEmptyComponent={failed ? <TravelErrorState title="Couldn't load the applications" onRetry={() => { void onRefresh(); }} /> : <Text style={styles.empty}>No {tab.replace('_', ' ')} applications.</Text>}
         />
       )}
 
@@ -334,7 +345,8 @@ export default function AdminApplicationsScreen() {
                   <Pressable style={[detail.btn, { backgroundColor: '#EF444420' }]}
                     onPress={async () => {
                       const res = await suspendApplication(selected.id);
-                      if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error, 'Failed to update')); return; }
+                      if (!res.ok) Alert.alert(...changeNotice(res, 'Error', 'Failed to update'));
+                      if (!res.ok && !noReply(res)) return;
                       setSelected(null);
                       load(1);
                     }} disabled={limiting || saving}>
