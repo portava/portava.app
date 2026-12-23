@@ -156,6 +156,25 @@ describe('reviewed traveler cancellation', () => {
       assert.equal(await cancelReviewedBooking(db,'booking','actor',terms,null), expected);
     }
   });
+  it('confirms only a matching traveler cancellation with a single scoped read', async () => {
+    for (const [status, reason, expected] of [
+      ['cancelled_by_traveler', 'plans', 'cancelled'],
+      ['cancelled_by_traveler', 'another request', 'cancel_unconfirmed'],
+      ['cancelled_by_buddy', 'plans', 'cancel_unconfirmed'],
+      ['scheduled', null, 'cancel_unconfirmed'],
+    ] as const) {
+      const calls: string[] = [];
+      const db = {
+        rpc() { calls.push('write'); return { error: { message: 'reply lost' } }; },
+        from(table: string) { calls.push(table); return this; },
+        select() { return this; },
+        eq(key: string, value: string) { calls.push(key + '=' + value); return this; },
+        maybeSingle() { return { data: { status, cancellation_reason: reason }, error: null }; },
+      } as unknown as Client;
+      assert.equal(await cancelReviewedBooking(db,'booking','actor',terms,'plans'), expected);
+      assert.deepEqual(calls, ['write','rent_buddy_bookings','id=booking','traveler_id=actor']);
+    }
+  });
   it('never retries an unconfirmed write or submits incomplete terms', async () => {
     let writes = 0;
     const db = {rpc: async () => { writes++; throw new Error('reply lost'); }} as unknown as Client;

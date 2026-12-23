@@ -160,6 +160,7 @@ function makeFakeClient(opts: FakeOpts) {
   }
 
   return {
+    booking,
     updates,
     inserts,
     client: {
@@ -253,12 +254,13 @@ describe("cancel_count — booking cancellation", () => {
     process.env.RAB_REVIEWED_CANCELLATION = "true";
     try {
       const terms = { basis: "review", changeId: "dd420ec4-0f59-42ed-a52a-71cb856096aa", step: 3 };
-      for (const [answer, status] of [["terms_changed",409],["review_required",409],["lost",503]] as const) {
+      for (const [answer, status] of [["terms_changed",409],["review_required",409],["lost",503],["delay",409]] as const) {
         const fake = makeFakeClient({userId: TRAVELER_ID, bookingStatus: "scheduled"});
         const writes: unknown[] = [];
         Object.assign(fake.client, { rpc: async (name: string, args: unknown) => {
           if (name !== "rab_material_change_cancel_booking") throw new Error("unexpected rpc");
           writes.push(args);
+          if (answer === "delay") return {data:null, error:{code:"P0001", message:"rescue_review_required"}};
           if (answer === "lost") throw new Error("response lost");
           return {data: answer, error: null};
         }});
@@ -266,8 +268,34 @@ describe("cancel_count — booking cancellation", () => {
         assert.equal(res.status, status);
         assert.deepEqual(writes, [{p_booking:BOOKING_ID,p_traveler:TRAVELER_ID,p_change:terms.changeId,p_seen_step:3,p_showed_review:true,p_reason:"plans"}]);
         assert.ok(!fake.updates.some(u => u.table === "rent_buddy_bookings"));
-        assert.ok(!fake.inserts.some(u => u.table === "rent_buddy_booking_events"));
+        assert.ok(!fake.inserts.some(u => u.table === "buddy_booking_events"));
       }
+    } finally {
+      if (prior === undefined) delete process.env.RAB_REVIEWED_CANCELLATION;
+      else process.env.RAB_REVIEWED_CANCELLATION = prior;
+    }
+  });
+  it("recovers a committed traveler cancellation after response loss and asks for one Buddy notice", async t => {
+    const prior = process.env.RAB_REVIEWED_CANCELLATION;
+    const { NotificationService } = await import("../services/notifications/NotificationService.js");
+    const notices = t.mock.method(NotificationService.prototype, "create", async () => null);
+    process.env.RAB_REVIEWED_CANCELLATION = "true";
+    try {
+      const fake = makeFakeClient({ userId: TRAVELER_ID, bookingStatus: "scheduled" });
+      let writes = 0;
+      Object.assign(fake.client, { rpc: async (name: string) => {
+        if (name !== "rab_material_change_cancel_booking") return { data: null, error: null };
+        writes++;
+        Object.assign(fake.booking, { status: "cancelled_by_traveler", cancellation_reason: "plans" });
+        throw new Error("response lost");
+      }});
+      const res = await call("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/cancel`, fake,
+        { cancelTerms: { basis: "none", changeId: null, step: null }, reason: "plans" });
+      assert.equal(res.status, 200);
+      assert.equal(writes, 1);
+      assert.equal(fake.inserts.filter(u => u.table === "buddy_booking_events").length, 1);
+      assert.equal(notices.mock.calls.filter(({ arguments: [notice] }) =>
+        notice?.userId === BUDDY_USER_ID && notice.eventType === "rent_buddy.booking_cancelled_by_traveler").length, 1);
     } finally {
       if (prior === undefined) delete process.env.RAB_REVIEWED_CANCELLATION;
       else process.env.RAB_REVIEWED_CANCELLATION = prior;
