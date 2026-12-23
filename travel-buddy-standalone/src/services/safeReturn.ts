@@ -171,24 +171,42 @@ export async function getActiveSession(context?: OwnedApiContext): Promise<{ ses
 
 type TimerReview = OwnedApiContext & {
   owner: MessagingOwnerRequest;
-  reviewedTimer: { status: 'active' | 'pending'; endsAt: string };
+  reviewedTimer?: { status: 'active' | 'pending'; endsAt: string };
 };
 
 async function changeTimer(sessionId: string, action: 'extend' | 'confirm', minutes?: number, review?: TimerReview):
   Promise<{ ok: boolean; session?: SafeReturnSession; error?: string }> {
-  const path = `/api/me/safe-return/sessions/${sessionId}/${action}`;
-  const body = minutes == null ? undefined : { minutes };
-  if (!review) return apiFetch(path, { method: 'POST', ...(body && { body: JSON.stringify(body) }) });
-  const { reviewedTimer, ...context } = review;
-  const response = await fetchOwnedApi(path, { ...context, method: 'POST', body: { ...body, reviewedTimer } });
-  if (!response.ok) return { ok: false };
-  const result = await response.json();
-  const saved = result?.session;
-  if (result?.ok !== true || saved?.id !== sessionId || !review.owner.isCurrent()) return { ok: false };
-  const confirmed = action === 'confirm'
-    ? saved.status === 'safe' && Number.isFinite(Date.parse(saved.closedAt))
-    : saved.status === 'active' && Date.parse(saved.timerEndAt) === Date.parse(reviewedTimer.endsAt) + minutes! * 60000;
-  return confirmed ? { ok: true, session: saved } : { ok: false };
+  const owner = review?.owner ?? captureMessagingOwnerRequest();
+  const failed = {ok:false, error:'timer_unconfirmed'};
+  if (!owner) return failed;
+  const { reviewedTimer, ...context } = review ?? {owner};
+  const current = () => owner.isCurrent() && !context.signal?.aborted && context.isCurrent?.() !== false;
+  const path = `/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/${action}`;
+  const body = minutes == null && !reviewedTimer ? undefined : {
+    ...(minutes == null ? {} : {minutes}), ...(reviewedTimer && {reviewedTimer}),
+  };
+  try {
+    for (let attempt = 0; attempt < 2 && current(); attempt++) {
+      const response = await fetchOwnedApi(path, { ...context, owner, method: 'POST', body });
+      const result = await response.json();
+      if (!current()) return failed;
+      // Only this sign-in response proves that the timer write never ran.
+      if (attempt === 0 && response.status === 503 && result?.error === 'degraded_unavailable' &&
+          result.reason === 'sign_in_unchecked' && result.retryable === true) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        continue;
+      }
+      const saved = result?.session;
+      if (!response.ok || result?.ok !== true || saved?.id !== sessionId) return failed;
+      const confirmed = action === 'confirm'
+        ? saved.status === 'safe' && Number.isFinite(Date.parse(saved.closedAt))
+        : saved.status === 'active' && Number.isFinite(Date.parse(saved.timerEndAt)) &&
+          (reviewedTimer ? Date.parse(saved.timerEndAt) === Date.parse(reviewedTimer.endsAt) + minutes! * 60000
+            : Date.parse(saved.timerEndAt) > Date.now());
+      return confirmed ? { ok: true, session: saved } : failed;
+    }
+  } catch { /* The write may have succeeded. Do not send it again. */ }
+  return failed;
 }
 
 export async function extendTimer(sessionId: string, minutes: number, review?: TimerReview) {

@@ -10,10 +10,13 @@
  * Level 3: Open Emergency Help sheet.
  */
 import React, { useState } from 'react';
-import { View, Text, Modal, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { Alert, View, Text, Modal, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Shield, Clock, AlertCircle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { confirmSafe, extendTimer, type SafeReturnSession } from '../../services/safeReturn.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
+import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
 import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx';
 
 interface Props {
@@ -26,23 +29,46 @@ interface Props {
   onAlertContacts?: () => void;
 }
 
-export function MissedCheckinPrompt({ visible, session, onDismiss, onSafe, onExtended, onShareLocation, onAlertContacts }: Props) {
+export function MissedCheckinPrompt(props: Props) {
+  const key = usePrivateSurfaceKey();
+  return props.visible ? <MissedTimer key={key + ':' + props.session.id} {...props} /> : null;
+}
+
+function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareLocation, onAlertContacts }: Props) {
   const [loading, setLoading] = useState<string | null>(null);
   const [showEmergency, setShowEmergency] = useState(false);
 
-  async function handleSafe() {
-    setLoading('safe');
-    const r = await confirmSafe(session.id);
+  const once = useOneAtATime();
+  const [owner] = useState(captureMessagingOwnerRequest);
+  const generation = React.useRef(0);
+  React.useLayoutEffect(() => {
     setLoading(null);
-    if (r.ok) { onSafe?.(); onDismiss(); }
-  }
+    return () => { ++generation.current; };
+  }, [session.id, visible]);
 
-  async function handleExtend() {
-    setLoading('extend');
-    const r = await extendTimer(session.id, 15);
-    setLoading(null);
-    if (r.ok && r.session) { onExtended?.(r.session); onDismiss(); }
-  }
+  const submit = (action: 'safe' | 'extend') => once(async () => {
+    if (!owner?.isCurrent()) {
+      Alert.alert('Sign in required', 'Reopen Safe Return to check your timer.');
+      return;
+    }
+    const ticket = generation.current;
+    const isCurrent = () => generation.current === ticket && owner.isCurrent();
+    setLoading(action);
+    try {
+      const result = action === 'safe' ? await confirmSafe(session.id, {owner, isCurrent})
+        : await extendTimer(session.id, 15, {owner, isCurrent});
+      if (!isCurrent()) return;
+      if (result.ok && result.session) {
+        if (action === 'safe') onSafe?.();
+        else onExtended?.(result.session);
+        onDismiss();
+        return;
+      }
+      Alert.alert('Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.');
+    } finally {
+      if (isCurrent()) setLoading(null);
+    }
+  });
 
   return (
     <>
@@ -66,7 +92,7 @@ export function MissedCheckinPrompt({ visible, session, onDismiss, onSafe, onExt
               accessibilityLabel="I'm Safe"
               accessibilityState={{ busy: Boolean(loading === 'safe') }}
               style={[styles.btn, styles.btnPrimary, loading === 'safe' && styles.btnDisabled]}
-              onPress={handleSafe}
+              onPress={() => submit('safe')}
               disabled={!!loading}
             >
               {loading === 'safe'
@@ -80,7 +106,7 @@ export function MissedCheckinPrompt({ visible, session, onDismiss, onSafe, onExt
               accessibilityLabel="Extend 15 minutes"
               accessibilityState={{ busy: Boolean(loading === 'extend') }}
               style={[styles.btn, styles.btnSecondary, loading === 'extend' && styles.btnDisabled]}
-              onPress={handleExtend}
+              onPress={() => submit('extend')}
               disabled={!!loading}
             >
               {loading === 'extend'

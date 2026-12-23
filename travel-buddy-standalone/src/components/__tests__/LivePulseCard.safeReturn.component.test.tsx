@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { confirmSafe, extendTimer } from '../../services/safeReturn.ts';
 import { LivePulseCard } from '../LivePulseCard.tsx';
 import { getLivePulseItems, type LivePulseItem } from '../../services/livePulse.ts';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
@@ -187,4 +188,37 @@ it('discards a Pulse batch decoded after sign-out', async () => {
 it.each([401, 403, 503])('distinguishes an access refusal from a temporary Live Pulse error (%s)', async status => {
   api.mockResolvedValueOnce(reply({}, status));
   expect(await getLivePulseItems({})).toMatchObject({ ok: false, accessLost: status !== 503 });
+});
+
+const unchecked = {ok:false, status:503, json: async () => ({
+  error:'degraded_unavailable', reason:'sign_in_unchecked', retryable:true,
+})};
+
+it.each(['confirm','extend'])('retries a refused %s once with the same session and body', async action => {
+  api.mockResolvedValueOnce(unchecked).mockResolvedValueOnce(reply(action === 'confirm' ? closed : extended));
+  const result = action === 'confirm' ? confirmSafe(id) : extendTimer(id, 15);
+  await jest.advanceTimersByTimeAsync(500);
+  expect((await result).ok).toBe(true);
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(api.mock.calls[1][0]).toBe(sessions + '/' + id + '/' + action);
+  expect(api.mock.calls[1][1].body).toEqual(api.mock.calls[0][1].body);
+});
+
+it('cancels a delayed extension on session replacement', async () => {
+  api.mockResolvedValueOnce(unchecked);
+  const pending = extendTimer(id, 15);
+  await jest.advanceTimersByTimeAsync(100);
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner','later'));
+  await jest.advanceTimersByTimeAsync(500);
+  expect((await pending).ok).toBe(false);
+  expect(api).toHaveBeenCalledTimes(1);
+});
+
+it('never repeats an ambiguous extension or accepts a different session receipt', async () => {
+  api.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(reply(extended,503))
+    .mockResolvedValueOnce(reply({...extended,id:other}));
+  for (let i=1;i<=3;i++) {
+    expect((await extendTimer(id,15)).ok).toBe(false);
+    expect(api).toHaveBeenCalledTimes(i);
+  }
 });

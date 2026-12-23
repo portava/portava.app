@@ -31,6 +31,7 @@ import {
   type SessionContact,
 } from '../../services/safeReturn.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
+import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { SessionShares } from './LiveShareStatusCard.tsx';
 import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx'; import { liveShareNoticeCopy } from '../../lib/liveShareRecipient.ts';
@@ -154,30 +155,37 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
   }, []);
   const isCurrent = () => live.current && owner?.isCurrent() === true;
 
-  const handleConfirmSafe = useCallback(async () => {
-    setLoading(true);
-    const r = await (onConfirmArrival ? onConfirmArrival() : confirmSafe(session.id)).catch(() => ({ok:false}));
-    if (!isCurrent()) return;
-    setLoading(false);
-    if (r.ok) {
-      setExpanded(false);
-      onSessionEnded?.();
-    } else {
-      Alert.alert('Error', 'Could not confirm. Please try again.');
+  const timerOnce = useOneAtATime();
+  const submitTimer = (action: 'safe' | 'extend') => timerOnce(async () => {
+    if (!owner?.isCurrent()) {
+      Alert.alert('Sign in required', 'Reopen Safe Return to check your timer.');
+      return;
     }
-  }, [session.id, onSessionEnded, onConfirmArrival]);
-
-  const handleExtend = useCallback(async () => {
     setLoading(true);
-    const r = await extendTimer(session.id, 15);
-    if (!isCurrent()) return;
-    setLoading(false);
-    if (r.ok && r.session) {
-      onSessionUpdated?.(r.session);
-    } else {
-      Alert.alert('Error', 'Could not extend timer.');
+    try {
+      if (action === 'safe') {
+        const r = await (onConfirmArrival ? onConfirmArrival() : confirmSafe(session.id, {owner, isCurrent})).catch(() => ({ok:false}));
+        if (!isCurrent()) return;
+        if (r.ok) {
+          setExpanded(false);
+          onSessionEnded?.();
+          return;
+        }
+      } else {
+        const r = await extendTimer(session.id, 15, {owner, isCurrent});
+        if (!isCurrent()) return;
+        if (r.ok && r.session) {
+          onSessionUpdated?.(r.session);
+          return;
+        }
+      }
+      Alert.alert('Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.');
+    } finally {
+      if (isCurrent()) setLoading(false);
     }
-  }, [session.id, onSessionUpdated]);
+  });
+  const handleConfirmSafe = () => submitTimer('safe');
+  const handleExtend = () => submitTimer('extend');
 
   const [focused, setFocused] = useState(false);
   const [shareRevision, setShareRevision] = useState(0);
