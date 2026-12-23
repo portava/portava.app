@@ -521,7 +521,7 @@ REVOKE ALL ON public.rab_material_change_cancel_notices FROM PUBLIC,anon,authent
 GRANT SELECT ON public.rab_material_change_cancel_notices TO service_role;
 
 CREATE FUNCTION public.rab_material_change_claim_cancel(p_booking uuid)
-RETURNS TABLE(id uuid,booking_id uuid,lease uuid)
+RETURNS TABLE(id uuid,booking_id uuid,lease uuid,attempts integer)
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
  UPDATE public.rab_material_change_cancel_notices n
  SET lease=gen_random_uuid(), attempts=least(n.attempts+1,30000),
@@ -529,7 +529,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
  FROM (SELECT due.id FROM public.rab_material_change_cancel_notices due
        WHERE due.available_at<=statement_timestamp() AND (p_booking IS NULL OR due.booking_id=p_booking)
        ORDER BY due.available_at,due.id LIMIT 20 FOR UPDATE SKIP LOCKED) page
- WHERE page.id=n.id RETURNING n.id,n.booking_id,n.lease
+ WHERE page.id=n.id RETURNING n.id,n.booking_id,n.lease,n.attempts
 $$;
 CREATE FUNCTION public.rab_material_change_finish_cancel(p_id uuid,p_lease uuid)
 RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -543,7 +543,7 @@ GRANT EXECUTE ON FUNCTION public.rab_material_change_claim_cancel(uuid),public.r
 -- The check and the UPDATE therefore see one order of concurrent decisions.
 CREATE FUNCTION public.rab_material_change_cancel_booking(
  p_booking uuid, p_traveler uuid, p_change uuid, p_seen_step integer,
- p_showed_review boolean, p_reason text, p_queue_notice boolean DEFAULT true
+ p_showed_review boolean, p_reason text, p_queue_notice boolean DEFAULT false
 ) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $cancel_booking$
 DECLARE b public.rent_buddy_bookings; refusal text; at_time timestamptz; basis text;
 BEGIN

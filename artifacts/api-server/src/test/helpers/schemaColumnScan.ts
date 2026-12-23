@@ -994,6 +994,10 @@ export function provenance(): Provenance {
   }
   const cancellation = "src/test/db/fixtures/bookingMaterialChangeProposal.sql";
   const proposed = declarationsIn(fs.readFileSync(path.join(API_ROOT, cancellation), "utf8"));
+  const queue = "rab_material_change_cancel_notices";
+  if (!proposed.tables.has(queue) || !proposed.columns.get(queue)?.has("attempts")) throw new Error("Missing cancellation queue declaration");
+  note(out.tables, queue, cancellation);
+  for (const column of proposed.columns.get(queue)!) note(out.columns, queue + "." + column, cancellation);
   for (const name of ["rab_material_change_cancel_preview", "rab_material_change_cancel_booking", "rab_material_change_claim_cancel", "rab_material_change_finish_cancel"]) {
     if (!proposed.functions.has(name)) throw new Error("Missing material cancellation declaration " + name);
     note(out.functions, name, cancellation);

@@ -66,7 +66,7 @@ describe("reviewed cancellation recovery", () => {
     const db: any = {
       async rpc(name: string, args: any) {
         if (name === "rab_material_change_claim_cancel") {
-          return { data: pending ? [{ id: "notice", booking_id: "booking", lease: String(++leases) }] : [] };
+          return { data: pending ? [{ id: "notice", booking_id: "booking", lease: String(++leases), attempts: leases }] : [] };
         }
         assert.equal(name, "rab_material_change_finish_cancel");
         assert.equal(args.p_lease, String(leases));
@@ -90,12 +90,10 @@ describe("reviewed cancellation recovery", () => {
       },
     };
     try {
-      process.env.RAB_REVIEWED_CANCELLATION = "false";
-      assert.equal(await sendDueCancellations(db), 0);
-      assert.equal(leases, 0);
       process.env.RAB_REVIEWED_CANCELLATION = "true";
       assert.equal(await sendDueCancellations(db), 1);
       assert.equal(finishes, 0, "a duplicate without a receipt cannot consume the queue");
+      process.env.RAB_REVIEWED_CANCELLATION = "false";
       assert.equal(await sendDueCancellations(db), 1);
       assert.equal(await sendDueCancellations(db), 0);
       assert.equal(await sendDueCancellations(db), 0);
@@ -107,5 +105,51 @@ describe("reviewed cancellation recovery", () => {
       if (previous === undefined) delete process.env.RAB_REVIEWED_CANCELLATION;
       else process.env.RAB_REVIEWED_CANCELLATION = previous;
     }
+  });
+});
+
+describe("cancellation queue health", () => {
+  const previous = process.env.RAB_REVIEWED_CANCELLATION;
+  afterEach(() => {
+    if (previous === undefined) delete process.env.RAB_REVIEWED_CANCELLATION;
+    else process.env.RAB_REVIEWED_CANCELLATION = previous;
+  });
+  it("tolerates only absent draft queues when disabled", async () => {
+    const { sendDueCancellations } = await import("../lib/rentBuddyEndingNotices.js");
+    const missing = (code: string) => ({rpc: async () => ({error: {code}})}) as any;
+    for (const code of ["PGRST202", "42883"]) {
+      process.env.RAB_REVIEWED_CANCELLATION = "false";
+      assert.equal(await sendDueCancellations(missing(code)), 0);
+      await assert.rejects(sendDueCancellations(missing("42501")));
+      process.env.RAB_REVIEWED_CANCELLATION = "true";
+      await assert.rejects(sendDueCancellations(missing(code)));
+    }
+  });
+  it("keeps the third failed cancellation visible through an idle tick", async () => {
+    const { tickOnce, getEndingNoticeStatus } = await import("../lib/rentBuddyEndingNotices.js");
+    const { _setTestServiceClient } = await import("../lib/supabase.js");
+    process.env.RAB_REVIEWED_CANCELLATION = "true";
+    const claims = [{id:"notice", booking_id:"booking", lease:"third", attempts:3}];
+    _setTestServiceClient({
+      rpc: async (name: string) => ({data: name === "rab_material_change_claim_cancel" ? claims.splice(0) : []}),
+      from(table: string) {
+        const q = {
+          select: () => q, eq: () => q,
+          maybeSingle: async () => ({data: null, error: {message: "booking unavailable"}}),
+          gte: (key: string, min: number) => {
+            assert.equal(key, "attempts"); assert.equal(min, 3);
+            return {count: table === "rab_material_change_cancel_notices" ? 1 : 0};
+          },
+        };
+        return q;
+      },
+    } as any);
+    try {
+      await tickOnce();
+      assert.equal(getEndingNoticeStatus().consecutiveFailures, 1);
+      await tickOnce();
+      assert.equal(getEndingNoticeStatus().consecutiveFailures, 0);
+      assert.equal(getEndingNoticeStatus().stuck, 1);
+    } finally { _setTestServiceClient(null); }
   });
 });

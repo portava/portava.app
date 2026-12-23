@@ -56,11 +56,13 @@ export async function cancelReviewedBooking(db: SupabaseClient, booking: string,
   } catch { return confirmCancellation(db, booking, traveler, reason); }
 }
 
-export interface CancellationClaim { id: string; booking_id: string; lease: string }
+export interface CancellationClaim { id: string; booking_id: string; lease: string; attempts: number }
 
 export async function claimCancellations(db: SupabaseClient, booking: string | null): Promise<CancellationClaim[]> {
   const { data, error } = await db.rpc('rab_material_change_claim_cancel', { p_booking: booking });
-  if (error || !Array.isArray(data) || data.some(row => !row?.id || !row.lease || !row.booking_id ||
+  // The switch controls new cancellations. Already committed work must drain.
+  if (!reviewedCancellationEnabled() && (error?.code === 'PGRST202' || error?.code === '42883')) return [];
+  if (error || !Array.isArray(data) || data.some(row => !Number.isInteger(row?.attempts) || row.attempts < 1 || !row?.id || !row.lease || !row.booking_id ||
     (booking !== null && row.booking_id !== booking))) throw new Error('Could not claim cancellation notices');
   return data;
 }
@@ -68,4 +70,12 @@ export async function claimCancellations(db: SupabaseClient, booking: string | n
 export async function finishCancellation(db: SupabaseClient, row: CancellationClaim) {
   const { data, error } = await db.rpc('rab_material_change_finish_cancel', { p_id: row.id, p_lease: row.lease });
   if (error || data !== true) throw new Error('Cancellation notice lease not confirmed');
+}
+
+export async function stuckCancellations(db: SupabaseClient, minimum: number): Promise<number> {
+  const { count, error } = await db.from('rab_material_change_cancel_notices')
+    .select('id', { count: 'exact', head: true }).gte('attempts', minimum);
+  if (!reviewedCancellationEnabled() && (error?.code === '42P01' || error?.code === 'PGRST205')) return 0;
+  if (error || count == null) throw new Error('Could not count outstanding cancellation notices', { cause: error });
+  return count;
 }

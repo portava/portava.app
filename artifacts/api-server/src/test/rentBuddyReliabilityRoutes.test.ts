@@ -294,7 +294,7 @@ describe("cancel_count — booking cancellation", () => {
       };
       Object.assign(fake.client, { rpc: async (name: string, args: Record<string, unknown>) => {
         if (name === "rab_material_change_claim_cancel") {
-          const data = queued ? [{id: "row", booking_id: BOOKING_ID, lease: "lease"}] : [];
+          const data = queued ? [{id: "row", booking_id: BOOKING_ID, lease: "lease", attempts: 1}] : [];
           queued = false;
           return { data, error: null };
         }

@@ -26,3 +26,9 @@ check the refreshed booking before retrying.
    are recorded. During rollback, stop new changes and reconcile outstanding
    decisions first. Keep reviewed cancellations enabled while any change can
    affect the refund. Honor the refusal in the SQL inverse if records remain.
+
+## Draining cancellation notices
+
+Turning off `RAB_REVIEWED_CANCELLATION` stops new reviewed cancellations. Keep a current worker running until `rab_material_change_cancel_notices` is empty, including leased and delayed rows. The worker continues to deliver committed notices while the switch is off. Check the ending-notice health count and investigate repeated failures by booking and attempt. Never roll back with outstanding notices.
+
+The draft requires the caller to request queueing explicitly. A six-argument call from an old server rolls back before it can acknowledge cancellation. Drain old callers before enabling the switch.

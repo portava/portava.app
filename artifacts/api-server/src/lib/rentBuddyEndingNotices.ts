@@ -48,7 +48,7 @@ import { resolveGateAccountRestriction } from "./accountStateGate.js";
 import { logger as rootLogger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
 
-import { claimCancellations, finishCancellation, reviewedCancellationEnabled, type CancellationClaim } from "../services/payments/bookingPayments/reviewedCancellation.js";
+import { claimCancellations, finishCancellation, stuckCancellations, type CancellationClaim } from "../services/payments/bookingPayments/reviewedCancellation.js";
 
 const logger = rootLogger.child({ service: "RentBuddyEndingNotices" });
 
@@ -276,11 +276,15 @@ async function deliverCancellation(db: SupabaseClient, row: CancellationClaim) {
 }
 
 export async function sendDueCancellations(db: SupabaseClient, booking: string | null = null): Promise<number> {
-  if (!reviewedCancellationEnabled()) return 0;
   const rows = await claimCancellations(db, booking);
   const results = await Promise.allSettled(rows.map(async row => {
-    await within(deliverCancellation(db, row));
-    await finishCancellation(db, row);
+    try {
+      await within(deliverCancellation(db, row));
+      await finishCancellation(db, row);
+    } catch (err) {
+      logger.error({ err, bookingId: row.booking_id, attempt: row.attempts }, "Cancellation notice will retry");
+      throw err;
+    }
   }));
   return results.filter(result => result.status === "rejected").length;
 }
@@ -298,7 +302,7 @@ export async function tickOnce(): Promise<void> {
       // A pass that finds nothing due says nothing about the rows that wait for their next attempt.
       const { count, error } = await db.from("rab_ending_notices").select("id", { count: "exact", head: true }).gte("attempts", STUCK_AFTER);
       if (error) throw Object.assign(new Error("the endings that keep failing could not be counted"), { cause: error });
-      status.stuck = count ?? 0;
+      status.stuck = (count ?? 0) + await stuckCancellations(db, STUCK_AFTER);
     }
     status.lastRunAt = new Date().toISOString();
     status.consecutiveFailures = pass.failed > 0 ? status.consecutiveFailures + 1 : 0;

@@ -1182,7 +1182,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
   const previewCancel = (a: Appointment, actor: string) =>
     r.call<Json | null>(r.service, "SELECT public.rab_material_change_cancel_preview($1,$2) v", [a.booking, actor]);
   const cancelReviewed = (a: Appointment, actor: string, change: string | null, step: number | null, review = false) =>
-    r.call<string>(r.service, "SELECT public.rab_material_change_cancel_booking($1,$2,$3,$4,$5,$6) v",
+    r.call<string>(r.service, "SELECT public.rab_material_change_cancel_booking($1,$2,$3,$4,$5,$6,true) v",
       [a.booking, actor, change, step, review, "Changed plans"]);
   const kept = async (a: Appointment, at: string | null = null) =>
     (await r.call<Json | null>(r.service, "SELECT public.rab_material_change_kept_basis($1,$2::timestamptz) v", [a.booking, at])) as Json | null;
@@ -1229,6 +1229,11 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     const {a, traveller} = await c.paidForty();
     const claim = () => w.root.all<Json>("SELECT * FROM public.rab_material_change_claim_cancel($1)", [a.booking]);
     const finish = (row: Json) => w.root.one<boolean>("SELECT public.rab_material_change_finish_cancel($1,$2)", [row.id,row.lease]);
+    await assert.rejects(r.call<string>(r.service, "SELECT public.rab_material_change_cancel_booking($1,$2,$3,$4,$5,$6) v",
+      [a.booking, traveller, null, null, false, "Old caller"]), /cancellation_notice_required/);
+    assert.equal((await c.booking(a)).status, "scheduled");
+    assert.equal(await w.root.one<number>("SELECT count(*)::int FROM public.buddy_booking_events WHERE booking_id=$1 AND event='cancelled_by_traveler'", [a.booking]), 0);
+    assert.equal(await w.root.one<number>("SELECT count(*)::int FROM public.rab_material_change_cancel_notices WHERE booking_id=$1", [a.booking]), 0);
     assert.equal(await cancelReviewed(a, traveller, null, null), "cancelled");
     assert.equal(await cancelReviewed(a, traveller, null, null), "invalid_transition");
     assert.equal(await w.root.one<number>("SELECT count(*)::int FROM public.buddy_booking_events WHERE booking_id=$1 AND actor_user_id=$2 AND event='cancelled_by_traveler'", [a.booking, traveller]), 1);
@@ -1238,6 +1243,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     await w.root.all("UPDATE public.rab_material_change_cancel_notices SET available_at=now() WHERE booking_id=$1", [a.booking]);
     const [retry] = await claim();
     assert.ok(retry);
+    assert.deepEqual([first.attempts, retry.attempts], [1, 2]);
     assert.equal(retry.id, first.id);
     assert.notEqual(retry.lease, first.lease);
     assert.equal(await finish(first), false);
