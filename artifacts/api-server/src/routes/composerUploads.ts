@@ -1,3 +1,4 @@
+import { removeComposerObjects } from '../services/media/CancelledComposerUploadCleanup.js';
 import { runMediaVendorIngest } from '../lib/media/vendors/mediaVendorStages.js';
 import { createHash } from 'node:crypto';
 import { Router } from 'express';
@@ -35,7 +36,7 @@ export async function cleanComposerUpload(sc: Client, actor: string, operation: 
     if (!r.data) {
         if (fallbackPaths.some(path => !path.startsWith(`${actor}/`) || !isExactObjectPath('post-media', path)))
             return false;
-        return !fallbackPaths.length || !(await sc.storage.from('post-media').remove(fallbackPaths)).error;
+        return removeComposerObjects(sc, fallbackPaths);
     }
     const row = r.data as unknown as {
         state: string;
@@ -43,12 +44,9 @@ export async function cleanComposerUpload(sc: Client, actor: string, operation: 
     };
     if (row.state !== 'cancelled' || !Array.isArray(row.storage_paths) || row.storage_paths.some(p => !p.startsWith(`${actor}/`) || !isExactObjectPath('post-media', p)))
         return false;
-    const removed = await sc.storage.from('post-media').remove(row.storage_paths);
-    if (removed.error)
-        return false;
     // Preserve cleanup intent while a proxy request could still complete. Its
     // finalization rechecks cancellation and cleans again; retry remains safe.
-    return true;
+    return removeComposerObjects(sc, row.storage_paths);
 }
 const router = Router();
 router.delete('/media/drafts/:operation', asyncHandler(async (req, res) => {

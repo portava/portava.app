@@ -124,3 +124,30 @@ test('account erasure keeps the record of an upload whose file may still be ther
     await assert.rejects(eraseAccountComposerUploads(f.client, 'owner')); // a refusal is no answer, even if the file is missing
     assert.equal(f.tables.composer_upload_intents!.length, 1);
 });
+
+test('cancel and maintenance keep a partially removed draft pending until each object is confirmed gone', async () => {
+    const paths = ['owner/composer-drafts/a.jpg', 'owner/composer-drafts/b.jpg'];
+    const intent = { ...row(), storage_paths: paths };
+    const f = fixture([intent]);
+    for (const state of [{ data: { id: 'b' }, error: null }, { data: null, error: { status: 503 } }]) {
+        f.client.storage = passesOver(name => name === paths[0], () => state).client.storage;
+        assert.equal(await cleanComposerUpload(f.client, 'owner', 'operation'), false);
+        assert.equal(await cleanComposerUpload(f.client, 'owner', 'late', paths), false);
+        assert.deepEqual(await cleanupCancelledComposerUploads(f.client, '2026-06-01', 200), { cleaned: 0, errors: 1 });
+        assert.equal(intent.cleanup_pending, true);
+    }
+    f.client.storage = passesOver(() => false, () => MISSING).client.storage;
+    assert.equal(await cleanComposerUpload(f.client, 'owner', 'operation'), true);
+    assert.equal(intent.cleanup_pending, true, 'a late write can still arrive before expiry');
+    assert.deepEqual(await cleanupCancelledComposerUploads(f.client, '2026-06-01', 200), { cleaned: 1, errors: 0 });
+    assert.equal(intent.cleanup_pending, false);
+});
+
+test('maintenance cannot clear a cleanup request renewed while storage was answering', async () => {
+    const intent = row();
+    const f = fixture([intent]);
+    f.client.storage = passesOver(() => { intent.updated_at = '2026-08-01'; return true; }, () => MISSING).client.storage;
+    const result = await cleanupCancelledComposerUploads(f.client, '2026-06-01', 200);
+    assert.equal(intent.cleanup_pending, true);
+    assert.equal(result.cleaned, 0);
+});
