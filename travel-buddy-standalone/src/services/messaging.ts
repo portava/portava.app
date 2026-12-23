@@ -788,7 +788,7 @@ export async function leaveThread(
   const owner = captureMessagingOwnerRequest();
   if (!owner) return noSignIn(null, 'changed');
   const result = await apiPost<{ ok: boolean }>(`/api/threads/${encodeURIComponent(threadId)}/leave`, undefined, owner);
-  if (result.ok && result.data?.ok !== true) return { ok: false, data: null, errorKind: 'db_error' };
+  if (result.ok && result.data?.ok !== true) return { ok: false, data: null, errorKind: 'db_error', unconfirmed: true };
   return result;
 }
 

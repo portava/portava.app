@@ -58,7 +58,7 @@ describe('thread controls — each acts on what the server answered', () => {
 
   it('leaving (and deleting for me) navigates away only once the server let you go', () => {
     expect(dm).not.toMatch(/await leaveThread\(id \?\? ''\);\s*router\.replace\('\/messages'\);/);
-    expect((dm.match(/if \(left\.ok\) router\.replace\('\/messages'\); else Alert\.alert\(/g) ?? []).length).toBe(2);
+    expect((dm.match(/if \(left\.ok\) router\.replace\('\/messages'\); else Alert\.alert\(\.\.\.leaveFailedCopy\(left, /g) ?? []).length).toBe(2);
   });
 
   it('a conversation report says whether it was filed', () => {

@@ -7,7 +7,7 @@
  * certain to refuse, which a person meets as an error instead of learning it
  * from the menu.
  */
-import type { Message } from '../../../services/messaging.ts';
+import type { Message, MsgResult } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED } from '../../../services/signInMissing.ts';
 
 type EditableShape = Pick<Message, 'body' | 'deleted' | 'msgType' | 'subtype'> &
   Partial<Pick<Message, 'mediaUrl' | 'ciphertext' | 'clientId' | 'deliveryStatus'>>;
@@ -66,4 +66,14 @@ export function editErrorCopy(code: string | undefined, message: string | undefi
 export function blockFailedCopy(error: string | undefined): string {
   const base = 'Nothing was changed — they can still message you. Please try again.';
   return error && error.trim().length > 0 ? `${error}. ${base}` : base;
+}
+
+/**
+ * The title and the text for a conversation that was not left. `still` holds only when the server did not do it: with a
+ * lost answer, or a sign-in that ended after the request had gone out, nobody knows.
+ */
+export function leaveFailedCopy(left: Pick<MsgResult<unknown>, 'unconfirmed' | 'errorKind' | 'message'>, title: string, still: string): [title: string, text: string] {
+  return left.unconfirmed || (left.errorKind === SIGN_IN_UNCHECKED && !left.message)
+    ? ['Not confirmed', 'We could not confirm it. Check your conversations before you try again.']
+    : [title, left.message ?? `${still} Please try again.`];
 }

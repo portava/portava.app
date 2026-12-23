@@ -150,7 +150,7 @@ it.each([{ blocked: true, userId: 'stranger' }, { blocked: false, userId: 'other
 
 it('does not report departure from an indeterminate response', async () => {
   fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ok: false }) });
-  expect((await leaveThread('thread')).ok).toBe(false);
+  expect(await leaveThread('thread')).toMatchObject({ ok: false, unconfirmed: true });
 });
 
 it('sends only the changed title and requires an acknowledgement for the edited trip', async () => {

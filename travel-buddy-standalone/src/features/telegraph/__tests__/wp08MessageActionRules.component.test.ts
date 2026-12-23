@@ -6,7 +6,7 @@
  * encrypted thread because it would put plaintext on the server, and the menu
  * must not offer what the server will refuse.
  */
-import { canEditMessage, canViewEditHistory, editErrorCopy } from '../messageActions/messageActionRules.ts';
+import { canEditMessage, canViewEditHistory, editErrorCopy, leaveFailedCopy } from '../messageActions/messageActionRules.ts';
 
 const base = { body: 'meet at 7', deleted: false, msgType: 'text', subtype: null } as const;
 
@@ -48,5 +48,20 @@ describe('editErrorCopy', () => {
     expect(editErrorCopy('sign_in_unchecked', 'other words')).toMatch(/could not check your sign-in.*not saved.*unchanged/);
     const left = editErrorCopy('sign_in_unchecked', undefined); // the edit had left the phone: it may be stored
     expect(left).toMatch(/could not confirm/); expect(left).not.toMatch(/not saved|unchanged/);
+  });
+});
+
+describe('leaveFailedCopy', () => {
+  const told = (left: Parameters<typeof leaveFailedCopy>[0]) => leaveFailedCopy(left, 'Could not leave', 'You are still in this conversation.');
+  const UNSURE = ['Not confirmed', 'We could not confirm it. Check your conversations before you try again.'];
+  it.each([
+    ['its answer was lost', { errorKind: 'network_unreachable', unconfirmed: true }, UNSURE],
+    ['its answer could not be read', { errorKind: 'db_error', unconfirmed: true, message: 'JSON Parse error: Unexpected token' }, UNSURE],
+    ['the sign-in ended after it had gone out', { errorKind: 'sign_in_unchecked' }, UNSURE],
+    ['the sign-in could not be checked, so nothing went out', { errorKind: 'sign_in_unchecked', message: 'Nothing was changed.' }, ['Could not leave', 'Nothing was changed.']],
+    ['the server refused', { errorKind: 'forbidden', message: 'The host cannot leave.' }, ['Could not leave', 'The host cannot leave.']],
+    ['the login has ended', { errorKind: 'unauthenticated' }, ['Could not leave', 'You are still in this conversation. Please try again.']],
+  ] as const)('claims that the person is still in the conversation only when that is known: %s', (_why, left, expected) => {
+    expect(told(left)).toEqual(expected);
   });
 });
