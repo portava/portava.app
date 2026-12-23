@@ -123,11 +123,9 @@ const VISIBILITY_OPTIONS: { value: VisibilityLevel; label: string; sub: string }
 function VisibilitySelector({
   value,
   onChange,
-  saving,
 }: {
   value: VisibilityLevel;
   onChange: (v: VisibilityLevel) => void;
-  saving: boolean;
 }) {
   return (
     <View style={vs.wrap}>
@@ -139,7 +137,7 @@ function VisibilitySelector({
             accessibilityState={{ selected: Boolean(value === opt.value) }}
             key={opt.value}
             style={[vs.chip, value === opt.value && vs.chipActive]}
-            onPress={() => !saving && onChange(opt.value)}
+            onPress={() => onChange(opt.value)}
           >
             <Text style={[vs.chipLabel, value === opt.value && vs.chipLabelActive]}>{opt.label}</Text>
           </Pressable>
@@ -163,7 +161,9 @@ export function CrewMapSection(props: Props) {
 }
 
 function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
-  const { members, totalCount, featureEnabled, loading, error, refresh } = useTripCrewMap(tripId, refreshKey);
+  const sharing = useCrewSharing(tripId);
+  const { prefs, own, unknown, saving, stopping, warning, settingsWarnings, startWarning, stopWarning, sharesNotice } = sharing;
+  const { members, totalCount, featureEnabled, loading, error, refresh } = useTripCrewMap(tripId, refreshKey, sharing.poll);
   const { blockedIds, blockerIds } = useBlockedIds();
 
   function isBlockedMember(userId: string): boolean {
@@ -172,10 +172,23 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
 
   const visibleMembers = members.filter((m) => !isBlockedMember(m.userId));
   const [liveShareOpen, setLiveShareOpen] = useState(false); const listTitle = useRef<Text>(null);
-  const sharing = useCrewSharing(tripId);
-  const { prefs, own, saving, stopping, warning } = sharing;
   const ghostMode = prefs?.ghostModeEnabled ?? true;
-  const stopControls = (
+  const notMember = typeof unknown === 'object' ? unknown : null;
+  const stopButton = <Pressable accessibilityRole="button" disabled={stopping} style={s.shareBtn} onPress={() => { void sharing.stop(); }}>
+    <Text style={s.shareBtnText}>{stopping ? 'Stopping…' : 'Stop sharing'}</Text>
+  </Pressable>;
+  const until = notMember?.until && new Date(notMember.until).toLocaleTimeString();
+  // Everybody may stop their own share. An older server lets only members do it, and does not say whether it still runs;
+  // a removal normally stops it. Nothing about who sees what: somebody removed can be invited again while the share runs.
+  const stopControls = notMember ? (<>
+    <Text style={s.controlSub}>{notMember.running ? `You are not a member of this trip, but your location share is still running. It ends at ${until} at the latest.`
+      : notMember.unsure ? 'You are not a member of this trip. Could not check whether your location share is still running.'
+      : until ? `You are no longer a member of this trip. Your share should have been stopped. It ends at ${until} at the latest.`
+      : 'Location sharing is for people who have joined this trip.'}</Text>
+    {[startWarning, stopWarning].map(text => text ? <Text key={text} accessibilityRole="alert">{text}</Text> : null)}
+    {notMember.stopRefused && !notMember.running ? (until || notMember.unsure ? <Text style={s.controlSub}>It cannot be stopped here.</Text> : null)
+      : until || notMember.unsure || startWarning || stopWarning || stopping ? stopButton : null}
+  </>) : (
     <>
       {own?.map(share => {
         const names = share.allowedMemberIds?.map(id => visibleMembers.find(m => m.userId === id)?.name ?? 'Crew member');
@@ -184,17 +197,18 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
             <Text style={s.controlLabel}>Temporary location sharing</Text>
             <Text style={s.controlSub}>Audience · {names?.join(', ') || 'Selected crew members'}</Text>
             <Text style={s.controlSub}>Ends at {new Date(share.expiresAt).toLocaleTimeString()}</Text>
-            {prefs?.ghostModeEnabled && <Text style={s.controlSub}>Ghost Mode hides this share until you turn it off.</Text>}
+            {sharing.ghostSure && <Text style={s.controlSub}>Ghost Mode hides this share until you turn it off.</Text>}
           </View>
         );
       })}
-      {!own && !sharing.loading && <Text accessibilityRole="alert">Could not check your active shares.</Text>}
-      {(!own || own.length > 0) && (
-        <Pressable accessibilityRole="button" disabled={stopping} style={s.shareBtn} onPress={sharing.stop}>
-          <Text style={s.shareBtnText}>{stopping ? 'Stopping…' : 'Stop sharing'}</Text>
-        </Pressable>
-      )}
+      {stopWarning ? <Text accessibilityRole="alert">{stopWarning}</Text>
+        : !own && unknown ? <Text accessibilityRole="alert">Could not check your active shares. Sharing may still be on.</Text>
+        : null}
+      {!!startWarning && !own?.length && <Text accessibilityRole="alert">{startWarning}</Text>}
+      {!!sharesNotice && <Text accessibilityRole="alert">{sharesNotice}</Text>}
+      {(!own || own.length > 0 || startWarning || stopWarning || stopping) && stopButton}
       {!!warning && <Text accessibilityRole="alert">{warning}</Text>}
+      {settingsWarnings?.map(text => <Text key={text} accessibilityRole="alert">{text}</Text>)}
     </>
   );
   if (!featureEnabled) {
@@ -216,7 +230,7 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
       {/* Ghost mode + share controls */}
       <View style={s.controlsCard}>
         {stopControls}
-        {!prefs ? (sharing.loading ? <ActivityIndicator accessibilityLabel="Loading location settings" /> :
+        {notMember ? null : !prefs ? (sharing.loading ? <ActivityIndicator accessibilityLabel="Loading location settings" /> :
           <Pressable accessibilityRole="button" onPress={sharing.reload}>
             <Text style={s.controlLabel}>Could not load location settings. Try again.</Text>
           </Pressable>) : <>
@@ -245,13 +259,12 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
 
         <VisibilitySelector
           value={prefs.defaultVisibility}
-          onChange={value => sharing.save({ defaultVisibility: value })}
-          saving={saving || sharing.loading}
+          onChange={value => { void sharing.save({ defaultVisibility: value }); }}
         />
 
         <View style={s.divider} />
 
-        {own?.length === 0 && <Pressable accessibilityRole="button" style={s.shareBtn} onPress={() => setLiveShareOpen(true)}>
+        {sharing.idle && <Pressable accessibilityRole="button" style={s.shareBtn} onPress={() => { setLiveShareOpen(true); }}>
           <Navigation size={15} color={color.signal} />
           <Text style={s.shareBtnText}>Share location temporarily</Text>
         </Pressable>}
@@ -304,10 +317,9 @@ function CurrentCrew({ tripId, refreshKey = 0 }: Props) {
 
       <LiveShareSheet
         visible={liveShareOpen}
-        tripId={tripId}
         members={visibleMembers}
         onDismiss={() => setLiveShareOpen(false)}
-        onUnconfirmed={sharing.reload} onStarted={share => { sharing.started(share); void refresh(); }}
+        onStart={async (options, durationMs) => { const problem = await sharing.start(options, durationMs); if (!problem) void refresh(); return problem; }}
       />
     </View>
   );

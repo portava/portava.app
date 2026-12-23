@@ -98,7 +98,7 @@ export const crewLocationShareSchema = z
     label: z.string().trim().min(1).max(200),
     precision: z.enum(TELEGRAPH_LOCATION_PRECISIONS).optional(),
     purpose: z.enum(["presence_in_context", "live_session_sharing"]).optional(),
-    expiresAt: z.string().min(1).max(64).optional(),
+    expiresAt: z.string().min(1).max(64).optional(), minutes: z.number().int().min(1).optional(), // minutes: the length, preferred to expiresAt, which the phone's clock made
     lat: z.number().min(-90).max(90).optional(),
     lng: z.number().min(-180).max(180).optional(),
   })
@@ -170,7 +170,7 @@ export function planCrewLocationShare(body: unknown, ctx: CrewShareContext): Cre
   const precision: CrewSharePrecision = b.precision ?? "area";
   const purpose = crewSharePurposeFor(precision);
 
-  const window = checkLocationShareWindow("LOCATION", { expiresAt: b.expiresAt ?? null, precision, purpose }, ctx.nowMs);
+  const window = checkLocationShareWindow("LOCATION", { expiresAt: requestedEnd(b, ctx.nowMs), precision, purpose }, ctx.nowMs);
   if (!window.ok) return refuse(400, "expiry_invalid", window.message);
   if (!window.share) {
     return refuse(400, "expiry_required", "A crew location share needs an end time. A location with no end is a pin, not a share.");
@@ -455,4 +455,14 @@ export function projectCrewLocations(input: {
     }
   }
   return { mine: mineRow ? crewLocationViewOf(mineRow, null) : null, crewmates, ended, crewmatesWithheld };
+}
+
+/**
+ * The end a share asks for. A length is counted on the server's clock; an installed app sends only the time of the end,
+ * by the phone's clock. Both meet the same limits. A length past the ceiling stays past it, whatever its size, so that
+ * it is refused like a time past the ceiling and not cut.
+ */
+function requestedEnd(b: { minutes?: number; expiresAt?: string }, nowMs: number): string | null {
+  if (b.minutes === undefined) return b.expiresAt ?? null;
+  return new Date(nowMs + Math.min(b.minutes, CREW_SHARE_MAX_MINUTES + 1) * 60_000).toISOString();
 }

@@ -4,7 +4,7 @@
  * Typed fetch helpers for all trip crew location endpoints.
  * Pattern: same as safeReturn.ts / trips.ts — EXPO_PUBLIC_API_BASE_URL + supabase Bearer token.
  */
-import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { captureOwnerWhileAnonymous } from '../../../services/observedOwnerSnapshot.ts';
+import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { captureOwnerWhileAnonymous } from '../../../services/observedOwnerSnapshot.ts'; import { signedInAccount } from '../../../services/missingToken.ts'; import { viewerKeyForToken } from '../../../services/discoveryViewerScope.ts';
 import { freshToken as freshApiToken } from '../../../services/apiToken.ts';
 import { serviceFailure, thrownFailure } from '../../../services/serviceFailure.ts'; import { isDefiniteRefusal } from '../../../lib/refreshFailure.ts';
 
@@ -78,7 +78,7 @@ export interface ActiveLiveShare {
   userId: string;
   visibilityLevel: string;
   expiresAt: string;
-  startedAt: string;
+  startedAt: string; /** From a newer server. */ secondsRemaining?: number;
   allowedMemberIds?: string[];
 }
 
@@ -96,23 +96,32 @@ async function authHeaders(): Promise<Record<string, string>> {
   };
 }
 
+type Owner = { readonly isCurrent: () => boolean };
+/** Also while Discovery is anonymous after a failed token refresh: somebody is still signed in. */
+const ownerOrLogin = (): Owner | null => captureMessagingOwnerRequest() ?? captureOwnerWhileAnonymous();
+/** For what the person asked for: a Discovery change on the way does not drop it, only a change of login does. */
+const loginFirst = (): Owner | null => captureOwnerWhileAnonymous() ?? captureMessagingOwnerRequest();
+
 async function apiFetch<T>(
   path: string,
-  opts: RequestInit = {}, whileAnonymous = false,
-): Promise<{ ok: true; data: T } | { ok: false; error: string; temporary?: boolean }> {
+  opts: RequestInit = {}, capture: () => Owner | null = captureMessagingOwnerRequest,
+): Promise<{ ok: true; data: T } | { ok: false; error: string; temporary?: boolean; /** The server's own word for a refusal, such as not_member. */ code?: string; /** What else it says beside that. */ body?: unknown; /** It was sent, and nobody heard the answer. */ unheard?: true }> {
   try {
-    const owner = captureMessagingOwnerRequest() ?? (whileAnonymous ? captureOwnerWhileAnonymous() : null);
+    const owner = capture(), account = signedInAccount();
     const changed = { ok: false as const, error: 'Check your signed-in account and try again.' };
     if (!owner) return changed;
     const headers = await authHeaders();
-    if (!owner.isCurrent() || opts.signal?.aborted) return changed;
+    const token = headers.Authorization?.slice('Bearer '.length);
+    if (!owner.isCurrent() || opts.signal?.aborted || (account && token && viewerKeyForToken(token) !== account)) return changed; // never with another account's token
     const res = await fetch(`${apiBase()}${path}`, {
       ...opts,
       headers: { ...headers, ...(opts.headers as any) },
     });
     const json = await res.json().catch(() => ({}));
-    if (!owner.isCurrent() || opts.signal?.aborted) return changed;
-    if (!res.ok) return { ok: false, error: serviceFailure('tripCrewLocation', res, (json as any).message, 'Could not update crew location settings.'), temporary: !isDefiniteRefusal(res.status) || (res.status === 401 && !('Authorization' in headers)) }; // a 401 to a request that had no token to send is no answer about this account
+    if (!owner.isCurrent() || opts.signal?.aborted) return { ...changed, unheard: true };
+    const noAnswer = res.status === 401 && !token; // a 401 to a request that had no token to send is no answer about this account
+    if (!res.ok) return { ok: false, temporary: noAnswer || !isDefiniteRefusal(res.status), code: (json as any)?.error, body: json, error: serviceFailure('tripCrewLocation', res, noAnswer ? null : (json as any).message,
+      noAnswer ? 'Could not check your sign-in. Try again.' : opts.method ? 'Could not update crew location settings.' : 'Could not load crew locations.') };
     return { ok: true, data: json as T };
   } catch (e: any) {
     return { ok: false, error: thrownFailure('tripCrewLocation', e), temporary: true };
@@ -122,7 +131,7 @@ async function apiFetch<T>(
 // ── Crew map ──────────────────────────────────────────────────────────────────
 
 export async function getCrewMap(tripId: string, signal?: AbortSignal) {
-  const result = await apiFetch<CrewMapResponse>(`/api/trips/${tripId}/crew/map`, { signal }, true);
+  const result = await apiFetch<CrewMapResponse>(`/api/trips/${tripId}/crew/map`, { signal }, ownerOrLogin);
   if (!result.ok) return result;
   if (!Array.isArray(result.data?.members)) return { ok: false as const, error: 'Could not verify crew locations.' };
   // Older servers returned a pin for approximate shares. None of the current
@@ -132,8 +141,8 @@ export async function getCrewMap(tripId: string, signal?: AbortSignal) {
 
 // ── Preferences ───────────────────────────────────────────────────────────────
 
-export async function getCrewPreferences(tripId: string) {
-  return apiFetch<CrewPreferences>(`/api/trips/${tripId}/crew/location-preferences`);
+export async function getCrewPreferences(tripId: string, signal?: AbortSignal) {
+  return apiFetch<CrewPreferences>(`/api/trips/${tripId}/crew/location-preferences`, { signal }, ownerOrLogin);
 }
 
 export async function updateCrewPreferences(
@@ -143,26 +152,26 @@ export async function updateCrewPreferences(
     ghostModeEnabled: boolean;
     shareArrivalStatus: boolean;
     shareSafeReturnStatus: boolean;
-  }>,
+  }>, signal?: AbortSignal,
 ) {
   return apiFetch<{ ok: boolean }>(`/api/trips/${tripId}/crew/location-preferences`, {
-    method: 'PUT',
+    method: 'PUT', signal,
     body: JSON.stringify(patch),
-  });
+  }, loginFirst);
 }
 
 // ── Ghost mode ────────────────────────────────────────────────────────────────
 
-export async function enableGhostMode(tripId: string) {
+export async function enableGhostMode(tripId: string, signal?: AbortSignal) {
   return apiFetch<{ ok: boolean }>(`/api/trips/${tripId}/crew/ghost-mode/enable`, {
-    method: 'POST',
-  });
+    method: 'POST', signal,
+  }, loginFirst);
 }
 
-export async function disableGhostMode(tripId: string) {
+export async function disableGhostMode(tripId: string, signal?: AbortSignal) {
   return apiFetch<{ ok: boolean }>(`/api/trips/${tripId}/crew/ghost-mode/disable`, {
-    method: 'POST',
-  });
+    method: 'POST', signal,
+  }, loginFirst);
 }
 
 // ── Live share ────────────────────────────────────────────────────────────────
@@ -173,22 +182,22 @@ export async function startLiveShare(
     duration: ShareDuration;
     visibilityLevel?: 'city_only' | 'neighborhood' | 'nearby';
     allowedMemberIds: string[];
-  },
+  }, signal?: AbortSignal,
 ) {
   return apiFetch<{ ok: boolean; sessionId: string; expiresAt: string }>(
     `/api/trips/${tripId}/crew/live-share/start`,
-    { method: 'POST', body: JSON.stringify(opts) },
+    { method: 'POST', signal, body: JSON.stringify(opts) },
   );
 }
 
-export async function stopLiveShare(tripId: string) {
+export async function stopLiveShare(tripId: string, signal?: AbortSignal) {
   return apiFetch<{ ok: boolean }>(`/api/trips/${tripId}/crew/live-share/stop`, {
-    method: 'POST',
-  });
+    method: 'POST', signal,
+  }, loginFirst);
 }
 
-export async function getActiveLiveShares(tripId: string) {
+export async function getActiveLiveShares(tripId: string, signal?: AbortSignal) {
   return apiFetch<{ liveShares: ActiveLiveShare[] }>(
-    `/api/trips/${tripId}/crew/live-shares`,
+    `/api/trips/${tripId}/crew/live-shares`, { signal }, ownerOrLogin,
   );
 }

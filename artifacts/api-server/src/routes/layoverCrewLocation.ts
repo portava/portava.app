@@ -31,7 +31,7 @@
  * ── FLAGS ───────────────────────────────────────────────────────────────────
  * `airport_mode_enabled` (the layover surface) and `layover_crew_location_enabled`
  * (3996, seeded FALSE). With the second OFF, GET answers `available: false`
- * and the writes answer `feature_disabled`; DELETE still runs.
+ * and the writes answer `feature_disabled`; DELETE still runs. Unreadable: 503.
  */
 import { Router } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -39,7 +39,7 @@ import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { isFlagEnabled } from "../lib/featureFlags.js";
+import { isFlagEnabled, readFlagState } from "../lib/featureFlags.js";
 import { readBlockExclusions } from "../lib/exclusionSet.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { loadProtectedZones } from "../lib/locateFriendsSession.js";
@@ -86,7 +86,7 @@ async function ownedSession(req: any, res: any, opts: { surfaceGated: boolean })
   if (!auth) return null;
   const sc = getServiceClient() as SupabaseClient | null;
   if (!sc) { sendError(res, "server_not_configured"); return null; }
-  if (opts.surfaceGated && !(await isFlagEnabled(sc, "airport_mode_enabled"))) { sendError(res, "feature_disabled"); return null; }
+  if (opts.surfaceGated && !(await isFlagEnabled(sc, "airport_mode_enabled"))) { sayNotOn(res, await readFlagState(sc, "airport_mode_enabled"), () => sendError(res, "feature_disabled")); return null; }
   const read = await getSession(sc, req.params.id, auth.user.id);
   if (!read.ok) { sendError(res, "degraded_unavailable", "Your layover could not be loaded. Please try again."); return null; }
   if (!read.session) { sendError(res, "not_found", "Session not found"); return null; }
@@ -205,7 +205,7 @@ router.get("/airport/sessions/:id/crew/location", asyncHandler(async (req, res) 
   const gate = await ownedSession(req, res, { surfaceGated: true });
   if (!gate) return;
   const { sc, userId, session } = gate;
-  if (!(await isFlagEnabled(sc, "layover_crew_location_enabled"))) { res.json({ ok: true, available: false }); return; }
+  if (!(await isFlagEnabled(sc, "layover_crew_location_enabled"))) { sayNotOn(res, await readFlagState(sc, "layover_crew_location_enabled"), () => res.json({ ok: true, available: false })); return; }
 
   const nowMs = Date.now();
   const crew = await activeCrewForUser(sc, userId, new Date(nowMs).toISOString());
@@ -214,14 +214,14 @@ router.get("/airport/sessions/:id/crew/location", asyncHandler(async (req, res) 
 
   const view = await crewLocationBody(sc, userId, session, crew.value.crew, nowMs);
   if (!view.ok) { sendError(res, "degraded_unavailable", UNREADABLE); return; }
-  res.json({ ok: true, available: true, inCrew: true, ...view.body });
+  res.json({ ok: true, available: true, inCrew: true, acceptsMinutes: true, lateWriteSeconds: LATE_WRITE_SECONDS, ...view.body, mine: view.body.mine && withTimeLeft(view.body.mine), crewmates: view.body.crewmates.map(withTimeLeft) });
 }));
 
-router.post("/airport/sessions/:id/crew/location", asyncHandler(async (req, res) => {
+router.post("/airport/sessions/:id/crew/location", asyncHandler(async (req, res) => { const inTime = AbortSignal.timeout(WRITE_LIMIT_MS), arrived = ++arrivals; // see lateWriteSeconds and stoppedSince
   const gate = await ownedSession(req, res, { surfaceGated: true });
   if (!gate) return;
   const { sc, userId, session } = gate;
-  if (!(await isFlagEnabled(sc, "layover_crew_location_enabled"))) { sendError(res, "feature_disabled", "Crew location sharing is not switched on."); return; }
+  if (!(await isFlagEnabled(sc, "layover_crew_location_enabled"))) { sayNotOn(res, await readFlagState(sc, "layover_crew_location_enabled"), () => sendError(res, "feature_disabled", "Crew location sharing is not switched on.")); return; }
   if (!sessionLive(session)) {
     sendError(res, "conflict", "This layover has ended, so there is nothing to share.", { reason: "layover_ended" }); return;
   }
@@ -257,10 +257,10 @@ router.post("/airport/sessions/:id/crew/location", asyncHandler(async (req, res)
     sendError(res, plan.status === 400 ? "invalid_payload" : "conflict", plan.message, { exposeDetail: true, reason: plan.reason });
     return;
   }
-
-  const written = await upsertCrewGrant(sc, { crewId: crew.value.crew.id, userId, sessionId: session.id }, plan.grant);
-  if (!written.ok) { sendError(res, "degraded_unavailable", "Your location was not shared. Please try again."); return; }
-
+  if (stoppedSince(userId, session.id, arrived)) { sendError(res, "conflict", STOPPED, { reason: "stopped" }); return; }
+  const written = await upsertCrewGrant(sc, { crewId: crew.value.crew.id, userId, sessionId: session.id }, plan.grant, inTime);
+  if (!written.ok) { sendWriteFailure(res, written.reason, "Your location was not shared. Please try again."); return; }
+  if (stoppedSince(userId, session.id, arrived)) { const ended = await deleteCrewGrants(sc, crew.value.crew.id, [userId], { grantedAt: written.value.grantedAt }); if (ended.ok) sendError(res, "conflict", STOPPED_AFTER_WRITE, { reason: "stopped" }); else sendWriteFailure(res, "write_unconfirmed", ""); return; }
   // Precision and times only. A label or a coordinate in the audit log would
   // be a second, longer-lived copy of the thing this share is scoped to end.
   await emitLayoverEvent(sc, session.id, userId, "crew_location_shared", {
@@ -271,22 +271,22 @@ router.post("/airport/sessions/:id/crew/location", asyncHandler(async (req, res)
   res.json({ ok: true, mine: crewLocationViewOf(written.value), endsBecause: plan.endsBecause, downgraded: plan.downgraded });
 }));
 
-router.delete("/airport/sessions/:id/crew/location", asyncHandler(async (req, res) => {
+router.delete("/airport/sessions/:id/crew/location", asyncHandler(async (req, res) => { const arrived = ++arrivals;
   // No flag gate on purpose — see the header.
   const gate = await ownedSession(req, res, { surfaceGated: false });
   if (!gate) return;
   const { sc, userId, session } = gate;
-  const stopped = await deleteOwnGrants(sc, userId, session.id);
-  if (!stopped.ok) { sendError(res, "degraded_unavailable", "Your location could not be un-shared. Please try again."); return; }
+  noteStop(userId, session.id, arrived); const stopped = await deleteOwnGrants(sc, userId, session.id); // in this order: see stoppedSince
+  if (!stopped.ok) { sendWriteFailure(res, stopped.reason, "Your location could not be un-shared. Please try again.", "Portava could not confirm that sharing stopped, so you may still be sharing. Please press Stop again."); return; }
   if (stopped.value > 0) await emitLayoverEvent(sc, session.id, userId, "crew_location_stopped", { count: stopped.value });
   res.json({ ok: true, stopped: stopped.value });
 }));
 
-router.put("/airport/sessions/:id/crew/location/precise-control", asyncHandler(async (req, res) => {
+router.put("/airport/sessions/:id/crew/location/precise-control", asyncHandler(async (req, res) => { const inTime = AbortSignal.timeout(WRITE_LIMIT_MS);
   const gate = await ownedSession(req, res, { surfaceGated: true });
   if (!gate) return;
   const { sc, userId } = gate;
-  if (!(await isFlagEnabled(sc, "layover_crew_location_enabled"))) { sendError(res, "feature_disabled", "Crew location sharing is not switched on."); return; }
+  if (!(await isFlagEnabled(sc, "layover_crew_location_enabled"))) { sayNotOn(res, await readFlagState(sc, "layover_crew_location_enabled"), () => sendError(res, "feature_disabled", "Crew location sharing is not switched on.")); return; }
   const parsed = preciseControlSchema.safeParse(req.body ?? {});
   if (!parsed.success) { sendError(res, "invalid_payload", "enabled (boolean) is required, and nothing else", { exposeDetail: true }); return; }
 
@@ -295,16 +295,67 @@ router.put("/airport/sessions/:id/crew/location/precise-control", asyncHandler(a
   if (!crew.ok) { sendError(res, "degraded_unavailable", UNREADABLE); return; }
   if (!crew.value || crew.value.membership.sessionId !== gate.session.id || !sessionLive(gate.session)) { sendError(res, "conflict", "You are not in a crew on this layover.", { reason: "not_in_crew" }); return; } // census-layover §85 (audit A1): the same one rule as the share and the read
 
-  const written = await writePreciseControl(sc, crew.value.crew.id, userId, parsed.data.enabled, new Date(nowMs).toISOString());
-  if (!written.ok) { sendError(res, "degraded_unavailable", "Your setting was not saved. Please try again."); return; }
+  const written = await writePreciseControl(sc, crew.value.crew.id, userId, parsed.data.enabled, new Date(nowMs).toISOString(), inTime);
+  if (!written.ok) { sendWriteFailure(res, written.reason, "Your setting was not saved. Please try again."); return; }
   if (!parsed.data.enabled) {
     // Off means off now: an exact share does not run out its clock after the
     // traveller withdrew the permission it was made under. (3996's trigger does
     // the same at the database; this does not rely on it.)
     const ended = await deleteCrewGrants(sc, crew.value.crew.id, [userId], { precision: "exact" });
-    if (!ended.ok) { sendError(res, "degraded_unavailable", "Exact sharing is off, but your exact share could not be ended. Please stop sharing."); return; }
+    if (!ended.ok) { sendWriteFailure(res, ended.reason, "Exact sharing is off, but your exact share could not be ended. Please stop sharing.", "Exact sharing is off, but Portava could not confirm that your exact share has ended. Please stop sharing."); return; }
   }
   res.json({ ok: true, preciseControl: { enabled: written.value } });
 }));
+
+/** Says how long a share still runs, counted when the answer leaves: the reader's own clock may be wrong. */
+function withTimeLeft<T extends { endsAt: string }>(share: T): T & { secondsRemaining: number } {
+  return { ...share, secondsRemaining: Math.max(0, Math.floor((Date.parse(share.endsAt) - Date.now()) / 1000)) };
+}
+
+/**
+ * An app gives up on a change after fifteen seconds, but the request goes on here. So that the app can know when the
+ * change cannot be saved any more, a write is not sent to the database after `WRITE_LIMIT_MS`, and `lateWriteSeconds`
+ * names that limit plus ten seconds for a write that was sent just before it: the database's own limit for one
+ * statement is eight. It is longer than the app waits, so nobody who still waits is turned away by it.
+ */
+const WRITE_LIMIT_MS = 20_000;
+const LATE_WRITE_SECONDS = WRITE_LIMIT_MS / 1000 + 10;
+const NOT_CONFIRMED = "Portava could not confirm this, so it may or may not have been saved. Check it before you try again.";
+
+/** `write_unconfirmed` tells the app to read again and to keep its Stop. An older app shows only the text. */
+function sendWriteFailure(res: any, reason: string, refused: string, unconfirmed = NOT_CONFIRMED): void {
+  if (reason === "write_unconfirmed") sendError(res, "degraded_unavailable", unconfirmed, { reason });
+  else sendError(res, "degraded_unavailable", refused);
+}
+
+/**
+ * A Stop also ends a share request that arrived before it and is still being worked on. The Stop is noted before it
+ * deletes, and a share looks for one before and after it writes, so one of the two always removes the row. Only within
+ * this process: a share that another instance works on, or that is still on its way, can be saved after the Stop.
+ */
+let arrivals = 0;
+const stops = new Map<string, { arrived: number; at: number }>();
+/** Only about this one request: an earlier share may still run when the Stop could not delete it. */
+const STOPPED = "You pressed Stop after this, so this request to share was not carried out.";
+const STOPPED_AFTER_WRITE = "You pressed Stop after this, so the share from this request was ended.";
+
+function noteStop(userId: string, sessionId: string, arrived: number): void {
+  const now = performance.now();
+  for (const [key, stop] of stops) if (now - stop.at > LATE_WRITE_SECONDS * 1000) stops.delete(key); // no older share is still written
+  const key = `${userId} ${sessionId}`;
+  stops.set(key, { arrived: Math.max(arrived, stops.get(key)?.arrived ?? 0), at: now });
+}
+function stoppedSince(userId: string, sessionId: string, arrived: number): boolean {
+  return (stops.get(`${userId} ${sessionId}`)?.arrived ?? 0) > arrived;
+}
+
+/**
+ * For a flag that did not read as on. "Off" is said only when it was read: an app that is told so stops showing the
+ * feature, although a share may still run. A flag that could not be read is no answer, so the app asks again.
+ */
+function sayNotOn(res: any, state: "on" | "off" | "unknown", off: () => void): void {
+  if (state === "off") off();
+  else sendError(res, "degraded_unavailable", "Portava could not check whether crew locations are switched on, so nothing was changed. Please try again.");
+}
 
 export default router;

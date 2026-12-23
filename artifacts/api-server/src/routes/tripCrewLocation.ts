@@ -3,7 +3,7 @@
  *
  * Most endpoints require the caller to be an ACCEPTED trip member (owner or
  * accepted member). Pending invites and removed members receive 403 for
- * mutation endpoints (ghost-mode, live-share, preferences).
+ * mutation endpoints (ghost-mode, live-share start, preferences). Stopping one's OWN live share is open to everybody.
  *
  * Exception — GET /trips/:tripId/crew/map:
  *   Invited (pending) members are also permitted so they can see who else is
@@ -20,9 +20,9 @@
  * POST /api/trips/:tripId/crew/live-share/stop
  * GET  /api/trips/:tripId/crew/live-shares
  */
-import { Router } from "express";
+import { Router, type Response } from "express"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js";
+import { requireUser, sendError } from "../lib/http.js"; import { startTime } from "pino-http";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { getRestrictionState } from "../services/trust/TrustRestrictionService.js";
@@ -36,10 +36,10 @@ import {
 import {
   startLiveShare,
   stopLiveShare,
-  getActiveLiveShares,
+  getActiveLiveShares, readOwnShare,
 } from "../domain/trips/services/TripCrewLiveShareService.js";
 
-const router = Router();
+const router = Router(); router.use("/trips/:tripId/crew", (_req, res, next) => { res[startTime] ??= Date.now(); next(); }); // see inTime
 
 // ── requireTripMember middleware ──────────────────────────────────────────────
 
@@ -337,7 +337,7 @@ router.get("/trips/:tripId/crew/location-preferences", async (req, res) => {
 
   try {
     const prefs = await getCrewPreferences(sc, tripId, user.id);
-    res.status(200).json(prefs);
+    res.status(200).json({ ...prefs, lateWriteSeconds: LATE_WRITE_SECONDS });
   } catch (err) {
     req.log.error({ err }, "crew/location-preferences GET: failed");
     sendError(res, "db_error", "Failed to load preferences", { exposeDetail: true });
@@ -364,7 +364,7 @@ router.put("/trips/:tripId/crew/location-preferences", async (req, res) => {
   const roleRead = await getMemberRole(sc, tripId, user.id);
   if (refuseUnlessMember(res, roleRead, "Only accepted trip members can update crew preferences")) return;
 
-  const result = await upsertCrewPreferences(sc, tripId, user.id, parsed.data);
+  const result = await upsertCrewPreferences(sc, tripId, user.id, parsed.data, inTime(res));
   if (!result.ok) { sendError(res, "db_error", result.error); return; }
   res.status(200).json({ ok: true });
 });
@@ -388,7 +388,7 @@ router.post("/trips/:tripId/crew/ghost-mode/enable", async (req, res) => {
   const roleRead = await getMemberRole(sc, tripId, user.id);
   if (refuseUnlessMember(res, roleRead)) return;
 
-  const result = await setGhostMode(sc, tripId, user.id, true);
+  const result = await setGhostMode(sc, tripId, user.id, true, inTime(res));
   if (!result.ok) { sendError(res, "db_error", result.error); return; }
 
   // Write audit event (best-effort)
@@ -424,7 +424,7 @@ router.post("/trips/:tripId/crew/ghost-mode/disable", async (req, res) => {
   const roleRead = await getMemberRole(sc, tripId, user.id);
   if (refuseUnlessMember(res, roleRead)) return;
 
-  const result = await setGhostMode(sc, tripId, user.id, false);
+  const result = await setGhostMode(sc, tripId, user.id, false, inTime(res));
   if (!result.ok) { sendError(res, "db_error", result.error); return; }
 
   // best-effort
@@ -521,7 +521,7 @@ router.post("/trips/:tripId/crew/live-share/start", async (req, res) => {
     visibilityLevel,
     allowedMemberIds,
     planEndAt,
-  });
+  }, inTime(res));
 
   if (!result.ok) { sendError(res, "db_error", result.error); return; }
   res.status(201).json({ ok: true, sessionId: result.sessionId, expiresAt: result.expiresAt });
@@ -538,8 +538,8 @@ router.post("/trips/:tripId/crew/live-share/stop", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured"); return; }
 
   const { tripId } = req.params;
-  const roleRead = await getMemberRole(sc, tripId, user.id);
-  if (refuseUnlessMember(res, roleRead)) return;
+  // No membership check: a person who was removed, left or is only invited may still have a share running here, and it
+  // must never be harder to stop than to start. Only the caller's own share is touched.
 
   const result = await stopLiveShare(sc, tripId, user.id);
   if (!result.ok) { sendError(res, "db_error", result.error); return; }
@@ -558,11 +558,11 @@ router.get("/trips/:tripId/crew/live-shares", async (req, res) => {
 
   const { tripId } = req.params;
   const roleRead = await getMemberRole(sc, tripId, user.id);
-  if (refuseUnlessMember(res, roleRead)) return;
+  if (roleRead.readable && !roleRead.role) { await refuseNonMemberShares(res, sc, tripId, user.id); return; } if (refuseUnlessMember(res, roleRead)) return;
 
   try {
     const liveShares = await getActiveLiveShares(sc, tripId, user.id);
-    res.status(200).json({ liveShares });
+    res.status(200).json({ liveShares, lateWriteSeconds: LATE_WRITE_SECONDS });
   } catch (err) {
     // An unreadable sessions table is "ask again", not "your request failed":
     // the same disposition crew/map records above, for the same reason.
@@ -576,3 +576,24 @@ router.get("/trips/:tripId/crew/live-shares", async (req, res) => {
 });
 
 export default router;
+
+/** The crew stays closed to somebody who is not a member. Whether their OWN share still runs is added to the refusal, so
+ * that they can stop it (POST live-share/stop). When it could not be read the refusal says that: nobody is told that nothing runs. */
+async function refuseNonMemberShares(res: Response, sc: SupabaseClient, tripId: string, userId: string): Promise<void> {
+  const own = await readOwnShare(sc, tripId, userId);
+  res.status(403).json({ error: "not_member", message: "not_member", lateWriteSeconds: LATE_WRITE_SECONDS, ...(own.ok ? { ownShare: own.share } : { ownShareUnread: true }) });
+}
+
+/**
+ * An app gives up on a change after fifteen seconds, but the request goes on here: for as long as the database keeps it
+ * waiting, or until an idle instance that was frozen wakes up again. So that the app can know when the change cannot be
+ * saved any more, no write is begun later than `WRITE_LIMIT_MS` after the request arrived, and `lateWriteSeconds` names
+ * that limit plus twenty seconds for a write that was begun just before it (ten to connect, eight for the statement).
+ * It is longer than the app waits, so nobody who still waits is turned away. Stopping has no limit.
+ */
+const WRITE_LIMIT_MS = 20_000;
+const LATE_WRITE_SECONDS = WRITE_LIMIT_MS / 1000 + 20;
+/** Counted from the arrival, as the request log has it: what runs before the handler can wait too. */
+function inTime(res: Response): () => boolean {
+  return () => Date.now() - res[startTime] < WRITE_LIMIT_MS;
+}

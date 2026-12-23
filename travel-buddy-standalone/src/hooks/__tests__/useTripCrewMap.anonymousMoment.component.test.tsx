@@ -27,7 +27,7 @@ beforeEach(() => {
   seedObservedOwnerSession('me', 's');
   token.mockReset().mockResolvedValue(observedOwnerAccessToken('me', 's'));
   fetchMock.mockReset().mockImplementation(async (_url: string, init: { headers: Record<string, string> }) => init.headers.Authorization
-    ? { ok: true, status: 200, json: async () => crew } : { ok: false, status: 401, json: async () => ({ error: 'unauthenticated' }) });
+    ? { ok: true, status: 200, json: async () => crew } : { ok: false, status: 401, json: async () => ({ error: 'unauthenticated', message: 'Missing or malformed Authorization header' }) }); // the server's own words
 });
 afterEach(() => { jest.useRealTimers(); disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); });
 
@@ -38,13 +38,28 @@ it('no token for a moment: a failure with a reason, asked again on time, and the
   token.mockResolvedValue(null);
   await act(async () => { openDiscoveryLease(null); });
   await pass(0);
-  expect(view.result.current).toMatchObject({ members: [], loading: false, error: expect.stringMatching(/\S/) });
+  expect(view.result.current).toMatchObject({ members: [], loading: false, error: 'Could not refresh crew locations.' });
   const asked = fetchMock.mock.calls.length;
   await pass(30_000);
   expect(fetchMock.mock.calls.length).toBe(asked + 1);
   token.mockResolvedValue(observedOwnerAccessToken('me', 's'));
   await pass(30_000);
   expect(view.result.current).toMatchObject({ totalCount: 1, error: null });
+});
+
+it('a refusal without words of its own is not told as a change of settings', async () => {
+  fetchMock.mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: 'forbidden' }) });
+  const view = await renderHook(() => useTripCrewMap('trip'));
+  await pass(0);
+  expect(view.result.current).toMatchObject({ members: [], error: 'Could not load crew locations.' });
+});
+
+it('never sends another account\'s token for this one', async () => {
+  token.mockResolvedValue(observedOwnerAccessToken('other', 'o'));
+  await renderHook(() => useTripCrewMap('trip'));
+  await pass(0);
+  expect(token).toHaveBeenCalled();
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it('after signing out it shows nothing, asks nothing, and drops an answer that is on its way', async () => {

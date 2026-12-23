@@ -395,6 +395,16 @@ export interface CachedCrewShare {
   proximity: CrewProximity | null;
   /** The server's end of this share. Past it, the share does not exist — online or off. */
   endsAt: string;
+  /** The same end on this phone's clock, when the server said how much time was left: that clock may be wrong. */
+  endsHere?: string;
+}
+
+/**
+ * When a remembered share is over, on this phone's clock: at the earlier of its two ends. That clock may be corrected
+ * after the write, so a share may leave too early but never stay past its end.
+ */
+export function cachedShareEndMs(share: { endsAt: string; endsHere?: string }): number {
+  return Math.min(Date.parse(share.endsAt), Date.parse(share.endsHere ?? share.endsAt));
 }
 
 export interface CachedCrewProximity {
@@ -403,6 +413,19 @@ export interface CachedCrewProximity {
   /** DEVICE instant of the write: "as of", never a freshness extension. */
   cachedAt: string;
   crewmates: CachedCrewShare[];
+  /** Some share may still run but is not in `crewmates`, so an empty list does not mean that nobody shares. */
+  someLeftOut?: true;
+}
+
+/**
+ * The remembered shares without those that are over by either of their ends. One that is over by only one of them may
+ * still run: this phone's clock is, or was, wrong.
+ */
+export function withoutOverShares(cached: CachedCrewProximity, nowMs: number): CachedCrewProximity {
+  const over = cached.crewmates.filter((c) => !(cachedShareEndMs(c) > nowMs));
+  const ended = (at: string) => Date.parse(at) <= nowMs;
+  const unsure = over.some((c) => !ended(c.endsAt) || !ended(c.endsHere ?? c.endsAt));
+  return { ...cached, crewmates: cached.crewmates.filter((c) => !over.includes(c)), ...(unsure ? { someLeftOut: true as const } : {}) };
 }
 
 const PROXIMITIES: readonly CrewProximity[] = ['together', 'close', 'same_area', 'far'];
@@ -416,10 +439,12 @@ export async function cacheCrewProximity(sessionId: string, read: CrewLocationRe
       return true;
     }
     const crewmates: CachedCrewShare[] = read.crewmates
-      .filter((c) => Number.isFinite(Date.parse(c.endsAt)) && Date.parse(c.endsAt) > nowMs)
-      .map((c) => ({ userId: c.userId, name: c.name, handle: c.handle, label: c.label, proximity: c.proximity, endsAt: c.endsAt }));
+      .map((c) => ({ userId: c.userId, name: c.name, handle: c.handle, label: c.label, proximity: c.proximity, endsAt: c.endsAt,
+        ...(c.secondsRemaining === undefined ? {} : { endsHere: new Date(nowMs + c.secondsRemaining * 1000).toISOString() }) }))
+      .filter((c) => cachedShareEndMs(c) > nowMs);
     const record: CachedCrewProximity & { v: number } = {
       v: CACHED_CREW_PROXIMITY_VERSION, sessionId, crewId: read.crewId, cachedAt: new Date(nowMs).toISOString(), crewmates,
+      ...(read.crewmatesWithheld || crewmates.length < read.crewmates.filter((c) => c.secondsRemaining !== 0).length ? { someLeftOut: true as const } : {}), // the server says that each of them runs
     };
     await AsyncStorage.setItem(cachedCrewProximityKey(sessionId), JSON.stringify(record));
     return true;
@@ -443,16 +468,16 @@ export async function readCachedCrewProximity(sessionId: string, nowMs: number =
   for (const c of rec.crewmates as unknown[]) {
     const s = c as Record<string, unknown> | null;
     if (!s || !isNonEmptyString(s.userId) || !isNonEmptyString(s.label) || !isNonEmptyString(s.endsAt)) continue;
-    const end = Date.parse(s.endsAt);
-    if (!Number.isFinite(end) || end <= nowMs) continue; // EXPIRED: gone offline as online
+    const end = { endsAt: s.endsAt, ...(isNonEmptyString(s.endsHere) ? { endsHere: s.endsHere } : {}) };
     crewmates.push({
-      userId: s.userId, label: s.label, endsAt: s.endsAt,
+      userId: s.userId, label: s.label, ...end,
       name: isNonEmptyString(s.name) ? s.name : null,
       handle: isNonEmptyString(s.handle) ? s.handle : null,
       proximity: PROXIMITIES.includes(s.proximity as CrewProximity) ? (s.proximity as CrewProximity) : null,
     });
   }
-  return { sessionId, crewId: rec.crewId, cachedAt: isNonEmptyString(rec.cachedAt) ? rec.cachedAt : '', crewmates };
+  // EXPIRED: gone offline as online
+  return withoutOverShares({ sessionId, crewId: rec.crewId, cachedAt: isNonEmptyString(rec.cachedAt) ? rec.cachedAt : '', crewmates, ...(rec.someLeftOut === true ? { someLeftOut: true as const } : {}) }, nowMs);
 }
 
 import type { AbortReturnRoute } from '../services/layover.ts';

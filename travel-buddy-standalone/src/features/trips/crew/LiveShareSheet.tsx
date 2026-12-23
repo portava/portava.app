@@ -9,22 +9,20 @@ import {
 } from 'react-native';
 import { X, Navigation, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
-import type { ActiveLiveShare, CrewMemberCard, ShareDuration } from './tripCrewLocation.ts';
-import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { startLiveShare } from './tripCrewLocation.ts';
+import type { CrewMemberCard, ShareDuration, startLiveShare } from './tripCrewLocation.ts';
 
 interface Props {
   visible: boolean;
-  tripId: string;
   members: CrewMemberCard[];
   onDismiss: () => void;
-  onStarted: (share: ActiveLiveShare) => void; /** The server may hold a share this sheet could not confirm. */ onUnconfirmed: () => void;
+  /** Sends the request and answers with null once the share runs, or with the reason why that is not known. */
+  onStart: (options: Parameters<typeof startLiveShare>[1], durationMs: number) => Promise<string | null>;
 }
 
-const DURATIONS: { value: ShareDuration; label: string }[] = [
-  { value: '15m', label: '15 minutes' },
-  { value: '30m', label: '30 minutes' },
-  { value: '1h', label: '1 hour' },
+const DURATIONS: { value: ShareDuration; label: string; ms: number }[] = [
+  { value: '15m', label: '15 minutes', ms: 15 * 60_000 },
+  { value: '30m', label: '30 minutes', ms: 30 * 60_000 },
+  { value: '1h', label: '1 hour', ms: 60 * 60_000 },
 ];
 
 const VISIBILITY_OPTIONS = [
@@ -33,7 +31,7 @@ const VISIBILITY_OPTIONS = [
   { value: 'nearby' as const, label: 'Nearby (approx.)' },
 ];
 
-export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted, onUnconfirmed }: Props) {
+export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) {
   const [duration, setDuration] = useState<ShareDuration>('30m');
   const [visibility, setVisibility] = useState<'city_only' | 'neighborhood' | 'nearby'>('neighborhood');
   const [shareWithAll, setShareWithAll] = useState(true);
@@ -66,29 +64,12 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted,
       return;
     }
 
-    const owner = captureMessagingOwnerRequest();
-    if (!owner) { setError('Check your account before sharing.'); return; }
     setLoading(true);
     setError(null);
-    const result = await startLiveShare(tripId, {
-      duration,
-      visibilityLevel: visibility,
-      allowedMemberIds: allowedIds,
-    });
+    const problem = await onStart({ duration, visibilityLevel: visibility, allowedMemberIds: allowedIds },
+      DURATIONS.find((d) => d.value === duration)!.ms);
     setLoading(false);
-
-    if (!owner.isCurrent()) return;
-    if (!result.ok) { onUnconfirmed(); // the share may have started: its Stop control must not depend on this reply
-      setError(result.error);
-      return;
-    }
-    if (result.data?.ok !== true || !result.data.sessionId || !(Date.parse(result.data.expiresAt) > Date.now())) {
-      onUnconfirmed(); setError('Could not confirm location sharing. Check your active shares.');
-      return;
-    }
-    onStarted({ userId: owner.ownerId, sessionId: result.data.sessionId, expiresAt: result.data.expiresAt,
-      visibilityLevel: visibility, allowedMemberIds: allowedIds, startedAt: new Date().toISOString() });
-    onDismiss();
+    if (problem) setError(problem); else onDismiss();
   }
 
   return (
@@ -191,7 +172,7 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted,
           accessibilityRole="button"
           accessibilityLabel="Start sharing"
           accessibilityState={{ busy: Boolean(loading) }}
-          style={[s.cta, loading && s.ctaDisabled]} onPress={handleStart} disabled={loading}>
+          style={[s.cta, loading && s.ctaDisabled]} onPress={() => { void handleStart(); }} disabled={loading}>
           {loading ? (
             <ActivityIndicator color={color.onInk} />
           ) : (

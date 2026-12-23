@@ -1,7 +1,8 @@
 /**
  * Side-effect integration tests for DELETE /api/trips/:tripId/members/:userId
  *
- * The route is fire-and-forget for two post-removal operations:
+ * The removed member's own live share is stopped before the answer (tests 7 and 8).
+ * The route is fire-and-forget for two other post-removal operations:
  *   1. syncTripChatMembers  — sets left_at on the removed member's thread row
  *   2. revokeAccessForMember — strips the user from live-share allowed_member_ids
  *                              and logs an access_revoked event
@@ -188,12 +189,12 @@ function makeFakeClient(state: State) {
 
 // ── Server / HTTP helpers ─────────────────────────────────────────────────────
 
-function makeApp(state: State) {
+function makeApp(state: State, onError: (message: string) => void = () => {}) {
   _setTestClient(makeFakeClient(state), true);
   const app = express();
   app.use(express.json());
   app.use((req: any, _res: any, next: any) => {
-    req.log = { error: () => {}, info: () => {}, warn: () => {} };
+    req.log = { error: (_context: unknown, message: string) => onError(message), info: () => {}, warn: () => {} };
     next();
   });
   app.use("/api", tripsRouter);
@@ -202,8 +203,9 @@ function makeApp(state: State) {
 
 interface TestServer { port: number; state: State; close: () => Promise<void> }
 
-async function startServer(state: State): Promise<TestServer> {
-  const app = makeApp(state);
+const startServer = (state: State) => listen(makeApp(state), state);
+
+async function listen(app: ReturnType<typeof express>, state: State): Promise<TestServer> {
   return new Promise((resolve, reject) => {
     const srv = createServer(app);
     srv.listen(0, "127.0.0.1", () => {
@@ -349,5 +351,48 @@ describe("DELETE /api/trips/:tripId/members/:userId — side effects", () => {
     assert.equal(s.trip_crew_location_events.length, 0, "no location events should be logged on 404");
 
     await close();
+  });
+
+  const share = (id: string, trip: string, user: string): LiveSession => ({ id, trip_id: trip, user_id: user, status: "active", allowed_member_ids: [ALICE_ID] });
+
+  it("7. the removed member's own live share is stopped before the answer; nobody else's, and none on another trip", async () => {
+    const s = baseState();
+    s.trip_crew_location_sessions.push(share("bobs", TRIP_ID, BOB_ID), share("bobs-elsewhere", "another-trip", BOB_ID));
+    const { port, close } = await startServer(s);
+
+    const r = await del(port, `/api/trips/${TRIP_ID}/members/${BOB_ID}`, "alice-tok");
+    assert.equal(r.status, 200);
+    assert.deepEqual(s.trip_crew_location_sessions.map((one) => [one.id, one.status]),
+      [[SESSION_ID, "active"], ["bobs", "stopped"], ["bobs-elsewhere", "active"]]);
+
+    await close();
+  });
+
+  it("8. a share that could not be stopped does not fail the removal, and is logged", async () => {
+    for (const how of ["resolves with an error", "throws"]) {
+      const s = baseState(), logged: string[] = [];
+      s.trip_crew_location_sessions.push(share("bobs", TRIP_ID, BOB_ID));
+      const app = makeApp(s, (message) => logged.push(message));
+      const real = makeFakeClient(s);
+      _setTestClient({ ...real, from: (table: string) => {
+        const b = real.from(table);
+        if (table === "trip_crew_location_sessions") b.update = () => {
+          if (how === "throws") throw new Error("no connection");
+          const failed: any = { eq: () => failed, then: (ok: any) => Promise.resolve({ data: null, error: { message: "no connection" } }).then(ok) };
+          return failed;
+        };
+        return b;
+      } }, true);
+      const { port, close } = await listen(app, s);
+
+      const r = await del(port, `/api/trips/${TRIP_ID}/members/${BOB_ID}`, "alice-tok");
+      assert.equal(r.status, 200, how);
+      assert.equal(r.body.status, "removed");
+      assert.equal(s.trip_members.some((m) => m.user_id === BOB_ID), false);
+      assert.ok(logged.includes("removed from the trip, but their own live share was not stopped"), `${how}: ${logged.join(" | ")}`);
+
+      await flushMicrotasks();
+      await close();
+    }
   });
 });

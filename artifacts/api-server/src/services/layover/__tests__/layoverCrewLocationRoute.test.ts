@@ -21,6 +21,8 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../../../lib/http.js";
 import crewLocationRouter from "../../../routes/layoverCrewLocation.js";
+import { createClient } from "@supabase/supabase-js";
+import { deleteOwnGrants, upsertCrewGrant, writePreciseControl } from "../LayoverCrewLocationStore.js";
 import { makeLayoverDb, airportRow, sessionRow } from "../../../test/helpers/fakeLayoverDb.js";
 
 let server: http.Server;
@@ -77,6 +79,7 @@ interface StageOpts {
   sessionOver?: Partial<Record<keyof typeof USERS, Record<string, any>>>;
   paused?: Array<keyof typeof USERS>;
   zones?: Record<string, any>[];
+  wrap?: (db: any) => any;
 }
 
 function stage(o: StageOpts = {}) {
@@ -111,10 +114,10 @@ function stage(o: StageOpts = {}) {
     protected_zones: o.zones ?? [],
   };
   _setTestClient(
-    makeLayoverDb(tables, {
+    (o.wrap ?? ((db) => db))(makeLayoverDb(tables, {
       users: { [TOKENS.a]: USERS.a, [TOKENS.b]: USERS.b, [TOKENS.c]: USERS.c, [TOKENS.d]: USERS.d },
       failures: o.failures ?? {},
-    }),
+    })),
     true,
   );
   return { tables, now };
@@ -420,5 +423,270 @@ describe("L294 — an unreadable sharing-preferences read is said as one", () =>
     const share = await call(TOKENS.a, "POST", loc(SESS.a), { label: "Old town", expiresAt: iso(Date.now() + 30 * MIN) });
     assert.equal(share.status, 503, JSON.stringify(share.body));
     assert.notEqual(share.body.reason, "sharing_paused");
+  });
+});
+
+describe("a phone whose clock is wrong", () => {
+  it("CB125: the read says how many seconds each share has left, so a phone's wrong clock does not matter", async () => {
+    stage({ grants: [grantRow("a", { expires_at: iso(Date.now() + 50 * MIN) }), grantRow("b", { expires_at: iso(Date.now() + 20 * MIN) })] });
+    const { body } = await call(TOKENS.b, "GET", loc(SESS.b));
+    for (const [share, minutes] of [[body.mine, 20], [body.crewmates[0], 50]] as const) {
+      assert.ok(Number.isInteger(share.secondsRemaining), JSON.stringify(share));
+      assert.ok(share.secondsRemaining <= minutes * 60 && share.secondsRemaining > minutes * 60 - 10, String(share.secondsRemaining));
+    }
+  });
+
+  it("a share asked for by its length runs that long from the server's clock, whatever end the phone wrote", async () => {
+    for (const phoneAheadMs of [2 * H, -2 * H, 10 * H]) {
+      const { tables } = stage();
+      const share = await call(TOKENS.a, "POST", loc(SESS.a), { label: "Old town", minutes: 60, expiresAt: iso(Date.now() + phoneAheadMs + 60 * MIN) });
+      assert.equal(share.status, 200, JSON.stringify(share.body));
+      const row = tables.layover_crew_location_grants[0];
+      assert.equal(Date.parse(row.expires_at) - Date.parse(row.granted_at), 60 * MIN);
+      assert.ok(Math.abs(Date.parse(row.granted_at) - Date.now()) < 10_000);
+    }
+    assert.equal((await call(TOKENS.a, "GET", loc(SESS.a))).body.acceptsMinutes, true);
+  });
+
+  it("a length meets the same limits as a time: the ceiling, and the traveller's own boarding", async () => {
+    const { tables } = stage({ sessionOver: { a: { boarding_time: iso(Date.now() + 30 * MIN) } } });
+    for (const [minutes, reason] of [[241, "expiry_invalid"], [Number.MAX_SAFE_INTEGER, "expiry_invalid"], [0, "invalid_body"], [-5, "invalid_body"], [1.5, "invalid_body"], ["60", "invalid_body"]] as const) {
+      const refused = await call(TOKENS.a, "POST", loc(SESS.a), { label: "Old town", minutes, expiresAt: iso(Date.now() + 30 * MIN) });
+      assert.equal(refused.status, 400, `${minutes}: ${JSON.stringify(refused.body)}`);
+      assert.equal(refused.body.reason, reason, String(minutes));
+    }
+    assert.equal(tables.layover_crew_location_grants.length, 0);
+    const cut = await call(TOKENS.a, "POST", loc(SESS.a), { label: "Old town", minutes: 240 });
+    assert.equal(cut.status, 200, JSON.stringify(cut.body));
+    assert.equal(cut.body.endsBecause, "boarding");
+    assert.ok(Date.parse(tables.layover_crew_location_grants[0].expires_at) <= Date.now() + 30 * MIN);
+  });
+});
+
+describe("a change the app has given up on", () => {
+  it("is not written after the limit that the read names, and the answer does not say that nothing was saved", async (t) => {
+    const { tables } = stage();
+    const { body } = await call(TOKENS.a, "GET", loc(SESS.a));
+    const limits: number[] = [];
+    t.mock.method(AbortSignal, "timeout", (ms: number) => { limits.push(ms); return AbortSignal.abort(); });
+    const share = await call(TOKENS.a, "POST", loc(SESS.a), { label: "Old town", minutes: 60 });
+    const control = await call(TOKENS.a, "PUT", loc(SESS.a, "/precise-control"), { enabled: true });
+    for (const late of [share, control]) {
+      assert.equal(late.status, 503, JSON.stringify(late.body));
+      assert.match(late.body.message, /may or may not have been saved/);
+    }
+    assert.equal(tables.layover_crew_location_grants.length, 0);
+    assert.equal(tables.layover_crew_location_controls.length, 0);
+    assert.equal(limits.length, 2);
+    for (const ms of limits) assert.ok(ms > 15_000 && ms < body.lateWriteSeconds * 1000, `${ms} against ${body.lateWriteSeconds} s`);
+  });
+});
+
+describe("a write without a clear answer from the database", () => {
+  const share = { label: "Old town", minutes: 60 };
+  const changes = [
+    ["share", "layover_crew_location_grants:upsert", () => call(TOKENS.a, "POST", loc(SESS.a), share), /not shared/],
+    ["stop", "layover_crew_location_grants:delete", () => call(TOKENS.a, "DELETE", loc(SESS.a)), /could not be un-shared/],
+    ["exact switch", "layover_crew_location_controls:upsert", () => call(TOKENS.a, "PUT", loc(SESS.a, "/precise-control"), { enabled: true }), /not saved/],
+  ] as const;
+  for (const [what, op, send, refused] of changes) {
+    it(`${what}: lost is told as uncertain with its reason, refused as refused`, async () => {
+      stage({ failures: { [op]: { message: "TypeError: fetch failed" } } });
+      const lost = await send();
+      assert.equal(lost.status, 503);
+      assert.equal(lost.body.reason, "write_unconfirmed");
+      assert.match(lost.body.message, /could not confirm/);
+      assert.doesNotMatch(lost.body.message, refused);
+      stage({ failures: { [op]: { message: "3996: no", code: "23514" } } });
+      const no = await send();
+      assert.equal(no.status, 503);
+      assert.equal(no.body.reason, undefined);
+      assert.match(no.body.message, refused);
+    });
+  }
+
+  it("the time limit gives the same reason", async (t) => {
+    stage();
+    t.mock.method(AbortSignal, "timeout", () => AbortSignal.abort());
+    assert.equal((await changes[0][2]()).body.reason, "write_unconfirmed");
+    assert.equal((await changes[2][2]()).body.reason, "write_unconfirmed");
+  });
+
+  it("switching exact off: an exact share whose end is not confirmed is not said to go on", async () => {
+    stage({ failures: { "layover_crew_location_grants:delete": { message: "TypeError: fetch failed" } } });
+    const off = await call(TOKENS.a, "PUT", loc(SESS.a, "/precise-control"), { enabled: false });
+    assert.equal(off.body.reason, "write_unconfirmed");
+    assert.match(off.body.message, /^Exact sharing is off, but Portava could not confirm/);
+  });
+
+  // The installed supabase-js client, so that what it makes of each answer is not assumed.
+  const answers: Array<[string, () => Promise<Response>, string]> = [
+    ["the connection breaks", async () => { throw new TypeError("fetch failed"); }, "write_unconfirmed"],
+    ["a gateway answers in HTML", async () => new Response("<html>", { status: 502 }), "write_unconfirmed"],
+    ["a gateway answers in JSON", async () => Response.json({ message: "upstream", code: 502 }, { status: 502 }), "write_unconfirmed"],
+    ["the answer to a saved write is cut", async () => new Response('[{"crew_', { status: 201 }), "write_unconfirmed"],
+    ["PostgREST loses the database during the statement", async () => Response.json({ code: "PGRST001", message: "x" }, { status: 503 }), "write_unconfirmed"],
+    ["the database is shut down", async () => Response.json({ code: "57P01", message: "x" }, { status: 500 }), "write_unconfirmed"],
+    ["the statement took too long", async () => Response.json({ code: "57014", message: "x" }, { status: 500 }), "write_failed"],
+    ["a rule refuses", async () => Response.json({ code: "23514", message: "x" }, { status: 400 }), "write_failed"],
+    ["the table is not there", async () => Response.json({ code: "PGRST205", message: "x" }, { status: 404 }), "write_failed"],
+  ];
+  for (const [what, answer, reason] of answers) {
+    it(`the store, when ${what}: ${reason}`, async () => {
+      const db = createClient("http://db.invalid", "k", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: answer as typeof fetch } });
+      const signal = new AbortController().signal, now = new Date().toISOString();
+      const grant = { purpose: "presence_in_context", precision: "area", label: "Old town", lat: null, lng: null, grantedAt: now, expiresAt: now } as any;
+      for (const out of [
+        await upsertCrewGrant(db, { crewId: CREW, userId: USERS.a, sessionId: SESS.a }, grant, signal),
+        await writePreciseControl(db, CREW, USERS.a, true, now, signal),
+        await deleteOwnGrants(db, USERS.a, SESS.a),
+      ]) assert.deepEqual(out, { ok: false, reason });
+    });
+  }
+});
+
+describe("a Stop that comes while an earlier share is still being worked on", () => {
+  /** Runs `during` once, just before the answer of `op` on `table` is made. */
+  const pausing = (table: string, op: string, during: () => Promise<unknown>) => (db: any) => ({
+    ...db,
+    from(name: string) {
+      const q = db.from(name);
+      let hit = false;
+      const start = q[op], end = q.maybeSingle;
+      if (name === table) {
+        q[op] = (...a: unknown[]) => { hit = true; return start(...a); };
+        q.maybeSingle = async () => { if (hit) { hit = false; const run = during; during = async () => {}; await run(); } return end(); };
+      }
+      return q;
+    },
+  });
+  const old = { label: "Old town", minutes: 60 };
+
+  for (const [when, table, op] of [["before", "layover_crew_location_controls", "select"], ["during", "layover_crew_location_grants", "upsert"]] as const) {
+    it(`${when} its write: the share does not run and says why`, async () => {
+      let stop: Reply | undefined;
+      const { tables } = stage({ wrap: pausing(table, op, async () => { stop = await call(TOKENS.a, "DELETE", loc(SESS.a)); }) });
+      const share = await call(TOKENS.a, "POST", loc(SESS.a), old);
+      assert.equal(stop?.status, 200);
+      assert.equal(tables.layover_crew_location_grants.length, 0);
+      assert.equal(share.status, 409, JSON.stringify(share.body));
+      assert.equal(share.body.reason, "stopped");
+      assert.equal(tables.layover_events.some((e) => e.event_type === "crew_location_shared"), false);
+    });
+  }
+
+  it("a share that waited past a Stop does not replace the one made after it", async () => {
+    const { tables } = stage({ wrap: pausing("layover_crew_location_controls", "select", async () => {
+      await call(TOKENS.a, "DELETE", loc(SESS.a));
+      assert.equal((await call(TOKENS.a, "POST", loc(SESS.a), { label: "Gate B12", minutes: 30 })).status, 200);
+    }) });
+    assert.equal((await call(TOKENS.a, "POST", loc(SESS.a), old)).body.reason, "stopped");
+    assert.deepEqual(tables.layover_crew_location_grants.map((g) => g.label), ["Gate B12"]);
+  });
+
+  it("taking such a share back leaves one that was made in the meantime", async () => {
+    const stopFirst = pausing("layover_crew_location_grants", "upsert", async () => { await call(TOKENS.a, "DELETE", loc(SESS.a)); await new Promise((r) => setTimeout(r, 5)); });
+    let again = false;
+    const { tables } = stage({ wrap: (plain) => { const db = stopFirst(plain); return { ...db, from(name: string) {
+      const q = db.from(name), { in: among, then } = q;
+      if (name !== "layover_crew_location_grants") return q;
+      q.in = (...a: unknown[]) => {
+        among(...a);
+        q.then = async (ok: any, no: any) => { if (!again) { again = true; await call(TOKENS.a, "POST", loc(SESS.a), { label: "Gate B12", minutes: 30 }); } return then(ok, no); };
+        return q;
+      };
+      return q;
+    } }; } });
+    assert.equal((await call(TOKENS.a, "POST", loc(SESS.a), old)).body.reason, "stopped");
+    assert.equal(again, true);
+    assert.deepEqual(tables.layover_crew_location_grants.map((g) => g.label), ["Gate B12"]);
+  });
+
+  it("a share that cannot be taken back is told as uncertain", async () => {
+    const failures: StageOpts["failures"] = {};
+    stage({ failures, wrap: pausing("layover_crew_location_grants", "upsert", async () => {
+      await call(TOKENS.a, "DELETE", loc(SESS.a));
+      failures["layover_crew_location_grants:delete"] = { message: "refused", code: "42501" };
+    }) });
+    assert.equal((await call(TOKENS.a, "POST", loc(SESS.a), old)).body.reason, "write_unconfirmed");
+  });
+
+  it("a share made after Stop runs, and one person's Stop does not touch another's share", async () => {
+    const { tables } = stage({ wrap: pausing("layover_crew_location_controls", "select", async () => { await call(TOKENS.b, "DELETE", loc(SESS.b)); }) });
+    await call(TOKENS.a, "DELETE", loc(SESS.a));
+    const share = await call(TOKENS.a, "POST", loc(SESS.a), old);
+    assert.equal(share.status, 200, JSON.stringify(share.body));
+    assert.equal(tables.layover_crew_location_grants.length, 1);
+  });
+
+  it("a Stop that failed: the refused share speaks only of itself, for an earlier share still runs", async () => {
+    let stop: Reply | undefined;
+    const { tables } = stage({
+      grants: [grantRow("a", { label: "First" })],
+      failures: { "layover_crew_location_grants:delete": { message: "deadlock detected", code: "40P01" } },
+      wrap: pausing("layover_crew_location_controls", "select", async () => { stop = await call(TOKENS.a, "DELETE", loc(SESS.a)); }),
+    });
+    const share = await call(TOKENS.a, "POST", loc(SESS.a), old);
+    assert.equal(stop?.status, 503);
+    assert.equal(share.status, 409, JSON.stringify(share.body));
+    assert.equal(share.body.reason, "stopped");
+    assert.deepEqual(tables.layover_crew_location_grants.map((g) => g.label), ["First"]);
+    assert.equal(share.body.message, "You pressed Stop after this, so this request to share was not carried out.");
+  });
+
+  it("a share that was saved and then ended is not told as never carried out", async () => {
+    stage({ wrap: pausing("layover_crew_location_grants", "upsert", async () => { await call(TOKENS.a, "DELETE", loc(SESS.a)); }) });
+    assert.equal((await call(TOKENS.a, "POST", loc(SESS.a), old)).body.message, "You pressed Stop after this, so the share from this request was ended.");
+  });
+});
+
+describe("a flag that cannot be read is not a flag that is off", () => {
+  /** The reads of `flag` fail; with `times`, only that many of them. */
+  const unreadable = (flag: string, times = Infinity) => (db: any) => ({
+    ...db,
+    from(name: string) {
+      const q = db.from(name), { eq, maybeSingle } = q;
+      if (name !== "feature_flags") return q;
+      let asked: unknown;
+      q.eq = (col: string, value: unknown) => { asked = value; return eq(col, value); };
+      q.maybeSingle = async () => (asked === flag && times-- > 0 ? { data: null, error: { message: "TypeError: fetch failed" } } : maybeSingle());
+      return q;
+    },
+  });
+
+  for (const flag of ["airport_mode_enabled", "layover_crew_location_enabled"]) {
+    for (const [what, times] of [["for good", Infinity], ["once", 1]] as const) {
+      it(`${flag}, ${what}: the read and the writes say that they could not tell, and Stop works`, async () => {
+        const send = [
+          () => call(TOKENS.a, "GET", loc(SESS.a)),
+          () => call(TOKENS.a, "POST", loc(SESS.a), { label: "Old town", minutes: 60 }),
+          () => call(TOKENS.a, "PUT", loc(SESS.a, "/precise-control"), { enabled: true }),
+        ];
+        for (const ask of send) {
+          const { tables } = stage({ grants: [grantRow("a")], wrap: unreadable(flag, times) });
+          const answer = await ask();
+          assert.equal(answer.status, 503, JSON.stringify(answer.body));
+          assert.equal(answer.body.error, "degraded_unavailable");
+          assert.equal(answer.body.available, undefined);
+          assert.doesNotMatch(answer.body.message, /not switched on/);
+          assert.deepEqual(tables.layover_crew_location_grants.map((g) => g.label), ["Night market"]);
+          assert.equal((await call(TOKENS.a, "DELETE", loc(SESS.a))).status, 200);
+          assert.equal(tables.layover_crew_location_grants.length, 0);
+        }
+      });
+    }
+  }
+
+  it("a flag that is read as off, or that has no row, is still told as off", async () => {
+    const { tables } = stage();
+    for (const flag of ["layover_crew_location_enabled", "airport_mode_enabled"]) {
+      const row = tables.feature_flags.find((f) => f.flag === flag);
+      for (const change of [() => { row.enabled = false; }, () => { tables.feature_flags.splice(tables.feature_flags.indexOf(row), 1); }]) {
+        change();
+        const read = await call(TOKENS.a, "GET", loc(SESS.a));
+        if (flag === "layover_crew_location_enabled") assert.deepEqual([read.status, read.body], [200, { ok: true, available: false }]);
+        else assert.deepEqual([read.status, read.body.error], [404, "feature_disabled"]);
+      }
+    }
   });
 });

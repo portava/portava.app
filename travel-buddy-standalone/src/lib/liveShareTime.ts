@@ -22,6 +22,12 @@ export function elapsedMs(since: Moment): number {
   return Math.max(0, now.wall - since.wall, now.steady - since.steady);
 }
 
+/** No more than has really passed, for a claim that must not end too early: setting the clock forward adds nothing, and
+ * time asleep may be missing. */
+export function surelyElapsedMs(since: Moment): number {
+  return Math.max(0, moment().steady - since.steady);
+}
+
 export interface TimeGrant { asked: Moment; ms: number }
 
 /** Counted from before the question, so it never ends later than on the server. Null: no end. */

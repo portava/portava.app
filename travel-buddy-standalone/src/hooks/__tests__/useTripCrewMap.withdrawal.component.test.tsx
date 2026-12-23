@@ -91,13 +91,13 @@ it('without an answer for two minutes the positions go, and a share still ends a
   await act(async () => { await jest.advanceTimersByTimeAsync(90_000); });
   expect(view.result.current.members).toHaveLength(1);
   await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
-  expect(view.result.current).toMatchObject({ members: [], totalCount: 0, error: 'Could not check your sign-in.' });
+  expect(view.result.current).toMatchObject({ members: [], totalCount: 0, error: 'Could not refresh crew locations.' });
   await view.unmount();
 
   read.mockReset().mockResolvedValueOnce(crew(1)).mockResolvedValue(noAnswer);
   const short = await renderHook(() => useTripCrewMap('one'));
   await act(async () => { await jest.advanceTimersByTimeAsync(61_000); });
-  expect(short.result.current.members).toEqual([]);
+  expect(short.result.current).toMatchObject({ members: [], error: 'Could not refresh crew locations.' });
 });
 
 it('says which failure is no answer: 503 and no connection are, 403 is a refusal', async () => {

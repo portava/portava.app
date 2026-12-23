@@ -38,7 +38,10 @@ function removeExpired(state: Snapshot): Snapshot {
     { ...state, members, totalCount: Math.max(0, state.totalCount - (state.members.length - members.length)) };
 }
 
-export function useTripCrewMap(tripId: string | null, refreshKey = 0): UseTripCrewMapResult {
+/** `onPoll` runs with every poll, so that what stands beside the map needs no timer of its own. */
+export function useTripCrewMap(tripId: string | null, refreshKey = 0, onPoll?: () => void): UseTripCrewMapResult {
+  const beside = useRef(onPoll);
+  useEffect(() => { beside.current = onPoll; });
   const viewer = usePrivateSurfaceKey();
   const scope = JSON.stringify([viewer, tripId]);
   const [snapshot, setSnapshot] = useState<{ scope: string; state: Snapshot; answeredAt?: Moment } | null>(null);
@@ -73,9 +76,9 @@ export function useTripCrewMap(tripId: string | null, refreshKey = 0): UseTripCr
       if (!owner.isCurrent()) { setSnapshot(null); return; }
       if (!result.ok) {
         setSnapshot(old => { const kept = result.temporary ? lastAnswer(old, scope) : null; // a refusal clears everybody at once
-          if (!kept) return { scope, state: { ...empty, error: result.error } };
+          if (!kept) return { scope, state: { ...empty, error: result.temporary ? UNANSWERED.error : result.error } }; // no answer: the server's text, such as one about a missing header, is not about the crew
           const state = removeExpired(kept.state); // a share still ends at its own time
-          return { ...kept, state: { ...state, loading: false, error: state.members.length ? 'Could not refresh crew locations. Showing the last answer.' : result.error } }; });
+          return { ...kept, state: { ...state, loading: false, error: state.members.length ? 'Could not refresh crew locations. Showing the last answer.' : UNANSWERED.error } }; });
         return;
       }
       const { members, totalCount, featureEnabled } = result.data;
@@ -85,7 +88,7 @@ export function useTripCrewMap(tripId: string | null, refreshKey = 0): UseTripCr
     };
     active.current = { scope, refresh: read };
     void read();
-    const timer = setInterval(() => { void read(); }, POLL_INTERVAL_MS);
+    const timer = setInterval(() => { void read(); beside.current?.(); }, POLL_INTERVAL_MS);
     return () => {
       clearInterval(timer);
       request?.abort();

@@ -100,7 +100,7 @@ it('loads a running share and keeps saved preferences when a change fails', asyn
   expect(await screen.findByText('Stop sharing')).toBeTruthy();
   expect(screen.getByLabelText('Ghost Mode').props.value).toBe(true);
   await fireEvent.press(screen.getByText('Hidden'));
-  expect(await screen.findByText(/Could not confirm the change/)).toBeTruthy();
+  expect(await screen.findByText('Your last change is not in effect. The settings below are current.')).toBeTruthy(); // it was refused
   expect(screen.getByRole('button', { name: 'Nearby' }).props.accessibilityState.selected).toBe(true);
 });
 

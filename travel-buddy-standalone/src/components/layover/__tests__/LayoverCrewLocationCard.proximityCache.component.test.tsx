@@ -108,3 +108,68 @@ it('7. shares disappear at their exact expiry while the offline card remains mou
   expect(screen.queryByTestId('layover-crew-proximity-offline-u-cy')).toBeNull();
   expect(screen.getByTestId('layover-crew-proximity-offline-none')).toBeTruthy();
 });
+
+it.each([['ahead', -2, 0], ['behind', 2, 1]])('8. with a phone clock that runs %s, a remembered share never stays past the end the server said', async (_way, hours, kept) => {
+  const said = { ...LIVE_READ.crewmates[0], endsAt: new Date(NOW + hours * 3_600_000 + 30_000).toISOString(), secondsRemaining: 30 };
+  await cacheCrewProximity('s1', { ok: true, ...LIVE_READ, crewmates: [said] } as never, NOW);
+  expect((await readCachedCrewProximity('s1', NOW + 29_000))?.crewmates).toHaveLength(kept); // ahead: it may leave too early
+  expect((await readCachedCrewProximity('s1', NOW + 30_000))?.crewmates).toEqual([]);
+});
+
+it('9. a remembered share does not outlive its end when the phone, 20 minutes ahead at the write, is set right afterwards', async () => {
+  const said = { ...LIVE_READ.crewmates[0], endsAt: inMin(30), secondsRemaining: 30 * 60 };
+  await cacheCrewProximity('s1', { ok: true, ...LIVE_READ, crewmates: [said] } as never, NOW + 20 * 60_000);
+  expect((await readCachedCrewProximity('s1', NOW + 10 * 60_000))?.crewmates).toHaveLength(1);
+  expect((await readCachedCrewProximity('s1', NOW + 31 * 60_000))?.crewmates).toEqual([]);
+});
+
+describe('a list that is empty because of the phone\'s clock does not say that nobody shares', () => {
+  const NEUTRAL = 'No remembered share can be shown. A crewmate may still be sharing.', NONE = 'No crewmate share is still running.';
+  const share = (endsInMin: number, leftMin: number) => ({ ...LIVE_READ.crewmates[0], endsAt: inMin(endsInMin), secondsRemaining: leftMin * 60 });
+  const offline = async (now: number) => {
+    await render(<LayoverCrewProximityOffline sessionId="s1" timezone="UTC" now={() => now} />);
+    return (await screen.findByTestId('layover-crew-proximity-offline-none')).props.children;
+  };
+  const remember = (read: object) => cacheCrewProximity('s1', { ok: true, ...LIVE_READ, ...read } as never, NOW);
+
+  it('10. a phone 90 minutes ahead: the share could not be remembered at all', async () => {
+    await remember({ crewmates: [share(-30, 60)] });
+    expect(await offline(NOW + 6 * 60_000)).toBe(NEUTRAL);
+  });
+
+  it('11. a phone 20 minutes ahead: over by one end it may still run, over by both it does not', async () => {
+    await remember({ crewmates: [share(10, 30)] });
+    expect(await offline(NOW + 11 * 60_000)).toBe(NEUTRAL);
+    await screen.unmount();
+    expect(await offline(NOW + 31 * 60_000)).toBe(NONE);
+  });
+
+  it('12. the same on a card that stays open', async () => {
+    jest.useFakeTimers(); jest.setSystemTime(NOW);
+    await remember({ crewmates: [share(10, 30)] });
+    await render(<LayoverCrewProximityOffline sessionId="s1" timezone="UTC" />);
+    await waitFor(() => expect(screen.getByTestId('layover-crew-proximity-offline-u-ben')).toBeTruthy());
+    await act(async () => { jest.advanceTimersByTime(11 * 60_000); });
+    expect(screen.getByTestId('layover-crew-proximity-offline-none').props.children).toBe(NEUTRAL);
+  });
+
+  it('13. a read without shares is told as before; one whose shares the server withheld is not', async () => {
+    await remember({ crewmates: [] });
+    expect(await offline(NOW)).toBe(NONE);
+    await screen.unmount();
+    await remember({ crewmates: [], crewmatesWithheld: 'blocks_unreadable' });
+    expect(await offline(NOW)).toBe(NEUTRAL);
+  });
+
+  it('14. an older server names only the end: the live card hands over what it left out itself', async () => {
+    const { secondsRemaining: _unsaid, ...old } = share(-30, 60);
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(json(200, { ...LIVE_READ, crewmates: [old] }));
+    await render(<LayoverCrewLocationCard sessionId="s1" timezone="UTC" />);
+    await waitFor(async () => expect(await readCachedCrewProximity('s1', NOW)).toMatchObject({ crewmates: [], someLeftOut: true }));
+  });
+
+  it('15. a share that the server says is over at that moment was not left out: nobody shares', async () => {
+    await remember({ crewmates: [share(0, 0)] });
+    expect(await offline(NOW + 1_000)).toBe(NONE);
+  });
+});

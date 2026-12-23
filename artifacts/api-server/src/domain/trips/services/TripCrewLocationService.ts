@@ -572,7 +572,7 @@ export async function upsertCrewPreferences(
     ghostModeEnabled?: boolean;
     shareArrivalStatus?: boolean;
     shareSafeReturnStatus?: boolean;
-  },
+  }, /** False once the change is too late to be written (routes/tripCrewLocation.ts). */ inTime = () => true,
 ): Promise<{ ok: boolean; error?: string }> {
   const record: Record<string, unknown> = {
     trip_id: tripId,
@@ -583,14 +583,14 @@ export async function upsertCrewPreferences(
   if (patch.ghostModeEnabled !== undefined) record.ghost_mode_enabled = patch.ghostModeEnabled;
   if (patch.shareArrivalStatus !== undefined) record.share_arrival_status = patch.shareArrivalStatus;
   if (patch.shareSafeReturnStatus !== undefined) record.share_safe_return_status = patch.shareSafeReturnStatus;
-
+  if (!inTime()) return { ok: false, error: CHANGE_TOO_LATE };
   // The historical database default is city_only. Changing Ghost Mode alone
   // must never opt a first-time member into sharing their city. A concurrent
   // explicit choice wins over this initialization.
   if (patch.defaultVisibility === undefined) {
     const seeded = await db.from("trip_crew_location_preferences")
       .upsert({ ...record, default_visibility: "hidden" }, { onConflict: "trip_id,user_id", ignoreDuplicates: true });
-    if (seeded.error) return { ok: false, error: seeded.error.message };
+    if (seeded.error) return { ok: false, error: seeded.error.message }; if (!inTime()) return { ok: false, error: CHANGE_TOO_LATE };
   }
 
   const { error } = await db
@@ -611,9 +611,9 @@ export async function setGhostMode(
   db: SupabaseClient,
   tripId: string,
   userId: string,
-  enabled: boolean,
+  enabled: boolean, inTime = () => true,
 ): Promise<{ ok: boolean; error?: string }> {
-  return upsertCrewPreferences(db, tripId, userId, { ghostModeEnabled: enabled });
+  return upsertCrewPreferences(db, tripId, userId, { ghostModeEnabled: enabled }, inTime);
 }
 
 /**
@@ -708,3 +708,6 @@ async function admitCrewLiveShares<T extends { id: unknown }>(db: SupabaseClient
     throw err;
   }
 }
+
+/** The answer to a change that came to its write too late (routes/tripCrewLocation.ts, `lateWriteSeconds`). */
+export const CHANGE_TOO_LATE = "This took too long, so it was not saved. Please try again.";

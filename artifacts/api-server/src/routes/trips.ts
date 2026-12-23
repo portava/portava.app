@@ -2442,7 +2442,7 @@ router.delete("/trips/:tripId/members/:userId", async (req, res) => {
 
   syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
 
-  const { revokeAccessForMember } = await import("../domain/trips/services/TripCrewLiveShareService.js");
+  const { revokeAccessForMember, stopLiveShare } = await import("../domain/trips/services/TripCrewLiveShareService.js"); const stopped = await stopLiveShare(client, tripId, userId).catch((e: unknown) => ({ ok: false, error: e })); if (!stopped.ok) req.log?.error({ err: stopped.error, tripId, userId }, "removed from the trip, but their own live share was not stopped"); // it would show again if they came back before its end
   revokeAccessForMember(client, tripId, userId).catch((e: unknown) => req.log?.error({ err: e }, "revokeAccessForMember failed"));
 
   { const scClear = getServiceClient(); if (!scClear || !(await clearAnchorGrantsForMember(scClear, tripId, userId))) req.log?.warn?.({ tripId, userId }, "private-anchor grants not cleared for a removed member; the read-time rule still denies them"); } // census-trips §81.3

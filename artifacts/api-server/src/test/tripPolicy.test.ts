@@ -519,15 +519,15 @@ describe("§6.2 TR114: service role is not business authorization, over EVERY tr
     /\b(requireAdmin|requireTripMember|isAcceptedTripMember|canViewTrip|canEditTrip|canEditPlan|canEditPlanItem|canManageBooking|canManageSafety|canInviteParticipant|canManageJoinRequests|canContributeToTrip|canAccessTripContent|canHostTrip|canEditOwnOrAsOwner|canSeePrivateContributions|getMemberRole|getMemberRoleAny|isTripOwner|planEditPermits|tripRoleOf)\s*\(/;
 
   /**
-   * The other two shapes an authorization decision takes in this codebase, and
-   * both are decisions:
+   * The other two shapes an authorization decision takes in this codebase, and both are decisions:
    *   - a row's owner compared against the caller (`rem.user_id !== user.id`,
-   *     `.eq("user_id", user.id)`) — the self-scoped endpoints;
+   *     `.eq("user_id", user.id)`) — the self-scoped endpoints. `stopLiveShare(sc, tripId, user.id)` is one: everybody may
+   *     stop their OWN share, member or not, and its UPDATE is filtered on that id (tripCrewLocation.test.ts, 28);
    *   - an Appendix B `TRIP_AUTH_*` refusal, which is what a handler emits when
    *     the decision was made by the builder it delegates to.
    */
   const AUTHZ_SELF =
-    /(?:!==|===)\s*user\.id|\.eq\(\s*"(?:user_id|owner_id|creator_id|added_by|actor_id)"\s*,\s*user\.id|TRIP_AUTH_[A-Z_]+/;
+    /(?:!==|===)\s*user\.id|\.eq\(\s*"(?:user_id|owner_id|creator_id|added_by|actor_id)"\s*,\s*user\.id|\bstopLiveShare\(sc, tripId, user\.id\)|TRIP_AUTH_[A-Z_]+/;
 
   /**
    * Handlers with no trip to authorize against, or none by design. Three, each

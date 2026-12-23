@@ -7,7 +7,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../../lib/logger.js";
-import { CrewMapUnavailableError } from "./TripCrewLocationService.js";
+import { CHANGE_TOO_LATE, CrewMapUnavailableError } from "./TripCrewLocationService.js";
 import { presenceFusion } from "../../../presence/fusion/store.js";
 import { CREW_LIVE_SHARE_PURPOSE, SharePurposeUnreadableError, admitSharesForPurpose, isPurposeColumnAbsent } from "../../../lib/locationSharePurpose.js";
 
@@ -76,12 +76,12 @@ export interface StartShareResult {
  */
 export async function startLiveShare(
   db: SupabaseClient,
-  input: StartShareInput,
+  input: StartShareInput, /** False once the server has named the change too late; nothing is written then. */ inTime = () => true,
 ): Promise<StartShareResult> {
   const { tripId, userId, duration, allowedMemberIds, planEndAt } = input;
   const visibilityLevel = input.visibilityLevel ?? "neighborhood";
   const expiresAt = expiresAtFromDuration(duration, planEndAt);
-  if (!expiresAt) return { ok: false, error: "A future plan end is required." };
+  if (!expiresAt) return { ok: false, error: "A future plan end is required." }; if (!inTime()) return { ok: false, error: CHANGE_TOO_LATE };
 
   // Stop any existing active session.
   //
@@ -117,7 +117,7 @@ export async function startLiveShare(
   // (lib/locationSharePurpose.ts). On a database 3753 has not reached the
   // column is absent and the row is written as before — a legacy row, which
   // the binding keeps visible to crew live-share readers only (LSP-1).
-  let { data, error } = await db
+  if (!inTime()) return { ok: false, error: CHANGE_TOO_LATE }; let { data, error } = await db
     .from("trip_crew_location_sessions")
     .insert({
       trip_id: tripId,
@@ -132,7 +132,7 @@ export async function startLiveShare(
     .single();
   if (error && isPurposeColumnAbsent(error)) {
     logger.warn({ tripId }, "startLiveShare: trip_crew_location_sessions.purpose absent (3753 unapplied) — writing a legacy row");
-    ({ data, error } = await db
+    if (!inTime()) return { ok: false, error: CHANGE_TOO_LATE }; ({ data, error } = await db
       .from("trip_crew_location_sessions")
       .insert({
         trip_id: tripId,
@@ -180,19 +180,19 @@ export async function stopLiveShare(
 ): Promise<{ ok: boolean; error?: string; revokedEstimates?: number }> {
   const revokedEstimates = presenceFusion.revokeSubjectInScope(userId, { kind: "trip_crew", id: tripId });
 
-  const { error } = await db
+  const { data: closed, error } = await db
     .from("trip_crew_location_sessions")
     .update({ status: "stopped", stopped_at: new Date().toISOString() })
     .eq("trip_id", tripId)
     .eq("user_id", userId)
-    .eq("status", "active");
+    .eq("status", "active").select("id");
 
   if (error) {
     logger.error({ err: error, tripId, userId }, "stopLiveShare: update failed");
     return { ok: false, error: error.message };
   }
 
-  await logEvent(db, tripId, userId, "live_share_stopped");
+  if (closed?.length !== 0) await logEvent(db, tripId, userId, "live_share_stopped"); // anybody may ask, so only a real end is on the record
   return { ok: true, revokedEstimates };
 }
 
@@ -209,7 +209,7 @@ export async function getActiveLiveShares(
   userId: string;
   visibilityLevel: string;
   expiresAt: string;
-  startedAt: string;
+  startedAt: string; /** The phone's clock may be wrong. */ secondsRemaining: number;
   allowedMemberIds?: string[];
 }>> {
   const now = new Date().toISOString();
@@ -246,7 +246,7 @@ export async function getActiveLiveShares(
       userId: row.user_id,
       visibilityLevel: row.visibility_level,
       expiresAt: row.expires_at,
-      startedAt: row.started_at,
+      startedAt: row.started_at, secondsRemaining: Math.max(0, Math.ceil((Date.parse(row.expires_at) - Date.now()) / 1000)),
       ...(row.user_id === viewerId ? { allowedMemberIds: row.allowed_member_ids ?? [] } : {}),
     }));
 }
@@ -353,4 +353,16 @@ export async function sweepExpiredLiveShares(db: SupabaseClient): Promise<number
   }
 
   return expired.length;
+}
+
+/** The caller's own running share on this trip, or null. For somebody who is not a member of it, too. */
+export async function readOwnShare(
+  db: SupabaseClient, tripId: string, userId: string,
+): Promise<{ ok: true; share: { sessionId: string; expiresAt: string; secondsRemaining: number } | null } | { ok: false }> {
+  const { data, error } = await db.from("trip_crew_location_sessions").select("id, expires_at")
+    .eq("trip_id", tripId).eq("user_id", userId).eq("status", "active").gt("expires_at", new Date().toISOString());
+  if (error) { logger.warn({ err: error, tripId }, "readOwnShare: could not read the caller's own share"); return { ok: false }; }
+  const last = ((data as any[]) ?? []).sort((a, b) => Date.parse(b.expires_at) - Date.parse(a.expires_at))[0];
+  return { ok: true, share: last ? { sessionId: last.id, expiresAt: last.expires_at,
+    secondsRemaining: Math.max(0, Math.ceil((Date.parse(last.expires_at) - Date.now()) / 1000)) } : null };
 }

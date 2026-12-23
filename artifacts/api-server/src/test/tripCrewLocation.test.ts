@@ -11,7 +11,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import express from "express";
+import express from "express"; import { startTime } from "pino-http";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import tripCrewLocationRouter from "../routes/tripCrewLocation.js";
@@ -21,7 +21,7 @@ import { sweepExpiredLiveShares, revokeAccessForMember } from "../domain/trips/s
 // ── Test server ───────────────────────────────────────────────────────────────
 
 let server: http.Server;
-let base: string;
+let base: string; /** How long ago the request arrived, as the request log has it. */ let waited = 0;
 
 const FAKE_TOKEN   = "crew-test-token";
 const OTHER_TOKEN  = "other-user-token";
@@ -243,7 +243,7 @@ const PENDING_BY_STATUS = [{ trip_id: TRIP_ID, user_id: OTHER_USER, role: "membe
 before(() => {
   const app = express();
   app.use(express.json());
-  app.use((req: any, _res: any, next: any) => {
+  app.use((req: any, _res: any, next: any) => { if (waited) _res[startTime] = Date.now() - waited;
     req.log = { error: () => {}, info: () => {}, warn: () => {}, debug: () => {} };
     next();
   });
@@ -549,6 +549,17 @@ describe("Trip Crew Location — live share", () => {
     const r = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/stop`);
     assert.equal(r.status, 200);
     assert.equal(r.body.ok, true);
+  });
+
+  it("15b. a running share says how many seconds are left, for a phone whose clock is wrong", async () => {
+    setClients(makeFakeClient({
+      featureFlags: BASE_FLAGS, trips: OWNER_TRIP, tripMembers: [], crewEvents: [],
+      crewSessions: [{ id: SESSION_ID, trip_id: TRIP_ID, user_id: USER_ID, status: "active", allowed_member_ids: [MEMBER_ID], purpose: "live_session_sharing", expires_at: new Date(Date.now() + 900_000).toISOString() }],
+    }));
+    const r = await req("GET", `/api/trips/${TRIP_ID}/crew/live-shares`);
+    assert.equal(r.status, 200);
+    const left = r.body.liveShares[0].secondsRemaining;
+    assert.ok(Number.isInteger(left) && left > 890 && left <= 900, JSON.stringify(r.body));
   });
 
   it("16. Live share feature flag off → 404 on start", async () => {
@@ -969,4 +980,126 @@ describe("Trip Crew Location — live-share expiry sweep", () => {
     assert.ok(count >= 0, "sweep should return a non-negative count");
   });
 
+});
+
+describe("Trip Crew Location — everybody may stop their OWN live share", () => {
+  const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString();
+  const session = (user_id: string) => ({ id: `of-${user_id}`, trip_id: TRIP_ID, user_id, status: "active", allowed_member_ids: [MEMBER_ID], purpose: "live_session_sharing", expires_at: inAnHour() });
+  const WHO: Array<[string, any[]]> = [
+    ["a stranger", []],
+    ["an invited person", PENDING_MEMBERS],
+    ["a person invited under the newer encoding", PENDING_BY_STATUS],
+    ["a removed member", [{ trip_id: TRIP_ID, user_id: OTHER_USER, role: "member", status: "removed" }]],
+    ["somebody who left", [{ trip_id: TRIP_ID, user_id: OTHER_USER, role: "member", status: "left" }]],
+  ];
+
+  for (const [who, tripMembers] of WHO) {
+    it(`28. ${who} stops their own share and nobody else's; reading the crew and starting stay closed`, async () => {
+      const client = makeFakeClient({ featureFlags: BASE_FLAGS, trips: OWNER_TRIP, tripMembers, crewSessions: [session(OTHER_USER), session(USER_ID)], crewEvents: [] });
+      setClients(client);
+      const list = await req("GET", `/api/trips/${TRIP_ID}/crew/live-shares`, undefined, OTHER_TOKEN);
+      assert.equal(list.status, 403);
+      assert.equal(list.body.error, "not_member");
+      assert.equal(list.body.ownShare.sessionId, `of-${OTHER_USER}`);
+      assert.ok(list.body.ownShare.secondsRemaining > 3_590 && list.body.ownShare.secondsRemaining <= 3_600);
+      assert.ok(!JSON.stringify(list.body).includes(USER_ID), "nothing about anybody else");
+      const stop = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/stop`, undefined, OTHER_TOKEN);
+      assert.deepEqual([stop.status, stop.body], [200, { ok: true }]);
+      const ended = client.__updated.trip_crew_location_sessions;
+      assert.deepEqual(ended.map((row: any) => [row.id, row.status]), [[`of-${OTHER_USER}`, "stopped"]]);
+      assert.equal(client.__inserted.trip_crew_location_events.length, 1);
+      for (const [method, path, body] of [
+        ["POST", "live-share/start", { duration: "15m", allowedMemberIds: [USER_ID] }],
+        ["GET", "location-preferences", undefined], ["PUT", "location-preferences", { ghostModeEnabled: false }], ["POST", "ghost-mode/disable", undefined],
+      ] as const) {
+        const r = await req(method, `/api/trips/${TRIP_ID}/crew/${path}`, body, OTHER_TOKEN);
+        assert.deepEqual([r.status, r.body.error], [403, "not_member"], `${method} ${path}`);
+      }
+    });
+  }
+
+  it("29. without a share of their own the refusal says so, and a Stop that ended nothing leaves no trace", async () => {
+    const client = makeFakeClient({ featureFlags: BASE_FLAGS, trips: OWNER_TRIP, tripMembers: [], crewSessions: [session(USER_ID)], crewEvents: [] });
+    setClients(client);
+    const list = await req("GET", `/api/trips/${TRIP_ID}/crew/live-shares`, undefined, OTHER_TOKEN);
+    assert.equal(list.status, 403);
+    assert.equal(list.body.ownShare, null);
+    assert.ok(!("ownShareUnread" in list.body));
+    const stop = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/stop`, undefined, OTHER_TOKEN);
+    assert.equal(stop.status, 200);
+    assert.equal(client.__inserted.trip_crew_location_events, undefined);
+  });
+
+  it("30. when their own share cannot be read, the refusal says so, and not that none runs", async () => {
+    const client = makeFakeClient({ featureFlags: BASE_FLAGS, trips: OWNER_TRIP, tripMembers: [] });
+    const from = client.from;
+    const failing: any = new Proxy({}, { get: (_t, key) => key === "then" ? (yes: any) => yes({ data: null, error: { message: "down" } }) : () => failing });
+    client.from = (table: string) => (table === "trip_crew_location_sessions" ? failing : from(table));
+    setClients(client);
+    const list = await req("GET", `/api/trips/${TRIP_ID}/crew/live-shares`, undefined, OTHER_TOKEN);
+    assert.equal(list.status, 403);
+    assert.ok(!("ownShare" in list.body), JSON.stringify(list.body));
+    assert.equal(list.body.ownShareUnread, true);
+  });
+});
+
+describe("Trip Crew Location — a change the app has given up on", () => {
+  const CHANGES = [
+    ["POST", "live-share/start", { duration: "15m", allowedMemberIds: [MEMBER_ID] }],
+    ["PUT", "location-preferences", { defaultVisibility: "nearby" }], ["POST", "ghost-mode/enable", undefined], ["POST", "ghost-mode/disable", undefined],
+  ] as const;
+  /** `slow`: the read of the trip takes that long. `writes`: what reached the database. */
+  function stage(slow: number, t: any) {
+    const client = makeFakeClient({ featureFlags: BASE_FLAGS, trips: OWNER_TRIP, tripMembers: ACCEPTED_MEMBERS, crewSessions: [], crewPrefs: [], crewEvents: [] });
+    const writes: string[] = [], from = client.from, now = Date.now;
+    let passed = 0;
+    t.mock.method(Date, "now", () => now() + passed);
+    client.from = (table: string) => {
+      if (table === "trips") passed += slow;
+      const b = from(table);
+      for (const write of ["insert", "update", "upsert"]) { const real = b[write]; b[write] = (...a: any[]) => { writes.push(table); return real(...a); }; }
+      return b;
+    };
+    setClients(client);
+    return writes;
+  }
+
+  it("31. is not written after the limit that both reads name, and is written before it", async (t) => {
+    stage(0, t);
+    const prefs = await req("GET", `/api/trips/${TRIP_ID}/crew/location-preferences`), shares = await req("GET", `/api/trips/${TRIP_ID}/crew/live-shares`);
+    const limit = shares.body.lateWriteSeconds;
+    assert.equal(prefs.body.lateWriteSeconds, limit);
+    for (const [method, path, body] of CHANGES) {
+      const writes = stage(limit * 1000 - 20_000, t);
+      const late = await req(method, `/api/trips/${TRIP_ID}/crew/${path}`, body);
+      assert.ok(late.status >= 500, `${path}: ${late.status}`);
+      assert.deepEqual(writes, [], path);
+      const inTime = stage(path === "live-share/start" ? 8_000 : 16_000, t); // the start reads the trip twice
+      const ok = await req(method, `/api/trips/${TRIP_ID}/crew/${path}`, body);
+      assert.ok(ok.status < 300 && inTime.length > 0, `${path}: longer than the app waits, ${ok.status}`);
+    }
+  });
+
+  it("32. counts from the arrival of the request, not from its handler", async (t) => {
+    const writes = stage(0, t);
+    waited = 21_000;
+    try {
+      const late = await req("POST", `/api/trips/${TRIP_ID}/crew/ghost-mode/disable`);
+      assert.ok(late.status >= 500, String(late.status));
+      assert.deepEqual(writes, []);
+    } finally { waited = 0; }
+  });
+
+  it("33. is not finished either when the time is over between its two writes", async (t) => {
+    for (const [method, path, body] of [CHANGES[0], CHANGES[3]] as const) {
+      const writes = stage(0, t), at = Date.now;
+      let passed = 0;
+      t.mock.method(Date, "now", () => at() + passed);
+      const push = writes.push.bind(writes);
+      writes.push = (...tables) => { passed = 25_000; return push(...tables); };
+      const late = await req(method, `/api/trips/${TRIP_ID}/crew/${path}`, body);
+      assert.ok(late.status >= 500, `${path}: ${late.status}`);
+      assert.equal(writes.length, 1, path);
+    }
+  });
 });

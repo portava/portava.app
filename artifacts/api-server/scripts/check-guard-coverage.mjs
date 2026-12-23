@@ -1647,6 +1647,7 @@ const EXEMPT = [
     ['src/test/notificationProducerRace.test.ts', 'notificationProducerRace.test.ts uses the fixed supabase.test origin and an injected in-memory ledger that resolves the two competing writes'],
     ['src/test/notifications.test.ts', 'notifications.test.ts uses the fixed fixture.invalid origin and an injected fetch that constructs the two inbox pages and count responses in memory'],
     ['src/test/blockGuardReadHonesty.test.ts', 'blockGuardReadHonesty.test.ts:26 — createClient("http://block.fixture.invalid", "dummy-only"), injected fetch asserts that origin and the /rest/v1/blocks path and answers in memory'],
+    ['src/services/layover/__tests__/layoverCrewLocationRoute.test.ts', 'layoverCrewLocationRoute.test.ts:536 — createClient("http://db.invalid", "k"), a name reserved never to resolve; the injected fetch makes one failed or cut answer in memory per case'],
     ['src/test/memoryQualityMetrics.test.ts', 'memoryQualityMetrics.test.ts:1071 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and the /rest/v1/trip_saved_places path and answers in memory (its other fetch, :639, targets the test\'s own 127.0.0.1 app server)'],
     ['src/test/trailFundedOptions.test.ts', 'trailFundedOptions.test.ts uses a loopback fixture and an injected fetch that answers the reviewed option and fare RPCs in memory'],
     ['src/test/trailFundingSnapshot.test.ts', 'trailFundingSnapshot.test.ts uses loopback fixtures with injected fetch implementations for the funding RPCs'],

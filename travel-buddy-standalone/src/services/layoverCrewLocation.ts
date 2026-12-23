@@ -17,7 +17,7 @@
  */
 import { freshToken } from './apiToken.ts';
 import {
-  isRecord, str, parseCrewLocation,
+  isRecord, str, parseCrewLocation, mayHaveBeenSaved,
   type CrewSharePrecision, type GeoPoint, type CrewLocationRead,
 } from './layoverCrewLocationContract.ts';
 export * from './layoverCrewLocationContract.ts';
@@ -62,24 +62,28 @@ export function getCrewLocation(sessionId: string): Promise<CrewLocationRead> {
 
 export type CrewLocationWrite = { ok: true } | { ok: false; reason: string; message: string };
 
+/** The server turned it away without a sign-in to check, so it did nothing. Its own text is about a header. */
+const NOT_SAVED: CrewLocationWrite = { ok: false, reason: 'unavailable', message: 'Could not check your sign-in, so nothing was changed. Please try again.' };
+
 /** The request may have arrived: only a new read can tell. */
-const UNCONFIRMED: CrewLocationWrite = { ok: false, reason: 'unreachable', message: 'Portava did not answer, so this may or may not have been saved. Please try again.' };
+const UNCONFIRMED = { ok: false, reason: 'unreachable', message: 'Portava did not answer, so this may or may not have been saved. Please try again.' } as const;
 
 function write(url: string, init: RequestInit): Promise<CrewLocationWrite> {
   return answerWithin(CREW_LOCATION_ANSWER_MS, (signal) => sendWrite(url, { ...init, signal }), UNCONFIRMED);
 }
 
 async function sendWrite(url: string, init: RequestInit): Promise<CrewLocationWrite> {
-  let res: Response;
+  let res: Response, noAnswer: boolean;
   try {
-    ({ res } = await authedFetch(url, init));
+    ({ res, noAnswer } = await authedFetch(url, init));
   } catch {
     return UNCONFIRMED; // the connection can break after the request has arrived
   }
+  if (noAnswer) return NOT_SAVED;
   let json: Record<string, unknown> | null = null;
   try { const j = await res.json(); json = isRecord(j) ? j : null; } catch { json = null; }
   if (res.ok && json?.ok === true) return { ok: true };
-  if (!json && (res.ok || res.status >= 500)) return UNCONFIRMED; // the answer broke off, or something in between gave up
+  if (mayHaveBeenSaved(res.status, json)) return json?.reason === 'write_unconfirmed' ? { ...UNCONFIRMED, message: str(json, 'message') ?? UNCONFIRMED.message } : UNCONFIRMED;
   return {
     ok: false,
     reason: (json && (str(json, 'reason') ?? str(json, 'error'))) ?? 'refused',
@@ -91,12 +95,14 @@ export interface CrewShareInput {
   label: string;
   precision: CrewSharePrecision;
   expiresAt: string;
+  /** The length itself, which the server prefers to `expiresAt`. Only for a server that says it takes it: an older one refuses the whole share. */
+  minutes?: number;
   /** Only from a picked place, and never sent at area precision. */
   point?: GeoPoint | null;
 }
 
 export function shareCrewLocation(sessionId: string, input: CrewShareInput): Promise<CrewLocationWrite> {
-  const body: Record<string, unknown> = { label: input.label, precision: input.precision, expiresAt: input.expiresAt };
+  const body: Record<string, unknown> = { label: input.label, precision: input.precision, expiresAt: input.expiresAt, ...(input.minutes === undefined ? {} : { minutes: input.minutes }) };
   if (input.precision !== 'area' && input.point) { body.lat = input.point.lat; body.lng = input.point.lng; }
   return write(crewLocationUrl(sessionId), { method: 'POST', body: JSON.stringify(body) });
 }

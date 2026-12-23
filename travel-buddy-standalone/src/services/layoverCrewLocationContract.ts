@@ -16,6 +16,8 @@ export interface CrewShareView {
   precision: CrewSharePrecision;
   sharedAt: string;
   endsAt: string;
+  /** What the server says is left, so that the phone's own clock does not matter. Missing from an older server. */
+  secondsRemaining?: number;
   /** Only for an exact share. */
   position: GeoPoint | null;
   /** Only for a venue share: a cell centre and its radius, never the point sent. */
@@ -42,6 +44,10 @@ export type CrewLocationRead =
       mine: CrewShareView | null;
       crewmates: CrewmateShare[];
       crewmatesWithheld: string | null;
+      /** The server takes the length of a share (`minutes`) and counts it on its own clock. Missing from an older server. */
+      acceptsMinutes?: true;
+      /** After this many seconds a change that reached the server is not saved any more. Missing from an older server. */
+      lateWriteSeconds?: number;
     }
   | { ok: false; reason: 'unavailable' | 'unreachable' | 'refused'; message: string };
 
@@ -92,9 +98,11 @@ function shareOf(v: unknown): CrewShareView | null {
   const endsAt = str(v, 'endsAt');
   const precision = v.precision as CrewSharePrecision;
   if (!userId || !label || !endsAt || !PRECISIONS.includes(precision)) return null;
+  const left = v.secondsRemaining;
   const proximity = PROXIMITIES.includes(v.proximity as CrewProximity) ? (v.proximity as CrewProximity) : null;
   return {
     userId, label, precision, endsAt,
+    ...(typeof left === 'number' && left >= 0 && Number.isFinite(left) ? { secondsRemaining: left } : {}),
     sharedAt: str(v, 'sharedAt') ?? endsAt,
     // A point is drawn only for an exact share and a ring only for a venue
     // share. An area share never puts anything on a map, whatever arrived.
@@ -133,10 +141,21 @@ export function parseCrewLocation(status: number, json: unknown): CrewLocationRe
     mine: r.mine === null || r.mine === undefined ? null : shareOf(r.mine),
     crewmates,
     crewmatesWithheld: str(r, 'crewmatesWithheld'),
+    ...(r.acceptsMinutes === true ? { acceptsMinutes: true as const } : {}),
+    ...(typeof r.lateWriteSeconds === 'number' && r.lateWriteSeconds >= 0 && Number.isFinite(r.lateWriteSeconds) ? { lateWriteSeconds: r.lateWriteSeconds } : {}),
   };
 }
 
-/** The window a sheet choice asks for, never past the server's ceiling. */
+/**
+ * Whether a change that was not confirmed may have been saved all the same: the server says so (`write_unconfirmed`), the
+ * answer broke off, or it is an error from something in between. The server's own two codes below mean that it was not.
+ */
+export function mayHaveBeenSaved(status: number, json: Record<string, unknown> | null): boolean {
+  if (status < 300 || status === 408 || (json && str(json, 'reason') === 'write_unconfirmed')) return true;
+  return status >= 500 && !['degraded_unavailable', 'server_not_configured'].includes((json && str(json, 'error')) ?? '');
+}
+
+/** The window a sheet choice asks for, never past the server's ceiling. By the phone's clock: only an older server uses it. */
 export function shareExpiryFor(minutes: number, nowMs: number, maxShareMinutes: number): string {
   return new Date(nowMs + Math.min(minutes, maxShareMinutes) * 60_000).toISOString();
 }

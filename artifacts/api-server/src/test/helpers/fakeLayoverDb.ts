@@ -91,7 +91,7 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
     if (!tables[table]) tables[table] = [];
     const store = tables[table];
     const filters: Array<(r: Row) => boolean> = [];
-    let limitN: number | null = null;
+    let limitN: number | null = null; let signal: AbortSignal | null = null;
     let order: { col: string; asc: boolean } | null = null;
     let op: "select" | "insert" | "upsert" | "update" | "delete" = "select";
     let payload: any = null;
@@ -139,7 +139,7 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
       not() { return builder; },
       order(col: string, o: any = {}) { order = { col, asc: o.ascending !== false }; return builder; },
       limit(n: number) { limitN = n; return builder; },
-      range() { return builder; },
+      range() { return builder; }, abortSignal(s: AbortSignal) { signal = s; return builder; },
       maybeSingle() { return Promise.resolve(resolve("maybeSingle")); },
       single() { return Promise.resolve(resolve("single")); },
       then(onF: any, onR: any) { return Promise.resolve(resolve("list")).then(onF, onR); },
@@ -169,7 +169,7 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
     }
 
     function resolve(mode: "list" | "single" | "maybeSingle"): { data: any; error: any } {
-      const failure = failures[`${table}:${op}`];
+      const failure = signal?.aborted ? { message: "AbortError: This operation was aborted", code: undefined } : failures[`${table}:${op}`]; // postgrest-js: with an aborted signal nothing is sent, and the error is an answer
       if (failure) {
         return { data: null, error: failure.code ? { message: failure.message, code: failure.code } : { message: failure.message } };
       }
