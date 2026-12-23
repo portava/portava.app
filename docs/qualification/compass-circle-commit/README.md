@@ -15,6 +15,12 @@ The service retains text scrubbing, interpretation, confidence decay and its flo
 - A transaction lock per traveler and scope serializes first saves, duplicate lookup and capacity decisions. A retry of the same scrubbed preference returns its active row. The context includes the specific circle, trip and conversation. Interpreting a new request to different content is not an idempotency receipt. Reconcile uncertain outcomes with the list before trying again.
 - The write checks each superseded row's owner, context, category and exact timestamp. A capacity eviction ranks after waiting for current edits and accounts for rows already superseded. A failed insertion rolls back all changes. Model calls take place before locks. Existing personal edit and forget permissions are unchanged.
 
+## Full-schema rehearsal
+
+The [required PostgreSQL suite](../../../artifacts/api-server/src/test/db/compassMemoryCommit.db.test.ts) exercises the database command on a disposable clone of the CI schema. Separate sessions check both withdrawal orders, a one-microsecond membership change, an intervening edit, deletion during duplicate recognition, simultaneous first saves and reranking at capacity. Each schedule checks the actual blocking process before releasing the lock.
+
+The rollback case checks the invoker and execute grants, refusal while callers are active, removal of the receipt and restoration of the command without changing saved preferences. It supplies a synthetic ledger entry when the CI template contains only the DDL. This cannot verify the intended target's deployment history, API behavior or physical devices. Hosted execution is pending.
+
 ## Reproduce locally
 
 Use the existing API dependencies, PostgreSQL 17 and the verified local PostgREST 16.6 fixture. From the repository root run
