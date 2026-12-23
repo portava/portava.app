@@ -628,3 +628,71 @@ describe("TR116 daily-brief visibility cache: a hidden plan loses its cached slo
     assert.match(JSON.stringify(narrowed.body), /Casa Segreta/);
   });
 });
+
+// ── POST /route-plans STORES what the caller sends: title and coordinates of each stop ───────────────────────────
+//
+// The sheet keeps its own copy of the stops, so a request can still name a plan item that was withdrawn a moment ago.
+// The door asks the plan read's own rule again, right before the write.
+describe("POST /route-plans: a stop made from a plan item is stored only while the caller may see that item", () => {
+  const ALREADY = { plans: 2, stops: 2 };
+  const stop = (over: Record<string, unknown> = {}) => ({ title: "Casa Segreta", lat: HOTEL_LAT, lng: -9.13853, sourceType: "plan_item", sourceId: HOTEL, ...over });
+  const other = { title: "Bakery", lat: 38.72, lng: -9.15, sourceType: "discovery", sourceId: "bakery" };
+  async function create(viewer: string, o: { scenario?: Scenario; hotel?: Record<string, unknown>; stops?: unknown[]; tripId?: string | null; errors?: FakeDbOptions["errors"]; mutate?: (db: Record<string, Rows>) => void } = {}) {
+    const db = seed(viewer, o.scenario ?? "on", o.hotel);
+    o.mutate?.(db);
+    const c = makeFakeClient(db, { errors: { ...(o.scenario === "unread" ? UNREAD_GRANTS.errors : {}), ...o.errors } });
+    _setTestClient(c as never, true);
+    _setTestServiceClient(c as never);
+    const r = await call(harness.base, "POST", "/route-plans", viewer, { ...(o.tripId === null ? {} : { tripId: o.tripId ?? TRIP }), stops: o.stops ?? [stop(), other] });
+    return { status: r.status, body: r.body as any, plans: c._store.route_plans.length - ALREADY.plans, stops: c._store.route_stops.length - ALREADY.stops };
+  }
+  const refused = (r: Awaited<ReturnType<typeof create>>, why: string) => {
+    assert.deepEqual([r.status, r.body.reason, r.plans, r.stops], [409, "TRIP_IDENTITY_STOP_NOT_IN_PLAN", 0, 0], `${why}: ${JSON.stringify(r.body)}`);
+    assert.doesNotMatch(JSON.stringify(r.body), new RegExp(`${SECRET.source}|Bakery|${HOTEL}|private|hidden|shared|removed`, "i"), why);
+  };
+  const retry = (r: Awaited<ReturnType<typeof create>>, why: string) => {
+    assert.deepEqual([r.status, r.body.error, r.body.retryable, r.plans, r.stops], [503, "degraded_unavailable", true, 0, 0], `${why}: ${JSON.stringify(r.body)}`);
+    assert.doesNotMatch(JSON.stringify(r.body), new RegExp(`${SECRET.source}|Bakery|${HOTEL}`), why);
+  };
+  // The rule itself, without the operational-projections gate, which is closed wherever this runs today.
+  const gateOff = (db: Record<string, Rows>) => { db.feature_flags = db.feature_flags.filter((f) => f.flag !== "trip_operational_projections_enabled"); };
+
+  it("CONTROL: the creator, a person it is shared with, and any crew member of an open stop get their route", async () => {
+    assert.deepEqual(await create(ANA, { mutate: gateOff }).then((r) => [r.status, r.plans, r.stops]), [201, 1, 2]);
+    assert.deepEqual(await create(BEN, { mutate: gateOff }).then((r) => [r.status, r.plans, r.stops]), [201, 1, 2]);
+    assert.deepEqual(await create(CLEO, { mutate: gateOff, hotel: { location_is_private: false } }).then((r) => [r.status, r.plans, r.stops]), [201, 1, 2]);
+  });
+  it("a private place, a plan set to its author only, and a stop taken out of the plan are refused and nothing is stored", async () => {
+    refused(await create(CLEO, { mutate: gateOff }), "another member's private place");
+    refused(await create(ORGANIZER, { mutate: gateOff }), "the organizer");
+    refused(await create(BEN, { mutate: gateOff, scenario: "off" }), "sharing is off");
+    refused(await create(BEN, { mutate: gateOff, hotel: { location_is_private: false, privacy_scope: "private" } }), "only its author");
+    refused(await create(ANA, { mutate: gateOff, hotel: { removed_at: "2026-10-05T00:00:00Z" } }), "taken out");
+  });
+  it("the same answer with the operational gate open, which compares ids only", async () => {
+    const r = await create(CLEO, { stops: [stop(), { ...stop(), title: "Dinner", sourceId: DINNER }] });
+    refused(r, "gate open");
+  });
+  it("an item of another trip, or an id that is no item, is refused; leaving the trip out does not avoid the check", async () => {
+    const elsewhere = "aaaaaaaa-0000-4000-8000-00000000000e";
+    const alsoElsewhere = (db: Record<string, Rows>) => { gateOff(db); db.trips.push({ ...db.trips[0], id: elsewhere, owner_id: CLEO }); };
+    refused(await create(CLEO, { mutate: alsoElsewhere, tripId: elsewhere, hotel: { location_is_private: false } }), "another trip's item");
+    refused(await create(CLEO, { mutate: gateOff, stops: [stop({ sourceId: "no-such-item" }), other] }), "no item");
+    refused(await create(CLEO, { mutate: gateOff, stops: [stop({ sourceId: "no-such-item" }), other], tripId: null }), "no item, no trip");
+    refused(await create(CLEO, { mutate: gateOff, tripId: null }), "private, no trip");
+    refused(await create(GEM_AUTHOR, { mutate: gateOff, tripId: null, hotel: { location_is_private: false } }), "not on the item's trip");
+    assert.equal((await create(CLEO, { mutate: gateOff, tripId: null, hotel: { location_is_private: false } })).status, 201, "CONTROL: an open stop without a trip");
+  });
+  it("a check that cannot be read asks to try again and stores nothing", async () => {
+    const down = { message: "unavailable", code: "57P01", ops: ["select" as const] };
+    retry(await create(BEN, { mutate: gateOff, scenario: "unread" }), "the shares");
+    retry(await create(BEN, { mutate: gateOff, errors: { trip_plan_items: down } }), "the plan");
+    retry(await create(BEN, { mutate: gateOff, tripId: null, errors: { trip_plan_items: down } }), "the plan, no trip");
+    retry(await create(BEN, { errors: { trip_plan_item_audience: down }, hotel: { location_is_private: false, privacy_scope: "selected_participants" },
+      mutate: (db) => { gateOff(db); db.feature_flags.push({ flag: "trip_plan_selected_participants_enabled", enabled: true }); } }), "the selected people");
+  });
+  it("an app that sends no plan item id gets its route as before", async () => {
+    const older = await create(CLEO, { mutate: gateOff, stops: [stop({ title: "Museum", sourceId: undefined }), other], errors: { trip_plan_items: { message: "unavailable", code: "57P01", ops: ["select"] } } });
+    assert.deepEqual([older.status, older.plans, older.stops], [201, 1, 2]);
+  });
+});

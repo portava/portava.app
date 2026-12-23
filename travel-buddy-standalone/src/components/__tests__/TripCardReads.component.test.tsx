@@ -323,16 +323,19 @@ describe('a plan refresh while editing', () => {
         } finally { create.mockRestore(); alert.mockRestore(); }
       });
 
-    it('closes, with its open place search, when too few stops are left', async () => {
+    it('stays open, with its open place search, when too few stops are left', async () => {
       const view = await openBuilder(stops.slice(0, 2));
       await fireEvent.press(screen.getByText('Add a stop'));
       expect(picker('Add a stop').visible).toBe(true);
       await view.rerender(section(answer([withheld, stops[1]])));
-      expect(screen.queryByText('Build Route')).toBeNull();
+      expect(screen.getByText('Build Route')).toBeTruthy();
       expect(screen.queryByText('Museum')).toBeNull();
-      expect(picker('Add a stop').visible).toBe(false);
-      await fireEvent.press(screen.getByText('Route'));
       expect(held()).toEqual(['Remove stop 1: Cafe']);
+      expect(screen.getByText(/^A stop was removed from this route/)).toBeTruthy();
+      expect(picker('Add a stop').visible).toBe(true);
+      // Closed from outside, because the plan may not be read any more: the search closes too.
+      await view.rerender(section(jest.fn().mockRejectedValue(new TripPlanReadError(403, null))));
+      expect(screen.queryByText('Build Route')).toBeNull();
       expect(picker('Add a stop').visible).toBe(false);
     });
 

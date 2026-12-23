@@ -9,13 +9,15 @@
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, TextInput,
-  StyleSheet, ActivityIndicator, Alert,
+  StyleSheet, ActivityIndicator, AccessibilityInfo, Platform,
 } from 'react-native';
 import { X, Route, Trash2, MapPin, ChevronRight, Plus } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
-import { createRoutePlan, type CandidateStopInput, type RouteStyle, type FullRoutePlan } from '../services/routePlan.ts';
+import { createRoutePlan, isStopNotInPlan, type CandidateStopInput, type RouteStyle, type FullRoutePlan } from '../services/routePlan.ts';
+import { showAlert } from '../lib/showAlert.ts';
+import { fetchTripPlan } from '../features/trips/planning/tripPlan.ts';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
 import type { Place } from '../lib/location/placeTypes.ts';
 
@@ -55,6 +57,11 @@ const STYLE_OPTIONS: Array<{ value: RouteStyle; label: string; emoji: string; de
   { value: 'custom',       label: 'Custom',       emoji: '🗺️', desc: 'Nearest-neighbor, no adjustments' },
 ];
 
+/** Says that stops are gone, never which ones, where, or through whom. */
+const withdrawnNotice = (count: number) => (count === 1
+  ? 'A stop was removed from this route because it is no longer available in the plan.'
+  : `${count} stops were removed from this route because they are no longer available in the plan.`);
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialStops = [], tripId }: Props) {
@@ -63,6 +70,11 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
   const [routeStyle, setRouteStyle] = useState<RouteStyle>('custom');
   const [title, setTitle]           = useState('');
   const [generating, setGenerating] = useState(false);
+
+  // Plan stops the server no longer shows this person, before the plan above has refreshed.
+  const [notInPlan, setNotInPlan]   = useState<readonly string[]>([]);
+  // How many stops the plan took out since the sheet opened. The person's own removals do not count.
+  const [withdrawn, setWithdrawn]   = useState(0);
 
   const [startPin, setStartPin]         = useState<LocationPin | null>(null);
   const [endPin, setEndPin]             = useState<LocationPin | null>(null);
@@ -87,13 +99,18 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
       setTitle('');
       setStartPin(null);
       setEndPin(null);
+      setNotInPlan([]);
+      setWithdrawn(0);
     } else {
       // A plan stop the plan no longer offers (removed, or its place withheld) must not
-      // live on in this copy. Stops the person added, and the order, stay as they are.
-      const kept = stops.filter((s) => s.sourceType !== 'plan_item' || initialStops.some((i) => i.id === s.id));
-      if (kept.length < stops.length) {
-        setStops(kept);
-        if (visible && kept.length < 2) onClose();
+      // live on in this copy. Stops the person added, and the order, stay as they are,
+      // and so does the sheet: with too few stops left the person can add another one.
+      const offered = (s: RouteStopDraft) => s.sourceType !== 'plan_item'
+        || (initialStops.some((i) => i.id === s.id) && !notInPlan.includes(s.id));
+      const gone = stops.filter((s) => !offered(s)).length;
+      if (gone > 0) {
+        setStops((prev) => prev.filter(offered));
+        if (visible) setWithdrawn((count) => count + gone);
       }
     }
     if (!visible && wasVisible.current) {
@@ -103,7 +120,24 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
       setAddStopPickerOpen(false);
     }
     wasVisible.current = visible;
-  }, [visible, initialStops, stops, onClose]);
+  }, [visible, initialStops, stops, notInPlan]);
+
+  React.useEffect(() => {
+    if (withdrawn === 0) return;
+    // Queued: an alert about the refused route may be being read out. A browser has no such call; there the line itself is a live region.
+    try { AccessibilityInfo.announceForAccessibilityWithOptions(withdrawnNotice(withdrawn), { queue: true }); } catch { /* not available */ }
+  }, [withdrawn]);
+
+  // After a refusal: ask the plan which stops this person can still see. If it cannot be
+  // read, the next refresh of the plan above takes the stop out.
+  const dropStopsNotInPlan = useCallback(async () => {
+    if (!tripId) return;
+    try {
+      const { items } = await fetchTripPlan(tripId);
+      const seen = new Set(items.filter((i) => i.lat != null && i.lng != null && i.status !== 'cancelled').map((i) => i.id));
+      setNotInPlan(stops.filter((s) => s.sourceType === 'plan_item' && !seen.has(s.id)).map((s) => s.id));
+    } catch { /* the refusal has been shown */ }
+  }, [stops, tripId]);
 
   const removeStop = useCallback((id: string) => {
     setStops((prev) => prev.filter((s) => s.id !== id));
@@ -146,17 +180,17 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
 
   const handleGenerate = useCallback(async () => {
     if (stops.length < 2) {
-      Alert.alert('Not enough stops', 'Add at least 2 stops to create a route.');
+      showAlert('Not enough stops', 'Add at least 2 stops to create a route.');
       return;
     }
 
     const validStops = stops.filter((s) => s.lat != null && s.lng != null);
     const skipped    = stops.length - validStops.length;
     if (skipped > 0) {
-      Alert.alert('Missing locations', `${skipped} stop(s) are missing coordinates and will be skipped.`);
+      showAlert('Missing locations', `${skipped} stop(s) are missing coordinates and will be skipped.`);
     }
     if (validStops.length < 2) {
-      Alert.alert('Not enough stops', 'At least 2 stops must have coordinates to create a route.');
+      showAlert('Not enough stops', 'At least 2 stops must have coordinates to create a route.');
       return;
     }
 
@@ -185,7 +219,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
       });
 
       if (route.warnings && route.warnings.length > 0) {
-        Alert.alert(
+        showAlert(
           'Route created',
           route.warnings.join('\n') + '\n\nAll distances are approximate.',
           [{ text: 'Got it', onPress: () => onRouteCreated(route) }],
@@ -194,11 +228,16 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
         onRouteCreated(route);
       }
     } catch (e: unknown) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Failed to create route. Please try again.');
+      if (isStopNotInPlan(e)) {
+        showAlert('Route not created', (e as Error).message);
+        void dropStopsNotInPlan();
+        return;
+      }
+      showAlert('Error', e instanceof Error ? e.message : 'Failed to create route. Please try again.');
     } finally {
       setGenerating(false);
     }
-  }, [stops, routeStyle, title, tripId, startPin, endPin, onRouteCreated]);
+  }, [stops, routeStyle, title, tripId, startPin, endPin, onRouteCreated, dropStopsNotInPlan]);
 
   return (
     <>
@@ -212,6 +251,9 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             <Pressable accessibilityRole="button" accessibilityLabel="Close route builder" onPress={onClose} hitSlop={12}>
               <X size={22} color={color.mute} />
             </Pressable>
+          </View>
+          <View accessibilityLiveRegion={Platform.OS === 'web' ? 'polite' : 'none'}>
+            {withdrawn > 0 && <Text style={styles.withdrawnNotice}>{withdrawnNotice(withdrawn)}</Text>}
           </View>
 
           <ScrollView style={styles.body} contentContainerStyle={{ paddingBottom: 48 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -388,6 +430,7 @@ const styles = StyleSheet.create({
   },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   headerTitle: { ...t.bodyStrong, color: color.ink, fontSize: 17 },
+  withdrawnNotice: { ...t.small, color: color.ink, backgroundColor: color.haze, paddingHorizontal: space.lg, paddingVertical: space.sm },
   body: { flex: 1, paddingHorizontal: space.lg },
   sectionLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13, marginTop: space.lg, marginBottom: space.sm },
   nameInput: {

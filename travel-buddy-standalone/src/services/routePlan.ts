@@ -128,11 +128,15 @@ export interface CreateRoutePlanPayload {
 
 // ── API calls ──────────────────────────────────────────────────────────────────
 
+/** The server refused the route because a stop is not in the plan this person sees. It does not say which one. */
+export const isStopNotInPlan = (error: unknown): boolean =>
+  (error as { reason?: unknown } | null)?.reason === 'TRIP_IDENTITY_STOP_NOT_IN_PLAN';
+
 export async function createRoutePlan(payload: CreateRoutePlanPayload, context?: OwnedApiContext): Promise<FullRoutePlan> {
   const res = await fetchOwnedApi('/api/route-plans', { ...context, method: 'POST', body: payload });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as any).message ?? `createRoutePlan ${res.status}`);
+    throw Object.assign(new Error((err as any).message ?? `createRoutePlan ${res.status}`), { reason: (err as any).reason });
   }
   return res.json();
 }

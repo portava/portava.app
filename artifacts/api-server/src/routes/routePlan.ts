@@ -35,7 +35,7 @@ import { resolveLocalHour } from "../lib/localTime.js";
 import { canSeePlanItemLocation, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor, withheldPlanItemStopIds } from "../server/trips/privateAnchorShares.js";
 import { ownerOnlyAccess, WITHHELD_PLAN_TITLE } from "../domain/trips/policies/privateAnchorAccess.js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { readPlanItemsInOrder } from "./plan.js";
 
 import { completeRouteQuote, publishMeasuredFare, requestRouteQuote, pendingRouteQuotes } from "../lib/masterRanking/publish.js";
 const router = Router();
@@ -170,7 +170,7 @@ router.post("/route-plans", asyncHandler(async (req, res) => {
     endLocation: endLocation ?? null,
     intentMode: compassIntentMode.primary,
   });
-
+  if (!(await planItemStopsAllowed(req, res, client, stops, tripId ?? null, user.id))) return; // last before the write, so the answer is as recent as it can be
   const { data: plan, error: planErr } = await client
     .from("route_plans")
     .insert({
@@ -999,4 +999,51 @@ async function savedRouteResponse(client: Parameters<typeof fetchFullPlan>[0], p
   }
   logger.warn({ planId }, "route plan stored but readback unavailable");
   return { plan: { ...toCamel(stored), tripAccommodationLocation: null }, stops: [], legs: [] };
+}
+
+/**
+ * A plan item as a stop carries its title and coordinates, and the caller's copy
+ * may be older than the plan. So: does the plan read (GET /trips/:tripId/plan)
+ * show the caller every item these stops name, place included, right now?
+ * `unread` when that cannot be decided. An item is looked up on `tripId`, or on
+ * its own trip when the request names none.
+ */
+async function planItemStopsVisible(
+  client: import("@supabase/supabase-js").SupabaseClient, stops: ReadonlyArray<{ sourceType?: string; sourceId?: string }>, tripId: string | null, userId: string,
+): Promise<"yes" | "no" | "unread"> {
+  const wanted = new Set(stops.flatMap((s) => (s.sourceType === "plan_item" && s.sourceId ? [s.sourceId.toLowerCase()] : [])));
+  if (wanted.size === 0) return "yes";
+  if ([...wanted].some((id) => !UUID.test(id))) return "no";
+  try {
+    let tripIds = tripId ? [tripId] : [];
+    if (!tripId) {
+      const { data, error } = await client.from("trip_plan_items").select("trip_id").in("id", [...wanted]);
+      if (error || !data) return "unread";
+      tripIds = [...new Set(data.map((row) => String(row.trip_id)))];
+    }
+    let undecided = false;
+    for (const id of tripIds) {
+      if (!tripId && !(await isAcceptedTripMember(client, id, userId))) return "no";
+      const [{ data, error }, access] = await Promise.all([readPlanItemsInOrder(client, id, () => {}), planItemAccessFor(client, id, userId)]);
+      if (error || !data) return "unread";
+      for (const row of data) if (canSeePlanItemLocation(access, row)) wanted.delete(String(row.id));
+      // A share or selection that could not be read admits nobody, but it is no answer either.
+      if (access.status === "unread" || access.selectionUnread) undecided = true;
+    }
+    return wanted.size === 0 ? "yes" : undecided ? "unread" : "no";
+  } catch {
+    return "unread";
+  }
+}
+
+/** False when the request was refused. Neither refusal says which stop it is about, or why. */
+async function planItemStopsAllowed(req: import("express").Request, res: import("express").Response, ...asked: Parameters<typeof planItemStopsVisible>): Promise<boolean> {
+  const visible = await planItemStopsVisible(...asked);
+  if (visible === "unread") {
+    req.log.warn({ tripId: asked[2] }, "create route_plan: the plan items could not be checked");
+    sendError(res, "degraded_unavailable", "We could not check your stops right now, so the route was not created. Please try again shortly.");
+  } else if (visible === "no") {
+    sendTripRefusal(res, "conflict", "TRIP_IDENTITY_STOP_NOT_IN_PLAN", "One or more stops are no longer available in the plan, so the route was not created. Check your stops and try again.");
+  }
+  return visible === "yes";
 }
