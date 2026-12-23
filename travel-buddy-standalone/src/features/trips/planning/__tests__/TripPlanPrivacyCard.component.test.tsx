@@ -5,7 +5,7 @@
  * RNTL v14: always await render() and fireEvent.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripPlanPrivacyCard } from '../TripPlanPrivacyCard.tsx';
 import { TripPlanAttendanceCard } from '../../plans/TripPlanAttendanceCard.tsx';
@@ -112,4 +112,20 @@ it('a shared answer without the plan list is a failed read, never "no plans"', a
   await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" loadPlans={loadPlans} />);
   await waitFor(() => screen.getByTestId('plan-privacy-read-failed'));
   expect(screen.queryByTestId('plan-privacy-empty')).toBeNull();
+});
+
+it.each(['viewer', 'trip'])('retires a pending manual retry when the %s changes', async kind => {
+  let finish!: (value: typeof own) => void;
+  const load = jest.fn()
+    .mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce({ state: 'ok', data: [] });
+  const view = await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} />);
+  await fireEvent.press(await screen.findByTestId('plan-privacy-reread'));
+  await view.rerender(<TripPlanPrivacyCard tripId={kind === 'trip' ? 't2' : 't1'}
+    currentUserId={kind === 'viewer' ? 'next' : 'me'} load={load} />);
+  await screen.findByTestId('plan-privacy-empty');
+  await act(async () => finish(own));
+  expect(screen.queryByTestId('plan-privacy-p1')).toBeNull();
+  expect(screen.getByTestId('plan-privacy-empty')).toBeTruthy();
 });

@@ -38,7 +38,12 @@ interface Props {
 
 type Change = { scope: TripPlanPrivacyScope; result: ScopeWrite | 'pending' };
 
-export function TripPlanPrivacyCard({ tripId, currentUserId, loadPlans, load = readOwnPlanScopes, setScope = setPlanItemPrivacyScope }: Props) {
+export function TripPlanPrivacyCard(props: Props) {
+  // A retry or a save can finish after a different viewer or trip takes over.
+  return <ViewerPlanPrivacy key={JSON.stringify([props.tripId, props.currentUserId])} {...props} />;
+}
+
+function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPlanScopes, setScope = setPlanItemPrivacyScope }: Props) {
   const [read, setRead] = useState<ApiRead<OwnPlanItem[]> | undefined>(undefined);
   const [changes, setChanges] = useState<Record<string, Change>>({});
 
