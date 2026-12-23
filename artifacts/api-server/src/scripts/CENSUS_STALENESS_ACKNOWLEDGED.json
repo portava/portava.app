@@ -3284,7 +3284,7 @@
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. MD281, MD284 and MD425. The new checkpoints resume confirmation for the same owner, session and scope and retain the sealed Story reference when eligible. They do not change multipart transfer, operating-system suspension or playback. Local remounts cannot establish native background continuation.",
       "reviewedBlobs": {
         "travel-buddy-standalone/src/components/media/__tests__/MediaMoreMenu.refusal.component.test.tsx": "2531df13d6771c6f8a846c96b90f3148c0db98dd",
-        "artifacts/api-server/src/test/postcards.test.ts": "bf0cb9f74893feb934b0c0881950c3b07bf60221",
+        "artifacts/api-server/src/test/postcards.test.ts": "addd597625c8335176bb9a61ebfe1277ebfcfd20",
         "travel-buddy-standalone/src/components/media/__tests__/WatchRadialMenu.focus.component.test.tsx": "c06b9e0eb48b6dd3b37a0748b61886d20199fbd3",
         "travel-buddy-standalone/app/destinations/[city].tsx": "73be5429d20a0672c8e08ff4d57ba3b639562d91",
         "travel-buddy-standalone/src/services/media/__tests__/storyForeground.component.test.ts": "d2d3e8ec7b291ddd0d6d3db20e8475691f3dbb3e",

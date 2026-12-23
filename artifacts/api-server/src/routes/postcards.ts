@@ -304,15 +304,6 @@ async function createPostcard(req: Request, res: ExpressResponse) {
     }
   }
 
-  // 4028 gives each author one draft per operation. Both requests may see
-  // an empty result before either inserts. Repeat the same scoped read on
-  // a unique violation and never repeat the write or its follow-up actions.
-  // Keep both lookups behind the trip and layover checks. A receipt alone
-  // cannot establish that the caller still belongs to this trip.
-  const replay = () => replyForPostcardOperation(sc, user.id, p, res);
-
-  if (p.operationId && await replay()) return;
-
   // Column mapping: provider place refs go to location_place_id (same column
   // the /api/posts flow writes — a bare `place_id` column does not exist).
   const baseRow = {
@@ -341,6 +332,15 @@ async function createPostcard(req: Request, res: ExpressResponse) {
     updated_by:         user.id,
     source:             'api_server',
   };
+
+  // 4028 gives each author one draft per operation. Both requests may see
+  // an empty result before either inserts. Repeat the same scoped read on
+  // a unique violation and never repeat the write or its follow-up actions.
+  // Keep both lookups behind the trip and layover checks. A receipt alone
+  // cannot establish that the caller still belongs to this trip.
+  const replay = () => replyForPostcardOperation(sc, user.id, p, baseRow, res);
+
+  if (p.operationId && await replay()) return;
 
   // Cast note: canonical_location_id exists in the live DB (migration 0128,
   // applied) but src/lib/database.types.ts predates the canonical registry —
@@ -1989,12 +1989,21 @@ import { toCanonicalModerationStatus } from '../lib/media/mediaAssetContract.js'
 /** Returns false only when the caller has no receipt for this operation. */
 async function replyForPostcardOperation(
   db: NonNullable<ReturnType<typeof getServiceClient>>, author: string,
-  input: z.infer<typeof createPostcardSchema>, res: ExpressResponse,
+  input: z.infer<typeof createPostcardSchema>, expected: Record<string, unknown>, res: ExpressResponse,
 ): Promise<boolean> {
   if (!input.operationId) return false;
-  const { data, error } = await db.from('posts')
-    .select('id,status,deleted_at,trip_id,visibility,postcard_draft_state,postcard_requested_visibility,postcard_publish_on_complete' as never)
-    .eq('author_id', author).eq('postcard_draft_operation_id' as never, input.operationId).maybeSingle();
+  // Compare the insert values, including the server's choice of layover city.
+  const fields = ['content', 'location_name', 'location_city', 'location_country', 'location_lat',
+    'location_lng', 'location_place_id', 'add_to_passport'];
+  const columns = 'id,status,deleted_at,trip_id,visibility,postcard_draft_state,postcard_requested_visibility,postcard_publish_on_complete,' + fields.join(',');
+  const lookup = (select: string) => db.from('posts').select(select as never)
+    .eq('author_id', author).eq('postcard_draft_operation_id' as never, input.operationId!).maybeSingle();
+  let result = await lookup(columns + ',canonical_location_id');
+  // Match the legacy insert fallback only when the optional column is absent.
+  const legacy = (result.error?.code === '42703' || result.error?.code === 'PGRST204') &&
+    result.error.message.includes('canonical_location_id');
+  if (legacy) result = await lookup(columns);
+  const { data, error } = result;
   if (error) {
     sendError(res, 'db_error', 'Draft could not be read. Try again.');
     return true;
@@ -2008,7 +2017,11 @@ async function replyForPostcardOperation(
   }
   // Publication consumes requested_visibility and sets the actual audience.
   const audience = state === 'published' ? row.visibility : row.postcard_requested_visibility;
-  if ((state !== 'draft' && state !== 'published') || typeof row.id !== 'string' || !isValidUuid(row.id) ||
+  const differentDraft = state === 'draft' && (
+    fields.some(key => (row[key] ?? null) !== expected[key]) ||
+    (!legacy && (row.canonical_location_id ?? null) !== (input.canonicalLocationId?.toLowerCase() ?? null))
+  );
+  if (differentDraft || (state !== 'draft' && state !== 'published') || typeof row.id !== 'string' || !isValidUuid(row.id) ||
       (row.trip_id ?? null) !== (input.tripId?.toLowerCase() ?? null) || audience !== input.visibility ||
       row.postcard_publish_on_complete !== !input.deferPublication) {
     res.status(409).json({ error: 'draft_conflict', message: 'This upload belongs to a different postcard request.' });

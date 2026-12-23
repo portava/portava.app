@@ -2362,11 +2362,26 @@ describe('4028 operation retries on POST /postcards', () => {
     const created = await race({});
     assert.equal(created.status, 201);
     assert.equal(created.body.id, POST_ID);
-    Object.assign(posts[POST_ID], { postcard_draft_state: 'published', postcard_requested_visibility: null, visibility: 'public' });
+    Object.assign(posts[POST_ID], { content: 'Edited later', postcard_draft_state: 'published', postcard_requested_visibility: null, visibility: 'public' });
     const repeated = await apiReq('POST', '/postcards', request, TOKEN_OWNER);
     assert.equal(repeated.status, 201);
     assert.equal(repeated.body.id, POST_ID);
     assert.equal(Object.keys(posts).length, 1);
+  });
+  it('accepts an identical draft and refuses changed content under the same operation', async () => {
+    const original = { ...request, caption: 'First', placeId: 'here', locationLat: 0, locationLng: 1 };
+    const send = (changes: Record<string, unknown>) => apiReq('POST', '/postcards', { ...original, ...changes }, TOKEN_OWNER);
+    const created = await send({});
+    assert.equal(created.status, 201);
+    const replay = await send({});
+    assert.equal(replay.status, 201);
+    assert.equal(replay.body.id, created.body.id);
+    for (const change of [{ caption: 'Second' }, { placeId: 'there' }, { locationLat: 1 }, { addToPassport: false },
+      { canonicalLocationId: '20000000-0000-4000-8000-000000000123' }, { locationName: 'Other' }, { locationCity: 'New' }, { locationCountry: 'US' }, { locationLng: 0 }]) {
+      const conflict = await send(change);
+      assert.equal(conflict.status, 409, JSON.stringify(change));
+      assert.equal(conflict.body.error, 'draft_conflict');
+    }
   });
   for (const mismatch of [{ trip_id: MEDIA_ID }, { postcard_requested_visibility: 'private' }, { postcard_publish_on_complete: true }]) {
     it('refuses a different ' + Object.keys(mismatch)[0], async () => {
