@@ -956,7 +956,7 @@ What was done, by point:
 | N48 | closed | The server check no longer clears or deletes anything, so there is no partial removal |
 | N49 | closed | The check is in the shared send function and before the stamp push |
 | N50 | closed | The N34 rule applies to presence notices only (`location.nearby_traveler`). A Safe Return live share reaches the chosen contact whatever the sharer's settings. An unreadable setting still holds every location notice that names a sender, as before |
-| N51 | OWNER | A location sent in a chat by a hidden sender: sent, as before N34, until the owner decides |
+| N51 | decided | A location sent in a chat by a hidden sender, and a live share to chosen people, are sent. Owner, 2026-12-22: "Yes to both" (relayed by the reviewer). Only `location.nearby_traveler` is held; the presence list is final |
 | N52 | closed | The app keeps who a registration belongs to, and a list of removals still to finish. One account's session never asks for another account's registration; a pending removal is finished with its own key, also while somebody else is signed in |
 | N53 | closed | A registration answer that arrives during or after sign-out is removed with its key and is not kept as the current one |
 | N54 | closed, untested on the screens | The two other sign-outs (account access, password recovery) make the same removal step. Tested at the service; the two screens have no test of their own for it |
@@ -972,7 +972,7 @@ A second reading added four points, all closed:
 | Point | What changed |
 |---|---|
 | N61 | A sign-out on the account-access or password-recovery path removes the registration first. If the sign-out itself then fails, the person stays signed in: the screen now asks for the registration again and the mounted hook makes it. Tested on the screen and in the hook, with the removal succeeding and failing |
-| N62 | The record of a help alert deferred for ended sign-ins now carries "; queued for retry", so a dispatch that dies before its queue row does not leave a record that counts as final. There is no single test that kills a dispatch in between and then follows the worker; the record, the kept claim and the worker's wait are each tested |
+| N62 | The record of a help alert deferred for ended sign-ins now carries "; queued for retry", so a dispatch that dies before its queue row does not leave a record that counts as final. A joined test (since `0f7465084`) kills the dispatch between its record and its queue row and carries the same claim out after a new registration: sent once. The worker's own loop is not run in it; its rule is tested apart |
 | N63 | A sign-out that does not say who is leaving reads the account from the session's token (bounded to half a second) |
 | N64 | The sign-out counter is read before the token is fetched |
 | N66 | The password-recovery sign-out asks for the registration again whenever no sign-out follows its removal step: also when the sign-out throws, and when another account took the session during the removal |

@@ -355,16 +355,22 @@ describe("dedupe and the privacy guard, through the real NotificationService", (
     assert.equal(again.refusal, "duplicate");
   });
 
-  it("Ghost Mode does not swallow a person's own help request — but does withhold their LOCATION share, as before", async () => {
-    const ghost = () => fake({ ...twoMembers(), location_preferences: [{ user_id: ALICE, location_mode: "ghost" }] });
-    const sc1 = ghost();
+  // Owner, 2026-12-22 (review N34, N50, N51): a sender is hidden by the supported privacy rule (location off, sharing
+  // paused, discovery set to nobody), never by a value called "ghost", which the column cannot hold. A hidden sender's
+  // own help request goes out, and so does a location they chose to send in a chat; only the "traveller nearby" notice
+  // is held. Until 2026-12-23 this case used "ghost" and expected 0 for the location, with members that had no
+  // notification level: it proved nothing and said the opposite of the decision.
+  it("a sender with location off: their own help request goes out, and so does a location they chose to send in a chat", async () => {
+    const levels = [member(ALICE, { notification_level: "all", muted_until: null }), member(BOB, { notification_level: "all", muted_until: null })];
+    const hidden = () => fake({ ...world({ message_thread_members: levels, blocks: [] }), location_preferences: [{ user_id: ALICE, location_mode: "off" }] });
+    const sc1 = hidden();
     const ns1 = new NotificationService(sc1);
     await notifySafetySignal(sc1, signal(), { deps: { create: (i) => ns1.create(i), route: async () => undefined } });
     assert.equal(sc1.db.notifications.length, 1);
-    const sc2 = ghost();
+    const sc2 = hidden();
     const ns2 = new NotificationService(sc2);
     await notifyNewMessage(sc2, { threadId: THREAD, senderId: ALICE, messageId: MSG, msgType: "location", subtype: "area", nowMs: Date.now() }, { deps: { create: (i) => ns2.create(i), route: async () => undefined } });
-    assert.equal(sc2.db.notifications.length, 0, "the privacy guard's Ghost Mode rule still holds for a location");
+    assert.deepEqual(sc2.db.notifications.map((n: Row) => n.user_id), [BOB], "a location the sender chose to share in a chat is told to the other member");
   });
 });
 

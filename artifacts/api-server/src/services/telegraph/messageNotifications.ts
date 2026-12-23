@@ -237,7 +237,7 @@ async function tellMembers(
         userId,
         eventType: filed.eventType,
         actorId: senderId,
-        // The privacy guard's Ghost Mode key: a LOCATION (category `location`) from a person in Ghost Mode is not told.
+        // The privacy guard's sender key. A LOCATION the sender chose to send in a chat is told even when the sender is otherwise hidden (owner, 2026-12-22, N50/N51); only location.nearby_traveler is held.
         senderId,
         sourceType: filed.sourceType,
         sourceId: filed.sourceIdIs === "message" ? messageId : threadId,
@@ -276,7 +276,7 @@ const MESSAGE_POLICY: KindPolicy = { cause: "MESSAGE", eventType: MESSAGE_NOTIFI
 const SAFETY_MODE_POLICY: KindPolicy = { cause: "SAFETY", eventType: MESSAGE_NOTIFICATION_EVENT, sourceType: SAFETY_MESSAGE_NOTIFICATION_SOURCE, sourceIdIs: "thread" };
 /**
  * §30A.6's LOCATION cause, §19's standard policy (P2): IMPORTANT admits it, MENTIONS and a mute do not. Category
- * `location`, so the privacy guard's Ghost Mode rule applies and the row is `sensitive`; the words never carry the place.
+ * `location`, so the row is `sensitive` and the words never carry the place; the privacy guard does not hold it for a hidden sender (owner, 2026-12-22, N50/N51).
  */
 const LOCATION_POLICY: KindPolicy = { cause: "LOCATION", eventType: LOCATION_NOTIFICATION_EVENT, sourceType: "thread_location", sourceIdIs: "thread" };
 /**

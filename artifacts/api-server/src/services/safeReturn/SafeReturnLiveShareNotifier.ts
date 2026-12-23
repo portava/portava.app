@@ -14,8 +14,8 @@
  *     unreadable blocks table is a block (lib/blockGuard);
  *   - bypass the notification privacy guard: the notice goes through
  *     NotificationService.create with `isLiveShare` and the sharer as sender,
- *     so push previews never carry an area and a Ghost-Mode sharer's notice is
- *     suppressed (`suppressed`).
+ *     so push previews never carry an area; a hidden sharer's chosen share is
+ *     still told (owner 2026-12-22, N50/N51); a refusal answers `suppressed`.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isBlockedBetween } from "../../lib/blockGuard.js";

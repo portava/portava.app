@@ -542,7 +542,7 @@ describe("N50: only a presence notice about a hidden sender is held; a share the
     assert.equal(await ask({ location_mode: "precise", sharing_paused: false, discovery_visibility: "everyone" }, "location.nearby_traveler"), false);
   });
 
-  it("a location sent in a chat is not held (as before N34; the owner's question N51 is open)", async () => {
+  it("a location sent in a chat is not held (owner's decision N51, 2026-12-22)", async () => {
     assert.equal(await ask(hiddenBy[0]!, "telegraph.location"), false);
   });
 
