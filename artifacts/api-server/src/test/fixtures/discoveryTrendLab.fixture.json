@@ -13,7 +13,7 @@
  },
  "path": "/discovery?destination=Miami&lat=25.77&lng=-80.19&radiusKm=10&category=for_you",
  "cacheA": {
-  "miami:for_you:10:at(25.77,-80.19)": [
+  "miami:for_you:10": [
    {
     "id": "node/1",
     "name": "Cafe Uno",
@@ -101,7 +101,7 @@
   ]
  },
  "cacheAWide": {
-  "miami:for_you:10:at(25.77,-80.19)": [
+  "miami:for_you:10": [
    {
     "id": "node/100",
     "name": "Tied 100",

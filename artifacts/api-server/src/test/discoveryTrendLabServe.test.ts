@@ -49,13 +49,22 @@ function review(subject_id: string, verdict: string, atMs: number, subject_kind 
 }
 
 interface Lab { store: ControlledStore; pool: WorkerPool }
+// Keep the historical input byte-for-byte. Only the worker seed uses the
+// newer key format, with the exact centre from this fixture's request.
+function seedAtFixtureCentre(cache: Record<string, unknown[]>) {
+  const params = new URLSearchParams(PATH.split("?")[1]);
+  const lat = params.get("lat"), lng = params.get("lng");
+  assert.ok(lat && lng);
+  return Object.fromEntries(Object.entries(cache).map(([key, rows]) => [key + `:at(${lat},${lng})`, rows]));
+}
+
 const live: Lab[] = [];
 function newLab(opts: { wide?: boolean; retest?: boolean; now?: number } = {}): Lab {
   const tables = structuredClone(FX.tables);
   if (opts.wide) tables.rank_events = structuredClone(FX.tablesWideRankEvents);
   if (opts.retest === false) tables.feature_flags = tables.feature_flags.map((f: any) => (f.flag === "discovery_trend_rediscovery_retest_enabled" ? { ...f, enabled: false } : f));
   const store = newControlledStore({ users: FX.tokens, tables });
-  const pool = new WorkerPool(store, API_DIR, opts.now ?? NOW, opts.wide ? FX.cacheAWide : FX.cacheA);
+  const pool = new WorkerPool(store, API_DIR, opts.now ?? NOW, seedAtFixtureCentre(opts.wide ? FX.cacheAWide : FX.cacheA));
   const lab = { store, pool };
   live.push(lab);
   return lab;
@@ -104,6 +113,9 @@ const withRetest = (natural: string[], pick: string | null) => applyRediscoveryR
 describe("fixture", () => {
   it("F0 the fixture is the frozen one", () => {
     assert.equal(createHash("sha256").update(FIXTURE_RAW).digest("hex"), FIXTURE_SHA256);
+    for (const cache of [FX.cacheA, FX.cacheAWide]) {
+      assert.deepEqual(seedAtFixtureCentre(cache), { "miami:for_you:10:at(25.77,-80.19)": cache["miami:for_you:10"] });
+    }
   });
 });
 
