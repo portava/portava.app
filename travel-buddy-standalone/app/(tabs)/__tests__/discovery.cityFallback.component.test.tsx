@@ -412,6 +412,11 @@ describe('Category link', () => {
   const counts = () => (require('../../../src/services/discovery').getDiscoveryCategoryCounts as jest.Mock).mock.calls;
   beforeEach(() => { mockLocationState = { place: { city: 'Tokyo', country: 'Japan' }, coords: { lat: 35.68, lng: 139.69 } }; });
 
+  it('counts from the same destination as the selected tab', async () => {
+    await renderHub();
+    expect(counts()[0].slice(6)).toEqual([35.68, 139.69]);
+  });
+
   it('asks once more only when a later link brings a saved sort', async () => {
     const AsyncStorage = require('@react-native-async-storage/async-storage').default ?? require('@react-native-async-storage/async-storage');
     await saveSortForCategory(AsyncStorage, 'nightlife', 'rating');

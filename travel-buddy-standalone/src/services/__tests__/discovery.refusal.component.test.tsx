@@ -170,6 +170,29 @@ describe('Discovery city badge requests', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('uses the selected destination coordinates for guest batches and filtered category reads', async () => {
+    mockFreshToken.mockResolvedValue(null);
+    nextResponse.body = { counts: { places: 2 } };
+    await getDiscoveryCategoryCounts('Quito', plain, 'in_city', 'any', null, null, 0, -78.5);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('/discovery/counts?');
+    nextResponse.body = { places: [], total: 3 };
+    await getDiscoveryCategoryCounts('Quito', { ...plain, intentMode: 'quiet' }, 'near_me', 'custom', 19, 28, 0, -78.5);
+    expect(calls).toHaveLength(8);
+    for (const url of calls) {
+      const params = new URL(url).searchParams;
+      expect(params.get('lat')).toBe('0');
+      expect(params.get('lng')).toBe('-78.5');
+      expect(params.has('userLat')).toBe(false);
+      if (url !== calls[0]) {
+        expect(params.get('intentMode')).toBe('quiet');
+        expect(params.get('context')).toBe('near_me');
+        expect(params.get('customMinAge')).toBe('19');
+        expect(params.get('customMaxAge')).toBe('28');
+      }
+    }
+  });
+
   it('keeps per-category gates for signed-in viewers, age, context and filters', async () => {
     nextResponse.body = { places: [], total: 3 };
     await getDiscoveryCategoryCounts('Miami', plain, 'in_city');

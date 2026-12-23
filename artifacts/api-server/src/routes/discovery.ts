@@ -2480,21 +2480,21 @@ router.get("/discovery/counts", async (req, res) => {
         // Cache A stores only provider places. Always merge current database rows,
         // including on a hit, without extending the provider entry's lifetime.
         const warm = hit && isFresh(hit) ? hit.places : undefined;
-        const [osmPlaces, dbPlaces] = await Promise.all([
+        const [osmPlaces, catalog] = await Promise.all([
           warm ?? queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
-          queryDbPlaces(destination, cat, coords.lat, coords.lng, excluded),
+          loadCuratedAndCanonicalPlaces(destination, cat, coords.lat, coords.lng, excluded),
         ]);
-        // D11: `null` is "discovery_places could not be read", not "no rows". A
+        // D11: either unreadable catalog source makes this total unknown. A
         // count taken over the OSM half alone is not a smaller number, it is a
         // DIFFERENT number — and a category badge reading 12 when the real
         // answer is unknown is exactly the corrupt accounting the ruling names.
         // Rejecting routes it into the failed-category set below.
-        if (dbPlaces === null) throw new Error(`discovery_places unreadable for ${cat}`); if (overpassReadFailed(osmPlaces)) throw new Error(`overpass unreadable for ${cat}`);  // census-discovery §94.10: the same rule for the OSM half
+        if (catalog.failedSources.length) throw new Error(`catalog unreadable for ${cat}`); if (overpassReadFailed(osmPlaces)) throw new Error(`overpass unreadable for ${cat}`);  // census-discovery §94.10: the same rule for the OSM half
         const enriched = !warm && osmPlaces.length > 0
           ? await enrichOsmSavedCounts(osmPlaces)
           : osmPlaces;
         if (!warm && enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now() });
-        return { cat, total: mergeAndDedup(enriched, dbPlaces).length };
+        return { cat, total: mergeAndDedup(enriched, catalog.places).length };
       }),
     );
 

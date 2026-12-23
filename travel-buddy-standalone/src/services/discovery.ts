@@ -873,8 +873,8 @@ export async function getDiscoveryPlaces(
 
 /**
  * Fetch total result counts for every countable Discovery category in parallel.
- * Uses broad defaults (radius 25 km, no open-now, no min-rating) so the counts
- * reflect the full set of available places for the destination.
+ * Match tab filters and the selected destination centre. Personal coordinates
+ * used only for nearest sorting are not needed for counts.
  * Skips `for_you` — the personalised feed has no stable total count.
  * Individual failures are silently dropped; only successful responses contribute
  * to the returned map.
@@ -892,6 +892,7 @@ export async function getDiscoveryCategoryCounts(
   ageFilter?: DiscoveryAgeFilter | null,
   customMinAge?: number | null,
   customMaxAge?: number | null,
+  lat?: number | null, lng?: number | null,
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
   // The batch endpoint does not apply dismissal and layover gates. Keep
   // signed-in viewers on the same path as their tabs, even without filters.
@@ -899,7 +900,7 @@ export async function getDiscoveryCategoryCounts(
   if (contextMode === 'in_city' && (!ageFilter || ageFilter === 'any') &&
       !filters.openNow && filters.minRating == null && !filters.sortBy && !filters.intentMode &&
       (viewer === undefined || viewer === viewerKeyForToken(null))) {
-    const batch = await readCategoryBatch(destination, filters.radiusKm, null, null, true);
+    const batch = await readCategoryBatch(destination, filters.radiusKm, lat, lng, true);
     if (batch) {
       const counts: Partial<Record<DiscoveryCategory, number>> = {};
       if (refusedEverything(batch.refusal)) return counts;
@@ -913,7 +914,7 @@ export async function getDiscoveryCategoryCounts(
   }
   const results = await Promise.allSettled(
     COUNTABLE_CATEGORIES.map((cat) =>
-      getDiscoveryPlaces(destination, cat, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge),
+      getDiscoveryPlaces(destination, cat, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng),
     ),
   );
   const counts: Partial<Record<DiscoveryCategory, number>> = {};

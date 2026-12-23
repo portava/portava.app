@@ -495,6 +495,15 @@ describe("Discovery count audience", () => {
     }
   }
 
+  it("counts canonical places and deduplicates their names against curated rows", async () => {
+    const row = { city: "Audience", status: "active", primary_category: "food", merged_into_place_id: null };
+    const places = [
+      { ...row, id: "90000000-0000-4000-a000-000000000124", name: " Diner " },
+      { ...row, id: "90000000-0000-4000-a000-000000000125", name: "Cafe" },
+    ];
+    const result = await count(undefined, { places });
+    assert.equal(result.body.counts.food, 2);
+  });
   it("applies either block direction and mutes on warm provider reads", async () => {
     const bearer = "Bearer alice-token";
     assert.equal((await count(bearer)).body.counts.food,1);
