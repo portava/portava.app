@@ -301,8 +301,10 @@ export async function tickOnce(): Promise<void> {
     if (pass.failed > 0 || looks++ % 12 === 0) {
       // A pass that finds nothing due says nothing about the rows that wait for their next attempt.
       const { count, error } = await db.from("rab_ending_notices").select("id", { count: "exact", head: true }).gte("attempts", STUCK_AFTER);
-      if (error) throw Object.assign(new Error("the endings that keep failing could not be counted"), { cause: error });
-      status.stuck = (count ?? 0) + await stuckCancellations(db, STUCK_AFTER);
+      if (error || count == null) throw Object.assign(new Error("the endings that keep failing could not be counted"), { cause: error });
+      // Keep the confirmed ending count visible even when the other queue is unreadable.
+      status.stuck = count;
+      status.stuck = count + await stuckCancellations(db, STUCK_AFTER);
     }
     status.lastRunAt = new Date().toISOString();
     status.consecutiveFailures = pass.failed > 0 ? status.consecutiveFailures + 1 : 0;

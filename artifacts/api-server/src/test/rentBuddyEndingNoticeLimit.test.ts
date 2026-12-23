@@ -134,7 +134,7 @@ describe("cancellation queue health", () => {
       rpc: async (name: string) => ({data: name === "rab_material_change_claim_cancel" ? claims.splice(0) : []}),
       from(table: string) {
         const q = {
-          select: () => q, eq: () => q,
+          select: () => q, limit: () => q, eq: () => q,
           maybeSingle: async () => ({data: null, error: {message: "booking unavailable"}}),
           gte: (key: string, min: number) => {
             assert.equal(key, "attempts"); assert.equal(min, 3);
@@ -152,4 +152,39 @@ describe("cancellation queue health", () => {
       assert.equal(getEndingNoticeStatus().stuck, 1);
     } finally { _setTestServiceClient(null); }
   });
+  for (const code of ["PGRST205", "42P01", "42501", "no_count"]) {
+    it("preserves the ending queue count while the optional queue returns " + code, async () => {
+      const { tickOnce, getEndingNoticeStatus } = await import("../lib/rentBuddyEndingNotices.js");
+      const { _setTestServiceClient } = await import("../lib/supabase.js");
+      process.env.RAB_REVIEWED_CANCELLATION = "false";
+      let reads = 0;
+      const endingCount = code === "42501" ? 3 : 2;
+      _setTestServiceClient({
+        rpc: async (name: string) => name === "rab_material_change_claim_cancel"
+          ? {error: {code: "PGRST202"}} : {data: []},
+        from(table: string) {
+          let head = false;
+          let limit = 0;
+          const q = {
+            select: (_column: string, opts: {head?: boolean}) => { head = !!opts.head; return q; },
+            limit: (n: number) => { limit = n; return q; },
+            gte: () => {
+              if (table === "rab_ending_notices") return {count: endingCount};
+              reads++;
+              if (head || code === "no_count") return {error: null, count: null, status: 204};
+              assert.equal(limit, 1);
+              return {error: {code}, count: null};
+            },
+          };
+          return q;
+        },
+      } as any);
+      try {
+        for (let i = 0; i < 12 && !reads; i++) await tickOnce();
+        assert.equal(reads, 1);
+        assert.equal(getEndingNoticeStatus().stuck, endingCount);
+        assert.equal(getEndingNoticeStatus().consecutiveFailures, ["PGRST205", "42P01"].includes(code) ? 0 : 1);
+      } finally { _setTestServiceClient(null); }
+    });
+  }
 });

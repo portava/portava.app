@@ -73,8 +73,9 @@ export async function finishCancellation(db: SupabaseClient, row: CancellationCl
 }
 
 export async function stuckCancellations(db: SupabaseClient, minimum: number): Promise<number> {
+  // A HEAD response can lose the missing-table error. GET one id with the exact total.
   const { count, error } = await db.from('rab_material_change_cancel_notices')
-    .select('id', { count: 'exact', head: true }).gte('attempts', minimum);
+    .select('id', { count: 'exact' }).limit(1).gte('attempts', minimum);
   if (!reviewedCancellationEnabled() && (error?.code === '42P01' || error?.code === 'PGRST205')) return 0;
   if (error || count == null) throw new Error('Could not count outstanding cancellation notices', { cause: error });
   return count;
