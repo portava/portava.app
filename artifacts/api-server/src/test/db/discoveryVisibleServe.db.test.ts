@@ -302,3 +302,59 @@ it('4355 preserves bookmarks and restores exact functions and grants after a pau
     finally { await db.end(); deleteUser(viewer); deleteUser(author); }
   }
 });
+
+import {once} from 'node:events';
+it('a private Compass bookmark survives refused credit, and only the exact visible pick earns a saved outcome', {skip:!HAVE_DB}, async()=>{
+  const {openPressedLayoverDb}=await import('./pressedLayoverDb.js');
+  const {default:express}=await import('express');
+  const {_setTestClient}=await import('../../lib/http.js');
+  const {default:collections}=await import('../../routes/collections.js');
+  const {default:outcomes}=await import('../../routes/compassOutcomes.js');
+  const db=await openPressedLayoverDb();
+  const app=express();
+  app.use(express.json());
+  app.use((req,_res,next)=>{Object.assign(req,{log:{warn(){},error(){},debug(){},info(){}}});next();});
+  app.use('/api',collections,outcomes);
+  const server=app.listen(0,'127.0.0.1');
+  try {
+    await once(server,'listening');
+    const address=server.address();
+    assert.ok(address && typeof address==='object');
+    const viewer=await db.seedUser('pick');
+    const item=randomUUID(), visible=randomUUID(), unseen=randomUUID();
+    _setTestClient(db.client,true);
+    await db.exec(`INSERT INTO public.compass_served_recommendations(user_id,item_id,recommendation_id,explanation_key,item_type)
+      VALUES ('${viewer.id}','${item}','${visible}','fixture','place'),('${viewer.id}','${item}','${unseen}','fixture','place')`);
+    const post=async(path:string,body:object)=>{
+      const response=await fetch('http://127.0.0.1:'+address.port+'/api/'+path,{method:'POST',
+        headers:{authorization:'Bearer '+viewer.token,'content-type':'application/json'},body:JSON.stringify(body)});
+      const result=await response.json() as {saved?:boolean; recorded?:boolean; reason?:string};
+      assert.equal(response.status,200,JSON.stringify(result));
+      return result;
+    };
+    const credit=(recommendationId?:string,itemId=item)=>post('compass/outcomes',{itemId,recommendationId,stage:'saved'});
+    const bookmarks=()=>db.query(`SELECT i.* FROM public.collection_items i JOIN public.collections c ON c.id=i.collection_id
+      WHERE c.owner_id='${viewer.id}' AND i.entity_type='place' AND i.entity_id='${item}'`);
+    const scored=()=>db.query(`SELECT item_id,recommendation_id,stage FROM public.compass_outcome_events WHERE user_id='${viewer.id}'`);
+    assert.equal((await post('saves',{entity_type:'place',entity_id:item})).saved,true);
+    const saved=await bookmarks();
+    assert.equal(saved.length,1);
+    assert.deepEqual(await scored(),[]);
+    assert.equal((await credit(unseen)).recorded,false);
+    await db.exec(`SELECT public.compass_note_visible('${viewer.id}','${item}','${visible}')`);
+    assert.equal((await credit()).recorded,false);
+    assert.equal((await credit(visible,randomUUID())).recorded,false);
+    assert.equal((await credit(unseen)).recorded,false);
+    assert.deepEqual(await scored(),[]);
+    assert.equal((await credit(visible)).recorded,true);
+    assert.equal((await credit(visible)).reason,'duplicate');
+    assert.deepEqual(await scored(),[{item_id:item,recommendation_id:visible,stage:'saved'}]);
+    assert.deepEqual(await bookmarks(),saved);
+    assert.deepEqual(db.bridge.unmodelled,[]);
+  } finally {
+    _setTestClient(null,false);
+    server.closeAllConnections();
+    await new Promise<void>(done=>server.close(()=>done()));
+    await db.close();
+  }
+});

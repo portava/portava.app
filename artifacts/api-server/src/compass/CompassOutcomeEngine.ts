@@ -346,10 +346,14 @@ export async function recordOutcome(
   try {
     const lineage = await lineageSchemaReady(db);
     const rec = await resolveServedRecommendation(db, userId, req, lineage);
-    if (!rec) return { recorded: false, reason: "no_recommendation" };
+    if (!rec || (req.itemId !== undefined && req.itemId !== rec.item_id)) return { recorded: false, reason: "no_recommendation" };
     // CPV2-11: a revoked recommendation accrues nothing — the lineage is closed.
     if (lineage && rec.revoked_at) return { recorded: false, reason: "revoked", recommendationId: rec.recommendation_id };
 
+    if (req.stage === "saved" && rec.item_type === "place" &&
+        (!lineage || !req.recommendationId || !await visiblePlaceSave(db, userId, rec))) {
+      return { recorded: false, reason: "no_recommendation" };
+    }
     // Dedupe: one row per user + recommendation + stage
     const { data: existing } = await db
       .from("compass_outcome_events")
@@ -550,4 +554,15 @@ export async function computeValueDelivered(
     by_item_type: byType,
     basis: "outcome_chain",
   };
+}
+
+// An item-only signal from a different surface is not evidence that the
+// traveler saw a particular Compass pick. The private bookmark is independent.
+async function visiblePlaceSave(db: SupabaseClient, viewer: string, rec: ServedRecRow): Promise<boolean> {
+  const { data, error } = await db.from("compass_served_recommendations")
+    .select("first_visible_at, revoked_at")
+    .eq("user_id", viewer).eq("recommendation_id", rec.recommendation_id)
+    .eq("item_id", rec.item_id).eq("item_type", "place").maybeSingle();
+  return !error && data?.revoked_at === null && typeof data.first_visible_at === "string"
+    && Number.isFinite(Date.parse(data.first_visible_at));
 }

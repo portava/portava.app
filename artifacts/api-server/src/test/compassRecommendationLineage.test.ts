@@ -32,7 +32,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { recordOutcome, revokeServedRecommendation, FIT_DELTA_THRESHOLD, REVOCATION_REASONS } from "../compass/CompassOutcomeEngine.js";
+import { linkOutcomeSignal, recordOutcome, revokeServedRecommendation, FIT_DELTA_THRESHOLD, REVOCATION_REASONS } from "../compass/CompassOutcomeEngine.js";
 import { resetSchemaCapabilityMemo } from "../lib/capability/schemaCapability.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -115,6 +115,33 @@ describe("lineage — recording carries provenance, revocation follows it", () =
   beforeEach(() => {
     resetSchemaCapabilityMemo();
     store = { served: [served()], outcomes: [], prefs: [{ user_id: USER, category_weights: { nightlife: 0 } }] };
+  });
+
+  it("a signed recommendation and a conflicting item never record an outcome", async () => {
+    const result = await recordOutcome(makeDb(store), USER, { recommendationId: REC, itemId: "place-2", stage: "viewed" });
+    assert.deepEqual(result, { recorded: false, reason: "no_recommendation" });
+    assert.equal(store.outcomes.length, 0);
+  });
+
+  it("a place save credits only its exact visible recommendation, never a newer serving of the same place", async () => {
+    const visible = new Date().toISOString();
+    store.served = [served({ recommendation_id: "newer", item_type: "place", first_visible_at: null }),
+      served({ item_type: "place", first_visible_at: visible })];
+    const save = (recommendationId?: string) => recordOutcome(makeDb(store), USER, {
+      itemId: "place-1", recommendationId, stage: "saved", source: "client",
+    });
+    assert.equal((await save("newer")).recorded, false);
+    assert.equal((await save()).recorded, false);
+    assert.equal(store.outcomes.length, 0);
+    assert.equal((await save(REC)).recorded, true);
+    assert.equal((await save(REC)).reason, "duplicate");
+    assert.deepEqual(store.outcomes.map(row => row.recommendation_id), [REC]);
+  });
+
+  it("an item-only trip add cannot claim a Compass place save, even when the pick was visible", async () => {
+    store.served = [served({ item_type: "place", first_visible_at: new Date().toISOString() })];
+    await linkOutcomeSignal(makeDb(store), USER, "place-1", "saved", "route:rank_event_trip_add");
+    assert.equal(store.outcomes.length, 0);
   });
 
   it("an outcome whose prediction error nudges the weight RECORDS the signed step on the row", async () => {
