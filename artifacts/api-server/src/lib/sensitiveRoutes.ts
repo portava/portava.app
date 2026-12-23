@@ -132,6 +132,11 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
   ],
   // Where a person is, was or will be; Safe Return.
   location: [
+    "GET /threads/:threadId/conversation-header",
+    "GET /trips/:tripId/meeting-checkpoints",
+    "POST /trips/:tripId/meeting-checkpoints/:checkpointId/close",
+    "GET /trips/:tripId/offline-bundle",
+    "PATCH /me/availability-windows/:id",
     // admin.ts
     "POST /admin/geofence/:tripId/override-reveal",
     "GET /admin/geofence/:tripId/suspicious-checkins",
@@ -292,6 +297,11 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
   ],
   // The account, its keys, and who can see or reach somebody.
   account: [
+    "POST /trips/:tripId/invite-link",
+    "GET /trips/:tripId/invite-links",
+    "PATCH /appeals/:id",
+    "POST /appeals/:id/restoration/retry",
+    "POST /events/:id/cohosts",
     // admin.ts
     "GET /admin/deletion-requests",
     "POST /admin/deletion-requests/:id/execute",

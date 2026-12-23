@@ -475,6 +475,21 @@ const unclassified = (found: Iterable<string>) =>
   [...new Set(found)].filter((key) => !key.startsWith("DELETE ") && !strict.includes(key) && !ordinary.includes(key));
 
 describe("D32-1 — the list is complete", () => {
+  it("keeps member locations, invitation links and authority changes on current sign-in", () => {
+    for (const key of [
+      "GET /threads/:threadId/conversation-header",
+      "GET /trips/:tripId/meeting-checkpoints",
+      "POST /trips/:tripId/meeting-checkpoints/:checkpointId/close",
+      "GET /trips/:tripId/offline-bundle",
+      "PATCH /me/availability-windows/:id",
+      "POST /trips/:tripId/invite-link",
+      "GET /trips/:tripId/invite-links",
+      "PATCH /appeals/:id",
+      "POST /appeals/:id/restoration/retry",
+      "POST /events/:id/cohosts",
+    ]) assert.ok(strict.includes(key), key);
+  });
+
   it("every route of a sensitive file is classified", async () => {
     const missing: string[] = [];
     for (const file of SENSITIVE_FILES) {
@@ -591,7 +606,12 @@ describe("D32-1 — signing out takes effect on the next request", () => {
 
   it("every sensitive route and every DELETE refuses", async () => {
     const wrong: string[] = [];
-    const checked = [...strict, ...all.filter((r) => !r.relative && r.key.startsWith("DELETE ")).map((r) => r.key)];
+    const checked = [
+      "GET /trips/:tripId/continuity",
+      "POST /trips/:tripId/continuity/handover",
+      "POST /trips/:tripId/continuity/copy",
+      "POST /trips/:tripId/continuity/export",
+      ...strict, ...all.filter((r) => !r.relative && r.key.startsWith("DELETE ")).map((r) => r.key)];
     for (const key of checked) {
       const got = await afterSignOut(key);
       if (NO_ACCOUNT[key] ? got.status !== NO_ACCOUNT[key] : got.status !== 401 || got.asked < 1) wrong.push(`${key}: ${got.status}, asked ${got.asked}`);

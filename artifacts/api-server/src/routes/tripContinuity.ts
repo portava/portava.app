@@ -15,7 +15,7 @@ export const tripContinuity=Router({mergeParams:true});
 
 tripContinuity.use(asyncHandler(async(req,res,next)=>{
   res.set('Cache-Control','private, no-store');
-  const auth=await requireUser(req,res);
+  const auth=await requireUser(req,res,"current"); // Runs before the nested route is matched.
   if(!auth)return;
   if(!uuid.safeParse(req.params.tripId).success)return sendError(res,'invalid_payload');
   const sc=getServiceClient();
