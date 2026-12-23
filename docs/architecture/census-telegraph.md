@@ -14618,7 +14618,7 @@ That is **W**.
      draws it, and the thread header opens it
      (`travel-buddy-standalone/app/messages/[id].tsx:1999#testID="telegraph-open-recap"`).
    - Only a completed plan is recapped, and nothing is written
-     (`artifacts/api-server/src/test/telegraphMemory.test.ts:460#recaps a completed plan and writes nothing`).
+     (`artifacts/api-server/src/test/telegraphMemory.test.ts:461#recaps a completed plan and writes nothing`).
    - T121 and T122 are C (:1982, :1983). §10.20 already states the remainder: three of §10.3's four curate actions
      dead-end, each with a notice saying so.
 2. **Collaborative media: undefined, not built.** The phrase is its whole specification. It occurs once in each spec
@@ -14751,7 +14751,7 @@ text below states the final head; 93.8 states what changed and why.
   (§89.7: the meetup routes read no `blocks`), so the recap adds no new signal. Q-RH1 (93.4) is the owner's.
 - The suite's fake now honours the select list through the shared projector. Each line was edited in place, so nothing
   cited in the file moves; the new cases are appended at the end. §92 (open PR #721) cites
-  `artifacts/api-server/src/test/telegraphMemory.test.ts:460#recaps a completed plan and writes nothing`, which is
+  `artifacts/api-server/src/test/telegraphMemory.test.ts:461#recaps a completed plan and writes nothing`, which is
   unchanged.
 - Line-neutral: the route keeps its line count, so every line of it that this census (§10, §89) and
   `docs/ops/telegraph-history-bound-deployment.md` cite still lands on what it cites.
@@ -14760,8 +14760,8 @@ text below states the final head; 93.8 states what changed and why.
 
 | id | Was | Now | Why |
 | --- | --- | --- | --- |
-| T121 | C | **C** | **End-of-night recap surface**: evidence correction, verdict unchanged. The route, the sheet and the header entry §10 cites are real and unchanged. On `95935612d` the headline's people count was short by the host whenever the host had not RSVP'd (93.1). That is fixed here, pinned by `artifacts/api-server/src/test/telegraphMemory.test.ts:555#a host with no invite row is one of the night's people`. |
-| T122 | C | **C** | **Derived from confirmed session context, an invitation to curate**: holds at C after this change (fix round 1 included). Stated honestly: on `95935612d` this row's clause "people are the plan's confirmed participants" was NOT true in production for a host without an invite row. Its evidence never exercised that case, so by this census's own rule the row was overstated (W) on main until this change. It is C now on new evidence. The host is counted from the selected `creator_id` (`artifacts/api-server/src/routes/telegraphMemory.ts:294#chat_thread_id, creator_id`), shown red on main against a fake that returns only the selected columns. A host who declined their own plan is not a confirmed participant and is not counted (`artifacts/api-server/src/test/telegraphMemory.test.ts:578#a host who RSVP'd DECLINED to their own plan is not counted`, red on this branch's first head). A `maybe` invitee is counted and a pending one is not (`artifacts/api-server/src/test/telegraphMemory.test.ts:584#a maybe invitee is counted; a pending or declined one is not`). A member who was not on the plan is not counted, even in their own recap (`artifacts/api-server/src/test/telegraphMemory.test.ts:593#a member who was not on the plan is not counted`). Mutants are in 93.8. The window, `no_completed_plan` and `wrote: "nothing"` clauses are untouched. |
+| T121 | C | **C** | **End-of-night recap surface**: evidence correction, verdict unchanged. The route, the sheet and the header entry §10 cites are real and unchanged. On `95935612d` the headline's people count was short by the host whenever the host had not RSVP'd (93.1). That is fixed here, pinned by `artifacts/api-server/src/test/telegraphMemory.test.ts:556#a host with no invite row is one of the night's people`. |
+| T122 | C | **C** | **Derived from confirmed session context, an invitation to curate**: holds at C after this change (fix round 1 included). Stated honestly: on `95935612d` this row's clause "people are the plan's confirmed participants" was NOT true in production for a host without an invite row. Its evidence never exercised that case, so by this census's own rule the row was overstated (W) on main until this change. It is C now on new evidence. The host is counted from the selected `creator_id` (`artifacts/api-server/src/routes/telegraphMemory.ts:294#chat_thread_id, creator_id`), shown red on main against a fake that returns only the selected columns. A host who declined their own plan is not a confirmed participant and is not counted (`artifacts/api-server/src/test/telegraphMemory.test.ts:579#a host who RSVP'd DECLINED to their own plan is not counted`, red on this branch's first head). A `maybe` invitee is counted and a pending one is not (`artifacts/api-server/src/test/telegraphMemory.test.ts:585#a maybe invitee is counted; a pending or declined one is not`). A member who was not on the plan is not counted, even in their own recap (`artifacts/api-server/src/test/telegraphMemory.test.ts:594#a member who was not on the plan is not counted`). Mutants are in 93.8. The window, `no_completed_plan` and `wrote: "nothing"` clauses are untouched. |
 
 T310 (§92, open PR #721) cites T121/T122 at C. It stays W either way, as the TM-7 verification already found.
 
@@ -14789,15 +14789,15 @@ surfaces or NEITHER. Filtering only the recap is ruled out (LR-B58-6).
 - NOT-GRADED: travel-buddy-standalone/app/meetup/[id].tsx — cited in 93.2 only to show the app lets a plan's creator RSVP `declined` to their own plan; the meetup screen is not a surface this census grades.
 
 - `telegraphMemory.test.ts` passes 35/35: 24 existing and 11 new. The fake's projection is pinned by a self-test
-  (`artifacts/api-server/src/test/telegraphMemory.test.ts:549#the fake answers with the selected columns only`).
+  (`artifacts/api-server/src/test/telegraphMemory.test.ts:550#the fake answers with the selected columns only`).
   - Against main `51c3f30b4`'s route with the column-faithful fake: 30 pass / 5 fail, every case whose host has no
     invite row. With the OLD whole-row fake, main's route PASSES those, which reproduces the blind spot (and counts
     the `declined` host instead).
   - Against this branch's first head `f83aad3d5`: 33 pass / 2 fail (the `declined` host and the LR-B58-6 cases).
   - LR-B58-6 is pinned: a block in either direction, or an unreadable `blocks` table, leaves the count unchanged
-    (`artifacts/api-server/src/test/telegraphMemory.test.ts:601#the count is the meetup page's audience`).
+    (`artifacts/api-server/src/test/telegraphMemory.test.ts:602#the count is the meetup page's audience`).
   - Membership still gates the endpoint: a host who left the thread, and a host who is not a member of it, are both
-    refused (`artifacts/api-server/src/test/telegraphMemory.test.ts:619#hosting the plan does not open the recap to a non-member`).
+    refused (`artifacts/api-server/src/test/telegraphMemory.test.ts:620#hosting the plan does not open the recap to a non-member`).
 - Mutants for the final head are in 93.8.
 - Neighbours, by explicit path, 227/227:
   - `telegraphCardTruthDoors`

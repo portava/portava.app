@@ -137,21 +137,21 @@ function makeClient(state: State) {
 
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
-    let _limit: number | null = null;
-    let _order: { col: string; asc: boolean } | null = null;
+    let _limit: number | null = null, offset = 0;
+    const orders: { col: string; asc: boolean }[] = [];
     let pendingInsert: any = null; let _proj: Array<[string, string]> | null = null; // RECAP-HOST: the select list, honoured
 
     const rowsNow = () => {
       let rows = (db[table] ?? []).filter((r) => filters.every((f) => f(r)));
-      if (_order) {
-        const { col, asc } = _order;
+      for (const { col, asc } of [...orders].reverse()) {
         rows = [...rows].sort((a, b) => {
+          if (col === "id") return (asc ? 1 : -1) * String(a.id).localeCompare(String(b.id));
           const x = Date.parse(a[col]) || 0;
           const y = Date.parse(b[col]) || 0;
           return asc ? x - y : y - x;
         });
       }
-      return applyProjection(_limit !== null ? rows.slice(0, _limit) : rows, _proj) as any[]; // RECAP-HOST: filter on the full row, project on the way out
+      return applyProjection(_limit !== null ? rows.slice(offset, offset + _limit) : rows, _proj) as any[]; // RECAP-HOST: filter on the full row, project on the way out
     };
     const err = () =>
       state.errorTable === table ? { message: `injected failure on ${table}`, code: "XX000" } : null;
@@ -171,7 +171,8 @@ function makeClient(state: State) {
       lte(col: string, val: any) { filters.push((r) => Date.parse(r[col]) <= Date.parse(val)); return proxy; },
       or(clause: string) { if (clause.startsWith("ends_at.is.null,ends_at.lte.")) { const limit=Date.parse(clause.slice("ends_at.is.null,ends_at.lte.".length)); filters.push(r=>r.ends_at==null||Date.parse(r.ends_at)<=limit); } return proxy; },
       gte(col: string, val: any) { filters.push((r) => Date.parse(r[col]) >= Date.parse(val)); return proxy; },
-      order(col: string, opts?: any) { _order = { col, asc: opts?.ascending !== false }; return proxy; },
+      order(col: string, opts?: any) { orders.push({ col, asc: opts?.ascending !== false }); return proxy; },
+      range(from: number, to: number) { offset = from; _limit = to - from + 1; return proxy; },
       limit(n: number) { _limit = n; return proxy; },
       maybeSingle() {
         const e = err();

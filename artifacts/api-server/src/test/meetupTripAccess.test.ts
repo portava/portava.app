@@ -900,6 +900,19 @@ describe("meetups somebody may not open do not crowd theirs out of a chat", () =
     });
   }
 
+  it("finds a completed recap beyond hidden meetups and respects an explicit choice", async () => {
+    const c = behind(60, { starts_at: iso(-900) }, i => ({ starts_at: iso(-20 - i) }));
+    const url = `/threads/${THREAD}/recap?availability=1`;
+    assert.deepEqual((await http(BEN, "GET", url)).body, { available: true, planId: MEET });
+    const hidden = c._store.meetups.find(m => m.id !== MEET)!;
+    assert.deepEqual((await http(BEN, "GET", url + "&planId=" + hidden.id)).body, { available: false, planId: null });
+  });
+
+  it("never reports no completed plan when the recap search hits its bound", async () => {
+    behind(320, { starts_at: iso(-900) }, i => ({ starts_at: iso(-20 - i) }));
+    assert.equal((await http(BEN, "GET", `/threads/${THREAD}/recap?availability=1`)).status, 503);
+  });
+
   it("sixty hidden ones and nothing else is 'no plan': all of them were read", async () => {
     const c = behind(60, { visibility: "invitees" }, (i) => ({ starts_at: iso(20 + i) })); uninvite(c, BEN);
     const view = await coordination();
