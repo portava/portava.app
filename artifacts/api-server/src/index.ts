@@ -205,13 +205,13 @@ app.listen(port, (err) => {
   // stranded unacked because the reader was turned off separately.
   startMemoryOutboxScheduler(); startTelegraphOutboxDrainScheduler(); startMemoryDeletionRedriveScheduler(); startHighlightExpiryEventScheduler(); /* census H157: highlight.expired from the clock (3677); one read of two flags a tick until highlight_expiry_events_enabled AND memory_kernel_enabled */ // census-highlights-memories §AF (H193): re-runs dead-lettered §21 deletions hourly; one flag read a tick until memory_deletion_redrive_enabled (3670, seeded FALSE)
   // Trips spec §19.4 projection worker: drains trip_outbox (2420) into the
-  // Map-owned trip_map_projections (2520), idempotent by event_id +
-  // aggregate_version. Flag-gated on trip_map_projection_worker_enabled,
+  // Map-owned trip_map_projections (2520), keyed by event_id and aggregate_version. Flag-gated on trip_map_projection_worker_enabled,
   // fail-closed; a no-op (one flag read a minute) until enabled. Production
   // has no outbox yet, so it has no input there until 2334→2337→2420→2520 apply.
   startRoamDeliveryWorker();
   startRoamSlateRetention();
   startRoamCoordinator();
+  startDepartureNotices();
   startTripOutboxWorker(); // drains trip_outbox for every registered consumer — server/trips/outboxWorker
   // Trips spec §5.3 / §21.3 retention: calls 2789's trip_activity_log_prune()
   // and 2791's trip_reservations_forget_raw_text() every six hours while
@@ -453,3 +453,5 @@ app.listen(port, (err) => {
 });
 
 import { initCommentTypingBroadcast } from "./lib/commentTyping.js"; import { ACCOUNT_DELETION_SETTING, accountDeletionEnabled } from "./services/accountDeletion/deletionSwitch.js";
+
+import { startDepartureNotices } from "./routes/tripLeave.js";

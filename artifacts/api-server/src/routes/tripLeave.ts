@@ -11,6 +11,7 @@
  * The organizer hands the trip over or cancels it instead. An invited person declines. A trip that ended is history.
  * A Trail payment neither stops a departure nor is cancelled by it; the payer is told (trailPaymentNotice).
  */
+import { deliverDeparture, departurePass, sameMembership } from "../server/trips/departureNotices.js";
 import { Router, type Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -108,7 +109,7 @@ async function storeOrganizerNotice(sc: SupabaseClient, tripId: string, userId: 
   const place = await readPlace(sc, tripId, userId);
   if (!place) return "the place could not be read";
   const { trip, seat } = place, organizer = trip?.owner_id;
-  if (!organizer || seat?.status !== "left" || seat.created_at !== joined) return null;
+  if (!organizer || seat?.status !== "left" || seat.joined_at === null || !sameMembership(seat.created_at, joined)) return null;
   const [person, owner, named] = await Promise.all([
     sc.from("profiles").select("display_name, handle").eq("id", userId).maybeSingle(),
     sc.from("profiles").select("expo_push_token").eq("id", organizer).maybeSingle(),
@@ -128,21 +129,38 @@ async function storeOrganizerNotice(sc: SupabaseClient, tripId: string, userId: 
     const kept = await sc.from("notifications").select("id").eq("user_id", organizer).eq("event_type", eventType).eq("source_id", sourceId).limit(1);
     return kept.error ?? (kept.data?.length ? null : refusal);
   }
-  if (!row) return refusal;
+  if (!row) return refusal ?? "missing notification receipt";
   await sendTripPush(sc, { userId: organizer, tokens: [(owner.data as { expo_push_token?: string } | null)?.expo_push_token] }, {
     title: trip.title ?? "Your trip", body: `${name} left your trip.`, data: { type: "trip_member_left", tripId, notificationId: row.id, actionUrl: `/trip/${tripId}` },
   }).catch((err: unknown) => logger.warn({ err, tripId }, "leave trip: the organizer's push was not sent"));
   return null;
 }
 
+// Enable only with the unnumbered departure notices layer installed. Both
+// the fast path and the recovery worker use the same exclusive claim.
+const durableNotices = () => process.env.TRIP_DEPARTURE_NOTICE_WORKER === "1";
+export function startDepartureNotices() {
+  if (!durableNotices()) return;
+  const poll = departurePass(getServiceClient, storeOrganizerNotice,
+    (err) => logger.warn({ err }, "departure inbox recovery will retry"));
+  const timer = setInterval(() => { void poll(); }, 30_000);
+  timer.unref();
+  void poll();
+  return () => clearInterval(timer);
+}
+
 const telling = new Set<string>();
 /**
  * The organizer hears of it once for each departure. A second departure after a return is a new one. The source names the
  * departure and not only the trip: the general duplicate rule compares sources, and would drop the next person's.
- * A notice that could not be stored is tried again here, in this process alone. No worker reads departures: when the
+ * With the durable layer off, storage retries are local to this process. When the
  * server stops during the waits the notice is lost, unless the person sends the request again within RETOLD_MS.
  */
 async function tellOrganizer(sc: SupabaseClient, tripId: string, userId: string, joined: string): Promise<void> {
+  if (durableNotices()) {
+    await deliverDeparture(sc, storeOrganizerNotice, { trip: tripId, person: userId, membership: joined });
+    return;
+  }
   const departure = `${tripId}:${userId}:${joined}`;
   if (telling.has(departure)) return;
   telling.add(departure);

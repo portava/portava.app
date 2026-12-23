@@ -362,6 +362,52 @@ describe("PROPOSED: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     }
   });
 
+  it("recovers a committed departure after restart without replaying a return or a declined invitation", async () => {
+    const apply = fixture("tripDepartureNoticesProposal"), undo = fixture("tripDepartureNoticesUndoProposal");
+    await w.root.all(apply);
+    const t = crew(), old = joined(t);
+    const claim = "SELECT public.claim_trip_departure_notice(NULL,NULL,NULL)";
+    const pending = () => scalar("SELECT count(*) FROM public.trip_departure_notices");
+    const retry = () => exec("UPDATE public.trip_departure_notices SET due=now()-interval '1 second'");
+    const take = () => JSON.parse(scalar(`SET ROLE service_role; ${claim}`)!);
+    const finish = (lease: string) => scalar(`SET ROLE service_role; SELECT public.finish_trip_departure_notice('${t.trip}','${t.ben}','${old}','${lease}')`);
+    for (const role of ["anon", "authenticated"]) {
+      assert.throws(() => exec(`SET ROLE ${role}; ${claim}`), /permission denied/);
+      assert.throws(() => exec(`SET ROLE ${role}; SELECT public.finish_trip_departure_notice(NULL,NULL,NULL,NULL)`), /permission denied/);
+    }
+    assert.throws(() => exec("SET ROLE service_role; SELECT * FROM public.trip_departure_notices"), /permission denied/);
+    assert.equal(pending(), "0");
+    exec(`BEGIN; SELECT public.trip_apply_departure('${t.trip}','${t.ben}','${old}'); ROLLBACK;`);
+    assert.equal(pending(), "0");
+    ok(leave(t));
+    assert.equal(direct(t).duplicate, true);
+    assert.equal(pending(), "1");
+    await refused(UNDO, /Undo the departure notice layer first/);
+    await refused(undo, /Drain departure notices/);
+    const first = JSON.parse(scalar(`SET ROLE service_role; SELECT public.claim_trip_departure_notice('${t.trip}','${t.ben}','${old}')`)!);
+    assert.equal(first.person, t.ben);
+    assert.deepEqual(take(), {});
+    retry();
+    const next = take();
+    assert.notEqual(next.lease, first.lease);
+    assert.equal(finish(first.lease), "f");
+    assert.equal(finish(next.lease), "t");
+    assert.equal(pending(), "0");
+    comeBack(t);
+    ok(direct(t));
+    assert.equal(pending(), "1");
+    comeBack(t);
+    assert.deepEqual(take(), { discarded: true });
+    ok(leave(t));
+    exec("UPDATE public.trip_departure_notices SET until_at=now()-interval '1 second'");
+    assert.deepEqual(take(), { discarded: true });
+    invite(t);
+    respond(t, "DECLINE_INVITE");
+    assert.equal(pending(), "0");
+    await w.root.all(undo);
+    assert.equal(scalar("SELECT to_regclass('public.trip_departure_notices') IS NULL"), "t");
+  });
+
   it("the older rollbacks refuse while it is installed, and it is undone and installed again without losing a departure", async () => {
     const t = crew(), kept = crew();
     ok(leave(t));
