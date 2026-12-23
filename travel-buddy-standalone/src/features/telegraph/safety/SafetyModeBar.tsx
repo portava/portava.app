@@ -88,10 +88,18 @@ export function SafetyModeBar(props: SafetyModeBarProps) {
 /** Holds both sheets apart from the bar: an open one stays until the person closes it, whatever the mode becomes. */
 function SafetyBarWithSheets(props: SafetyModeBarProps) {
   const [helpOpen, setHelpOpen] = useState(false);
-  const { open, checking, sheet } = useSafeReturnSetup();
+  const { open, checking, isTelling, sheet } = useSafeReturnSetup();
   return (
     <>
-      <ConversationSafetyBar {...props} onEmergencyHelp={() => setHelpOpen(true)} onSafeReturn={open} safeReturnChecking={checking} />
+      <ConversationSafetyBar
+        {...props}
+        // A Safe Return check on its way would open its form, or its answer, over the emergency sheet.
+        onEmergencyHelp={() => { sheet.onClose(); setHelpOpen(true); }}
+        onSafeReturn={open}
+        safeReturnChecking={checking}
+        sheetOpen={helpOpen || sheet.visible}
+        isTimerDialogOpen={isTelling}
+      />
       <EmergencyHelpSheet
         visible={helpOpen}
         onClose={() => setHelpOpen(false)}
@@ -110,6 +118,10 @@ interface SheetControls {
   onSafeReturn: () => void;
   /** Safe Return is looking for a timer that is already open. */
   safeReturnChecking: boolean;
+  /** A sheet covers the bar, or will as soon as that check ends. */
+  sheetOpen: boolean;
+  /** The dialog about a found or started timer is open over the bar, or about to be. */
+  isTimerDialogOpen: () => boolean;
 }
 
 function ConversationSafetyBar({
@@ -124,6 +136,8 @@ function ConversationSafetyBar({
   onEmergencyHelp,
   onSafeReturn,
   safeReturnChecking,
+  sheetOpen,
+  isTimerDialogOpen,
 }: SafetyModeBarProps & SheetControls) {
   const palette = useTelegraphPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
@@ -171,6 +185,8 @@ function ConversationSafetyBar({
   }, []));
   const visible = useRef(raised);
   React.useLayoutEffect(() => { visible.current = raised; }, [raised]);
+  const covered = useRef(sheetOpen);
+  React.useLayoutEffect(() => { covered.current = sheetOpen; }, [sheetOpen]);
   const posting = useRef(false);
   const postStatus = useCallback(
     async (kind: 'check_in' | 'need_help') => {
@@ -209,24 +225,23 @@ function ConversationSafetyBar({
         };
         // A late failure must reach the sender without exposing the previous
         // thread's details in another conversation or offering an automatic retry.
-        if (!active.current || !visible.current || !focused.current) {
-          if (kind === 'need_help' && login) {
-            showAlert('Request for help', unconfirmed
-              ? 'We could not confirm your request for help. Check the earlier conversation before sending it again.'
-              : 'Your request for help was not sent. Return to the earlier conversation to try again.');
-            // The bar went while the request was on its way. The ways to get help stay on the screen.
-            if (active.current && !visible.current) setStatusError(failed);
-          }
-          return;
+        const here = active.current && focused.current;
+        const inBar = here && visible.current;
+        const byDialog = failed.help !== null && login !== null && (!inBar || covered.current || isTimerDialogOpen());
+        if (byDialog) {
+          showAlert('Request for help', here ? failed.help! : unconfirmed
+            ? 'We could not confirm your request for help. Check the earlier conversation before sending it again.'
+            : 'Your request for help was not sent. Return to the earlier conversation to try again.');
         }
-        setStatusError(failed);
-        if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
+        // Kept in its own conversation as well: on Android a later dialog replaces this one, read or not.
+        if (inBar || (byDialog && active.current)) setStatusError(failed);
+        if (inBar && !byDialog && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
       } finally {
         posting.current = false;
         if (active.current) setStatusBusy(false);
       }
     },
-    [threadId, initialResponse, load],
+    [threadId, initialResponse, load, isTimerDialogOpen],
   );
 
   const failureText = (text: string) => (

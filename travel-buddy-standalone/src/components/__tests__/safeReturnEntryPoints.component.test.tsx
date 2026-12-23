@@ -89,8 +89,12 @@ jest.mock('../../hooks/useBottomInset', () => ({ useStickyBarInset: () => ({ ins
 
 const SAFETY = {
   threadId: 't1', generatedAt: 'x', mode: 'SAFETY_EVENT', since: 'x', raisedBy: 'u2', clearedAt: null, reason: 'Someone needs help.',
-  affordances: { promoted: ['ROUTE_OR_RETURN'], deprioritized: [] }, derivedFrom: 'THREAD_SAFETY_SIGNALS_ONLY',
+  affordances: { promoted: ['OFFICIAL_HELP', 'ROUTE_OR_RETURN'], deprioritized: [] }, derivedFrom: 'THREAD_SAFETY_SIGNALS_ONLY',
 } as SafetyModeResponse;
+const mockSend = jest.fn();
+jest.mock('../../features/telegraph/kinds/kindsApi.ts', () => ({
+  ...jest.requireActual('../../features/telegraph/kinds/kindsApi.ts'), sendTypedMessage: (...a: unknown[]) => mockSend(...a),
+}));
 const RETURNING = {
   coordination: {
     threadId: 't1', generatedAt: 'x', plan: { objectId: 'plan-1', title: 'Dinner', startsAt: 'x', endsAt: 'y', leaveByAt: 'z' },
@@ -190,4 +194,41 @@ describe.each(Object.keys(PLACES))('Safe Return from %s', name => {
     await viewTimer();
     expect(mockPush.mock.calls).toEqual([['/safety-history']]);
   });
+});
+
+it.each([
+  ['no timer', { session: null }],
+  ['a timer', { session: { id: 'timer-1', status: 'active' } }],
+])('"Emergency help" ends a Safe Return check on its way: its answer (%s) opens nothing over the emergency sheet', async (_, answer) => {
+  await render(<SafetyModeBar threadId="t1" initialResponse={SAFETY} />);
+  const button = () => screen.getByTestId('telegraph-safety-affordance-ROUTE_OR_RETURN');
+  await fireEvent.press(button());
+  expect(screen.getByText('Checking Safe Return…')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-OFFICIAL_HELP'));
+  expect(screen.queryByText('Checking Safe Return…')).toBeNull();
+  await answerCheck(answer);
+  expect(screen.queryByText('Start Safe Return')).toBeNull();
+  expect(alert).not.toHaveBeenCalled();
+  // The person can ask for Safe Return again.
+  expect(button()).toBeEnabled();
+  await fireEvent.press(button());
+  await answerCheck({ session: null });
+  expect(screen.getByText('Start Safe Return')).toBeTruthy();
+});
+
+it.each(['still open', 'closed'])('a call for help from the safety bar that fails after a timer was found is told by a dialog only over the open one (%s)', async dialog => {
+  let finish!: () => void;
+  mockSend.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ ok: false, error: 'not_sent', message: 'Your status was not sent.' });
+  }));
+  await render(<SafetyModeBar threadId="t1" initialResponse={{ ...SAFETY, affordances: { promoted: ['CURRENT_STATUS', 'ROUTE_OR_RETURN'], deprioritized: [] } } as SafetyModeResponse} />);
+  await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-help'));
+  await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-ROUTE_OR_RETURN'));
+  await answerCheck({ session: { id: 'timer-1', status: 'active' } });
+  expect(shown()[0]).toBe('You already have a Safe Return timer');
+  if (dialog === 'closed') await act(async () => { shown()[2].find(b => b.text === 'Close')!.onPress!(); });
+  alert.mockClear();
+  await act(async () => { finish(); });
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(dialog === 'closed' ? [] : ['Request for help']);
+  expect(screen.getByRole('alert')).toHaveTextContent('Your status was not sent.');
 });

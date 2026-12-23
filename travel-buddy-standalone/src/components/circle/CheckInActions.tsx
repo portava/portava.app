@@ -6,6 +6,7 @@ import { ANONYMOUS_VIEWER } from '../../services/discoveryViewerScope.ts';
 import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 import { postCheckIn, postNeedHelp } from '../../services/circle.ts';
 import { color, type as t } from '../../theme/tokens.ts'; import { needHelpFailureCopy, NEED_HELP_SENT_BODY, NEED_HELP_SENT_TITLE } from './needHelpCopy.ts';
+import { useHostAlert, type HostAlert } from './hostAlert.tsx';
 
 export type CheckinType = 'arrived' | 'with_group' | 'leaving' | 'safe';
 
@@ -64,16 +65,20 @@ interface Props {
   isHost?: boolean;
   /** Called after the host alert was accepted by the server. */
   onHostAlerted?: () => void;
+  /** Held by a screen that shows the last failure itself (HostAlertFailure). Without it a dialog tells every failure. */
+  hostAlert?: HostAlert;
 }
 
-export function CheckInActions({ contextType, contextId, disabled, onCheckInComplete, onNeedHelp, isHost = false, onHostAlerted }: Props) {
+const NOT_ON_SCREEN = () => true;
+
+export function CheckInActions({ contextType, contextId, disabled, onCheckInComplete, onNeedHelp, isHost = false, onHostAlerted, hostAlert }: Props) {
   const [loading, setLoading] = useState<CheckinType | null>(null);
-  const [alerting, setAlerting] = useState(false);
+  const ownAlert = useHostAlert(NOT_ON_SCREEN);
+  const { pending: alertPending, alerting, setAlerting } = hostAlert ?? ownAlert;
 
   // TM-social MAP-F08 — POST /circle/contexts/:type/:id/need-help. The copy
   // says exactly what the server does: one alert to the HOST, no location, no
   // broadcast to members. A refusal is shown as a refusal, never as "sent".
-  const alertPending = React.useRef(false);
   function hostAction(login: MessagingOwnerRequest) {
     const account = currentAccountKey();
     return () => alertHost(login, account);
@@ -107,6 +112,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
         return;
       }
       if (res.ok) {
+        hostAlert?.clearFailure();
         onHostAlerted?.();
         showAlert(
           NEED_HELP_SENT_TITLE,
@@ -183,6 +189,9 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
   // Owner decision K: reason-specific wording, "Try Again" only where it can help, Safe Return always.
   function showNeedHelpFailure(login: MessagingOwnerRequest | null, failure: { reason?: string | null; status?: number }) {
     const copy = needHelpFailureCopy(failure, contextType);
+    const again = login && copy.retry ? hostAction(login) : undefined;
+    if (hostAlert?.showFailure({ ...copy, again })) return;
+    // No text in sight (the screen is left, covered or signed out): a dialog tells it.
     const safeReturn = { text: 'Open Safe Return', onPress: onNeedHelp };
     const close = { text: 'Close', style: 'cancel' as const };
     if (Platform.OS === 'web') {
@@ -191,7 +200,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       return;
     }
     Alert.alert(copy.title, copy.body, [
-      ...(login && copy.retry ? [{ text: 'Try Again', onPress: hostAction(login) }] : []),
+      ...(again ? [{ text: 'Try Again', onPress: again }] : []),
       safeReturn,
       close,
     ]);

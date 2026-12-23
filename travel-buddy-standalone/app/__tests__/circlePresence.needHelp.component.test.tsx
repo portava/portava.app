@@ -12,15 +12,18 @@
  *    one has been left or covered.
  *  - A failed token refresh makes Discovery anonymous for a while. The same
  *    person is still signed in and can still call for help.
+ *  - A failure stays on the screen as text until it is dismissed or a later call
+ *    succeeds, because on Android a new dialog replaces the one before. A dialog
+ *    tells it as well only while something covers the screen.
  *  - "Open Safe Return" is never a dead button: a check in progress, a timer that
  *    is already open and a timer that was just started are each told.
  */
 import React from 'react';
-import { Alert } from 'react-native';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo, Alert, AppState, Platform } from 'react-native';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import CirclePresence from '../circle-presence.tsx';
 import { openDiscoveryLease, setDiscoveryViewerFromSession } from '../../src/services/discoveryViewerScope.ts';
-import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../src/services/__tests__/observedOwnerSessionFixture.ts';
+import { disposeObservedOwnerSession, emitObservedAuthEvent, seedObservedOwnerSession } from '../../src/services/__tests__/observedOwnerSessionFixture.ts';
 
 // NOTE: intentionally exhaustive — controlled SDK events for the real login observer.
 jest.mock('../../src/lib/supabase.ts', () => require('../../src/services/__tests__/observedAuthStub.ts'));
@@ -100,6 +103,10 @@ type Button = { text: string; onPress?: () => void };
 let alert: jest.SpyInstance;
 const shown = () => alert.mock.calls.at(-1) as [string, string, Button[]];
 const button = (text: string) => shown()[2].find(b => b.text === text)!;
+const FAILURE = 'circle-help-failure';
+const EMERGENCY = 'If you’re in immediate danger, contact local emergency services.';
+/** Presses a button of the failure that stays on the screen. */
+const pressInFailure = (label: string) => fireEvent.press(within(screen.getByTestId(FAILURE)).getByLabelText(label));
 const SAFE_RETURN = { pathname: '/safety-history', params: { setup: '1' } };
 
 beforeEach(() => {
@@ -122,10 +129,10 @@ afterEach(async () => {
 });
 
 /** Confirms the host alert and leaves it on its way; `finish` delivers a lost answer. */
-async function alertOnItsWay() {
+async function alertOnItsWay(answer: unknown = { ok: false, error: 'no_answer' }) {
   let finish!: () => void;
   mockCircle.postNeedHelp.mockImplementationOnce(() => new Promise(resolve => {
-    finish = () => resolve({ ok: false, error: 'no_answer' });
+    finish = () => resolve(answer);
   }));
   const view = await render(<CirclePresence />);
   await fireEvent.press(await screen.findByTestId('circle-need-help'));
@@ -150,7 +157,7 @@ it.each(['context', 'global'])('a %s pause of sharing leaves the call for help w
 it('opens Safe Return on this screen while the person is on it', async () => {
   const { finish } = await alertOnItsWay();
   await finish();
-  await act(async () => { button('Open Safe Return').onPress!(); });
+  await pressInFailure('Open Safe Return');
   expect(screen.getByText('Safe Return setup')).toBeTruthy();
   expect(mockPush).not.toHaveBeenCalled();
 });
@@ -173,7 +180,8 @@ it.each(['not_member', 'sharing_off', 'feature_disabled'])('opens Safe Return af
   await act(async () => { leaveFocus(); returnFocus(); });
   expect(screen.queryByTestId('circle-need-help')).toBeNull();
   await finish();
-  await act(async () => { button('Open Safe Return').onPress!(); });
+  expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
+  await pressInFailure('Open Safe Return');
   expect(screen.getByText('Safe Return setup')).toBeTruthy();
 });
 
@@ -186,6 +194,144 @@ it('offers the host alert while a failed token refresh has made Discovery anonym
   await act(async () => { button('Alert the host').onPress!(); });
   expect(mockCircle.postNeedHelp).toHaveBeenCalledTimes(1);
   expect(shown()[0]).toBe('Alerting your host');
+});
+
+describe('a failed call for help stays on the screen', () => {
+  it('as text with the advice and the emergency sentence, without a dialog, until it is dismissed', async () => {
+    const { finish } = await alertOnItsWay();
+    alert.mockClear();
+    await finish();
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown.*Contact them directly or open Safe Return\./);
+    expect(screen.getByRole('alert')).toHaveTextContent(new RegExp(EMERGENCY));
+    expect(within(screen.getByTestId(FAILURE)).queryByLabelText('Try Again')).toBeNull();
+    // Another dialog, and the screen turning into another state, leave it there.
+    mockCircle.postCheckIn.mockResolvedValue({ ok: false });
+    await fireEvent.press(screen.getByText('I arrived'));
+    expect(shown()[0]).toBe('Could not check in');
+    mockCircle.getCircleSettings.mockResolvedValue({ ok: true, data: { globalEnabled: false, isPaused: false } });
+    await act(async () => { leaveFocus(); returnFocus(); });
+    expect(screen.queryByTestId('circle-need-help')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
+    await pressInFailure('Dismiss');
+    expect(screen.queryByTestId(FAILURE)).toBeNull();
+  });
+
+  it('stays through another failure and goes once a later call succeeds', async () => {
+    const { finish } = await alertOnItsWay({ ok: false, error: 'not_sent' });
+    await finish();
+    mockCircle.postNeedHelp.mockResolvedValueOnce({ ok: false, error: 'host_unreachable' });
+    await pressInFailure('Try Again');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(/can’t receive alerts right now/);
+    mockCircle.postNeedHelp.mockResolvedValueOnce({ ok: true, data: { acknowledged: true } });
+    await fireEvent.press(screen.getByTestId('circle-need-help'));
+    await act(async () => { button('Alert the host').onPress!(); });
+    expect(mockCircle.postNeedHelp).toHaveBeenCalledTimes(3);
+    expect(screen.queryByTestId(FAILURE)).toBeNull();
+    expect(shown()[0]).toBe('Alerting your host');
+  });
+
+  it('sends one alert at a time, also after the screen was in another state', async () => {
+    const { finish } = await alertOnItsWay({ ok: false, error: 'not_sent' });
+    await finish();
+    mockCircle.getCircleSettings.mockResolvedValueOnce({ ok: true, data: { globalEnabled: false, isPaused: false } });
+    await act(async () => { leaveFocus(); returnFocus(); });
+    await act(async () => { leaveFocus(); returnFocus(); });
+    let answer!: (result: unknown) => void;
+    mockCircle.postNeedHelp.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+    await pressInFailure('Try Again');
+    expect(within(screen.getByTestId(FAILURE)).getByLabelText('Alerting the host')).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/Alert not sent/);
+    expect(screen.getByTestId('circle-need-help')).toBeDisabled();
+    expect(mockCircle.postNeedHelp).toHaveBeenCalledTimes(2);
+    await act(async () => { answer({ ok: true, data: { acknowledged: true } }); });
+    expect(screen.queryByTestId(FAILURE)).toBeNull();
+  });
+
+  it('is told by a dialog as well while another screen covers this one, and is still there on return', async () => {
+    const { finish } = await alertOnItsWay();
+    await act(async () => { leaveFocus(); });
+    await finish();
+    expect(shown()[0]).toBe('Alert status unknown');
+    expect(shown()[1]).toContain(EMERGENCY);
+    await act(async () => { returnFocus(); });
+    expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
+  });
+
+  it.each(['sign-out', 'account switch'])('is removed on %s', async how => {
+    const { finish } = await alertOnItsWay();
+    await finish();
+    expect(screen.getByTestId(FAILURE)).toBeTruthy();
+    await act(async () => {
+      if (how === 'sign-out') { setDiscoveryViewerFromSession(null); emitObservedAuthEvent('SIGNED_OUT', null); }
+      else { setDiscoveryViewerFromSession('other'); seedObservedOwnerSession('other', 'two'); }
+    });
+    expect(screen.queryByTestId(FAILURE)).toBeNull();
+    // Not kept back for the next login either.
+    await act(async () => { setDiscoveryViewerFromSession('me'); seedObservedOwnerSession('me', 'three'); });
+    expect(screen.queryByTestId(FAILURE)).toBeNull();
+  });
+
+  it('is told by a dialog as well while the app is in the background', async () => {
+    const realState = Object.getOwnPropertyDescriptor(AppState, 'currentState');
+    const { finish } = await alertOnItsWay();
+    alert.mockClear();
+    Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true, writable: true });
+    try { await finish(); } finally {
+      if (realState) Object.defineProperty(AppState, 'currentState', realState);
+      else delete (AppState as { currentState?: unknown }).currentState;
+    }
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(shown()[0]).toBe('Alert status unknown');
+    expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
+  });
+
+  it('is told by a dialog only when the person signed out while the alert was on its way', async () => {
+    const { finish } = await alertOnItsWay();
+    await act(async () => { setDiscoveryViewerFromSession(null); emitObservedAuthEvent('SIGNED_OUT', null); });
+    alert.mockClear();
+    await finish();
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(shown()[0]).toBe('Alert status unknown');
+    expect(shown()[1]).toContain(EMERGENCY);
+    expect(screen.queryByTestId(FAILURE)).toBeNull();
+  });
+
+  it('is not shown to an account that signed in while the alert was on its way', async () => {
+    const { finish } = await alertOnItsWay();
+    await act(async () => { setDiscoveryViewerFromSession('other'); seedObservedOwnerSession('other', 'two'); });
+    alert.mockClear();
+    await finish();
+    expect(screen.queryByTestId(FAILURE)).toBeNull();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('stays for the same person while a failed token refresh has made Discovery anonymous', async () => {
+    const { finish } = await alertOnItsWay();
+    await finish();
+    await act(async () => { openDiscoveryLease(null); });
+    expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
+  });
+
+  it('names no member, chat or server text', async () => {
+    mockCircle.getCircleMembers.mockResolvedValue({ ok: true, data: { members: [{ userId: 'nina-id', displayName: 'Nina', publicLat: null, publicLng: null }] } });
+    const { finish } = await alertOnItsWay({ ok: false, error: 'Private server detail', status: 500, message: 'Private server message' });
+    await finish();
+    const text = [screen.getByRole('alert').props.children].flat(9).map(part => part?.props?.children ?? part).join(' ');
+    expect(text).toMatch(/Alert status unknown/);
+    expect(text).not.toMatch(/Nina|nina-id|Bali|trip-1|Private/);
+  });
+
+  it('is heard by a screen reader: once on iOS, by a live region elsewhere', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    const { finish } = await alertOnItsWay();
+    await finish();
+    expect(screen.getByRole('alert').props.accessibilityLiveRegion).toBe('assertive');
+    expect(announce).toHaveBeenCalledTimes(Platform.OS === 'ios' ? 1 : 0);
+    if (Platform.OS === 'ios') expect(announce.mock.calls[0]![0]).toMatch(new RegExp(`Alert status unknown[\\s\\S]*${EMERGENCY}`));
+    announce.mockRestore();
+  });
 });
 
 describe('with the real Safe Return sheet, after the host alert failed', () => {
@@ -205,11 +351,52 @@ describe('with the real Safe Return sheet, after the host alert failed', () => {
   async function openAfterFailure() {
     const { finish } = await alertOnItsWay();
     await finish();
-    expect(shown()[0]).toBe('Alert status unknown');
-    await act(async () => { button('Open Safe Return').onPress!(); });
+    expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
+    await pressInFailure('Open Safe Return');
     expect(screen.getByText('Checking Safe Return…')).toBeTruthy();
     alert.mockClear();
   }
+
+  // Android shows one dialog at a time: a new one replaces the one before, without calling any of its buttons.
+  it.each(['active', 'missed'])('a timer (%s) found while the alert was on its way does not hide that the alert failed', async status => {
+    const { finish } = await alertOnItsWay();
+    await fireEvent.press(screen.getByTestId('circle-need-help-safe-return'));
+    expect(screen.getByText('Checking Safe Return…')).toBeTruthy();
+    await finish();
+    await answerCheck({ session: { id: 'timer-1', status } });
+    // The one dialog that Android leaves open.
+    expect(shown()[0]).toBe('You already have a Safe Return timer');
+    expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown.*Contact them directly/);
+    expect(screen.getByRole('alert')).toHaveTextContent(new RegExp(EMERGENCY));
+  });
+
+  it.each(['still open', 'closed'])('a failure that arrives after the timer was found is told by a dialog only over the open one (%s)', async dialog => {
+    const { finish } = await alertOnItsWay();
+    await fireEvent.press(screen.getByTestId('circle-need-help-safe-return'));
+    await answerCheck({ session: { id: 'timer-1', status: 'active' } });
+    expect(shown()[0]).toBe('You already have a Safe Return timer');
+    if (dialog === 'closed') await act(async () => { button('Close').onPress!(); });
+    alert.mockClear();
+    await finish();
+    // Behind an open dialog the text is easily missed, and "View timer" leads away from it.
+    expect(alert.mock.calls.map(([title]) => title)).toEqual(dialog === 'closed' ? [] : ['Alert status unknown']);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
+  });
+
+  it('a failure that arrives under the open form is told by a dialog, and is still there when the form closes', async () => {
+    const { finish } = await alertOnItsWay();
+    await fireEvent.press(screen.getByTestId('circle-need-help-safe-return'));
+    await answerCheck({ session: null });
+    expect(await screen.findByText('Start Safe Return')).toBeTruthy();
+    alert.mockClear();
+    await finish();
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(shown()[0]).toBe('Alert status unknown');
+    await fireEvent.press(screen.getByText('Start Safe Return'));
+    await waitFor(() => expect(shown()[0]).toBe('You have a Safe Return timer'));
+    expect(screen.queryByText('Start Safe Return')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
+  });
 
   it.each([['active', 'here'], ['active', 'covered'], ['missed', 'here'], ['missed', 'covered']])(
     'tells that a timer (%s) is already open, with a way to it (%s)', async (status, where) => {

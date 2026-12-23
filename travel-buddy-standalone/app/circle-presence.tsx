@@ -8,7 +8,7 @@
  *   contextEndDate? ISO date string — if in the past, show "ended" state
  *   isHost?       'true' if viewer is the host (shows "Update meeting point" action)
  */
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -27,6 +27,7 @@ import { SafeReturnSetupSheet } from '../src/components/safeReturn/SafeReturnSet
 import { SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../src/components/safeReturn/useSafeReturnSetup';
 import { CircleMemberRow } from '../src/components/circle/CircleMemberRow';
 import { CheckInActions } from '../src/components/circle/CheckInActions';
+import { HostAlertFailure, useHostAlert, type HostAlert } from '../src/components/circle/hostAlert';
 import { MeetingPointCard } from '../src/components/circle/MeetingPointCard';
 import {
   CircleMapSection,
@@ -60,12 +61,12 @@ type ScreenState =
   | 'ok';
 
 /**
- * Holds Safe Return apart from the screen's states: a result of the host alert can
- * ask for it after the screen changed state, was covered or was left.
+ * Holds Safe Return and the host alert apart from the screen's states: a result of the
+ * alert can arrive, and ask for Safe Return, after the screen changed state, was covered or was left.
  */
 export default function CirclePresenceScreen() {
   const bottomInset = usePlainBottomInset();
-  const { open, checking, sheet } = useSafeReturnSetup();
+  const { open, checking, isTelling, sheet } = useSafeReturnSetup();
   const focused = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -77,21 +78,28 @@ export default function CirclePresenceScreen() {
     if (focused.current) open();
     else router.push({ pathname: '/safety-history' as any, params: { setup: '1' } });
   }, [open]);
+  // The setup form covers the screen, and so it soon will while a check is on its way. So does its dialog about a timer.
+  const setupOpen = useRef(false);
+  useLayoutEffect(() => { setupOpen.current = sheet.visible; }, [sheet.visible]);
+  const hostAlert = useHostAlert(useCallback(() => !focused.current || setupOpen.current || isTelling(), [isTelling]));
   return (
-    <>
-      <CirclePresence onNeedHelp={openSafeReturn} />
+    <View style={g.screen}>
+      <View style={g.screen}>
+        <CirclePresence onNeedHelp={openSafeReturn} hostAlert={hostAlert} />
+        {checking ? (
+          <View style={[g.checking, { bottom: bottomInset }]} pointerEvents="none" accessibilityLiveRegion="polite">
+            <ActivityIndicator size="small" color={color.signal} />
+            <Text style={g.checkingText}>{SAFE_RETURN_CHECKING}</Text>
+          </View>
+        ) : null}
+      </View>
+      <HostAlertFailure hostAlert={hostAlert} onSafeReturn={openSafeReturn} bottomInset={bottomInset} />
       <SafeReturnSetupSheet {...sheet} />
-      {checking ? (
-        <View style={[g.checking, { bottom: bottomInset }]} pointerEvents="none" accessibilityLiveRegion="polite">
-          <ActivityIndicator size="small" color={color.signal} />
-          <Text style={g.checkingText}>{SAFE_RETURN_CHECKING}</Text>
-        </View>
-      ) : null}
-    </>
+    </View>
   );
 }
 
-function CirclePresence({ onNeedHelp }: { onNeedHelp: () => void }) {
+function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hostAlert: HostAlert }) {
   const bottomInset = usePlainBottomInset();
   const { userId } = useSession();
   const params = useLocalSearchParams<{
@@ -472,6 +480,7 @@ function CirclePresence({ onNeedHelp }: { onNeedHelp: () => void }) {
           onNeedHelp={onNeedHelp}
           isHost={isHostParam}
           onHostAlerted={() => { void load(true); }}
+          hostAlert={hostAlert}
         />
       </View>
 

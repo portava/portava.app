@@ -232,6 +232,22 @@ describe('a sheet opened from the bar belongs to the person, not to the mode', (
     });
 });
 
+it.each(['emergency-help-sheet', 'safe-return-sheet'])('a call for help that fails under the open %s is told by a dialog, and stays in the bar', async sheet => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  let finish!: () => void;
+  mockedSend.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ ok: false, error: 'not_sent', message: 'Your status was not sent.' });
+  }));
+  await render(<SafetyModeBar threadId="first" initialResponse={resp()} />);
+  await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-help'));
+  await fireEvent.press(screen.getByLabelText(sheet === 'safe-return-sheet' ? 'Safe Return' : 'Emergency help'));
+  await act(async () => { finish(); });
+  expect(alert.mock.calls).toEqual([['Request for help', 'Your request for help was not sent.']]);
+  await fireEvent.press(screen.getByTestId(sheet));
+  expect(screen.getByRole('alert')).toHaveTextContent('Your status was not sent.');
+  alert.mockRestore();
+});
+
 describe('the conversation screen mounts the bar above the rail and wires it', () => {
   // Source-level: app/messages/[id].tsx cannot be mounted under jest-expo (§41.7).
   const { readFileSync } = require('node:fs');
@@ -333,12 +349,17 @@ describe('help results outlive a conversation, but never reach another account',
         expect(screen.getByRole('alert')).toHaveTextContent(outcome === 'not_sent' ? /request for help was not sent/ : /could not confirm your request for help/);
         expect(renderedAffordanceOrder()).toEqual(['OFFICIAL_HELP', 'ROUTE_OR_RETURN']);
         expect(screen.queryByText(/Private server detail/)).toBeNull();
+      } else if (change === 'covered' && outcome !== 'success') {
+        // The person comes back to this conversation. A later dialog may have replaced the one below unread.
+        expect(screen.getByTestId('telegraph-safety-status-error')).toBeTruthy();
       } else if (change !== 'unmount') expect(screen.queryByTestId('telegraph-safety-status-error')).toBeNull();
       if (outcome === 'success') expect(alert).not.toHaveBeenCalled();
       else {
         expect(alert).toHaveBeenCalledTimes(1);
         const text = alert.mock.calls[0]!.join(' ');
-        expect(text).toMatch(/earlier conversation/i);
+        // Where the person is still in the conversation, the dialog says what the notice there says.
+        if (change === 'normal') expect(alert.mock.calls[0]![1]).toBe(screen.getByRole('alert').props.children);
+        expect(/earlier conversation/i.test(text)).toBe(change !== 'normal');
         expect(text).toMatch(outcome === 'not_sent' ? /was not sent/i : /could not confirm/i);
         expect(text).not.toContain('Private server detail');
       }
